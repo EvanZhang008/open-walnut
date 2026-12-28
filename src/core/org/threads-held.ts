@@ -26,7 +26,8 @@ import { pageStatusOf } from './thread-status5-served.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
-import { nodeShared, unreadReplies } from './thread-view.js';
+import { nodeShared } from './thread-view.js';
+import { unreadHere } from './unread-here.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from './thread-label-check.js';
 
@@ -86,7 +87,7 @@ const cut = (s: string, n: number): string => {
 const newestFirst = (a: HeldRow, b: HeldRow): number => b.updatedAt.localeCompare(a.updatedAt);
 const onTask = (r: HeldRow): string => (r.task ? ` (task ${JSON.stringify(cut(r.task.title, TASK_CUT))} ${r.task.id})` : '');
 const rowOf = (t: OrgThread, now: number, work: Work5, task?: HeldRow['task']): HeldRow => {
-  const unread = unreadReplies(t).length;
+  const unread = unreadHere(t, now).read.length;
   // A thread of a task below is asked for its description on that task's own list, not on this one.
   const gaps = !task ? labelGaps(t) : [];
   return { id: t.id, title: t.title, status: pageStatusOf(t, now, work), updatedAt: t.updatedAt, ...(task ? { task } : {}), ...(t.latest ? { latest: t.latest } : {}), ...(unread ? { unread } : {}), ...(gaps.length ? { gaps } : {}) };
@@ -169,7 +170,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
       .map((t) => rowOf(t, now, work, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
     ...(stale ? { stale } : {}),
-    piles: () => (piles ??= (() => { const shared = nodeShared(threads); return own.flatMap((t) => pileOf(t, now, shared) ?? []); })()),
+    piles: () => (piles ??= own.flatMap((t) => pileOf(t, now) ?? [])),
     openedBy, endedBy, endedAt,
   };
 }

@@ -1311,6 +1311,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `POST .../threads/open` with state needs stores its ask as the task's report (the report door's
   refusals apply) and answers `201 { task_id, thread, report }`; any other state answers
   `409 threads_off`, and every other route refuses as before. Off, all of them refuse again.
+- `GET .../threads/:thread?unread=1` (additive, 2026-12-28) adds `unread_here: { read, told, covers }` to the thread: `read` is
+  each of the node's messages he has not read, whole and in time order, `{ id, at, text, under? }` (`under`: the message of his
+  it stands under, none for the card's first post; `id`: the reply's, or `opener`, `description` or his message's id for words an
+  older version kept with no reply), `told` the ones that only tell how the work goes, and `covers` the time a `PATCH` with
+  `reply` sends to settle exactly these (`src/core/org/unread-here.ts`). `[]` and `""` where nothing is unread and on a closed thread.
+  The `unread` ids a node's read names come from the same list. `thread_get {"id", "unread": true}` reads it, and an id in the place
+  of `true` goes on after that message when one answer has no room for all.
 - `POST .../threads/open` (since 2026-12-21) and a node's `PATCH .../threads/:thread` (since
   2026-12-26) leave the thread in the state they give, answered with nothing to read on it included;
   until then both answered `409 nothing_to_read`. A card line with no words is still not written.
@@ -2445,8 +2452,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   a chat message Walnut files into a thread still reads nothing before it unless it is a plain
   reaction. Additive, 2026-12-04, with `group` (the same switch): `why`, the reason it is in that
   group in a few plain English words ("2 answers not acknowledged", "a task of it is working"; where
-  the work stands is `stands`), and `unread`, the ids (`tm-…`) of his messages whose answers he has not
-  acknowledged (absent when none; at most the newest five, with `unreadTotal`, their number, only when
+  the work stands is `stands`), and `unread`, the ids of the node's messages he has not
+  read (`rp-…` since 2026-12-28, before that the `tm-…` ids of his messages they answer; absent when none; at most the newest five, with `unreadTotal`, their number, only when
   there are more), all read from the same rules on every read (`thread-group-why.ts`), never
   stored. Older clients ignore both keys (the phone's decoder skips keys it does not name); thread_list
   and thread_get pass them on. His Acknowledge of holding words that say more

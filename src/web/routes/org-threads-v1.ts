@@ -82,6 +82,8 @@ import { withDeadline } from '../../lib/with-deadline.js'
 import { requestNumbers } from '../../lib/card-said-places.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
+import { coversNow } from '../../core/org/thread-keep-one.js'
+import { unreadHere } from '../../core/org/unread-here.js'
 import { beforeMerge, leftSaid, noteLeft } from '../../core/org/thread-merge-left.js'
 import type { LeftFrom } from '../../core/org/merged-from-line.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
@@ -666,6 +668,13 @@ function replyOfFor(t: OrgThread): string | undefined {
 const replyOfField = (t: OrgThread): { reply_of?: string } => { const id = replyOfFor(t); return id ? { reply_of: id } : {} }
 
 /** One thread whole: what a phone opens a thread's Conversation with after a cut list read. */
+/** `?unread=1`: what he has not read on the thread, whole, and the `covers` that settles it (core/org/unread-here.ts). */
+const unreadField = (req: Request, t: OrgThread): { unread_here?: ReturnType<typeof unreadHere> & { covers: string } } => {
+  if (req.query.unread !== '1') return {}
+  const now = Date.now()
+  return { unread_here: { ...unreadHere(t, now), covers: coversNow(t, now) } }
+}
+
 orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (req, res) => {
   const asked = await resolveTask(param(req.params.id))
   const raw = param(req.params.thread)
@@ -701,7 +710,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (re
       const groupOne = await threadGroupFields(task, Date.now())
       const listedOne = () => listedForHim([one]).includes(one)
       // merged_from only when the id was read as the thread it went into: a card below by that id is its own thread.
-      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedOne()) : {}) } })
+      res.json({ task_id: task.id, ...(id !== raw ? mergedFrom : {}), thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...unreadField(req, one), ...(groupOne ? groupOne(one, listedOne()) : {}) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
@@ -714,7 +723,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (re
   const groupOf = await threadGroupFields(task, now)
   const listedOne = () => listedForHim(all, now).includes(thread)
   const went = (await wentP).get(thread.id)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(went ? { went } : {}) } })
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...layers?.get(thread.id), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...unreadField(req, thread), ...(groupOf ? groupOf(thread, listedOne(), shared) : {}), ...(went ? { went } : {}) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res) => {

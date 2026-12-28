@@ -40,6 +40,9 @@ function thread(n: number, over: Partial<OrgThread> = {}): OrgThread {
 const below = (n: number, state: OrgThread['state'] = 'needs') => ({ ...thread(n, state === 'needs' ? DECIDE : { state }), owner: { task_id: 'sub-task-1', title: 'Fence repair' } })
 /** What an own row with no TL;DR and no description carries after its title. */
 const MARKS = `: ${NO_TLDR} ${NO_DESCRIPTION}`
+/** A first post of the node's he has not read counts as a reply does (unread-here.ts). */
+const UNREAD = ' [1 unread by him]'
+const UNREAD_MARKS = `: ${NO_TLDR}${UNREAD} ${NO_DESCRIPTION}`
 
 /** The head of the WIP group: with what a WIP card reads as to him. */
 const WIP = 'WIP (he reads it as "wait for it": go on with each, or say it done or snoozed):'
@@ -58,9 +61,9 @@ describe('the inventory text', () => {
       + ' 4 of yours have no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.')
     expect(text.split('\n').slice(1)).toEqual([
       'Needs you:',
-      `- ${thread(1).id} "Garden row 1"${MARKS}`,
-      `- ${thread(7).id} "Garden row 7" (task "Fence repair" sub-task-1)`,
-      `- ${thread(2).id} "Garden row 2"${MARKS}`,
+      `- ${thread(1).id} "Garden row 1"${UNREAD_MARKS}`,
+      `- ${thread(7).id} "Garden row 7"${UNREAD} (task "Fence repair" sub-task-1)`,
+      `- ${thread(2).id} "Garden row 2"${UNREAD_MARKS}`,
       WIP,
       `- ${thread(3).id} "Garden row 3"${MARKS}`,
       'Snoozed:',
@@ -106,10 +109,11 @@ describe('the inventory text', () => {
     // The count, then the label ask's line (thread-label-check.ts).
     expect(text).toMatch(new RegExp(`and ${60 - lines.length} more: thread_list\\.\\n${60} of yours to fix now`))
     // Titles are cut to 60 characters.
-    expect(lines.every((l) => l.length < 3 + 15 + 66 + MARKS.length)).toBe(true)
+    expect(lines.every((l) => l.length < 3 + 15 + 66 + UNREAD_MARKS.length)).toBe(true)
     // The largest text (the measured cap) and a typical one, for the hint's byte budget.
-    const typical = threadsHeldText(heldStateOf(NODE, [thread(1, DECIDE), thread(2), thread(3), thread(4, { state: 'working' }), thread(5, { state: 'working' }), thread(6, { state: 'pending' })], [], NOW))!
-    expect(Buffer.byteLength(typical, 'utf8')).toBeLessThan(1_200)
+    const typical = threadsHeldText(heldStateOf(NODE, [thread(1, DECIDE), thread(2, asked(2)), thread(3), thread(4, { state: 'working', ...asked(4) }), thread(5, { state: 'working', ...asked(5) }), thread(6, { state: 'pending', ...asked(6) })], [], NOW))!
+    // Three groups with their heads (WIP's says what he reads in it) and two unread counts: 1,268.
+    expect(Buffer.byteLength(typical, 'utf8')).toBeLessThan(1_300)
   })
 })
 
@@ -207,7 +211,7 @@ describe('the hint\'s schedule', () => {
     expect(lastText).toBe([
       'Your list of open threads changed through someone else since you last read it (2 on it now; thread_list reads them all):',
       'New on it:',
-      `- ${thread(7).id} [Needs you] "Garden row 7" (task "Fence repair" sub-task-1)`,
+      `- ${thread(7).id} [Needs you] "Garden row 7"${UNREAD} (task "Fence repair" sub-task-1)`,
     ].join('\n'))
     // Another one right after: not twice in a row.
     expect(send(rec, heldStateOf(NODE, [thread(1)], [below(7), below(8)], NOW))).toBeNull()

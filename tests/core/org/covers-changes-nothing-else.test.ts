@@ -18,7 +18,6 @@ import { coversNow } from '../../../src/core/org/thread-keep-one.js'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { nodeShared } from '../../../src/core/org/thread-view.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { patchThread, readThreads } from '../../../src/core/org/threads-store.js'
@@ -89,7 +88,7 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
     return card()
   }
   const card = async (): Promise<Raw> => (await readThreads(N)).threads.find((t) => t.id === ID)! as Raw
-  const covers = (t: Raw): string => coversNow(t as never, nodeShared([t as never]), Date.now())
+  const covers = (t: Raw): string => coversNow(t as never, Date.now())
 
   describe.each([['its own task', BY], ['another task', 'task:pond-b']] as const)('written by %s', (_who, by) => {
     it.each(Object.keys(SHAPES))('adds one message and marks those it holds, and changes nothing else: %s', async (name) => {
@@ -115,7 +114,7 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
 
   it('names a time the store takes on every one of them, and refuses one that misses a reply', async () => {
     const before = await put(SHAPES['a last answer that also stands in its old slot']!()), upTo = covers(before)
-    expect(upTo).toBe(before.messages[2].answer.at)
+    expect(upTo, 'the reply, not its older copy in the slot').toBe(before.messages[2].replies[0].at)
     // One step earlier misses it, and the refusal names the time a second call takes.
     const send = (covers: string) => patchThread(N, ID, { reply: SUM, covers } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
     await expect(send(before.messages[1].replies[0].at)).rejects.toThrow(`"covers": "${upTo}"`)

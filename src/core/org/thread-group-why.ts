@@ -1,13 +1,15 @@
 /**
- * Why a thread is in its group, in a few plain words, and which of his messages have answers he has
- * not acknowledged: what thread_list and thread_get (and the threads reads they call,
+ * Why a thread is in its group, in a few plain words, and which messages of the node there he has not
+ * acknowledged: what thread_list and thread_get (and the threads reads they call,
  * thread-group-fields.ts) say beside `group` and `stands` (2026-12-04, the user, of a card that read
  * Working yet sat with the cards for him: he asked for something that says why). Read on each read
- * from the rule that placed it (thread-groups.ts threadGroupWhy) and the one reading of an unread
- * reply (thread-view.ts unreadReplies): no second rule, nothing stored, nothing logged. Pure.
+ * from the rule that placed it (thread-groups.ts threadGroupWhy) and the one list of what
+ * he has not read (unread-here.ts): no second rule, nothing stored, nothing logged. Pure.
  */
 import type { GroupWhy, ThreadGroup, WaitReason, WorkReason } from './thread-groups.js';
-import { unreadReplies, type ViewMessage, type ViewThread } from './thread-view.js';
+import type { OrgThread } from './threads-model.js';
+import { unreadHere } from './unread-here.js';
+import type { ViewMessage, ViewThread } from './thread-view.js';
 
 /** The words of each group no reason names (thread-groups.ts `only`). */
 const GROUP_WORDS: Record<ThreadGroup, string> = {
@@ -75,14 +77,12 @@ export function capUnread(ids: readonly string[]): { unread?: string[]; unreadTo
 
 /**
  * What a read says of why `t` is in the group `g` put it in: `why` in words, and `unread`, the ids of
- * his messages whose answer he has not acknowledged (each unread exchange's messages that carry it,
- * oldest first, at most UNREAD_IDS_MAX: capUnread; absent when none), whatever its group (a snoozed
- * card keeps them too). Pure but for
- * the switch unreadReplies reads.
+ * the messages he has not acknowledged (unread-here.ts: each a reply's id, the newest UNREAD_IDS_MAX, oldest first: capUnread;
+ * absent when none), whatever its group (a snoozed card keeps them too). Pure but for the switches that list reads.
  */
 export function threadWhy<M extends ViewMessage>(g: GroupWhy, t: ViewThread<M> & { closed?: unknown }, now: number = Date.now()): { why: string; unread?: string[]; unreadTotal?: number } {
-  const xs = unreadReplies(t, {}, now);
-  return { why: groupWhyWords(g, xs.length), ...capUnread(xs.flatMap((x) => x.messages.filter((m) => m.answer).map((m) => m.id))) };
+  const { read } = unreadHere(t as unknown as OrgThread, now);
+  return { why: groupWhyWords(g, read.length), ...capUnread(read.map((x) => x.id)) };
 }
 
 /** Every reason has its words (the guard test reads these). */

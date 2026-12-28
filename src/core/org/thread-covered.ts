@@ -20,6 +20,7 @@ import { unnamedAnswer } from './unnamed-answer.js';
 import { Edit } from './thread-requests-edit.js';
 import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
+import { wordsOf } from './thread-keep-one.js';
 import { readOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
 import { says } from './thread-text-stands.js';
@@ -137,7 +138,9 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   }
   const held = new Set([...(aside(t.opener as Snoozable | undefined) ? ['opener'] : []), ...t.messages.filter((m) => ((m as { replies?: Snoozable[] }).replies ?? []).some(aside)).map((m) => m.id)]);
   // The card's own words are the reply that holds them, whatever their time; beside a summary they are one more it holds, save a decision's or its very words.
-  const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && meant(u));
+  // A box is meant by its time, or by its words: an old copy of a reply that goes can carry a later time than that reply.
+  const went = all.filter(goes);
+  const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && (meant(u) || went.some((r) => says(r.text, wordsOf(t, u)))));
   const read = marks.length ? readOlder(e.t, marks, at, shared) : e.changed ? e.t : t;
   return by && holder ? headed(read, by) : read;
 }

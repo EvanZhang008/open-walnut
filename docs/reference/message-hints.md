@@ -279,7 +279,7 @@ only when there is one): one line naming the open threads that need the node's d
 (did he react to your answer? needs a title; answered, still new). Not sent while Walnut keeps the
 node's threads itself and can ask it, from the status answer or its reply's card lines.
 `threads-pile` (Main, the leads and a task with Threads on; with the next message): a card of its own where three or more
-replies wait for him to read, with the call that puts one summary in their place (`thread_update` `covers`). The hint names
+replies wait for him to read (the card's first post counts while he has not read it), with the call that reads those replies whole (`thread_get {"id", "unread": true}`: exactly the ones the summary would settle, `src/core/org/unread-here.ts`) and the one that puts one summary in their place (`thread_update` `covers`). The hint names
 the card, how many replies stand in which Request and their times, never their words. It asks that the summary keep what an
 earlier one said and end with "Still open": what is not done, not checked or not known, and what he has to decide. A card is named again after three more replies, or a
 day later while the pile stands, and at most two cards at a time; none on a card he put aside, nor while a question of his waits there (`src/core/org/unread-pile.ts`; 2026-12-27, the user: he

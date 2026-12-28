@@ -22,7 +22,6 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../../src/core/org/threads-store.js'
 import { pileOf, pilesDue, pileText, type UnreadPile } from '../../../src/core/org/unread-pile.js'
-import { nodeShared } from '../../../src/core/org/thread-view.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -32,7 +31,7 @@ const clock = (min: number) => { vi.setSystemTime(T0 + min * 60_000) }
 /** The writing session, as the route gives it. */
 const FROM = { sid: '5e55104a-0000-4000-8000-0000000ae501', host: '__local__' }
 const card = async (id: string) => (await readThreads(N)).threads.find((t) => t.id === id)!
-const pile = async (id: string) => pileOf(await card(id), Date.now(), nodeShared((await readThreads(N)).threads))
+const pile = async (id: string) => pileOf(await card(id), Date.now())
 
 describe.each([['the JSON files', false], ['the database', true]] as const)('a pile of unread replies, on %s', (_store, onDb) => {
   let id = ''
@@ -157,7 +156,7 @@ describe('when a pile is told', () => {
 
   it('names the card, where each reply stands and the call, and quotes no reply', () => {
     const text = pileText([{ ...made('th-1', [1, 2]), title: 'Beds "A"', n: 3, parts: [{ at: [at(0)] }, { req: 7, at: [at(1), at(2)] }] }])
-    expect(text).toContain('- th-1 "Beds \\"A\\"", 3 replies: its first post: 1 (12-26 08:00); #7: 2 (12-26 08:01, 12-26 08:02). thread_update {"id":"th-1","reply":"...","covers":"2026-12-26T08:02:00.000Z"}')
+    expect(text).toContain('- th-1 "Beds \\"A\\"", 3 replies: its first post: 1 (12-26 08:00); #7: 2 (12-26 08:01, 12-26 08:02). thread_get {"id":"th-1","unread":true}, then thread_update {"id":"th-1","reply":"...","covers":"2026-12-26T08:02:00.000Z"}')
     expect(text).toContain('On the card below'); expect(pileText([made('th-1', [1]), made('th-2', [1])])).toContain('On each card below')
   })
 })

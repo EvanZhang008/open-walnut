@@ -34,6 +34,7 @@ import { says, standsIn } from './thread-text-stands.js';
 import { Edit } from './thread-requests-edit.js';
 import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { unreadHere } from './unread-here.js';
 
 /** The most threads one call names. */
 export const KEEP_ONE_MAX = 50;
@@ -167,32 +168,25 @@ export function keepOneIn(file: ThreadsFile, asks: readonly KeepOneAsk[], at: st
 
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/;
 
-/** What he has to read on `t` and is news: the read marks' own words and each reply. THE one list for what a `covers` names, so no caller names a time the store then refuses. */
-function newsHere(t: OrgThread, shared: ReadonlySet<string>, now: number): Array<{ at: string; text: string }> {
-  const all = repliesOf(t);
-  const boxes = sweepUnseen(t, now, shared).map((u) => { const text = wordsOf(t, u); return { at: u.at, text, told: replyOfBox(all, u, text)?.told }; });
-  return [...boxes, ...all.filter(readable)].filter((x) => !isTold(x));
-}
-
-/** The `covers` of a reply that holds everything he has to read on `t` now: the time of the newest of it, '' for none. Pure. */
-export const coversNow = (t: OrgThread, shared: ReadonlySet<string>, now: number): string => newsHere(t, shared, now).reduce((a, x) => (x.at > a ? x.at : a), '');
+/** The `covers` of a reply that holds everything he has to read on `t` now: the time of the newest of it (unread-here.ts), '' for none. Pure. */
+export const coversNow = (t: OrgThread, now: number): string => unreadHere(t, now).read.at(-1)?.at ?? '';
 
 /**
  * Why a reply written now may not say it `covers` what is unread on `t` up to that time, or null. A
  * result came after it, which the writer has not read, so its reply cannot hold it; or the time is no
  * reply's here (the time of the call, say), which would cover one the writer never saw. Pure.
  */
-export function coversRefusal(t: OrgThread, shared: ReadonlySet<string>, now: number, covers: string, reply: string): { stale: boolean; message: string } | null {
+export function coversRefusal(t: OrgThread, now: number, covers: string, reply: string): { stale: boolean; message: string } | null {
   if (!ISO_TIME.test(covers) || !Number.isFinite(Date.parse(covers))) return { stale: false, message: 'covers is the time of the newest reply here your reply holds, as thread_get gives it (its `at`, or reply_at), like "2026-01-02T03:04:05.678Z".' };
   const upTo = Date.parse(covers);
   const all = repliesOf(t);
   const newestHere = [...all.map((r) => r.at), ...t.messages.map((m) => m.answer?.at), t.replyAt, t.opener?.at].reduce<string>((a, x) => (x && x > a ? x : a), '');
   if (!newestHere || upTo > Date.parse(newestHere)) return { stale: false, message: `Not written: covers ${covers} is the time of no reply here${newestHere ? `, the newest is of ${newestHere}` : ''}. Read the thread (thread_get {"id":"${t.id}"}) and name the newest reply yours holds.` };
   // Its words stand in the new reply (never the other way round: a piece of a result does not hold it).
-  const news = newsHere(t, shared, now).filter((x) => Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
+  const news = unreadHere(t, now).read.filter((x) => Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));
   if (!news.length) return null;
   const at = news.reduce((a, x) => (x.at > a ? x.at : a), '');
-  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}"}), put what it says into your reply, and send it again with "covers": "${at}"; what your reply leaves out he would never see.` };
+  return { stale: true, message: `Not written: a reply he has not read came after ${covers}, at ${at}. Read it (thread_get {"id":"${t.id}","unread":true}), put what it says into your reply, and send it again with "covers": "${at}"; what your reply leaves out he would never see.` };
 }
 
 /** `ask.threads` of a call, or null when it is not one: 1 to KEEP_ONE_MAX items, each `{ thread, keep?, covers? }`. Pure. */

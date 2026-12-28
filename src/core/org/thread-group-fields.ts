@@ -5,7 +5,7 @@
  * one of its tasks is working. A client draws by `group` and never re-implements the rule (the phone
  * holds no task statuses). Off, nothing is added and the answers are as before. One working-set build
  * per request, from the task store's read-only rows (no copy, nothing awaited per thread). With
- * them, `why`: the reason in a few plain words, and `unread`: the ids of his messages whose answers
+ * them, `why`: the reason in a few plain words, and `unread`: the ids of the messages
  * he has not acknowledged, at most five, with `unreadTotal` when there are more (thread-group-why.ts,
  * read from the same rules, nothing stored).
  */

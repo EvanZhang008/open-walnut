@@ -7,7 +7,7 @@ import { defineOp, getOp } from './registry.js'
 import { withOutcome } from './outcome.js'
 import {
   THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageWords, receiptBase, repliesShownWhole,
-  threadRead, threadReceipt, type Page, type ThreadLike,
+  threadRead, threadReceipt, unreadRead, type Page, type ThreadLike,
 } from './org-answer-shapes.js'
 import { LIST_STATES, PAGE_IDS_MAX, PAGE_THREADS_MAX, pageQuery, rowOf, threadsPage, type PageAsk } from './threads-page.js'
 import { CONTENT_MAX_CHARS, agentAnswer } from './answer.js'
@@ -191,6 +191,7 @@ function threadGetAnswer(result: unknown, args: Record<string, unknown>, cap: nu
   if (!t?.id) return result
   const total = Array.isArray(t.messages) ? t.messages.length : 0
   if (typeof args.message === 'string') return threadMessageAnswer(r, t, args, cap)
+  if (args.unread && t.unread_here) return threadUnreadAnswer(r, t, args.unread, cap)
   const build = (limit: number, bodyMax: number) => {
     const view = threadRead(t, { limit, bodyMax })
     const earlier = typeof view.earlier_messages === 'number' ? view.earlier_messages : 0
@@ -215,6 +216,33 @@ function threadGetAnswer(result: unknown, args: Record<string, unknown>, cap: nu
 }
 
 /**
+ * Thread_get with `unread`: each message he has not read, whole, in time order, with his words it stands under, and the `covers` that
+ * settles exactly these. What does not fit is named with the call that goes on after the last one shown, never cut or left out unsaid
+ * (2026-12-28: one summary over 19 replies lost 12 points of replies its writer was never shown).
+ */
+function threadUnreadAnswer(r: Record<string, unknown>, t: ThreadLike, unread: unknown, cap: number): unknown {
+  const here = t.unread_here!, from = typeof unread === 'string' ? here.read.findIndex((x) => x.id === unread) + 1 : 0
+  // The one it goes on after is read by now, or is no message here: nothing is skipped, so it starts over, and says so.
+  const again = typeof unread === 'string' && !from && here.read.length ? `${unread} is not among what he has not read now, so this starts at the first. ` : ''
+  const build = (n: number) => {
+    const left = here.read.length - from - n, last = here.read[from + n - 1]
+    return {
+      ...receiptBase(r),
+      thread: { ...threadReceipt(t), ...unreadRead(t, from, n) },
+      next: again + (left
+        ? `${left} more he has not read: thread_get {"id":"${t.id}","unread":"${last?.id}"}. Read them before you write one reply over all.`
+        : here.read.length ? `One reply that says all of these: thread_update {"id":"${t.id}","reply":"...","covers":"${here.covers}"}.` : 'He has read everything here.'),
+    }
+  }
+  let n = here.read.length - from
+  const over = () => JSON.stringify(build(n)).length > pageBudget(cap)
+  while (n > 1 && over()) n--
+  const page = build(n)
+  // One message alone with no room here is cut by the answer's cap (answer.ts): it is said, with what holds it whole.
+  return n === 1 && over() ? { ...page, next: `${here.read[from]!.id} may be cut here: thread_get {"id":"${t.id}","_full":true} holds it whole. ${page.next}` } : page
+}
+
+/**
  * Thread_get with `message`: that message whole, up to THREAD_GET_MAX. His words
  * and the answer (each at most THREAD_ANSWER_MAX, 16,000) may not fit together; then his words come whole and the answer
  * is left out, with its length and the call that reads it whole (`part: "answer"`), never cut.
@@ -236,19 +264,20 @@ function threadMessageAnswer(r: Record<string, unknown>, t: ThreadLike, args: Re
 defineOp({
   name: 'thread_get',
   title: 'Read one Thread',
-  description: 'One of your Threads by id, open or closed (see thread_list): its state, status5 (its status as his page says it), ask, summary (reply), tasks and its newest messages (the user\'s words and your answer, '
-    + `each cut to body_max, each with its tm- id; an answer repeated under several messages is named once). message reads one message whole (part: only his words or only the answer); "_full": true the whole thread as stored.`,
+  description: 'One of your Threads by id, open or closed: its state, status5 (his page\'s status), ask, summary (reply), tasks and its newest messages (the user\'s words and your answer, '
+    + `each cut to body_max, each with its tm- id). message reads one message whole (part: only his words or only the answer); "_full": true the whole thread as stored.`,
   input: {
     id: THREAD_ID.describe('The thread (th-...)'),
-    limit: z.number().int().min(1).max(200).optional().describe(`The newest this many messages (default ${THREAD_GET_MESSAGES})`),
-    body_max: z.number().int().min(100).max(16000).optional().describe(`Characters of each message and answer (default ${THREAD_BODY_MAX})`),
+    limit: z.number().int().min(1).max(200).optional().describe(`Newest messages (default ${THREAD_GET_MESSAGES})`),
+    body_max: z.number().int().min(100).max(16000).optional().describe(`Characters of each (default ${THREAD_BODY_MAX})`),
     message: z.string().regex(/^tm-[a-f0-9]{6,32}$/).optional().describe('Only this message, whole'),
-    part: z.enum(['text', 'answer']).optional().describe('With message: only his words, or only the answer'),
+    unread: z.union([z.boolean(), z.string().max(40)]).optional().describe('true: only what he has not read, whole; an id: go on after it'),
+    part: z.enum(['text', 'answer']).optional().describe('With message: his words or the answer only'),
     task: TASK_ARG,
   },
   handler: async (args, call, caller) => {
     const id = await ownTask(args, call)
-    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
+    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}${args.unread ? '?unread=1' : ''}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
     const t = body.thread
     const messages = (t.messages ?? []) as Array<{ id: string; at: string; answer?: { at: string } }>
     if (typeof args.message === 'string' && !messages.some((m) => m.id === args.message)) {

@@ -125,7 +125,7 @@ export type BoxStatus5 = MessageStatus5;
 /** A box as it is worked out: `works`, he waits for an answer the node is at work on, is served as no word. */
 type Drawn5 = BoxStatus5 | 'works';
 export const OPENER_KEY = 'opener';
-const SUMMARY_KEY = 'description';
+export const SUMMARY_KEY = 'description';
 
 type HeldChoices = HeldMark & { options?: ReadonlyArray<unknown> };
 /** A thread's choices as this rule reads them: its own options, or those of the letter or the Board choice it holds. */

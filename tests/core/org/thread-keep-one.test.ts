@@ -46,7 +46,7 @@ const unseen = (t: OrgThread): string[] => sweepUnseen(t, NOW).map((u) => u.id)
 
 describe('coversRefusal', () => {
   const t = () => filed(three()).threads[0]!
-  const no = (covers: string, reply = 'All of it.', of = t()) => coversRefusal(of, new Set(), NOW, covers, reply)
+  const no = (covers: string, reply = 'All of it.', of = t()) => coversRefusal(of, NOW, covers, reply)
   it('lets a reply cover what is unread up to the time it names, and refuses when a result came after', () => {
     expect(no(day(4, 5))).toBeNull()
     expect(no(day(3, 5))).toMatchObject({ stale: true, message: expect.stringContaining(`"covers": "${day(4, 5)}"`) })

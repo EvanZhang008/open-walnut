@@ -18,6 +18,7 @@ import { isOpenerCopy } from '../core/org/thread-message-fields.js'
 import { askBesideReply, waitingDecision } from '../core/org/kept-served.js'
 import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
 import { answerTo, cardSays } from '../core/org/thread-said.js'
+import type { UnreadWords } from '../core/org/unread-here.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
 // this was written, so `cut` below builds on cutMark directly; move it onto answer-text.ts once it lands.
@@ -121,6 +122,8 @@ export type ThreadLike = Partial<OrgThread> & {
   id: string; owner?: unknown; shown?: boolean; askedIn?: { task?: string; title?: string }
   /** The group his view draws it in, and why, while the read carries them (core/org/thread-group-fields.ts). */
   group?: string; stands?: string; why?: string; unread?: string[]; unreadTotal?: number
+  /** Asked with `unread`: what he has not read, whole (core/org/unread-here.ts), and the `covers` that settles it. */
+  unread_here?: { read: UnreadWords[]; told: UnreadWords[]; covers: string }
   /** threads_conversation_status: its five-status and each message's, as the route judged them (core/org/thread-status5.ts). */
   status5?: Status5
 }
@@ -268,6 +271,26 @@ const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }, s5?:
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */
 /** Thread_get's most: one whole message (his words, or its answer: each up to THREAD_ANSWER_MAX, 16,000), both where they fit. */
 export const THREAD_GET_MAX = ANSWER_CEILING_CHARS
+
+/** His words an unread message stands under, as thread_get {"unread": true} gives them: enough to head an answer with. */
+const ASKED_MAX = 400
+
+/** `n` of the messages he has not read, from the `from`th on: each whole, with its Request's number and his words; `told`: words that only tell how the work goes, which the same covers settles. */
+export function unreadRead(t: ThreadLike, from: number, n: number): Obj {
+  const here = t.unread_here!, his = new Map((t.messages ?? []).map((m) => [m.id, m] as const))
+  const said = new Set<string>()
+  const row = (x: UnreadWords): Obj => {
+    const m = x.under ? his.get(x.under) : undefined, of = m && requestOn(m as Parameters<typeof requestOn>[0])
+    // His words once: the next replies under them name the same request.
+    const asked = m && !said.has(m.id) ? { he_wrote: cut(m.text, ASKED_MAX) } : {}
+    if (m) said.add(m.id)
+    return { id: x.id, at: x.at, ...(of ? { request: `#${of.req}`, ...(of.reqNode ? { node: of.reqNode } : {}) } : {}), ...(m ? { under: m.id, ...asked } : { on: 'the first post' }), text: x.text }
+  }
+  return {
+    ...(here.read.length && from + n >= here.read.length ? { covers: here.covers } : {}), unread_total: here.read.length, unread: here.read.slice(from, from + n).map(row),
+    ...(here.told.length ? { told: here.told.map((x) => ({ id: x.id, at: x.at, text: cut(x.text, ASKED_MAX) })) } : {}),
+  }
+}
 
 /** Which of one message thread_get shows whole: both, his words only, or the answer only. */
 export type MessagePart = 'both' | 'text' | 'answer'
