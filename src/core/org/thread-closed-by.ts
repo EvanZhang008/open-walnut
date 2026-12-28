@@ -98,10 +98,10 @@ export const closedByHim = (t: Closable): boolean => closedBy(t) === 'him';
  * open, so the turn-end rule does not close it (a later completion of its task still may). Without this the next turn's end closed it again within the hour, for the very
  * reasons it was closed the first time (2026-12-28). A session's own close still goes through. Pure.
  */
-export function openedByHim(t: Pick<OrgThread, 'reopenedByHim' | 'messages' | 'reply' | 'replyAt'>): boolean {
+export function openedByHim(t: Pick<OrgThread, 'reopenedByHim' | 'messages' | 'replyAt'>): boolean {
   const at = t.reopenedByHim;
   if (!at) return false;
-  return !(t.reply && (t.replyAt ?? '') > at) && !t.messages.some((m) => m.at > at || (m.answer?.at ?? '') > at);
+  return (t.replyAt ?? '') <= at && !t.messages.some((m) => m.at > at || (m.answer?.at ?? '') > at);
 }
 
 /** Fields a reopen takes off: the close, the node's done mark (thread-done-kind.ts), whose state it was (lineState), and why it opened the time before. */
