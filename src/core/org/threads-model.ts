@@ -113,7 +113,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 // A reply he wrote himself, and one still on its way: one rule each, kept with the answer facts (thread-answer-facts.ts personsReply, deliveryOpen).
 export { deliveryOpen, personsReply } from './thread-answer-facts.js';
 import { cardAsksHim, reopenSettled, settledByWalnut } from './thread-settle.js';
-import { endedInHisWords } from './held-thread-model.js';
+import { endedInHisWords } from './his-ended-words.js';
 import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';

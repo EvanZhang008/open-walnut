@@ -44,7 +44,7 @@ import { ofItem } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { sameDecisionExactly } from './ask-alike.js';
 import { endedMoot } from './held-marks.js';
-import { endedInHisWords } from './held-thread-model.js';
+import { endedInHisWords } from './his-ended-words.js';
 import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK, fillsRoom } from './thread-answer-max.js';

@@ -11,7 +11,7 @@
   "src/core/org/choice-thread-model.ts": {"answer_read":2},
   "src/core/org/held-ask-view.ts": {"summary_read":3,"summary_written":1},
   "src/core/org/held-over.ts": {"summary_read":2},
-  "src/core/org/held-thread-model.ts": {"summary_read":3,"summary_written":1},
+  "src/core/org/held-thread-model.ts": {"summary_read":2,"summary_written":1},
   "src/core/org/kept-served.ts": {"summary_written":1,"summary_read":2},
   "src/core/org/letter-thread-model.ts": {"summary_written":1},
   "src/core/org/news-ends-snooze.ts": {"summary_read":1,"answer_read":1},

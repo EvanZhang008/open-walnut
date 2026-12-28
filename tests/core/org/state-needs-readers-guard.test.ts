@@ -104,13 +104,16 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-reply.ts': [1, 'own'],
   'src/core/org/thread-requests-ack.ts': [1, 'own'],
   'src/core/org/thread-requests-also.ts': [2, 'line'],
-  'src/core/org/thread-requests-replies.ts': [9, 'move'],
+  // One of them: a question asked by this write under words of his own, which are filed as his first, never as its text.
+  'src/core/org/thread-requests-replies.ts': [10, 'move'],
   'src/core/org/thread-requests-write.ts': [11, 'move'],
   'src/core/org/thread-requests.ts': [4, 'judge'],
   'src/core/org/thread-return.ts': [4, 'move'],
   'src/core/org/thread-settle.ts': [2, 'judge'],
   'src/core/org/thread-status5.ts': [6, 'judge'],
   'src/core/org/thread-subject-pairs.ts': [3, 'own'],
+  // His own words over the question the card itself asks are that question's text, on an old card; over one left open beside them they are not.
+  'src/core/org/thread-summary-said.ts': [1, 'words'],
   'src/core/org/thread-supersede.ts': [2, 'judge'],
   'src/core/org/thread-sweep.ts': [1, 'words'],
   'src/core/org/thread-take-back.ts': [1, 'move'],

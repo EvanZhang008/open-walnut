@@ -24,6 +24,7 @@ import type { OrgThread } from './threads-model.js';
 import type { Described } from './thread-reply-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { validReplies } from './thread-requests.js';
+import { cardSays } from './thread-said.js';
 import { firstSentenceLatest } from '../../lib/thread-latest.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
@@ -102,12 +103,13 @@ export function opAskedThisTurn(t: Pick<OrgThread, 'id' | 'state' | 'needsAt' | 
  * a restart the mark of the very write that asked, which holds its turn's end (turn-wrote.ts). Pure but for the memory.
  */
 export function saidThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'turnWrites' | 'opener' | 'messages'>>, op?: TurnBound): boolean {
-  if (!op || !t.reply || !t.replyAt) return false;
-  const line = lineWrote.get(`${t.id}@${t.replyAt}`);
+  const says = op && cardSays(t);
+  if (!op || !says?.at) return false;
+  const line = lineWrote.get(`${t.id}@${says.at}`);
   if (line) return line === turnOf(op);
   // No turn before it known: the session's first turn, or all it holds is one turn's, as opWroteThisTurn reads it.
-  if (!op.since) return t.reply_sid === op.sid;
-  if (t.replyAt <= op.since) return false;
+  if (!op.since) return says.sid === op.sid;
+  if (says.at <= op.since) return false;
   const asks = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask' && !r.acted);
   const write = asks.at(-1)?.write, mark = write ? t.turnWrites?.find((w) => (w.row ?? w.call) === write) : undefined;
   return !mark || mark.at > op.since;
