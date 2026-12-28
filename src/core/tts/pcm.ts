@@ -52,6 +52,29 @@ export function l16ToWav(pcm: Uint8Array, format: L16Format): Uint8Array {
   return out;
 }
 
+/** The samples of a 16-bit PCM WAV file as big-endian L16, and their format; null for any other file. */
+export function wavPcm(wav: Uint8Array): { pcm: Uint8Array; format: L16Format } | null {
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const tag = (at: number) => String.fromCharCode(...wav.subarray(at, at + 4));
+  if (wav.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let format: L16Format | null = null;
+  for (let at = 12; at + 8 <= wav.byteLength;) {
+    const size = view.getUint32(at + 4, true);
+    if (tag(at) === 'fmt ' && size >= 16 && at + 24 <= wav.byteLength) {
+      if (view.getUint16(at + 8, true) !== 1 || view.getUint16(at + 22, true) !== 16) return null;
+      format = { channels: view.getUint16(at + 10, true), rate: view.getUint32(at + 12, true) };
+    } else if (tag(at) === 'data') {
+      if (!format || !format.channels || !format.rate) return null;
+      const data = wav.subarray(at + 8, at + 8 + size);
+      const pcm = new Uint8Array(data.byteLength - (data.byteLength % 2));
+      for (let i = 0; i < pcm.byteLength; i += 2) { pcm[i] = data[i + 1]!; pcm[i + 1] = data[i]!; }
+      return { pcm, format };
+    }
+    at += 8 + size + (size % 2);
+  }
+  return null;
+}
+
 /**
  * The whole frames at the start of `bytes` as float samples in [-1, 1), one array
  * per channel; `used` is how many bytes they took (a frame cut across two network

@@ -33,6 +33,8 @@ export interface TtsRequest {
    * then answers once its first audio is made instead of once the piece is whole.
    */
   stream?: boolean;
+  /** How fast it is read, 1 as the voice makes it (speed.ts). */
+  speed?: number;
   /**
    * Said by an engine whose backend is held by its model's load or by its own earlier piece: the
    * caller's first-audio budget waits until `ahead` settles, so the time queued
@@ -68,6 +70,8 @@ export interface TtsEngine {
    * plays while the rest is made).
    */
   streams?: boolean;
+  /** It makes its speech at `speed` itself, or as near as it can: the speed it then speaks at. Without it the sound is stretched (speed.ts). */
+  ownSpeed?(speed: number): number;
   synthesize(req: TtsRequest): Promise<TtsAudio>;
 }
 

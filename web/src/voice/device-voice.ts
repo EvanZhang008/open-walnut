@@ -16,7 +16,7 @@ const VOICES_WAIT_MS = 1_500;
 let waited = false;
 
 /** What says `text` on this device, or null when no voice of its own can; at once when the voices are listed. */
-export function deviceUtterance(text: string, language: string): SpeechSynthesisUtterance | null | Promise<SpeechSynthesisUtterance | null> {
+export function deviceUtterance(text: string, language: string, speed = 1): SpeechSynthesisUtterance | null | Promise<SpeechSynthesisUtterance | null> {
   if (typeof speechSynthesis === 'undefined') return null;
   const made = (voices: readonly SpeechSynthesisVoice[]): SpeechSynthesisUtterance | null => {
     const voice = pickVoice(voices, language);
@@ -24,6 +24,7 @@ export function deviceUtterance(text: string, language: string): SpeechSynthesis
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = language;
     utterance.voice = voice;
+    if (speed !== 1) utterance.rate = speed;
     return utterance;
   };
   const voices = speechSynthesis.getVoices();

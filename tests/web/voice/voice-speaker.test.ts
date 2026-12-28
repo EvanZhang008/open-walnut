@@ -423,6 +423,15 @@ async function answerStream(i: number, stream: ReturnType<typeof pcmStream>): Pr
 }
 
 describe('a streamed piece (the local voice, audio/L16)', () => {
+  it('sound that comes faster counts as long as it is at the voice\'s own speed, pauses too: where a broken piece goes on from is worked out from both', async () => {
+    const s = pcmStream()
+    const feed = new PcmFeed(s.body, { rate: 1000, channels: 1 }, undefined, 2)
+    s.push(400); s.push(60, 0); s.push(100); s.end()
+    await feed.done
+    expect(feed.seconds).toBeCloseTo(1.12)
+    expect(feed.pauses).toBe(1)
+  })
+
   it('plays as it arrives: runs back to back, a run after a gap from now, done only after the stream ended and its last buffer did', async () => {
     const outcome = vi.fn()
     void speaker.enqueue(reply('One.')).then(outcome)

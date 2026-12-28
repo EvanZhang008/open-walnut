@@ -32,6 +32,7 @@ import {
 } from './local-voice.js';
 import { log } from '../../logging/index.js';
 import { l16ToWav, parseL16 } from './pcm.js';
+import { atSpeed, voiceSpeed } from './speed.js';
 
 export { TtsError } from './types.js';
 export type { TtsEngineId } from './types.js';
@@ -51,6 +52,8 @@ export interface TtsStatus {
   engines: Array<TtsEngineStatus | LocalVoiceStatus>;
   /** The languages read by another engine than `engine` (`zh` and `en`: the local voice), while that holds. */
   byLanguage?: Record<string, TtsEngineId>;
+  /** How fast answers are read, 1 as the voice makes it (`tts.speed`). */
+  speed: number;
 }
 
 const elevenLabsKey = elevenLabsAccountKey;
@@ -71,7 +74,7 @@ export function ttsStatus(config: Config, facts: LocalVoiceFacts = localVoiceFac
   const local = localVoiceStatus(config, facts, qwen);
   const zh = zhEngineFor(config, engine, facts, qwen);
   const own = zh === 'qwen' ? local.languages : ['zh'];
-  return { engine, engines: [elevenlabs, device, local], ...(zh !== engine ? { byLanguage: Object.fromEntries(own.map((l) => [l, zh])) } : {}) };
+  return { engine, speed: voiceSpeed(config), engines: [elevenlabs, device, local], ...(zh !== engine ? { byLanguage: Object.fromEntries(own.map((l) => [l, zh])) } : {}) };
 }
 
 /**
@@ -183,6 +186,9 @@ export function voiceUsed(engine: TtsEngine, language?: string): string {
   return engine.voiceFor?.(language) ?? engine.voice;
 }
 
+/** A piece's speech, what read it, and the speed it is heard at. */
+export type Spoken = TtsAudio & { cached: boolean; engine: TtsEngine; speed: number };
+
 /** How long an engine may take to start answering a piece, each engine its own. */
 export const SPEAK_DEADLINE_MS = 20_000;
 /** A failure this soon is tried again: the client waits 60 s in all for a piece to start (web/src/api/voice.ts). */
@@ -207,7 +213,7 @@ export async function speakWithFallback(
   engines: PieceEngines,
   req: TtsRequest,
   deadlineMs = SPEAK_DEADLINE_MS,
-): Promise<TtsAudio & { cached: boolean; engine: TtsEngine }> {
+): Promise<Spoken> {
   const { engine, fallback } = engines;
   if (!engine) throw new TtsError('No voice engine on this server: the device speaks with its own voice', 503, 'tts_unavailable');
   // A streamed piece plays while the rest is made: its length is no reason to skip the engine.
@@ -237,7 +243,7 @@ export async function speakWithFallback(
  * the caller's own signal still ends it). A try cut by its deadline is
  * `tts_unavailable`, never a cancel, so the fallback reads the piece.
  */
-async function speakWithin(engine: TtsEngine, req: TtsRequest, ms: number): Promise<TtsAudio & { cached: boolean }> {
+async function speakWithin(engine: TtsEngine, req: TtsRequest, ms: number): Promise<Omit<Spoken, 'engine'>> {
   const deadline = new AbortController();
   let timer: NodeJS.Timeout | undefined = setTimeout(() => deadline.abort(), ms);
   let settled = false;
@@ -253,7 +259,10 @@ async function speakWithin(engine: TtsEngine, req: TtsRequest, ms: number): Prom
     });
   };
   try {
-    return await speak(engine, { ...req, signal, deadlineMs: ms, queuedBehind });
+    const wanted = req.speed ?? 1;
+    const speed = engine.ownSpeed?.(wanted) ?? wanted;
+    const audio = await speak(engine, { ...req, speed, signal, deadlineMs: ms, queuedBehind });
+    return { cached: audio.cached, ...(engine.ownSpeed ? { ...audio, speed } : atSpeed(audio, speed)) };
   } catch (err) {
     if (deadline.signal.aborted && !req.signal?.aborted) {
       throw new TtsError(`The ${engine.id} voice did not answer within ${Math.round(ms / 1000)}s`, 503, 'tts_unavailable');
@@ -278,7 +287,7 @@ registerMemoryHolder({
 });
 
 function cacheKey(engine: TtsEngine, req: TtsRequest): string {
-  return [engine.id, engine.model, voiceUsed(engine, req.language), req.language ?? '', req.text].join('\u0000');
+  return [engine.id, engine.model, voiceUsed(engine, req.language), req.language ?? '', engine.ownSpeed ? req.speed ?? 1 : 1, req.text].join('\u0000');
 }
 
 function remember(key: string, mime: string, bytes: Uint8Array): void {

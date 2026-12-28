@@ -150,6 +150,8 @@ export interface SpeakerOptions {
   onNoVoice?: () => void;
   /** The answer goes through a gain of its own, so `duck()` can turn it down for a moment (answer-duck.ts). */
   duck?: boolean;
+  /** How fast the device's own voice reads (the server's voice comes at its speed). */
+  speed?: number;
   /** How long a piece is waited for (broken-piece.ts); a test makes it short. */
   waits?: Waits;
 }
@@ -242,6 +244,8 @@ export class VoiceSpeaker {
   private readonly level: DuckGain | null;
   private readonly cue: WaitingCue;
   private deviceSpeaking = false;
+  /** See SpeakerOptions.speed. */
+  private speed: number;
   /** A language another server voice reads (`zh: 'qwen'`, the local voice), while it works. */
   private byLanguage: Record<string, TtsEngineId>;
   /** Misses in a row of each language's own voice (see OWN_VOICE_MAX_MISSES). */
@@ -284,6 +288,7 @@ export class VoiceSpeaker {
   private readonly opts: SpeakerOptions = {},
 ) {
   this.engine = engine;
+  this.speed = opts.speed ?? 1;
   this.byLanguage = { ...byLanguage };
   this.out = ctx.createAnalyser();
   this.out.fftSize = 2048;
@@ -347,7 +352,8 @@ export class VoiceSpeaker {
    * What the server says of the local voice now, for the next answers: named, it reads them; turned
    * off, it is not waited for. Merely not named is neither (a restart names none for a moment).
    */
-  localVoiceNow(status: Pick<VoiceStatus, 'engines' | 'byLanguage'>): void {
+  localVoiceNow(status: Pick<VoiceStatus, 'engines' | 'byLanguage' | 'speed'>): void {
+    this.speed = status.speed ?? this.speed;
     const state = status.engines?.find((e) => e.id === 'qwen')?.state;
     if (state === 'off' || state === 'not-chosen') {
       for (const [lang, id] of Object.entries(this.byLanguage)) if (id === 'qwen') delete this.byLanguage[lang];
@@ -517,8 +523,9 @@ export class VoiceSpeaker {
           if (run === this.run && (loading ? performance.now() - since >= LOADING_AFTER_MS : item.broke || item.missed)) this.opts.onWaiting?.(loading);
         }, WAITING_AFTER_MS);
         try {
-          const { audio, readBy } = await item.audio!.finally(() => clearInterval(waiting));
+          const { audio, readBy, speed = 1 } = await item.audio!.finally(() => clearInterval(waiting));
           if (run !== this.run) return;
+          if (this.playing) this.playing.seconds /= speed;
           // Before the next piece is fetched: it names this turn's voice.
           if (this.holds(item, readBy)) {
             // The next piece's audio comes while this one plays: after its stream ended, for a streamed one.
@@ -926,7 +933,8 @@ export class VoiceSpeaker {
   /** Answers whether it said the piece to its end (false: no voice here, it gave up, or it never reported an end). */
   private async sayOnDevice(item: Queued, run: number): Promise<boolean> {
     const { text, language } = item;
-    const made = deviceUtterance(text, language);
+    if (this.playing) this.playing.seconds = estimatedSeconds(text) / this.speed;
+    const made = deviceUtterance(text, language, this.speed);
     const utterance = made instanceof Promise ? await made : made;
     if (run !== this.run) return false;
     if (!utterance) {
@@ -939,7 +947,7 @@ export class VoiceSpeaker {
       const end = (whole: boolean) => { clearTimeout(watchdog); this.deviceSpeaking = false; if (this.wake === done) this.wake = null; resolve(whole); };
       const done = () => end(false);
       // Chrome drops long utterances without an end event, and a muted test page never speaks.
-      const watchdog = setTimeout(done, estimatedSeconds(text) * 1600 + 2000);
+      const watchdog = setTimeout(done, (estimatedSeconds(text) / this.speed) * 1600 + 2000);
       this.wake = done;
       utterance.onend = () => end(true);
       utterance.onerror = done;

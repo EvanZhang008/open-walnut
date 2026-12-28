@@ -1033,6 +1033,7 @@ export function useVoiceConversation(
         roundRef.current = null;
         log.info('voice', 'round timings', { sessionId: sessionRef.current, engine: speakerRef.current?.currentEngine ?? tts, ...round.marks });
       }, {
+        speed: status?.speed,
         sessionId: () => sessionRef.current,
         onCutOff: ({ text, begun }) => {
           if (genRef.current !== gen) return;

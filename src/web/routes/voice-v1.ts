@@ -2,7 +2,7 @@
  * /api/v1 voice output: the words voice mode says and the speech it plays, for
  * every client (the web's voice mode, and the phone's).
  *
- *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, ack, ackHold }
+ *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, speed, ack, ackHold }
  *                                     (`?warm=ack` also readies the acknowledgement's model, never the local voice)
  *   POST /voice/warmup              → the same status, at once; loads the local voice in the background
  *   POST /voice/ack    { text, before?, said?, busy?, sessionId?, messageId? }
@@ -12,7 +12,8 @@
  *   POST /voice/speak  { text, language?, previousText?, nextText?, stream?, engine?, voice? }
  *                                   → 200 audio/mpeg (ElevenLabs, streamed as it is made) or audio/wav (the local voice, whole);
  *                                     with stream: true the local voice answers audio/L16 as it is made.
- *                                     Headers: X-Walnut-Tts-Engine (`<engine>/<model>`), X-Walnut-Tts-Voice, X-Walnut-Tts-Cached
+ *                                     Headers: X-Walnut-Tts-Engine (`<engine>/<model>`), X-Walnut-Tts-Voice, X-Walnut-Tts-Cached,
+ *                                     X-Walnut-Tts-Speed (the speed it is heard at: `tts.speed`, read at every piece)
  *   POST /sessions/:id/voice/cut { heard }
  *                                   → { ok: true }: the person cut the reading of this session's answer short
  *
@@ -92,6 +93,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { prepareSpokenPiece, prepareSpokenText } from '../../core/tts/spoken-text.js'
 import { enginesFor, isTtsError, speakWithFallback, ttsStatus, voiceUsed, PIN_ENGINE_IDS, SPEAK_DEADLINE_MS, type VoicePin } from '../../core/tts/index.js'
+import { voiceSpeed } from '../../core/tts/speed.js'
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { voiceAckAvailable, warmVoiceAck, writeVoiceAck } from '../../core/sessions/voice-ack.js'
@@ -244,7 +246,8 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
   try {
     const { getConfig } = await import('../../core/config-manager.js')
     const language = optionalString(body.language, 20)
-    const engines = enginesFor(await getConfig(), language, {}, pin)
+    const config = await getConfig()
+    const engines = enginesFor(config, language, {}, pin)
     if (!engines.engine) {
       sendError(res, 503, 'tts_unavailable', 'No voice engine on this server: the device speaks with its own voice')
       return
@@ -255,6 +258,7 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
       previousText: optionalString(body.previousText, MAX_PIECE_CHARS),
       nextText: optionalString(body.nextText, MAX_PIECE_CHARS),
       signal: abort.signal,
+      speed: voiceSpeed(config),
       ...(body.stream === true ? { stream: true } : {}),
     }, SPEAK_DEADLINE_MS)
     const engine = audio.engine
@@ -267,8 +271,9 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
     const voice = voiceUsed(engine, language)
     res.setHeader('X-Walnut-Tts-Voice', encodeURIComponent(voice))
     res.setHeader('X-Walnut-Tts-Cached', audio.cached ? '1' : '0')
+    res.setHeader('X-Walnut-Tts-Speed', String(audio.speed))
     res.flushHeaders()
-    log.web.info('tts speak', { engine: engine.id, model: engine.model, voice, ...(pin ? { pin: pin.engine } : {}), chars: text.length, cached: audio.cached, firstMs: Date.now() - since, mime: audio.mime })
+    log.web.info('tts speak', { engine: engine.id, model: engine.model, voice, ...(pin ? { pin: pin.engine } : {}), chars: text.length, speed: audio.speed, cached: audio.cached, firstMs: Date.now() - since, mime: audio.mime })
     const stream = Readable.fromWeb(audio.body as import('node:stream/web').ReadableStream<Uint8Array>)
     // pipeline, not pipe: a client that goes away destroys the source too, which
     // cancels the engine's stream (the daemon stops the piece, the engine is free).

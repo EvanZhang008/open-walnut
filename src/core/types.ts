@@ -2559,6 +2559,8 @@ export interface Config {
     qwen_voice?: string;
     /** Qwen3-TTS model (an mlx-community repo). Default: the 0.6B Base 8-bit model, after a fixed recording of Uncle_Fu. */
     qwen_model?: string;
+    /** How fast answers are read: 0.5 to 2, 1 (the default) as the voice makes it; the pitch stays (src/core/tts/speed.ts). */
+    speed?: number;
     /** The local voice daemon's port (default 7895), for an opted-in isolated server kept apart. */
     qwen_port?: number;
   };

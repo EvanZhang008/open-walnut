@@ -40,7 +40,7 @@ export class PcmFeed {
   private reader: ReadableStreamDefaultReader<Uint8Array>;
   private settleFirst!: { resolve: () => void; reject: (err: unknown) => void };
 
-  constructor(body: ReadableStream<Uint8Array>, readonly format: L16Format, signal?: AbortSignal) {
+  constructor(body: ReadableStream<Uint8Array>, readonly format: L16Format, signal?: AbortSignal, private readonly speed = 1) {
     this.firstAudio = new Promise<void>((resolve, reject) => { this.settleFirst = { resolve, reject }; });
     this.firstAudio.catch(() => {});
     this.done = new Promise<void>((resolve) => { this.settleDone = resolve; });
@@ -56,9 +56,9 @@ export class PcmFeed {
     return this.failure;
   }
 
-  /** The sound that came so far. */
+  /** The sound that came so far, as long as it is at the voice's own speed. */
   get seconds(): number {
-    return this.frames / this.format.rate;
+    return (this.frames / this.format.rate) * this.speed;
   }
 
   /** The pauses heard in it so far, one it ends in included. */
@@ -121,7 +121,7 @@ export class PcmFeed {
 
   private listen(samples: Float32Array): void {
     this.frames += samples.length;
-    const long = PAUSE_S * this.format.rate;
+    const long = (PAUSE_S / this.speed) * this.format.rate;
     for (const x of samples) {
       if (x !== 0) this.quiet = 0;
       else if (this.quiet !== null && this.quiet < long && ++this.quiet >= long) this.pauseCount++;

@@ -35,7 +35,7 @@ const L16 = 'audio/L16; rate=24000; channels=1'
 let server: HttpServer
 let port: number
 
-interface Plan { firstMs?: number; gapMs?: number; chunks?: number; breakAfter?: number; /** Pieces it refuses first: its model still loads. */ loading?: number }
+interface Plan { firstMs?: number; gapMs?: number; chunks?: number; breakAfter?: number; /** Each chunk said this many times over: enough sound to change its speed. */ times?: number; /** Pieces it refuses first: its model still loads. */ loading?: number }
 
 /** A local voice that streams `chunks` 4-byte chunks (two big-endian samples each), as its plan says. */
 function localVoice(plan: () => Plan): TtsEngine & { reqs: TtsRequest[]; cancels: number } {
@@ -46,7 +46,7 @@ function localVoice(plan: () => Plan): TtsEngine & { reqs: TtsRequest[]; cancels
       reqs.push(req)
       const p = plan()
       if (p.loading) { p.loading--; throw new TtsError('The local voice is still loading', 503, 'tts_unavailable') }
-      const chunk = (i: number) => { const b = Buffer.alloc(4); b.writeInt16BE((i + 1) * 1000, 0); b.writeInt16BE(-(i + 1) * 1000, 2); return new Uint8Array(b) }
+      const chunk = (i: number) => { const b = Buffer.alloc(4); b.writeInt16BE((i + 1) * 1000, 0); b.writeInt16BE(-(i + 1) * 1000, 2); return new Uint8Array(Buffer.concat(Array(p.times ?? 1).fill(b))) }
       if (!req.stream) return { mime: 'audio/wav', body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([0x52, 0x49, 0x46, 0x46])); c.close() } }) }
       // Resolves at the first audio, as the real engine does; a deadline before it is the caller's abort.
       await new Promise<void>((resolve, reject) => {
@@ -134,6 +134,25 @@ describe('/api/v1/voice/speak stream: true', () => {
     expect(wav.readUInt32LE(40)).toBe(16)
     expect([0, 1, 6, 7].map((i) => wav.readInt16LE(44 + i * 2))).toEqual([1000, -1000, 4000, -4000])
     expect(qwen.reqs).toHaveLength(1)
+  })
+
+  it('reads at the speed of the settings, changed between two pieces, and Replay at the new one needs no new speech', async () => {
+    plan = { chunks: 4, times: 3_000 }
+    const { updateConfig } = await import('../../src/core/config-manager.js')
+    const say = async (text: string) => {
+      const res = await post({ text, language: 'zh-CN', stream: true })
+      return { speed: res.headers.get('x-walnut-tts-speed'), type: res.headers.get('content-type'), bytes: (await res.arrayBuffer()).byteLength }
+    }
+    expect(await say('one')).toEqual({ speed: '1', type: L16, bytes: 48_000 })
+    await updateConfig({ tts: { speed: 1.25 } })
+    try {
+      expect(await say('two')).toEqual({ speed: '1.25', type: L16, bytes: 38_400 })
+      expect(await say('one')).toEqual({ speed: '1.25', type: 'audio/wav', bytes: 38_444 })
+      expect(qwen.reqs).toHaveLength(2)
+      expect((await (await fetch(`http://localhost:${port}/api/v1/voice/status`)).json() as { speed: number }).speed).toBe(1.25)
+    } finally {
+      await updateConfig({ tts: { speed: 1 } })
+    }
   })
 
   it('no first audio within the local voice\'s budget: the usual engine reads the piece', async () => {

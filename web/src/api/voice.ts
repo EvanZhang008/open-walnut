@@ -21,6 +21,8 @@ export interface VoiceStatus {
   }[];
   /** The languages read by another engine than `engine` (`zh: 'qwen'`), while that holds. */
   byLanguage?: Record<string, TtsEngineId>;
+  /** How fast answers are read (1: as the voice makes it). Absent on an older server. */
+  speed?: number;
   /** The server can write the quick acknowledgement (`voiceAck`). Absent on an older server. */
   ack?: boolean;
 }
@@ -52,6 +54,8 @@ export interface ReadBy {
 export interface SpokenPiece {
   audio: ArrayBuffer | PcmFeed;
   readBy: ReadBy | null;
+  /** The speed it is heard at (1: as the voice makes it). */
+  speed?: number;
 }
 
 /** One piece to speak; `engine` and `voice` pin it to what read an earlier piece of the same answer. */
@@ -182,16 +186,17 @@ export async function speakPiece(
       throw new SpeakError(message, res.status, res.status === 503 || code === 'tts_unavailable' || code === 'tts_quota', code);
     }
     const readBy = readByOf(res.headers);
+    const speed = Number(res.headers.get('x-walnut-tts-speed')) || 1;
     const pcm = parseL16(res.headers.get('content-type'));
     if (!pcm || !res.body) {
       try {
-        return { audio: await res.arrayBuffer(), readBy };
+        return { audio: await res.arrayBuffer(), readBy, speed };
       } catch (err) {
         if (deadline.signal.aborted && !signal?.aborted) throw late();
         throw err;
       }
     }
-    const feed = new PcmFeed(res.body, pcm, limit);
+    const feed = new PcmFeed(res.body, pcm, limit, speed);
     try {
       await feed.firstAudio;
     } catch (err) {
@@ -199,7 +204,7 @@ export async function speakPiece(
       if (deadline.signal.aborted) throw late();
       throw new SpeakError(`The voice stream ended before any audio: ${err instanceof Error ? err.message : String(err)}`, 503, true, 'tts_unavailable');
     }
-    return { audio: feed, readBy };
+    return { audio: feed, readBy, speed };
   } finally {
     // From the first audio on, only the run's own signal ends the piece.
     clearTimeout(timer);
