@@ -1464,11 +1464,17 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   Words join only within one turn. A line of a later turn that asks the same decision (its question, or decision="same")
   with words of its own gives that decision's words whole, as the agents are told ("It replaces the last one"): they are the
   message he decides on, under the same decision id, and what it said before stays on the thread as the asking it replaced,
-  read, behind the new one (2026-12-28: two drafts of one letter stood in one message, so he read the old and approved the
-  new). Which turn the standing words are of is read from the turn's bound and its write, never from the texts
+  behind the new one (2026-12-28: two drafts of one letter stood in one message, so he read the old and approved the
+  new). A turn that ends with background work still open is a turn of its own there: its end is kept on the session record by
+  its last chat message (`sessions/turn-ends.ts` `noteEndRead`, `openEnds`), so the same end read again is that one turn. Which turn the standing words are of is read from the turn's bound and its write, never from the texts
   (`reply-card-op.ts` `saidThisTurn`); a line with no words changes none. An asking that came with words answering him goes
-  behind too when the same question is put anew under its id (`thread-requests-replies.ts` `putAnew`); under another
-  question its words stay his to read. A thread_update's `reply` replaces the same way, and holds 16,000 characters, stored whole.
+  behind too when the very same question is put anew (`thread-requests-replies.ts` `putAnew`), whatever its id, for his words
+  between give it a new one; under another question its words stay his to read. No code can tell which draft he needs, so under
+  the words of a decision that was put again, by any door or after his words, its box always has one quiet line, "Earlier
+  version", that opens what it said before, whole (`src/core/org/ask-earlier.ts`, `web/src/components/org/EarlierVersions.tsx`;
+  the phone is served the same as `askEarlier`). Where those words answered him and he never read them, the line has the unread
+  dot, and they are stored as replaced, never as acknowledged. One he decided by a choice is no earlier version of the same
+  question asked again later. A thread_update's `reply` replaces the same way, and holds 16,000 characters, stored whole.
   A line that asks another decision takes the first one's place in any turn, the one whose thread_update
   asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked).
   It asks another only where it says decision="new", or gives choices of its own that are not the ones that wait, as a

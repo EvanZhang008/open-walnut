@@ -18,6 +18,9 @@ export const bare = (s: string): string => s.replace(/[*_`]+/g, '');
 export const withoutAsk = (words: string, ask: string | undefined): string =>
   !ask?.trim() ? words : words.split(/\n\s*\n/).filter((p) => norm(bare(p)) !== norm(bare(ask))).join('\n\n').trim();
 
+/** `now` puts the question of `r` again, word for word. */
+export const sameQuestionText = (r: { ask?: string }, now: { ask?: string }): boolean => !!r.ask?.trim() && norm(r.ask) === norm(now.ask ?? '');
+
 /** So much of a text's beginning tells it from nearly every other text of its card. */
 const GLANCE = 80;
 /**

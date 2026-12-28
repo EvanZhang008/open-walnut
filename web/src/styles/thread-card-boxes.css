@@ -68,6 +68,12 @@
    control) at their top, "Hide earlier" while they are loaded. */
 .org-thread-boxes-earlier-row.is-top { margin: 0; }
 
+/* What a decision said before it was put again (EarlierVersions.tsx): one quiet line under its words, and the earlier
+   ones whole under it, set in by the line's chevron so they never read as the words he decides on. */
+.org-thread-versions { margin-top: 4px; min-width: 0; }
+.org-thread-versions-words { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 2px 0 6px; padding-inline-start: 16px; color: var(--fg-secondary); }
+.org-thread-versions-words .org-thread-entry-by { font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted); }
+
 /* The thread's Description under its head (thread-description-row.tsx): one folded row, opened whole,
    in the reply's own type, on the card's ground (it is the thread's, not a conversation's box). */
 .org-thread-description-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

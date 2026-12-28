@@ -30,6 +30,7 @@ import { _setTranscriptReadForTesting } from '../../../src/core/org/turn-lines-d
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { earlierAsksOf } from '../../../src/core/org/ask-earlier.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { pressOf } from '../../../src/core/org/thread-pressed.js'
 import { pressedButtonLine } from '../../../src/core/pressed-button.js'
@@ -184,6 +185,43 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await put({ reply: OLD })
       await ends(`${NEW}\n\n${same(' decision="same"')}`, { prev: 3 })
       expect((await asks(id)).map((r) => [r.text, r.acted])).toEqual([[OLD, 'legacy'], [NEW, null]])
+    })
+    /** The versions before it that the decision's box opens, newest first. */
+    const earlier = async () => earlierAsksOf(await read(id)).map((v) => [v.text, !!v.unread])
+    it('every way to put it again leaves its earlier version one press from the new words', async () => {
+      await put({ reply: OLD }, 9)
+      expect(await earlier()).toEqual([])
+      await ends(`${NEW}\n\n${same()}`, { prev: 8, min: 6 })
+      expect(await earlier()).toEqual([[OLD, false]])
+      await ends('Nothing new here.', { prev: 6, min: 5 })
+      await put({ reply: LONG }, 3)
+      expect(await earlier()).toEqual([[NEW, false], [OLD, false]])
+      vi.setSystemTime(NOW)
+      await store.fileThreadMessage(NODE, { text: 'By hand', via: 'chat', at: ago(0), threadId: id })
+      expect(await earlier()).toEqual([])
+    })
+    it.each([[' ask="' + ASK + '"'], [' decision="same"']])('he asks "Is the ladder back?" under it and the line (%s) says only that: the letter is one press away', async (more) => {
+      await put({ reply: OLD })
+      vi.setSystemTime(NOW - 4 * 60_000)
+      await store.fileThreadMessage(NODE, { text: 'Is the ladder back?', via: 'chat', at: ago(4), threadId: id })
+      await ends(`Yes, it is back.\n\n${line(id, more)}`, { prev: 4.5 })
+      expect((await read(id)).reply).toBe('Yes, it is back.')
+      expect(await earlier()).toEqual([[OLD, false]])
+    })
+    it('by a thread_update after his words: its earlier version is one press away too', async () => {
+      await put({ reply: OLD })
+      vi.setSystemTime(NOW - 4 * 60_000)
+      await store.fileThreadMessage(NODE, { text: 'Can the letter be shorter?', via: 'chat', at: ago(4), threadId: id })
+      await put({ reply: NEW, since_you_wrote: 'It is shorter.' }, 2)
+      expect(await earlier()).toEqual([[OLD, false]])
+    })
+    it('a question he decided is no earlier version of the same question asked for the next time', async () => {
+      await put({ reply: OLD }, 9)
+      vi.setSystemTime(NOW - 7 * 60_000)
+      await store.fileThreadMessage(NODE, { text: 'By hand', via: 'chat', at: ago(7), threadId: id })
+      await put({ reply: NEW, since_you_wrote: 'The first drain is dug.' }, 3)
+      expect((await read(id)).state).toBe('needs')
+      expect(await earlier()).toEqual([])
     })
     it('three drafts, the last one the first again: that one alone, the two before it behind it', async () => {
       await put({ reply: OLD }, 9)

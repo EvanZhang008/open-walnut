@@ -220,7 +220,10 @@ describe('thread card words', () => {
     // is the switch and replyCard both (thread-card-boxes-guard.test.ts checks every card kind).
     const BOXES_FILE = 'components/org/thread-card-boxes.tsx'
     expect(boxes.map((m) => m.file)).toContain(BOXES_FILE)
-    const parts = new Set([ENTRIES_FILE, BODY_FILE, BOXES_FILE, WORDS_FILE])
+    // What a decision said before it was put again (EarlierVersions.tsx) is a part of the boxes: only a box mounts it.
+    const VERSIONS_FILE = 'components/org/EarlierVersions.tsx'
+    expect([...new Set(mountsOf('EarlierVersions').map((m) => m.file))].sort()).toEqual(['components/org/RequestCard.tsx', BOXES_FILE])
+    const parts = new Set([ENTRIES_FILE, BODY_FILE, BOXES_FILE, WORDS_FILE, VERSIONS_FILE])
     const mountsIn = [...boxes, ...mountsOf('ThreadReplyEntries'), ...mountsOf('ThreadReplyBody')].filter((m) => !parts.has(m.file))
     expect(mountsIn.map((m) => m.file), 'the body is mounted by the card').toContain('components/org/OrgThreads.tsx')
     expect(mountsIn.map((m) => m.file), 'and by a thread of a task below').toContain('components/org/PoppedThreadCard.tsx')
@@ -286,6 +289,8 @@ describe('thread card words', () => {
       if (file.endsWith('thread-reply-card.tsx') || !(tags(src, 'ThreadReplyDescription').length || tags(src, 'RowWords').length)) continue
       // A row's words, stored or being written (threads_card_stream): the row that mounts RowWords draws its fold.
       if (file.endsWith('card-live-words.tsx')) continue
+      // The words a decision said before, opened under it: they are the older text themselves.
+      if (file.endsWith('EarlierVersions.tsx')) continue
       // A card drawn as boxes (threads_card_boxes, the approved design of 2026-12-05): a box draws his
       // messages, one answer, its keys and its time line; the summary a newer one replaced is the node's
       // earlier update behind the card's Earlier (2026-12-05, one reply is one thing, point 7), never in a box.

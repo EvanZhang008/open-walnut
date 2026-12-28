@@ -245,7 +245,8 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
  * What this line adds to the decision that stands on `t`: its words, its choices when it had none, and its pick when it is
  * another choice. Nothing: the card says it all. Words of the same turn as those that stand go after them. In a later turn the
  * line's words are the decision's, whole, as the agents are told ("It replaces the last one"), and the ones before stay on the
- * thread as the asking it replaces (thread-requests-replies.ts fileOne). 2026-12-28: two drafts of one letter stood in one
+ * thread as the asking it replaces (thread-requests-replies.ts fileOne), one press behind them on the decision's box
+ * (ask-earlier.ts). 2026-12-28: two drafts of one letter stood in one
  * message, so he read the old one and approved the new. How alike the two are is never asked.
  */
 function standingNews(t: DecisionThread, c: CardTag, op?: TurnBound): Pick<ThreadPatch, 'reply' | 'reply_is' | 'options'> {

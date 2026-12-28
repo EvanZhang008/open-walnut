@@ -62,7 +62,7 @@ import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
-import { CUT_MIN, norm, says, standsIn, withoutAsk } from './thread-text-stands.js';
+import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
@@ -891,8 +891,8 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, before?: Or
 export function wasAsked({ keptOpen: _open, undecided: _left, ...r }: ThreadReply, at: string, now?: Asking): ThreadReply { return carriesWords(r) && !takesWords(r, now) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
 
 type Asking = Pick<ReplyEvent, 'text' | 'ask' | 'askId'>;
-/** `now` is the decision `r` asks, by its id, put again under its very question: its words are the decision's now, whole, and `r` is what it said before. */
-const putAnew = (r: ThreadReply, now: Asking): boolean => !!r.askId && r.askId === now.askId && !!r.ask && norm(r.ask) === norm(now.ask ?? '');
+/** `now` puts the decision `r` asks again, under its very question: its words are the decision's now, whole, and `r` is what it said before, one press behind them (ask-earlier.ts). His words between give it a new id, so the question alone tells. */
+const putAnew = (r: ThreadReply, now: Asking): boolean => sameQuestionText(r, now);
 /**
  * The newer question `now` carries the words he has not read of `r`, which came with words to him (`from`: carriesWords): it
  * says every one of them, or it is that decision put anew (2026-12-28: a letter's first draft stayed his to read beside the

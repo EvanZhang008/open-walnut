@@ -90,6 +90,8 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { boxFootOf, boxesInTimeOrder, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
+import { EarlierVersions } from './EarlierVersions';
+import { earlierAsksOf } from '../../../../src/core/org/ask-earlier';
 import { ChangePickContext } from './decided-parts';
 import { pickPlaceOn } from './pick-change';
 import { eachOf } from './request-each';
@@ -204,7 +206,10 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const words = own ? b.text : heads ? withOlderOf(parts.description!, b.text) : parts.description;
   const source = own ? sourceOfBox(b, t) : threadSummarySource(t);
   // Its own words the answer being written (card-live-thread.ts): the stream's, through the one words component.
-  const description = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
+  const said = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
+  // What it said before it was put again, one press behind its words, with them wherever they are drawn.
+  const versions = useMemo(() => earlierAsksOf(t), [t]);
+  const description = versions.length ? <>{said}<EarlierVersions t={t} versions={versions} now={now} /></> : said;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
   const leads = bubblesOf(standingIn(b), t, !!parts.question || !!description);
   // The picture is of the decision: what was said on the way to it has the status it has now, or one he acknowledged since still said "Needs you"; so has his sentence.

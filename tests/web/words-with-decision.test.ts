@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { setAnswerBeforeAsk } from '../../src/core/org/answer-before-ask-switch.js'
 import { decisionBoxSeen } from '../../src/core/org/choice-reads.js'
+import { earlierAsksOf } from '../../src/core/org/ask-earlier.js'
 import { boxesOfCard } from '../../src/core/org/thread-card-boxes.js'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view.js'
 import type { ThreadReply } from '../../src/core/org/thread-requests.js'
@@ -96,6 +97,29 @@ describe.each(ORDERS)('%s', (_name, made) => {
     expect(said(again)).toEqual([['ask', BOTH, 2, 'legacy'], ['ask', DRAFT, 2, undefined]])
     expect(statuses(again)).toEqual(['acknowledged', 'decide'])
     expect(page(again)).toMatchObject({ decision: DRAFT, open: [], earlier: [BOTH] })
+    // They were his to read and he never did: the line under the new words says so, and nothing says he read them.
+    expect(earlierAsksOf(again as never).map((v) => [v.text, v.unread])).toEqual([[BOTH, true]])
+    expect(replies(again)[0]!.acted).toEqual({ at: at(9), how: 'legacy' })
+    expect(statusItemsOf(again as never).find((x) => x.reply?.r.text === BOTH)?.ended).toBe('history')
+  })
+  it('he read them first: the line under the new words says nothing of unread', () => {
+    const t = made(), read = { ...t, messages: t.messages.map((m: Loose) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: Loose) => ({ ...r, acted: { at: at(7), how: 'ack', by: 'human' } })) } : {}) })) }
+    const again = write(read, { ...ask(9, { reply: 'Bark is in the shed.', askId: t.askId }), needsAt: t.needsAt }, 9, 'r-2')
+    expect(earlierAsksOf(again as never).map((v) => [v.text, v.unread])).toEqual([[BOTH, undefined]])
+  })
+  it.each([
+    ['his words read them: nothing says unread', false], ['the question was kept open past his words and he read nothing of it: unread', true],
+  ])('he writes under it, then the same question comes with other words (%s): the first are behind its line, never a message of their own beside it', (_how, kept) => {
+    setReadsNothingRead(() => true); setAnswerReplacedRead(() => true)
+    onTestFinished(() => { setReadsNothingRead(() => false); setAnswerReplacedRead(() => false) })
+    const t = made(), gone = { state: 'working', ask: t.ask, askId: undefined, options: undefined, needsAt: undefined }
+    let wrote = write(t, { ...gone, messages: [...t.messages, { id: 'tm-000000000003', at: at(8), text: 'Is the ladder back?', via: 'chat' }] }, 8)
+    if (kept) wrote = { ...wrote, messages: wrote.messages.map((m: Loose) => ({ ...m, ...(m.replies ? { replies: m.replies.map(({ acted: _a, ...r }: Loose) => ({ ...r, keptOpen: at(8) })) } : {}) })) }
+    const again = write(wrote, ask(9, { reply: 'Yes, it is back.' }), 9, 'r-2')
+    expect(statuses(again)).toEqual(['acknowledged', 'decide'])
+    expect(replies(again)[0]!.acted?.how).toBe(kept ? 'legacy' : 'reply')
+    expect(earlierAsksOf(again as never).map((v) => [v.text, !!v.unread])).toEqual([[BOTH, kept]])
+    expect(page(again)).toMatchObject({ decision: 'Yes, it is back.', open: [] })
   })
   it('he writes of something else, then the node goes on: its words are still his to read', () => {
     const t = made(), wrote = write(t, { messages: [...t.messages, { id: 'tm-000000000003', at: at(8), text: 'Is the ladder back?', via: 'chat' }] }, 8)

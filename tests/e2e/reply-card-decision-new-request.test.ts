@@ -223,6 +223,10 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     const now = await card(id), said = now.messages.flatMap((m) => (m as { replies?: Array<{ kind: string; text: string; askId?: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.kind === 'ask')
     expect([now.reply, now.ask, now.askId]).toEqual([NEW, ask, was.askId])
     expect(said.map((r) => [r.text, r.acted?.how ?? null, r.askId])).toEqual([[OLD, 'legacy', was.askId], [NEW, null, was.askId]])
+    // The page and the phone are served the first draft whole, for the line under the new one; an agent's read is not.
+    const served = async (headers: Record<string, string> = {}) => ((await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`, { headers })).json()) as { threads: Array<{ id: string; askEarlier?: Array<{ text: string }> }> }).threads.find((v) => v.id === id)!
+    expect((await served()).askEarlier?.map((v) => v.text)).toEqual([OLD])
+    expect(await served({ 'x-walnut-caller-sid': SID })).not.toHaveProperty('askEarlier')
     // Where the first draft was his message's answer too, the card reads that answer as history: he has the new draft alone before him.
     expect(exchangesOf(now as never).filter((e) => e.answer?.text === OLD && !e.known)).toEqual([])
   }, 120_000)

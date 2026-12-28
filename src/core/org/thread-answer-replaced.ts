@@ -29,7 +29,7 @@
  *
  * A slot whose words were a decision's too, one message with its choices, is history as well once that decision was put again
  * with other words (2026-12-28: a letter's first draft stood in full above the second, the one he was asked to approve): the
- * asking it was filed as ended by no act of his, and a later asking of the same decision, by its id, stands on the thread.
+ * asking it was filed as ended by no act of his, and a later asking of the same decision, by its id or its very question (ask-earlier.ts), stands on the thread.
  *
  * Read from the raw records (the replies on his messages and on the first post), so this file imports
  * nothing of the requests layer (thread-requests.ts imports thread-view.ts). Pure but for the reader.
@@ -37,6 +37,7 @@
 import { answerMark } from './answer-mark.js';
 import { isReadOnlyThread, keptReadsSwitch } from './thread-kept.js';
 import { threadsOnNow } from './keeps-threads.js';
+import { sameQuestionText } from './thread-text-stands.js';
 
 let inForce: () => boolean = threadsOnNow;
 keptReadsSwitch(() => inForce());
@@ -49,7 +50,7 @@ export function setAnswerReplacedRead(fn: () => boolean): void {
 /** Shorter words are held only when they are the same words, never inside another reply. */
 const HOLDS_MIN = 40;
 
-interface RawReply { name: string; text: string; at?: string; kind?: string; from?: string; replaces?: string; for?: number[]; askId?: string; acted?: { how?: string } }
+interface RawReply { name: string; text: string; at?: string; kind?: string; from?: string; replaces?: string; for?: number[]; ask?: string; askId?: string; acted?: { how?: string } }
 interface RawReq { req?: number; reqNode?: string }
 interface RawSlot extends RawReq { answer?: { text: string; at: string }; answerFiled?: string; reactsTo?: RawReq }
 interface Holder { r: RawReply; rs: RawReply[]; head: RawReq }
@@ -145,7 +146,7 @@ function replacedNow(t: { messages?: readonly object[]; opener?: object }, m: ob
 function draftReplaced(replies: readonly RawReply[], w: string, at: string): boolean {
   const asks = replies.filter((r) => r.kind === 'ask' && !!r.askId);
   const was = asks.filter((r) => holdsWords(norm(r.text), w));
-  return was.length > 0 && was.every((r) => (r.acted?.how === 'legacy' ? asks.some((x) => x !== r && x.askId === r.askId && typeof x.at === 'string' && x.at > at) : typeof r.at === 'string' && r.at > at));
+  return was.length > 0 && was.every((r) => (r.acted?.how === 'legacy' ? asks.some((x) => x !== r && (x.askId === r.askId || sameQuestionText(r, x)) && typeof x.at === 'string' && x.at > at) : typeof r.at === 'string' && r.at > at));
 }
 
 /** Reply `x`, stored under `head`, is the node's word on request `own`: stored under it, or naming it in `for`. */
