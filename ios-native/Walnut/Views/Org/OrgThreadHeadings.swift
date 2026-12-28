@@ -18,10 +18,15 @@ enum OrgThreadHeadings {
     }
 
     /// The Requests of `t`, each with the messages in which he answered a question of it, where the server puts those in none:
-    /// what the agent asks under such an answer is of the Request that asked (the user, 2026-12-28; web light-request.ts homeOf). Pure.
+    /// what the agent asks under such an answer is of the Request that asked (the user, 2026-12-28; web light-request.ts homeOf).
+    /// What stands under none of his messages, the first post and the card's own words, is of the Request the agent opened the card with. Pure.
     static func requests(of t: OrgThread) -> [OrgThreadRequest] {
         var list = t.requests?.list ?? []
         guard !list.isEmpty else { return [] }
+        if let i = list.firstIndex(where: { $0.first == true }) {
+            let own = ["opener", "description"].filter { id in !list.contains { $0.ids.contains(id) } }
+            list[i] = OrgThreadRequest(ids: list[i].ids + own, title: list[i].title, about: list[i].about, first: true)
+        }
         var known = Set(list.flatMap(\.ids))
         for m in t.messages {
             guard let i = list.firstIndex(where: { $0.ids.contains(m.id) }) else { continue }
@@ -29,7 +34,7 @@ enum OrgThreadHeadings {
             let his = answered.isEmpty ? [] : t.messages.filter { answered.contains($0.at) && !known.contains($0.id) }.map(\.id)
             guard !his.isEmpty else { continue }
             known.formUnion(his)
-            list[i] = OrgThreadRequest(ids: list[i].ids + his, title: list[i].title, about: list[i].about)
+            list[i] = OrgThreadRequest(ids: list[i].ids + his, title: list[i].title, about: list[i].about, first: list[i].first)
         }
         return list
     }
@@ -54,7 +59,7 @@ enum OrgThreadHeadings {
                 let r = requests[i]
                 place.above.append(r.title)
                 guard i != before else { continue }
-                let h = Heading(title: OrgThreadRequestTitle.same(r.title, card ?? "") ? nil : r.title,
+                let h = Heading(title: r.first == true || OrgThreadRequestTitle.same(r.title, card ?? "") ? nil : r.title,
                                 about: r.about.flatMap { OrgThreadRequestTitle.same($0, line ?? "") ? nil : $0 })
                 guard h != Heading() else { continue }
                 if let about = h.about { place.above.append(about) }

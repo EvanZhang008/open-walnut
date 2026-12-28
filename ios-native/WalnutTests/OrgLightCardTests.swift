@@ -109,6 +109,18 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(OrgLightCard.of(input(t, first: true)).replies(of: t).filter(\.waits).map(\.name), ["Watering the beds"])
     }
 
+    /// The Request the agent opened the card with has the card's title, said once; the card's own question is of it.
+    func testTheRequestTheAgentOpenedTheCardWithSaysNoTitleOfItsOwn() throws {
+        var t = try thread("answered", "read", ["rp-0": "read", "rp-2": "read"], more: #","opener":{"id":"rp-9","at":"2026-12-23T08:30:00.000Z","text":"The beds are dry.","req":7,"replies":[\#(reply("0", "A1", "08:40", "The hose leaks."))]}"#, [
+            his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Chestnut ones.")),
+        ])
+        t.requests = .init([.init(ids: [], title: "The garden, all of it", first: true), .init(ids: ["tm-2"], title: "Which posts to buy")])
+        XCTAssertEqual(OrgThreadHeadings.requests(of: t)[0].ids, ["opener", "description"])
+        let rows = OrgLightCard.of(input(t, first: true)).rows
+        XCTAssertEqual(rows.map(\.titled.title), [nil, "Which posts to buy"])
+        XCTAssertEqual(rows.map(\.name), ["The garden, all of it", "Which posts to buy"])
+    }
+
     /// Three handled replies, the second of another Request: two lines, never one Request twice (the user, 2026-12-28).
     func testAHandledRequestIsOneLineHoweverItsRepliesFall() throws {
         let ack = #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"#

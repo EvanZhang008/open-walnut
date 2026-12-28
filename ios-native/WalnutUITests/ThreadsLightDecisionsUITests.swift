@@ -36,8 +36,9 @@ extension ThreadsLightUITests {
         XCTAssertTrue(left.waitForExistence(timeout: 10) && left.isHittable, "the option he left takes no tap")
         let stood = reads()
         left.tap()
-        XCTAssertTrue(pollUntil(timeout: 15) { data.sent?["threadReplies"] as? String == "A4" }, "his change was not sent: \(data.sent ?? [:])")
-        XCTAssertEqual(data.sent?["text"] as? String, "No")
+        // His pick before it names the same reply: the new words tell the two sends apart.
+        XCTAssertTrue(pollUntil(timeout: 15) { data.sent?["text"] as? String == "No" }, "his change was not sent: \(data.sent ?? [:])")
+        XCTAssertEqual(data.sent?["threadReplies"] as? String, "A4")
         XCTAssertEqual(data.sent?["threadRe"] as? String, "opener")
         XCTAssertNil(data.sent?["threadReAt"], "his change reads what it does not name")
         XCTAssertTrue(chose("No", on: card), "no row says what he chose now")

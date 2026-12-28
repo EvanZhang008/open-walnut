@@ -196,8 +196,9 @@ struct OrgThreadReply: Codable, Equatable {
 }
 
 /// One question of his on a thread: his messages (`tm-`) that ask it, in order, what the agent calls it,
-/// and one line about it where that says more than the title.
-struct OrgThreadRequest: Codable, Equatable { let ids: [String]; let title: String; var about: String? = nil }
+/// and one line about it where that says more than the title. `first` (additive, 2026-12-28): the one the agent opened the card
+/// with, which has the card's own title.
+struct OrgThreadRequest: Codable, Equatable { let ids: [String]; let title: String; var about: String? = nil; var first: Bool? = nil }
 
 /// A thread's `requests`, read leniently: a list of another shape is none, never a thread that cannot be read.
 struct OrgThreadRequests: Codable, Equatable {
