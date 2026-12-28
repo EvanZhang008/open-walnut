@@ -704,7 +704,7 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   three (`thread-merged-in.tsx` `MergedInLines`), and the rest of the second is behind the latest line, with what else the
   head holds (`LightOverdue`). `tests/e2e/browser/thread-light-narrow.spec.ts` reads both widths.
 - **A Request** (`thread-light-request.tsx`): number, title and plain line; what he is through with, said
-  before what still waits, opens in place from "N earlier". An answer he began a reply under is never behind it.
+  before what still waits, opens in place from "N handled". An answer he began a reply under is never behind it.
 - **Nothing the record holds is left out.** Every message of the thread is drawn, or counted in a line that opens it, and
   one he has not read, or is asked, is drawn with nothing opened. The keys, the foot's number, the bar's and the record's
   statuses are one count: `statusItemsOf`, each message once (`sweepAsks`). "No reply yet" is said where
