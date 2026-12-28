@@ -13,9 +13,9 @@
  * never from the notification record.
  */
 import { apiGet, apiPost } from './client';
+import { keepWrite, type KeptOpts } from './kept-writes';
 import type { InboxLetterItem } from './human-inbox-items';
 import type { ImageAttachment } from './chat';
-import { buildImageRefsPayload } from './image-upload';
 import { awaitsUserDecision, decisionAnswered, userWroteBack } from '../../../src/core/human-inbox/open-decision';
 
 export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
@@ -350,20 +350,19 @@ export async function answerLetter(
   actionId: string,
   freeText?: string,
   images?: ImageAttachment[],
+  kept?: KeptOpts,
 ): Promise<LetterActionResult> {
-  // Pictures go up over HTTP first; the answer carries their names (api/image-upload.ts).
-  const pictures = await buildImageRefsPayload(images);
-  const raw = await apiPost<unknown>(`${BASE}/${encodeURIComponent(id)}/answer`, {
-    actionId,
-    ...(freeText ? { freeText } : {}),
-    ...pictures,
-  });
+  const raw = await keepWrite<unknown>({
+    method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/answer`,
+    body: { actionId, ...(freeText ? { freeText } : {}) }, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:letter-reply:${id}`, `draft:letter-note:${id}`],
+  }, kept);
   return normalizeResult(raw);
 }
 
 /** Free-text reply from the human — threads under the letter and is delivered. */
-export async function humanReplyToLetter(id: string, text: string, images?: ImageAttachment[]): Promise<LetterActionResult> {
-  const raw = await apiPost<unknown>(`${BASE}/${encodeURIComponent(id)}/human-reply`, { text, ...(await buildImageRefsPayload(images)) });
+export async function humanReplyToLetter(id: string, text: string, images?: ImageAttachment[], kept?: KeptOpts): Promise<LetterActionResult> {
+  // Run again after a restart cut it mid-write it would be on the letter twice.
+  const raw = await keepWrite<unknown>({ method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/human-reply`, body: { text }, ...(images?.length ? { pictures: images } : {}), once: true, drafts: [`draft:letter-reply:${id}`] }, kept);
   return normalizeResult(raw);
 }
 

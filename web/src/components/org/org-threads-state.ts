@@ -92,9 +92,9 @@ export function readNothing(skipped: readonly OrgThreadSkip[] | undefined, named
  * Undo of his Snooze): the row is then drawn as the server answered it, never his patch over the row the
  * press left (that row of a task's thread had lost its owner, so its card was drawn anew twice).
  */
-/** `failed`: the write was refused or never reached the server, with what it threw. */
+/** `failed`: the server refused the write, with what it threw. `waiting`: the server is away, the press is kept and goes when it is back (api/kept-writes.ts). */
 /** `owner`: the task whose record the card that sent it drew (its row's `owner`: a card of a task below); none for the node's own (api/thread-owner.ts ownerField). */
-export interface WriteOpts { owner?: string; quiet?: boolean; box?: string; held?: boolean; undo?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void }
+export interface WriteOpts { owner?: string; quiet?: boolean; box?: string; held?: boolean; undo?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void; waiting?: () => void }
 
 /** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
 export type LeftFailure = WriteFailure;

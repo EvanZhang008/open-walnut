@@ -170,3 +170,6 @@ export function threadBoxOf(x: BoxWireIn & PressWireIn): { threadBox?: BoxRef; t
   const b = boxOfWire(x), p = pressOfWire(x);
   return { ...(b ? { threadBox: b } : {}), ...(p ? { threadPress: p } : {}) };
 }
+
+/** What his page shows for a late answer to a question its card asks no more (held-press.ts), after "Not sent: ", as every refusal a card's box prints (thread-follow-up-send.ts SAYS_WHY). English UI text. */
+export const QUESTION_CHANGED = 'Not sent: this asks you something else now. Walnut was away when you answered.';

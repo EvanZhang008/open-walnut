@@ -20,6 +20,8 @@
  */
 import { ApiError } from '@/api/api-error';
 import { errorBodyCode } from '@/api/coming-back-codes';
+import { KEPT_WORDS, KeptTooLate } from '@/api/kept-writes';
+export { KEPT_WORDS };
 import type { OrgThreadPatch } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import { readsOnly } from './thread-card-ack';
@@ -36,6 +38,8 @@ export const UNDO_LINE = 'undo-line';
 
 /** The refusal of a card that changed while he read it. English UI text. */
 export const CHANGED_WORDS = 'This changed while you were reading. Here is the new version.';
+/** A press kept while the server was away, on a card that moved on since: never put on what came after it. English UI text. */
+export const LATE_WORDS = 'Not saved: this changed while Walnut was away. Here is the new version.';
 /** A write that never reached the server. English UI text. */
 export const UNREACHED_WORDS = 'Not saved: Walnut could not reach the server. Try again.';
 /** A write on a thread closed meanwhile. English UI text. */
@@ -79,6 +83,7 @@ export function takeBackWords(err: unknown): string {
 /** What a failed write says to him, from what the server answered (or no answer at all). Pure. */
 export function failureWords(err: unknown): string {
   if (err instanceof Error && err.message === ELSEWHERE_WORDS) return ELSEWHERE_WORDS;
+  if (err instanceof KeptTooLate) return err.message;
   if (!(err instanceof ApiError)) return UNREACHED_WORDS;
   const code = errorBodyCode(err.body);
   if (code === 'thread_changed') return CHANGED_WORDS;

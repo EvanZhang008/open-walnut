@@ -72,6 +72,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   // wordsBackFrom: what the card's words were begun for, a JSON record, before they go back to the decision's own field.
   'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, to: { calls: 1, why: 'form' }, k: { calls: 1, why: 'record' }, at: { calls: 1, why: 'record' } },
   // That the words of a draft did not go, and why, beside it: a JSON record, never his words.
+  // What a page that ended left on its way: the draft its words are, hidden from its box till the server answers.
+  'components/org/kept-press.ts': { key: { calls: 2, why: 'claim' } },
   'components/org/not-sent.ts': { 'beside(draft)': { calls: 1, why: 'record' } },
   // The card field's lock beside its draft (card-field-target.ts FieldLock), both kinds of card: a JSON record, never his words.
   'components/org/card-field-lock.ts': { 'cardTargetKey(id)': { calls: 2, why: 'form' }, to: { calls: 1, why: 'form' } },

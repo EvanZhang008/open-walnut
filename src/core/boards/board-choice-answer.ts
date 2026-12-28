@@ -29,10 +29,10 @@ export async function answerBoardChoice(
    * relayed his words; the prompt goes as that relay's row (sessions/relayed-row.ts). `said`: the words
    * Walnut read the option from, when nobody clicked it; the prompt tells them as typed.
    */
-  opts: { overrideUser?: boolean; inSession?: boolean; said?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
+  opts: { overrideUser?: boolean; inSession?: boolean; said?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs; /** When he made it, for one his page kept while Walnut was away. */ pressedAt?: string } = {},
 ): Promise<{ choice: Awaited<ReturnType<typeof setBoardChoice>>['choice']; delivery: ChoiceDelivery }> {
   const result = await setBoardChoice(boardTaskId, choiceId, input, {
-    writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}),
+    writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}), ...(opts.pressedAt ? { pressedAt: opts.pressedAt } : {}),
     ...(caller.kind === 'task' || (caller.kind === 'agent' && caller.untracked) ? { sessionId: caller.sessionId } : {}),
   })
   // His words alone, new: on the choice's thread before the prompt that says they are there.

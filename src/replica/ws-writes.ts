@@ -107,6 +107,8 @@ export function wsWrites(deps: WsWritesDeps): (method: string, payload: unknown,
         const text = typeof p.message === 'string' ? p.message : typeof p.text === 'string' ? p.text : ''
         const w = linkWrite(deps, opId)
         const threadId = followUpThreadOf(p.threadId)
+        // Words his page kept (core/org/held-press.ts): only the leader knows the card he answers, and whether an earlier try got there.
+        if (threadId && p.pressed_ago !== undefined) throw new Error('needs_leader: needs_mac')
         // The person's own socket, no browser under automation (send-sent-by.ts): only then kept as his words.
         const person = socketIsPerson()
         return rpcResult(await deps.port.send(w, sid, text, typeof p.messageId === 'string' ? p.messageId : undefined, { ...(threadId ? { threadId, ...threadBoxOf(p) } : {}), ...(person ? { person } : {}) }))

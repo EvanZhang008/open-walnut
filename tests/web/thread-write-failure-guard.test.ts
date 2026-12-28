@@ -46,7 +46,7 @@ function writeCalls(): string[] {
     while ((m = re.exec(src))) {
       const next = src.indexOf('export ', m.index + 1)
       const body = src.slice(m.index, next < 0 ? undefined : next)
-      if (/\bapi(?:Patch|Post|Put|Delete)\b/.test(body)) out.push(m[1]!)
+      if (/\b(?:api(?:Patch|Post|Put|Delete)|keepWrite)\b/.test(body)) out.push(m[1]!)
     }
   }
   return out

@@ -14,7 +14,8 @@
  * session's) are kept as read and never taken off here: his press and Undo change only his own.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { apiDelete, apiGet, apiPost } from '@/api/client';
+import { apiGet } from '@/api/client';
+import { keepWrite } from '@/api/kept-writes';
 import { log } from '@/utils/log';
 import { HUMAN_BY, normalizeSeenMark, seenKeyOf, type CardRef, type SeenMark } from '../../../../src/core/org/card-seen';
 
@@ -98,9 +99,12 @@ export function markCardSeenHere(chat: string, card: CardRef, { reply = false }:
   const named = reply ? { reply: true as const } : {};
   const mine: SeenMark = { ...card, how: 'acknowledged', at: new Date().toISOString(), by: HUMAN_BY, ...named };
   put(chat, [...without(marksOf(chat), card), mine]);
+  // Kept from the press on (kept-writes.ts), his Undo behind it: a reload between the two loses neither.
+  const sent = keepWrite<{ mark?: unknown }>({ method: 'POST', path: path(chat), body: { ...card, how: 'acknowledged', ...named }, order: orderOf(chat, card) });
+  void sent.catch(() => undefined);
   return queued(chat, card, async (newest) => {
     try {
-      const r = await apiPost<{ mark?: unknown }>(path(chat), { ...card, how: 'acknowledged', ...named });
+      const r = await sent;
       const kept = normalizeSeenMark(r.mark);
       // Drawn as the server holds it, unless he took it back meanwhile (his Undo is queued after this).
       if (kept && newest()) put(chat, [...without(marksOf(chat), card), { ...kept, thread: card.thread }]);
@@ -113,6 +117,7 @@ export function markCardSeenHere(chat: string, card: CardRef, { reply = false }:
   });
 }
 
+const orderOf = (chat: string, card: CardRef): string => `seen:${chat}:${seenKeyOf(card)}`;
 const noMark = (err: unknown) => (err as { status?: number } | null)?.status === 404;
 
 /** His Undo of one card's mark: taken off at once; refused: put back, the error thrown. A mark already gone (404) is done. */
@@ -120,9 +125,11 @@ export function unmarkCardSeenHere(chat: string, card: CardRef): Promise<void> {
   const had = marksOf(chat).find((m) => m.by === HUMAN_BY && seenKeyOf(m) === seenKeyOf(card));
   put(chat, without(marksOf(chat), card));
   const q = new URLSearchParams({ thread: card.thread, row: card.row });
+  const sent = keepWrite({ method: 'DELETE', path: `${path(chat)}?${q.toString()}`, order: orderOf(chat, card) });
+  void sent.catch(() => undefined);
   return queued(chat, card, async (newest) => {
     try {
-      await apiDelete(`${path(chat)}?${q.toString()}`);
+      await sent;
     } catch (err) {
       if (noMark(err) || !newest()) return;
       if (had) put(chat, [...without(marksOf(chat), card), had]);

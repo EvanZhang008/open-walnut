@@ -1,0 +1,298 @@
+/**
+ * A press or words of his on a thread, kept in this browser until the server took it.
+ *
+ * 2026-12-28: Walnut was down for ten minutes, he pressed Acknowledge, and the press came back with
+ * "Walnut could not reach the server. Try again.": every write of a thread card was sent once and
+ * dropped. Now each one is stored here BEFORE it is sent (localStorage, one key per write), and goes
+ * when the server answered it:
+ *  - while the server cannot be reached it is sent again, at once when the socket is back and every
+ *    few seconds besides; its promise stays open meanwhile, so the card stays as he left it;
+ *  - a reload or a closed tab loses nothing: the next page of this browser takes over what an ended
+ *    page left (resumeKeptWrites; a Web Lock per write says whose page still carries it);
+ *  - it is applied once: every try carries the one op id (src/web/middleware/op-id.ts answers a
+ *    repeated id with the first answer), a session send its one user line (core/sessions/send-once.ts);
+ *  - a late one never lands on what he did not see: from the second try on it says when he pressed
+ *    (`pressed_ago`), and the server refuses it when the card has news since (core/org/held-press.ts);
+ *  - two writes of one thread go in the order he made them.
+ * Only an answer of the server's ends it as not saved, and then the card says so.
+ *
+ * Every write of a thread card goes through here: tests/web/kept-writes-guard.test.ts.
+ */
+import { holdUnsavedWork } from '@/utils/unsaved-work';
+import { log } from '@/utils/log';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './client';
+import { ApiError } from './api-error';
+import { errorBodyCode } from './coming-back-codes';
+import { mintOpId } from './op-id';
+import { writeRetryable } from './write-retry';
+import { isConnectionFailure } from '@/hooks/send-auto-retry';
+import { wsClient } from './ws';
+import { buildImageRefsPayload } from './image-upload';
+import { isTransientUploadError } from './upload-retry';
+import type { ImageAttachment } from './chat';
+import { SERVER_UPDATING, serverSays } from '@/utils/server-sends';
+
+export const KEPT_PREFIX = 'walnut.kept-write:';
+const LOCK = 'walnut-kept-write:';
+/** The wait before each try after the first; the last one repeats. The socket's return ends any of them. */
+const WAITS_MS = [600, 1_500, 3_000, 5_000];
+/** The card says it is kept only once the server was away this long: a restart by handover is over before. */
+const SAY_AFTER_MS = 1_500;
+/** A server that answers, and fails, is asked this often; one that cannot be reached, until KEPT_MAX_MS. */
+const FAILED_TRIES = 5;
+const CUT_TRIES = 3;
+/** Past this it is no longer sent by itself. The server knows an op id for 30 days (ledger.ts). */
+export const KEPT_MAX_MS = 3 * 24 * 60 * 60_000;
+/** How long a card goes on saying that one from an earlier page was not saved. */
+const REFUSED_MS = 24 * 60 * 60_000;
+
+export interface KeptWrite {
+  id: string;
+  /** The op id its next try carries: `id`, unless a restart cut one mid-write (op_cut_by_restart). */
+  opId: string;
+  /** When he pressed (ISO), and which of that page's it was. */
+  at: string;
+  n?: number;
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE' | 'words';
+  /** The route; for a session send, the session. */
+  path: string;
+  body?: Record<string, unknown>;
+  quiet?: number[];
+  /** The thread it is on: one thread's writes go in order, and its card says what became of a late one. */
+  thread?: string;
+  /** Writes that go in the order he made them, where that is not one thread's. */
+  order?: string;
+  /** The node whose list holds the card. */
+  node?: string;
+  /** Which control it came from (thread-write-failure.tsx WriteHow). */
+  how?: string;
+  /** The server judges a late one against the card as it is by then: it is told when he pressed. */
+  judged?: true;
+  /** Worth nothing after this time (a snooze whose end passed). */
+  over?: string;
+  /** Not safe to run again when a restart cut it mid-write: said as not sent. */
+  once?: true;
+  /** His words are the draft of a key that starts with one of these: gone once they went, back when they did not. */
+  drafts?: string[];
+  /** What the server must say it takes (utils/server-sends.ts), asked before each try: another build may be back. */
+  needs?: string;
+  /** Its pictures, till each is uploaded: the body then names them. */
+  pictures?: ImageAttachment[];
+  /** Its first try did not get through. */
+  waited?: true;
+  /** The server refused it on a page he has left: why, for its card, until he acts there. */
+  refused?: { why: string; at: string };
+}
+export type NewKept = Omit<KeptWrite, 'id' | 'opId' | 'at' | 'n' | 'waited' | 'refused'>;
+
+/** What the caller is told while its write waits. */
+export interface KeptOpts { onWaiting?: () => void }
+
+/** The server was not there for what goes before the write (a picture's upload, what it takes): tried again. */
+class NotYet extends Error {}
+
+/** Said in the quiet colour while the server is away: what he did is kept and goes by itself. English UI text. */
+export const KEPT_WORDS = 'Saved here. It goes through when Walnut is back.';
+/** A Snooze whose time passed while the server was away. English UI text. */
+export const OVER_WORDS = 'Not snoozed: its time passed while Walnut was away.';
+/** One kept longer than KEPT_MAX_MS. English UI text. */
+export const TOO_OLD_WORDS = 'Not sent: Walnut was away for more than 3 days.';
+/** A kept write that came too late to mean anything: its message says why, for him. */
+export class KeptTooLate extends Error {}
+
+// ── The store: one key per write, so two windows never write over each other's ──
+
+function store(w: KeptWrite): boolean {
+  try { localStorage.setItem(KEPT_PREFIX + w.id, JSON.stringify(w)); return true; } catch { return false; }
+}
+const forget = (id: string): void => { try { localStorage.removeItem(KEPT_PREFIX + id); } catch { /* storage off */ } };
+function read(key: string): KeptWrite | null {
+  try {
+    const w = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<KeptWrite> | null;
+    return w && typeof w.id === 'string' && typeof w.opId === 'string' && typeof w.at === 'string' && typeof w.method === 'string' && typeof w.path === 'string' ? w as KeptWrite : null;
+  } catch { return null; }
+}
+/** Every write this browser keeps, the oldest first; a refusal nobody needs any more goes. */
+export function keptWrites(now = Date.now()): KeptWrite[] {
+  let keys: string[] = [];
+  try { keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((k) => k.startsWith(KEPT_PREFIX)); } catch { return []; }
+  const all = keys.flatMap((k) => { const w = read(k); return w ? [w] : []; });
+  const old = all.filter((w) => w.refused && now - Date.parse(w.refused.at) > REFUSED_MS);
+  for (const w of old) forget(w.id);
+  return all.filter((w) => !old.includes(w)).sort(byPress);
+}
+const byPress = (a: KeptWrite, b: KeptWrite): number => a.at.localeCompare(b.at) || (a.n ?? 0) - (b.n ?? 0) || a.id.localeCompare(b.id);
+
+/** One refused on an earlier page stays kept, with why, for its card (keptRefusals). */
+export function keepRefusal(w: KeptWrite, why: string): void { const { body: _said, pictures: _shown, drafts: _boxes, ...kept } = w; store({ ...kept, refused: { why, at: new Date().toISOString() } }); }
+/** He acted on the thread: what an earlier page could not save there is no longer said. */
+export function forgetRefusals(thread: string): void { for (const w of keptWrites()) if (w.refused && w.thread === thread) forget(w.id); }
+
+// ── Sending ──
+
+/** Sends a session message (session-send.ts deliver); set there, so this file imports no sender. */
+let sendWords: ((body: Record<string, unknown>) => Promise<unknown>) | null = null;
+export function setKeptSender(send: (body: Record<string, unknown>) => Promise<unknown>): void { sendWords = send; }
+
+async function attempt(w: KeptWrite): Promise<unknown> {
+  if (w.needs) {
+    const takes = await serverSays(w.needs);
+    if (takes === null) throw new NotYet('Walnut did not say what it takes');
+    if (!takes) throw new Error(SERVER_UPDATING);
+  }
+  if (w.pictures) {
+    const refs = await buildImageRefsPayload(w.pictures).catch((err: unknown) => { throw isTransientUploadError(err) ? new NotYet(String(err)) : err; });
+    w.body = { ...w.body, ...refs };
+    delete w.pictures;
+    store(w);
+  }
+  // How long ago, never a time of this browser's clock: the server's own clock dates it.
+  const late = w.waited ? { pressed_ago: Math.max(0, Date.now() - Date.parse(w.at)) } : {};
+  if (w.method === 'words') {
+    if (!sendWords) throw new Error('No sender for a kept message');
+    return sendWords({ ...w.body, ...late });
+  }
+  const body = w.judged ? { ...w.body, ...late } : w.body;
+  const opts = { opId: w.opId, ...(w.quiet ? { quietStatuses: w.quiet } : {}) };
+  if (w.method === 'PATCH') return apiPatch(w.path, body, opts);
+  if (w.method === 'PUT') return apiPut(w.path, body, opts);
+  if (w.method === 'DELETE') return apiDelete(w.path, opts);
+  return apiPost(w.path, body, opts);
+}
+
+/** No answer, or a proxy's or a host's word that the server is away: it is sent again for as long as it is kept. */
+const away = (err: unknown): boolean => !(err instanceof ApiError) || err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504;
+/** The socket is open and the server still starts (it takes no message yet), or a server that needs the Mac, which is away. */
+const notReady = (err: unknown): boolean => err instanceof Error && (/^Unknown method: /.test(err.message) || (err as { code?: unknown }).code === 'needs_leader');
+function comesBack(w: KeptWrite, err: unknown): boolean {
+  if (err instanceof NotYet) return true;
+  if (err instanceof Error && err.message === SERVER_UPDATING) return false;
+  return w.method === 'words' ? isConnectionFailure((err as Error)?.message) || notReady(err) : writeRetryable(err);
+}
+/** The server that ran it stopped halfway, and refuses that id for good: it may have been saved. */
+const cut = (err: unknown): boolean => err instanceof ApiError && errorBodyCode(err.body) === 'op_cut_by_restart';
+
+const sleepers = new Set<() => void>();
+const wake = (): void => { for (const fn of [...sleepers]) fn(); };
+let listening = false;
+function listen(): void {
+  if (listening) return;
+  listening = true;
+  wsClient.onConnectionChange?.((state) => { if (state === 'connected') wake(); });
+  if (typeof window !== 'undefined') window.addEventListener?.('online', wake);
+}
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); sleepers.delete(done); resolve(); };
+    const timer = setTimeout(done, ms);
+    sleepers.add(done);
+  });
+}
+
+/** The writes this page carries now. */
+const live = new Map<string, { w: KeptWrite; done: Promise<unknown> }>();
+const lineOf = (w: KeptWrite): string | undefined => w.order ?? w.thread;
+/** What he did there before and is not answered yet: it goes first, so an older one tried again never undoes a newer one. */
+const ahead = (w: KeptWrite) => [...live.values()].filter((l) => l.w.id !== w.id && !!lineOf(w) && lineOf(l.w) === lineOf(w) && byPress(l.w, w) < 0);
+
+/** The thread as it stands, when it shows what a cut try of `w` was to do. */
+async function doneAlready(w: KeptWrite): Promise<unknown> {
+  const owner = w.body?.owner;
+  const now = await apiGet<{ thread?: { closed?: unknown; snoozed?: unknown } }>(w.path, typeof owner === 'string' ? { owner } : undefined).catch(() => null);
+  return (w.body?.close && now?.thread?.closed) || (w.body?.snooze && now?.thread?.snoozed) ? now : null;
+}
+
+async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
+  let say: ReturnType<typeof setTimeout> | undefined;
+  let failed = 0;
+  let cuts = 0;
+  const waits = () => {
+    say ??= setTimeout(() => opts.onWaiting?.(), SAY_AFTER_MS);
+    if (w.waited) return;
+    w.waited = true;
+    store(w);
+    log.info('kept-writes', 'kept: the server was not reached', { id: w.id, method: w.method, path: w.path });
+  };
+  try {
+    for (let i = 0; ; i++) {
+      const before = ahead(w);
+      if (before.length) {
+        if (before.some((l) => l.w.waited)) waits();
+        await Promise.all(before.map((l) => l.done));
+        // Behind one that had to wait: late itself.
+        if (before.some((l) => l.w.waited)) waits();
+      }
+      if (w.waited && w.over && Date.now() >= Date.parse(w.over)) throw new KeptTooLate(OVER_WORDS);
+      if (w.waited && Date.now() - Date.parse(w.at) > KEPT_MAX_MS) throw new KeptTooLate(TOO_OLD_WORDS);
+      try {
+        const answer = await attempt(w);
+        if (w.waited) log.info('kept-writes', 'kept write taken', { id: w.id, method: w.method, path: w.path, heldMs: Date.now() - Date.parse(w.at) });
+        return answer;
+      } catch (err) {
+        if (cut(err) && !w.once && ++cuts <= CUT_TRIES) {
+          // Sent as a new one: naming what he saw, it changes nothing twice.
+          w.opId = mintOpId();
+          waits();
+          store(w);
+          continue;
+        }
+        // Refused after a restart cut an earlier try: that try did it. What stands on the thread is the answer.
+        if (cuts && w.method === 'PATCH' && err instanceof ApiError && err.status === 409) { const now = await doneAlready(w); if (now) return now; }
+        if (!comesBack(w, err) || (!away(err) && ++failed >= FAILED_TRIES)) throw err;
+        waits();
+      }
+      await pause(WAITS_MS[Math.min(i, WAITS_MS.length - 1)]!);
+    }
+  } finally { clearTimeout(say); }
+}
+
+/** Carry `w` on this page till it is answered. It leaves the store with its answer; what a refusal means is the caller's. */
+function start(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
+  listen();
+  const run = carry(w, opts).finally(() => { live.delete(w.id); forget(w.id); });
+  live.set(w.id, { w, done: run.catch(() => undefined) });
+  return run;
+}
+
+/** Web Locks where the page has them (https and localhost). Without them the one op id still applies a write once. */
+const locks = (): LockManager | undefined => (typeof navigator === 'undefined' ? undefined : navigator.locks);
+
+/** Send `made`, kept from now until the server answered. Rejects only with the server's refusal, or as too late. */
+let presses = 0;
+export function keepWrite<T>(made: NewKept, opts: KeptOpts = {}): Promise<T> {
+  const id = mintOpId();
+  const w: KeptWrite = { ...made, id, opId: id, at: new Date().toISOString(), n: ++presses };
+  // Not on the disk (storage off or full): then a reload would lose it, and is told so.
+  const release = store(w) ? undefined : holdUnsavedWork(() => ({ what: 'Not saved yet', where: 'Threads', lostOn: 'both' }));
+  const run = start(w, opts);
+  if (!release) void locks()?.request(LOCK + id, () => run.catch(() => undefined)).catch(() => undefined);
+  if (release) void run.catch(() => undefined).finally(release);
+  return run as Promise<T>;
+}
+
+/** What became of a write an ended page left. */
+export type KeptEnd = { ok: true; answer: unknown } | { ok: false; err: unknown };
+
+/**
+ * Take over what pages that ended left (a reload, a closed tab): each one no other page still carries
+ * is sent from here, late. Called as the console starts and each time the socket is back.
+ */
+export function resumeKeptWrites(ended: (w: KeptWrite, end: KeptEnd) => void): void {
+  for (const kept of keptWrites()) {
+    if (kept.refused || live.has(kept.id)) continue;
+    const take = async (lock: Lock | null | undefined): Promise<void> => {
+      // Another page carries it, or it was answered since.
+      const w = lock === null || live.has(kept.id) ? null : read(KEPT_PREFIX + kept.id);
+      if (!w || w.refused) return;
+      w.waited = true;
+      store(w);
+      log.info('kept-writes', 'taken over from a page that ended', { id: w.id, method: w.method, path: w.path, at: w.at });
+      try { ended(w, { ok: true, answer: await start(w, {}) }); } catch (err) { ended(w, { ok: false, err }); }
+    };
+    const l = locks();
+    void (l ? l.request(LOCK + kept.id, { ifAvailable: true }, take) : take(undefined)).catch((err: unknown) => { log.warn('kept-writes', 'could not take over a kept write', { id: kept.id, error: String(err) }); });
+  }
+}
+
+/** Tests: a page that ended (what is on the disk stays). */
+export function endKeptPageForTest(): void { live.clear(); sleepers.clear(); listening = false; }

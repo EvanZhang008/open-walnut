@@ -91,7 +91,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { useThreadElsewhere } from './thread-elsewhere';
-import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
+import { CHANGED_WORDS, CardWriteFailure, KEPT_WORDS, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
 import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, lineBeforeReply, partStandingOf, pressKey, pressNames, seenRowOf, pressUndoOf, type ChatPress, type PartAnswer } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine, FootRoom, FootStanding } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
@@ -300,7 +300,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
       skipped: (s) => { if (s.some((x) => x.id === ack.id)) heard.why = CHANGED_WORDS; },
       // No answer (he reloaded, the line dropped) is no refusal: the box may be read, so its mark stays.
       failed: (err) => { heard.why = failureWords(err); heard.unsure = !(err instanceof ApiError) || err.status === 0; },
-      saved: (s) => { const f = filedPress(s, ids); const p = chatPresses.get(key)?.press; if (f && p) chatPresses.set(key, { press: { ...p, undoAt: f.at } }); },
+      waiting: () => { chatPresses.set(key, { press: pressed, failed: { how: 'ack', why: KEPT_WORDS, box: ack.id, said: true } }); },
+      saved: (s) => { const f = filedPress(s, ids); const p = chatPresses.get(key)?.press; if (p) chatPresses.set(key, { press: f ? { ...p, undoAt: f.at } : p }); },
     });
     if (!ok || heard.why) {
       log.warn('chat-thread-card', 'acknowledge in the chat not taken', { taskId: holder ?? '', threadId: t.id, boxId: ack.id, skipped: ok });

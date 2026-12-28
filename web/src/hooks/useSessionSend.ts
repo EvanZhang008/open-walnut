@@ -25,7 +25,8 @@ import { onKept, sendSessionMessage, type SendAck } from '@/api/session-send';
 import { dictationField } from '@/utils/dictation-takes';
 import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
-import { boxWire, pressWire, seenWire, type PressRef } from '../../../src/core/org/box-ref';
+import { boxWire, pressWire, QUESTION_CHANGED, seenWire, type PressRef } from '../../../src/core/org/box-ref';
+import { SERVER_UPDATING } from '@/utils/server-sends';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
 import { clientBudgets, eventStart, type BudgetMeasure } from '@/utils/client-budgets';
 
@@ -583,7 +584,8 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       const rpcPayload: Record<string, unknown> = {
         sessionId,
         message,
-        ...(await buildImageRefsPayload(images)),
+        // On a thread they go up with the kept send, whenever the server is there (api/kept-writes.ts).
+        ...(opts?.threadId ? {} : await buildImageRefsPayload(images)),
         ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
         ...(opts?.hints ? { hints: opts.hints } : {}),
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
@@ -594,7 +596,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.
       acked?.mark('bubble');
-      const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
+      const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string }, opts?.threadId && images?.length ? { pictures: images } : undefined);
       acked?.mark('rpc');
       // Accepted: what the answer changes below draws in the next frame, where the measure ends.
       acked?.done();
@@ -626,6 +628,14 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       return true;
     } catch (e) {
       const err = e as Error;
+      // Refused before it was sent (an answer to a question the card asks no more, a server that takes no box yet): the words are in
+      // their box again, and no bubble offers to send them without the question or the box they were for.
+      if (err.message === QUESTION_CHANGED || err.message === SERVER_UPDATING) {
+        setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== tempId));
+        chatRow({ kind: 'gone', clientId: tempId });
+        opts?.onRefused?.(err.message);
+        return false;
+      }
       if (opts?.draftOrigin?.saved) return dropFailedSaved(opts.draftOrigin.saved.id, err); // it stays saved
       // The connection was down: the bubble waits for it and goes out by itself (send-auto-retry.ts).
       const waits = autoResend && waitsForConnectionAfter(err.message, { userUuid: opts?.userUuid });

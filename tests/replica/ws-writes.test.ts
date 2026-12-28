@@ -128,6 +128,14 @@ describe('a /ws session:send while the Mac is away', () => {
     expect(r.delivered.map((d) => d.body)).toEqual(['Ship it after the drill', 'And tag the build'])
   })
 
+  it('words on a thread that the page kept while Walnut was away (`pressed_ago`) wait for the Mac: only it knows the card they answer', async () => {
+    const r = rig()
+    const ws = await connect()
+    const late = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Oak', threadId: 'th-0000000b7e01', pressed_ago: 60_000 }, 'op-ws-send-late01')
+    expect(late).toMatchObject({ ok: false, error: 'needs_leader: needs_mac' })
+    expect(r.calls).toEqual([])
+  })
+
   it('a test window\'s send is refused and reaches nothing; the same window without a label sends as the person', async () => {
     // A throwaway server marks no test runs unless told to (core/test-run.ts).
     process.env.WALNUT_TEST_RUN_MARK = '1'

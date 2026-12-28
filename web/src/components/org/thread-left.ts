@@ -39,6 +39,10 @@ export interface LeftMark {
    * the node's lists, so their layout work never delays that frame. Cleared once the lists drew it.
    */
   card?: string;
+  /** His words are on their way still, kept while the server is away (api/kept-writes.ts): the mark holds till the server answered. */
+  out?: true;
+  /** When the server answered it: the hold runs from there, till a read shows it. */
+  answered?: number;
 }
 
 /** How long a mark holds at most when the server never shows his action: then the server wins. */
@@ -126,7 +130,9 @@ export function leftMark(row: OrgThread | undefined, how: LeaveHow, view: LeftMa
 }
 
 /** The mark still holds at `now`: within LEFT_HOLD_MS of his action. Pure. */
-export const leftHolds = (m: LeftMark, now: number = Date.now()): boolean => now - m.at < LEFT_HOLD_MS;
+export const leftHolds = (m: LeftMark, now: number = Date.now()): boolean => !!m.out || now - (m.answered ?? m.at) < LEFT_HOLD_MS;
+/** The server answered the action `m` stands for. */
+export function leftAnswered(m: LeftMark | undefined, now: number = Date.now()): void { if (m?.out) { delete m.out; m.answered = now; } }
 
 /**
  * The marks a fresh read from the server overtook: its row is out of his sight already (his action

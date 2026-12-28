@@ -1,5 +1,6 @@
 import type { ShownWhole } from '../../../src/core/org/long-answer';
 import { apiGet, apiPost } from './client';
+import { keepWrite } from './kept-writes';
 
 /**
  * The server's side of the Threads sweep (experiment threads_sweep, src/web/routes/org-threads-sweep-v1.ts):
@@ -26,7 +27,7 @@ export function fetchSweepOlder(node: string, whole?: ShownWhole): Promise<Sweep
 export interface SweepBatch { batch: string; cards: number; answers: number; partial?: boolean; threads?: string[] }
 
 export function ackSweepOlder(scope: 'node' | 'all', node: string, whole?: ShownWhole): Promise<SweepBatch> {
-  return apiPost<SweepBatch>('/api/v1/org/threads-sweep/ack-older', { scope, ...(scope === 'node' ? { node } : {}), ...(whole ? { whole } : {}) });
+  return keepWrite<SweepBatch>({ method: 'POST', path: '/api/v1/org/threads-sweep/ack-older', body: { scope, ...(scope === 'node' ? { node } : {}), ...(whole ? { whole } : {}) } });
 }
 
 /**
@@ -38,5 +39,5 @@ export interface SweepUndone { cards: number; answers: number; gone?: number; re
 
 /** Takes that batch back; refused once the server no longer keeps it (15 minutes; it is kept across a restart). */
 export function undoSweepOlder(batch: string): Promise<SweepUndone> {
-  return apiPost<SweepUndone>('/api/v1/org/threads-sweep/undo', { batch });
+  return keepWrite<SweepUndone>({ method: 'POST', path: '/api/v1/org/threads-sweep/undo', body: { batch } });
 }

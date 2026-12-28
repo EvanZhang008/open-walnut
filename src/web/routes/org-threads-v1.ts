@@ -18,6 +18,7 @@
  *   GET   /api/v1/tasks/:id/threads/:thread                { task_id, thread }  (one thread whole, its `shown` as above; reading marks nothing)
  *   POST  /api/v1/tasks/:id/threads/:thread/shown          { messages: [tm-…] } -> { seen }: the node was shown these replies of his whole (thread_get)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
+ *                                                          (`pressed_ago`, ms, additive, here and on PATCH: his page kept it while Walnut was away; 409 thread_changed when the card moved on since: core/org/held-press.ts)
  *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? }
  *                                                          (request: { in: "#18", title, about? } or a list of them titles his Requests and moves nothing else, all or none:
  *                                                          `request_done` says each, core/org/request-call.ts)
@@ -73,6 +74,7 @@
  * record (core/org/thread-caller.ts); a `sid`, `host` or `by` in the body is never read.
  */
 import { clause } from '../../utils/format.js';
+import { answersAnother, newsSince, pressedAt } from '../../core/org/held-press.js';
 import { answerTo } from '../../core/org/thread-said.js';
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { withReadScope } from '../../core/read-scope.js'
@@ -88,7 +90,7 @@ import { unreadHere } from '../../core/org/unread-here.js'
 import { beforeMerge, leftSaid, noteLeft, nothingLeft } from '../../core/org/thread-merge-left.js'
 import type { MergeOf } from '../../core/org/merge-message.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
-import { boxRefOf } from '../../core/org/box-ref.js'
+import { boxRefOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
 import { CHANGE_KINDS, type UndoableChange } from '../../core/org/thread-undoable.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
@@ -743,11 +745,19 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
   // A task that keeps no Threads of its own files his words only on a thread opened for its question.
   if (askOnly && !(thread && (await readThreads(task.id)).threads.some((t) => t.id === thread && isAskThread(t) && !t.closed))) keeperOnly(task)
   const at = str(b, 'at')
-  const atIso = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : new Date().toISOString()
+  // Kept by his page while Walnut was away (`pressed_ago`): said when he said it, so what came since is still his to read.
+  const pressed = (await writerOf(req)) === 'human' ? pressedAt(b.pressed_ago) : undefined
+  const atIso = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : pressed ?? new Date().toISOString()
   // His reply on a task's thread below: filed on that one record and sent to its owner (core/org/thread-reply.ts).
   // `owner`: the task whose card he typed in (namedPlace); else the one record below, as before.
   const named = thread && !askOnly ? await namedPlace(task.id, thread, b.owner) : undefined
   const there = named !== undefined ? named : thread && !askOnly ? await elsewhereThread(task.id, thread) : null
+  // His late answer to a question this thread asks no more is no answer to the one it asks now (core/org/held-press.ts).
+  const late = thread && b.threadRe === undefined ? pressed : undefined
+  if (late) {
+    const now = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === thread), key = str(b, 'key'), ask = str(b, 'ask_id'), pick = str(b, 'threadPick')
+    if (now && !(key && now.messages.some((m) => m.key === key)) && answersAnother(now, late, text, ask ? { ask, ...(pick !== undefined ? { pick } : {}) } : undefined)) throw new ThreadError('thread_changed', 409, QUESTION_CHANGED)
+  }
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)
@@ -1114,6 +1124,12 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   // this node does not hold and no view of it shows is found by its id alone (thread-holder-find.ts).
   const writes = Object.keys(patch).length > 0 || !!snoozes || !!titles
   const there = named !== undefined && !mergeInto ? (writes ? named : null) : writes && !mergeInto ? await threadWhereItLives(task.id, id, !!(patch.reopen || patch.watch)) : null
+  // Kept by his page while Walnut was away: it never takes away what came after he pressed (core/org/held-press.ts).
+  const late = by === 'human' && (patch.close || patch.snooze) && !patch.ack_answers && !patch.ack_replies ? pressedAt(b.pressed_ago) : undefined
+  if (late) {
+    const now = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
+    if (now && !now.closed && newsSince(now, late)) throw new ThreadError('thread_changed', 409, `Thread ${id} has news from after he pressed (${late}): it stays with him.`)
+  }
   // The card as it stood, for what this call hands on or tells its holder.
   const was = by === 'human' || !Object.keys(patch).length ? undefined : (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === id)
   // The places of its words the store could not make, for this answer (core/org/unnamed-answer.ts).

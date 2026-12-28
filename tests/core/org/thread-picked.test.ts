@@ -166,6 +166,14 @@ describe.each([['the files', false], ['the database', true]] as const)('kept in 
     expect(await acted(id), 'what another task answers there').toEqual(was)
   })
 
+  it('a pick his page kept while Walnut was away never replaces one he made after it, and still stands where nothing came since', async () => {
+    await setBoardHtml(NODE, '<html><body><walnut-choice id="beans" title="When?" options="now:Sow now,wait:Wait"></walnut-choice></body></html>', { by: by() })
+    await setBoardChoice(NODE, 'beans', { option: 'now' })
+    await expect(setBoardChoice(NODE, 'beans', { option: 'wait' }, { pressedAt: new Date(Date.now() - 60_000).toISOString() })).rejects.toMatchObject({ code: 'choice_answered' })
+    expect((await setBoardChoice(NODE, 'beans', { option: 'now' }, { pressedAt: new Date(Date.now() - 60_000).toISOString() })).choice?.option).toBe('now')
+    expect((await setBoardChoice(NODE, 'beans', { option: 'wait' }, { pressedAt: new Date(Date.now() + 1_000).toISOString() })).choice?.option).toBe('wait')
+  })
+
   it('a Board choice with no title: another pick among the same options takes its place, and one on other options under its id changes nothing', async () => {
     await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_sqlite: database, brief_off: true } })
     const sync = () => syncBoardChoiceThreads(NODE, [{ id: NODE, title: 'Garden', phase: 'IN_PROGRESS', status: 'in_progress', threads_on: true }] as never)

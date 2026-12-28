@@ -10,7 +10,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-press-names'))
-vi.mock('@/utils/server-sends', () => ({ serverTakes: async () => true }))
+vi.mock('@/utils/server-sends', () => ({ serverSaid: () => true, serverSays: async () => true, SERVER_UPDATING: 'x', THREAD_BOX_CAP: 'a', THREAD_BOX_BELOW_CAP: 'b' }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'

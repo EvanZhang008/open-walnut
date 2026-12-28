@@ -25,6 +25,11 @@
 import { wsClient } from '@/api/ws';
 import { log } from '@/utils/log';
 import { newUserUuid } from '@/utils/thread-tree';
+import { draftKey } from '@/utils/drafts';
+import { keepWrite, setKeptSender } from './kept-writes';
+import { THREAD_BOX_CAP } from '@/utils/server-sends';
+import { buildImageRefsPayload } from './image-upload';
+import type { ImageAttachment } from './chat';
 import type { QueueRowWire } from '@/hooks/useSessionSend';
 
 /** What the server holds for a send's user line. */
@@ -166,20 +171,43 @@ async function confirmLetterAnswer(body: Record<string, unknown>): Promise<SendA
  * the RPC's error when nothing shows the server kept it. `userUuid` absent: one
  * is minted (an engine switch's send keeps none: it starts another session).
  * `timeoutMs`: an answer slower than that counts as lost, and the record decides.
+ *
+ * Words or a choice on a thread card (`threadId`) are kept until the server took them (kept-writes.ts):
+ * while it is away this stays open, and a page that ends leaves them to the next one.
  */
 export async function sendSessionMessage<T extends SendAck = SendAck>(
   payload: { sessionId: string; message: string; userUuid?: string; switchEngine?: unknown } & Record<string, unknown>,
-  opts?: { timeoutMs?: number },
+  opts?: { timeoutMs?: number; pictures?: ImageAttachment[] },
 ): Promise<T> {
   watchQueuedEvents();
   const userUuid = payload.userUuid ?? (payload.switchEngine ? undefined : newUserUuid());
   const body = userUuid && !payload.userUuid ? { ...payload, userUuid } : payload;
+  if (userUuid && typeof payload.threadId === 'string' && !payload.retryOf && !payload.switchEngine) {
+    return keepWrite<T>({
+      method: 'words', path: payload.sessionId, body, thread: payload.threadId,
+      how: typeof payload.threadPick === 'string' ? 'choice' : 'reply', ...(typeof payload.threadRe === 'string' ? { needs: THREAD_BOX_CAP } : {}), ...(opts?.pictures?.length ? { pictures: opts.pictures } : {}),
+      drafts: [draftKey('thread-follow', payload.threadId), draftKey('ask-reply', payload.sessionId)],
+    });
+  }
+  return deliver<T>(opts?.pictures?.length ? { ...body, ...(await buildImageRefsPayload(opts.pictures)) } : body, opts);
+}
+
+/** The socket was never open: nothing left this page, so there is no answer to look for. */
+const NEVER_SENT = /^WebSocket not connected/;
+
+/** One try of a send, and the server's own record of it when its answer was lost. */
+async function deliver<T extends SendAck>(
+  payload: { sessionId: string; message: string; userUuid?: string; switchEngine?: unknown } & Record<string, unknown>,
+  opts?: { timeoutMs?: number },
+): Promise<T> {
+  const { userUuid } = payload;
+  const body = payload;
   try {
     // A test-run window says so on each send, as its HTTP requests do with the header.
     const rpc = wsClient.sendRpc<T>('session:send', body);
     return await (opts?.timeoutMs ? withDeadline(rpc, opts.timeoutMs, `no answer in ${Math.round(opts.timeoutMs / 1000)}s`) : rpc);
   } catch (e) {
-    if (!userUuid || payload.switchEngine) throw e;
+    if (!userUuid || payload.switchEngine || (typeof payload.threadId === 'string' && NEVER_SENT.test((e as Error).message))) throw e;
     const row = await confirmKept(payload.sessionId, userUuid);
     if (!row) {
       // Words on a thread may have answered its letter, which keeps no queue row: ask by the same id.
@@ -198,3 +226,5 @@ export async function sendSessionMessage<T extends SendAck = SendAck>(
     } as T;
   }
 }
+
+setKeptSender((body) => deliver(body as Parameters<typeof deliver>[0]));

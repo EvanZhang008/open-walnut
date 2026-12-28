@@ -25,6 +25,7 @@ import { OWN_ACTIONS, STORED_FACTS, cardGreyOf, repliedOn, type CardGrey } from 
 import { chatReplies, pendingShown, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { chatPresses, pressKey } from '../../web/src/components/sessions/chat-thread-card-model'
 import { _cardSeenMarksForTesting, markCardSeenHere } from '../../web/src/components/sessions/chat-card-seen'
+import { ApiError } from '../../web/src/api/api-error'
 import { seenMarkOf } from '../../src/core/org/card-seen'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -94,7 +95,7 @@ const WALKS: Record<keyof typeof OWN_ACTIONS, () => Walk | Promise<Walk>> = {
     const final = greyNow(card)
     // Refused: the mark comes off.
     const other = { ...card, row: 'msg-tulip-2' }
-    posts.next = () => Promise.reject(Object.assign(new Error('Not saved.'), { status: 500 }))
+    posts.next = () => Promise.reject(new ApiError(409, 'Not saved.'))
     await markCardSeenHere(chat, other).catch(() => undefined)
     return { pending, final, refused: greyNow(other) }
   },

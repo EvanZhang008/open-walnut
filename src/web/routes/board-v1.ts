@@ -103,6 +103,7 @@ import { isImageAttachError } from './images.js'
 import { picturesHeader, saveAnswerPictures } from '../../core/answer-pictures.js'
 import { callerSidOrOutside } from './changed-by.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
+import { pressedAt } from '../../core/org/held-press.js'
 
 export { buildBoardThreadPrompt }
 
@@ -522,7 +523,7 @@ boardV1Router.put('/tasks/:id/board/choices/:choice', route(async (req, res) => 
   // Pictures with the answer (`imageRefs` or inline `images`): kept on the choice, named in every delivery of it.
   const images = await saveAnswerPictures(b)
   const { choice, delivery } = await answerBoardChoice(task.id, choiceId,
-    { option: option as string | undefined, text: text as string | undefined, ...(images.length ? { images } : {}) }, caller, { overrideUser })
+    { option: option as string | undefined, text: text as string | undefined, ...(images.length ? { images } : {}) }, caller, { overrideUser, ...(caller.kind === 'human' && pressedAt(b.pressed_ago) ? { pressedAt: pressedAt(b.pressed_ago) } : {}) })
   log.web.info('board choice answered', {
     taskId: task.id, choice: choiceId, option: choice?.option ?? '', textChars: choice?.text?.length ?? 0,
     by: writer(caller), delivery: delivery.state, ...(overrideUser ? { overrideUser: true } : {}),

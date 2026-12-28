@@ -1,10 +1,12 @@
-import { apiGet, apiPatch, apiPost } from './client';
+import { apiGet } from './client';
+import { keepWrite, type KeptOpts } from './kept-writes';
+import { draftKey } from '@/utils/drafts';
 import { ownerField } from './thread-owner';
 import { asStored, onThreads } from '../../../src/core/org/kept-served';
-import type { ImageRef } from './image-upload';
+import type { ImageAttachment } from './chat';
 import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, ThreadGroup } from '@open-walnut/thread-groups';
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
-import { boxWire, type BoxRef, type PressRef } from '../../../src/core/org/box-ref';
+import { boxWire, THREAD_BOX_BELOW_CAP, type BoxRef, type PressRef } from '../../../src/core/org/box-ref';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
 import { replyOfBox } from '../../../src/core/org/thread-requests';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
@@ -358,25 +360,31 @@ export function namingReplies(patch: OrgThreadPatch): OrgThreadPatch {
   return out;
 }
 
-export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {
-  const res = await apiPatch<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, namingReplies(patch));
+/** `how`: the control it came from (thread-write-failure.tsx WriteHow), for a press kept past its page. `kept`: told while it waits for the server (kept-writes.ts). */
+export async function patchOrgThread(taskId: string, threadId: string, patch: OrgThreadPatch, how?: string, kept?: KeptOpts): Promise<{ thread: OrgThread; skipped?: OrgThreadSkip[] }> {
+  const res = await keepWrite<{ thread: OrgThread; skipped?: OrgThreadSkip[] }>({
+    method: 'PATCH', path: `${base(taskId)}/${encodeURIComponent(threadId)}`, body: { ...namingReplies(patch) }, judged: true, node: taskId, thread: threadId, ...(how ? { how } : {}),
+    // A Snooze to a time that passed meanwhile has nothing left to put aside.
+    ...(patch.snooze && !Number.isNaN(Date.parse(patch.snooze)) ? { over: patch.snooze } : {}),
+  }, kept);
   return { thread: asStored(res.thread), ...(res.skipped?.length ? { skipped: res.skipped } : {}) };
 }
 
 /** His reply on a thread of a task below this node: filed on that task's thread and sent to it.
  *  Answers the thread and his message as filed (its id and its delivery so far). */
-export async function replyOnOrgThread(taskId: string, threadId: string, text: string, press?: PressRef, key?: string, pictures?: { imageRefs?: ImageRef[] }, seen?: ReadonlyArray<{ id: string; at: string }>, owner?: string, box?: BoxRef): Promise<{ thread: OrgThread; message?: OrgThreadMessage }> {
-  // Pictures ride the same request (uploaded first): the task gets them with his words.
+export async function replyOnOrgThread(taskId: string, threadId: string, text: string, press?: PressRef, key?: string, pictures?: ImageAttachment[], seen?: ReadonlyArray<{ id: string; at: string }>, owner?: string, box?: BoxRef): Promise<{ thread: OrgThread; message?: OrgThreadMessage }> {
+  // Pictures ride the same request (uploaded first, kept-writes.ts): the task gets them with his words.
   // `seen`: his choice or reply on a card waiting on his decision names every entry the card drew at his
   // press (`card_seen`, as ack_answers names them): read with it (src/core/org/choice-reads-seen.ts).
   // `press`: the decision his card showed and the option he pressed on it (src/core/org/pressed-question.ts).
   // `box`: the box of the card he typed in, in a send's own two fields (src/core/org/box-ref.ts).
-  const res = await apiPost<{ thread: OrgThread; message?: OrgThreadMessage }>(base(taskId), { text, thread: threadId, ...(press ? { ask_id: press.ask, ...(press.pick !== undefined ? { threadPick: press.pick } : {}) } : {}), ...(key ? { key } : {}), ...pictures, ...(seen?.length ? { card_seen: seen } : {}), ...boxWire(box), ...ownerField(owner, taskId) });
+  const body = { text, thread: threadId, ...(press ? { ask_id: press.ask, ...(press.pick !== undefined ? { threadPick: press.pick } : {}) } : {}), ...(key ? { key } : {}), ...(seen?.length ? { card_seen: seen } : {}), ...boxWire(box), ...ownerField(owner, taskId) };
+  const res = await keepWrite<{ thread: OrgThread; message?: OrgThreadMessage }>({ method: 'POST', path: base(taskId), body, judged: true, node: taskId, thread: threadId, how: press?.pick !== undefined ? 'choice' : 'reply', drafts: [draftKey('thread-follow', threadId)], ...(box ? { needs: THREAD_BOX_BELOW_CAP } : {}), ...(pictures?.length ? { pictures } : {}) });
   return { thread: asStored(res.thread), ...(res.message ? { message: res.message } : {}) };
 }
 
 /** One change an agent or Walnut made to a thread taken back (`change` as the list's `undoable` names it): the only write of a merge, a move or a split a person has. */
 export async function undoOrgThreadChange(taskId: string, threadId: string, change: Pick<UndoableChange, 'kind' | 'at' | 'thread'>, owner?: string): Promise<void> {
   const { kind, at, thread } = change;
-  await apiPost(`${base(taskId)}/${encodeURIComponent(threadId)}/undo`, { kind, at, ...(thread ? { thread } : {}), ...ownerField(owner, taskId) });
+  await keepWrite({ method: 'POST', path: `${base(taskId)}/${encodeURIComponent(threadId)}/undo`, body: { kind, at, ...(thread ? { thread } : {}), ...ownerField(owner, taskId) }, node: taskId, thread: threadId, how: 'take-back' });
 }

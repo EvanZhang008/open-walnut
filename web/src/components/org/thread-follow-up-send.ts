@@ -7,12 +7,12 @@
  * of them can drop the box.
  */
 import type { ImageAttachment } from '@/api/chat';
-import { buildImageRefsPayload, uploadedImageName } from '@/api/image-upload';
+import { uploadedImageName } from '@/api/image-upload';
 import { replyOnOrgThread } from '@/api/org-threads';
 import type { SessionSendOptions } from '@/hooks/useSessionSend';
 import { log } from '@/utils/log';
-import { SERVER_UPDATING, serverTakes, THREAD_BOX_BELOW_CAP, THREAD_BOX_CAP } from '@/utils/server-sends';
-import type { PressRef } from '../../../../src/core/org/box-ref';
+import { SERVER_UPDATING, serverSaid, THREAD_BOX_BELOW_CAP, THREAD_BOX_CAP } from '@/utils/server-sends';
+import { QUESTION_CHANGED, type PressRef } from '../../../../src/core/org/box-ref';
 import type { AckSeen } from './thread-left';
 import { randomId } from '@/utils/random-id';
 
@@ -53,9 +53,9 @@ const SAYS_WHY = /^Not sent: /;
  */
 export function threadFollowUp(send: Send, sessionId: string): NonNullable<OnFollowUp> {
   return async (threadId, text, images, box, onAnswer, seen, press) => {
-    if (box && !(await serverTakes(THREAD_BOX_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
+    if (box && serverSaid(THREAD_BOX_CAP) === false) throw new FollowUpRefused(SERVER_UPDATING);
     let why: string | null = null;
-    const ok = await send(sessionId, text, images, { threadId, ...(onAnswer ? { onAnswer } : {}), ...(seen?.length ? { threadSeen: seen } : {}), ...(press ? { threadPress: press } : {}), ...(box ? { threadBox: box, onRefused: (reason: string) => { if (SAYS_WHY.test(reason)) why = reason; } } : {}) });
+    const ok = await send(sessionId, text, images, { threadId, ...(onAnswer ? { onAnswer } : {}), ...(seen?.length ? { threadSeen: seen } : {}), ...(press ? { threadPress: press } : {}), ...(box ? { threadBox: box } : {}), onRefused: (reason: string) => { if (SAYS_WHY.test(reason)) why = reason; } });
     if (!ok && why) throw new FollowUpRefused(why);
     return ok;
   };
@@ -71,17 +71,17 @@ export function threadFollowUp(send: Send, sessionId: string): NonNullable<OnFol
  * read them as the decision's answer. Not sent: throws FollowUpRefused with why.
  */
 export async function replyBelow(to: { viewer: string; owner: string; threadId: string; askId?: string }, keys: Map<string, string>, text: string, images: ImageAttachment[] | undefined, from: { seen?: readonly AckSeen[]; box?: ThreadBox; press?: PressRef }): ReturnType<typeof replyOnOrgThread> {
-  if (from.box && !(await serverTakes(THREAD_BOX_BELOW_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
+  if (from.box && serverSaid(THREAD_BOX_BELOW_CAP) === false) throw new FollowUpRefused(SERVER_UPDATING);
   const what = `${from.box?.re ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
   const key = keys.get(what) ?? `pr-${randomId().replace(/-/g, '').slice(0, 24)}`;
   keys.set(what, key);
   try {
-    const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-    const back = await replyOnOrgThread(to.viewer, to.threadId, text, from.box ? undefined : from.press ?? (to.askId ? { ask: to.askId } : undefined), key, pictures, from.seen, to.owner, from.box);
+    const back = await replyOnOrgThread(to.viewer, to.threadId, text, from.box ? undefined : from.press ?? (to.askId ? { ask: to.askId } : undefined), key, images, from.seen, to.owner, from.box);
     keys.delete(what);
     return back;
   } catch (err) {
     log.warn('org-threads', 'reply below not sent', { taskId: to.viewer, threadId: to.threadId, owner: to.owner, error: err instanceof Error ? err.message : String(err) });
+    if (err instanceof Error && (err.message === QUESTION_CHANGED || err.message === SERVER_UPDATING)) throw new FollowUpRefused(err.message);
     throw new FollowUpRefused(images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.');
   }
 }

@@ -22,7 +22,7 @@ import { sameJson } from '@/utils/same-json';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { letGoOf } from './ack-stay-release';
-import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
+import { LEFT_HOLD_MS, drawLeft, leftAnswered, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
@@ -30,7 +30,8 @@ import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
-import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
+import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, KEPT_WORDS, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
+import { actedOn, onRefusedLate, refusedLate } from './kept-press';
 import { withRecord } from './thread-row-merge';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
@@ -99,6 +100,8 @@ const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listen
 const leftListeners = new Set<() => void>();
 const subscribeLeft = (fn: () => void) => { leftListeners.add(fn); return () => { leftListeners.delete(fn); }; };
 const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
+// A press an earlier page kept was answered (kept-press.ts): the node is read, and a refusal is said on its card.
+onRefusedLate((taskId) => { notifyLeft(); if (taskId && nodes.has(taskId)) void readNode(taskId, 'write'); });
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
   if (!n) { n = { read: null, pending: new Map(), reads: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
@@ -165,10 +168,18 @@ function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMar
   const n = nodeOf(taskId);
   dropLeft(n, threadId);
   n.failures.delete(threadId);
+  actedOn(threadId);
   const mark: LeftMark = { ...leftMark(n.read?.find((t) => t.id === threadId), how, view), ...(card ? { card } : {}) };
   n.left.set(threadId, mark);
   // The timer ends the mark itself: nothing rests on the clock reading past LEFT_HOLD_MS when it fires.
-  n.leftTimers.set(threadId, setTimeout(() => { if (nodes.get(taskId) !== n) return; endHold(n, taskId, threadId, mark); redraw(taskId); }, LEFT_HOLD_MS));
+  const end = (): void => {
+    if (nodes.get(taskId) !== n) return;
+    // Not answered yet (the server is away, his words are kept: api/kept-writes.ts): the card stays as he left it.
+    const more = mark.out ? LEFT_HOLD_MS : (mark.answered ?? 0) + LEFT_HOLD_MS - Date.now();
+    if (more > 0 && n.left.get(threadId) === mark) { n.leftTimers.set(threadId, setTimeout(end, more)); return; }
+    endHold(n, taskId, threadId, mark); redraw(taskId);
+  };
+  n.leftTimers.set(threadId, setTimeout(end, LEFT_HOLD_MS));
   notifyLeft();
   // Real use says how fast a card leaves: his action to the next frame, logged after that frame is
   // painted; with the close motion on, the one row waits for what the motion did (leave-motion-report.ts).
@@ -508,14 +519,14 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     // Only this thread changes, so a refused write undoes only itself (never another card's).
     const node = nodeOf(taskId);
     // His new action on the card: the reason an earlier one failed is no longer what he reads there.
-    if (!opts?.quiet && node.failures.delete(threadId)) notifyLeft();
+    if (!opts?.quiet) { const said = node.failures.delete(threadId); if (actedOn(threadId) || said) notifyLeft(); }
     const predicted = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId), node.read ?? undefined) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
     // A press a stay draws (`held`: its box greys) takes the card only once the server says it read it:
     // the page's row may be stale, the node having rewritten that box since he saw it (2026-12-08 review R1).
     const view = (t: OrgThread) => optimistic(t, patch, node.read ?? [t]);
     let mark = predicted && !opts?.held ? markLeft(taskId, threadId, predicted, view, card) : undefined;
-    if (mark) await paintedBeforeWrite();
+    if (mark) { mark.out = true; await paintedBeforeWrite(); }
     // A read of this card while others are still out (two boxes read in one press, or two quick
     // presses of his): the list draws every reply they read, never only the last write's.
     const read = readGoesOut(node.reads, threadId, patch);
@@ -549,7 +560,11 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // A card of a task below names its owner (the card's own row, WriteOpts.owner), so the write lands on that record;
       // a write whose caller named none (an Undo, a Reopen) names the one row drawn by that id (api/thread-owner.ts onlyRowOwner).
       const owned = ownerField(opts?.owner ?? onlyRowOwner(node.drawn ?? node.read, threadId, taskId), taskId);
-      const { thread: saved, skipped } = await patchOrgThread(taskId, threadId, { ...boxed, ...owned });
+      // Kept while the server is away: said quietly beside the key he pressed, till it went (api/kept-writes.ts).
+      const press = failureOfPatch(patch, KEPT_WORDS, opts?.box), waits = { ...press, why: KEPT_WORDS, said: true as const };
+      const onWaiting = () => { landed(); opts?.waiting?.(); if (opts?.quiet) return; node.failures.set(threadId, waits); notifyLeft(); };
+      const { thread: saved, skipped } = await patchOrgThread(taskId, threadId, { ...boxed, ...owned }, press.how, { onWaiting })
+        .finally(() => { leftAnswered(mark); if (node.failures.get(threadId) === waits) { node.failures.delete(threadId); notifyLeft(); } });
       // A card of a task below answered with another thread: nothing of this card was read, so it is said as not saved (the catch below), never drawn as read.
       if (wroteElsewhere(threadId, patch, saved, owned.owner)) {
         log.warn('org-threads', 'a read of a card was answered by another thread', { taskId, threadId, savedId: saved!.id });
@@ -601,7 +616,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   const takeBack = useLeanCallback(async (threadId: string, change: UndoableChange, owner?: string): Promise<boolean> => {
     if (!taskId) return false;
     const node = nodeOf(taskId);
-    if (node.failures.delete(threadId)) notifyLeft();
+    const said = node.failures.delete(threadId);
+    if (actedOn(threadId) || said) notifyLeft();
     try {
       await undoOrgThreadChange(taskId, threadId, change, owner);
       await load('write');
@@ -637,6 +653,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     // his press, so the guess goes the moment that record holds his words (heardOn, filedFor).
     const at = new Date().toISOString();
     const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words, at), card);
+    mark.out = true;
     void afterPaint().then(() => { if (nodes.get(taskId) === node) redraw(taskId); });
     // His words out until the server's answer is drawn (threads-work.ts).
     const landed = threadsWorkBegin();
@@ -644,6 +661,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     return (ok, saved, why) => {
       if (settled || nodes.get(taskId) !== node) { landed(); return; }
       settled = true;
+      leftAnswered(mark);
       queueMicrotask(landed);
       if (!ok) {
         // A newer action of his on the card keeps it away: only this action's mark goes, and its reason shows only with it.
@@ -661,7 +679,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       void load('write');
     };
   }, [taskId, load]);
-  const failureOf = useLeanCallback((threadId: string): LeftFailure | null => (taskId ? nodes.get(taskId)?.failures.get(threadId) ?? null : null), [taskId]);
+  const failureOf = useLeanCallback((threadId: string): LeftFailure | null => (taskId ? nodes.get(taskId)?.failures.get(threadId) ?? refusedLate(threadId) : null), [taskId]);
   const isLeft = useLeanCallback((threadId: string, card?: string): boolean => {
     const m = taskId ? nodes.get(taskId)?.left.get(threadId) : undefined;
     return !!m && (card === undefined || m.card === card) && leftHolds(m);

@@ -323,7 +323,7 @@ export async function setBoardChoice(
   id: string,
   input: { option?: string; text?: string; images?: string[] },
   /** `whileOpen`: only while the choice has no answer, checked under the Board's lock (the same answer again is a repeat). */
-  opts: { writer?: BoardWriterStamp; overrideUser?: boolean; sessionId?: string; whileOpen?: boolean } = {},
+  opts: { writer?: BoardWriterStamp; overrideUser?: boolean; sessionId?: string; whileOpen?: boolean; pressedAt?: string } = {},
 ): Promise<ChoiceResult> {
   checkItemId(id, 'choice');
   // New pictures replace the answer's; none given keeps the ones it has (as the words are kept).
@@ -363,6 +363,10 @@ export async function setBoardChoice(
     const nextText = text ?? prev?.text ?? '';
     if (opts.whileOpen && prev && (prev.option || prev.text) && (nextOption !== (prev.option ?? '') || nextText !== (prev.text ?? ''))) {
       throw new BoardError('choice_answered', 409, { choice: id }, 'This choice was answered a moment ago');
+    }
+    // Kept by his page while Walnut was away: never over an answer given after he made it (org/held-press.ts).
+    if (opts.pressedAt && prev && [prev.at, prev.text_at].some((t) => !!t && t > opts.pressedAt!) && (nextOption !== (prev.option ?? '') || nextText !== (prev.text ?? ''))) {
+      throw new BoardError('choice_answered', 409, { choice: id }, 'This choice was answered again after this one was made');
     }
     if (prev && !human && opts.overrideUser !== true) {
       if (prev.option && nextOption !== prev.option && isUsers(prev.by)) throw userWrote('answer', { choice: id, part: 'option' });

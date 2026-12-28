@@ -61,6 +61,7 @@ import { letterTypeBadge } from '@/components/common/badge';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { ICON_PIN, ICON_PIN_FILLED, ICON_CLOSE, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { ThreadArchiveIcon, ThreadReopenIcon } from '@/components/sessions/ThreadIcons';
+import { KEPT_WORDS } from '@/api/kept-writes';
 
 /** Where a file reference in a letter body should open. */
 export interface LetterFileTarget {
@@ -242,7 +243,7 @@ export function LetterView({
     setBusy(true);
     const sentKey = noteDraft.key;
     try {
-      const result = await answerLetter(letterId, actionId, freeText.trim() || undefined, notePictures.images);
+      const result = await answerLetter(letterId, actionId, freeText.trim() || undefined, notePictures.images, { onWaiting: () => setDelivery(KEPT_WORDS) });
       applyResult(result.letter, deliveryText(result.delivery, result.reason));
       noteDraft.clear(sentKey);
       noteMic.current?.clear();
@@ -278,7 +279,7 @@ export function LetterView({
     // The human's own reply comes into view, unless the send keeps the place they read earlier in the thread.
     followSend(sendKeepsPlaceOn);
     try {
-      const result = await humanReplyToLetter(letterId, text.trim(), images);
+      const result = await humanReplyToLetter(letterId, text.trim(), images, { onWaiting: () => setDelivery(KEPT_WORDS) });
       applyResult(result.letter, deliveryText(result.delivery, result.reason));
       log.info('inbox', 'letter human reply sent', { letterId, delivery: result.delivery, images: images?.length ?? 0 });
       return true;

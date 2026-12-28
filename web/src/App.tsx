@@ -2,7 +2,7 @@ import { QuickBarHost } from '@/components/quickbar/QuickBarHost';
 import { QuickBarPanelPage } from '@/components/quickbar/QuickBarPanelPage';
 import { withRecentHumanInput } from '@/utils/recent-opened';
 import { isHomePath } from './utils/home-path';
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useWebSocket } from './hooks/useWebSocket';
 import { FirstRunHost } from './components/first-run/FirstRunHost';
 import { Routes, Route, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -50,6 +50,8 @@ import { RecoverUnsavedNotes } from './components/notes/RecoverUnsavedNotes';
 import { useTaskLinkClickFallback } from './hooks/useTaskLinkClickFallback';
 import { useAgentLinkClickFallback, useOpenLetterRequests } from './utils/open-anywhere';
 import { AnywhereFileViewer } from './components/common/AnywhereFileViewer';
+import { LateRefusals } from './components/org/LateRefusals';
+import { startKeptPresses } from './components/org/kept-press';
 import { ThreadLinkOpener } from './components/org/ThreadLinkOpener';
 import { ThreadLinksSwitch } from './components/org/ThreadLinksSwitch';
 import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpenTargets, takePendingTarget } from './utils/open-link';
@@ -131,6 +133,8 @@ function useOpenTaskRequests(navigate: (to: string) => void, inPopout: boolean):
 }
 
 export function App() {
+  // What he pressed or wrote on a thread before this page, not taken by the server yet: before any card draws its box.
+  useState(startKeptPresses);
   useWebSocket();
   const location = useLocation();
   usePageSwitchLatency(location.pathname);
@@ -219,6 +223,7 @@ export function App() {
       <SessionContextLayersHost />
       <AnywhereFileViewer />
       <ThreadLinkOpener />
+      <LateRefusals />
       <PageFind />
       <UnpairedNotice />
       <ApprovalPrompts />

@@ -609,7 +609,8 @@ class WsClient {
       // A host replica refuses a write while the Mac is away as `needs_leader: <why>`: say it in words.
       const away = /^needs_leader: ([\w-]+)$/.exec(frame.error ?? '');
       const words = away ? leaderErrorMessage({ error: { code: 'needs_leader', why: away[1] } }) : null;
-      pending.reject(new Error(words ?? frame.error ?? 'RPC error'));
+      // `code`: a kept send waits for the Mac (api/kept-writes.ts).
+      pending.reject(Object.assign(new Error(words ?? frame.error ?? 'RPC error'), away ? { code: 'needs_leader' } : {}));
     }
   }
 

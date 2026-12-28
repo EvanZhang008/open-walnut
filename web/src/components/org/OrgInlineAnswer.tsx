@@ -21,7 +21,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
-import { apiGet, apiPut } from '@/api/client';
+import { apiGet } from '@/api/client';
+import { keepWrite } from '@/api/kept-writes';
 import { answerLetter, humanReplyToLetter } from '@/api/human-inbox';
 import { respondToPermission, retrySession } from '@/api/sessions';
 import { Checkbox } from '@/components/controls';
@@ -30,7 +31,6 @@ import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { DecidedPick, useDecisionField } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
-import { buildImageRefsPayload } from '@/api/image-upload';
 import type { ImageAttachment } from '@/api/chat';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
 import { useSessionSend } from '@/hooks/useSessionSend';
@@ -267,8 +267,8 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
   const answer = (body: { option?: string; text?: string }, images?: ImageAttachment[]): Promise<boolean> => {
     // A choice's words are its answer: a picture goes with words, never alone ('' clears the words).
     if (images?.length && !body.option && !body.text) { onSend()({ message: 'Add a few words to go with the picture.' }); return kept; }
-    // Pictures go up over HTTP first; the answer carries their names (api/image-upload.ts).
-    return settled((settle) => buildImageRefsPayload(images).then((pictures) => apiPut(`/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, { ...body, ...pictures })).then(() => {
+    // Pictures go up over HTTP first; the answer carries their names (api/kept-writes.ts).
+    return settled((settle) => keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body }, judged: true, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:choice-reply:${found.owner}:${found.id}`] }).then(() => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'choice', owner: found.owner, choiceId: found.id, option: body.option ?? '' });
       settle();
     }, (err: unknown) => {

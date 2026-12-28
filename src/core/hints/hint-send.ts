@@ -361,7 +361,7 @@ async function captureThread(record: HintRecord | null | undefined, task: Task |
       ...(opts.threadId ? { threadId: opts.threadId } : {}), ...(opts.threadKey ? { key: opts.threadKey } : {}),
       ...(opts.threadId && opts.threadBox ? { box: opts.threadBox } : {}), ...(opts.threadId && opts.threadPress ? { press: opts.threadPress } : {}),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
-      ...(opts.now ? { now: opts.now() } : {}),
+      ...(opts.threadAt ? { now: Date.parse(opts.threadAt) } : opts.now ? { now: opts.now() } : {}),
     });
   } catch (err) {
     log.session.warn('org threads: message not planned', { sessionId: record.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
@@ -552,6 +552,8 @@ export interface HintSendOptions {
   threadBox?: import('../org/thread-box-follow-up.js').BoxRef;
   /** With `threadId`: the question his press answers and the option he pressed (org/box-ref.ts). */
   threadPress?: import('../org/box-ref.js').PressRef;
+  /** With `threadId`: when he said it, for words his page kept while Walnut was away (org/held-press.ts). */
+  threadAt?: string;
   /** False: not one of the user's requests to file (a side question asked beside the chat, a
    *  Retry of a message filed when it was first sent). */
   threads?: boolean;

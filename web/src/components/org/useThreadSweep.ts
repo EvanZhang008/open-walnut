@@ -381,7 +381,9 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
       const at = Date.now();
       for (const [id, made] of pressed.current) {
         if (at - made.at > REFUSED_WATCH_MS) { pressed.current.delete(id); continue; }
-        if (!failedPress(made.press, failureOf(made.thread)?.how)) continue;
+        const failed = failureOf(made.thread);
+        // Kept while the server is away (`said`): it goes by itself, nothing failed.
+        if (!failed || failed.said || !failedPress(made.press, failed.how)) continue;
         pressed.current.delete(id);
         if (held.current?.id === id) continue;
         setRefused({ id, thread: made.thread, title: latest.current.rows?.find((t) => t.id === made.thread)?.title ?? '', press: made.press });

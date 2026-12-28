@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const apiGet = vi.fn()
 vi.mock('@/api/client', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }))
 const { FollowUpRefused, threadFollowUp } = await import('../../web/src/components/org/thread-follow-up-send')
-const { SERVER_UPDATING, THREAD_BOX_CAP, _forgetServerSends } = await import('../../web/src/utils/server-sends')
+const { SERVER_UPDATING, THREAD_BOX_CAP, _forgetServerSends, serverSays } = await import('../../web/src/utils/server-sends')
 const { THREAD_BOX_CAP: SERVER_CAP, boxHopRefusal } = await import('../../src/core/org/box-ref')
 
 const BOX = { re: 'tm-0a1b2c3d4e5f', at: '2026-12-07T09:01:00.000Z' }
@@ -30,16 +30,21 @@ describe('a box send asks whether the server takes a box, never which build it i
     expect(await threadFollowUp(send, 'sess-garden')('th-0a1b2c3d4e5f', 'How deep?', undefined, BOX)).toBe(true)
     expect(send.mock.calls[0]![3]).toMatchObject({ threadId: 'th-0a1b2c3d4e5f', threadBox: BOX })
   })
-  it('a server that does not say it (an older one), or cannot be asked: refused with why, nothing sent', async () => {
-    for (const answer of [Promise.resolve({ webAssets: { bundle: 'b' } }), Promise.reject(new Error('timeout'))]) {
-      _forgetServerSends()
-      apiGet.mockReturnValueOnce(answer)
-      const send = vi.fn(async () => true)
-      const sent = threadFollowUp(send, 'sess-garden')('th-0a1b2c3d4e5f', 'How deep?', undefined, BOX)
-      await expect(sent).rejects.toBeInstanceOf(FollowUpRefused)
-      await expect(sent).rejects.toThrow(SERVER_UPDATING)
-      expect(send).not.toHaveBeenCalled()
-    }
+  it('a server that does not say it (an older one): refused with why, nothing sent', async () => {
+    apiGet.mockResolvedValueOnce({ webAssets: { bundle: 'b' } })
+    expect(await serverSays(THREAD_BOX_CAP)).toBe(false)
+    const send = vi.fn(async () => true)
+    const sent = threadFollowUp(send, 'sess-garden')('th-0a1b2c3d4e5f', 'How deep?', undefined, BOX)
+    await expect(sent).rejects.toBeInstanceOf(FollowUpRefused)
+    await expect(sent).rejects.toThrow(SERVER_UPDATING)
+    expect(send).not.toHaveBeenCalled()
+  })
+  // 2026-12-28: Walnut was down, and a reply from a box came back as "Try again in a minute."
+  it('a server not asked since it came back: the send is kept at once, and asks before each try (kept-writes.test.ts)', async () => {
+    const send = vi.fn(async () => true)
+    expect(await threadFollowUp(send, 'sess-garden')('th-0a1b2c3d4e5f', 'How deep?', undefined, BOX)).toBe(true)
+    expect(send).toHaveBeenCalled()
+    expect(apiGet).not.toHaveBeenCalled()
   })
   it('a card-level Follow up (no box) never asks and never waits on it', async () => {
     const send = vi.fn(async () => true)

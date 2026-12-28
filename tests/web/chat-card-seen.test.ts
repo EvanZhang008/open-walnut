@@ -16,6 +16,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import { _cardSeenMarksForTesting, _loadCardSeenForTesting, _resetCardSeenForTesting, markCardSeenHere, unmarkCardSeenHere } from '../../web/src/components/sessions/chat-card-seen'
+import { ApiError } from '../../web/src/api/api-error'
 import { HUMAN_BY, seenMarkOf } from '../../src/core/org/card-seen'
 
 const CHAT = 'task-herb-bed'
@@ -24,7 +25,7 @@ const AT = '2026-12-15T09:00:00.000Z'
 const his = { ...CARD, how: 'acknowledged', at: AT, by: HUMAN_BY }
 const its = { ...CARD, how: 'acknowledged', at: AT, by: 'task:herb-lead' }
 const marks = () => _cardSeenMarksForTesting(CHAT)
-const failed = () => Object.assign(new Error('Service unavailable'), { status: 503 })
+const failed = () => new ApiError(409, 'Refused')
 
 describe('chat card seen marks', () => {
   beforeEach(() => { _resetCardSeenForTesting(); net.get = []; net.post = []; net.del = [] })
@@ -51,7 +52,7 @@ describe('chat card seen marks', () => {
   it('a press whose write fails after his Undo says nothing and leaves no mark (L2)', async () => {
     const post = defer()
     net.post.push(() => post.promise)
-    net.del.push(async () => { throw Object.assign(new Error('no mark'), { status: 404 }) })
+    net.del.push(async () => { throw new ApiError(404, 'no mark') })
     const press = markCardSeenHere(CHAT, CARD)
     const undo = unmarkCardSeenHere(CHAT, CARD)
     post.reject(failed())
