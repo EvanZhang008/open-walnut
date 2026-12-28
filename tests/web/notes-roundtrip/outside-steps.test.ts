@@ -14,6 +14,7 @@ import { replaceDocument } from '@/components/notes/editor-merge';
 import { wikiLinkAt } from '@/components/notes/wiki-link/WikiLinkExtension';
 import { tagAt } from '@/components/notes/extensions/tag-trigger';
 import { slashAt } from '@/components/notes/slash-commands/SlashCommandExtension';
+import { slowerBy } from '../../helpers/wall-clock-cures';
 
 const h = createNotesMarkdownHarness();
 const open = (md: string) => EditorState.create({ doc: h.mdToDoc(md), plugins: [history({ newGroupDelay: 0 })] });
@@ -141,13 +142,15 @@ describe('what is easy to take for nothing', () => {
       expect(s.doc.childCount).toBe(h.mdToDoc(theirs).childCount);
     });
   }
-  it('a note written anew line by line is quick', () => {
+  it('a note written anew line by line is quick: ten times the lines never take the square of that', async () => {
     const lines = (word: string, n: number) => Array.from({ length: n }, (_, i) => `${word} ${i} has some words of its own`).join('\n\n');
-    const s = open(lines('line', 3_000));
-    const next = h.mdToDoc(lines('other', 3_001));
-    const t = performance.now();
-    outsideSteps(s, next);
-    expect(performance.now() - t).toBeLessThan(3_000);
+    const anew = (n: number) => {
+      const s = open(lines('line', n));
+      const next = h.mdToDoc(lines('other', n + 1));
+      return () => outsideSteps(s, next);
+    };
+    // About 5 times on 2026-12-28; compared line by line to the end, without the module's limit, about 65.
+    expect(await slowerBy(anew(300), anew(3_000))).toBeLessThan(20);
   });
 });
 
