@@ -169,10 +169,17 @@ struct OrgLightHeading: View {
     let menu: OrgLightMenu
     var pinned = false
     var focus: AccessibilityFocusState<Bool>.Binding? = nil
+    @Environment(\.orgLightFold) private var fold
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             words.frame(maxWidth: .infinity, alignment: .leading)
+            if let fold {
+                Button(action: fold) { Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).walnutTouchTarget() }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fold \(title)")
+                    .accessibilityIdentifier("org.thread.fold")
+            }
             if let draft = menu.writes { OrgLightThreadDraft(draft: draft, action: menu.onWrite) }
             menu
         }

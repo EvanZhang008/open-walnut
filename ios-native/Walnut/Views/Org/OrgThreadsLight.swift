@@ -61,7 +61,16 @@ extension OrgThreadsView {
         OrgLightTail(page: lightPage)
     }
 
-    /// A group with nothing in it for him now: its head, and a row for each card, which opens under it. Those of `stand` are open,
+    /// Folds the card he opened from a row of group `group`, back to that row; nil for one that `stands` open by itself.
+    private func foldBack(_ card: String, in group: String, stands: Bool) -> (@MainActor () -> Void)? {
+        guard !stands else { return nil }
+        return {
+            feed.hold(head: group)
+            stay.card(card).opened = false
+        }
+    }
+
+    /// A group with nothing in it for him now: its head, and a row for each card, which opens in its place. Those of `stand` are open,
     /// the group folded or not.
     @ViewBuilder
     private func lightGroup(_ id: String, _ label: String, _ list: [OrgThread], count: Int? = nil, sends: [ThreadsOnlySend] = [], identifier: String,
@@ -86,12 +95,11 @@ extension OrgThreadsView {
                 ForEach(Array(list.enumerated()).filter { open.wrappedValue || stand[$0.element.id] != nil }, id: \.element.id) { i, t in
                     let key = copies ? "\(id)|\(t.id)" : t.id, his = stay.card(key), stands = stand[t.id]
                     let shown = stands != nil || his.opened ?? (t.id == focusThreadId)
-                    // One he opened keeps its row over it when it comes to stand by itself: nothing moves.
-                    if stands == nil || his.opened != nil {
-                        OrgLightGroupRow(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), now: now, open: shown) {
-                            guard stands == nil else { return }
+                    // The card takes its row's place, so its title and its line stand once; the key by its title gives the row back.
+                    if !shown {
+                        OrgLightGroupRow(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), now: now) {
                             feed.hold(head: id)
-                            his.opened = !shown
+                            his.opened = true
                         }
                         .contextMenu {
                             if copies, i > 0 { Button("Move up") { move(list, from: i, to: i - 1) } }
@@ -104,6 +112,7 @@ extension OrgThreadsView {
                              light: stands ?? lightCard(t, shared: shared, now: now))
                             // The page follows the card itself, never its copy.
                             .environment(\.orgLightPage, copies ? nil : lightPage)
+                            .environment(\.orgLightFold, foldBack(key, in: id, stands: stands != nil))
                             .onAppear { if !copies { lightPage.opens(t.id, true) } }
                             .onDisappear { if !copies { lightPage.opens(t.id, false) } }
                             .id(copies ? "\(id)-card-\(t.id)" : t.id)

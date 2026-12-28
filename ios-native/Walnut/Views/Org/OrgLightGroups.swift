@@ -29,12 +29,11 @@ struct OrgLightGroupHead: View {
     }
 }
 
-/// A card of such a group as one row: its title, and how it stands. A tap opens the card under it.
+/// A card of such a group as one row: its title, and how it stands. A tap opens the card in its place.
 struct OrgLightGroupRow: View {
     let thread: OrgThread
     let snoozed: Bool
     let now: Date
-    let open: Bool
     let onTap: () -> Void
 
     private var line: String? {
@@ -46,13 +45,13 @@ struct OrgLightGroupRow: View {
         Button(action: onTap) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(thread.title).font(.body).lineLimit(open ? nil : 1)
+                    Text(thread.title).font(.body).lineLimit(1)
                     if let line { Text(MarkdownParser.inline(line)).font(.footnote).foregroundStyle(OrgLightLook.quiet).lineLimit(1) }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if OrgThreadModel.watchedNow(thread) { Image(systemName: "eye.fill").font(.caption).foregroundStyle(OrgLightLook.quiet).accessibilityLabel("Watching") }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).rotationEffect(.degrees(open ? 90 : 0))
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(OrgLightLook.quiet)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -61,8 +60,8 @@ struct OrgLightGroupRow: View {
         }
         .buttonStyle(.plain)
         .handlingFilePathLinks()
-        .accessibilityHint(open ? "Folds the thread" : "Shows the whole thread")
-        .accessibilityValue(open ? "Shown" : "Hidden")
+        .accessibilityHint("Shows the whole thread")
+        .accessibilityValue("Hidden")
         .accessibilityIdentifier("org.thread.row")
     }
 }

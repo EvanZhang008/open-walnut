@@ -280,11 +280,13 @@ struct OrgLightBox: View {
 
     private var own: some View {
         let replied = ended.flatMap { $0.word == OrgStatusWords.replied ? $0 : nil }
-        return Button { acts.write(row) } label: {
+        // A long answer of his stands on one line; a tap shows it whole.
+        let whole = his.isOpen([saidKey])
+        return Button { if replied == nil { acts.write(row) } else { his.set([saidKey], open: !whole) } } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "pencil").font(.subheadline).accessibilityHidden(true)
                 if let replied {
-                    (Text("\(OrgStatusWords.replied) ").font(.subheadline) + Text(replied.said ?? "").font(.headline)).lineLimit(1)
+                    (Text("\(OrgStatusWords.replied) ").font(.subheadline) + Text(replied.said ?? "").font(.headline)).lineLimit(whole ? nil : 1).multilineTextAlignment(.leading)
                 } else if ended != nil {
                     // As tall as the words he could press: a pick changes no height.
                     ZStack(alignment: .leading) { Text(OrgLight.ownAnswer).font(.headline).hidden(); Text(OrgLight.ownAnswer).font(.body) }.lineLimit(1)
@@ -295,7 +297,8 @@ struct OrgLightBox: View {
             .modifier(OrgLightChoice())
         }
         .buttonStyle(.orgLightWords)
-        .disabled(ended != nil)
+        .disabled(ended != nil && replied?.said == nil)
+        .accessibilityHint(replied?.said == nil ? "" : whole ? "Shows one line of it" : "Shows all you wrote")
         .accessibilityIdentifier(ended == nil ? "org.thread.option.own" : replied != nil ? "org.thread.acked" : "org.thread.option.left")
         .modifier(OrgLightMark(id: id, part: .choice(OrgLight.ownChoice)))
     }

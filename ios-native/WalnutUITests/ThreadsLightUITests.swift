@@ -316,11 +316,18 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5), "the group opened no rows")
         shot("92-wip")
         reach(row)
-        let was = row.frame.minY
+        let was = row.frame.minY, rows = app.descendants(matching: .any).matching(identifier: "org.thread.row").count
         row.tap()
         rest(1)
-        XCTAssertEqual(row.frame.minY, was, accuracy: 2, "the row he opened moved")
         shot("93-a-row-opened")
+        // The card stands where its row was, in the row's place.
+        let fold = el("org.thread.fold")
+        XCTAssertTrue(fold.waitForExistence(timeout: 5), "no key folds the card he opened")
+        XCTAssertEqual(fold.frame.midY, was + 22, accuracy: 24, "the card is not where its row was")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "org.thread.row").count, rows - 1, "its row stands over it too")
+        fold.tap()
+        rest(1)
+        XCTAssertEqual(el("org.thread.row").frame.minY, was, accuracy: 2, "folded, the row is not where it was")
     }
 
     // MARK: - Steps
