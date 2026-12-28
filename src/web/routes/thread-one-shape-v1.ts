@@ -48,6 +48,9 @@
  *                                                letter, and `copies.lost`, the lines that stand nowhere after it, is 0
  *     { step: "asks_filed", dry_run: true }      decisions only their card shows, by the message each gets; then with dry_run_at
  *                                                each gets the message that asks it. By name alone, again when there are more
+ *     { step: "asks_nothing", dry_run: true }    his messages that only thank or agree, by id; then with dry_run_at each holds
+ *                                                that it asks for nothing (ThreadMessage.asksNothing). By name alone, again when
+ *                                                there are more; `asks_nothing.otherwise` is what the mark reads unlike the words
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a

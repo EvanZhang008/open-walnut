@@ -62,6 +62,7 @@ const READERS: Record<string, string> = {
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
   'src/core/org/thread-ended.ts hisOpenWords': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
+  'src/core/org/thread-asks-nothing.ts asksByMarks': 'his act asks no answer, by its mark, so it needs no other',
   'src/core/org/thread-answer-facts.ts asksAnswer': 'his act asks no answer: the card face never draws it as a question with no answer yet',
 }
 /** Readings of his words that are no reading of the act. */

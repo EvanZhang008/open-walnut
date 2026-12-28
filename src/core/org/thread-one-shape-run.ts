@@ -36,6 +36,7 @@
  *   report names, too, the messages two copies of which say other words. A message with no number yet gets the one the node's next write would give it, in the same change.
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
+ * - `asks_nothing` is named alone too: a message of his that only thanks or agrees holds that it asks for nothing (thread-asks-nothing.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -67,6 +68,7 @@ import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
 import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
 import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
 import type { AskLeft, AskPut } from './thread-ask-said.js';
+import type { NothingAsked } from './thread-asks-nothing.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
@@ -168,6 +170,11 @@ export interface ShapeReport {
   copies?: { count: number; threads: number; open: number; places: number; kinds: Record<string, number>; lines: number; lost: number; characters: number; joined: Array<ThreadRef & CopyApart>; left: { count: number; why: Record<string, number>; threads: Array<ThreadRef & { why: CopiesLeft; lost?: number; messages: number }> } };
   /** Decisions `asks_filed` gave their message (`under`: the first post or his message it is under), on open threads; `left`: those that have none still, with why. */
   asks?: { put: Listed<ThreadRef & AskPut>; open: number; left: Listed<ThreadRef & { why: AskLeft }> & { why: Record<string, number> } };
+  /**
+   * Messages of his `asks_nothing` marked, by id, on open and on closed threads; `left`: threads that stay as they are, with why; `otherwise`: messages a
+   * reader of the mark takes otherwise than a reader of the words, the threads that stay among them.
+   */
+  asks_nothing?: { marked: Listed<ThreadRef & { message: string }>; open: number; closed: number; threads: number; left: Listed<ThreadRef & { why: NonNullable<NothingAsked['left']> }>; otherwise: Listed<ThreadRef & { message: string }> };
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -496,6 +503,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (asked.includes('old_texts')) out.texts = textsOf(threads);
   if (asked.includes('copies_joined')) out.copies = copiesOf(threads);
   if (asked.includes('asks_filed')) out.asks = asksOf(threads);
+  if (asked.includes('asks_nothing')) out.asks_nothing = nothingOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
@@ -567,6 +575,16 @@ export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape
 function asksOf(threads: Worked['made']): NonNullable<ShapeReport['asks']> {
   const put = threads.flatMap(({ at, is }) => (is.asked?.put ? [{ ...at, ...is.asked.put }] : [])), left = threads.flatMap(({ at, is }) => (is.asked?.left ? [{ ...at, why: is.asked.left }] : []));
   return { put: listed(put), open: threads.filter(({ is }) => is.asked?.put && !isRaw(is.made.closed)).length, left: { ...listed(left), why: whyOf(left) } };
+}
+
+/** What `asks_nothing` marked on these threads. */
+function nothingOf(threads: Worked['made']): NonNullable<ShapeReport['asks_nothing']> {
+  const its = threads.flatMap(({ at, is }) => (is.nothing ? [{ at, n: is.nothing, open: !isRaw(is.made.closed) }] : [])), done = its.filter((x) => x.n.marked.length);
+  const count = (xs: typeof its): number => xs.reduce((n, x) => n + x.n.marked.length, 0), by = (f: (n: NothingAsked) => string[]) => listed(its.flatMap(({ at, n }) => f(n).map((message) => ({ ...at, message }))));
+  return {
+    marked: by((n) => n.marked), open: count(done.filter((x) => x.open)), closed: count(done.filter((x) => !x.open)), threads: done.length,
+    left: listed(its.flatMap(({ at, n }) => (n.left ? [{ ...at, why: n.left }] : []))), otherwise: by((n) => n.otherwise),
+  };
 }
 
 /** What `copies_joined` made one text of on these threads. */

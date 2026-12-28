@@ -195,6 +195,7 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
     card(4, { closed: { how: 'dropped', at: at(100), by: BY }, mergedInto: { id: th(1), title: 'The frame', at: at(100) }, messages: [his(44, 10, { answer: slot })] }),
     asks(5), asks(6),
     card(7, { tno: undefined, messages: [his(47, 10, { req: undefined, round: undefined, n: undefined, answer: slot })] }),
+    card(8, { state: 'working', messages: [his(48, 10, { text: 'ok, thanks' })] }),
   ].map((c) => JSON.parse(JSON.stringify(c)) as Raw)
   await rewriteThreads(task, (stored) => ({ file: { ...(stored as object), threads: [...(stored as { threads: Raw[] }).threads, ...cards] } as never, ids: new Set(cards.map((c) => c.id)) }))
   await readThreads(task)
@@ -203,7 +204,7 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   const was = await kept(), seen = await drawn()
   expect(Object.keys(was)).toHaveLength(cards.length)
   const writes: string[] = [], said: string[] = []
-  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies'], ['asks_filed', 'asks']] as const) {
+  for (const [step, part] of [['old_texts', 'texts'], ['copies_joined', 'copies'], ['asks_filed', 'asks'], ['asks_nothing', 'asks_nothing']] as const) {
     const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })
     expect([dry.status, dry.body.not_adding_up.count], dry.text).toEqual([200, 0])
     const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
@@ -219,7 +220,9 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   for (const n of [5, 6]) expect(now[th(n)]!.messages[0].replies.map((r: Raw) => [r.text, r.askId])).toEqual(expect.arrayContaining([[slot.text, undefined], [ASK, `wood-${n}`]]))
   // From before numbers: numbered as the next write would, its answer a message.
   expect(now[th(7)]).toMatchObject({ tno: expect.any(Number), messages: [{ req: expect.any(Number), round: 'A', replies: [{ name: 'A1', text: slot.text }] }] })
-  for (const [step, written] of [['asks_filed', writes[2]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
+  // His thanks says itself that it asks for nothing.
+  expect(now[th(8)]).toEqual({ ...was[th(8)], messages: [{ ...was[th(8)]!.messages[0], asksNothing: true }] })
+  for (const [step, written] of [['asks_nothing', writes[3]], ['asks_filed', writes[2]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
     const o = { restore: 'all', step, written }, dry = await call('POST', SHAPE, { ...o, dry_run: true })
     expect((await call('POST', SHAPE, { ...o, dry_run_at: dry.body.at })).status, dry.text).toBe(200)
   }
