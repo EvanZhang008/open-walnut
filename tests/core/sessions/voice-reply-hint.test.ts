@@ -5,7 +5,7 @@
  * only said the answer was in a page).
  */
 import { describe, expect, it } from 'vitest'
-import { VOICE_REPLY_ACKED_TEXT, VOICE_REPLY_TEXT, trailingVoiceBlockAt, voiceReplyBlock, voiceReplyBlocks } from '../../../src/core/sessions/voice-reply'
+import { VOICE_REPLY_TEXT, trailingVoiceBlockAt, voiceReplyBlock, voiceReplyBlocks } from '../../../src/core/sessions/voice-reply'
 import { spokenPart } from '../../../src/core/tts/spoken-text'
 
 /** The most the block may cost on one voice message. */
@@ -25,18 +25,19 @@ describe('voice-reply hint', () => {
     expect(VOICE_REPLY_TEXT).toContain('a line that holds only ---')
   })
 
-  it('when Walnut says the first sentence, the session is told not to, and all else is the same', () => {
-    expect(VOICE_REPLY_ACKED_TEXT).toContain('do not write that sentence')
-    expect(VOICE_REPLY_ACKED_TEXT).not.toContain('first write one short sentence')
-    expect(VOICE_REPLY_ACKED_TEXT.slice(-600)).toBe(VOICE_REPLY_TEXT.slice(-600))
-    expect(Buffer.byteLength(VOICE_REPLY_ACKED_TEXT, 'utf8')).toBeLessThanOrEqual(MAX_BLOCK_BYTES - 80)
+  it('asks for the first words at once, and before any tool call: nothing else says one while the session works', () => {
+    expect(VOICE_REPLY_TEXT).toContain('Write your first words at once')
+    expect(VOICE_REPLY_TEXT).toContain('before any tool call')
+    expect(VOICE_REPLY_TEXT).not.toContain('do not write that sentence')
   })
 
   it('the block of the build before is still known as Walnut\'s: a companion or a host updated later sends it', () => {
     const before = voiceReplyBlocks()
-    expect(before).toHaveLength(4)
-    expect(before[2]).toContain('said the way you would say it to them in a conversation: one to three')
-    expect(before.slice(2).join()).not.toContain('voice_settings')
+    expect(new Set(before).size).toBe(5)
+    expect(before[1]).toContain('first write one short sentence in the language they spoke, before any tool call')
+    expect(before[2]).toContain('do not write that sentence')
+    expect(before[3]).toContain('said the way you would say it to them in a conversation: one to three')
+    expect(before.slice(3).join()).not.toContain('voice_settings')
     for (const block of before) expect(trailingVoiceBlockAt(`Hello.\n\n${block}`)).toBe(8)
   })
 

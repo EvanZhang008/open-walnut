@@ -208,9 +208,10 @@ the answer was in a page) it also says the person hears only that part. When not
 line can be said (only a table, a picture, a widget or code), the reader reads from below it
 instead of staying silent (`spokenPart` in `src/core/tts/spoken-text.ts`). Measured 2026-12-21:
 911 bytes, 970 as a block, on voice sends only. Guard: `tests/core/sessions/voice-reply-hint.test.ts`.
-With `arg: 'acked'` (the web's voice mode, and the phone's with `voiceAcked: true`, 2026-12-22: the first sentence of a session came 7 s after
-the send in the middle, 22 s at worst) Walnut says the short first sentence itself
-(`src/core/sessions/voice-ack.ts`), and the block tells the session not to write one.
+It also asks for the first words at once, before any tool call: they are what the person hears while the
+session works. From 2026-12-22 to 2026-12-28 a small model wrote that first sentence and the session was told
+not to (`arg: 'acked'`); it was fast and often wrong, since only the session knows what it will do (the user,
+2026-12-28). It is gone; older blocks are still recognized (`voiceReplyBlocks`).
 
 `voice-interrupted` (every session; since 2026-12-20, the user: the AI should know where he
 interrupted, as the Claude app's voice mode does): voice mode reads an answer aloud, and the person

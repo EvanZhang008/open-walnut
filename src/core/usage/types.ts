@@ -42,7 +42,7 @@ export type UsageSource =
   | 'thread-benchmark' // retired: older rows only (the Threads benchmark's model read of a day, removed 2026-12-18)
   | 'thread-done-check' // retired: older rows only (whether a Done card held something for him, removed 2026-12-27)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)
-  | 'voice-ack' // voice mode's one-sentence acknowledgement while the session starts on the message (core/sessions/voice-ack.ts)
+  | 'voice-ack' // retired: older rows only (voice mode's first sentence, written by a small model, removed 2026-12-28)
   | 'progress-translate' // progress lines in another language than the user's, translated for him to read (core/sessions/step-translate.ts)
   | 'drawing'      // a drawing turned into a clean diagram, or a description drawn as one
   | 'reflection'   // an org node's reflection judging one moment of a session it manages (core/org/reflection)

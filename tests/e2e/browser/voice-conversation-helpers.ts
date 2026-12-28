@@ -20,7 +20,6 @@ import { expect, test, type Page } from '@playwright/test'
 import { useSyntheticMic } from './fake-mic'
 import { dropFakes } from './route-teardown'
 import { injectEvent, MOCK_SESSION_ID, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
-import { CUE_HOLD_MS } from '../../../web/src/voice/quick-ack'
 import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
 import { holdsWholeTake } from '../../../web/src/voice/hear-ahead'
 
@@ -64,10 +63,10 @@ function silentL16(ms: number): Buffer {
   return Buffer.alloc(Math.round(24 * ms) * 2)
 }
 
-interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: { text?: string; busy?: boolean }[]; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
+interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: number; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
-export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; ack?: { kind: string; say: string | null }; hearsSpeaker?: boolean; stopWord?: boolean }): Promise<Captured> {
-  const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: [], cuts: [] }
+export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; hearsSpeaker?: boolean; stopWord?: boolean }): Promise<Captured> {
+  const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: 0, cuts: [] }
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
   // (`hearsSpeaker`: the track says nothing of it, as the Mac app's does: no browser cancels the answer from that mic.)
@@ -109,13 +108,9 @@ export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?
   })
   await page.route('**/api/stt/transcribe**', (route) => route.fulfill({ json: { text: 'What is on today?', durationMs: 900, recordingId: 'rec-voice-1' } }))
   // Opening voice mode asks the warm-up (it answers with the status); an older server only has the status.
-  await page.route((url) => url.pathname === '/api/v1/voice/status' || url.pathname === '/api/v1/voice/warmup', (route) => route.fulfill({ json: { engine: opts.serverVoice ? 'elevenlabs' : 'device', engines: [], ...(opts.ack ? { ack: true } : {}) } }))
-  // The quick acknowledgement (only a server that says it has one is asked).
-  await page.route('**/api/v1/voice/ack', async (route) => {
-    captured.acks.push(JSON.parse(route.request().postData() ?? '{}'))
-    const text = opts.ack?.say ?? null
-    await route.fulfill({ json: { kind: opts.ack?.kind ?? 'none', say: text === null ? null : { text, language: 'en-US', truncated: false, chunks: [text] } } })
-  })
+  await page.route((url) => url.pathname === '/api/v1/voice/status' || url.pathname === '/api/v1/voice/warmup', (route) => route.fulfill({ json: { engine: opts.serverVoice ? 'elevenlabs' : 'device', engines: [] } }))
+  // Gone since 2026-12-28 (the route answers older apps only): any ask is counted.
+  await page.route('**/api/v1/voice/ack', (route) => { captured.acks += 1; return route.fulfill({ json: { kind: 'none', say: null } }) })
   await page.route('**/api/v1/voice/speak', async (route) => {
     const asked = JSON.parse(route.request().postData() ?? '{}')
     captured.speaks.push(asked.text)
@@ -906,156 +901,33 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([first, last])
   })
 
-  // 2026-12-22, the user, by voice: it should answer as soon as it can, "OK, working on it", with the work already running behind it.
-  test('a short acknowledgement is said once the session has the message, then it waits, and the answer follows it', async ({ page }, testInfo) => {
-    const ACK = 'Let me look at your day.'
+  // 2026-12-28, the user: a small model's quick "working on it" was fast and wrong, only the session knows what it will do.
+  test('the first words said are the session\'s own: until they come the waiting cue plays, and no small model is asked', async ({ page }, testInfo) => {
     await page.clock.install()
-    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
+    const captured = await setup(page, { serverVoice: true })
     const column = await openVoice(page)
     await trackWaits(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    await expect.poll(() => captured.acks.length, { timeout: 10_000 }).toBe(1)
-    expect(captured.acks[0]).toMatchObject({ text: 'What is on today?', busy: false })
-    // The session is told that the first sentence is said for it.
-    expect(JSON.stringify((await sends(page))[0])).toContain('"voice-reply":{"arg":"acked"}')
-    // Not said while the message is still on its way: nobody works on it yet (its timing: tests/web/voice/quick-ack.test.ts).
-    // The waiting cue holds back meanwhile (it would have come two seconds in), or the acknowledgement would break into it.
-    await page.clock.runFor(2_600)
-    expect((await cueAfterWait(page)).filter((ms) => ms < CUE_HOLD_MS)).toEqual([])
-    expect(captured.speaks).toEqual([])
+    expect(JSON.stringify((await sends(page))[0])).toContain('"voice-reply":{}')
     await delivered(page)
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
-    await expect.poll(() => captured.speaks).toEqual([ACK])
+    testInfo.annotations.push({ type: 'first note of the wait', description: `${await expectOneNote(page)} ms` })
+    expect(captured.speaks).toEqual([])
+    const first = 'Let me look at your calendar first.'
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: first, msgId: 'msg-voice-own', taskId: '' })
+    await injectEvent(page, 'session:tool-starting', { sessionId: MOCK_SESSION_ID, msgId: 'msg-voice-own', taskId: '' })
+    await expect.poll(() => captured.speaks, { timeout: 10_000 }).toEqual([first])
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
-    // The note comes two seconds after it, never right behind it, and once.
-    testInfo.annotations.push({ type: 'note after the acknowledgement', description: `${await expectOneNote(page)} ms` })
-
     const final = 'Two meetings. The first is at ten.'
-    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-ack', taskId: '' })
+    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-own-2', taskId: '' })
     await answer(page, final)
-    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(`${ACK} ${final}`)
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(`${first} ${final}`)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-    // Replay reads the answer, not the acknowledgement.
+    // Its first sentence is part of its answer: Replay reads it too.
     captured.speaks.length = 0
     await column.getByTestId('voice-replay').click()
-    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(final)
-
-    // Stopped with a tap while it is said: no answer was cut, so the session is told of none, and the answer is still read.
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-    captured.speaks.length = 0
-    await talkAndPause(page)
-    await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
-    await expect.poll(() => captured.acks.length, { timeout: 10_000 }).toBe(2)
-    await delivered(page)
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
-    await column.getByTestId('voice-orb').click()
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 10_000 })
-    const later = 'Nothing else is on.'
-    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: later, msgId: 'msg-voice-ack-2', taskId: '' })
-    await answer(page, later)
-    await expect.poll(() => captured.speaks.at(-1), { timeout: 30_000 }).toBe(later)
-    expect(captured.cuts).toEqual([])
-  })
-
-  test('words that took nine seconds to be heard go out with no acknowledgement: it would be said over ten seconds after them', async ({ page }) => {
-    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: 'Let me look at your day.' } })
-    await page.route('**/api/stt/transcribe**', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 9_000))
-      await route.fulfill({ json: { text: 'What is on today?', durationMs: 9_000, recordingId: 'rec-voice-slow' } })
-    })
-    await openVoice(page)
-    await talkAndPause(page)
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 30_000 })
-    expect(await sends(page)).toHaveLength(1)
-    await delivered(page)
-    await answer(page, 'Two meetings.')
-    // None was asked for, and the answer is the first thing heard.
-    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe('Two meetings.')
-    expect(captured.acks).toEqual([])
-  })
-
-  test('a wait whose acknowledgement is given up still has its one note', async ({ page }) => {
-    await page.clock.install()
-    const captured = await setup(page, { serverVoice: true, ack: { kind: 'none', say: null } })
-    await openVoice(page)
-    await trackWaits(page)
-    await talkAndPause(page)
-    await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
-    await expectOneNote(page)
-    expect(captured.speaks).toEqual([])
-  })
-
-  test('an answer that comes at once has nothing said in front of it', async ({ page }) => {
-    const captured = await setup(page, { serverVoice: true, ack: { kind: 'answer', say: 'Thinking about your day.' } })
-    await openVoice(page)
-    await talkAndPause(page)
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    await delivered(page)
-    const final = 'You are free all day.'
-    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-fast', taskId: '' })
-    await answer(page, final)
-    await expect.poll(() => captured.speaks, { timeout: 20_000 }).toEqual([final])
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-    expect(captured.speaks).toEqual([final])
-  })
-
-  test('an acknowledgement whose sound has not come gives way to the answer', async ({ page }) => {
-    const ACK = 'Let me look at your day.'
-    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
-    // Its audio never comes. `asked`: every text as it is asked for.
-    const asked: string[] = []
-    await page.route('**/api/v1/voice/speak', async (route) => {
-      const { text } = JSON.parse(route.request().postData() ?? '{}') as { text: string }
-      asked.push(text)
-      if (text !== ACK) await route.fallback()
-    })
-    await openVoice(page)
-    await talkAndPause(page)
-    await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
-    await delivered(page)
-    await expect.poll(() => asked, { timeout: 10_000 }).toEqual([ACK])
-    const first = 'You are free all day.'
-    await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: first, msgId: 'msg-voice-g', taskId: '' })
-    await answer(page, first)
-    await expect.poll(() => asked, { timeout: 10_000 }).toEqual([ACK, first])
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-  })
-
-  test('an acknowledgement stopped before it sounded takes no piece of the answer with it', async ({ page }) => {
-    const ACK = 'Let me look at your day.'
-    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
-    // Its audio never comes, and the audio of the first piece only when the test lets it. `asked`: every text as it is
-    // asked for (`captured.speaks` gets one only once it is let through).
-    const asked: string[] = []
-    let letPlay!: () => void
-    const play = new Promise<void>((resolve) => { letPlay = resolve })
-    // Long enough to show its language: a shorter first sentence waits for the next one (voice-answer.ts clearLanguage).
-    const first = 'Your first meeting is at ten.', second = 'The second one is at two.'
-    await page.route('**/api/v1/voice/speak', async (route) => {
-      const { text } = JSON.parse(route.request().postData() ?? '{}') as { text: string }
-      asked.push(text)
-      if (text === ACK) return
-      if (text === first) await play
-      await route.fallback()
-    })
-    const column = await openVoice(page)
-    const delta = (text: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: text, msgId: 'msg-voice-s', taskId: '' })
-    await talkAndPause(page)
-    await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
-    await delivered(page)
-    await expect.poll(() => asked, { timeout: 10_000 }).toEqual([ACK])
-    await column.getByTestId('voice-orb').click()
-    // Nothing said into the take it opened: it waits for the answer again.
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
-    await delta(`${first} `)
-    await expect.poll(() => asked.at(-1), { timeout: 10_000 }).toBe(first)
-    await delta(`${second} `)
-    await answer(page, `${first} ${second}`)
-    letPlay()
-    await expect(page.getByTestId('voice-reading')).toContainText(first, { timeout: 10_000 })
-    await expect.poll(() => asked, { timeout: 20_000 }).toEqual([ACK, first, second])
-    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe(`${first} ${final}`)
+    expect(captured.acks).toBe(0)
   })
 
   // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.

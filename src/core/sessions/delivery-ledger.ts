@@ -42,7 +42,6 @@ import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js
 import { lostWordsOf, readLostWords, type LostWords } from './lost-words.js';
 import { TURN_ENDS_KEPT, TurnReads, turnCutShort, type TurnEnd, type TurnFailure } from './delivery-turns.js';
 import { isQuietTurn, quietTurnKind } from './quiet-turn.js';
-import { noteStartHasIt } from './voice-ack-hold.js';
 
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
 export const DELIVERY_KEEP_DAYS = 14;
@@ -578,7 +577,6 @@ export function withStartLine<T extends { commit(sessionId: string): Promise<voi
     ...started,
     commit: (sessionId: string, confirmed = true) => {
       if (sessionId) {
-        if (confirmed) noteStartHasIt(sessionId);
         void import('./send-sent-by.js').then(({ queueSentBy }) => recordStartLine({
           at, sessionId, ...(data.taskId ? { taskId: data.taskId } : {}), ...(by ? { source: by } : {}),
           ...(queueSentBy(by) === 'person' ? { from: 'person' } : {}), ...(data.firstLineUuid ? { lineUuid: data.firstLineUuid } : {}),

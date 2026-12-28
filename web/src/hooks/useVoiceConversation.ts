@@ -44,7 +44,6 @@ import type { Take } from '../voice/take-recorder';
 import { TakeSound } from '../voice/take-sound';
 import { VoiceAnswer } from '../voice/voice-answer';
 import { runningTexts, sentWords, type SentWords } from '../voice/running-texts';
-import { QuickAck } from '../voice/quick-ack';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
 import { takeUpUnheard, unheardTakes, VOICE_SURFACE, type Unheard } from '../voice/unheard-takes';
@@ -122,13 +121,6 @@ const STANDBY_QUIET_MS = 1_000;
 const STANDBY_AT_MOST_MS = 20_000;
 const withoutWaitingNote = (note: string | null): string | null => (note === WAITING_NOTE || note === LOADING_NOTE ? null : note);
 const withoutReadingNote = (note: string | null): string | null => (note === CUT_OFF_NOTE || note === NOT_READ_NOTE || note === NO_VOICE_NOTE ? null : withoutWaitingNote(note));
-
-export interface VoiceSendOptions {
-  /** Voice mode says a short first sentence itself (quick-ack.ts): the session writes none. */
-  acked: boolean;
-  /** The server took the message, under this id. */
-  onAccepted: (messageId: string) => void;
-}
 
 /** A take that did not become a message: its words, or the line that says its recording is kept (unsent-lines.ts). */
 export type AsideTake = UnsentLine;
@@ -218,17 +210,11 @@ function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Bo
   return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began, lost });
 }
 
-function makeAck(session: Box<string>, able: boolean, mark: (name: string) => void, say: (reply: SpokenReply, until: number) => boolean, settled: () => void): QuickAck {
-  return new QuickAck({ sessionId: () => session.current, say, mark, settled }, able);
-}
-
 export function useVoiceConversation(
   sessionId: string,
-  send: (text: string, opts: VoiceSendOptions) => Promise<boolean>,
+  send: (text: string) => Promise<boolean>,
   /** Words of a take that was not sent on its own (a tap meant to pause on it): they go in the composer. */
   keep?: (text: string) => void,
-  /** The session is in the middle of a turn: it gets to what is said after its current step. */
-  busy = false,
 ): VoiceConversation {
   const [state, setState] = useState<VoiceState | null>(null);
   const [level, setLevel] = useState(0);
@@ -286,8 +272,6 @@ export function useVoiceConversation(
   sendRef.current = send;
   const keepRef = useRef(keep);
   keepRef.current = keep;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
   const listenSinceRef = useRef(0);
   const sessionRef = useRef(sessionId);
   /** Bumps on every open and close: anything an older conversation started finds it changed and drops its result. */
@@ -332,30 +316,15 @@ export function useVoiceConversation(
   /** How long the take being said was when it was last kept so far, and when it is kept next. */
   const soFarRef = useRef(noneSoFar());
   const liveRef = useRef<LiveWords | null>(null);
-  const ackRef = useRef<QuickAck | null>(null);
-  /** The acknowledgement of this round: its words, and whether its sound began. */
-  const ackSaidRef = useRef<{ text: string; chunks: readonly string[]; sounded: boolean; until: number } | null>(null);
-  /** Whether a piece being read is the quick acknowledgement (or one sentence of it), which is no part of the answer. */
-  const isAck = (text: string) => { const ack = ackSaidRef.current; return !!ack && (ack.text === text || ack.chunks.includes(text)); };
   /** One round's clock, from the end of the person's words to the first sound of the answer (logged once per round). */
   const roundRef = useRef<{ at: number; marks: Record<string, number> } | null>(null);
   const mark = (name: string, extraMs = 0) => {
     const round = roundRef.current;
     if (round && round.marks[name] === undefined) round.marks[name] = Math.round(performance.now() - round.at + extraMs);
   };
-  /** The words drafted of the take so far; a draft can come back after the pause that ended it. */
-  const draftRef = useRef<string | null>(null);
   const live = () => (liveRef.current ??= new LiveWords((text) => {
-    draftRef.current = text;
-    prepareAck();
     setLiveText((prev) => (prev === text ? prev : text));
   }));
-  /** The take is over and its drafted words are here: the acknowledgement is asked for while it is transcribed (quick-ack.ts). */
-  const prepareAck = (settled = false) => {
-    const s = stateRef.current;
-    // The same for words heard ahead of the pause's end: the take is as good as over (a wrong guess is asked for again).
-    if (draftRef.current && (s?.phase === 'transcribing' || (settled && s?.phase === 'listening')) && !s.pauseIfEmpty) ackRef.current?.prepare(draftRef.current, answer().last()?.text ?? null, busyRef.current);
-  };
 
   const aheadRef = useRef<HearAhead | null>(null);
   /** The take is transcribed while its pause is still being waited out (hear-ahead.ts). */
@@ -364,18 +333,14 @@ export function useVoiceConversation(
     hear: hearTake,
     missed: (clip, audioMs) => log.info('voice', 'a take so far was not whole, its end is heard instead', { sessionId: sessionRef.current, format: clip.format, takeMs: Math.round(clip.ms), audioMs }),
     heard: (text) => {
-      draftRef.current = text;
       setLiveText((prev) => (prev === text ? prev : text));
-      prepareAck(true);
     },
   }));
 
   // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
-  // Not while an acknowledgement is likely to come soon (it would break into the cue): the cue's first
-  // wait starts once that is said, given up or slow. Softer on a mic the browser cancels the output from:
-  // at its usual loudness it costs the answer that follows its talk-over. (Read from the refs: an
-  // effect may have dispatched again meanwhile.)
-  const playCue = () => speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting' && !ackRef.current?.pending, !!micRef.current?.echoCancelled);
+  // Softer on a mic the browser cancels the output from: at its usual loudness it costs the answer that
+  // follows its talk-over. (Read from the refs: an effect may have dispatched again meanwhile.)
+  const playCue = () => speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting', !!micRef.current?.echoCancelled);
 
   // One place every event goes through: reduce, keep, run the effects.
   const dispatch = useLeanCallback((event: VoiceEvent) => {
@@ -399,13 +364,13 @@ export function useVoiceConversation(
     // Speech that begins in it only later is not that sound: a reply of its own, whatever its words.
     else if (event.type === 'speech-start' && step.state.heard && !current.heard && overAnswerRef.current.take === step.state.take && performance.now() - overAnswerRef.current.at > OVER_ANSWER_MS) overAnswerRef.current = { take: 0, at: 0, between: false };
     // The person cut the reading short: where it stopped stays on screen (read here, before the effects stop the voice).
-    // Not for the quick acknowledgement, which is no part of the answer, nor when nothing of the piece was said yet.
+    // Not when nothing of the piece was said yet.
     const cutShort = event.type === 'barge-in' || event.type === 'tap' || event.type === 'stop-word' || event.type === 'run-stopped';
     // The stop word cut the reading, or let go of an answer its own sound held: the word was the person's say.
     if (event.type === 'stop-word' && (current.phase === 'speaking' || current.hold)) { stoppedTakeRef.current = -1; stopCutAtRef.current = performance.now(); }
     if (current.phase === 'speaking' && step.state.phase !== 'speaking') {
       if (event.type !== 'stop-word') stoppedTakeRef.current = step.state.take;
-      const stopped = cutShort && !current.acking ? whereReadingStopped() : null;
+      const stopped = cutShort ? whereReadingStopped() : null;
       stoppedShownRef.current = stopped !== null;
       setStoppedReading(stopped);
     }
@@ -436,7 +401,7 @@ export function useVoiceConversation(
       if (step.state.phase === 'waiting') activityRef.current.reset(talkOverOptions(!!micRef.current?.echoCancelled, true));
     }
     // The round's clock starts when the person's words end (a pause, or a tap), and is read when the answer sounds.
-    if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') { roundRef.current = { at: performance.now(), marks: {} }; prepareAck(); }
+    if (step.state.phase === 'transcribing' && current.phase !== 'transcribing') { roundRef.current = { at: performance.now(), marks: {} }; }
     else if (event.type === 'transcribed') mark('transcribedMs');
     else if (event.type === 'piece' || event.type === 'reply') mark('answerMs');
     if (step.state.phase === 'paused' || step.state.phase === 'listening') roundRef.current = null;
@@ -452,8 +417,6 @@ export function useVoiceConversation(
     for (const effect of step.effects) runEffect(effect, mayHold);
     // After the effects: a take the pause leaves is taken from the mic before it goes off.
     if (step.state.phase === 'paused' && current.phase !== 'paused') { leaveStandby(micRef.current); closeMic(); }
-    // The acknowledgement is over, sounded or not (a voice that failed): the next sound is the answer's.
-    if (current.acking && !stateRef.current?.acking && ackSaidRef.current) ackSaidRef.current.sounded = true;
     playCue();
     // The live words stay while the take is heard and sent; they leave once it is out (or dropped).
     const after = stateRef.current;
@@ -578,13 +541,13 @@ export function useVoiceConversation(
   /**
    * Where the answer's reading is now, for the line that stays when the person cuts it short. Between two
    * pieces, or in the first word of one, it is the piece before, read to its end. Null when nothing of the
-   * answer was said yet (the quick acknowledgement is no part of it).
+   * answer was said yet.
    */
   const whereReadingStopped = (): Reading | null => {
     const now = speakerRef.current?.reading() ?? null;
-    if (now && now.at > 0 && !isAck(now.text)) return { text: now.text, at: now.at };
+    if (now && now.at > 0) return { text: now.text, at: now.at };
     const last = lastReadRef.current;
-    return last && !isAck(last) ? { text: last, at: last.length } : null;
+    return last ? { text: last, at: last.length } : null;
   };
 
   /**
@@ -858,15 +821,9 @@ export function useVoiceConversation(
         answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         newAnswer();
-        ackSaidRef.current = null;
-        const ack = ackRef.current;
-        // `acked` also when it turns out too late for one: the session's own first sentence would come later still.
-        const opts: VoiceSendOptions = { acked: !!ack?.on, onAccepted: (id) => acked?.accepted(id) };
-        const sendNow = () => sendRef.current(effect.text, opts);
+        const sendNow = () => sendRef.current(effect.text);
         // The take these words came from, when they were heard ahead of its recording being kept.
         const aheadOf = sentAheadRef.current;
-        // Beside the send, not before it: the work does not wait for the sentence.
-        const acked = ack?.begin(effect.text, answer().last()?.text ?? null, busyRef.current, roundRef.current?.at);
         // Words over a held answer cut it in this same step: the cut is with the server before the message is.
         const cut = cutReportRef.current;
         const sending = cut
@@ -875,16 +832,15 @@ export function useVoiceConversation(
         void sending.then((ok) => {
           if (ok) mark('sentMs');
           if (ok && aheadOf) unheardTakes.sent(aheadOf);
-          if (!ok) acked?.failed();
           if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: 'The message did not go out. Tap and say it again.' });
-        }, (err) => { acked?.failed(); if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
+        }, (err) => { if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
         return;
       }
       case 'speak':
         say('speak', effect.text, gen);
         return;
       case 'enqueue':
-        say('enqueue', effect.text, gen, effect.over);
+        say('enqueue', effect.text, gen);
         return;
       case 'hold-speaking': {
         // The sound that holds it began before it was reported (the loud time counted first), and the answer went on
@@ -897,11 +853,6 @@ export function useVoiceConversation(
       }
       case 'resume-speaking': {
         const speaker = speakerRef.current;
-        // An acknowledgement a noise held for so long is over: only what came meanwhile is said.
-        if (effect.ack && ackSaidRef.current && performance.now() >= ackSaidRef.current.until) {
-          speaker?.stop();
-          ackSaidRef.current = null;
-        }
         // The answer goes on: the mic is heard under it the way it is under a new answer, until noises have held it too often.
         if (speaker?.resume()) {
           activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
@@ -915,11 +866,10 @@ export function useVoiceConversation(
       }
       case 'stop-speaking': {
         const speaker = speakerRef.current;
-        if (speaker && !speaker.idle && !effect.ack) reportCut();
+        if (speaker && !speaker.idle) reportCut();
         speaker?.stop();
         // Nothing is waited for any more.
         setEngineNote(withoutWaitingNote);
-        if (effect.ack) ackSaidRef.current = null;
         return;
       }
       case 'mute-turn':
@@ -933,7 +883,7 @@ export function useVoiceConversation(
   };
 
   /** Say the words of a `speak` (now, instead of anything being said) or an `enqueue` (after it). */
-  const say = (type: 'speak' | 'enqueue', text: string, gen: number, over = false) => {
+  const say = (type: 'speak' | 'enqueue', text: string, gen: number) => {
     const reply = answer().wordsFor(text);
     const speaker = speakerRef.current;
     if (!reply || !speaker) { if (type === 'speak' || speaker?.idle) dispatch({ type: 'speech-done' }); return; }
@@ -941,20 +891,13 @@ export function useVoiceConversation(
       noiseHoldsRef.current = 0;
       activityRef.current.reset(talkOverOptions(!!micRef.current?.echoCancelled));
     }
-    // The answer is here before the acknowledgement made a sound: the answer is said instead of it.
-    const instead = over && ackSaidRef.current?.sounded === false;
-    if (instead) ackSaidRef.current = null;
-    watchDrain(type === 'speak' || instead ? speaker.say(reply) : speaker.enqueue(reply), speaker, gen);
+    watchDrain(type === 'speak' ? speaker.say(reply) : speaker.enqueue(reply), speaker, gen);
   };
 
   /** The person cut the reading short: the session learns what they heard of it (with its next message). */
   const reportCut = () => {
     const sessionId = sessionRef.current;
-    let heard = speakerRef.current?.heard() ?? '';
-    // The session did not write the acknowledgement: what they heard of its answer starts after it.
-    const ack = ackSaidRef.current?.text;
-    if (ack && ack.startsWith(heard)) heard = '';
-    else if (ack && heard.startsWith(ack)) heard = heard.slice(ack.length).trimStart();
+    const heard = speakerRef.current?.heard() ?? '';
     log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
     const report = voiceCut(sessionId, heard).then(() => {}, (err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
     cutReportRef.current = report;
@@ -983,7 +926,7 @@ export function useVoiceConversation(
     const s = stateRef.current;
     const speaker = speakerRef.current;
     // In the middle of the answer: the session learns what was heard of it, as after any other cut.
-    if (s && speaker && !speaker.idle && !s.acking && (s.phase === 'speaking' || s.hold)) reportCut();
+    if (s && speaker && !speaker.idle && (s.phase === 'speaking' || s.hold)) reportCut();
     // In the middle of a take: what was said is not dropped. One already being heard goes on to its words.
     if (s?.phase === 'listening') leaveTake(micRef.current, s.heard || takeHoldsSound() || bySoundRef.current === s.take, toKeyboard ? 'box' : 'elsewhere', s.heard);
     // (Only a conversation that was open ends a take here: the keeper is the page's one, and another panel's take may be going on.)
@@ -1006,9 +949,6 @@ export function useVoiceConversation(
     micOpeningRef.current = null;
     drainRef.current = null;
     answerRef.current?.reset();
-    ackRef.current?.drop('voice mode closed');
-    ackRef.current = null;
-    ackSaidRef.current = null;
     void ctxRef.current?.close().catch(() => {});
     ctxRef.current = null;
     stateRef.current = null;
@@ -1057,13 +997,6 @@ export function useVoiceConversation(
         setEngine(next);
         setEngineNote(`Using this device's voice: ${why}`);
       }, status?.byLanguage ?? {}, (inSeconds) => {
-        const said = ackSaidRef.current;
-        if (genRef.current === gen && said && !said.sounded) {
-          said.sounded = true;
-          mark('ackSoundMs', inSeconds * 1000);
-          log.info('voice', 'quick acknowledgement', { sessionId: sessionRef.current, chars: said.text.length, ...(roundRef.current?.marks ?? {}) });
-          return;
-        }
         // The first sound of the answer: how long the round took, step by step (read these lines to tune it).
         const round = roundRef.current;
         if (genRef.current !== gen || !round || round.marks.answerMs === undefined) return;
@@ -1075,23 +1008,14 @@ export function useVoiceConversation(
         sessionId: () => sessionRef.current,
         onCutOff: ({ text, begun }) => {
           if (genRef.current !== gen) return;
-          // Only the acknowledgement stayed unsaid: no answer was cut.
-          if (stateRef.current?.acking || isAck(text)) { ackSaidRef.current = null; return; }
           setEngineNote(begun ? CUT_OFF_NOTE : NOT_READ_NOTE);
           // The session is told where the person stopped hearing; an answer nobody began to read was not cut short.
           if (begun) reportCut();
         },
         onWaiting: (loading) => {
-          if (genRef.current !== gen) return;
-          if (!stateRef.current?.acking) { setEngineNote(loading ? LOADING_NOTE : WAITING_NOTE); return; }
-          // An acknowledgement whose voice still loads is no use once its time is over: back to the wait for the answer.
-          const ack = ackSaidRef.current;
-          if (!ack || ack.sounded || performance.now() < ack.until) return;
-          ackSaidRef.current = null;
-          speakerRef.current?.stop();
-          dispatch({ type: 'speech-done' });
+          if (genRef.current === gen) setEngineNote(loading ? LOADING_NOTE : WAITING_NOTE);
         },
-        onNoVoice: () => { if (genRef.current === gen && !stateRef.current?.acking) setEngineNote(NO_VOICE_NOTE); },
+        onNoVoice: () => { if (genRef.current === gen) setEngineNote(NO_VOICE_NOTE); },
         // Something is read again: the note was about what came before it.
         onRead: () => { if (genRef.current === gen && !lostRef.current) setEngineNote(withoutReadingNote); },
         ...(dips ? { duck: true } : {}),
@@ -1113,13 +1037,6 @@ export function useVoiceConversation(
       }
       if (!mic || !current()) { mic?.close(); return; }
       speakerRef.current = speaker;
-      ackRef.current = makeAck(sessionRef, status?.ack === true, mark, (reply, until) => {
-        if (genRef.current !== gen || stateRef.current?.phase !== 'waiting' || stateRef.current.streamed) return false;
-        answer().aside(reply);
-        ackSaidRef.current = { text: reply.text, chunks: reply.chunks, sounded: false, until };
-        dispatch({ type: 'ack', spoken: reply.text });
-        return true;
-      }, playCue);
       duckRef.current = new AnswerDuck(DUCK_OPTIONS, dips, (depth, holdMs) => speaker.duck(depth, holdMs));
       micRef.current = mic;
       listenForStop(mic, gen);
@@ -1223,9 +1140,9 @@ export function useVoiceConversation(
         const next = at ?? (speaking && prev ? { text: prev.text, at: prev.text.length } : null);
         return prev?.text === next?.text && prev?.at === next?.at ? prev : next;
       });
-      // Something is read again (the answer goes on after a noise, a new one, the acknowledgement): the line is its own now.
+      // Something is read again (the answer goes on after a noise, a new one): the line is its own now.
       if (at && stoppedShownRef.current) { stoppedShownRef.current = false; setStoppedReading(null); }
-      if (at && at.at > 0 && !isAck(at.text)) lastReadRef.current = at.text;
+      if (at && at.at > 0) lastReadRef.current = at.text;
       if (!mic || !s) return;
       const { rms, warning } = mic.sample();
       setMicWarning(warning);
@@ -1315,20 +1232,20 @@ export function useVoiceConversation(
 
   // The session's answer, read as it streams; what to say comes from the server (the same words on every client).
   useEvent('session:text-delta', (data) => {
-    const ev = data as { sessionId?: string; delta?: string; parentToolUseId?: string };
-    if (ev.sessionId === sessionRef.current && ev.delta && !ev.parentToolUseId) ackRef.current?.textBegan();
     answer().onDelta(data);
   });
   useEvent('config:changed', (data) => {
     const tts = (data as { config?: { tts?: { speed?: unknown } } } | null)?.config?.tts;
     if (tts) speakerRef.current?.setSpeed(typeof tts.speed === 'number' ? tts.speed : 1);
   });
-  useEvent('session:messages-delivered', (data) => ackRef.current?.onDelivered(data));
+  // The round's clock: when the session had their words.
+  useEvent('session:messages-delivered', (data) => {
+    if (stateRef.current?.phase === 'waiting' && (data as { sessionId?: string }).sessionId === sessionRef.current) mark('deliveredMs');
+  });
   useEvent('session:tool-use', (data) => answer().onToolUse(data));
   // The call only begins: the sentence before it is said now, not once the whole call is written (1 to 3 s later).
   useEvent('session:tool-starting', (data) => answer().onToolUse(data));
   useEvent('session:result', (data) => {
-    if ((data as { sessionId?: string }).sessionId === sessionRef.current) ackRef.current?.textBegan();
     answer().onResult(data);
   });
   useEvent('session:reply-sent-back', (data) => answer().onSentBack(data));

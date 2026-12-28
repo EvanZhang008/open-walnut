@@ -23,8 +23,6 @@ export interface VoiceStatus {
   byLanguage?: Record<string, TtsEngineId>;
   /** How fast answers are read (1: as the voice makes it). Absent on an older server. */
   speed?: number;
-  /** The server can write the quick acknowledgement (`voiceAck`). Absent on an older server. */
-  ack?: boolean;
 }
 
 export interface SpokenReply {
@@ -84,18 +82,6 @@ function readByOf(headers: Headers): ReadBy | null {
  */
 export function voiceCut(sessionId: string, heard: string): Promise<{ ok: boolean }> {
   return apiPost<{ ok: boolean }>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/voice/cut`, { heard: heard.slice(-4000) }, { timeoutMs: 8000 });
-}
-
-/** What the server says about a quick acknowledgement of the person's words (src/core/sessions/voice-ack.ts). */
-export interface VoiceAckAnswer {
-  kind: 'work' | 'answer' | 'none';
-  say: SpokenReply | null;
-  failed?: boolean;
-}
-
-/** One short sentence about `text`, to say while the session starts on it. `before`: what was read aloud last. */
-export function voiceAck(ask: { text: string; before?: string; said?: string[]; busy?: boolean }): Promise<VoiceAckAnswer> {
-  return apiPost<VoiceAckAnswer>('/api/v1/voice/ack', { ...ask, text: ask.text.slice(0, 2000), ...(ask.before ? { before: ask.before.slice(-600) } : {}) }, { timeoutMs: 6000 });
 }
 
 export function voiceStatus(): Promise<VoiceStatus> {

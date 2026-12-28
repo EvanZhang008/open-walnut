@@ -253,7 +253,7 @@ import { SessionReaderContext } from './reader-split';
 import { useReaderSplit } from './useReaderSplit';
 import { experimentalOn, useExperimental, useThreadsKnown, useThreadsOn } from '@/hooks/useExperimental';
 import { writeAfterPaint } from '@/utils/write-after-paint';
-import { useVoiceConversation, type VoiceSendOptions } from '@/hooks/useVoiceConversation';
+import { useVoiceConversation } from '@/hooks/useVoiceConversation';
 import { useVoiceElsewhere, useVoiceEndsWithExperiment } from '@/hooks/useVoiceElsewhere';
 import { VoiceKeys, VoiceReadingLine, VoiceNotice, VoiceTalkButton } from './VoiceConversationBar';
 import { placeKeyOf } from './reading-place';
@@ -2823,17 +2823,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Voice conversation (experimental): a pause sends what was said, with the voice-reply hint,
   // so the answer opens with a short spoken part that is read aloud.
   const voiceOn = useExperimental('voice_conversation');
-  // `acked`: voice mode says the short first sentence itself, so the session is told not to write one.
-  const sendVoice = useLeanCallback((text: string, opts: VoiceSendOptions) => send(sessionId, text, undefined, {
-    hints: { 'voice-reply': opts.acked ? { arg: 'acked' } : {} }, onAnswer: opts.onAccepted,
-  }), [send, sessionId]);
+  const sendVoice = useLeanCallback((text: string) => send(sessionId, text, undefined, { hints: { 'voice-reply': {} } }), [send, sessionId]);
   // Words of a take voice mode did not send on its own go after what is typed, for the person to send or drop.
   const keepVoiceWords = useLeanCallback((text: string) => {
     setPrefillText(text);
     setPrefillMode('append');
     setPrefillNonce((n) => n + 1);
   }, []);
-  const voice = useVoiceConversation(sessionId, sendVoice, keepVoiceWords, isStreaming || session?.process_status === 'running');
+  const voice = useVoiceConversation(sessionId, sendVoice, keepVoiceWords);
   useVoiceEndsWithExperiment(voiceOn, voice);
   // Save for later (experimental): words put aside above the composer, sent only when the person
   // sends them, each exactly as a typed send (useSavedMessages, SavedStrip).

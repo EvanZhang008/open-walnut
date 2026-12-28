@@ -30,9 +30,9 @@
  * and the voice then listens once it is done. Words said over it, a tap or the bar's
  * Stop mute the rest of that turn (`mute-turn`).
  *
- * Before the answer, one short sentence of Walnut's own may be said (`ack`, quick-ack.ts): the
- * person hears at once that they were heard, while the session already works. It is no part of
- * the answer: talking over it cuts nothing of the turn, and pieces that come meanwhile follow it.
+ * Every word said is the session's own: its first sentence is the first `piece`. Until it comes the
+ * waiting cue plays (2026-12-28: a small model's "working on it" was fast and often wrong, since only
+ * the session knows what it will do; it is gone).
  *
  * A tap never drops words, and never sends words nobody meant to send. A tap
  * while listening sends what was heard; with no speech reported it pauses, but
@@ -85,9 +85,6 @@ export interface VoiceState {
   /** The person talked over the answer and the speaker holds it: this take (`listening`, then
    *  `transcribing`) says whether it is cut (words) or goes on (none). Never set outside that take. */
   hold?: boolean;
-  /** What is being said (or held) is only the quick acknowledgement (quick-ack.ts), nothing of the
-   *  answer yet: stopping it cuts no answer, so the turn is not muted. */
-  acking?: boolean;
 }
 
 export type VoiceEffect =
@@ -100,14 +97,12 @@ export type VoiceEffect =
   | { type: 'send'; text: string }
   | { type: 'speak'; text: string }
   /** Say a piece after what is being said (or now, when nothing is). */
-  /** `over`: only the acknowledgement is being said; these words are said instead of it when it made no sound yet. */
-  | { type: 'enqueue'; text: string; over?: boolean }
-  /** `ack`: only the quick acknowledgement is stopped, no answer was cut. */
-  | { type: 'stop-speaking'; ack?: boolean }
+  | { type: 'enqueue'; text: string }
+  | { type: 'stop-speaking' }
   /** The voice stops at once and the speaker keeps the answer: the piece being read and what is queued behind it. */
   | { type: 'hold-speaking' }
-  /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. `ack`: only the quick acknowledgement was held. */
-  | { type: 'resume-speaking'; more: string | null; ack?: boolean }
+  /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. */
+  | { type: 'resume-speaking'; more: string | null }
   /** Nothing more of the running turn is read (the person talked over it or stopped it). */
   | { type: 'mute-turn' }
   /** Words of a take the tap meant to pause on: put in the composer, not sent. */
@@ -137,8 +132,6 @@ export type VoiceEvent =
   | { type: 'reply'; spoken: string | null; streamed?: boolean; continues?: boolean }
   /** Part of the answer of a turn still running, as it streams. */
   | { type: 'piece'; spoken: string }
-  /** The quick acknowledgement of what was just sent (quick-ack.ts): said only while nothing of the answer was. */
-  | { type: 'ack'; spoken: string }
   /** The person stopped the session's turn from the bar: nothing more of it is read. */
   | { type: 'run-stopped' }
   /** Read the last answer again (the Replay button). */
@@ -180,13 +173,13 @@ export function openVoice(): Step {
 function speak(state: VoiceState, spoken: string): Step {
   const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'leave-take' }] : [];
   effects.push({ type: 'speak', text: spoken });
-  return { state: { ...state, phase: 'speaking', heard: false, lastSpoken: spoken, error: null, pending: null, streamed: false, acking: false }, effects };
+  return { state: { ...state, phase: 'speaking', heard: false, lastSpoken: spoken, error: null, pending: null, streamed: false }, effects };
 }
 
 function listen(state: VoiceState, extra: VoiceEffect[] = [], patch: Partial<VoiceState> = {}): Step {
   const take = state.take + 1;
   return {
-    state: { ...state, listenFirst: false, acking: false, ...patch, phase: 'listening', heard: false, pauseIfEmpty: false, take },
+    state: { ...state, listenFirst: false, ...patch, phase: 'listening', heard: false, pauseIfEmpty: false, take },
     effects: [...extra, { type: 'start-take', take }],
   };
 }
@@ -210,7 +203,7 @@ export const beginsAnswer = (before: VoiceState, event: VoiceEvent, after: Voice
   (answerUnderWay(after) && !answerUnderWay(before))
   || (event.type === 'speech-done' && after.phase === 'speaking')
   || (event.type === 'replay' && before.phase !== 'speaking' && after.phase === 'speaking')
-  || (event.type === 'piece' && before.phase === 'speaking' && !before.streamed && !before.acking);
+  || (event.type === 'piece' && before.phase === 'speaking' && !before.streamed);
 
 /** The last take was not heard, and the line that says so stands. */
 export const canHearAgain = (state: VoiceState): boolean => state.phase === 'paused' && !!state.error && state.unheard === state.take;
@@ -237,21 +230,15 @@ function speakHeld(state: VoiceState): Step {
   return state.turn ? { ...step, state: { ...step.state, streamed: true } } : step;
 }
 
-/** `text` after what is being said (instead of an acknowledgement that has not sounded). */
-const after = (state: VoiceState, text: string): VoiceEffect => ({ type: 'enqueue', text, ...(state.acking ? { over: true } : {}) });
-
 /** Start saying `text` after what is queued, or now. */
 function enqueue(state: VoiceState, text: string, patch: Partial<VoiceState> = {}): Step {
   const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'leave-take' }] : [];
-  effects.push(after(state, text));
-  return { state: { ...state, phase: 'speaking', heard: false, lastSpoken: said(state, text), streamed: true, error: null, acking: false, ...patch }, effects };
+  effects.push({ type: 'enqueue', text });
+  return { state: { ...state, phase: 'speaking', heard: false, lastSpoken: said(state, text), streamed: true, error: null, ...patch }, effects };
 }
 
-/**
- * The answer is cut: the voice stops for good, and a running turn is muted so none of it is read
- * afterwards. With only the acknowledgement said there is no answer to cut: the turn's is still read.
- */
-const cut = (state: VoiceState): VoiceEffect[] => (state.acking ? [{ type: 'stop-speaking', ack: true }] : state.turn ? [{ type: 'stop-speaking' }, { type: 'mute-turn' }] : [{ type: 'stop-speaking' }]);
+/** The answer is cut: the voice stops for good, and a running turn is muted so none of it is read afterwards. */
+const cut = (state: VoiceState): VoiceEffect[] => (state.turn ? [{ type: 'stop-speaking' }, { type: 'mute-turn' }] : [{ type: 'stop-speaking' }]);
 
 /** The voice stops and listens; a running turn is muted so none of it is read afterwards. */
 function interrupt(state: VoiceState): Step {
@@ -260,17 +247,17 @@ function interrupt(state: VoiceState): Step {
 
 /** The person was heard over the answer: the voice stops and listens, and the answer is held until the take says what it was. */
 function hold(state: VoiceState): Step {
-  return listen(state, [{ type: 'hold-speaking' }], { listenFirst: true, hold: true, acking: state.acking });
+  return listen(state, [{ type: 'hold-speaking' }], { listenFirst: true, hold: true });
 }
 
 /** The held take had no words in it: the answer goes on, then what came meanwhile; a turn still running joins it. */
 function resume(state: VoiceState): Step {
   const more = state.pending ?? null;
   const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'leave-take' }] : [];
-  effects.push({ type: 'resume-speaking', more, ...(state.acking ? { ack: true } : {}) });
+  effects.push({ type: 'resume-speaking', more });
   const lastSpoken = more ? (state.lastSpoken ? joinSpoken(state.lastSpoken, more) : more) : state.lastSpoken;
   return {
-    state: { ...state, phase: 'speaking', heard: false, hold: false, listenFirst: false, pauseIfEmpty: false, pending: null, lastSpoken, streamed: !!state.streamed || (!!more && !!state.turn), acking: !!state.acking && !more },
+    state: { ...state, phase: 'speaking', heard: false, hold: false, listenFirst: false, pauseIfEmpty: false, pending: null, lastSpoken, streamed: !!state.streamed || (!!more && !!state.turn) },
     effects,
   };
 }
@@ -285,7 +272,7 @@ function streamedReply(state: VoiceState, line: string | null, continues: boolea
     case 'paused':
       return same(line ? { ...ended, lastSpoken: said(state, line), streamed: false } : { ...ended, streamed: false });
     case 'speaking':
-      return line ? { state: { ...ended, lastSpoken: said(state, line), streamed: false, acking: false }, effects: [after(state, line)] } : same({ ...ended, streamed: false });
+      return line ? { state: { ...ended, lastSpoken: said(state, line), streamed: false }, effects: [{ type: 'enqueue', text: line }] } : same({ ...ended, streamed: false });
     case 'waiting':
       if (line) return enqueue(ended, line, { streamed: false });
       return continues ? same({ ...ended, streamed: false }) : listen({ ...ended, streamed: false });
@@ -310,10 +297,7 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
   if (step.state.hold && inTake) return step;
   const released: VoiceState = { ...step.state, hold: false };
   if (step.effects.some((e) => e.type === 'resume-speaking')) return { state: released, effects: step.effects };
-  // A stop word over a held acknowledgement whose answer began meanwhile is over that answer: none of it is read.
-  const stop = event.type === 'stop-word' || (event.type === 'transcribed' && !!event.stop);
-  const over = stop && state.pending ? { ...state, acking: false } : state;
-  return { state: { ...released, acking: false }, effects: [...cut(over), ...step.effects] };
+  return { state: released, effects: [...cut(state), ...step.effects] };
 }
 
 function reduce(state: VoiceState, event: VoiceEvent): Step {
@@ -375,7 +359,6 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       // An answer arrives for a turn we were waiting on, or one the session started
       // itself while the person was quiet; never over what they are saying.
       const quiet = state.phase === 'waiting' || quietListening(state);
-      if (state.phase === 'speaking' && state.acking && event.spoken) return enqueue(state, event.spoken, { streamed: false });
       if (!quiet) return event.spoken ? same({ ...state, pending: event.spoken }) : same(state);
       if (!event.spoken) return state.phase === 'waiting' && !continues ? listen(state) : same(state);
       return speak(state, event.spoken);
@@ -388,7 +371,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         case 'paused':
           return same({ ...running, lastSpoken: said(state, event.spoken), streamed: true });
         case 'speaking':
-          return { state: { ...running, lastSpoken: said(state, event.spoken), streamed: true, acking: false }, effects: [after(state, event.spoken)] };
+          return { state: { ...running, lastSpoken: said(state, event.spoken), streamed: true }, effects: [{ type: 'enqueue', text: event.spoken }] };
         case 'waiting':
           return enqueue(running, event.spoken);
         case 'listening':
@@ -400,11 +383,6 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       }
       return same(running);
     }
-
-    case 'ack':
-      // Once something of the answer was read, or the person has the floor, there is nothing left to acknowledge.
-      if (state.phase !== 'waiting' || !state.turn || state.streamed) return same(state);
-      return { state: { ...state, phase: 'speaking', acking: true, error: null }, effects: [{ type: 'enqueue', text: event.spoken }] };
 
     case 'run-stopped':
       if (state.phase === 'speaking' && state.turn) {
@@ -454,7 +432,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       // An answer that came meanwhile is read next.
       if (state.pending) return speak(state, state.pending);
       // The turn still works: wait for the rest of its answer.
-      return state.turn ? { state: { ...state, phase: 'waiting', acking: false }, effects: [] } : listen(state);
+      return state.turn ? { state: { ...state, phase: 'waiting' }, effects: [] } : listen(state);
 
     case 'speak-failed':
       if (state.phase !== 'speaking') return same(state);

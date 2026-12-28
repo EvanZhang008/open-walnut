@@ -171,11 +171,6 @@ export class VoiceAnswer {
     this.chain = Promise.resolve();
   }
 
-  /** Words said that are not the session's (the quick acknowledgement): never part of its answer, Replay leaves them out. */
-  aside(reply: SpokenReply): void {
-    this.keep(reply);
-  }
-
   /** The words to say for a `speak` or `enqueue` effect. */
   wordsFor(text: string): SpokenReply | null {
     return this.words.get(text) ?? this.runFor(text) ?? this.last();

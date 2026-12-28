@@ -212,12 +212,12 @@ describe('POST /api/v1/sessions', () => {
     expect(data.message).toBe(`what is still open today\n\n${voiceReplyBlock()}`);
     expect(res.body.title).not.toMatch(/voice reply|system-reminder|Walnut \(/i);
 
-    // Walnut says the first sentence itself: the session is told not to.
+    // An older app asks for a session that says no first sentence: nobody else would say one, so it is asked all the same.
     const acked = await request(createApp())
       .post('/api/v1/sessions')
       .send({ cwd: '/tmp/voice-proj', message: 'and tomorrow', voice: true, voiceAcked: true });
     expect(acked.status).toBe(201);
-    expect((starts.pop()!.data as Record<string, unknown>).message).toBe(`and tomorrow\n\n${voiceReplyBlock(true)}`);
+    expect((starts.pop()!.data as Record<string, unknown>).message).toBe(`and tomorrow\n\n${voiceReplyBlock()}`);
 
     const bad = await request(createApp())
       .post('/api/v1/sessions')

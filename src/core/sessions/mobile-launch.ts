@@ -81,7 +81,6 @@ export interface MobileLaunchInput {
    *  voice-reply line after it (voice-reply.ts). */
   voice?: true;
   /** Walnut says the first sentence itself (`POST /voice/ack`): the line tells the session not to. */
-  voiceAcked?: true;
   /** A task-less launch into a project that syncs to an outside service: 'project' sends its new
    *  task there (once Walnut checked it is not private); absent or 'local' keeps it local, the
    *  web draft's Sync chip (private-tasks, 2026-11-01). */
@@ -117,7 +116,7 @@ export function launchErrorCode(status: number): string {
 function validateLaunchBody(body: unknown): MobileLaunchInput {
   const {
     cwd, host: rawHost, message, taskId, taskTitle, project, model: rawModel, mode, effort, overrideReadiness,
-    walnutAgent, agentId, voice, voiceAcked, sync, sessionIdOptional, engine, fromProject, workspaceInputs,
+    walnutAgent, agentId, voice, sync, sessionIdOptional, engine, fromProject, workspaceInputs,
   } = (body ?? {}) as {
     fromProject?: unknown;
     workspaceInputs?: unknown;
@@ -134,7 +133,6 @@ function validateLaunchBody(body: unknown): MobileLaunchInput {
     walnutAgent?: unknown;
     agentId?: unknown;
     voice?: unknown;
-    voiceAcked?: unknown;
     sync?: unknown;
     sessionIdOptional?: unknown;
     engine?: unknown;
@@ -235,7 +233,7 @@ function validateLaunchBody(body: unknown): MobileLaunchInput {
     ...(isAsk ? { walnutAgent: true as const } : {}),
     ...(isAsk && typeof agentId === 'string' ? { agentId: agentId.trim() } : {}),
     ...(isAsk && typeof rawModel === 'string' ? { rawModel } : {}),
-    ...(voice === true ? { voice: true as const, ...(voiceAcked === true ? { voiceAcked: true as const } : {}) } : {}),
+    ...(voice === true ? { voice: true as const } : {}),
     ...(sync === 'project' ? { sync: 'project' as const } : {}),
     ...(sessionIdOptional === true ? { sessionIdOptional: true as const } : {}),
     // Only the native engine, the one a phone launch runs: naming it makes the draft's model (or its
@@ -377,7 +375,7 @@ export async function performMobileLaunch(
   const wsPlace = input.taskId && !ask && !fromProject ? await mobileWorkspacePlace(input.taskId, input.cwd, input.host) : null;
   const task = await quickStartSession({
     message: input.message,
-    ...(input.voice ? { messageSuffix: voiceReplyBlock(!!input.voiceAcked) } : {}),
+    ...(input.voice ? { messageSuffix: voiceReplyBlock() } : {}),
     cwd: ask ? ASK_LAUNCH_CWD : wsPlace?.cwd ?? input.cwd,
     host: wsPlace ? wsPlace.host : input.host,
     model: ask ? ask.model : pick?.model ?? input.model,
