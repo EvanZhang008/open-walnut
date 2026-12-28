@@ -46,8 +46,8 @@ export const OP_GROUPS: readonly OpGroupDef[] = [
     ],
   },
   {
-    id: 'lookup', title: 'Search, what is open for you, call results, status, the app beside you, any other route',
-    ops: ['search', 'open_items', 'op_result', 'request_get', 'walnut_status', 'app_state', 'api', 'op_card_record'],
+    id: 'lookup', title: 'Search, what is open for you, call results, status, the app beside you and its voice, any other route',
+    ops: ['search', 'open_items', 'op_result', 'request_get', 'walnut_status', 'app_state', 'voice_settings', 'api', 'op_card_record'],
   },
   {
     id: 'memory', title: 'Your memory folder and skills, the user\'s memory, Walnut\'s skills',

@@ -155,6 +155,24 @@ describe('/api/v1/voice/speak stream: true', () => {
     }
   })
 
+  it('voice_settings: an agent told "faster" sets the speed, the next piece is read at it, and what it was comes back for "back to how it was"', async () => {
+    plan = { chunks: 4, times: 3_000 }
+    const { executeOp } = await import('../../src/ops/index.js')
+    const set = async (args: Record<string, unknown>) => {
+      const out = await executeOp('voice_settings', args, { origin: '__local__', apiBase: `http://localhost:${port}` })
+      expect(out).toMatchObject({ ok: true })
+      return (out as { result: unknown }).result
+    }
+    const speedRead = async () => { const res = await post({ text: 'zh piece', language: 'zh-CN', stream: true }); await res.arrayBuffer(); return res.headers.get('x-walnut-tts-speed') }
+    expect(await set({})).toMatchObject({ speed: 1, min: 0.5, max: 1.5 })
+    expect(await set({ speed: 1.4 })).toMatchObject({ speed: 1.4, was: { speed: 1 } })
+    expect(await speedRead()).toBe('1.4')
+    expect(await set({ speed: 1 })).toMatchObject({ speed: 1, was: { speed: 1.4 } })
+    expect(await speedRead()).toBe('1')
+    const bad = await fetch(`http://localhost:${port}/api/v1/voice/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ speed: 'fast' }) })
+    expect(bad.status).toBe(400)
+  })
+
   it('no first audio within the local voice\'s budget: the usual engine reads the piece', async () => {
     // The first audio is ten minutes away, longer than the test may run: only the budget can hand it over.
     plan = { firstMs: 600_000 }

@@ -5,6 +5,8 @@
  *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, speed, ack, ackHold }
  *                                     (`?warm=ack` also readies the acknowledgement's model, never the local voice)
  *   POST /voice/warmup              → the same status, at once; loads the local voice in the background
+ *   GET  /voice/settings            → { speed, usual, min, max }: how fast answers are read, for every client
+ *   PUT  /voice/settings { speed? } → the same, with `was` when it changed; heard from the next sentence on
  *   POST /voice/ack    { text, before?, said?, busy?, sessionId?, messageId? }
  *                                   → { kind: 'work' | 'answer' | 'none', say: { text, language, truncated, chunks } | null, failed?, reachedMsAgo?, unreached? }
  *   POST /voice/spoken { text, piece?, language? }
@@ -93,7 +95,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { prepareSpokenPiece, prepareSpokenText } from '../../core/tts/spoken-text.js'
 import { enginesFor, isTtsError, speakWithFallback, ttsStatus, voiceUsed, PIN_ENGINE_IDS, SPEAK_DEADLINE_MS, type VoicePin } from '../../core/tts/index.js'
-import { voiceSpeed } from '../../core/tts/speed.js'
+import { SPEED_MAX, SPEED_MIN, voiceSpeed } from '../../core/tts/speed.js'
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { voiceAckAvailable, warmVoiceAck, writeVoiceAck } from '../../core/sessions/voice-ack.js'
@@ -144,6 +146,35 @@ voiceV1Router.post('/voice/warmup', async (_req: Request, res: Response, next: N
     void warmVoiceAck(config)
     await kickLocalVoice(config, { warm: true })
     res.json(await voiceStatusBody(config))
+  } catch (err) { next(err) }
+})
+
+const settingsBody = (config: Config) => ({ speed: voiceSpeed(config), usual: 1, min: SPEED_MIN, max: SPEED_MAX })
+
+voiceV1Router.get('/voice/settings', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { getConfig } = await import('../../core/config-manager.js')
+    res.json(settingsBody(await getConfig()))
+  } catch (err) { next(err) }
+})
+
+/** How answers are read. Every piece reads the settings anew (`speak`), so nothing else is to be told. */
+voiceV1Router.put('/voice/settings', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { speed } = (req.body ?? {}) as { speed?: unknown }
+    if (speed !== undefined && !(typeof speed === 'number' && speed >= SPEED_MIN && speed <= SPEED_MAX)) {
+      sendError(res, 400, 'bad_request', `speed must be a number from ${SPEED_MIN} to ${SPEED_MAX} (1 is the voice's own)`)
+      return
+    }
+    const { getConfig, updateConfig } = await import('../../core/config-manager.js')
+    const was = voiceSpeed(await getConfig())
+    if (speed === undefined || speed === was) {
+      res.json(settingsBody(await getConfig()))
+      return
+    }
+    await updateConfig({ tts: { speed } })
+    log.web.info('voice settings changed', { speed, was })
+    res.json({ ...settingsBody(await getConfig()), was: { speed: was } })
   } catch (err) { next(err) }
 })
 
