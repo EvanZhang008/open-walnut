@@ -37,7 +37,7 @@ const all = [
   thread('th-bbbbbb000001', 'Order the paper', 7, from('task-paper', 'Paper supply')),
   thread('th-cccccc000001', 'Repaint the gate', 10, { movedTo: { task: 'task-gate', title: 'Gate paint', at: at(11), by: 'agent' }, closed: { how: 'dropped', at: at(11), by: 'agent' } }),
 ]
-const families = inFamilies({ open: all }, ['open'], parentsHere(all, true))
+const families = inFamilies({ open: all }, ['open'], parentsHere(all))
 
 describe('each view keeps its own place', () => {
   it('a view with no place saved starts at its top', () => {

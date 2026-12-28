@@ -448,7 +448,6 @@ const MASKERS: Record<string, string> = {
   'src/core/sessions/session-extras.ts': 'feeds: a promoted task title',
   'src/core/sessions/side-thread-promote.ts': 'feeds: a promoted task title',
   'src/core/quick-task-parse.ts': 'feeds: a quick-add task title',
-  'src/core/org/thread-describe.ts': 'feeds: a thread title and description the model wrote; the words it read stay on the thread',
   'src/core/org/answered-there.ts': 'feeds: the sentence on a card that says where he answered its question and what he chose; his words stay on the card he wrote them on',
   'src/core/sessions/quick-start.ts': 'feeds: a quick-start task title',
   'src/core/sessions/adopt-search-session.ts': 'feeds: a search session title',
@@ -497,7 +496,6 @@ const MASKERS: Record<string, string> = {
   'src/core/approvals/summary.ts': 'short-lived: an approval summary until it is decided',
   'src/core/team-reader.ts': 'kept with its source: a team inbox gist beside the message',
   'src/core/org/request-titles.ts': "kept with its source: a Request's title and line on the very message of his they name, which stays as written",
-  'src/core/org/thread-unfinished.ts': "kept with its source: one line on what an unfinished thread left, in the same record as the thread's whole copy",
   'src/core/sessions/takeaway-line.ts': "kept with its source: a side thread's takeaway beside its answer",
   // On a host (the daemon's bundle), where no original is kept: each says why a better rule still reaches what it masks
   // (HOST_MASKERS below checks the daemon's own list).

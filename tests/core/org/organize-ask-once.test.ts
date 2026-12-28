@@ -1,6 +1,6 @@
 /**
- * Organize, "Bring stale cards up to date": the request to an agent goes out ONCE
- * (src/core/org/organize/stale.action.ts, its record in stale-record.ts). The four ways it used to
+ * Organize: one press sends ONE message to each agent that keeps cards the pressed actions ask about, and
+ * it goes out once (src/core/org/organize/ask.ts, its record in ask-record.ts). The four ways it used to
  * go out twice, each on a real threads store and the real record store, with the send itself and the
  * session lookup replaced:
  *
@@ -20,6 +20,8 @@
  *       written, nothing is sent and the press is refused (503 `not_recorded`);
  *   O3  a new run id whose cards were all asked within the hour answers its own empty `sent`, with
  *       how many were left out and whose Organize asked them, never another press's rows.
+ * And of a press of all four: one message with every action in it, one action asked before does not hold
+ * another back, and what waits on him or is unread is never asked to be closed or merged.
  * Invented garden data.
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
@@ -27,7 +29,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
-vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-stale-once'))
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-ask-once'))
 
 const world = vi.hoisted(() => ({
   /** Every request handed to a session, in order. */
@@ -62,6 +64,7 @@ vi.mock('../../../src/core/routines/session-target.js', async (importOriginal) =
 vi.mock('../../../src/core/task-manager.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   listTasksByIds: async (ids: string[]) => ids.map((id) => ({ id, title: TITLES[id] ?? id })),
+  taskStoreSnapshot: async () => Object.entries(TITLES).map(([id, title]) => ({ id, title })),
 }))
 vi.mock('../../../src/core/org/thread-same-subject.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -78,11 +81,9 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view.js'
-import { _resetAuditWritesForTesting, flushAuditWrites, readAudit } from '../../../src/core/org/thread-audit-store.js'
-import { resetStaleSentForTests, staleAction, stalePreview, staleSend, staleWho, whoTitle, StaleRunError } from '../../../src/core/org/organize/stale.action.js'
-import { WHO_MAX, WHO_TITLE_MAX } from '../../../src/core/org/organize/types.js'
-import { askedKey } from '../../../src/core/org/organize/stale-record.js'
-import { organizePreview } from '../../../src/core/org/organize/preview.js'
+import { ORGANIZE_OUTCOME, ORGANIZE_SOURCE, askAgents, AskError, countOf, organizePreview, resetAsksForTests, whoTitle, type Target } from '../../../src/core/org/organize/ask.js'
+import { WHO_MAX, WHO_TITLE_MAX, type OrganizeAsk } from '../../../src/core/org/organize/types.js'
+import { askedKey as keyOf } from '../../../src/core/org/organize/ask-record.js'
 
 const LEAD = 'node-allotment'
 const WATER = 'task-water'
@@ -92,7 +93,7 @@ const MOMENT = '2026-12-01T00:00:00.000Z'
 const NOW = Date.now()
 const DAY = 24 * 60
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
-const PROMPT = 'Bring each card below up to date with how the garden stands now.'
+const askedKey = (task: string, thread: string) => keyOf(task, thread, 'stale')
 
 let seq = 0
 const hex = (n: number) => n.toString(16).padStart(8, '0')
@@ -107,13 +108,12 @@ async function seed(task: string, threads: OrgThread[]): Promise<void> {
   await fsp.mkdir(dir, { recursive: true })
   await fsp.writeFile(path.join(dir, `${task}.json`), JSON.stringify({ version: 1, taskId: task, threads }))
 }
-const send = (node: string, run: string) => staleSend(node, run, { by: 'human', prompt: PROMPT })
+const send = (node: string, run: string, ask: OrganizeAsk = 'stale') => askAgents(node, ask, run, { by: 'human' })
+const stalePreview = async (node: string) => (await organizePreview(node)).stale
 const sentTo = (task: string) => world.sends.filter((s) => s.sid === `sid-${task}`)
 /** As after a restart: nothing this process held is left, the record comes from the disk. */
 async function restart(): Promise<void> {
-  await flushAuditWrites()
-  _resetAuditWritesForTesting()
-  resetStaleSentForTests()
+  resetAsksForTests()
 }
 const AUDIT_FILE = () => path.join(WALNUT_HOME, 'org', 'thread-audit.json')
 type RunOnDisk = { result: { sent: Array<{ task: string }>; unsure?: Array<{ task: string }>; failed: unknown[] } }
@@ -125,8 +125,7 @@ let rain: OrgThread, seeds: OrgThread, drip: OrgThread, pump: OrgThread, roof: O
 
 beforeEach(async () => {
   closeThreadsDb()
-  _resetAuditWritesForTesting()
-  resetStaleSentForTests()
+  resetAsksForTests()
   world.sends.length = 0
   world.failing.clear()
   world.noSession.clear()
@@ -149,7 +148,6 @@ afterAll(async () => {
   setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
-  _resetAuditWritesForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -215,7 +213,7 @@ describe('the request to an agent goes out once', () => {
   it('O2: a row is `sent` in the record once its request was handed over, the rest still `unsure`', async () => {
     let between: unknown
     // While the second request leaves: the first is confirmed, the second is not yet.
-    world.onSend = async () => { if (world.sends.length === 1) between = ((await readAudit()).nodes[LEAD]!.organize as { stale: { runs: Record<string, RunOnDisk> } }).stale.runs['run-1']!.result }
+    world.onSend = async () => { if (world.sends.length === 1) between = (await onDisk()).nodes![LEAD]!.organize!.stale!.runs!['run-1']!.result }
     const first = await send(LEAD, 'run-1')
     expect(between).toMatchObject({ sent: [row(LEAD, 2)], unsure: [row(WATER, 2)], failed: [] })
     expect(first.sent).toEqual([row(LEAD, 2), row(WATER, 2)])
@@ -232,8 +230,7 @@ describe('the request to an agent goes out once', () => {
     // A new process over that disk: nothing this one learned after the kill is there.
     await restart()
     await fsp.writeFile(AUDIT_FILE(), atKill!)
-    _resetAuditWritesForTesting()
-    world.sends.length = 0
+      world.sends.length = 0
 
     const again = await send(LEAD, 'run-1')
     expect(again).toMatchObject({ already: true, agents: 2, cards: 4, sent: [], unsure: [row(LEAD, 2), row(WATER, 2)], failed: [] })
@@ -257,7 +254,7 @@ describe('the request to an agent goes out once', () => {
     } finally {
       await fsp.chmod(dir, 0o700)
     }
-    expect(refused).toBeInstanceOf(StaleRunError)
+    expect(refused).toBeInstanceOf(AskError)
     expect(refused).toMatchObject({ status: 503, code: 'not_recorded' })
     expect((refused as Error).message).toMatch(/^Nothing was sent/)
     expect(world.sends).toEqual([])
@@ -290,8 +287,8 @@ describe('the request to an agent goes out once', () => {
     const first = await send(LEAD, 'run-1')
     expect(first.sent.map((s) => s.task)).toEqual([LEAD])
     expect(first.failed).toEqual([{ task: WATER, title: 'Water system', error: `no session sid-${WATER} takes a message now` }])
-    const record = (await readAudit()).nodes[LEAD]!.organize as { stale?: { asked: Record<string, string> } }
-    expect(Object.keys(record.stale!.asked).sort()).toEqual([askedKey(LEAD, rain.id), askedKey(LEAD, seeds.id)].sort())
+    const record = (await onDisk()).nodes![LEAD]!.organize!
+    expect(Object.keys(record.stale!.asked!).sort()).toEqual([askedKey(LEAD, rain.id), askedKey(LEAD, seeds.id)].sort())
     // Still failing: tried again, the lead's own agent is not.
     const still = await send(LEAD, 'run-1')
     expect(still.failed.map((f) => f.task)).toEqual([WATER])
@@ -311,12 +308,14 @@ describe('the request to an agent goes out once', () => {
   }, 60_000)
 })
 
+const target = (task: string, title: string, n: number, why?: 'no_session' | 'stopped'): Target => ({ task, title, parts: [{ action: 'stale', cards: Array.from({ length: n }, (_, i) => ({ thread: `th-${hex(i + 1)}`, title: 'Bean rows' })) }], ...(why ? { why } : { session: `sid-${task}` }) })
+const whoOf = (targets: Target[]) => countOf(targets).who
+
 describe('the preview', () => {
   it('counts what a send would reach, the cards no agent takes, and nothing that was asked within the hour', async () => {
     world.noSession.add(WATER)
     const before = await stalePreview(LEAD)
-    expect(before).toMatchObject({ agents: 1, cards: 2, unreached: [{ task: WATER, title: 'Water system', cards: 2, why: 'no_session' }] })
-    expect((await organizePreview(LEAD)).stale).toEqual({ agents: 1, cards: 2, unreached: 2 })
+    expect(before).toEqual({ agents: 1, cards: 2, unreached: 2 })
     expect(world.sends).toEqual([])
     await send(LEAD, 'run-1')
     expect((await organizePreview(LEAD)).stale).toEqual({ agents: 0, cards: 0, unreached: 2 })
@@ -324,28 +323,26 @@ describe('the preview', () => {
 
   it('names who a send would reach and whose cards it would leave out, with why, from the read its counts come from', async () => {
     // Both agents run: both are named with their cards, nobody is left out.
-    expect((await organizePreview(LEAD)).who).toEqual({ stale: { agents: [{ title: 'Allotment VP', cards: 2 }, { title: 'Water system', cards: 2 }], unreached: [] } })
+    expect((await organizePreview(LEAD)).who.stale).toEqual({ agents: [{ title: 'Allotment VP', cards: 2 }, { title: 'Water system', cards: 2 }], unreached: []  })
     // The water task has no session: it is named as left out, with why, and is no agent of the request.
     world.noSession.add(WATER)
     const p = await organizePreview(LEAD)
-    expect(p.who).toEqual({ stale: { agents: [{ title: 'Allotment VP', cards: 2 }], unreached: [{ title: 'Water system', cards: 2, why: 'no_session' }] } })
-    expect(p.stale).toEqual({ agents: p.who!.stale!.agents.length, cards: 2, unreached: 2 })
+    expect(p.who.stale).toEqual({ agents: [{ title: 'Allotment VP', cards: 2 }], unreached: [{ title: 'Water system', cards: 2, why: 'no_session' }] })
+    expect(p.stale).toEqual({ agents: p.who.stale!.agents.length, cards: 2, unreached: 2 })
     // Asked within the hour: nobody is left to name as an agent, the task with no session still is.
     await send(LEAD, 'run-1')
-    expect((await organizePreview(LEAD)).who).toEqual({ stale: { agents: [], unreached: [{ title: 'Water system', cards: 2, why: 'no_session' }] } })
+    expect((await organizePreview(LEAD)).who.stale).toEqual({ agents: [], unreached: [{ title: 'Water system', cards: 2, why: 'no_session' }]  })
     // A node with no stale card at all names nobody: no `who` in its preview.
     await seed(SHED, [])
-    expect((await organizePreview(SHED)).who).toBeUndefined()
+    expect((await organizePreview(SHED)).who).toEqual({})
     expect(world.sends.length).toBe(1)
   }, 60_000)
 
-  it('a preview cut short names nobody: never half the agents under counts of zero', async () => {
-    // The count takes longer than the preview has; the names alone would have been ready.
-    const slow = { ...staleAction, preview: async (...a: Parameters<typeof staleAction.preview>) => { await new Promise((r) => setTimeout(r, 200)); return staleAction.preview(...a) } }
-    const p = await organizePreview(LEAD, { ms: 20, actions: [slow] })
+  it('a preview cut short says so, with what it had read by then', async () => {
+    const p = await organizePreview(LEAD, { ms: 0 })
     expect(p.partial).toBe(true)
-    expect(p.stale).toEqual({ agents: 0, cards: 0, unreached: 0 })
-    expect(p.who).toBeUndefined()
+    expect(p.stale.agents).toBeLessThanOrEqual(2)
+    expect(world.sends).toEqual([])
   }, 60_000)
 
   it('a task whose cards were asked within the hour and whose session then stopped is not named as not reached, in the preview or in the result', async () => {
@@ -353,13 +350,13 @@ describe('the preview', () => {
     expect(sentTo(WATER).length).toBe(1)
     // Its agent was asked; then its session went away.
     world.noSession.add(WATER)
-    expect((await organizePreview(LEAD)).who).toBeUndefined()
+    expect((await organizePreview(LEAD)).who.stale).toBeUndefined()
     const next = await send(LEAD, 'run-2')
     expect(next).toMatchObject({ already: true, sent: [], unreached: [] })
     // A card of its own that was never asked is still named, with only that card counted.
     const hose = stale(WATER, 'Hose reel')
     await seed(WATER, [drip, pump, hose])
-    expect((await organizePreview(LEAD)).who).toEqual({ stale: { agents: [], unreached: [{ title: 'Water system', cards: 1, why: 'no_session' }] } })
+    expect((await organizePreview(LEAD)).who.stale).toEqual({ agents: [], unreached: [{ title: 'Water system', cards: 1, why: 'no_session' }]  })
     expect((await send(LEAD, 'run-3')).unreached).toEqual([{ task: WATER, title: 'Water system', cards: 1, why: 'no_session' }])
     expect(world.sends.length).toBe(2)
   }, 60_000)
@@ -370,17 +367,80 @@ describe('the preview', () => {
     expect(long.length).toBeLessThanOrEqual(WHO_TITLE_MAX)
     expect(long.endsWith('…')).toBe(true)
     expect(whoTitle('')).toBe('')
-    expect(staleWho({ rows: [{ task: 't', title: 'Bean\nrows', cards: [] }], unreached: [{ task: 'u', title: ' Compost   bin ', cards: 1, why: 'stopped' }] })).toEqual({ agents: [{ title: 'Bean rows', cards: 0 }], unreached: [{ title: 'Compost bin', cards: 1, why: 'stopped' }] })
+    expect(whoOf([target('t', 'Bean\nrows', 1), target('u', ' Compost   bin ', 1, 'stopped')])).toEqual({ agents: [{ title: 'Bean rows', cards: 1 }], unreached: [{ title: 'Compost bin', cards: 1, why: 'stopped' }] })
   })
 
-  it(`staleWho names at most ${WHO_MAX} of each kind and counts the rest`, () => {
-    const rows = Array.from({ length: WHO_MAX + 3 }, (_, i) => ({ task: `task-${i}`, title: `Plot ${i + 1}`, cards: [{ thread: `th-${hex(i + 1)}`, title: 'Bean rows' }] }))
-    const unreached = Array.from({ length: WHO_MAX + 1 }, (_, i) => ({ task: `task-u${i}`, title: `Bed ${i + 1}`, cards: 2, why: i % 2 ? 'stopped' as const : 'no_session' as const }))
-    const who = staleWho({ rows, unreached })
+  it(`names at most ${WHO_MAX} of each kind and counts the rest`, () => {
+    const rows = Array.from({ length: WHO_MAX + 3 }, (_, i) => target(`task-${i}`, `Plot ${i + 1}`, 1))
+    const who = whoOf([...rows, ...Array.from({ length: WHO_MAX + 1 }, (_, i) => target(`task-u${i}`, `Bed ${i + 1}`, 2, i % 2 ? 'stopped' : 'no_session'))])!
     expect(who.agents).toEqual(rows.slice(0, WHO_MAX).map((r) => ({ title: r.title, cards: 1 })))
     expect([who.more, who.moreUnreached]).toEqual([3, 1])
     expect(who.unreached[1]).toEqual({ title: 'Bed 2', cards: 2, why: 'stopped' })
     // Within the cap nothing is counted as more.
-    expect(staleWho({ rows: rows.slice(0, 2), unreached: [] })).toEqual({ agents: [{ title: 'Plot 1', cards: 1 }, { title: 'Plot 2', cards: 1 }], unreached: [] })
+    expect(whoOf(rows.slice(0, 2))).toEqual({ agents: [{ title: 'Plot 1', cards: 1 }, { title: 'Plot 2', cards: 1 }], unreached: [] })
+  })
+})
+
+describe('all four pressed at once', () => {
+  /** Two replies he has not read. */
+  const twoUnread = (title: string): OrgThread => ({ id: `th-${hex(++seq)}`, title, titled: true, state: 'answered', createdAt: ago(6 * DAY), updatedAt: ago(60), by: `task:${LEAD}`,
+    messages: [90, 70].map((min) => ({ id: `tm-${hex(++seq)}`, at: ago(min), text: 'And now?', via: 'chat', readsNothing: true, answer: { text: `Checked at ${min}.`, at: ago(min - 1), part: true } })) }) as unknown as OrgThread
+  /** Every reply read four days ago, nothing waits. */
+  const seen = (title: string, extra: object = {}): OrgThread => { const t = stale(LEAD, title); return { ...t, messages: [{ ...t.messages[0]!, readAt: ago(4 * DAY + 10) }], ...extra } as OrgThread }
+  let log: OrgThread, done: OrgThread, waits: OrgThread
+
+  beforeEach(async () => {
+    await updateConfig({ experimental: { threads_compact: true } })
+    log = twoUnread('Frost log'); done = seen('Hose repaired')
+    waits = seen('Fence colour', { state: 'needs', options: [{ label: 'Green' }, { label: 'Brown' }] })
+    await seed(LEAD, [rain, log, done, waits])
+  })
+  const section = (text: string, words: string): string => text.split('\n\n').find((p) => p.includes(words)) ?? ''
+
+  it('each agent gets one message, each action with its own cards; a card that waits on him is in none', async () => {
+    const r = await send(LEAD, 'run-all', 'all')
+    expect(r).toMatchObject({ agents: 2, cards: 5, failed: [] })
+    expect(world.sends.map((s) => s.sid)).toEqual([`sid-${LEAD}`, `sid-${WATER}`])
+    const text = sentTo(LEAD)[0]!.message
+    expect(text).toContain(`outcome="${ORGANIZE_OUTCOME}"`)
+    expect(text).toContain('3 cards to tidy')
+    const cards = (words: string) => [...section(text, words).matchAll(/^- (th-[0-9a-f]+)/gm)].map((m) => m[1])
+    expect(cards('"keep":"combined"')).toEqual([log.id])
+    expect(cards('"close":"acked"')).toEqual([done.id])
+    expect(cards('"merge_into"').sort()).toEqual([rain.id, log.id, done.id].sort())
+    expect(cards('"outdated"')).toEqual([rain.id])
+    expect(text).not.toContain(waits.id)
+    // Its title once, wherever the card is named again.
+    expect(text.split('"Frost log"').length).toBe(2)
+    // Nothing on any card changed by the press.
+    expect((await store.readThreads(LEAD)).threads.map((t) => [t.id, t.closed, t.mergedInto, t.compact])).toEqual([rain, log, done, waits].map((t) => [t.id, undefined, undefined, undefined]))
+  }, 60_000)
+
+  it('an action asked within the hour does not hold another back', async () => {
+    await send(LEAD, 'run-1', 'close')
+    expect(sentTo(LEAD)).toHaveLength(1)
+    expect(await send(LEAD, 'run-2', 'close')).toMatchObject({ already: true, askedBefore: 1, sent: [] })
+    const all = await send(LEAD, 'run-3', 'all')
+    expect(all.sent.map((s) => s.task)).toEqual([LEAD, WATER])
+    expect(sentTo(LEAD)[1]!.message).not.toContain('"close":"acked"')
+    expect((await organizePreview(LEAD)).all).toEqual({ agents: 0, cards: 0, unreached: 0 })
+  }, 60_000)
+
+  it('one card\'s Compact names that card alone', async () => {
+    const r = await askAgents(LEAD, 'compact', 'run-card', { by: 'human', card: { task: LEAD, thread: log.id } })
+    expect(r).toMatchObject({ agents: 1, cards: 1 })
+    expect(world.sends).toHaveLength(1)
+    expect([...world.sends[0]!.message.matchAll(/^- (th-[0-9a-f]+)/gm)].map((m) => m[1])).toEqual([log.id])
+  }, 60_000)
+
+  it('with Compact switched off, nobody is asked to combine', async () => {
+    await updateConfig({ experimental: { threads_compact: false } })
+    expect((await organizePreview(LEAD)).compact).toEqual({ agents: 0, cards: 0, unreached: 0 })
+    await send(LEAD, 'run-off', 'all')
+    expect(sentTo(LEAD)[0]!.message).not.toContain('thread_compact')
+  }, 60_000)
+
+  it('the names of the source and the outcome stay as the release before queued them', () => {
+    expect([ORGANIZE_SOURCE, ORGANIZE_OUTCOME]).toEqual(['organize-stale', 'threads-stale'])
   })
 })

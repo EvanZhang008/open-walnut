@@ -14,9 +14,10 @@
  *      stands as a thread of the same shape without a record does after the same read; on a card
  *      with nothing else, the same key is the card's Acknowledge as on any card of three boxes; the
  *      fold still opens on the greyed card;
- *   5. two unread replies and no record: the menu's "Compact replies" draws one combined box (the test
- *      server has no model: its words are the newest reply's, the fold "1 earlier reply" holds the other); "Undo compact"
- *      draws two boxes again, nothing read by either;
+ *   5. two unread replies and no record: the menu's "Compact replies" asks the agent that keeps the
+ *      thread, once: the card says so and stays two boxes until the agent combines them (here through
+ *      the route its own tool uses), then draws one combined box with the fold "1 earlier reply";
+ *      "Undo compact" draws two boxes again, nothing read by either;
  *   6. a record, then a new reply the node files: its own box after the combined one with its own key,
  *      and the card's key counts them all and names all four in one write;
  *   7. a card waiting on his decision with a record: the choices are outside the fold and work; the
@@ -35,13 +36,14 @@
  *      no two keys overlap; stills of the combined box closed, open and greyed (COMPACT_STILLS);
  *  11. a Compact call the server fails (500): the card says so in plain words on its own line, the
  *      line stays while the menu is open, the menu's row is not left busy, opening the menu again
- *      takes the line away, and a second press combines;
+ *      takes the line away, and a second press asks its agent;
  *  12. the card of a task below on the lead's list, three unread replies and a record: one box, the
  *      fold, its own menu offers "Undo compact", and the card's key reads the three;
  *  12b. the card of a task below, two unread replies and no record: its own menu's "Compact replies"
- *      combines them on that task (a call the server fails first: said on the card in plain words,
- *      nothing combined, nothing read), "Undo compact" draws two boxes again, nothing read by either;
- *      stills at 1440 light with the menu open;
+ *      asks that task's agent (a call the server fails first: said on the card in plain words; then
+ *      the real answer, that the task has no session, so nobody was asked and nothing changed); once
+ *      its replies are combined the card shows one box, "Undo compact" draws two boxes again, nothing
+ *      read by either; stills at 1440 light with the menu open;
  *  12c. the same card at 390 px wide and dark, the list full screen: its menu opens inside the window,
  *      "Undo compact" combined back apart; a still with the menu open;
  *  13. Undo of a record the server replaced since (409 `stale`, the real answer: the page's reads are
@@ -63,7 +65,7 @@ import { fetchWholeThreads } from './threads-whole-answer'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, press, type View } from './thread-leave-stay-helpers'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
-import { COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_STALE_WORDS, UNDO_COMPACT_WORDS, combinedLabel, earlierLabel } from '../../../web/src/components/org/thread-compact-model'
+import { COMPACT_ASKED_WORDS, COMPACT_FAILED_WORDS, COMPACT_NO_SESSION_WORDS, COMPACT_WORDS, UNDO_COMPACT_STALE_WORDS, UNDO_COMPACT_WORDS, combinedLabel, earlierLabel } from '../../../web/src/components/org/thread-compact-model'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Greenhouse compact ${STAMP}`
@@ -244,6 +246,8 @@ function shownPx(card: Locator): Promise<number> {
     return Math.max(0, Math.min(r.bottom, b.bottom, window.innerHeight) - Math.max(r.top, b.top, 0))
   })
 }
+/** The agent that keeps the thread combines its unread replies with the newest one's own words, as its tool thread_compact does. */
+const agentCombines = (request: APIRequestContext, k: string, node = lead.task) => call<{ compacted: Array<{ thread: string; parts: number; at?: string }>; skipped: unknown[] }>(request, 'post', '/api/v1/org/threads-compact/run', { node, thread: tid(k), keep: 'latest' }, lead.sid)
 /** The card's own menu, open. */
 async function openMenu(page: Page, card: Locator): Promise<Locator> {
   await card.getByTestId('org-thread-menu-btn').click()
@@ -372,7 +376,7 @@ test('the key pressed: the card greys in place, exactly the three replies are re
   expect(!!done.closed || !!done.ackedAt || readIds(done).length === 3, 'the server took the card as acknowledged').toBe(true)
 })
 
-test('two unread replies: "Compact replies" draws one combined box; "Undo compact" draws two again', async ({ page, request }) => {
+test('two unread replies: "Compact replies" asks the agent, whose combined reply is one box; "Undo compact" draws two again', async ({ page, request }) => {
   await openList(page)
   const card = await openCard(page, tid(K.menu))
   await expect(boxesOf(card)).toHaveCount(2)
@@ -381,11 +385,20 @@ test('two unread replies: "Compact replies" draws one combined box; "Undo compac
   const ran = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/run'), { timeout: 30_000 })
   await menu.getByRole('menuitem', { name: COMPACT_WORDS }).click()
   expect((await ran).status()).toBe(200)
-  // The record comes with the node's next read; he asked for it, so it is drawn at once, in view.
+  // Its agent is asked, the card says so, and until it writes one reply the two stay a box each.
+  await expect(card.getByTestId('org-thread-write-failed')).toHaveText(COMPACT_ASKED_WORDS)
+  await expect(combinedOf(card)).toHaveCount(0)
+  await expect(boxesOf(card)).toHaveCount(2)
+  expect((await stored(request, K.menu)).compact).toBeUndefined()
+  await page.mouse.move(0, 0)
+  await framesDrawn(page, 6)
+  await card.screenshot({ path: `${STILLS}/compact-asked-1280-light.png` })
+  // The agent combines them: drawn with the node's next read.
+  expect((await agentCombines(request, K.menu)).compacted.length).toBe(1)
   await expect(combinedOf(card)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
   await expect(boxesOf(card)).toHaveCount(1)
-  // No model on the test server: the words are the newest reply's own, so the box never says the
-  // replies were combined; its fold opens only the reply before it. The key still reads both.
+  // The words are the newest reply's own, so the box never says the replies were combined; its fold
+  // opens only the reply before it. The key still reads both.
   await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(SAID[1]!)
   await expect(fold(card)).toHaveText(earlierLabel(1))
   await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(2))
@@ -423,7 +436,7 @@ test('two unread replies: "Compact replies" draws one combined box; "Undo compac
   await page.keyboard.press('Escape')
 })
 
-test('a Compact call the server fails: the card says so in plain words, the line stays while the menu is open, and a second press combines', async ({ page, request }) => {
+test('a Compact call the server fails: the card says so in plain words, the line stays while the menu is open, and a second press asks its agent', async ({ page, request }) => {
   await openList(page, [], { width: 1280, height: 900, theme: 'light' })
   const card = await openCard(page, tid(K.fail))
   await expect(boxesOf(card)).toHaveCount(2)
@@ -483,13 +496,13 @@ test('a Compact call the server fails: the card says so in plain words, the line
   await page.unroute(run)
   menu = await openMenu(page, card)
   await expect(line).toHaveCount(0)
-  // The second press goes through: one combined box, no line.
+  // The second press goes through: the line says its agent was asked, and the replies stay a box each.
   const ran = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/run'), { timeout: 30_000 })
   await menu.getByRole('menuitem', { name: COMPACT_WORDS }).click()
   expect((await ran).status()).toBe(200)
-  await expect(combinedOf(card)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
-  await expect(line).toHaveCount(0)
-  expect((await stored(request, K.fail)).compact?.parts.length).toBe(2)
+  await expect(line).toHaveText(COMPACT_ASKED_WORDS)
+  await expect(boxesOf(card)).toHaveCount(2)
+  expect((await stored(request, K.fail)).compact).toBeUndefined()
 })
 
 test('a new reply after the record is its own box after the combined one; the card\'s key reads them all', async ({ page, request }) => {
@@ -716,7 +729,7 @@ test('Undo of a record replaced since: the card says the replies were combined a
   const reads = await holdReads(page, lead.task)
   const node = { node: lead.task, thread: tid(K.stale) }
   expect((await send<{ undone: boolean }>(request, 'post', '/api/v1/org/threads-compact/undo', node)).undone).toBe(true)
-  expect((await send<{ compacted: unknown[] }>(request, 'post', '/api/v1/org/threads-compact/run', node)).compacted.length).toBe(1)
+  expect((await send<{ compacted: unknown[] }>(request, 'post', '/api/v1/org/threads-compact/run', { ...node, keep: 'latest' })).compacted.length).toBe(1)
   const newer = (await stored(request, K.stale)).compact!
   expect(newer.undone).toBeFalsy()
   expect(newer.at).not.toBe(first.at)
@@ -738,7 +751,7 @@ test('Undo of a record replaced since: the card says the replies were combined a
   await page.mouse.move(0, 0)
   await framesDrawn(page, 6)
   await card.screenshot({ path: `${STILLS}/compact-undo-stale-line-1280-light.png` })
-  // The page's reads go on: the card shows the newer version (no model on the test server: the newest reply's own words).
+  // The page's reads go on: the card shows the newer version (the newest reply's own words).
   await reads.release()
   await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(SAID[2]!, { timeout: 30_000 })
   await expect(combinedOf(card)).toHaveAttribute('data-combined', '3')
@@ -854,7 +867,7 @@ test('the card of a task below: one combined box, its fold, and the card\'s key 
   }
 })
 
-test('the card of a task below: its own menu combines its replies on that task and undoes it; a failed call is said on the card', async ({ page, request }) => {
+test('the card of a task below: its own menu asks the agent of its task, a combined reply is drawn and undone; a failed call is said on the card', async ({ page, request }) => {
   const release = await holdServerFlags(request, walnutHomeOfRun, { threads_pop_up: true })
   try {
     const id = tid(K.belowMenu)
@@ -888,7 +901,7 @@ test('the card of a task below: its own menu combines its replies on that task a
     expect(l.x, 'the line starts inside the card').toBeGreaterThanOrEqual(c.x)
     expect(l.x + l.width, 'the line ends inside the card').toBeLessThanOrEqual(c.x + c.width + 1)
     await page.unroute(run)
-    // Opening the menu again takes the line away; the second press combines the two on the task below.
+    // Opening the menu again takes the line away; the second press asks the agent of the task below.
     menu = await openMenu(page, card)
     await expect(line).toHaveCount(0)
     const ran = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/run'), { timeout: 30_000 })
@@ -896,15 +909,19 @@ test('the card of a task below: its own menu combines its replies on that task a
     const answer = await ran
     expect(answer.status()).toBe(200)
     // The call names the lead whose list he reads and the task whose card it is (`owner`, web/src/api/thread-owner.ts):
-    // the server combines it on the task below, where it lives (stored, below), never on a record of the lead by that id.
+    // the server asks for it on the task below, where it lives, never on a record of the lead by that id.
     expect(answer.request().postDataJSON()).toEqual({ node: lead.task, thread: id, owner: below.task })
-    // The record comes with the lead's next read (the task below's change is told to the lists above it).
+    // That task has no session: nobody was asked, the card says why, and nothing changed.
+    await expect(line).toHaveText(COMPACT_NO_SESSION_WORDS)
+    await expect(boxesOf(card)).toHaveCount(3)
+    expect((await stored(request, K.belowMenu, below.task)).compact).toBeUndefined()
+    // Its replies are combined on the task below: the record comes with the lead's next read (that change is told to the lists above it).
+    expect((await agentCombines(request, K.belowMenu, below.task)).compacted.length).toBe(1)
     await expect(combinedOf(card)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
     await expect(boxesOf(card)).toHaveCount(2)
-    // No model on the test server: the words are the newest reply's own.
+    // The words are the newest reply's own.
     await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(SAID[1]!)
     await expect(card.getByTestId('org-thread-ack-all')).toHaveText(ackRepliesLabel(2))
-    await expect(line).toHaveCount(0)
     const combined = await stored(request, K.belowMenu, below.task)
     expect(combined.compact?.parts.map((p) => p.id)).toEqual([mid(K.belowMenu, 1), mid(K.belowMenu, 2)])
     expect(readIds(combined)).toEqual([])
@@ -1056,7 +1073,7 @@ test('a compact he undid stays apart: a newer record names only the other replie
   await expect(combinedOf(card)).toHaveCount(0)
   await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(4)
   // A session asks the server to combine this thread (never his own ask): the route's real answer.
-  const ran = await call<{ compacted: Array<{ thread: string; parts: number; at?: string }>; skipped: unknown[] }>(request, 'post', '/api/v1/org/threads-compact/run', { node: lead.task, thread: id }, lead.sid)
+  const ran = await agentCombines(request, K.apart)
   expect(ran.compacted.map((c) => [c.thread, c.parts])).toEqual([[id, 2]])
   // The record names only the two replies outside what he undid, and keeps his two beside it.
   const after = await stored(request, K.apart)
@@ -1074,7 +1091,7 @@ test('a compact he undid stays apart: a newer record names only the other replie
     await expect(boxesOf(card).nth(i).getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge')
   }
   await expect(boxesOf(card).nth(2)).toHaveAttribute('data-combined', '2')
-  // No model on the test server: the words are the newest reply's own, so the fold says the one before it.
+  // The words are the newest reply's own, so the fold says the one before it.
   await expect(fold(card)).toHaveText(earlierLabel(1))
   await expect(combinedOf(card).getByTestId('org-thread-compact-words')).toHaveText(LATER)
   // The fold holds the reply before the one shown, and neither of his.

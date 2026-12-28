@@ -29,9 +29,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
 import { unseenWordsOf } from '../../../src/core/org/organize/guards.js'
-import { applyMerge } from '../../../src/core/org/organize/merge.action.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -97,7 +95,6 @@ const unseenOf = (f: ThreadsFile, id: string): string[] => unseenWordsOf(f.threa
 
 beforeEach(async () => {
   closeThreadsDb()
-  _resetAuditWritesForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_organize: true } })
@@ -109,7 +106,6 @@ afterEach(() => {
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
-  _resetAuditWritesForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
@@ -130,7 +126,7 @@ describe('generated pairs through Apply and Split back', () => {
         await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: [a, b] }))
         const before = await store.readThreads(node)
         // Organize may refuse the merge itself (its own rules): that pair has nothing to split back.
-        try { await applyMerge(node, a.id, b.id, 'human') } catch { continue }
+        try { await store.mergeThread(node, a.id, b.id, 'human', { carry: true }) } catch { continue }
         merged++
         if (!unseenOf(before, a.id).includes('description') && a.reply) readMoving++
         if ([a, b].some((t) => t.reply && t.reply.replace(/\n\n\*\*Earlier[^]*/, '').includes('\n\n') && t.replyAt! < t.messages[0]!.answer!.at && unseenOf(before, t.id).includes('description'))) olderUnread++

@@ -42,18 +42,17 @@ const functions = (text: string): Array<{ name: string; body: string }> =>
 /** A close by Walnut written in place: a `closed` object carrying a `settled` reason, a literal or a variable (review r1 M3). */
 const WRITES_CLOSE = /\bclosed: \{[^}]*\bsettled: /
 
-/** Each reason a close by Walnut may carry, and what it rests on. */
-const REASONS: Record<string, 'seen' | 'done' | 'both'> = { chat: 'seen', day: 'done', complete: 'done', organize: 'both' }
+/** Each reason a close by Walnut may carry, and what it rests on (`organize`: written by an older version's Organize key alone, still read). */
+const REASONS: Record<string, 'seen' | 'done'> = { chat: 'seen', day: 'done', complete: 'done', organize: 'seen' }
 
 /** Each function that writes a close by Walnut with a reason (itself, or through the two writers below), and what it rests on. */
-const WRITERS: Record<string, 'seen' | 'done' | 'both'> = {
-  'src/core/org/organize/close.action.ts closeFile': 'both',
+const WRITERS: Record<string, 'seen' | 'done'> = {
   'src/core/org/thread-settle.ts settleFile': 'seen',
   'src/core/org/thread-settle.ts doneDayFile': 'done',
   'src/core/org/thread-complete-close.ts completeCloseFile': 'done',
 }
 /** The functions that build such a close; only the writers above call them. */
-const BUILDER_NAMES = ['settledThread', 'completeClosedThread', 'organizeClosed']
+const BUILDER_NAMES = ['settledThread', 'completeClosedThread']
 const BUILDERS = new RegExp(`\\b(?:${BUILDER_NAMES.join('|')})\\(`)
 
 /** Every function of `files` (path, code) that writes such a close, as `<path> <function>`. */
@@ -83,14 +82,10 @@ describe('every close Walnut makes by itself goes through its check', () => {
       const [rel, name] = key.split(' ')
       const body = functions(code(read(rel))).find((f) => f.name === name)!.body
       if (kind === 'seen') expect(body, key).toMatch(/\bsettleVerdict\(/)
-      else if (kind === 'both') expect(body, key).toMatch(/\bcloseStay\(/)
       else expect(body, key).toMatch(/\bwaitsOnHim\(|\bcompleteCloseVerdict\(/)
     }
     // A completed task's cards: its verdict asks waitsOnHim (thread-settle-ratchet.test.ts reads the same).
     expect(read('src/core/org/thread-complete-close.ts')).toMatch(/export function completeCloseVerdict[\s\S]*?const waits = waitsOnHim\(t, file, opts\)/)
-    // The Organize key's close: its verdict asks waitsOnHim (which says `unread` of a message that is still his), and owesHim.
-    const stay = functions(code(read('src/core/org/organize/close.action.ts'))).find((f) => f.name === 'closeStay')!.body
-    for (const check of [/waits === 'unread' \? 'unseen'/, /\bwaitsOnHim\(/, /\bowesHim\(/]) expect(stay, 'closeStay').toMatch(check)
     // Only these writers build such a close.
     for (const rel of sources('src')) {
       for (const f of functions(code(read(rel)))) {

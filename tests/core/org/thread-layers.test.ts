@@ -54,7 +54,7 @@ describe('rule 1: parents nest without limit', () => {
     const b = thread('Pears', 'working', 4)
     const cyc = [{ ...a, branchOf: under(b) }, { ...b, branchOf: under(a) }]
     expect(groupThreads(cyc, NOW).working.map((t) => t.id).sort()).toEqual([a.id, b.id].sort())
-    expect(parentLines(cyc, true).size).toBeLessThanOrEqual(2)
+    expect(parentLines(cyc).size).toBeLessThanOrEqual(2)
   })
 })
 
@@ -89,7 +89,7 @@ describe('the line a card carries: "Parent: <parent title>", nothing of the pare
   const all = [beds, paths, soil, water]
 
   it('every branch has a line with its parent\'s id and title; the parent and a thread under none have none', () => {
-    const lines = parentLines(all, true)
+    const lines = parentLines(all)
     expect([...lines.keys()].sort()).toEqual([paths.id, soil.id, water.id].sort())
     for (const t of [paths, soil, water]) {
       // The other cards under the same parent, in the list's order: where the title goes when its parent is no thread here.
@@ -99,7 +99,7 @@ describe('the line a card carries: "Parent: <parent title>", nothing of the pare
   })
 
   it('the line holds no description, state or count of the parent', () => {
-    expect(Object.keys(parentLines(all, true).get(soil.id)!).sort()).toEqual(['held', 'id', 'named', 'siblings', 'title', 'walnut'])
+    expect(Object.keys(parentLines(all).get(soil.id)!).sort()).toEqual(['held', 'id', 'named', 'siblings', 'title', 'walnut'])
   })
 
   it('each thread stays in the group its own state gives it, whatever its parent (no card holds another)', () => {
@@ -114,64 +114,62 @@ describe('the line a card carries: "Parent: <parent title>", nothing of the pare
     const seeds = thread('Seed order', 'answered', 10, { branchOf: named })
     const tools = thread('Tool order', 'answered', 9, { branchOf: named })
     const pots = thread('Pot order', 'answered', 8, { branchOf: named })
-    expect(parentLines([seeds], true).get(seeds.id)).toMatchObject({ id: 'tp-aaaaaaaaaaaa', title: 'Spring orders', named: true, held: false, siblings: [] })
-    expect(parentLines([seeds, tools, pots], true).get(seeds.id)).toMatchObject({ held: false, siblings: [tools.id, pots.id] })
-    expect(parentLines([seeds, tools, pots], true).get(pots.id)).toMatchObject({ held: false, siblings: [seeds.id, tools.id] })
+    expect(parentLines([seeds]).get(seeds.id)).toMatchObject({ id: 'tp-aaaaaaaaaaaa', title: 'Spring orders', named: true, held: false, siblings: [] })
+    expect(parentLines([seeds, tools, pots]).get(seeds.id)).toMatchObject({ held: false, siblings: [tools.id, pots.id] })
+    expect(parentLines([seeds, tools, pots]).get(pots.id)).toMatchObject({ held: false, siblings: [seeds.id, tools.id] })
     // A branch that moved to another lead keeps its parent's name there; the parent is not in that list.
     const there = moveThreadIn(file([]), soil, { task: 'garden-lead', title: 'Garden' }, 'human', AT).file.threads
-    expect(parentLines(there, true).get(soil.id)).toMatchObject({ id: beds.id, title: 'Raised beds', named: false, held: false, siblings: [] })
+    expect(parentLines(there).get(soil.id)).toMatchObject({ id: beds.id, title: 'Raised beds', named: false, held: false, siblings: [] })
   })
 
   it('the title is always a button with somewhere to go: the parent held, else the other cards under it one per click, else disabled with why', () => {
     // A parent thread the node holds: every click goes to its own card.
-    const held = parentLines(all, true).get(soil.id)!
+    const held = parentLines(all).get(soil.id)!
     expect([0, 1, 2].map((c) => parentTarget(held, c))).toEqual([0, 1, 2].map(() => ({ to: beds.id, goes: 'parent' })))
     // A named parent of three: the other two cards in the list's order, round again.
     const named = { id: 'tp-bbbbbbbbbbbb', name: 'Autumn orders', by: 'human', at: AT }
     const bulbs = thread('Bulb order', 'answered', 10, { branchOf: named })
     const mulch = thread('Mulch order', 'answered', 9, { branchOf: named })
     const twine = thread('Twine order', 'answered', 8, { branchOf: named })
-    const line = parentLines([bulbs, mulch, twine], true).get(bulbs.id)!
+    const line = parentLines([bulbs, mulch, twine]).get(bulbs.id)!
     expect([0, 1, 2].map((c) => parentTarget(line, c).to)).toEqual([mulch.id, twine.id, mulch.id])
     expect(parentTarget(line, 0)).toMatchObject({ goes: 'sibling' })
     // A parent that moved away from this list (no thread here, not named) goes to its other cards too.
     const there = moveThreadIn(moveThreadIn(file([]), soil, { task: 'garden-lead', title: 'Garden' }, 'human', AT).file, paths, { task: 'garden-lead', title: 'Garden' }, 'human', AT).file.threads
-    const moved = parentLines(there, true).get(soil.id)!
+    const moved = parentLines(there).get(soil.id)!
     expect(moved.held).toBe(false)
     expect(parentTarget(moved, 0)).toEqual({ to: paths.id, goes: 'sibling' })
     // A named parent with no other card here: nowhere, and the title says why.
-    const alone = parentLines([bulbs], true).get(bulbs.id)!
+    const alone = parentLines([bulbs]).get(bulbs.id)!
     expect(parentTarget(alone, 0)).toEqual({ to: undefined, why: NO_OTHER_UNDER_PARENT })
   })
 
   it('a parent closed or acknowledged is still the title the branch names, and a thread the node holds while it is in the list', () => {
     const shut = { ...beds, closed: { how: 'acked' as const, at: AT, by: 'human' as const } }
-    expect(parentLines([shut, soil], true).get(soil.id)).toMatchObject({ title: 'Raised beds', held: true })
+    expect(parentLines([shut, soil]).get(soil.id)).toMatchObject({ title: 'Raised beds', held: true })
   })
 
   it('the title never ends nowhere: a parent that is a thread of a task below, or a merged record, is no thread the node holds', () => {
     const below = thread('Task below ask', 'answered', 9, { owner: { task: 'x', title: 'y' } } as unknown as Partial<OrgThread>)
     const branch = thread('Under the ask', 'answered', 8, { branchOf: under(below) })
-    expect(parentLines([below, branch], true).get(branch.id)).toMatchObject({ id: below.id, held: false, named: false })
+    expect(parentLines([below, branch]).get(branch.id)).toMatchObject({ id: below.id, held: false, named: false })
     const merged = thread('Beds again', 'answered', 7, { closed: { how: 'merged', at: AT, by: 'human' }, mergedInto: { id: beds.id, title: beds.title, at: AT, by: 'human' } } as unknown as Partial<OrgThread>)
     const soilTwo = thread('Soil two', 'answered', 6, { branchOf: under(merged) })
-    expect(parentLines([beds, merged, soilTwo], true).get(soilTwo.id)).toMatchObject({ id: merged.id, held: false })
+    expect(parentLines([beds, merged, soilTwo]).get(soilTwo.id)).toMatchObject({ id: merged.id, held: false })
     // A parent drawn as a card (open, or closed and acknowledged) is held.
-    expect(parentLines([beds, soil], true).get(soil.id)).toMatchObject({ held: true })
+    expect(parentLines([beds, soil]).get(soil.id)).toMatchObject({ held: true })
   })
 
   it('a thread of a task below has no line (its parent is that task\'s, never this node\'s)', () => {
     const popped = { ...soil, owner: { task: 'x', title: 'y' } } as unknown as OrgThread
-    expect(parentLines([beds, popped], true).size).toBe(0)
+    expect(parentLines([beds, popped]).size).toBe(0)
   })
 
-  it('a placement of Walnut\'s says so (the one-click Take out) and only while its switch is on', () => {
+  it('a placement of Walnut\'s says so (the one-click Take out), a session\'s does not', () => {
     const placed = thread('Mulch', 'answered', 8, { branchOf: under(beds, 'agent', 'walnut') })
-    expect(parentLines([beds, placed], true).get(placed.id)?.walnut).toBe(true)
-    expect(parentLines([beds, placed], false).has(placed.id)).toBe(false)
-    // A session's placement is drawn whatever the switch, with no Take out.
+    expect(parentLines([beds, placed]).get(placed.id)?.walnut).toBe(true)
     const said = thread('Edging', 'answered', 7, { branchOf: under(beds, 'task:garden-lead', 'said') })
-    expect(parentLines([beds, said], false).get(said.id)).toMatchObject({ walnut: false })
+    expect(parentLines([beds, said]).get(said.id)).toMatchObject({ walnut: false })
   })
 
   it('counts count threads, as without a parent', () => {
@@ -181,7 +179,7 @@ describe('the line a card carries: "Parent: <parent title>", nothing of the pare
 
   it('a parent chain: the line names the thread right above', () => {
     const chained = { ...water, branchOf: under(soil) }
-    expect(parentLines([beds, soil, chained], true).get(chained.id)?.id).toBe(soil.id)
+    expect(parentLines([beds, soil, chained]).get(chained.id)?.id).toBe(soil.id)
   })
 })
 

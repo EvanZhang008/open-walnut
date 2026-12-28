@@ -7,18 +7,17 @@
  * another question of an open thread's matter (thread-followup-joins.ts, the judge's BRANCH and the
  * file read): neither is the node's word, and unsure is no merge.
  *
- * Since 2026-12-19 only the agent files his messages: Walnut's own reads never place a thread holding
- * his words (thread-agent-files.ts holdsHisWords), and no judge reads his message at the turn end.
+ * Since 2026-12-28 Walnut makes no read of its own: only the agent files and places his messages.
  *
  *   1. the reported shape in one turn: the line with title= and apart= in the reply that answers him
- *      keeps it its own card (the rule as written), and Walnut's file read puts it under nothing;
+ *      keeps it its own card (the rule as written);
  *   2. the same words typed in a card's Follow up go to that card, marked `follow-up` (the only way a
  *      message is filed with that mark).
  *
- * What's real: server, routes, stores, the send path, the turn end, the card lines, Walnut's reads.
- * Mocked: constants, the daemon file reader, the CLI, the model's answers (their seams). Garden data.
+ * What's real: server, routes, stores, the send path, the turn end, the card lines.
+ * Mocked: constants, the daemon file reader, the CLI. Garden data.
  */
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
@@ -27,7 +26,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f1a5'
@@ -40,23 +38,14 @@ async function asks(text: string, threadId?: string) { await say(text, threadId)
 const settled = (id: string) => vi.waitFor(async () => { const t = await thread(id); expect(t.forNow).toBeUndefined(); expect(t.state).toBe('answered') }, { timeout: 20_000, interval: 100 })
 const line = (id: string, more = '') => `<walnut-card thread="${id}" state="answered"${more}/>`
 
-/** The model's stand-ins. `file`: the file read puts every new thread under the tulip thread. */
-const model = { file: false, fileReads: 0 }
-const noOf = (input: string, title: string) => new RegExp(`T(\\d+) \\(opened[^\\n]*\\n  Title: ${title}`).exec(input)?.[1]
 let tulip = ''
 let fern = ''
 let tomato = ''
 
 beforeAll(async () => {
-  process.env.WALNUT_LAYERS_AUTO_SETTLE_MS = '20'
   await startFlow({ sid: SID, title: 'Garden helper', project: 'Garden' })
-  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: true, threads_layers_auto: true, threads_followup_joins: true })
+  await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: true })
   await vi.waitFor(() => {; expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(true) }, { timeout: 5000 })
-  setAuditReadOverride('file', async (input) => {
-    model.fileReads += 1
-    return `{"under":${model.file ? noOf(input, TULIP) ?? 'null' : 'null'},"why":"stub"}`
-  })
-  setAuditReadOverride('group', async () => '{"groups":[]}')
   // Three open threads of his, each answered and titled by its turn.
   for (const [text, title, set] of [
     ['How deep do I plant tulip bulbs?', TULIP, (id: string) => { tulip = id }],
@@ -73,28 +62,22 @@ beforeAll(async () => {
   }
   expect((await threads()).filter((t) => !t.closed && !t.mergedInto).map((t) => t.title).sort()).toEqual(['Fern repotting', 'Tomato compost', TULIP])
 }, 120_000)
-beforeEach(() => { model.file = false })
 afterAll(async () => {
-  for (const r of ['file', 'group'] as const) setAuditReadOverride(r, null)
-  delete process.env.WALNUT_LAYERS_AUTO_SETTLE_MS
   await stopFlow()
 })
 
-describe('Walnut does not place his question on its own read, and the node\'s apart wins', () => {
+describe('the node\'s apart wins', () => {
   it('1. the reported shape in one turn: title= and apart= on the reply that answers him keep it its own card', async () => {
-    model.file = true
     const { rows, id: held } = await asks('What is this seed tray heater for, and why do we need it?')
     const id = await opensHisChat('Seed tray heater', { separate_reason: 'a question about the seed tray heater, not the tulip bulbs' })
     expect(id).toBe(held)
     await turnEnds(rows, `It keeps seedlings warm.\n\n${line(id, ' title="Seed tray heater" apart="a question about the seed tray heater, not the tulip bulbs"')}`)
     await settled(id)
-    await new Promise((r) => setTimeout(r, 1500))
     const t = await thread(id)
     expect(t.apart?.reason).toContain('seed tray heater')
     expect(t.mergedInto).toBeUndefined()
     expect(t.branchOf).toBeUndefined()
     expect((await thread(tulip)).title).toBe(TULIP)
-    model.file = false
   }, 90_000)
 
   it('2. typed in a card\'s Follow up, his line goes to that card as a follow-up', async () => {

@@ -1,7 +1,7 @@
 /**
  * Organize, the pure parts (experiment threads_organize, src/core/org/organize/): the registry and its
- * words, the switch's entry, each action's rules as plain functions of a file and a time, the prompts'
- * override rule, the Outdated flag and the guards' readings. No store, no model call, nothing sent.
+ * words, the switch's entry, which cards each action asks about, by record, the request and its record,
+ * the prompts' override rule, the Outdated flag and the guards' readings. No store, no model call, nothing sent.
  * Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -10,19 +10,17 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-actions'))
 
 import { EXPERIMENTAL_FEATURES, keepsOwnSwitch } from '../../../src/core/experimental.js'
-import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
+import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view.js'
 import { normalizeThreads, ThreadError, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { closedBy, reopened } from '../../../src/core/org/thread-closed-by.js'
-import { pairKey, pairSigEitherHash } from '../../../src/core/org/thread-audit-rules.js'
 import { ORGANIZE_ACTIONS, actionList, organizeAction } from '../../../src/core/org/organize/registry.js'
 import { NEVER_ALWAYS, ORGANIZE_ACTION_IDS, ORGANIZE_ID } from '../../../src/core/org/organize/types.js'
-import { closeEligible, closeFile, closeInput, closeStay, organizeClosed, readCloseRead } from '../../../src/core/org/organize/close.action.js'
+import { closeAction, closeStay } from '../../../src/core/org/organize/close.action.js'
 import { CLOSE_WHY, organizeClosedReason } from '../../../src/core/org/organize/closed-words.js'
-import { FOUND_WORDS, KEEPS_WORDS, mergedPairs, mergePairsInTurns, mergeRefusal, proposalsOf, readMergePairs, type MergePair } from '../../../src/core/org/organize/merge.action.js'
-import { PROPOSALS_MAX, SKIPPED_MAX, readPairLine, shownProposal, skippedStands, validMerges, withoutProposal, withProposals, withSkipped, type OrganizeMerges, type StoredProposal } from '../../../src/core/org/organize/merge-record.js'
-import { STALE_PROMPT_DEFAULT, notAskedYet, runIdOf, staleCardsOf, staleMessage, staleRows, type StaleRow, type Target } from '../../../src/core/org/organize/stale.action.js'
-import { STALE_ASKED_MAX, STALE_KEEP_MS, STALE_RUNS_MAX, askedByNode, askedKey, askedNow, prunedStale, runOf, validStale, withStaleRun, type StaleRecord } from '../../../src/core/org/organize/stale-record.js'
+import { mergeAction, mergedPairs } from '../../../src/core/org/organize/merge.action.js'
+import { STALE_PROMPT_DEFAULT, staleAction } from '../../../src/core/org/organize/stale.action.js'
+import { compactAction } from '../../../src/core/org/organize/compact.action.js'
+import { askMessage, notAskedYet, partsFor, runIdOf, type AskPart, type Target } from '../../../src/core/org/organize/ask.js'
+import { ASKED_MAX, ASK_KEEP_MS, RUNS_MAX, askedByNode, askedKey, normalizeAsks, prunedAsks, runOf, validAsks, withRun, type AskRecord } from '../../../src/core/org/organize/ask-record.js'
 import { ORGANIZE_PROMPT_MAX, OrganizePromptError, promptOf, promptToStore, storedPrompt } from '../../../src/core/org/organize/prompts.js'
 import { OUTDATED_WHY_MAX, outdatedHolds, outdatedWhyOf } from '../../../src/core/org/organize/outdated.js'
 import { decisionHold, readMarks, titleSaid } from '../../../src/core/org/organize/guards.js'
@@ -76,36 +74,32 @@ const decisions = (subject: string): Array<[string, OrgThread, string]> => [
 ]
 
 describe('the registry and the switch', () => {
-  it('lists compact, close, merge, stale in the order Run all four runs them; only the request to agents has no undo', () => {
+  it('lists compact, close, merge, stale', () => {
     expect([...ORGANIZE_ACTION_IDS]).toEqual(['compact', 'close', 'merge', 'stale'])
     expect(ORGANIZE_ACTIONS.map((a) => a.id)).toEqual(['compact', 'close', 'merge', 'stale'])
-    expect(Object.fromEntries(ORGANIZE_ACTIONS.map((a) => [a.id, a.undo]))).toEqual({ compact: 'each', close: 'each', merge: 'each', stale: 'none' })
   })
 
-  it('every action says the three rules first, then its own, and its default prompt fits what a saved one may hold', () => {
-    expect(NEVER_ALWAYS).toEqual(['Marks nothing as seen.', 'Never closes a thread that holds words you have not seen.', 'Never merges a thread that waits on your decision.'])
+  it('every action says what holds of every press first, and its words fit what a saved prompt may hold', () => {
+    expect(NEVER_ALWAYS).toEqual(['The press changes no card and marks nothing as seen: it asks the agent that keeps the card.', 'Each agent gets one request per press, never twice.'])
     for (const a of ORGANIZE_ACTIONS) {
-      expect(a.never.slice(0, 3), a.id).toEqual(NEVER_ALWAYS)
-      expect(a.never.length, a.id).toBeGreaterThan(3)
+      expect(a.never.slice(0, 2), a.id).toEqual(NEVER_ALWAYS)
       expect(a.promptDefault.trim().length, a.id).toBeGreaterThan(0)
-      expect(a.promptDefault.length, a.id).toBeLessThanOrEqual(4000)
+      expect(a.promptDefault.length, a.id).toBeLessThanOrEqual(ORGANIZE_PROMPT_MAX)
+      // The call that does it is said whatever the prompt says, by the action's own line or its default words.
+      expect(`${a.how ?? a.promptDefault}`, a.id).toMatch(/thread_(update|compact) \{/)
     }
   })
 
   it('the list a client reads carries no function', () => {
     const rows = actionList()
-    expect(rows.map((r) => Object.keys(r).sort())).toEqual(rows.map(() => ['id', 'line', 'name', 'never', 'undo']))
+    expect(rows.map((r) => Object.keys(r).sort())).toEqual(rows.map(() => ['id', 'line', 'name', 'never']))
     expect(JSON.parse(JSON.stringify(rows))).toEqual(rows)
     expect(rows.map((r) => r.never)).toEqual(ORGANIZE_ACTIONS.map((a) => [...a.never]))
   })
 
-  it.each([
-    ['compact', 'Compact replies', 'Turn 2 or more replies you have not seen under one question into one card. It stays yours to acknowledge.'],
-    ['merge', 'Merge threads on one subject', 'Make one card of two threads that tell one subject twice. Each merge has its own Undo.'],
-    ['close', 'Close threads you have seen', 'Close threads whose every reply you have seen and that wait on no one.'],
-    ['stale', 'Bring stale cards up to date', 'Ask each agent to update the words of cards that have not moved in 3 days, or flag them Outdated.'],
-  ])('%s reads "%s" with its one line', (id, name, line) => {
-    expect({ name: organizeAction(id)!.name, line: organizeAction(id)!.line }).toEqual({ name, line })
+  it('every line says the agent is asked: no action does the work itself', () => {
+    for (const a of ORGANIZE_ACTIONS) expect(a.line, a.id).toMatch(/^Ask each agent /)
+    expect(organizeAction('close')!.name).toBe('Close threads you have seen')
   })
 
   it('the switch is off by default, comes with Threads (in the Threads set, no switch of its own), and never claims one', () => {
@@ -113,14 +107,14 @@ describe('the registry and the switch', () => {
     expect(ORGANIZE_ID).toBe('threads_organize')
     expect([entry.default, entry.inThreadsSet]).toEqual([false, true])
     expect(keepsOwnSwitch(ORGANIZE_ID)).toBe(false)
-    expect(entry.name).toBe('Organize the Threads view: compact, merge, close and refresh from one key')
+    expect(entry.name).toBe('Organize the Threads view: ask the agents to compact, merge, close and refresh from one key')
     expect(entry.description).not.toContain('keeps its own switch')
     expect((entry.summary as string).length).toBeLessThanOrEqual(120)
   })
 })
 
 describe('close', () => {
-  const stayOf = (t: OrgThread) => { const file = fileOf([t]); return closeStay(t, file, CTX, sharedAnswers(file.threads)) }
+  const stayOf = (t: OrgThread) => closeStay(t, fileOf([t]), CTX)
 
   it.each<[string, () => OrgThread, string | null]>([
     ['one answered with every reply read may be closed', () => seen('Compost bins turned'), null],
@@ -141,221 +135,36 @@ describe('close', () => {
     for (const [kind, t] of decisions('Seed order')) expect(stayOf(t), kind).toBe('decision')
   })
 
-  it('closeEligible returns only what may be closed, oldest change first', () => {
+  it('asks about only what may be closed, oldest change first', () => {
     const [young, old, mid] = [seen('Compost a', {}, 30), seen('Compost b', {}, 300), seen('Compost c', {}, 120)]
     const file = fileOf([young, unread('Compost d', {}, 500), old, needs('Compost e'), mid, seen('Compost f', WATCHED, 900)])
-    expect(closeEligible(file, CTX).map((t) => t.id)).toEqual([old.id, mid.id, young.id])
+    expect(closeAction.cards(file, CTX).map((t) => t.id)).toEqual([old.id, mid.id, young.id])
   })
 
-  it('organizeClosed writes only the close and drops what a close drops', () => {
-    const m = q(90, 'Is it turned?', 'It is turned.', read(90))
-    const t = thread('Compost bins turned', 'answered', [m], {
-      ...SNOOZED, options: [{ label: 'Turn it' }], lineState: ago(80), outdated: { why: 'The bins were moved.', at: ago(70), by: 'task:lead' },
-      known: { through: m.id, by: 'human', at: ago(88) }, reactedAt: ago(88),
-    })
-    const before = structuredClone(t)
-    const { closed, ...rest } = organizeClosed(t, 'human', ago(0))
-    // A close by rule, as Walnut's other closes are: who pressed the key is kept apart, never in `by`.
-    expect(closed).toEqual({ how: 'acked', at: ago(0), by: 'agent', settled: 'organize', why: CLOSE_WHY, pressedBy: 'human' })
-    const { snoozed: _s, options: _o, lineState: _l, outdated: _d, ...kept } = before as unknown as Record<string, unknown>
-    // Everything else as it was: updatedAt, by, known, reactedAt and every message with its read mark.
-    expect(rest).toEqual(kept)
-    expect(t).toEqual(before)
-  })
-
-  it('organizeClosed keeps the time a status line took his decision off the card, and no other, as a thread_update close does', () => {
-    const marks = (extra: Record<string, unknown>) => {
-      const t = seen('Compost bins turned', extra)
-      return [organizeClosed(t, 'human', ago(0)).lineState, updateThread(fileOf([t]), t.id, { close: 'acked' }, 'human', ago(0)).thread.lineState]
-    }
-    expect(marks({ needsAt: ago(90), lineState: ago(80) })).toEqual([ago(80), ago(80)])
-    // The line moved it before it asked him, or it never asked him: the time says nothing of his decision.
-    expect(marks({ needsAt: ago(80), lineState: ago(90) })).toEqual([undefined, undefined])
-    expect(marks({ lineState: ago(80) })).toEqual([undefined, undefined])
-  })
-
-  it('closeFile closes only the threads that are named and still eligible', () => {
-    const [named, unnamed, notSeen] = [seen('Compost a'), seen('Compost b'), unread('Compost c')]
-    const file = fileOf([named, unnamed, notSeen])
-    const r = closeFile(file, { now: NOW, by: 'human', ids: new Set([named.id, notSeen.id, 'th-0000dead']) })
-    // Each closed row carries the close's own time: what a Reopen of exactly this close names.
-    expect(r.closed).toEqual([{ thread: named.id, title: 'Compost a', why: CLOSE_WHY, at: ago(0) }])
-    expect(r.file.threads[0]!.closed!.at).toBe(r.closed[0]!.at)
-    expect(r.file.threads).toEqual([organizeClosed(named, 'human', ago(0)), unnamed, notSeen])
-    // Nothing named that may be closed: the file comes back as it was given.
-    expect(closeFile(file, { now: NOW, by: 'human', ids: new Set([notSeen.id]) })).toEqual({ file, closed: [], outdatedDropped: 0 })
-  })
-
-  it('closeFile counts the Outdated flags its closes took off: a reopen does not bring them back', () => {
-    const flag = { outdated: { why: 'The bins were moved to the north bed.', at: ago(10), by: `task:${NODE}` } }
-    const [flagged, plain] = [seen('Compost bins by the shed', flag), seen('Compost bins by the gate')]
-    const r = closeFile(fileOf([flagged, plain]), { now: NOW, by: 'human', ids: new Set([flagged.id, plain.id]) })
-    expect([r.closed.length, r.outdatedDropped]).toEqual([2, 1])
-    const closed = r.file.threads.find((t) => t.id === flagged.id)!
-    expect(closed.outdated).toBeUndefined()
-    expect(reopened(closed, ago(0)).outdated).toBeUndefined()
-  })
-
-  it('the model reads numbered cards between marker lines and answers CLOSE or KEEP per line, with its reason', () => {
-    const cards = [seen('Compost bins turned'), seen('Seed trays washed')]
-    const input = closeInput(cards, 'MARK-7', sharedAnswers(cards), NOW)
-    // Each card with the node's latest words on it and their day (tests/core/org/organize-close-read-guard.test.ts walks every shape).
-    expect(input.split('\n').slice(0, 4)).toEqual(['MARK-7 cards', '1. Title: Compost bins turned | Latest reply (2026-12-14): It is done.', '2. Title: Seed trays washed | Latest reply (2026-12-14): It is done.', 'MARK-7 end'])
-    expect(input.split('\n').at(-1)).toContain('"<number> CLOSE|KEEP: <reason in at most 12 words>"')
-    const answer = ['1 CLOSE: done', '**2 KEEP**: a date still to come', '4. close: lower case', '9 CLOSE: out of range', '0 KEEP: no such card', 'nothing here']
-    expect(readCloseRead(answer.join('\n'), 4)).toEqual([
-      { verdict: 'close', reason: 'done' }, { verdict: 'keep', reason: 'a date still to come' }, null, { verdict: 'close', reason: 'lower case' },
-    ])
-  })
-
-  it('the Closed row names Organize and the reason the close carries', () => {
+  it('the Closed row still names Organize on a close it made itself, with who ran it', () => {
     expect(organizeClosedReason({ settled: 'organize', why: 'x' })).toBe('Closed by Organize: x')
     expect(organizeClosedReason({ settled: 'organize' })).toBe(`Closed by Organize: ${CLOSE_WHY}`)
-    // Who ran it comes after the reason: him, or an agent (a session, a task).
     expect(organizeClosedReason({ settled: 'organize', why: 'x', pressedBy: 'human' })).toBe('Closed by Organize: x (you ran it)')
     for (const by of ['agent', 'task:abc']) expect(organizeClosedReason({ settled: 'organize', why: 'x', pressedBy: by })).toBe('Closed by Organize: x (an agent ran it)')
-    expect(organizeClosedReason(organizeClosed(seen('Compost bins turned'), 'human', ago(0)).closed)).toBe(`Closed by Organize: ${CLOSE_WHY} (you ran it)`)
     for (const other of [{ settled: 'done', why: 'x' }, { why: 'x' }, {}, null, undefined]) expect(organizeClosedReason(other)).toBeNull()
   })
+})
 
-  it.each(['human', 'agent', 'task:abc'] as const)('it is a close by rule when %s pressed the key, and a reopen takes it off', (by) => {
-    const t = organizeClosed(seen('Compost bins turned'), by, ago(5))
-    expect([t.closed!.by, t.closed!.pressedBy]).toEqual(['agent', by])
-    expect(closedBy(t)).toBe('walnut')
-    const open = reopened(t, ago(0))
-    expect([open.closed, closedBy(open), open.state, open.updatedAt]).toEqual([undefined, null, 'answered', ago(0)])
-    expect(open.messages).toEqual(t.messages)
+describe('compact', () => {
+  const two = (title: string, extra: Record<string, unknown> = {}) => thread(title, 'answered', [q(90, 'First?', 'First it tripped.'), q(70, 'Then?', 'Then it was fixed.')], extra)
+  it('asks about a card with two or more replies he has not seen, and no other', () => {
+    const both = two('Heater log')
+    const file = fileOf([both, unread('Heater result'), seen('Heater done'), two('Heater closed', CLOSED)])
+    expect(compactAction.cards(file, CTX).map((t) => t.id)).toEqual([both.id])
   })
 })
 
 describe('merge', () => {
-  const night = () => seen('Greenhouse heater trips at night', {}, 100)
-  const again = () => seen('Greenhouse heater trips again', {}, 80)
-
-  it('two plain answered threads he has read may be merged, either way; one he put aside is refused on either side', () => {
-    const [a, b, aside] = [night(), again(), seen('Greenhouse heater trips again', SNOOZED)]
-    expect([mergeRefusal(a, b, fileOf([a, b]), CTX), mergeRefusal(b, a, fileOf([a, b]), CTX)]).toEqual([null, null])
-    expect([mergeRefusal(aside, a, fileOf([a, aside]), CTX)?.rule, mergeRefusal(a, aside, fileOf([a, aside]), CTX)?.rule]).toEqual(['refused', 'refused'])
-  })
-
-  // What tests/core/org/thread-under-doors-guard.test.ts lists for applyMerge: Apply asks this one check.
-  it('two questions of one matter (one hangs under the other) are never merged while layers are on', () => {
-    const parent = night()
-    const branch = seen('Greenhouse heater trips again', { branchOf: { id: parent.id, at: ago(50), by: 'human' } }, 80)
-    const file = fileOf([parent, branch])
-    setThreadsLayers(true)
-    try {
-      const [down, up] = [mergeRefusal(branch, parent, file, CTX), mergeRefusal(parent, branch, file, CTX)]
-      expect([down?.rule, up?.rule]).toEqual(['refused', 'refused'])
-      expect(down!.why).toMatch(/two questions of one matter/)
-    } finally { setThreadsLayers(false) }
-    // Layers off: the field decides nothing, as before the experiment.
-    expect(mergeRefusal(branch, parent, file, CTX)).toBeNull()
-  })
-
-  it('a thread waiting on his decision is refused on either side, by rule "decision"', () => {
-    const plain = night()
-    for (const [kind, d] of decisions('Greenhouse heater trips')) {
-      expect(mergeRefusal(d, plain, fileOf([plain, d]), CTX)?.rule, `${kind} moving`).toBe('decision')
-      expect(mergeRefusal(plain, d, fileOf([plain, d]), CTX)?.rule, `${kind} staying`).toBe('decision')
-    }
-  })
-
-  it('a thread holding a question of his with no answer yet never moves into another: his question stays its own card', () => {
-    const plain = night()
-    const open = thread('Greenhouse heater trips still', 'working', [q(40, 'Why does it still trip?')])
-    expect(mergeRefusal(open, plain, fileOf([plain, open]), CTX)).not.toBeNull()
-  })
-
-  const pairsOf = async (file: Parameters<typeof mergePairsInTurns>[1], merges?: OrganizeMerges) => (await mergePairsInTurns(NODE, file, { ctx: CTX, merges, max: 10 })).pairs
-
-  it('proposes a pair whose titles share telling words, and never a decision thread', async () => {
-    const [a, b, d, other] = [night(), again(), needs('Greenhouse heater trips decision'), seen('Compost bins turning')]
-    const pairs = await pairsOf(fileOf([a, b, d, other]))
-    expect(pairs.map((p) => [p.key, p.found])).toEqual([[pairKey(a.id, b.id), 'words']])
-    expect([pairs[0]!.from.id, pairs[0]!.into.id].sort()).toEqual([a.id, b.id].sort())
-  })
-
-  it('a pair he kept apart is left out while both cards read the same, and proposed again once one changed', async () => {
-    const [a, b] = [night(), again()]
-    const key = pairKey(a.id, b.id)
-    const sig = pairSigEitherHash({ a: { thread: a, taskId: NODE }, b: { thread: b, taskId: NODE } })
-    const merges: OrganizeMerges = { at: ago(10), proposals: [], skipped: { [key]: { sig, at: ago(10), by: 'human' } } }
-    expect((await pairsOf(fileOf([a, b]))).map((p) => p.sig)).toEqual([sig])
-    expect((await pairsOf(fileOf([a, b]), merges))).toEqual([])
-    const retitled = { ...a, title: 'Greenhouse heater trips every night' }
-    expect((await pairsOf(fileOf([retitled, b]), merges)).map((p) => p.key)).toEqual([key])
-    // A new summary on the card that stays (one on the card that moves is held by the merge's own sight rule).
-    const resummed = { ...a, reply: 'The greenhouse heater trips when the pump starts with it.', replyAt: a.messages[0]!.answer!.at }
-    expect((await pairsOf(fileOf([resummed, b]), merges)).map((p) => p.key)).toEqual([key])
-  })
-
-  it('the model answer is read per pair: SURE, UNSURE or DIFFERENT, why, and what he keeps', () => {
-    const answer = '1 SURE: both about the heater | every message and both summaries\n2 UNSURE: maybe\n3 DIFFERENT: two beds'
-    expect(readMergePairs(answer, 4)).toEqual([
-      { verdict: 'sure', why: 'both about the heater', keeps: 'every message and both summaries' },
-      { verdict: 'unsure', why: 'maybe', keeps: '' }, { verdict: 'different', why: 'two beds', keeps: '' }, null,
-    ])
-    expect(readPairLine('sure', ' one  heater |  both\nsummaries ')).toEqual({ verdict: 'sure', why: 'one heater', keeps: 'both summaries' })
-    expect(readPairLine('Maybe', '')).toEqual({ verdict: 'unsure', why: '', keeps: '' })
-  })
-
-  it('proposalsOf drops DIFFERENT, marks SURE, and proposes a pair with no answer as not sure with what the finder saw', () => {
-    const pair = (found: MergePair['found']): MergePair => {
-      const [from, into] = [again(), night()]
-      return { key: pairKey(from.id, into.id), from, into, sig: `sig-${from.id}`, found, c: { key: '', a: { thread: from, taskId: NODE }, b: { thread: into, taskId: NODE }, why: found, score: 1 } }
-    }
-    const pairs = [pair('words'), pair('named'), pair('task'), pair('meaning')]
-    const reads = readMergePairs('1 SURE: both about the heater | both summaries\n2 DIFFERENT: two beds\n4 UNSURE: maybe', 4)
-    const card = (t: OrgThread) => ({ id: t.id, title: t.title, task: NODE })
-    const row = (p: MergePair, rest: Pick<StoredProposal, 'sure' | 'why' | 'keeps'>) => ({ key: p.key, sig: p.sig, at: ago(0), from: card(p.from), into: card(p.into), ...rest })
-    expect(proposalsOf(NODE, pairs, reads, ago(0))).toEqual([
-      row(pairs[0]!, { sure: true, why: 'both about the heater', keeps: 'both summaries' }),
-      row(pairs[2]!, { sure: false, why: FOUND_WORDS.task, keeps: KEEPS_WORDS }),
-      row(pairs[3]!, { sure: false, why: 'maybe', keeps: KEEPS_WORDS }),
-    ])
-    // No answer at all (a test run, background AI off): every pair, none sure.
-    expect(proposalsOf(NODE, pairs, [], ago(0)).map((p) => [p.sure, p.why])).toEqual(pairs.map((p) => [false, FOUND_WORDS[p.found]]))
-  })
-})
-
-describe('the merge record', () => {
-  const card = (n: number) => ({ id: `th-0000aa0${n}`, title: `Seed tray ${n}`, task: NODE })
-  const proposal = (key: string, extra: Partial<StoredProposal> = {}): StoredProposal => ({ key, sig: `sig-${key}`, at: ago(20), from: card(1), into: card(2), sure: true, why: 'Both about the seed trays', keeps: KEEPS_WORDS, ...extra })
-  const skip = (min: number) => ({ sig: `sig-${min}`, at: ago(min), by: 'human' })
-  const M: OrganizeMerges = { at: ago(60), proposals: [proposal('k1'), proposal('k2')], skipped: { k4: skip(30) } }
-
-  it('validMerges leaves malformed rows out and answers undefined when nothing is whole', () => {
-    for (const raw of [undefined, null, 'x', [], {}, { proposals: [], skipped: {} }, { proposals: [{ key: 'k1' }], skipped: { k2: { sig: 's' } } }]) expect(validMerges(raw)).toBeUndefined()
-    const raw = {
-      at: ago(20), skipped: { k4: skip(30), k5: { sig: 's', at: 5 }, k6: null },
-      proposals: [proposal('k1', { sure: 'yes' as never, why: 'Both about\n the  seed trays' }), { ...proposal('k2'), from: { id: 'th-1' } }, { ...proposal('k3'), key: 7 }, null],
-    }
-    expect(validMerges(raw)).toEqual({ at: ago(20), proposals: [proposal('k1', { sure: false })], skipped: { k4: skip(30) } })
-    expect(validMerges({ proposals: Array.from({ length: PROPOSALS_MAX + 5 }, (_, i) => proposal(`k${i}`)) })!.proposals.length).toBe(PROPOSALS_MAX)
-  })
-
-  it('a new run replaces the proposals and keeps what he skipped; an applied pair leaves; a shown proposal has no key, signature or time', () => {
-    expect(withProposals(M, [proposal('new')], ago(0))).toEqual({ at: ago(0), proposals: [proposal('new')], skipped: { k4: skip(30) } })
-    // What the node keeps beside its proposals stays through a new run: what the stale action sent.
-    const more: OrganizeMerges = { ...M, stale: { asked: { 'task-a\nth-0000aa09': ago(5) }, runs: {} } }
-    expect(withProposals(more, [], ago(0))).toEqual({ ...more, at: ago(0), proposals: [] })
-    expect(validMerges(JSON.parse(JSON.stringify(more)))).toEqual(more)
-    // The list of merges an earlier release kept here: each merge is on its own thread's record.
-    expect(validMerges({ ...JSON.parse(JSON.stringify(more)), applied: [{ from: 'th-0000aa01', into: 'th-0000aa02', title: 'Seed trays', at: ago(5), by: 'human' }] })).toEqual(more)
-    expect(withProposals(undefined, [], ago(0))).toEqual({ at: ago(0), proposals: [] })
-    expect(withoutProposal(M, 'k1')).toEqual({ ...M, proposals: [proposal('k2')] })
-    expect(withoutProposal(undefined, 'k1')).toBeUndefined()
-    expect(shownProposal(proposal('k1'))).toEqual({ from: card(1), into: card(2), sure: true, why: 'Both about the seed trays', keeps: KEEPS_WORDS })
-  })
-
-  it('a skipped pair leaves the proposals and stands while its signature is the same; at most SKIPPED_MAX are kept, the newest', () => {
-    expect(withSkipped(M, 'k1', skip(0))).toEqual({ at: ago(60), proposals: [proposal('k2')], skipped: { k4: skip(30), k1: skip(0) } })
-    expect(withSkipped(undefined, 'k1', skip(0))).toEqual({ at: ago(0), proposals: [], skipped: { k1: skip(0) } })
-    expect([skippedStands(M, 'k4', 'sig-30'), skippedStands(M, 'k4', 'sig-other'), skippedStands(M, 'k1', 'sig-30'), skippedStands(undefined, 'k4', 'sig-30')]).toEqual([true, false, false, false])
-    const full: OrganizeMerges = { at: ago(60), proposals: [], skipped: Object.fromEntries(Array.from({ length: SKIPPED_MAX }, (_, i) => [`old-${i}`, skip(i + 1)])) }
-    const next = withSkipped(full, 'newest', skip(0)).skipped!
-    expect([Object.keys(next).length, !!next.newest, !!next['old-0'], !!next[`old-${SKIPPED_MAX - 1}`]]).toEqual([SKIPPED_MAX, true, true, false])
+  it('asks about the open cards, however unlike their titles read, and never one that waits on his decision, that he put aside or that was split off', () => {
+    const [a, b] = [seen('Greenhouse heater trips at night'), unread('Rose bed pruning')]
+    const file = fileOf([a, b, ...decisions('Seed order').map(([, t]) => t), seen('Compost aside', SNOOZED), seen('Compost closed', CLOSED), seen('Compost apart', { splitOut: ago(30) })])
+    expect(mergeAction.cards(file, CTX).map((t) => t.id)).toEqual([a.id, b.id])
+    expect(mergeAction.min).toBe(2)
   })
 })
 
@@ -379,41 +188,12 @@ describe('the merges the panel lists', () => {
   })
 })
 
-describe('a merge refusal, as a person reads it', () => {
-  const night = () => seen('Greenhouse heater trips at night', {}, 100)
-
-  it('a decision thread is named by its title, never by its id; the id is beside the sentence', () => {
-    const d = needs('Greenhouse heater trips decision')
-    const r = mergeRefusal(d, night(), fileOf([d]), CTX)!
-    expect(r).toMatchObject({ rule: 'decision', thread: d.id })
-    expect(r.why).toBe('The thread "Greenhouse heater trips decision" stays as it is: it waits on your decision. A thread that waits on your decision is never merged by Organize.')
-    expect(r.why).not.toMatch(/th-[0-9a-f]{8}/)
-  })
-
+describe('a thread as a refusal names it', () => {
   it('a long title is cut, and a thread with no title is "this thread"', () => {
     expect(titleSaid({ title: `Greenhouse ${'heater '.repeat(20)}` })).toMatch(/^"Greenhouse heater .{20,45}…"$/)
     expect(titleSaid({ title: `Greenhouse ${'heater '.repeat(20)}` }).length).toBeLessThanOrEqual(62)
     expect(titleSaid({ title: '  Compost \n bins ' })).toBe('"Compost bins"')
     expect([titleSaid({ title: ' ' }), titleSaid(undefined)]).toEqual(['this thread', 'this thread'])
-  })
-
-  it('a thread that closed since the proposal is refused in words, on either side', () => {
-    const [open, shut] = [night(), seen('Greenhouse heater trips again', CLOSED)]
-    for (const [from, into] of [[shut, open], [open, shut]] as const) {
-      const r = mergeRefusal(from, into, fileOf([open, shut]), CTX)!
-      expect(r).toMatchObject({ rule: 'closed', thread: shut.id })
-      expect(r.why).toBe('The thread "Greenhouse heater trips again" is closed now, so there is nothing to merge. Reopen it first if the two are still one subject.')
-    }
-    const gone = seen('Greenhouse heater trips again', { closed: { how: 'dropped', at: ago(5), by: 'human' }, mergedInto: { id: 'th-0000dd01', title: 'Other', at: ago(5), by: 'human' } })
-    expect(mergeRefusal(gone, open, fileOf([open, gone]), CTX)!.why).toBe('The thread "Greenhouse heater trips again" is merged into another thread now, so there is nothing to merge.')
-  })
-
-  it('every other refusal is a whole sentence with no id in it', () => {
-    const aside = seen('Greenhouse heater trips again', SNOOZED)
-    const r = mergeRefusal(aside, night(), fileOf([aside]), CTX)!
-    expect(r.rule).toBe('refused')
-    expect(r.why).toMatch(/^[A-Z].*\.$/)
-    expect(r.why).not.toMatch(/th-[0-9a-f]{8}/)
   })
 })
 
@@ -429,50 +209,58 @@ describe('stale', () => {
     ['one whose replies he has all read', () => seen('Heater f', {}, 4 * DAY), false],
   ])('%s: not stale unless it says so', (_name, make, isStale) => {
     const t = make()
-    expect(staleCardsOf(fileOf([t]), NOW).map((c) => c.id)).toEqual(isStale ? [t.id] : [])
+    expect(staleAction.cards(fileOf([t]), CTX).map((c) => c.id)).toEqual(isStale ? [t.id] : [])
   })
-
-  it('stale cards come oldest change first, and staleRows groups them by task in the order given, leaving out tasks with none', () => {
-    const [d4, d6, d5, pond] = [stale('Heater a', 4), stale('Heater b', 6), stale('Heater c', 5), stale('Pond pump result', 7)]
-    const own = fileOf([d4, stale('Heater d', 1), d6, d5])
-    expect(staleCardsOf(own, NOW).map((c) => c.id)).toEqual([d6.id, d5.id, d4.id])
-    const files = [{ task: { id: NODE, title: 'Garden' }, file: own }, { task: { id: 'task-shed', title: 'Shed' }, file: fileOf([stale('Shed roof', 1)], 'task-shed') }, { task: { id: 'task-pond', title: 'Pond' }, file: fileOf([pond], 'task-pond') }]
-    expect(staleRows(files, NOW)).toEqual([
-      { task: NODE, title: 'Garden', cards: [d6, d5, d4].map((t) => ({ thread: t.id, title: t.title })) },
-      { task: 'task-pond', title: 'Pond', cards: [{ thread: pond.id, title: 'Pond pump result' }] },
-    ])
-  })
-
-  const ROWS: StaleRow[] = [
-    { task: NODE, title: 'Garden', cards: [{ thread: 'th-0000bb01', title: 'Greenhouse   heater\nresult' }, { thread: 'th-0000bb02', title: 'Seed order result' }] },
-    { task: 'task-pond', title: 'Pond', cards: [{ thread: 'th-0000bb03', title: 'Pond pump result' }] },
-  ]
 
   it('a card flagged Outdated is not stale: its agent answered already, and the flag does not move its time', () => {
     const flag = { outdated: { why: 'The heater was replaced in spring.', at: ago(10), by: `task:${NODE}` } }
     const [plain, flagged] = [stale('Heater result'), stale('Heater result of last winter', 4, flag)]
-    expect(staleCardsOf(fileOf([plain, flagged]), NOW).map((c) => c.id)).toEqual([plain.id])
+    expect(staleAction.cards(fileOf([plain, flagged]), CTX).map((c) => c.id)).toEqual([plain.id])
     // A flag that no longer stands (the node wrote a summary after it) leaves the card in the pile.
     const lapsed = stale('Heater result this week', 4, { ...flag, reply: 'The heater runs.', replyAt: ago(5) })
-    expect(staleCardsOf(fileOf([lapsed]), NOW).map((c) => c.id)).toEqual([lapsed.id])
+    expect(staleAction.cards(fileOf([lapsed]), CTX).map((c) => c.id)).toEqual([lapsed.id])
+  })
+})
+
+describe('the request', () => {
+  const P = (action: AskPart['action'], ...ids: string[]): AskPart => ({ action, cards: ids.map((n) => ({ thread: `th-0000bb0${n}`, title: `Bed ${n}` })) })
+  const target = (task: string, ...parts: AskPart[]): Target => ({ task, title: task, session: `sid-${task}`, parts })
+  const askedAt = (...rows: Array<[string, string?]>) => new Map(rows.map(([key, at]) => [key, { node: NODE, at: at ?? ago(10) }]))
+
+  it('with the close among the actions, a card asked to be closed is not asked to be updated too', () => {
+    const all = [P('close', '1'), P('stale', '1', '2')]
+    expect(partsFor(all, ['close', 'stale'])).toEqual([P('close', '1'), P('stale', '2')])
+    expect(partsFor(all, ['stale'])).toEqual([P('stale', '1', '2')])
+    expect(partsFor([P('close', '1'), P('stale', '1')], ['close', 'stale'])).toEqual([P('close', '1')])
   })
 
-  it('a card asked within the hour is left out of the next press, whichever node asked; a task left with none is dropped', () => {
-    const targets: Target[] = [{ row: ROWS[0]!, session: 'sid-garden' }, { row: ROWS[1]!, session: 'sid-pond' }]
-    const asked = new Set([askedKey(NODE, 'th-0000bb01'), askedKey('task-pond', 'th-0000bb03'), askedKey('task-other', 'th-0000bb02')])
-    expect(notAskedYet(targets, asked)).toEqual({ targets: [{ row: { ...ROWS[0]!, cards: [ROWS[0]!.cards[1]!] }, session: 'sid-garden' }], before: 2, left: [askedKey(NODE, 'th-0000bb01'), askedKey('task-pond', 'th-0000bb03')] })
-    expect(notAskedYet(targets, new Set())).toEqual({ targets, before: 0, left: [] })
+  it('a card asked the same within the hour is left out, whichever node asked; asked something else, it is not', () => {
+    const garden = target(NODE, P('stale', '1', '2'), P('compact', '1'))
+    const asked = askedAt([askedKey(NODE, 'th-0000bb01', 'stale')], [askedKey('task-other', 'th-0000bb02', 'stale')])
+    expect(notAskedYet([garden], ['stale', 'compact'], asked)).toEqual({ targets: [target(NODE, P('stale', '2'), P('compact', '1'))], left: [askedKey(NODE, 'th-0000bb01', 'stale')] })
+    expect(notAskedYet([garden], ['stale', 'compact'], new Map())).toEqual({ targets: [garden], left: [] })
+    // A task with nothing left is no target; one card alone is nothing to merge.
+    expect(notAskedYet([target(NODE, P('merge', '1', '2'))], ['merge'], askedAt([askedKey(NODE, 'th-0000bb01', 'merge')])).targets).toEqual([])
   })
 
-  it('the request to an agent holds the prompt and each card by id and title, as a threads-stale notification', () => {
-    const prompt = 'Bring each card below up to date with how the garden stands now.'
-    const text = staleMessage(`  ${prompt}\n`, ROWS[0]!)
-    expect(text).toContain(`${prompt}\n\nThe cards:\n- th-0000bb01 "Greenhouse heater result"\n- th-0000bb02 "Seed order result"\n`)
+  it('replies combined or taken apart since the ask are asked about again: that ask was answered', () => {
+    const card = (since?: string): Target => target(NODE, { action: 'compact', cards: [{ thread: 'th-0000bb01', title: 'Bed 1', ...(since ? { since } : {}) }] })
+    const asked = askedAt([askedKey(NODE, 'th-0000bb01', 'compact'), ago(10)])
+    expect(notAskedYet([card()], ['compact'], asked).targets).toEqual([])
+    expect(notAskedYet([card(ago(20))], ['compact'], asked).targets).toEqual([])
+    expect(notAskedYet([card(ago(5))], ['compact'], asked).targets).toHaveLength(1)
+  })
+
+  it('is one message: why once, then per action its prompt, its call and its cards, a title said once', () => {
+    const parts = [P('compact', '1'), { ...P('close', '2'), cards: [{ thread: 'th-0000bb02', title: 'Greenhouse   heater\nresult' }] }, P('merge', '1', '2')]
+    const text = askMessage({ compact: { prompt: '  Write one reply.\n', how: 'Call: A.' }, close: { prompt: 'Close what is over.', how: 'Call: B.' }, merge: { prompt: 'One subject twice?' } }, parts, 'human')
+    expect(text).toContain('The user asked for your cards to be tidied. You did the work on them, so what to do with each is yours to judge.\n\nWrite one reply.\nCall: A.\n- th-0000bb01 "Bed 1"\n\nClose what is over.\nCall: B.\n- th-0000bb02 "Greenhouse heater result"\n\nOne subject twice?\n- th-0000bb01\n- th-0000bb02\n')
     expect(text).toContain('outcome="threads-stale"')
-    expect(text).toContain('2 cards to bring up to date, no reply needed')
-    expect(staleMessage(prompt, ROWS[1]!)).toContain('1 card to bring up to date, no reply needed')
-    // The default prompt says never to close and names the outdated flag.
-    expect(STALE_PROMPT_DEFAULT).toContain('Never close a card for this request, an outdated one included')
+    expect(text).toContain('2 cards to tidy, no reply needed')
+    expect(askMessage({}, [P('stale', '1')], 'task:abc')).toContain('An agent asked for your cards to be tidied.')
+    expect(askMessage({}, [P('stale', '1')], 'human')).toContain('1 card to tidy, no reply needed')
+    // The update of stale cards closes none and names the outdated flag.
+    expect(STALE_PROMPT_DEFAULT).toContain('Close none of these')
     expect(STALE_PROMPT_DEFAULT).toContain('"outdated":"<one line: why it no longer holds>"')
   })
 
@@ -482,55 +270,69 @@ describe('stale', () => {
   })
 })
 
-describe('the stale record', () => {
+describe('the record of what was asked', () => {
   const result = (at: string, failed: string[] = []) => ({ agents: 1, cards: 2, unreached: [], sent: [{ task: NODE, title: 'Garden', session: 'sid-garden', cards: 2 }], failed: failed.map((task) => ({ task, title: 'Pond', error: 'no such session' })), at })
   const HOUR = 60
 
-  it('a card stays asked for STALE_KEEP_MS, over the records of every node, and a run answers for as long', () => {
-    expect(STALE_KEEP_MS).toBe(HOUR * 60_000)
-    const a: StaleRecord = { asked: { [askedKey(NODE, 'th-0000bb01')]: ago(10), [askedKey(NODE, 'th-0000bb02')]: ago(HOUR + 1) }, runs: { 'run-1': { at: ago(10), result: result(ago(10)) }, 'run-0': { at: ago(HOUR + 1), result: result(ago(HOUR + 1)) } } }
-    const b: StaleRecord = { asked: { [askedKey('task-pond', 'th-0000bb03')]: ago(59) }, runs: {} }
-    expect([...askedNow([a, undefined, b], NOW)].sort()).toEqual([askedKey(NODE, 'th-0000bb01'), askedKey('task-pond', 'th-0000bb03')].sort())
+  it('a card stays asked for ASK_KEEP_MS, over the records of every node, and a run answers for as long', () => {
+    expect(ASK_KEEP_MS).toBe(HOUR * 60_000)
+    const a: AskRecord = { asked: { [askedKey(NODE, 'th-0000bb01', 'stale')]: ago(10), [askedKey(NODE, 'th-0000bb02', 'stale')]: ago(HOUR + 1) }, runs: { 'run-1': { at: ago(10), result: result(ago(10)) }, 'run-0': { at: ago(HOUR + 1), result: result(ago(HOUR + 1)) } } }
+    const b: AskRecord = { asked: { [askedKey('task-pond', 'th-0000bb03', 'stale')]: ago(59) }, runs: {} }
     expect([runOf(a, 'run-1', NOW), runOf(a, 'run-0', NOW), runOf(a, 'run-9', NOW), runOf(undefined, 'run-1', NOW)]).toEqual([result(ago(10)), undefined, undefined, undefined])
     // Whose Organize asked a card: the node whose record holds it, the newest ask when two do; never one past the hour.
-    const c: StaleRecord = { asked: { [askedKey(NODE, 'th-0000bb01')]: ago(5), [askedKey(NODE, 'th-0000bb02')]: ago(HOUR + 1) }, runs: {} }
-    expect([...askedByNode([[NODE, a], ['node-none', undefined], ['task-pond', b]], NOW)].sort()).toEqual([[askedKey(NODE, 'th-0000bb01'), NODE], [askedKey('task-pond', 'th-0000bb03'), 'task-pond']].sort())
-    expect(askedByNode([[NODE, a], ['node-above', c]], NOW).get(askedKey(NODE, 'th-0000bb01'))).toBe('node-above')
-    expect(askedByNode([['node-above', c], [NODE, a]], NOW).get(askedKey(NODE, 'th-0000bb01'))).toBe('node-above')
-    expect(askedByNode([['node-above', c]], NOW).has(askedKey(NODE, 'th-0000bb02'))).toBe(false)
-    expect(prunedStale(a, NOW)).toEqual({ asked: { [askedKey(NODE, 'th-0000bb01')]: ago(10) }, runs: { 'run-1': a.runs['run-1'] } })
-    expect(prunedStale({ asked: { x: ago(HOUR + 5) }, runs: {} }, NOW)).toBeUndefined()
+    const c: AskRecord = { asked: { [askedKey(NODE, 'th-0000bb01', 'stale')]: ago(5), [askedKey(NODE, 'th-0000bb02', 'stale')]: ago(HOUR + 1) }, runs: {} }
+    expect([...askedByNode([[NODE, a], ['node-none', undefined], ['task-pond', b]], NOW)].sort()).toEqual([[askedKey(NODE, 'th-0000bb01', 'stale'), { node: NODE, at: ago(10) }], [askedKey('task-pond', 'th-0000bb03', 'stale'), { node: 'task-pond', at: ago(59) }]].sort())
+    expect(askedByNode([[NODE, a], ['node-above', c]], NOW).get(askedKey(NODE, 'th-0000bb01', 'stale'))?.node).toBe('node-above')
+    expect(askedByNode([['node-above', c], [NODE, a]], NOW).get(askedKey(NODE, 'th-0000bb01', 'stale'))?.node).toBe('node-above')
+    expect(askedByNode([['node-above', c]], NOW).has(askedKey(NODE, 'th-0000bb02', 'stale'))).toBe(false)
+    expect(prunedAsks(a, NOW)).toEqual({ asked: { [askedKey(NODE, 'th-0000bb01', 'stale')]: ago(10) }, runs: { 'run-1': a.runs['run-1'] } })
+    expect(prunedAsks({ asked: { x: ago(HOUR + 5) }, runs: {} }, NOW)).toBeUndefined()
   })
 
   it('a run is written with the cards it asked; a row that failed is taken off, so it may be asked again', () => {
-    const keys = [askedKey(NODE, 'th-0000bb01'), askedKey('task-pond', 'th-0000bb03')]
-    const first = withStaleRun(undefined, { run: 'run-1', result: result(ago(0)), asked: keys, at: ago(0) }, NOW)!
+    const keys = [askedKey(NODE, 'th-0000bb01', 'stale'), askedKey('task-pond', 'th-0000bb03', 'stale')]
+    const first = withRun(undefined, { run: 'run-1', result: result(ago(0)), asked: keys, at: ago(0) }, NOW)!
     expect(first).toEqual({ asked: { [keys[0]!]: ago(0), [keys[1]!]: ago(0) }, runs: { 'run-1': { at: ago(0), result: result(ago(0)) } } })
-    const after = withStaleRun(first, { run: 'run-1', result: result(ago(0), ['task-pond']), notAsked: [keys[1]!], at: ago(0) }, NOW)!
+    const after = withRun(first, { run: 'run-1', result: result(ago(0), ['task-pond']), notAsked: [keys[1]!], at: ago(0) }, NOW)!
     expect(after.asked).toEqual({ [keys[0]!]: ago(0) })
     expect(after.runs['run-1']!.result.failed.map((f) => f.task)).toEqual(['task-pond'])
   })
 
-  it('it is bounded: the newest STALE_RUNS_MAX runs and STALE_ASKED_MAX cards', () => {
-    let rec: StaleRecord | undefined
-    for (let i = 0; i < STALE_RUNS_MAX + 5; i++) rec = withStaleRun(rec, { run: `run-${i}`, result: result(ago(HOUR - 1 - i)), asked: [askedKey(NODE, `th-${i}`)], at: ago(HOUR - 1 - i) }, NOW)
-    expect(Object.keys(rec!.runs).length).toBe(STALE_RUNS_MAX)
-    expect(rec!.runs[`run-${STALE_RUNS_MAX + 4}`]).toBeDefined()
+  it('it is bounded: the newest RUNS_MAX runs and ASKED_MAX cards', () => {
+    let rec: AskRecord | undefined
+    for (let i = 0; i < RUNS_MAX + 5; i++) rec = withRun(rec, { run: `run-${i}`, result: result(ago(HOUR - 1 - i)), asked: [askedKey(NODE, `th-${i}`, 'stale')], at: ago(HOUR - 1 - i) }, NOW)
+    expect(Object.keys(rec!.runs).length).toBe(RUNS_MAX)
+    expect(rec!.runs[`run-${RUNS_MAX + 4}`]).toBeDefined()
     expect(rec!.runs['run-0']).toBeUndefined()
-    expect(STALE_ASKED_MAX).toBeGreaterThanOrEqual(1000)
+    expect(ASKED_MAX).toBeGreaterThanOrEqual(1000)
   })
 
   it('read from the store, only whole rows are kept', () => {
-    expect(validStale({ asked: { a: ago(1), b: 'no time', c: 5 }, runs: { ok: { at: ago(1), result: result(ago(1)) }, bad: { at: ago(1), result: { sent: 'x' } }, worse: 7 } })).toEqual({ asked: { a: ago(1) }, runs: { ok: { at: ago(1), result: result(ago(1)) } } })
-    for (const none of [null, undefined, 7, [], {}, { asked: {}, runs: {} }]) expect(validStale(none)).toBeUndefined()
+    expect(validAsks({ asked: { a: ago(1), b: 'no time', c: 5 }, runs: { ok: { at: ago(1), result: result(ago(1)) }, bad: { at: ago(1), result: { sent: 'x' } }, worse: 7 } })).toEqual({ asked: { a: ago(1) }, runs: { ok: { at: ago(1), result: result(ago(1)) } } })
+    for (const none of [null, undefined, 7, [], {}, { asked: {}, runs: {} }]) expect(validAsks(none)).toBeUndefined()
   })
 
   it('a run\'s rows not yet confirmed (`unsure`) are kept as they are read from the store; none is no field', () => {
     const row = { task: 'task-pond', title: 'Pond', session: 'sid-pond', cards: 1 }
-    const kept = validStale({ asked: {}, runs: { r: { at: ago(1), result: { ...result(ago(1)), sent: [], unsure: [row, { task: 7 }, null] } } } })!
+    const kept = validAsks({ asked: {}, runs: { r: { at: ago(1), result: { ...result(ago(1)), sent: [], unsure: [row, { task: 7 }, null] } } } })!
     expect(kept.runs.r!.result).toEqual({ ...result(ago(1)), sent: [], unsure: [row] })
-    expect('unsure' in validStale({ asked: {}, runs: { r: { at: ago(1), result: { ...result(ago(1)), unsure: [] } } } })!.runs.r!.result).toBe(false)
-    expect('unsure' in validStale({ asked: {}, runs: { r: { at: ago(1), result: result(ago(1)) } } })!.runs.r!.result).toBe(false)
+    expect('unsure' in validAsks({ asked: {}, runs: { r: { at: ago(1), result: { ...result(ago(1)), unsure: [] } } } })!.runs.r!.result).toBe(false)
+    expect('unsure' in validAsks({ asked: {}, runs: { r: { at: ago(1), result: result(ago(1)) } } })!.runs.r!.result).toBe(false)
+  })
+
+  it('a key names the action, and a stale ask keeps the key the release before wrote', () => {
+    expect(askedKey(NODE, 'th-0000bb01', 'stale')).toBe(`${NODE}\nth-0000bb01`)
+    expect(askedKey(NODE, 'th-0000bb01', 'close')).toBe(`${NODE}\nth-0000bb01\nclose`)
+  })
+
+  it('a file of the release before, with its judged pairs and merge proposals, reads as its asks alone', () => {
+    const stale = { asked: { [askedKey(NODE, 'th-0000bb01', 'stale')]: ago(1) }, runs: {} }
+    const old = { version: 1, days: { '2026-12-14': { n: 3 } }, nodes: {
+      [NODE]: { judged: { 'repeat:a+b': { verdict: 'same', sig: 's', at: ago(1), cards: [] } }, told: {}, organize: { at: ago(1), proposals: [{ from: 'th-0000bb01', into: 'th-0000bb02' }], skipped: {}, stale } },
+      'node-none': { judged: {} }, 'node-bad': 7,
+    } }
+    expect([...normalizeAsks(old)]).toEqual([[NODE, stale]])
+    for (const none of [null, 7, {}, { nodes: [] }]) expect([...normalizeAsks(none)]).toEqual([])
   })
 })
 

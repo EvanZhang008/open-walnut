@@ -26,7 +26,7 @@ const SRC = path.join(ROOT, 'src')
 
 const KNOWS = 'knows'
 /** What proves a body reads the layers. */
-const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|\{ branch \}|\.under\b/
+const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|\{ branch \}|\.under\b/
 
 const PERFORMERS: Record<string, string> = {
   'src/core/org/reply-card-merged.ts writeMerges mergeAcrossNodes': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
@@ -36,13 +36,9 @@ const PERFORMERS: Record<string, string> = {
   'src/core/org/answer-said.ts answerSaid mergeThread': 'his chat of this turn onto the card whose decision the session says it answers, its own word that it is the same matter; no thread of his own is joined to another',
   'src/core/org/card-line-below.ts linesForBelow mergeThread': 'a reply\'s merge line on a thread another node holds, as the session gave it (both on one holder); a line\'s under= is not read for another node\'s thread',
   'src/core/org/card-line-below.ts linesForBelow mergeAcrossNodes': 'a reply\'s merge line on a thread another node holds, into a thread of another node, as the session gave it; a branch cannot cross nodes (branch_of is node-local)',
-  'src/core/org/organize/merge.action.ts applyMerge mergeThread': 'the pair he applied on the page (Organize): mergeRefusal, asked inside the same locked write, refuses two threads of one layer (oneLayer) before the store merges',
-  'src/core/org/organize/merge.action.ts applyMerge mergeThreads': 'a dry run of that same merge on a copy for the three Organize rules (guardWrite): nothing is written; a one-layer pair was refused just above it (mergeRefusal, oneLayer)',
   'src/core/org/thread-followup-joins.ts joinFollowUp mergeThread': 'a branch read as the merge it means (threads_followup_joins): only his message\'s thread, only into a thread his words may join (never one waiting on his decision); a separate piece of work named (separate_reason, apart=) keeps its branch, and a refused join leaves the branch to be written as asked',
   'src/core/org/thread-chat-first.ts joinTurn mergeThread': 'his chat-only message joins the one thread the turn\'s lines wrote; a line\'s under= on it names it and opens it instead (placeTurn), so a branch is always the node\'s own line',
   'src/core/org/thread-explicit-open.ts attachChat mergeThread': 'thread_create {from:"chat", into}: the session names the open thread his chat of this turn belongs to, its own word that it is the same matter; a branch is thread_create\'s own open (separate_reason) or thread_update branch_of',
-  'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the Organize key already let through (never one layer: mergeRefusal)',
-  'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the merge of a proposed pair goes through; one-layer pairs are left out before it (repeatCandidates)',
   'src/core/org/thread-join-check.ts splitWhereItIs mergeThreads': 'a node\'s split of a message the 3-minute filing join moved: the place the node asked for (filing at arrival is out of this class)',
   'src/core/org/thread-tree-merge.ts mergeAcrossNodes mergeThreads': 'a trial on a copy before a merge across nodes, which a branch cannot cross (branch_of is node-local)',
   'src/core/org/thread-tree-merge.ts mergeAcrossNodes mergeThread': 'the merge across nodes carried out as its caller asked; a branch cannot cross nodes (branch_of is node-local)',
@@ -83,6 +79,7 @@ const WORDS: Record<string, string> = {
   'src/ops/org-threads.ts titleSplitThread': 'a split\'s title answer: one message moves, no matter is read',
   'src/ops/org-threads.ts notAppliedWords': 'what an older server did with a split\'s merge_into: finish the move asked',
   'src/web/routes/org-threads-v1.ts projected': 'the route\'s refusals of a merge_into it cannot read',
+  'src/core/org/organize/merge.action.ts mergeAction.how': 'the Organize key\'s ask about cards of one subject: a card that only belongs with another is left as it is, and its agent hangs it by branch_of in its own turn',
   'src/providers/offline-host-core.ts createOfflineHostCore': 'the host\'s table of a held split\'s argument alias (into for merge_into), as the op\'s own renamedInput: it only reads which key a call set, no matter is read',
 }
 
@@ -90,7 +87,6 @@ const WORDS: Record<string, string> = {
 const NAMED: Array<{ file: string; decl: string; why: string }> = [
   { file: 'src/core/org/thread-one-matter.ts', decl: 'joinRefusal', why: 'a merge into his decision refused: the branch is offered' },
   { file: 'src/core/org/threads-held.ts', decl: 'createdAnswer', why: 'a new thread\'s receipt: the merge call comes from joinWords, the branch is offered beside it' },
-  { file: 'src/core/org/thread-audit-rules.ts', decl: 'repeatCandidates', why: 'the thread check never pairs one layer' },
 ]
 
 function files(dir: string): string[] {
@@ -167,7 +163,7 @@ describe('every door for a thread that shares a matter with an open one knows th
   for (const [kind, table, list] of [['performer', PERFORMERS, found.performers], ['words', WORDS, found.words]] as const) {
     it(`every ${kind} under src/ is listed, and each that knows proves it`, () => {
       const unknown = [...list.keys()].filter((k) => !(k in table))
-      expect(unknown, `a new ${kind}: make it know threads_layers (under, branch_of, oneLayer) or list it here with why no branch fits`).toEqual([])
+      expect(unknown, `a new ${kind}: make it know threads_layers (under, branch_of) or list it here with why no branch fits`).toEqual([])
       expect(Object.keys(table).filter((k) => !list.has(k)), 'stale entries').toEqual([])
       for (const [k, why] of Object.entries(table)) {
         if (why === KNOWS) expect(list.get(k)!.body, `${k} is listed as knowing the layers`).toMatch(LAYER_READ)
@@ -193,10 +189,5 @@ describe('every door for a thread that shares a matter with an open one knows th
       const body = found.performers.get(k)?.body ?? found.words.get(k)?.body ?? ''
       expect(body, k).not.toMatch(OLD)
     }
-  })
-
-  it('Walnut\'s own placing keeps the node\'s apart: a thread kept apart is never placed (thread-layers-auto-rules.ts mayAutoPlace)', () => {
-    const rules = code(path.join(ROOT, 'src/core/org/thread-layers-auto-rules.ts'))
-    expect(rules).toMatch(/export function mayAutoPlace[\s\S]*?!t\.apart/)
   })
 })

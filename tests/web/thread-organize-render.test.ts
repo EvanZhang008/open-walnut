@@ -3,32 +3,20 @@
  * and no call leaving the page (web/src/api/org-organize.ts is mocked, its pure helpers kept):
  *
  *   - the menu: "Loading…" until both reads are in, then one row per action with TWO controls, each
- *     with its own name; a row with nothing to do does nothing when pressed but is still read
+ *     with its own name; a row with nobody to ask does nothing when pressed but is still read
  *     (aria-disabled), while its "View prompt" still works; only the rows are inside role="menu",
  *     the lines around them its description; Compact switched off and the "Merges" row; a failed
- *     read says so with a Retry that reads again; the foot says nothing is marked seen; a preview the
- *     server cut short: a 0 says "Could not count in time" and can be pressed, with one line saying
- *     so; the rows are drawn at once and the "Merges" row comes in when its read answers;
- *   - the confirm of "Run all four…": four steps with their counts, and that the request is sent only
- *     at the last step and cannot be taken back;
- *   - the run panel in every phase: Stop while it runs, "Stopping after this step", "Run the other 2"
- *     after a stop, and the result with "Undo all", which says BEFORE any press what it cannot take
- *     back; the changes behind "Each change (n)", closed when the run ends; the closed threads three
- *     at a time with "Show all 12", each with its own Reopen while the close is still Organize's; a
- *     write that did not go said on its own row with its key still there; a change the server
- *     refused to take back says its sentence and has no key; a step with no answer offers Refresh,
- *     never a blind run; the agents a send failed for, with their Retry;
- *   - the merges: each with one Undo and no key that merges, a refused Undo says why and stays, from
- *     the server's list;
+ *     read says so with a Retry that reads again; a preview the server cut short can be pressed;
+ *   - the confirm of every press: whom it asks, whose cards it leaves out, and that a message sent
+ *     cannot be taken back;
+ *   - the panel: asking, whom it asked, a failure with its Retry, the agents it was not delivered to;
+ *   - the merges: each with one Undo, a refused Undo says why and stays, from the server's list;
  *   - the prompt dialog: whose words are in force, what the server never allows, a refused save in
  *     the server's sentence with the typed words kept, a draft that outlives the dialog, and an
  *     emptied field that cannot be saved;
  *   - the Outdated mark, only while the flag holds;
- *   - the key wired to a run: one call per step in order with ONE run id, and the action that sends
- *     asks first; a new run over a result with changes still to undo asks once; Reopen and Undo all
- *     go through the server's own check (never the thread's write), and an Undo of a compact names
- *     the record the run wrote;
- *   - with the switch off nothing of it exists.
+ *   - the key wired to a press: it asks first, then makes ONE call, whichever row; a Retry sends the
+ *     same id again; with the switch off nothing of it exists.
  *
  * Invented garden data.
  */
@@ -44,20 +32,18 @@ const page = vi.hoisted(() => ({
   /** The draft store of the test: text per key, kept across mounts. */
   drafts: new Map<string, string>(),
   actions: vi.fn(), preview: vi.fn(), runAction: vi.fn(), merges: vi.fn(), undoMerge: vi.fn(), save: vi.fn(), reset: vi.fn(),
-  reopen: vi.fn(), undoCompact: vi.fn(),
   confirm: vi.fn(),
 }))
 
 // No call goes out: every call of the module is the test's, its pure helpers stay the product's.
 vi.mock('../../web/src/api/org-organize', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  fetchOrganizeActions: page.actions, fetchOrganizePreview: page.preview, runOrganizeAction: page.runAction,
+  fetchOrganizeActions: page.actions, fetchOrganizePreview: page.preview, runOrganize: page.runAction,
   fetchOrganizeMerges: page.merges,
-  saveOrganizePrompt: page.save, resetOrganizePrompt: page.reset, reopenOrganizeClose: page.reopen,
+  saveOrganizePrompt: page.save, resetOrganizePrompt: page.reset,
 }))
 // A merge is undone by the card's one door (ThreadUndoLine.tsx), never by a call of Organize's own.
 vi.mock('../../web/src/api/org-threads', async (orig) => ({ ...(await orig<Record<string, unknown>>()), undoOrgThreadChange: page.undoMerge }))
-vi.mock('../../web/src/api/org-threads-compact', async (orig) => ({ ...(await orig<Record<string, unknown>>()), undoThreadsCompact: page.undoCompact }))
 // The socket is never reached: every method of it a no-op (one that subscribes hands back its own undo).
 vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => page.flags, useExperimental: (k: string) => !!page.flags[k], experimentalOn: (k: string) => !!page.flags[k] }))
@@ -130,15 +116,15 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { ApiError } = await import('../../web/src/api/api-error')
 const { NEVER_ALWAYS } = await import('../../src/core/org/organize/types')
 const { ThreadOrganizeMenu, MENU_UNREACHED_WORDS, MENU_BUSY_WORDS } = await import('../../web/src/components/org/ThreadOrganizeMenu')
-const { ThreadOrganizeRun, RunAllConfirm, StaleConfirm } = await import('../../web/src/components/org/ThreadOrganizeRun')
+const { ThreadOrganizeRun, OrganizeConfirm } = await import('../../web/src/components/org/ThreadOrganizeRun')
 const { ThreadOrganizePrompt } = await import('../../web/src/components/org/ThreadOrganizePrompt')
 const { ThreadOutdated } = await import('../../web/src/components/org/ThreadOutdated')
 const { ThreadOrganize } = await import('../../web/src/components/org/ThreadOrganize')
-const { ThreadListBar } = await import('../../web/src/components/org/ThreadListBar')
 const { closedReason } = await import('../../web/src/components/org/closed-reason')
-const { reduceRun, runBusy, REFRESH_NOTE, STILL_UNCOUNTED_WORDS } = await import('../../web/src/components/org/thread-organize-run')
-const { COMPACT_OFF_LINE, NO_AGENT_WORDS, PARTIAL_NOTE, runAllSteps } = await import('../../web/src/components/org/thread-organize-model')
-const { resetOrganizeRunsForTests } = await import('../../web/src/components/org/useThreadOrganize')
+const { ThreadListBar } = await import('../../web/src/components/org/ThreadListBar')
+const { reduceRun, runBusy } = await import('../../web/src/components/org/thread-organize-run')
+const { COMPACT_OFF_LINE, CONFIRM_THEN_WORDS, NONE_SEEN_WORDS, PARTIAL_NOTE, RESEND_NOTE } = await import('../../web/src/components/org/thread-organize-model')
+const { resetOrganizeRunsForTests, NO_ANSWER_WORDS } = await import('../../web/src/components/org/useThreadOrganize')
 const { resetOrganizeMergesForTests } = await import('../../web/src/components/org/useThreadOrganizeMerges')
 
 type Run = NonNullable<ReturnType<typeof reduceRun>>
@@ -153,7 +139,7 @@ const AT = '2026-12-14T09:00:00.000Z'
 const at = (hhmm: string) => `2026-12-14T${hhmm}:00.000Z`
 const IDS: ActionId[] = ['compact', 'close', 'merge', 'stale']
 const action = (id: ActionId, name: string, line: string, over: Record<string, unknown> = {}) => ({
-  id, name, line, undo: id === 'stale' ? 'none' : 'each', never: [...NEVER_ALWAYS, `Only the ${id} rule of the garden.`],
+  id, name, line, never: [...NEVER_ALWAYS, `Only the ${id} rule of the garden.`],
   prompt: `Read the garden threads and ${id} them.`, default: `Read the garden threads and ${id} them.`, overridden: false, ...over,
 })
 const ACTIONS = [
@@ -162,38 +148,26 @@ const ACTIONS = [
   action('merge', 'Merge one subject', 'Make one card of two threads on one subject.'),
   action('stale', 'Refresh stale cards', 'Ask each agent to bring its old cards up to date.'),
 ]
-const MANY = { compact: { threads: 3, replies: 9 }, close: { threads: 12 }, merge: { pairs: 2 }, stale: { agents: 3, cards: 7 } }
-const NONE = { compact: { threads: 0, replies: 0 }, close: { threads: 0 }, merge: { pairs: 0 }, stale: { agents: 0, cards: 0 } }
+const n = (agents: number, cards: number, unreached = 0) => ({ agents, cards, unreached })
+const MANY = { compact: n(1, 3), close: n(2, 12), merge: n(1, 9), stale: n(3, 7), all: n(3, 21) }
+const NONE = { compact: n(0, 0), close: n(0, 0), merge: n(0, 0), stale: n(0, 0), all: n(0, 0) }
 /** A preview the server's deadline cut short: every action it did not finish counts 0. */
 const CUT = { ...NONE, partial: true }
 
-const closeItem = (i: number) => ({ thread: `th-seeds-${i}`, title: `Seed tray ${i}`, why: 'Every reply seen; nothing waits on anyone' })
 const merged = (i: number) => ({ from: `th-compost-${i}a`, into: `th-compost-${i}b`, title: `Compost bins turning ${i}`, intoTitle: `Compost bins by hand ${i}`, at: AT })
-/** A merge this run made, as the node lists it. */
+/** Another merge, as the node lists it. */
 const applied = (i: number) => ({ from: `th-heater-${i}a`, into: `th-heater-${i}b`, title: `Greenhouse heater ${i}`, intoTitle: `Heater trips at night ${i}`, at: AT })
-/** What each step answers: 9 replies into 3, 12 closed and 1 kept, 2 merges, 3 agents asked. */
-const FULL: Record<ActionId, unknown> = {
-  compact: { compacted: [4, 3, 2].map((parts, i) => ({ thread: `th-compost-${i}`, title: `Compost bin ${i}`, parts, model: true })), skipped: [] },
-  close: { closed: Array.from({ length: 12 }, (_, i) => closeItem(i)), kept: [closeItem(100)] },
-  merge: { merged: [applied(0), applied(1)], proposals: [], kept: [], read: 5 },
-  stale: { agents: 3, cards: 7, unreached: [], sent: [0, 1, 2].map((i) => ({ task: `task-plot-${i}`, title: `Plot ${i}`, session: `session-plot-${i}`, cards: 2 })), failed: [], at: AT },
-}
-
-const STEPS = IDS.map((id, i) => ({ id, name: ACTIONS[i]!.name }))
-const START: RunEvent = { type: 'start', run: 'organize-press-1', kind: 'all', steps: STEPS, request: MANY.stale }
-const began = (id: ActionId): RunEvent => ({ type: 'began', id })
-const done = (id: ActionId): RunEvent => ({ type: 'done', id, result: FULL[id] as never })
-const ran = (id: ActionId): RunEvent[] => [began(id), done(id)]
+/** What a press answers: three agents asked about 7 cards. */
+const SENT = { agents: 3, cards: 7, unreached: [], sent: [3, 2, 2].map((cards, i) => ({ task: `task-plot-${i}`, title: `Plot ${i}`, session: `session-plot-${i}`, cards })), failed: [], at: AT }
+const START: RunEvent = { type: 'start', run: 'organize-press-1', ask: 'stale', name: 'Refresh stale cards' }
+const done = (result: unknown = SENT): RunEvent => ({ type: 'done', run: 'organize-press-1', result: result as never })
 const runOf = (events: RunEvent[]): Run => {
   const s = events.reduce(reduceRun, null as ReturnType<typeof reduceRun>)
   if (!s) throw new Error('the walk left no run')
   return s
 }
-const ENDED = runOf([START, ...IDS.flatMap(ran)])
 /** A handle built by hand: the run as given, every control the test's to watch. */
-const handleOf = (run: Run | null, threads: unknown[] | null = null) => ({ run, busy: runBusy(run), threads, keyRef: { current: null }, start: vi.fn(() => true), stop: vi.fn(), resume: vi.fn(), refresh: vi.fn(), resend: vi.fn(), review: vi.fn(), close: vi.fn(), show: vi.fn(), undoCompact: vi.fn(), reopen: vi.fn(), undoAll: vi.fn() })
-/** "Each change" open: the rows of what the run changed are drawn. */
-const OPEN: RunEvent = { type: 'show', what: 'changes', open: true }
+const handleOf = (run: Run | null) => ({ run, busy: runBusy(run), keyRef: { current: null }, start: vi.fn(), retry: vi.fn(), review: vi.fn(), close: vi.fn() })
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
@@ -205,12 +179,10 @@ beforeEach(() => {
   // The key a menu hangs from.
   key = document.createElement('button') as HTMLButtonElement
   document.body.appendChild(key)
-  for (const fn of [page.actions, page.preview, page.runAction, page.merges, page.undoMerge, page.save, page.reset, page.reopen, page.undoCompact, page.confirm]) fn.mockReset()
-  page.reopen.mockResolvedValue(undefined)
-  page.undoCompact.mockResolvedValue({ undone: true })
+  for (const fn of [page.actions, page.preview, page.runAction, page.merges, page.undoMerge, page.save, page.reset, page.confirm]) fn.mockReset()
   page.actions.mockResolvedValue(ACTIONS)
   page.preview.mockResolvedValue(MANY)
-  page.runAction.mockImplementation(async (_node: string, id: ActionId) => FULL[id])
+  page.runAction.mockResolvedValue(SENT)
   page.merges.mockResolvedValue([])
   page.confirm.mockResolvedValue(true)
 })
@@ -305,7 +277,7 @@ function deferred<T>() {
 
 describe('the Organize menu', () => {
   const menuOf = (over: Record<string, unknown> = {}) => {
-    const props = { node: NODE, keyRef: { current: key }, busy: false, onRun: vi.fn(), onRunAll: vi.fn(), onPrompt: vi.fn(), onClose: vi.fn(), ...over }
+    const props = { node: NODE, keyRef: { current: key }, busy: false, onRun: vi.fn(), onPrompt: vi.fn(), onClose: vi.fn(), ...over }
     return { props, el: createElement(ThreadOrganizeMenu, props as never) }
   }
   const rows = () => all(tid('thread-organize-row'))
@@ -361,7 +333,7 @@ describe('the Organize menu', () => {
   it('four rows, each with TWO controls: the action (name, line, count) and "View prompt: <name>"', async () => {
     await draw(menuOf().el)
     expect(rows().map((r) => r.getAttribute('data-organize-row'))).toEqual(IDS)
-    const counts = ['9 replies in 3 threads', '12 threads', '2 pairs', '3 agents · 7 cards']
+    const counts = ['1 agent · 3 cards', '2 agents · 12 cards', '1 agent · 9 cards', '3 agents · 7 cards']
     for (const [i, row] of rows().entries()) {
       const items = all('[role="menuitem"]', row)
       expect(items.length).toBe(2)
@@ -406,11 +378,9 @@ describe('the Organize menu', () => {
     expect(runAll.getAttribute('role')).toBe('menuitem')
     expect(words(one('.org-organize-act-name', runAll))).toBe('Run all four…')
     expect(dimmed(runAll)).toBe(false)
-    expect(words(one(tid('thread-organize-foot')))).toBe('None of these marks anything as seen.')
+    expect(words(one(tid('thread-organize-foot')))).toBe(NONE_SEEN_WORDS)
     await click(runAll)
-    expect(props.onRunAll).toHaveBeenCalledTimes(1)
-    expect(props.onRunAll).toHaveBeenCalledWith({ actions: ACTIONS, preview: MANY })
-    expect(props.onRun).not.toHaveBeenCalled()
+    expect(props.onRun.mock.calls).toEqual([['all', { actions: ACTIONS, preview: MANY }]])
   })
 
   it('a press on a row tells which action, with what the menu read', async () => {
@@ -424,7 +394,7 @@ describe('the Organize menu', () => {
   })
 
   it('a zero row is dimmed (aria-disabled, still read), says why, a click on it calls nothing, and its View prompt still works', async () => {
-    page.preview.mockResolvedValue({ ...MANY, close: { threads: 0 }, stale: { agents: 0, cards: 0, unreached: 2 } })
+    page.preview.mockResolvedValue({ ...MANY, close: n(0, 0), stale: n(0, 0, 2) })
     const { props, el } = menuOf()
     await draw(el)
     for (const [id, why] of [['close', 'Nothing to do'], ['stale', '2 cards: agent not running']] as const) {
@@ -437,7 +407,6 @@ describe('the Organize menu', () => {
       await click(act1)
     }
     expect(props.onRun).not.toHaveBeenCalled()
-    expect(props.onRunAll).not.toHaveBeenCalled()
     expect(props.onClose).not.toHaveBeenCalled()
     expect(page.runAction).not.toHaveBeenCalled()
     const prompt = one(`${tid('thread-organize-view-prompt')}[data-action="close"]`)!
@@ -508,10 +477,10 @@ describe('the Organize menu', () => {
 
   it('a preview the server cut short: a 0 says "Could not count in time" and CAN be pressed, and one line says the counts were not finished', async () => {
     // The close count was finished, the three others were cut by the deadline.
-    page.preview.mockResolvedValue({ ...CUT, close: { threads: 12 } })
+    page.preview.mockResolvedValue({ ...CUT, close: n(2, 12) })
     const { props, el } = menuOf()
     await draw(el)
-    expect(all(tid('thread-organize-count')).map(words)).toEqual(['Could not count in time', '12 threads', 'Could not count in time', 'Could not count in time'])
+    expect(all(tid('thread-organize-count')).map(words)).toEqual(['Could not count in time', '2 agents · 12 cards', 'Could not count in time', 'Could not count in time'])
     expect(document.body.textContent).not.toContain('Nothing to do')
     expect(rows().map((r) => [r.getAttribute('data-uncounted'), r.getAttribute('data-nothing')])).toEqual([['true', null], [null, null], ['true', null], ['true', null]])
     // None is dimmed: each can be pressed, and "Run all four…" too.
@@ -526,7 +495,7 @@ describe('the Organize menu', () => {
     expect(props.onRun).toHaveBeenCalledTimes(1)
     expect(props.onRun.mock.calls[0]![0]).toBe('merge')
     await click(one(tid('thread-organize-run-all')))
-    expect(props.onRunAll).toHaveBeenCalledTimes(1)
+    expect(props.onRun).toHaveBeenLastCalledWith('all', expect.anything())
     // A whole preview says no such line.
     page.preview.mockResolvedValue(MANY)
     await remount(menuOf().el)
@@ -543,7 +512,6 @@ describe('the Organize menu', () => {
     const runAll = one(tid('thread-organize-run-all'))!
     expect(dimmed(runAll)).toBe(true)
     await click(runAll)
-    expect(props.onRunAll).not.toHaveBeenCalled()
     expect(all(tid('thread-organize-view-prompt')).map(off)).toEqual([false, false, false, false])
   })
 
@@ -556,7 +524,7 @@ describe('the Organize menu', () => {
     await click(one(`${tid('thread-organize-run')}[data-action="compact"]`))
     expect(props.onRun).not.toHaveBeenCalled()
     // The counts are still said, and a prompt can still be read.
-    expect(words(one(`[data-organize-row="close"] ${tid('thread-organize-count')}`))).toBe('12 threads')
+    expect(words(one(`[data-organize-row="close"] ${tid('thread-organize-count')}`))).toBe('2 agents · 12 cards')
     expect(all(tid('thread-organize-view-prompt')).map(off)).toEqual([false, false, false, false])
   })
 
@@ -569,7 +537,7 @@ describe('the Organize menu', () => {
     expect(one(tid('thread-organize-loading'))).toBeNull()
     expect(rows()).toEqual([])
     // Never an empty menu: the foot is still there.
-    expect(words(one(tid('thread-organize-foot')))).toBe('None of these marks anything as seen.')
+    expect(words(one(tid('thread-organize-foot')))).toBe(NONE_SEEN_WORDS)
     expect(page.actions).toHaveBeenCalledTimes(1)
     const retry = one(tid('thread-organize-retry'))!
     expect(words(retry)).toBe('Retry')
@@ -591,592 +559,81 @@ describe('the Organize menu', () => {
   })
 })
 
-describe('the confirm of "Run all four…"', () => {
-  it('four steps with the counts, and the send sentence: only at the last step, cannot be taken back', async () => {
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: MANY } as never))
-    const steps = all(`${tid('thread-organize-confirm')} li`)
-    expect(steps.map((li) => li.getAttribute('data-action'))).toEqual(IDS)
-    expect(steps.map((li) => words(one('.org-organize-confirm-name', li)))).toEqual(ACTIONS.map((a) => a.name))
-    expect(steps.map((li) => words(one('.org-organize-confirm-words', li)))).toEqual([
-      '9 replies in 3 threads: one card per thread',
-      '12 threads: every reply already seen',
-      '2 pairs to read: merged when sure',
-      '3 agents · 7 cards: asked at the last step',
+describe('the confirm of a press', () => {
+  const confirmOf = (ask: string, preview: unknown, over: Record<string, unknown> = {}) => createElement(OrganizeConfirm, { ask, preview, ...over } as never)
+
+  it('"Run all four…": each action with whom it asks, one message, and that it cannot be taken back', async () => {
+    await draw(confirmOf('all', { ...MANY, close: n(0, 0) }, { actions: ACTIONS, knows: { compactOff: true } }))
+    expect(all('.org-organize-confirm-steps li').map((li) => [li.getAttribute('data-action'), words(one('.org-organize-confirm-words', li))])).toEqual([
+      ['compact', 'Compact is off'], ['close', 'Nothing to do'], ['merge', '1 agent · 9 cards'], ['stale', '3 agents · 7 cards'],
     ])
-    const send = words(one(tid('thread-organize-confirm-send')))
-    // "About": counted when the menu opened; who it goes to is decided when the run reaches the step.
-    expect(send).toContain('the request to about 3 agents for 7 stale cards')
-    expect(send).toContain('only at the last step')
-    expect(send).toMatch(/cannot be taken back/i)
-    expect(words(one(tid('thread-organize-confirm-undo')))).toMatch(/^Can be undone/)
-    expect(words(one(tid('thread-organize-confirm')))).toContain('Nothing is marked seen')
+    expect(words(one(tid('thread-organize-confirm-send')))).toBe('This sends one message to about 3 agents, on 21 cards. Once sent it cannot be taken back.')
+    expect(words(one(tid('thread-organize-confirm')))).toContain(CONFIRM_THEN_WORDS)
   })
 
-  it('names who the request goes to and whose cards it leaves out, under the send sentence; a server that names nobody draws neither line', async () => {
-    const who = { agents: [{ title: 'Garden lead', cards: 5 }, { title: 'Plot 2', cards: 2 }], more: 1, unreached: [{ title: 'Compost bin', cards: 2, why: 'no_session' }] }
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: { ...MANY, who: { stale: who } } } as never))
-    expect(words(one(tid('thread-organize-confirm-to')))).toBe('Agents with stale cards now: Garden lead (5 cards), Plot 2 (2 cards), and 1 more.')
-    expect(words(one(tid('thread-organize-confirm-not-asked')))).toBe('Not asked: Compost bin (no session).')
-    // In the order he reads them: what goes out, to whom, who is left out.
-    const lines = all(`${tid('thread-organize-confirm')} > p`).map((p) => p.getAttribute('data-testid'))
-    expect(lines.slice(lines.indexOf('thread-organize-confirm-send'), lines.indexOf('thread-organize-confirm-send') + 3)).toEqual(['thread-organize-confirm-send', 'thread-organize-confirm-to', 'thread-organize-confirm-not-asked'])
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: MANY } as never))
-    expect([one(tid('thread-organize-confirm-to')), one(tid('thread-organize-confirm-not-asked'))]).toEqual([null, null])
+  it('one action: no list, who it goes to and whose cards it leaves out by name; a server that names nobody draws neither line', async () => {
+    await draw(confirmOf('merge', { ...MANY, who: { merge: { agents: [{ title: 'Garden lead', cards: 9 }], unreached: [{ title: 'Pond', cards: 1, why: 'stopped' }] } } }))
+    expect(one('.org-organize-confirm-steps')).toBeNull()
+    expect(words(one(tid('thread-organize-confirm-to')))).toBe('Goes to: Garden lead (9 cards).')
+    expect(words(one(tid('thread-organize-confirm-not-asked')))).toBe('Not asked: Pond (session stopped).')
+    await draw(confirmOf('merge', MANY))
+    expect(one(tid('thread-organize-confirm-to'))).toBeNull()
+    expect(one(tid('thread-organize-confirm-not-asked'))).toBeNull()
   })
 
-  it('the one action that sends, pressed alone: the same names under its own sentence, and what a new run takes away', async () => {
-    const request = { agents: 1, cards: 2, who: { agents: [{ title: 'Garden lead', cards: 2 }], unreached: [{ title: 'Plot 3', cards: 1, why: 'stopped' }] } }
-    await draw(createElement(StaleConfirm, { request, replaces: 'Start a new run? The undo rows of the last one go.' } as never))
-    expect(all(`${tid('thread-organize-confirm-stale')} > p`).map(words)).toEqual([
-      'This sends the request to about 1 agent for 2 stale cards. Once sent it cannot be taken back. Nothing is closed and nothing is marked seen.',
-      'Agents with stale cards now: Garden lead (2 cards).',
-      'Not asked: Plot 3 (session stopped).',
-      'Start a new run? The undo rows of the last one go.',
-    ])
-    await draw(createElement(StaleConfirm, { request: { agents: 3, cards: 7 } } as never))
-    expect(all(`${tid('thread-organize-confirm-stale')} > p`).length).toBe(1)
-  })
-
-  it('with no agent to ask: the step says nothing to do and no send is promised', async () => {
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: { ...MANY, stale: { agents: 0, cards: 4 } } } as never))
-    expect(words(one(`${tid('thread-organize-confirm')} li[data-action="stale"] .org-organize-confirm-words`))).toBe('Nothing to do')
-    const send = words(one(tid('thread-organize-confirm-send')))
-    expect(send).toMatch(/^No request to agents will be sent/)
-    expect(send).not.toMatch(/cannot be taken back/i)
-  })
-
-  it('Compact switched off and an agent not running are said on their steps', async () => {
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: { ...MANY, stale: { agents: 0, cards: 0, unreached: 2 } }, knows: { compactOff: true } } as never))
-    expect(words(one(`${tid('thread-organize-confirm')} li[data-action="compact"] .org-organize-confirm-words`))).toBe('Compact is off')
-    expect(words(one(`${tid('thread-organize-confirm')} li[data-action="stale"] .org-organize-confirm-words`))).toBe('2 cards: agent not running')
-    expect(one(tid('thread-organize-confirm-partial'))).toBeNull()
-    expect(one(tid('thread-organize-confirm-replaces'))).toBeNull()
-  })
-
-  it('a preview the server cut short: the counts could not be finished, never "Nothing to do", and a request may still go', async () => {
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: { ...CUT, close: { threads: 12 } } } as never))
-    expect(all(`${tid('thread-organize-confirm')} li .org-organize-confirm-words`).map(words)).toEqual([
-      'Could not count in time: it runs on what it finds',
-      '12 threads: every reply already seen',
-      'Could not count in time: it runs on what it finds',
-      'Could not count in time: asked at the last step',
-    ])
+  it('a preview the server cut short says the counts were not finished', async () => {
+    await draw(confirmOf('all', CUT, { actions: ACTIONS }))
     expect(words(one(tid('thread-organize-confirm-partial')))).toBe(PARTIAL_NOTE)
-    const send = words(one(tid('thread-organize-confirm-send')))
-    expect(send).not.toMatch(/^No request/)
-    expect(send).toContain('how many could not be counted in time')
-    expect(send).toMatch(/cannot be taken back/i)
     expect(words(one(tid('thread-organize-confirm')))).not.toContain('Nothing to do')
-  })
-
-  it('over a result with changes still to undo, the confirm says what the new run takes away', async () => {
-    const GONE = 'The undo rows of the last one go: 3 compacts and 12 closes could still be undone here. What it changed stays as it is.'
-    await draw(createElement(RunAllConfirm, { actions: ACTIONS, preview: MANY, replaces: GONE } as never))
-    expect(words(one(tid('thread-organize-confirm-replaces')))).toBe(GONE)
   })
 })
 
-describe('the run panel', () => {
-  // The node's merges as its list has them: the two the run made.
-  beforeEach(() => { page.merges.mockResolvedValue([applied(0), applied(1)]) })
-  const panelOf = (run: Run | null, threads: unknown[] | null = null) => {
-    const handle = handleOf(run, threads)
-    return { handle, el: createElement(ThreadOrganizeRun, { node: NODE, handle } as never) }
-  }
-  const stepWords = (id: ActionId) => words(one(`${tid('thread-organize-step')}[data-action="${id}"] ${tid('thread-organize-step-words')}`))
-  const stepRow = (id: ActionId) => one(`${tid('thread-organize-step')}[data-action="${id}"]`)!
-  // The rows of the closed threads (the panel's own close key carries the same test id: see the li).
-  const closes = () => all(`li${tid('thread-organize-close')}`)
+describe('the panel', () => {
+  const panel = (handle: unknown) => createElement(ThreadOrganizeRun, { node: NODE, handle } as never)
+  const head = () => words(one(`${tid('thread-organize-head')} strong`))
 
-  it('no run: nothing is drawn', async () => {
-    await draw(panelOf(null).el)
-    expect(one(tid('thread-organize-panel'))).toBeNull()
+  it('no press: nothing is drawn', async () => {
+    await draw(panel(handleOf(null)))
     expect(host.innerHTML).toBe('')
   })
 
-  it('running: Stop, the steps in order, and the step that sends reads "next · not sent yet"', async () => {
-    const { handle, el } = panelOf(runOf([START, began('compact')]))
-    await draw(el)
-    const panel = one(tid('thread-organize-panel'))!
-    expect(panel.getAttribute('data-phase')).toBe('running')
-    expect(panel.getAttribute('data-run')).toBe('organize-press-1')
-    expect(words(one(tid('thread-organize-head')))).toBe('Organizing0 of 4 done')
-    expect(all(tid('thread-organize-step')).map((li) => [li.getAttribute('data-action'), li.getAttribute('data-mark')])).toEqual([['compact', 'running'], ['close', 'next'], ['merge', 'next'], ['stale', 'next']])
-    expect(stepWords('compact')).toBe('running')
-    expect(stepWords('stale')).toBe('next · not sent yet')
-    // Its row names the request that has not gone.
-    expect(words(one('.org-organize-step-name', stepRow('stale')))).toBe('Refresh stale cards · the request to about 3 agents for 7 stale cards')
-    const stop = one(tid('thread-organize-stop'))!
-    expect(words(stop)).toBe('Stop')
-    expect(off(stop)).toBe(false)
-    // While it runs: no close, no continue, no result.
+  it('on its way: says so, with no way to close it; then whom it asked, and a close', async () => {
+    await draw(panel(handleOf(runOf([START]))))
+    expect(head()).toBe('Asking the agents')
     expect(one(tid('thread-organize-panel-close'))).toBeNull()
-    expect(one('[aria-label="Close the Organize result"]')).toBeNull()
-    expect(one(tid('thread-organize-continue'))).toBeNull()
-    expect(one(tid('thread-organize-result'))).toBeNull()
-    await click(stop)
-    expect(handle.stop).toHaveBeenCalledTimes(1)
-  })
-
-  it('stopping: Stop is disabled and the head says "Stopping after this step"', async () => {
-    const { handle, el } = panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'stop' }]))
-    await draw(el)
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('stopping')
-    expect(words(one(tid('thread-organize-head')))).toContain('Stopping after this step')
-    const stop = one(tid('thread-organize-stop'))!
-    expect(off(stop)).toBe(true)
-    await click(stop)
-    expect(handle.stop).not.toHaveBeenCalled()
-    // The call in flight still runs, and the request still has not gone.
-    expect(stepRow('close').getAttribute('data-mark')).toBe('running')
-    expect(stepWords('stale')).toBe('next · not sent yet')
-    expect(one(tid('thread-organize-result'))).toBeNull()
-  })
-
-  it('stopped: "Run the other 2", the request "not sent", what was done kept with its way back', async () => {
-    const { handle, el } = panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'stop' }, done('close'), OPEN]))
-    await draw(el)
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('stopped')
-    expect(words(one(`${tid('thread-organize-head')} strong`))).toBe('Stopped after 2 of 4.')
-    expect(stepWords('compact')).toBe('Combined 9 replies into 3')
-    expect(stepWords('close')).toBe('Closed 12 threads')
-    expect(stepWords('merge')).toBe('did not run')
-    expect(stepWords('stale')).toBe('not sent')
-    expect(stepRow('stale').getAttribute('data-mark')).toBe('not-run')
-    expect(one(tid('thread-organize-stop'))).toBeNull()
-    const go = one(tid('thread-organize-continue'))!
-    expect(words(go)).toBe('Run the other 2')
-    expect(words(one(tid('thread-organize-continue-note')))).toBe('Skips the 2 steps already done and sends the request once.')
-    await click(go)
-    expect(handle.resume).toHaveBeenCalledTimes(1)
-    // What the first two steps changed can be taken back, and nothing says a request went.
-    expect(all(tid('thread-organize-compact')).length).toBe(3)
-    expect(closes().length).toBe(3)
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Undoes 3 compacts and 12 closes.')
-    await click(one('[aria-label="Close the Organize result"]'))
+    const handle = handleOf(runOf([START, done()]))
+    await draw(panel(handle))
+    expect(head()).toBe('Asked 3 agents about 7 cards')
+    expect(all(tid('thread-organize-detail')).map(words)[0]).toBe('Asked: Plot 0 (3 cards), Plot 1 (2 cards), Plot 2 (2 cards)')
+    expect(one(tid('thread-organize-resend'))).toBeNull()
+    await click(one(tid('thread-organize-panel-close')))
     expect(handle.close).toHaveBeenCalledTimes(1)
   })
 
-  it('done: the result with "Undo all", and beside it BEFORE any press what it cannot take back', async () => {
-    const { handle, el } = panelOf(ENDED)
-    await draw(el)
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('done')
-    expect(words(one(tid('thread-organize-head')))).toBe('Combined 9 replies into 3. Closed 12 threads. Merged 2 pairs. Request sent to 3 agents about 6 cards · cannot be taken back.')
-    expect(all(tid('thread-organize-step')).map((li) => li.getAttribute('data-mark'))).toEqual(['done', 'done', 'done', 'done'])
-    expect(words(one('.org-organize-step-name', stepRow('stale')))).toBe('Refresh stale cards')
-    expect(one(tid('thread-organize-stop'))).toBeNull()
-    expect(one(tid('thread-organize-continue'))).toBeNull()
-
-    const undoAll = one(tid('thread-organize-undo-all'))!
-    expect(words(undoAll)).toBe('Undo all')
-    expect(off(undoAll)).toBe(false)
-    const note = one(tid('thread-organize-undo-note'))!
-    expect(words(note)).toBe('Undoes 3 compacts, 12 closes, and 2 merges; the request to agents cannot be taken back.')
-    // The note is the key's description, so it is read with the key before he presses.
-    expect(note.getAttribute('id')).toBeTruthy()
-    expect(undoAll.getAttribute('aria-describedby')).toBe(note.getAttribute('id'))
-    for (const fn of [handle.undoAll, handle.undoCompact, handle.reopen, handle.show]) expect(fn).not.toHaveBeenCalled()
-    await click(undoAll)
-    expect(handle.undoAll).toHaveBeenCalledTimes(1)
+  it('a failure says why with a Retry', async () => {
+    const handle = handleOf(runOf([START, { type: 'failed', run: 'organize-press-1', why: 'The server is stopping.' }]))
+    await draw(panel(handle))
+    expect(head()).toBe('The message did not go')
+    expect(words(one(tid('thread-organize-failure')))).toBe('The server is stopping.')
+    await click(one(tid('thread-organize-again')))
+    expect(handle.retry).toHaveBeenCalledTimes(1)
   })
 
-  it('done: the changes are behind "Each change (15)", closed, so the result stays short; he opens them', async () => {
-    const { handle, el } = panelOf(ENDED)
-    await draw(el)
-    const each = one(tid('thread-organize-each'))!
-    expect(words(each)).toBe('Each change (15)')
-    expect(each.getAttribute('aria-expanded')).toBe('false')
-    // Closed: no row of a change is drawn, only Undo all with its note, the key, and the merges row.
-    expect(one(tid('thread-organize-each-list'))).toBeNull()
-    expect(all(tid('thread-organize-compact'))).toEqual([])
-    expect(closes()).toEqual([])
-    expect(one(tid('thread-organize-kept'))).toBeNull()
-    expect(one(tid('thread-organize-undo-all'))).not.toBeNull()
-    expect(one(tid('thread-organize-review'))).not.toBeNull()
-    await click(each)
-    expect(handle.show).toHaveBeenCalledWith('changes', true)
-    // Open (the run holds the choice): the rows, under the key that names them.
-    const open = panelOf(runOf([START, ...IDS.flatMap(ran), OPEN]))
-    await remount(open.el)
-    const key = one(tid('thread-organize-each'))!
-    expect(key.getAttribute('aria-expanded')).toBe('true')
-    expect(key.getAttribute('aria-controls')).toBe(one(tid('thread-organize-each-list'))!.getAttribute('id'))
-    expect(all(tid('thread-organize-compact')).length).toBe(3)
-    expect(closes().length).toBe(3)
-    await click(key)
-    expect(open.handle.show).toHaveBeenCalledWith('changes', false)
-  })
-
-  it('Undo all takes the merges of THIS run that still stand, from the node\'s live list; the merges row counts the node\'s', async () => {
-    await draw(panelOf(ENDED).el)
-    expect(page.merges).toHaveBeenCalledTimes(1)
-    expect(words(one(tid('thread-organize-merges-words')))).toBe('2 merges you can undo')
-    // One of them undone since, and two of an earlier run.
-    page.merges.mockResolvedValue([applied(1), merged(0), merged(1)])
-    await remount(panelOf(ENDED).el)
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Undoes 3 compacts, 12 closes, and 1 merge; the request to agents cannot be taken back.')
-    expect(words(one(tid('thread-organize-merges-words')))).toBe('3 merges you can undo')
-    // A run with no merge step, the merges opened under it: its note names no merge at all.
-    const closeOnly = runOf([{ type: 'start', run: 'organize-press-7', kind: 'one', steps: [STEPS[1]!] }, ...ran('close'), { type: 'show', what: 'merges', open: true }])
-    await remount(panelOf(closeOnly).el)
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Undoes 12 closes.')
-  })
-
-  it('a send whose cards were all asked within the hour by another run: said as that, and the note claims no request of this run', async () => {
-    const askedBefore = { agents: 0, cards: 0, unreached: [], sent: [], failed: [], at: AT, already: true, askedBefore: 7, askedBy: [{ node: 'task-plot-2', title: 'Plot 2', cards: 7 }] }
-    await draw(panelOf(runOf([START, ...ran('compact'), ...ran('close'), ...ran('merge'), began('stale'), { type: 'done', id: 'stale', result: askedBefore as never }])).el)
-    expect(stepWords('stale')).toBe('Already asked within the hour: nothing sent')
-    expect(all(`${tid('thread-organize-step')}[data-action="stale"] ${tid('thread-organize-step-detail')}`).map(words)).toEqual(['7 cards left out: asked within the hour by Plot 2'])
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Undoes 3 compacts, 12 closes, and 2 merges.')
-    // A request recorded as asked whose delivery is not confirmed is this run's, and is said as that.
-    const unsure = { agents: 1, cards: 2, unreached: [], sent: [], unsure: [{ task: 'task-plot-9', title: 'Plot 9', session: 'session-plot-9', cards: 2 }], failed: [], at: AT, already: true }
-    await remount(panelOf(runOf([START, ...ran('compact'), ...ran('close'), ...ran('merge'), began('stale'), { type: 'done', id: 'stale', result: unsure as never }])).el)
-    expect(stepWords('stale')).toBe('Request asked of 1 agent · delivery not confirmed · not sent again')
-    expect(all(`${tid('thread-organize-step')}[data-action="stale"] ${tid('thread-organize-step-detail')}`).map(words)).toEqual(['Asked, delivery not confirmed: Plot 9'])
-    expect(words(one(tid('thread-organize-undo-note')))).toContain('the request to agents cannot be taken back')
-  })
-
-  it('a close that is no longer Organize\'s: its row says so, has no Reopen, and Undo all leaves it', async () => {
-    const CLOSED_AT = at('09:01')
-    const byOrganize = (i: number) => ({ id: `th-seeds-${i}`, closed: { how: 'acked', by: 'agent', settled: 'organize', at: CLOSED_AT } })
-    const saw = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`th-seeds-${i}`, CLOSED_AT]))
-    const run = runOf([START, ...IDS.flatMap(ran), OPEN, { type: 'saw', closed: saw }])
-    // Seed tray 0: he reopened it and closed it himself. Seed tray 1: reopened on its card. Seed tray 2: still Organize's.
-    const threads = [
-      { id: 'th-seeds-0', closed: { how: 'acked', by: 'human', at: at('10:00') } },
-      { id: 'th-seeds-1' },
-      ...Array.from({ length: 10 }, (_, i) => byOrganize(i + 2)),
-    ]
-    const { handle, el } = panelOf(run, threads)
-    await draw(el)
-    const [s0, s1, s2] = closes() as [Element, Element, Element]
-    expect(words(one(tid('thread-organize-close-since'), s0))).toBe('You closed it since')
-    expect(s0.getAttribute('data-undo')).toBe('since')
-    expect(one('button', s0)).toBeNull()
-    expect(words(one(tid('thread-organize-close-since'), s1))).toBe('Reopened since')
-    expect(one('button', s1)).toBeNull()
-    expect(words(one(tid('thread-organize-close-key'), s2))).toBe('Reopen')
-    expect(one(tid('thread-organize-close-since'), s2)).toBeNull()
-    // What Undo all would take back now: the ten closes still Organize's.
-    expect(words(one(tid('thread-organize-undo-note')))).toMatch(/^Undoes 3 compacts, 10 closes, and 2 merges;/)
-    expect(off(one(tid('thread-organize-undo-all')))).toBe(false)
-    expect(handle.reopen).not.toHaveBeenCalled()
-  })
-
-  it('done: each compact with its own Undo, and the merges behind "Review", closed until he opens them', async () => {
-    const { handle, el } = panelOf(runOf([START, ...IDS.flatMap(ran), OPEN]))
-    await draw(el)
-    const compacts = all(tid('thread-organize-compact'))
-    expect(compacts.map((li) => words(one('.org-organize-change-words', li)))).toEqual(['Combined 4 replies: Compost bin 0', 'Combined 3 replies: Compost bin 1', 'Combined 2 replies: Compost bin 2'])
-    const undo = one(tid('thread-organize-compact-key'), compacts[1]!)!
-    expect(words(undo)).toBe('Undo')
-    expect(undo.getAttribute('aria-label')).toBe('Undo: Combined 3 replies: Compost bin 1')
-    await click(undo)
-    expect(handle.undoCompact).toHaveBeenCalledTimes(1)
-    expect(handle.undoCompact).toHaveBeenCalledWith('th-compost-1')
-    // What it kept open is said, with why.
-    expect(words(one(tid('thread-organize-kept')))).toContain('Kept 1 thread open')
-    expect(words(one(tid('thread-organize-kept')))).toContain('Seed tray 100')
-    // A run of all leaves the merges closed: the node's list is read once, for the counts, and no pair is drawn.
-    expect(one(tid('thread-organize-merges'))).toBeNull()
-    expect(page.merges).toHaveBeenCalledTimes(1)
-    expect(page.merges).toHaveBeenCalledWith(NODE)
-    expect(words(one('.org-organize-merges-row .org-organize-change-words'))).toBe('2 merges you can undo')
-    const review = one(tid('thread-organize-review'))!
-    expect(words(review)).toBe('Review')
-    expect(review.getAttribute('aria-expanded')).toBe('false')
-    await click(review)
-    expect(handle.show).toHaveBeenCalledWith('merges', true)
-  })
-
-  it('closed threads: 3 listed of 12, and "Show all 12" asks for the whole list', async () => {
-    const { handle, el } = panelOf(runOf([START, ...IDS.flatMap(ran), OPEN]))
-    await draw(el)
-    expect(words(one('.org-organize-closed .org-organize-result-head'))).toBe('Closed 12 threads you had seen')
-    expect(closes().map((li) => li.getAttribute('data-thread-id'))).toEqual(['th-seeds-0', 'th-seeds-1', 'th-seeds-2'])
-    expect(words(one('.org-organize-more-count'))).toBe('3 of 12 shown')
-    const more = one(tid('thread-organize-show-all'))!
-    expect(words(more)).toBe('Show all 12')
-    expect(more.getAttribute('aria-expanded')).toBe('false')
-    expect(more.getAttribute('aria-controls')).toBe(one(tid('thread-organize-closes'))!.getAttribute('id'))
-    await click(more)
-    expect(handle.show).toHaveBeenCalledTimes(1)
-    expect(handle.show).toHaveBeenCalledWith('closed', true)
-  })
-
-  it('closes that took an Outdated mark off: said with the closed list and beside Undo all', async () => {
-    const close = { ...(FULL.close as object), left: 0, model: true, outdatedDropped: 1 }
-    await draw(panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'done', id: 'close', result: close as never }, ...ran('merge'), ...ran('stale'), OPEN])).el)
-    expect(words(one(tid('thread-organize-outdated-dropped')))).toBe('1 of them was marked Outdated: Reopen does not bring the mark back')
-    expect(words(one(tid('thread-organize-undo-note')))).toContain('1 Outdated mark a close took off does not come back')
-  })
-
-  it('the whole list: all 12, each with a Reopen that names its thread', async () => {
-    const { handle, el } = panelOf(runOf([START, ...IDS.flatMap(ran), OPEN, { type: 'show', what: 'closed', open: true }]))
-    await draw(el)
-    expect(closes().map((li) => li.getAttribute('data-thread-id'))).toEqual(Array.from({ length: 12 }, (_, i) => `th-seeds-${i}`))
-    const keys = closes().map((li) => one(tid('thread-organize-close-key'), li))
-    expect(keys.map(words)).toEqual(Array.from({ length: 12 }, () => 'Reopen'))
-    expect(keys.map((k) => k!.getAttribute('aria-label'))).toEqual(Array.from({ length: 12 }, (_, i) => `Reopen: Seed tray ${i}`))
-    expect(words(one('.org-organize-more-count'))).toBe('12 of 12 shown')
-    await click(keys[7]!)
-    expect(handle.reopen).toHaveBeenCalledTimes(1)
-    expect(handle.reopen).toHaveBeenCalledWith('th-seeds-7')
-    await click(keys[11]!)
-    expect(handle.reopen).toHaveBeenLastCalledWith('th-seeds-11')
-    const fewer = one(tid('thread-organize-show-all'))!
-    expect(words(fewer)).toBe('Show fewer')
-    expect(fewer.getAttribute('aria-expanded')).toBe('true')
-    await click(fewer)
-    expect(handle.show).toHaveBeenCalledWith('closed', false)
-  })
-
-  it('a write that did not go is said on its own row and its key stays; one that went reads "Undone" / "Reopened" with no key', async () => {
-    const { handle, el } = panelOf(runOf([
-      START, ...IDS.flatMap(ran), OPEN,
-      { type: 'undo', key: 'compact:th-compost-0', mark: 'done' },
-      { type: 'undo', key: 'compact:th-compost-1', mark: { failed: 'Not undone: this card changed since. Try again.' } },
-      { type: 'undo', key: 'close:th-seeds-0', mark: 'done' },
-      { type: 'undo', key: 'close:th-seeds-1', mark: { failed: 'Not saved: Walnut could not reach the server. Try again.' } },
-    ]))
-    await draw(el)
-    const [c0, c1, c2] = all(tid('thread-organize-compact')) as [Element, Element, Element]
-    // Taken back: the word, and no key left on the row.
-    expect(c0.getAttribute('data-undo')).toBe('done')
-    expect(words(one(tid('thread-organize-compact-done'), c0))).toBe('Undone')
-    expect(one('button', c0)).toBeNull()
-    // Not taken back: why, on this row only, and the key still there to press again.
-    expect(c1.getAttribute('data-undo')).toBe('failed')
-    const c1Failed = one(tid('thread-organize-compact-failed'), c1)!
-    // The card family's own failure line (thread-write-failure.tsx CardWriteFailure), inside the row.
-    expect(one('[role="alert"][data-how="undo"]', c1Failed)).not.toBeNull()
-    expect(words(c1Failed)).toBe('Not undone: this card changed since. Try again.')
-    const c1Key = one(tid('thread-organize-compact-key'), c1)!
-    expect(words(c1Key)).toBe('Undo')
-    expect(off(c1Key)).toBe(false)
-    await click(c1Key)
-    expect(handle.undoCompact).toHaveBeenCalledWith('th-compost-1')
-    expect(c2.hasAttribute('data-undo')).toBe(false)
-    expect(one(tid('thread-organize-compact-failed'), c2)).toBeNull()
-
-    const [s0, s1, s2] = closes() as [Element, Element, Element]
-    expect(words(one(tid('thread-organize-close-done'), s0))).toBe('Reopened')
-    expect(one('button', s0)).toBeNull()
-    expect(words(one(tid('thread-organize-close-failed'), s1))).toBe('Not saved: Walnut could not reach the server. Try again.')
-    const s1Key = one(tid('thread-organize-close-key'), s1)!
-    expect(words(s1Key)).toBe('Reopen')
-    expect(off(s1Key)).toBe(false)
-    await click(s1Key)
-    expect(handle.reopen).toHaveBeenCalledWith('th-seeds-1')
-    expect(one(tid('thread-organize-close-failed'), s2)).toBeNull()
-    expect(all('[role="alert"]', one(tid('thread-organize-result'))!).length).toBe(2)
-    // Something is still left to take back, the failed ones included.
-    expect(off(one(tid('thread-organize-undo-all')))).toBe(false)
-  })
-
-  it('a change the server refused to take back: the row says its sentence, has no key, and Undo all leaves it', async () => {
-    const SENTENCE = 'Not reopened: you closed this thread yourself since Organize closed it.'
-    const { handle, el } = panelOf(runOf([
-      START, ...IDS.flatMap(ran), OPEN,
-      { type: 'undo', key: 'close:th-seeds-0', mark: { refused: SENTENCE } },
-      { type: 'undo', key: 'compact:th-compost-1', mark: { refused: 'Combined again since: not undone' } },
-    ]))
-    await draw(el)
-    const s0 = closes()[0]!
-    expect(s0.getAttribute('data-undo')).toBe('refused')
-    expect(words(one(tid('thread-organize-close-refused'), s0))).toBe(SENTENCE)
-    expect(one('button', s0)).toBeNull()
-    // Not a write that failed: no failure line, nothing to press again.
-    expect(one(tid('thread-organize-close-failed'), s0)).toBeNull()
-    const c1 = all(tid('thread-organize-compact'))[1]!
-    expect(c1.getAttribute('data-undo')).toBe('refused')
-    expect(words(one(tid('thread-organize-compact-refused'), c1))).toBe('Combined again since: not undone')
-    expect(one('button', c1)).toBeNull()
-    // The rows beside them keep their keys.
-    expect(words(one(tid('thread-organize-close-key'), closes()[1]!))).toBe('Reopen')
-    expect(words(one(tid('thread-organize-undo-note')))).toMatch(/^Undoes 2 compacts, 11 closes, and 2 merges;/)
-    expect(handle.reopen).not.toHaveBeenCalled()
-  })
-
-  it('a write on its way: its key is off and says so, and "Undo all" waits for it', async () => {
-    const { handle, el } = panelOf(runOf([START, ...IDS.flatMap(ran), OPEN, { type: 'undo', key: 'compact:th-compost-0', mark: 'busy' }, { type: 'undo', key: 'close:th-seeds-2', mark: 'busy' }]))
-    await draw(el)
-    const undo = one(`${tid('thread-organize-compact')}[data-thread-id="th-compost-0"] ${tid('thread-organize-compact-key')}`)!
-    expect(words(undo)).toBe('Undoing…')
-    expect(off(undo)).toBe(true)
-    expect(undo.getAttribute('aria-busy')).toBe('true')
-    const reopen = one(`${tid('thread-organize-close')}[data-thread-id="th-seeds-2"] ${tid('thread-organize-close-key')}`)!
-    expect(words(reopen)).toBe('Reopening…')
-    expect(off(reopen)).toBe(true)
-    const undoAll = one(tid('thread-organize-undo-all'))!
-    expect(off(undoAll)).toBe(true)
-    await click(undoAll)
-    expect(handle.undoAll).not.toHaveBeenCalled()
-  })
-
-  it('everything taken back: "Undo all" is off, and its note still says what could not be', async () => {
-    page.merges.mockResolvedValue([])
-    const marks = [...[0, 1, 2].map((i) => `compact:th-compost-${i}`), ...Array.from({ length: 12 }, (_, i) => `close:th-seeds-${i}`)].map((k): RunEvent => ({ type: 'undo', key: k, mark: 'done' }))
-    await draw(panelOf(runOf([START, ...IDS.flatMap(ran), OPEN, ...marks])).el)
-    expect(off(one(tid('thread-organize-undo-all')))).toBe(true)
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Nothing is left to undo; the request to agents cannot be taken back.')
-    expect(all(tid('thread-organize-compact-done')).map(words)).toEqual(['Undone', 'Undone', 'Undone'])
-    expect(all(tid('thread-organize-close-done')).map(words)).toEqual(['Reopened', 'Reopened', 'Reopened'])
-    expect(all(`${tid('thread-organize-result')} ${tid('thread-organize-compact-key')}, ${tid('thread-organize-result')} ${tid('thread-organize-close-key')}`)).toEqual([])
-  })
-
-  it('a refused step says the server\'s sentence on its row, and a failed one ends the run with Retry', async () => {
-    const WHY = 'Not closed: a thread here holds words you have not seen.'
-    await draw(panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'refused', id: 'close', why: WHY, rule: 'unseen' }, began('merge')])).el)
-    expect(stepRow('close').getAttribute('data-mark')).toBe('refused')
-    const said = one(tid('thread-organize-step-words'), stepRow('close'))!
-    expect(words(said)).toBe(WHY)
-    expect(said.getAttribute('role')).toBe('alert')
-    // The run went on.
-    expect(stepRow('merge').getAttribute('data-mark')).toBe('running')
-    expect(one(tid('thread-organize-continue'))).toBeNull()
-
-    const FAILED = 'This step did not finish. Nothing else was run.'
-    const { handle, el } = panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'failed', id: 'close', why: FAILED }]))
-    await remount(el)
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('failed')
-    expect(words(one(`${tid('thread-organize-head')} strong`))).toBe('Stopped at step 2 of 4: Close seen threads did not finish.')
-    expect(stepRow('close').getAttribute('data-mark')).toBe('failed')
-    expect(words(one(`${tid('thread-organize-step-words')}[role="alert"]`, stepRow('close')))).toBe(FAILED)
-    expect(stepWords('stale')).toBe('not sent')
-    const retry = one(tid('thread-organize-continue'))!
-    expect(words(retry)).toBe('Retry')
-    await click(retry)
-    expect(handle.resume).toHaveBeenCalledTimes(1)
-  })
-
-  it('nothing to do: the head says so and no result is drawn', async () => {
-    page.merges.mockResolvedValue([])
-    const empty: Record<ActionId, unknown> = { compact: { compacted: [], skipped: [] }, close: { closed: [], kept: [] }, merge: { merged: [], proposals: [], kept: [], read: 0 }, stale: { agents: 0, cards: 0, unreached: [], sent: [], failed: [], at: AT } }
-    await draw(panelOf(runOf([START, ...IDS.flatMap((id): RunEvent[] => [began(id), { type: 'done', id, result: empty[id] as never }])])).el)
-    expect(words(one(tid('thread-organize-head')))).toBe('Nothing to do.')
-    expect(one(tid('thread-organize-result'))).toBeNull()
-    expect(one(tid('thread-organize-undo-all'))).toBeNull()
-    expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['Nothing to combine', 'Nothing to close', 'Nothing to merge', 'No request sent'])
-  })
-
-  it('threads the close step left unread or kept open: the head and the step say so, never "Nothing to do."', async () => {
-    page.merges.mockResolvedValue([])
-    const pressed = (id: ActionId, result: unknown): RunEvent[] => [{ type: 'start', run: 'organize-press-left', kind: 'one', steps: [{ id, name: 'Close threads you have seen' }] }, began(id), { type: 'done', id, result: result as never }]
-    // The model's answer could not be read: the three threads the menu counted are all left, and the panel says why.
-    await draw(panelOf(runOf(pressed('close', { closed: [], kept: [], left: 3, model: false, unreadable: 3 }))).el)
-    expect(words(one(tid('thread-organize-head')))).toBe('None closed: the model\'s answer could not be read.')
-    expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['None closed: the model\'s answer could not be read'])
-    expect(all(tid('thread-organize-step-detail')).map(words)).toEqual(['3 threads left for the next run'])
-    expect(one(tid('thread-organize-result'))).toBeNull()
-    // Nothing of it is done: no check mark on the step or on the head, and no room kept for one (every line starts at the panel's edge).
-    expect(all('.org-organize-step-mark')).toEqual([])
-    expect(one('.org-organize-steps')!.hasAttribute('data-marks')).toBe(false)
-    expect(document.body.textContent).not.toContain('Nothing to')
-    // A model that kept every thread open: the step says how many, and the result lists them with why.
-    await draw(panelOf(runOf(pressed('close', { closed: [], kept: [{ thread: 'th-seeds-1', title: 'Seed tray 1', why: 'a date still to come' }], left: 2, model: true }))).el)
-    expect(words(one(tid('thread-organize-head')))).toBe('Kept 1 thread open.')
-    expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['Kept 1 thread open'])
-    expect(all(tid('thread-organize-step-detail')).map(words)).toEqual(['2 more left for the next run'])
-    expect(words(one(tid('thread-organize-each')))).toBe('Kept open (1)')
-    expect(document.body.textContent).not.toContain('Nothing to')
-  })
-
-  it('who the request could not reach is named under its step', async () => {
-    const stale = { agents: 1, cards: 5, unreached: [{ task: 'task-compost', title: 'Compost bin', cards: 2, why: 'no_session' }], sent: [{ task: 'task-plot-0', title: 'Plot 0', session: 'session-plot-0', cards: 3 }], failed: [{ task: 'task-seeds', title: 'Seed trays', error: 'not taken' }], at: AT }
-    await draw(panelOf(runOf([START, ...ran('compact'), ...ran('close'), ...ran('merge'), began('stale'), { type: 'done', id: 'stale', result: stale as never }])).el)
-    const { handle, el } = panelOf(runOf([START, ...ran('compact'), ...ran('close'), ...ran('merge'), began('stale'), { type: 'done', id: 'stale', result: stale as never }]))
-    await remount(el)
-    expect(stepWords('stale')).toBe('Request sent to 1 agent about 3 cards · cannot be taken back')
-    expect(all(tid('thread-organize-step-detail'), stepRow('stale')).map(words)).toEqual(['Could not reach: Compost bin (no session)', 'Start or resume their sessions, then run this step again.'])
-    // The agents the send failed for, by name, with a Retry for them alone (the same request id again).
-    const undelivered = one(tid('thread-organize-undelivered'), stepRow('stale'))!
-    expect(words(one('span', undelivered))).toBe('Not delivered to: Seed trays')
-    // No check beside a request that did not reach everyone, on its row or at the head; the steps that ended whole keep theirs.
-    expect(one('.org-organize-step-mark svg', stepRow('stale'))).toBeNull()
-    expect(one('.org-organize-panel-head .org-organize-step-mark svg')).toBeNull()
-    expect(one('.org-organize-step-mark svg', stepRow('compact'))).not.toBeNull()
-    const resend = one(tid('thread-organize-resend'), undelivered)!
-    expect(words(resend)).toBe('Retry')
-    expect(resend.getAttribute('aria-describedby')!.split(' ').map((id) => words(document.getElementById(id)))).toEqual(['Not delivered to: Seed trays', 'Sends it to them only: nobody is asked twice.'])
-    await click(resend)
-    expect(handle.resend).toHaveBeenCalledTimes(1)
-    expect(handle.resume).not.toHaveBeenCalled()
-  })
-
-  it('a step that gave no answer: "Refresh" reads what is left, and never runs it again', async () => {
-    const NO_ANSWER = 'No answer from the server, so Walnut cannot say whether this step ran. What it changed may not be listed here.'
-    const lost = runOf([START, ...ran('compact'), began('close'), { type: 'failed', id: 'close', why: NO_ANSWER, unsure: true }])
-    const { handle, el } = panelOf(lost)
-    await draw(el)
-    expect(words(one(`${tid('thread-organize-head')} strong`))).toBe('Stopped at step 2 of 4: Close seen threads gave no answer.')
-    expect(stepWords('close')).toBe(NO_ANSWER)
-    const key = one(tid('thread-organize-continue'))!
-    expect(words(key)).toBe('Refresh')
-    expect(key.getAttribute('data-act')).toBe('refresh')
-    expect(words(one(tid('thread-organize-continue-note')))).toBe(REFRESH_NOTE)
-    await click(key)
-    expect(handle.refresh).toHaveBeenCalledTimes(1)
-    expect(handle.resume).not.toHaveBeenCalled()
-    // While the read is out the key says so and cannot be pressed.
-    const reading = panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'failed', id: 'close', why: NO_ANSWER, unsure: true }, { type: 'checking', id: 'close' }]))
-    await remount(reading.el)
-    expect(words(one(tid('thread-organize-continue')))).toBe('Reading…')
-    expect(off(one(tid('thread-organize-continue')))).toBe(true)
-    // Nothing left for it: it ended unlisted, and the rest waits for his continue.
-    const ended = panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'failed', id: 'close', why: NO_ANSWER, unsure: true }, { type: 'checked', id: 'close', left: null }]))
-    await remount(ended.el)
-    expect(stepRow('close').getAttribute('data-mark')).toBe('not-run')
-    expect(stepWords('close')).toBe('nothing is left for it; what it changed is not listed here')
-    expect(words(one(tid('thread-organize-continue')))).toBe('Run the other 2')
-    await click(one(tid('thread-organize-continue')))
-    expect(ended.handle.resume).toHaveBeenCalledTimes(1)
-  })
-
-  it('a Refresh answered with the count not finished: the step says so, never "nothing is left", and Refresh stays', async () => {
-    const NO_ANSWER = 'No answer from the server, so Walnut cannot say whether this step ran. What it changed may not be listed here.'
-    const { el } = panelOf(runOf([START, ...ran('compact'), began('close'), { type: 'failed', id: 'close', why: NO_ANSWER, unsure: true }, { type: 'checked', id: 'close', uncounted: true }]))
-    await draw(el)
-    expect(stepRow('close').getAttribute('data-mark')).toBe('failed')
-    expect(stepWords('close')).toBe(STILL_UNCOUNTED_WORDS)
-    expect(stepWords('close')).not.toContain('nothing is left')
-    const key = one(tid('thread-organize-continue'))!
-    expect(words(key)).toBe('Refresh')
-    expect(key.getAttribute('data-act')).toBe('refresh')
-  })
-
-  it('with no agent to ask the step that sends is left out: its row says so and no continue promises a send', async () => {
-    const preview = { ...MANY, stale: { agents: 0, cards: 0 } }
-    const steps = runAllSteps(ACTIONS as never, preview)
-    const run = runOf([{ type: 'start', run: 'organize-press-3', kind: 'all', steps, request: preview.stale }, began('compact'), { type: 'stop' }, done('compact')])
-    await draw(panelOf(run).el)
-    expect(stepRow('stale').getAttribute('data-mark')).toBe('not-run')
-    expect(stepWords('stale')).toBe(NO_AGENT_WORDS)
-    expect(words(one('.org-organize-step-name', stepRow('stale')))).toBe('Refresh stale cards')
-    expect(words(one(tid('thread-organize-continue')))).toBe('Run the other 2')
-    expect(words(one(tid('thread-organize-continue-note')))).toBe('Skips the 1 step already done and sends no request.')
-  })
-
-  it('the merges opened with no run: a panel of the merges alone, with its own close', async () => {
-    page.merges.mockResolvedValue([merged(0)])
-    const { handle, el } = panelOf(runOf([{ type: 'review' }]))
-    await draw(el)
-    const panel = one(tid('thread-organize-panel'))!
-    expect(panel.getAttribute('data-kind')).toBe('review')
-    expect(words(one(tid('thread-organize-head')))).toBe('Merges')
-    expect(all(tid('thread-organize-step'))).toEqual([])
-    expect(one(tid('thread-organize-result'))).toBeNull()
-    expect(page.merges).toHaveBeenCalledTimes(1)
-    expect(all(tid('thread-organize-pair')).map((li) => li.getAttribute('data-from'))).toEqual(['th-compost-0a'])
-    await click(one('[aria-label="Close the merges"]'))
-    expect(handle.close).toHaveBeenCalledTimes(1)
+  it('the agents it was not delivered to are named, with a Retry that sends to them only', async () => {
+    const handle = handleOf(runOf([START, done({ ...SENT, failed: [{ task: 'task-pond', title: 'Pond', error: 'gone' }] })]))
+    await draw(panel(handle))
+    const line = words(one(tid('thread-organize-undelivered')))
+    expect(line).toContain('Not delivered to: Pond')
+    expect(line).toContain(RESEND_NOTE)
+    await click(one(tid('thread-organize-resend')))
+    expect(handle.retry).toHaveBeenCalledTimes(1)
   })
 })
 
 describe('the merges', () => {
-  const MERGE_ONLY = runOf([{ type: 'start', run: 'organize-press-2', kind: 'one', steps: [STEPS[2]!] }, ...ran('merge')])
+  const MERGES = runOf([{ type: 'merges' }])
   const pairs = () => all(tid('thread-organize-pair'))
-  const panel = (run: Run = MERGE_ONLY) => createElement(ThreadOrganizeRun, { node: NODE, handle: handleOf(run) } as never)
+  const panel = (run: Run = MERGES) => createElement(ThreadOrganizeRun, { node: NODE, handle: handleOf(run) } as never)
   /** The server's list, as its routes change it: an Undo takes a merge off. */
   const server = { merged: [] as Array<ReturnType<typeof merged>> }
   beforeEach(() => {
@@ -1185,7 +642,7 @@ describe('the merges', () => {
     page.undoMerge.mockImplementation(async (_node: string, from: string, c: { kind: string; at: string }) => { server.merged = server.merged.filter((x) => !(c.kind === 'merge' && x.from === from && x.at === c.at)) })
   })
 
-  it('a run of the merge step alone opens them: each with both titles and one Undo, and no key that merges', async () => {
+  it('the menu\'s "Merges" opens them with no press: each with both titles and one Undo, and no key that merges', async () => {
     await draw(panel())
     expect(page.merges).toHaveBeenCalledTimes(1)
     expect(page.merges).toHaveBeenCalledWith(NODE)
@@ -1202,7 +659,7 @@ describe('the merges', () => {
     ])
   })
 
-  it('his Undo makes that one two threads again: off the list, and the head and the step say so', async () => {
+  it('his Undo makes that one two threads again: off the list', async () => {
     await draw(panel())
     await click(all(tid('thread-organize-merge-undo'))[0]!)
     expect(page.undoMerge).toHaveBeenCalledTimes(1)
@@ -1210,12 +667,11 @@ describe('the merges', () => {
     // The list was read again: what is left is the server's, not a copy the page kept.
     expect(page.merges).toHaveBeenCalledTimes(2)
     expect(pairs().map((li) => li.getAttribute('data-from'))).toEqual(['th-heater-1a'])
-    expect(words(one(`${tid('thread-organize-head')} strong`))).toContain('Merged 1 pair \u00b7 1 undone')
   })
 
   it('merges made before this page was opened are listed with their Undo: nothing of them is kept in the page', async () => {
     server.merged = [merged(0), merged(1)]
-    await draw(panel(runOf([{ type: 'review' }])))
+    await draw(panel())
     expect(pairs().map((li) => li.getAttribute('data-from'))).toEqual(['th-compost-0a', 'th-compost-1a'])
     await click(all(tid('thread-organize-merge-undo'))[1]!)
     expect(page.undoMerge).toHaveBeenCalledWith(NODE, 'th-compost-1a', { kind: 'merge', at: merged(1).at, thread: 'th-compost-1a' })
@@ -1224,7 +680,7 @@ describe('the merges', () => {
     await act(async () => { root!.unmount() })
     root = createRoot(host)
     server.merged = []
-    await draw(panel(runOf([{ type: 'review' }])))
+    await draw(panel())
     expect(pairs()).toEqual([])
     expect(words(one(tid('thread-organize-merges-none')))).toBe('No merge is left to undo.')
   })
@@ -1296,7 +752,7 @@ describe('the prompt dialog', () => {
   it('what the server never lets the action do is drawn, with the line that the prompt does not change it', async () => {
     await draw(dialogOf(ACTIONS[0]).el)
     const never = one(tid('thread-organize-never'))!
-    expect(words(one('h4', never))).toBe('What the server never lets this action do')
+    expect(words(one('h4', never))).toBe('What holds whatever the prompt says')
     expect(all('li', never).map(words)).toEqual([...NEVER_ALWAYS, 'Only the compact rule of the garden.'])
     expect(words(one('.org-organize-never-note', never))).toContain('Changing the prompt does not change these')
     // Read-only: nothing to press or type in it.
@@ -1488,8 +944,7 @@ describe('the Outdated mark on a card', () => {
 })
 
 describe('Organize at the top of a node\'s Threads', () => {
-  const state = () => ({ threads: [] })
-  const organize = (node: string | undefined) => createElement(ThreadOrganize, { node, state: state(), bar: plainBar } as never)
+  const organize = (node: string | undefined) => createElement(ThreadOrganize, { node, bar: plainBar } as never)
   const nothingDrawn = () => {
     expect(host.innerHTML).toBe('')
     expect(one('[data-thread-list-bar]')).toBeNull()
@@ -1540,415 +995,61 @@ describe('Organize at the top of a node\'s Threads', () => {
     expect(k.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('a row that can be undone runs at once: one call with a run id, and its panel stays', async () => {
-    page.flags.threads_organize = true
+  it.each([['merge', 'Merge one subject?'], ['all', 'Run all four?']])('%s asks first: nothing goes on a no; on a yes ONE call with a press id, and its panel stays', async (ask, title) => {
+    page.flags.threads_organize = true; page.flags.threads_compact = true
+    page.confirm.mockResolvedValueOnce(false)
     await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="close"]`))
-    expect(page.confirm).not.toHaveBeenCalled()
-    expect(one(tid('thread-organize-menu'))).toBeNull()
+    const press = async () => {
+      await click(one(tid('thread-organize-key')))
+      await click(ask === 'all' ? one(tid('thread-organize-run-all')) : one(`${tid('thread-organize-run')}[data-action="${ask}"]`))
+    }
+    await press()
+    const said = page.confirm.mock.calls[0]![0] as { title: string; message: { type: unknown; props: { ask: string; preview: unknown } }; confirmLabel: string }
+    expect([said.title, said.message.type, said.message.props.ask, said.message.props.preview, said.confirmLabel]).toEqual([title, OrganizeConfirm, ask, MANY, 'Send'])
+    expect(page.runAction).not.toHaveBeenCalled()
+    expect(one(tid('thread-organize-panel'))).toBeNull()
+
+    await press()
     expect(page.runAction).toHaveBeenCalledTimes(1)
     const [node, id, run] = page.runAction.mock.calls[0]!
-    expect([node, id]).toEqual([NODE, 'close'])
+    expect([node, id]).toEqual([NODE, ask])
     expect(run).toMatch(/^organize-[A-Za-z0-9]+$/)
-    const panel = one(tid('thread-organize-panel'))!
-    expect(panel.getAttribute('data-phase')).toBe('done')
-    expect(panel.getAttribute('data-run')).toBe(run)
-    expect(words(one(tid('thread-organize-head')))).toBe('Closed 12 threads.')
-    expect(all(tid('thread-organize-step')).map((li) => li.getAttribute('data-action'))).toEqual(['close'])
-    // He closes it; nothing closes it for him. The keys go back to the Organize key.
+    expect(words(one(`${tid('thread-organize-head')} strong`))).toBe('Asked 3 agents about 7 cards')
+    // He closes it; the keys go back to the Organize key.
     focused = null
     await click(one('[aria-label="Close the Organize result"]'))
     expect(one(tid('thread-organize-panel'))).toBeNull()
     expect(focused).toBe(one(tid('thread-organize-key')))
   })
 
-  it('the row that sends asks first: nothing goes on a no, one call on a yes', async () => {
+  it('no answer from the server: said as that, and its Retry sends the SAME id again', async () => {
     page.flags.threads_organize = true
-    page.confirm.mockResolvedValueOnce(false)
+    page.runAction.mockRejectedValueOnce(new Error('the network is down'))
     await draw(organize(NODE))
     await click(one(tid('thread-organize-key')))
     await click(one(`${tid('thread-organize-run')}[data-action="stale"]`))
-    expect(page.confirm).toHaveBeenCalledTimes(1)
-    const asked = page.confirm.mock.calls[0]![0] as { title: string; message: { type: unknown; props: { request: { agents: number; cards: number }; replaces?: string | null } }; confirmLabel: string }
-    // No count in the question: the message (StaleConfirm, whose words are its own test above) is given the request as read when the menu opened.
-    expect(asked.title).toBe('Send the request to agents?')
-    expect(asked.message.type).toBe(StaleConfirm)
-    expect(asked.message.props.request).toEqual({ agents: 3, cards: 7 })
-    expect(asked.message.props.replaces).toBeFalsy()
-    expect(asked.confirmLabel).toBe('Send')
-    expect(page.runAction).not.toHaveBeenCalled()
-    expect(one(tid('thread-organize-panel'))).toBeNull()
-
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="stale"]`))
-    expect(page.confirm).toHaveBeenCalledTimes(2)
-    expect(page.runAction).toHaveBeenCalledTimes(1)
-    expect(page.runAction.mock.calls[0]!.slice(0, 2)).toEqual([NODE, 'stale'])
-    expect(words(one(tid('thread-organize-head')))).toBe('Request sent to 3 agents about 6 cards · cannot be taken back.')
+    expect(words(one(tid('thread-organize-failure')))).toBe(NO_ANSWER_WORDS)
+    await click(one(tid('thread-organize-again')))
+    expect(page.runAction).toHaveBeenCalledTimes(2)
+    expect(page.runAction.mock.calls[1]).toEqual(page.runAction.mock.calls[0])
+    expect(words(one(`${tid('thread-organize-head')} strong`))).toBe('Asked 3 agents about 7 cards')
   })
 
-  it('"Run all four…" asks first, then makes one call per step, in order, with ONE run id', async () => {
-    page.flags.threads_organize = true
-    page.confirm.mockResolvedValueOnce(false)
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    expect(page.confirm).toHaveBeenCalledTimes(1)
-    expect((page.confirm.mock.calls[0]![0] as { title: string; confirmLabel: string })).toMatchObject({ title: 'Run all four?', confirmLabel: 'Run', cancelLabel: 'Cancel' })
-    // A no: nothing ran.
-    expect(page.runAction).not.toHaveBeenCalled()
-    expect(one(tid('thread-organize-panel'))).toBeNull()
-
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => [c[0], c[1]])).toEqual(IDS.map((id) => [NODE, id]))
-    const ids = new Set(page.runAction.mock.calls.map((c) => c[2]))
-    expect(ids.size).toBe(1)
-    expect([...ids][0]).toMatch(/^organize-[A-Za-z0-9]+$/)
-    const panel = one(tid('thread-organize-panel'))!
-    expect(panel.getAttribute('data-phase')).toBe('done')
-    expect(panel.getAttribute('data-run')).toBe([...ids][0])
-    expect(all(tid('thread-organize-step')).map((li) => li.getAttribute('data-mark'))).toEqual(['done', 'done', 'done', 'done'])
-    // The key is the key again, and the merges wait for his Review.
-    expect(words(one(tid('thread-organize-key')))).toBe('Organize')
-    expect(one(tid('thread-organize-merges'))).toBeNull()
-  })
-
-  it('a Stop while a call is out waits for it, sends nothing after, and the continue reuses the run id', async () => {
-    page.flags.threads_organize = true
-    const close = deferred<unknown>()
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => (id === 'close' ? close.promise : FULL[id]))
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    // The second call is out.
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close'])
-    const k = one(tid('thread-organize-key'))!
-    expect(words(k)).toBe('Organizing')
-    expect(k.getAttribute('aria-busy')).toBe('true')
-    await click(one(tid('thread-organize-stop')))
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('stopping')
-    expect(off(one(tid('thread-organize-stop')))).toBe(true)
-    await act(async () => { close.resolve(FULL.close) })
-    await settle()
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('stopped')
-    // Nothing was called after the stop: no merge read, no request.
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close'])
-    const go = one(tid('thread-organize-continue'))!
-    expect(words(go)).toBe('Run the other 2')
-    await click(go)
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close', 'merge', 'stale'])
-    expect(new Set(page.runAction.mock.calls.map((c) => c[2])).size).toBe(1)
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('done')
-  })
-
-  it('with no agent to ask, "Run all four…" makes no call for the step that sends', async () => {
-    page.flags.threads_organize = true
-    page.preview.mockResolvedValue({ ...MANY, stale: { agents: 0, cards: 0, unreached: 2 } })
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close', 'merge'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('done')
-    expect(words(one(`${tid('thread-organize-step')}[data-action="stale"] ${tid('thread-organize-step-words')}`))).toBe(NO_AGENT_WORDS)
-  })
-
-  it('a call that got no answer: the step is not run again by "Refresh", which reads the preview; nothing left ends it unlisted', async () => {
-    page.flags.threads_organize = true
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => {
-      if (id === 'close') throw new Error('the wait ran out')
-      return FULL[id]
-    })
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('failed')
-    const key = one(tid('thread-organize-continue'))!
-    expect(words(key)).toBe('Refresh')
-    // The step ran on the server after all: the preview has nothing left for it.
-    const previews = page.preview.mock.calls.length
-    page.preview.mockResolvedValue({ ...MANY, close: { threads: 0 } })
-    await click(key)
-    await settle()
-    expect(page.preview.mock.calls.length).toBe(previews + 1)
-    // No step was called again by the Refresh.
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('stopped')
-    expect(words(one(`${tid('thread-organize-step')}[data-action="close"] ${tid('thread-organize-step-words')}`))).toBe('nothing is left for it; what it changed is not listed here')
-    // His continue runs the steps after it, never that one.
-    await click(one(tid('thread-organize-continue')))
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close', 'merge', 'stale'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('done')
-  })
-
-  it('the send failed for one agent: "Retry" sends the same run id again, and the answer is the whole', async () => {
-    page.flags.threads_organize = true
-    const failedFor = [{ task: 'task-seeds', title: 'Seed trays', error: 'not taken' }]
-    const part = { ...(FULL.stale as object), sent: (FULL.stale as { sent: unknown[] }).sent.slice(0, 2), failed: failedFor }
-    let sends = 0
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => (id === 'stale' ? (++sends === 1 ? part : FULL.stale) : FULL[id]))
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="stale"]`))
-    await settle()
-    expect(words(one(tid('thread-organize-step-words')))).toBe('Request sent to 2 agents about 4 cards · cannot be taken back')
-    expect(words(one(`${tid('thread-organize-undelivered')} span`))).toBe('Not delivered to: Seed trays')
-    await click(one(tid('thread-organize-resend')))
-    await settle()
-    const calls = page.runAction.mock.calls.filter((c) => c[1] === 'stale')
-    expect(calls.length).toBe(2)
-    // The same press: the server tries only the agents it failed for.
-    expect(calls[1]![2]).toBe(calls[0]![2])
-    expect(words(one(tid('thread-organize-step-words')))).toBe('Request sent to 3 agents about 6 cards · cannot be taken back')
-    expect(one(tid('thread-organize-undelivered'))).toBeNull()
-  })
-
-  it('"Merges" in the menu opens the node\'s merges with no run, and no action is called', async () => {
+  it('"Merges" in the menu opens the node\'s merges with no press, and nobody is asked', async () => {
     page.flags.threads_organize = true
     page.merges.mockResolvedValue([merged(0)])
     await draw(organize(NODE))
     await click(one(tid('thread-organize-key')))
     await click(one(tid('thread-organize-merges-row')))
-    expect(one(tid('thread-organize-menu'))).toBeNull()
+    expect(all(tid('thread-organize-pair')).length).toBe(1)
     expect(page.runAction).not.toHaveBeenCalled()
-    const panel = one(tid('thread-organize-panel'))!
-    expect(panel.getAttribute('data-kind')).toBe('review')
-    expect(words(one(tid('thread-organize-pair-merged')))).toBe('Merged')
-    expect(words(one(tid('thread-organize-merge-undo')))).toBe('Undo')
-  })
-
-  it('Reopen and Undo all leave a thread he closed himself since: nothing is written for it', async () => {
-    page.flags.threads_organize = true
-    const CLOSED_AT = at('09:01')
-    const byOrganize = (i: number) => ({ id: `th-seeds-${i}`, closed: { how: 'acked', by: 'agent', settled: 'organize', at: CLOSED_AT } })
-    const withThreads = (threads: unknown[]) => createElement(ThreadOrganize, { node: NODE, state: { threads }, bar: plainBar } as never)
-    // The run closes twelve threads; the list catches up and shows each closed by Organize.
-    await draw(withThreads([]))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="close"]`))
-    await draw(withThreads(Array.from({ length: 12 }, (_, i) => byOrganize(i))))
-    await click(one(tid('thread-organize-each')))
-    expect(all(`li${tid('thread-organize-close')} ${tid('thread-organize-close-key')}`).length).toBe(3)
-    // He reopened Seed tray 0 on its card and then closed it himself; the result is still open.
-    await draw(withThreads([{ id: 'th-seeds-0', closed: { how: 'acked', by: 'human', at: at('10:00') } }, ...Array.from({ length: 11 }, (_, i) => byOrganize(i + 1))]))
-    const row = one(`li${tid('thread-organize-close')}[data-thread-id="th-seeds-0"]`)!
-    expect(words(one(tid('thread-organize-close-since'), row))).toBe('You closed it since')
-    expect(one('button', row)).toBeNull()
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Undoes 11 closes.')
-    await click(one(tid('thread-organize-undo-all')))
-    await settle()
-    // Eleven reopens through the server's own check, each naming the close's time; none for his close.
-    expect(page.reopen).toHaveBeenCalledTimes(11)
-    expect(page.reopen.mock.calls.map((c) => c[1])).not.toContain('th-seeds-0')
-    expect(page.reopen.mock.calls.every((c) => c[0] === NODE && c[2] === CLOSED_AT)).toBe(true)
-  })
-
-  it('a thread closed elsewhere a moment ago (this list has not heard): the server refuses the Reopen, the row says its sentence and has no key', async () => {
-    page.flags.threads_organize = true
-    const CLOSED_AT = at('09:01')
-    const SENTENCE = 'Not reopened: you closed this thread yourself after Organize closed it.'
-    // The close step names each close's time, as the server does now.
-    const closedRows = Array.from({ length: 3 }, (_, i) => ({ ...closeItem(i), at: CLOSED_AT }))
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => (id === 'close' ? { closed: closedRows, kept: [] } : FULL[id]))
-    page.reopen.mockImplementation(async (_node: string, thread: string) => {
-      if (thread === 'th-seeds-0') throw new ApiError(409, SENTENCE, { error: { code: 'not_organize_close', message: SENTENCE }, thread: 'th-seeds-0', now: 'him' })
-    })
-    // This page's list is stale: it still shows all three closed by Organize.
-    const stale = Array.from({ length: 3 }, (_, i) => ({ id: `th-seeds-${i}`, closed: { how: 'acked', by: 'agent', settled: 'organize', at: CLOSED_AT } }))
-    await draw(createElement(ThreadOrganize, { node: NODE, state: { threads: stale }, bar: plainBar } as never))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="close"]`))
-    await click(one(tid('thread-organize-each')))
-    const row = () => one(`li${tid('thread-organize-close')}[data-thread-id="th-seeds-0"]`)!
-    // The list says Organize's: the row offers Reopen, and the press goes to the server with the close's time.
-    await click(one(tid('thread-organize-close-key'), row()))
-    expect(page.reopen).toHaveBeenCalledTimes(1)
-    expect(page.reopen).toHaveBeenCalledWith(NODE, 'th-seeds-0', CLOSED_AT)
-    expect(row().getAttribute('data-undo')).toBe('refused')
-    expect(words(one(tid('thread-organize-close-refused'), row()))).toBe(SENTENCE)
-    expect(one('button', row())).toBeNull()
-    // Undo all leaves it: two reopens, none for the refused one, and it is never asked again.
-    expect(words(one(tid('thread-organize-undo-note')))).toBe('Undoes 2 closes.')
-    await click(one(tid('thread-organize-undo-all')))
-    await settle()
-    expect(page.reopen.mock.calls.map((c) => c[1])).toEqual(['th-seeds-0', 'th-seeds-1', 'th-seeds-2'])
-    expect(all(tid('thread-organize-close-done')).map(words)).toEqual(['Reopened', 'Reopened'])
-    expect(words(one(tid('thread-organize-close-refused'), row()))).toBe(SENTENCE)
-  })
-
-  it('an Undo of a compact names the record the run wrote; combined again since, the row says so and has no key', async () => {
-    page.flags.threads_organize = true
-    page.flags.threads_compact = true
-    const compacted = [0, 1].map((i) => ({ thread: `th-compost-${i}`, title: `Compost bin ${i}`, parts: 3, model: true, at: at(`09:0${i}`) }))
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => (id === 'compact' ? { compacted, skipped: [] } : FULL[id]))
-    page.undoCompact.mockImplementation(async (_node: string, thread: string) => {
-      if (thread === 'th-compost-1') throw new ApiError(409, 'The compact changed since.', { error: { code: 'stale', message: 'The compact changed since.' } })
-      return { undone: true }
-    })
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="compact"]`))
-    await click(one(tid('thread-organize-each')))
-    await click(one(tid('thread-organize-undo-all')))
-    await settle()
-    expect(page.undoCompact.mock.calls).toEqual([[NODE, 'th-compost-0', at('09:00')], [NODE, 'th-compost-1', at('09:01')]])
-    const [c0, c1] = all(tid('thread-organize-compact')) as [Element, Element]
-    expect(words(one(tid('thread-organize-compact-done'), c0))).toBe('Undone')
-    expect(c1.getAttribute('data-undo')).toBe('refused')
-    expect(words(one(tid('thread-organize-compact-refused'), c1))).toBe('Combined again since: not undone')
-    expect(one('button', c1)).toBeNull()
-    expect(off(one(tid('thread-organize-undo-all')))).toBe(true)
-  })
-
-  it('Undo all, then the panel closed while the first write goes: every write of that press still goes, each naming its record', async () => {
-    page.flags.threads_organize = true
-    page.flags.threads_compact = true
-    const compacted = [0, 1].map((i) => ({ thread: `th-compost-${i}`, title: `Compost bin ${i}`, parts: 3, model: true, at: at(`09:0${i}`) }))
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => (id === 'compact' ? { compacted, skipped: [] } : FULL[id]))
-    // The first Undo answers only when the test lets it.
-    let answer: () => void = () => {}
-    const first = new Promise<void>((resolve) => { answer = resolve })
-    page.undoCompact.mockImplementation(async (_node: string, thread: string) => {
-      if (thread === 'th-compost-0') await first
-      return { undone: true }
-    })
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="compact"]`))
-    await click(one(tid('thread-organize-undo-all')))
-    expect(page.undoCompact.mock.calls).toEqual([[NODE, 'th-compost-0', at('09:00')]])
-    // He closes the panel while that write goes: the rows are gone.
-    await click(one(tid('thread-organize-panel-close')))
-    expect(one(tid('thread-organize-panel'))).toBeNull()
-    answer()
-    await settle()
-    // The second compact of his press is taken back too, by the record that run wrote.
-    expect(page.undoCompact.mock.calls).toEqual([[NODE, 'th-compost-0', at('09:00')], [NODE, 'th-compost-1', at('09:01')]])
-    expect(one(tid('thread-organize-panel'))).toBeNull()
-  })
-
-  it('a new run over a result with changes still to undo asks ONCE; a no keeps the result, a yes replaces it', async () => {
-    page.flags.threads_organize = true
-    page.flags.threads_compact = true
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="close"]`))
-    expect(page.confirm).not.toHaveBeenCalled()
-    const first = one(tid('thread-organize-panel'))!.getAttribute('data-run')
-    // Twelve closes could still be undone: another row asks first.
-    page.confirm.mockResolvedValueOnce(false)
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="compact"]`))
-    expect(page.confirm).toHaveBeenCalledTimes(1)
-    expect(page.confirm.mock.calls[0]![0]).toMatchObject({ title: 'Start a new run?', message: 'The undo rows of the last one go: 12 closes could still be undone here. What it changed stays as it is.', confirmLabel: 'Start', cancelLabel: 'Cancel' })
-    expect(page.runAction).toHaveBeenCalledTimes(1)
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-run')).toBe(first)
-    // "Run all four…" says it in its own confirm: one question, not two.
-    page.confirm.mockResolvedValueOnce(false)
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    expect(page.confirm).toHaveBeenCalledTimes(2)
-    const all4 = page.confirm.mock.calls[1]![0] as { title: string; message: { props: { replaces?: string } } }
-    expect(all4.title).toBe('Run all four?')
-    expect(all4.message.props.replaces).toMatch(/^The undo rows of the last one go: 12 closes/)
-    // The one that sends asks once too, with the same sentence after its own.
-    page.confirm.mockResolvedValueOnce(false)
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="stale"]`))
-    expect(page.confirm).toHaveBeenCalledTimes(3)
-    const send = page.confirm.mock.calls[2]![0] as { title: string; message: { type: unknown; props: { replaces?: string } } }
-    expect(send.title).toBe('Send the request to agents?')
-    expect(send.message.type).toBe(StaleConfirm)
-    expect(send.message.props.replaces).toMatch(/^The undo rows of the last one go: 12 closes/)
-    expect(page.runAction).toHaveBeenCalledTimes(1)
-    // A yes: the new run takes the place of the old result.
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="compact"]`))
-    expect(page.confirm).toHaveBeenCalledTimes(4)
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['close', 'compact'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-run')).not.toBe(first)
-    expect(words(one(tid('thread-organize-head')))).toBe('Combined 9 replies into 3.')
-  })
-
-  it('a result with nothing left to undo is replaced with no question', async () => {
-    page.flags.threads_organize = true
-    await draw(organize(NODE))
-    // A merge read changes nothing that can be undone.
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="merge"]`))
-    await click(one(tid('thread-organize-key')))
-    await click(one(`${tid('thread-organize-run')}[data-action="close"]`))
-    expect(page.confirm).not.toHaveBeenCalled()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['merge', 'close'])
-  })
-
-  it('a preview the server cut short: "Run all four…" keeps all four steps, and the one that sends is called', async () => {
-    page.flags.threads_organize = true
-    page.preview.mockResolvedValue(CUT)
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close', 'merge', 'stale'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('done')
-  })
-
-  it('a Refresh answered by a cut preview never ends the step as "nothing is left"', async () => {
-    page.flags.threads_organize = true
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => {
-      if (id === 'close') throw new Error('the wait ran out')
-      return FULL[id]
-    })
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    await settle()
-    // The preview is cut: its 0 for the close step says nothing about what is left.
-    page.preview.mockResolvedValue({ ...MANY, close: { threads: 0 }, partial: true })
-    await click(one(tid('thread-organize-continue')))
-    await settle()
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('failed')
-    expect(words(one(`${tid('thread-organize-step')}[data-action="close"] ${tid('thread-organize-step-words')}`))).toBe(STILL_UNCOUNTED_WORDS)
-    expect(words(one(tid('thread-organize-continue')))).toBe('Refresh')
-    // Counted whole the next time, with nothing left: it ends as before.
-    page.preview.mockResolvedValue({ ...MANY, close: { threads: 0 } })
-    await click(one(tid('thread-organize-continue')))
-    await settle()
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('stopped')
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close'])
-  })
-
-  it('a step the server refuses by rule is said in its sentence and the run goes on; any other failure ends it with Retry', async () => {
-    page.flags.threads_organize = true
-    const WHY = 'Not closed: a thread here holds words you have not seen.'
-    page.runAction.mockImplementation(async (_node: string, id: ActionId) => {
-      if (id === 'close') throw new ApiError(409, WHY, { code: 'organize_refused', rule: 'unseen' })
-      if (id === 'merge') throw new ApiError(500, 'The merge read broke.')
-      return FULL[id]
-    })
-    await draw(organize(NODE))
-    await click(one(tid('thread-organize-key')))
-    await click(one(tid('thread-organize-run-all')))
-    await settle()
-    expect(page.runAction.mock.calls.map((c) => c[1])).toEqual(['compact', 'close', 'merge'])
-    expect(one(tid('thread-organize-panel'))!.getAttribute('data-phase')).toBe('failed')
-    expect(all(tid('thread-organize-step')).map((li) => li.getAttribute('data-mark'))).toEqual(['done', 'refused', 'failed', 'not-run'])
-    expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['Combined 9 replies into 3', WHY, 'The merge read broke.', 'not sent'])
-    expect(words(one(tid('thread-organize-continue')))).toBe('Retry')
   })
 })
 
 describe('the list\'s one bar, drawn by the list with what Organize hands it', () => {
   /** A bar of the list's own (as the sweep's is), with a place for what stands at its right. */
   const ownBar = (right: unknown) => createElement('div', { 'data-thread-list-bar': '', 'data-testid': 'own-bar' }, createElement('span', null, '3 need you'), right ? createElement('span', { 'data-testid': 'own-bar-right' }, right as never) : null)
-  const organize = (node: string | undefined) => createElement(ThreadOrganize, { node, state: { threads: [] }, bar: ownBar } as never)
+  const organize = (node: string | undefined) => createElement(ThreadOrganize, { node, bar: ownBar } as never)
 
   it('the switch off, or no node: the list\'s bar alone, with nothing at its right', async () => {
     await draw(organize(NODE))
@@ -1976,7 +1077,7 @@ describe('the list\'s one bar, drawn by the list with what Organize hands it', (
 describe('the Organize key in the list\'s bar row (ThreadListBar.tsx)', () => {
   /** The row as the list draws it: List / Tree first (null: its switch off), then what Organize hands it. */
   const inRow = (node: string | undefined) => createElement(ThreadOrganize, {
-    node, state: { threads: [] }, bar: (key: unknown) => createElement(ThreadListBar, {} as never, null as never, key as never),
+    node, bar: (key: unknown) => createElement(ThreadListBar, {} as never, null as never, key as never),
   } as never)
 
   it('the switch off and nothing else in the row: no row at all', async () => {
@@ -2043,7 +1144,7 @@ describe('no part of the Organize menu or of its prompt dialog shrinks', () => {
     expect(NO_SHRINK['.org-organize-menu']!.length, 'thread-organize.css names the parts of the menu').toBeGreaterThan(0)
     expect(NO_SHRINK['.org-organize-prompt']!.length, 'thread-organize.css names the parts of the dialog').toBeGreaterThan(0)
     namedSeen.clear()
-    const menu = (over: Record<string, unknown> = {}) => createElement(ThreadOrganizeMenu, { node: NODE, keyRef: { current: key }, busy: false, onRun: vi.fn(), onRunAll: vi.fn(), onPrompt: vi.fn(), onClose: vi.fn(), ...over } as never)
+    const menu = (over: Record<string, unknown> = {}) => createElement(ThreadOrganizeMenu, { node: NODE, keyRef: { current: key }, busy: false, onRun: vi.fn(), onPrompt: vi.fn(), onClose: vi.fn(), ...over } as never)
     // The menu while it loads (the heading, the loading line, the foot).
     page.actions.mockReturnValueOnce(new Promise(() => {}))
     await draw(menu())

@@ -58,8 +58,6 @@ const CHOKE_POINTS: Array<[file: string, fn: string]> = [
   // Titles cut from a message before a store keeps them (a store applies only the rule for written titles).
   ['src/core/sessions/quick-start.ts', 'titleFromWords'],
   ['src/core/quick-task-parse.ts', 'unparsedTask'],
-  // A request's readable title and summary, written by the small model from his words (threads_request_readable).
-  ['src/core/org/thread-readable-write.ts', 'reasonNone'],
   // The title and the line of a Request, whichever door writes them (a card line, thread_update, an older thread's fill).
   ['src/core/org/request-titles.ts', 'titleRequest'],
   ['src/core/sessions/launch-naming.ts', 'launchNamingPlainText'],

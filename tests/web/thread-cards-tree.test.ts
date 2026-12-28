@@ -38,7 +38,7 @@ const closed = (min: number) => ({ closed: { how: 'acked', at: at(min), by: 'hum
 
 /** The List's groups of `all`, as OrgThreads makes them (thread-groups.ts groupThreads). */
 const listOf = (all: readonly OrgThread[]) => groupThreads(all as never, NOW) as unknown as Record<ThreadGroup, OrgThread[]>
-const treeOf = (all: readonly OrgThread[]) => inFamilies(listOf(all), THREAD_GROUPS, parentsHere(all, true))
+const treeOf = (all: readonly OrgThread[]) => inFamilies(listOf(all), THREAD_GROUPS, parentsHere(all))
 const ids = (lists: Record<ThreadGroup, OrgThread[]>) => Object.fromEntries(THREAD_GROUPS.map((g) => [g, lists[g].map((t) => `${t.id}${t.owner ? `@${t.owner.task_id}` : ''}`)]))
 
 const STATES = ['needs', 'answered', 'working', 'pending', 'new'] as const
@@ -146,7 +146,7 @@ describe('the Tree is the List: the same groups in the same order', () => {
     const top = thread('th-bbbbbb000001', 'Raised beds', 1)
     const mid = thread('th-bbbbbb000002', 'Soil', 2, under(top.id))
     const low = thread('th-bbbbbb000003', 'Compost mix', 3, under(mid.id))
-    const tree = inFamilies({ open: [low, mid] }, ['open'], parentsHere([top, mid, low], true))
+    const tree = inFamilies({ open: [low, mid] }, ['open'], parentsHere([top, mid, low]))
     expect(tree.lists.open).toEqual([mid, low])
     expect([tree.child.get(mid), tree.child.get(low)]).toEqual([undefined, 1])
   })
@@ -166,7 +166,7 @@ describe('the Tree is the List: the same groups in the same order', () => {
     const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, { state: 'needs', ...under('th-aaaaaa000001') })
     const all = [parent, sub]
     const lists = listOf([sub])
-    const tree = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true))
+    const tree = inFamilies(lists, THREAD_GROUPS, parentsHere(all))
     expect(ids(tree.lists)).toEqual(ids(lists))
     expect(tree.child.size).toBe(0)
   })
@@ -184,7 +184,7 @@ describe('the Tree is the List: the same groups in the same order', () => {
     }
     for (const [kind, { mid, parent }] of Object.entries(kinds)) {
       const all = [thread(TOP, 'Dig the beds', 10, { state: 'working' }), thread(MID, 'Oil the hinge', 11, { ...under(TOP), ...mid }), thread(LOW, 'Which soil', 12, { ...under(MID), ...ASKS })]
-      const tree = inFamilies({ all }, ['all'], parentsHere(all, true))
+      const tree = inFamilies({ all }, ['all'], parentsHere(all))
       const says = statusTree(all as never, NOW)
       expect(says.get(LOW)!.own.thread, kind).toBe('decide')
       expect(tree.child.get(all[2]!), `${kind}: how deep the Tree draws it`).toBe(parent ? 2 : undefined)
@@ -289,7 +289,7 @@ describe('the Tree is the List: the same groups in the same order', () => {
     const parent = thread('th-aaaaaa000001', 'Plan the fair', 1)
     const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, under('th-aaaaaa000001'))
     const other = thread('th-aaaaaa000003', 'Water the plants', 3)
-    const tree = inFamilies({ open: [other, sub], snoozed: [], hidden: [parent], closed: [] }, ['open', 'snoozed', 'hidden', 'closed'], parentsHere([parent, sub, other], true))
+    const tree = inFamilies({ open: [other, sub], snoozed: [], hidden: [parent], closed: [] }, ['open', 'snoozed', 'hidden', 'closed'], parentsHere([parent, sub, other]))
     expect(tree.lists.open.map((t) => t.id)).toEqual(['th-aaaaaa000003', 'th-aaaaaa000001', 'th-aaaaaa000002'])
     expect(tree.lists.hidden).toEqual([])
   })

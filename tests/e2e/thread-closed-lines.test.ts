@@ -32,11 +32,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-closed-lines-e2e', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
-// Walnut's own grouping reads nothing here: the session's lines are what is watched.
-vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
-  ...(await orig<typeof import('../../src/core/org/thread-layers-auto.js')>()),
-  noteTurnPlaced: async () => {},
-}))
 
 import { CARD_ATTRIBUTES, CARD_STATES, SAID_STATE } from '../../src/lib/card-tag.js'
 import { patchThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'

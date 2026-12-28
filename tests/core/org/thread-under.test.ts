@@ -8,8 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { branchesAfterMerge } from '../../../src/core/org/thread-layers.js'
-import { oneLayer, underAlready } from '../../../src/core/org/thread-under.js'
-import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
+import { underAlready } from '../../../src/core/org/thread-under.js'
 import { joinRefusal } from '../../../src/core/org/thread-one-matter.js'
 import { mergeThreads, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergeStored, messagesOn, numbered } from '../../helpers/numbered-threads.js'
@@ -68,26 +67,6 @@ describe('where a branch may go', () => {
   })
 })
 
-describe('one layer: a parent and its branch, or two branches of one parent', () => {
-  it('is read only with the switch on', () => {
-    const hull = thread('Hull paint')
-    const coats = thread('Coats on the keel', { branchOf: under(hull) })
-    const primer = thread('Primer brand', { branchOf: under(hull) })
-    const named = { id: 'tp-aaaaaaaaaaaa', name: 'Spring refit', by: BY, at: at(1), via: 'said' as const }
-    const sails = thread('Sail repair', { branchOf: named })
-    const ropes = thread('New halyards', { branchOf: named })
-    const other = thread('Marina fees')
-    const all = [hull, coats, primer, sails, ropes, other]
-    expect(oneLayer(all, hull.id, coats.id)).toBe(false)
-    layersOn()
-    expect(oneLayer(all, hull.id, coats.id)).toBe(true)
-    expect(oneLayer(all, coats.id, primer.id)).toBe(true)
-    expect(oneLayer(all, sails.id, ropes.id)).toBe(true)
-    expect(oneLayer(all, coats.id, sails.id)).toBe(false)
-    expect(oneLayer(all, hull.id, other.id)).toBe(false)
-  })
-})
-
 describe('a thread of his beside his decision', () => {
   const two = () => {
     const hull = thread('Hull paint for the dinghy', { state: 'needs', ask: 'Which paint?', updatedAt: at(5) })
@@ -100,23 +79,6 @@ describe('a thread of his beside his decision', () => {
     expect(joinRefusal(coats, hull, BY, false)).not.toMatch(/under=/)
     layersOn()
     expect(joinRefusal(coats, hull, BY, false)).toMatch(new RegExp(`hang ${coats.id} under it \\(under="${hull.id}" on its line, or branch_of\\)`))
-  })
-})
-
-describe('the thread check knows layers', () => {
-  const tree = (own: OrgThread[]): TreeThreads[] => [{ task: { id: NODE, title: 'Boatyard lead' }, threads: own }]
-  const pairOf = (own: OrgThread[]) => repeatCandidates(NODE, tree(own), T0 + 3_600_000).map((c) => c.key).sort()
-
-  it('never pairs a parent with its branch or two branches of one parent; off, as before', () => {
-    // Each card names the others (the strongest nomination), so every pair is a candidate by rule.
-    const [hull, coats, primer, twin] = [thread('Hull paint'), thread('Coats on the keel'), thread('Primer brand'), thread('Paint again')]
-    const names = (t: OrgThread, ...others: OrgThread[]) => ({ ...t, reply: `See ${others.map((o) => o.id).join(' and ')}.` })
-    const own = [names(hull, coats, primer), { ...names(coats, primer), branchOf: under(hull) }, { ...primer, branchOf: under(hull) }]
-    expect(pairOf(own).length).toBe(3)
-    layersOn()
-    expect(pairOf(own)).toEqual([])
-    // A thread outside the layer still pairs.
-    expect(pairOf([...own, names(twin, hull, coats, primer)]).length).toBe(3)
   })
 })
 

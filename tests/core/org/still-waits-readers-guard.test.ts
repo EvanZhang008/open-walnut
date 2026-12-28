@@ -81,8 +81,6 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-requests-also.ts': 'a writer: which of his messages a turn\'s answer to another Request is filed under',
   'src/core/org/reply-part.ts': 'a writer: whether a part is the newest message\'s answer',
   'src/core/org/thread-answer-write.ts': 'a writer: what a new answer may replace',
-  'src/core/org/organize/merge.action.ts': 'a merge decision (his Apply of an Organize proposal): it moves data, so it reads the record',
-  'src/core/org/thread-audit-merge.ts': 'a merge decision: it moves data, so it reads the record',
   'src/core/org/thread-done-kind.ts': 'the finished group: a group move the fact must not make',
   'src/core/org/thread-home.ts': 'a writer: a thread an Undo gives a waiting message back to is working again, not answered (putBack)',
   'src/core/org/thread-kept-fields.ts': 'a writer: whether the state an Undo gives back still holds, a message brought later waiting (takeStepOff)',
@@ -125,7 +123,6 @@ describe('what he is told asks the one fact', () => {
   const SAYS_BY_RECORD: Record<string, string> = {
     'src/core/org/thread-recheck.ts': 'the node\'s reminder names the questions its status reads as unanswered (thread-reminded.ts waitsOnNode): work for the node, never a line he reads',
     'src/core/org/thread-owed.ts': 'the close refusal (questionRefusal): the question its status reads as unanswered (thread-status5.ts unansweredOf), named to the node with what stands under it',
-    'src/core/org/thread-dup-words.ts': 'why a pair was kept apart (his_question, read on older audit rows only; thread-audit-merge.ts wrote it): the merge\'s own reading, the record',
   }
   it('a line that says a message still waits sits in a file that asks the fact', () => {
     // A message of his that waits for its answer (not an approval that waits for a press, nor a check that waits for a turn).

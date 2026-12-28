@@ -1,10 +1,9 @@
 /**
- * Guard: a short fast-model check of the org's threads goes through the one helper
- * (src/core/fast-model-call.ts: the cheap model, the channel's budget, `purpose: 'background'`,
- * its usage source, never under a test run or with background AI off). 2026-11-25: the thread
- * check (since removed) was about to copy the join check's private call (the join check went with
- * the timing join, 2026-12-19); the call moved to one place all use. Fails when a file under src/core/org/ reaches the model itself, unless it is
- * listed here with why.
+ * Guard: no file of the org's threads asks a model to write or judge for the agent that keeps them
+ * (2026-12-28, the user: a small model that does not see the work is fast and wrong). The reads that
+ * placed, described, combined, closed and merged threads are gone; what they did, the agent does itself,
+ * asked by the user's press (organize/ask.ts). Fails when a file under src/core/org/ calls the fast model
+ * or reaches the model itself, unless it is listed here with why.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -21,14 +20,11 @@ function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
 }
 
-describe('the org\'s fast-model checks share one call', () => {
+describe('no model answers for the agent that keeps the threads', () => {
   it('no file under src/core/org reaches the model itself unless listed', () => {
     const direct = walk(ORG)
-      .filter((f) => /model\/(?:model|micro-agent)\.js|\bfastModelFor\b|\bsendMessage(?:Stream)?\(|\bcallModelDefault\b|micro-claude/.test(fs.readFileSync(f, 'utf8')))
+      .filter((f) => /model\/(?:model|micro-agent)\.js|\bfastModelFor\b|\bcallFastModel\(|\bsendMessage(?:Stream)?\(|\bcallModelDefault\b|micro-claude/.test(fs.readFileSync(f, 'utf8')))
       .map((f) => path.relative(ORG, f))
-    expect(direct.filter((f) => !OWN_CALL[f]), 'call callFastModel from src/core/fast-model-call.ts instead').toEqual([])
-  })
-  it('the shared audit reads use it', () => {
-    for (const f of ['thread-audit-call.ts']) expect(fs.readFileSync(path.join(ORG, f), 'utf8'), f).toMatch(/fast-model-call\.js/)
+    expect(direct.filter((f) => !OWN_CALL[f]), 'ask the agent that keeps the threads (organize/ask.ts), or decide from the records alone').toEqual([])
   })
 })

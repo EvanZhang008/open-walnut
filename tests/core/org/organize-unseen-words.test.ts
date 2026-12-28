@@ -23,7 +23,7 @@ import { cardView, exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsN
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
 import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { guardWrite, OrganizeGuardError } from '../../../src/core/org/organize/guards.js'
-import { mergeRefusal } from '../../../src/core/org/organize/merge.action.js'
+import { mergeStored } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-garden'
 const MOMENT = '2026-12-01T00:00:00.000Z'
@@ -84,12 +84,10 @@ const CASES: Array<[string, () => [OrgThread, OrgThread], string]> = [
   ['an unseen first post of the node', () => [postSource(), postTarget()], POST],
 ]
 
-/** What Apply does with the pair: the check before it, the store's merge with the summary carried, the guard on it. */
+/** What a merge of the pair does: the store's, with the summary carried, and the guard on it. */
 function outcomeOf(make: () => [OrgThread, OrgThread], words: string): string {
   const [from, into] = make()
   const before = fileOf([from, into])
-  const refusal = mergeRefusal(from, into, before, CTX)
-  if (refusal) return `refused before the merge (${refusal.rule})`
   let after: ThreadsFile
   try { after = mergeThreads(before, from.id, into.id, 'human', AT, { carry: true }).file } catch { return 'refused by the merge itself' }
   try { guardWrite(before, after, CTX) } catch { return 'refused by the guard' }
@@ -97,15 +95,18 @@ function outcomeOf(make: () => [OrgThread, OrgThread], words: string): string {
 }
 
 describe('the node\'s own words he has not seen, across a merge', () => {
-  it('what Apply does with each pair today: none is merged with the words read as seen', () => {
-    // Read from a run of this test before the guard compared the sweep's words (2026-12-15): the
-    // pair check, or the per-message marks, already refused all three. The guard's own hole was
-    // below it (the two "the guard refuses" tests failed then).
+  it('no pair is merged with the words read as seen, by the store or by the node itself', () => {
     expect(Object.fromEntries(CASES.map(([name, make, words]) => [name, outcomeOf(make, words)]))).toEqual({
-      'an unseen summary, the target out of his sight': 'refused before the merge (refused)',
+      'an unseen summary, the target out of his sight': 'refused by the guard',
       'an unseen summary, the target in his sight': 'refused by the guard',
-      'an unseen first post of the node': 'refused before the merge (refused)',
+      'an unseen first post of the node': 'merged, the words still unseen',
     })
+    // The node's own merge_into, as the store writes it (every reply filed on its own message).
+    for (const [name, make, words] of CASES) {
+      const [from, into] = make()
+      const after = mergeStored(fileOf([from, into]), from.id, into.id, `task:${NODE}`, AT, {}).file
+      expect(holdsUnseen(after.threads.find((t) => t.id === into.id)!, after.threads, words), name).toBe(true)
+    }
   })
 
   for (const [name, make, words] of CASES) {

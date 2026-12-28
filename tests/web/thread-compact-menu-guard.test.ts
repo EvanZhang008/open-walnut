@@ -43,7 +43,7 @@ vi.mock('../../web/src/api/org-threads-compact', async (orig) => {
   const answer = <T,>(v: T): Promise<T> => (fail ? Promise.reject(new ApiError(500, 'The server could not do that.', {})) : Promise.resolve(v))
   return {
     ...real,
-    runThreadsCompact: (node: string, thread?: string) => { calls.push({ how: 'run', node, thread }); return answer({ compacted: [], skipped: [] }) },
+    runThreadsCompact: (node: string, thread?: string) => { calls.push({ how: 'run', node, thread }); return answer({ compacted: [], skipped: [], asked: { agents: 1, cards: 1, unreached: [], failed: [], at: '2026-12-14T09:00:00.000Z', sent: [{ task: node, title: 'Garden lead', session: 'session-garden', cards: 1 }] } }) },
     undoThreadsCompact: (node: string, thread: string, at?: string) => { calls.push({ how: 'undo', node, thread, ...(at ? { at } : {}) }); return answer({ undone: true }) },
   }
 })
@@ -53,7 +53,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { AckStayContext } = await import('../../web/src/components/org/useAckStay')
 const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { NO_STAYS } = await import('../../web/src/components/org/ack-stay')
-const { COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS } = await import('../../web/src/components/org/thread-compact-model')
+const { COMPACT_ASKED_WORDS, COMPACT_FAILED_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS } = await import('../../web/src/components/org/thread-compact-model')
 const { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
 
 // ── The class, from the source ──
@@ -188,7 +188,7 @@ describe('every kind of card that draws a combined box has Compact and Undo in i
 
   for (const [kind, c] of Object.entries(CASES) as Array<[Kind, (typeof CASES)[Kind]]>) {
     describe(kind, () => {
-      it('two unread replies: "Compact replies" calls the server with the node whose list draws it', async () => {
+      it('two unread replies: "Compact replies" asks the agent through the node whose list draws it, and says so', async () => {
         await draw(c.thread(2, false), ON)
         if (kind === 'PoppedThreadCard') expect(host.querySelector('.org-thread.is-popped')).not.toBeNull()
         const rows = await openMenu()
@@ -198,6 +198,10 @@ describe('every kind of card that draws a combined box has Compact and Undo in i
         await click(row!)
         await settle()
         expect(calls).toEqual([{ how: 'run', node: c.node, thread: TH }])
+        // The page says whom it asked, quietly: the two replies stay until that agent writes.
+        const line = host.querySelector('[data-testid="org-thread-write-failed"]')
+        expect([words(line), line!.getAttribute('role'), line!.hasAttribute('data-said')]).toEqual([COMPACT_ASKED_WORDS, 'status', true])
+        expect(host.querySelectorAll('[data-testid="org-thread-entry"]').length).toBeGreaterThanOrEqual(2)
       })
 
       it('a combined box: "Undo compact" names the record drawn', async () => {

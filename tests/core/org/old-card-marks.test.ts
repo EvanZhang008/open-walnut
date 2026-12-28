@@ -1,5 +1,5 @@
 /**
- * The marks the removed card reads left in stored data (2026-12-27): a thread, a letter and the check file
+ * The marks the removed card reads left in stored data (2026-12-27): a thread and a letter
  * an older version wrote open as before, without the mark, and nothing else of them moves. Invented data.
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,6 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-old-card-marks'))
 
 import { normalizeLetterRecord } from '../../../src/core/human-inbox/normalize.js'
-import { normalizeAudit } from '../../../src/core/org/thread-audit-store.js'
 import { withoutOwnMarks } from '../../../src/core/org/thread-own-marks.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 
@@ -37,12 +36,5 @@ describe('data with the marks of the removed card reads', () => {
     const clean = normalizeLetterRecord(letter)
     expect(clean?.subject).toBe(letter.subject)
     expect(normalizeLetterRecord({ ...letter, askRead: { sig: 'ab12', ask: false, at: AT } })).toEqual(clean)
-  })
-
-  it('the check file opens with the kept pairs of its node', () => {
-    const judged = { 'th-0000000000a1|th-0000000000a2': { sig: 's1', at: AT, same: false } }
-    const clean = normalizeAudit({ version: 1, nodes: { 'bed-a': { judged } }, days: {} })
-    expect(normalizeAudit({ version: 1, nodes: { 'bed-a': { judged, whole: { x: { sig: 's', at: AT } }, told: [{ at: AT }] } }, days: {} })).toEqual(clean)
-    expect(Object.keys(clean.nodes)).toEqual(['bed-a'])
   })
 })

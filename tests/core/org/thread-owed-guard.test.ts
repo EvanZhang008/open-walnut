@@ -47,7 +47,6 @@ const NO_ANSWER_ELSEWHERE: Record<string, { n: number; why: string }> = {
 const DECISION_WORDS_ELSEWHERE: Record<string, string> = {
   'src/core/org/thread-group-why.ts': 'the read\'s own words for the Needs you group (state needs)',
   'src/core/org/thread-one-matter.ts': 'joinRefusal: waitsOnHisDecision, the join\'s rule (may his words go into the card), never a close',
-  'src/core/org/thread-layers-auto-rules.ts': 'a model prompt\'s words about a thread in needs, no refusal',
 }
 
 describe('one rule for "his question has no answer" and "waits on his decision"', () => {

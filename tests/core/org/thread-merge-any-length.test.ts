@@ -19,7 +19,7 @@ import { unmergeThread } from '../../../src/core/org/thread-unmerge'
 import { readMarks } from '../../../src/core/org/organize/guards'
 import { ackHoldsResult, saidMoreSinceAck } from '../../../src/core/org/thread-known'
 import { settleVerdict } from '../../../src/core/org/thread-settle'
-import { losesNothing } from '../../../src/core/org/thread-audit-merge'
+import { asStored, mergeLoss } from '../../../src/core/org/thread-merge-keeps'
 import { owedQuestions } from '../../../src/core/org/thread-owed'
 import { putSummary, takeSummary } from '../../../src/core/org/thread-covered'
 import { leftWrite } from '../../../src/core/org/thread-merge-left'
@@ -124,11 +124,16 @@ describe('a merge of any length', () => {
     })
   }
 
-  it('Organize finds nothing lost in a pair of any length', () => {
+  it('a merge of a pair of any length loses nothing', () => {
+    const losesNothing = (from: OrgThread, into: OrgThread) => {
+      const before = { version: 1, taskId: 'garden', threads: [from, into] } as unknown as ThreadsFile
+      const kept = asStored(before, mergeThreads(before, FROM, INTO, BY, JOINED, { carry: true }).file, Date.parse(JOINED)).threads.find((t) => t.id === INTO)!
+      return mergeLoss(from, into, kept, Date.parse(JOINED)) === null
+    }
     const pairOf = (from: OrgThread, into: OrgThread) => kept0f([], from, into).threads as [OrgThread, OrgThread]
     const long = (id: string, text: string, min: number) => { const reply = `${text.slice(0, 1990)}\u2026`; return opened(id, reply, min, false, { replyWhole: text, replyKey: replyKeyOf(reply) } as Partial<OrgThread>) }
-    expect(losesNothing(...pairOf(long(FROM, words('MOVED', 3400), 1), long(INTO, words('KEPTS', 4300), 10)), Date.parse(JOINED), false)).toBe(true)
-    for (const n of [300, 1276, 1900]) expect(losesNothing(...pairOf(card(FROM, words('MOVED', n), 1), card(INTO, words('KEPTS', n), 10)), Date.parse(JOINED), false)).toBe(true)
+    expect(losesNothing(...pairOf(long(FROM, words('MOVED', 3400), 1), long(INTO, words('KEPTS', 4300), 10)))).toBe(true)
+    for (const n of [300, 1276, 1900]) expect(losesNothing(...pairOf(card(FROM, words('MOVED', n), 1), card(INTO, words('KEPTS', n), 10)))).toBe(true)
   })
 
   it('what the merge leaves open goes above both, and still cuts neither', () => {

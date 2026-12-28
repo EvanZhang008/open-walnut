@@ -280,7 +280,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/threads-model.ts addMovedMessages': 'the same, for the messages added to a moved copy',
     'src/core/org/threads-model.ts openThread': 'a thread opened with tasks: no message of his waits on it yet',
     'src/core/org/choice-thread-model.ts openChoiceThread': 'a Board choice\'s thread, listing its task: no message of his yet',
-    'src/core/org/organize/close.action.ts closeContext': 'the Organize close\'s options (tasks by id)',
     'src/core/org/organize/close.action.ts closeStay': 'the options waitsOnHim reads (tasks by id): not a thread\'s list',
     'src/core/org/organize/guards.ts decisionHold': 'the options waitsOnHim reads (tasks by id): not a thread\'s list',
     'src/core/org/own-card-asks.ts ownCardsBeside': 'a card\'s own list, read for whether its words may be told (mayRead): stored nowhere',

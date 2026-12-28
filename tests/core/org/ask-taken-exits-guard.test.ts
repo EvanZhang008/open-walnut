@@ -81,7 +81,6 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'closed.by:agent': { threads: () => [closed({ by: 'agent' })], held: null },
   'closed.reacted': { threads: () => [closed({ reacted: true })], held: 'his_close' },
   'closed.settled:chat': { threads: () => [closed({ settled: 'chat' })], held: 'his_close' },
-  // The Organize key's close (organize/close.action.ts): a close by rule, whoever pressed the key. It is never his word on the decision.
   'closed.settled:organize': { threads: () => [closed({ how: 'acked', settled: 'organize', why: 'You have seen every reply.', pressedBy: 'human' })], held: null },
   'closed.onHisWord': { threads: () => [closed({ onHisWord: { quote: 'drop it' } })], held: 'his_close' },
   'closed.told': { threads: () => [closed({ told: true })], held: null },
@@ -129,7 +128,6 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/news-opens-card.ts': ['state:answered'],
   'src/core/org/one-decision-answered.ts': ['his message after the ask'],
   // It counts the group a copy with nothing left for him would be in, and stores no thread: no exit.
-  'src/core/org/organize/close.action.ts': ['closed.settled:organize'],
   'src/core/org/reply-card-decision.ts': ['state:answered'],
   'src/core/org/thread-ack-undo.ts': ['state:answered'],
   'src/core/org/thread-back-to-him.ts': ['state:working'],

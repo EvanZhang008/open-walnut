@@ -63,7 +63,6 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/thread-settle.ts': { n: 1, what: 'Walnut closes a thread with nothing left for him' },
   'src/core/org/thread-supersede.ts': { n: 1, what: 'an ask a new ask replaces, nothing on its card still his (its decision lives on in the new one)' },
   'src/core/org/thread-complete-close.ts': { n: 1, what: 'Walnut closes a completed task\'s answered thread into Done with its reason (threads_complete_task_closes)' },
-  'src/core/org/organize/close.action.ts': { n: 1, what: 'the Organize key closes a thread whose every reply he has seen and that waits on no one, at his press (threads_organize): closeFile asks closeStay first, and the three rules are checked on the result (organize/guards.ts)' },
   'src/core/topics/topic-post.ts': { n: 1, what: 'a topic post, not a thread' },
   'src/utils/write-gate.ts': { n: 2, what: 'a write gate, not a thread' },
 };
@@ -79,9 +78,7 @@ const PATCH_DOORS: Record<string, { n: number; what: string; rule?: RegExp }> = 
 /**
  * Each close Walnut makes by itself (a close stored whole by `agent`, no op or route of a node or of
  * his asking for it), and the passes that run it: `[file, call]`, each file making that call. A new
- * automatic close fails here until it names the pass that runs it. The Organize key's close is
- * listed too: it is a close by rule written `by: 'agent'` (never his Acknowledge), run only by its
- * action at his press (closeFile, which asks closeStay first).
+ * automatic close fails here until it names the pass that runs it.
  */
 const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string, string]> }> = {
   'src/core/org/thread-settle.ts': { n: 1, via: [['src/core/org/thread-settle-run.ts', 'settleFile'], ['src/core/org/thread-settle-run.ts', 'doneDayFile']] },
@@ -90,7 +87,6 @@ const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string
   'src/core/org/held-thread-model.ts': { n: 1, via: [['src/core/org/letter-thread-model.ts', 'settleHeldThread'], ['src/core/org/held-his-words.ts', 'settleHeldThread']] },
   'src/core/org/thread-ended.ts': { n: 1, via: [['src/core/org/thread-answers.ts', 'closeEndedThreads']] },
   'src/core/org/thread-ack.ts': { n: 1, via: [['src/core/org/thread-ack.ts', 'ackPlace']] },
-  'src/core/org/organize/close.action.ts': { n: 1, via: [['src/core/org/organize/close.action.ts', 'closeFile']] },
   'src/core/org/thread-complete-close.ts': { n: 1, via: [['src/core/org/thread-complete-close-run.ts', 'completeCloseFile'], ['src/core/org/thread-follow.ts', 'closeCompletedTaskThreads'], ['src/core/user-status-sync.ts', 'noteCompleteClosesSwitch']] },
 };
 

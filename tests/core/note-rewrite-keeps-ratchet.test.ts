@@ -217,8 +217,6 @@ describe('every hidden question and fast-model call says what its answer becomes
     'src/core/transfer/brief.ts': { kind: 'own', writes: 'the handoff brief of a transfer' },
     'src/core/sessions/step-translate.ts': { kind: 'own', writes: 'a translation of a progress line, shown where the user reads it' },
     'src/core/same-ask-meaning.ts': { kind: 'own', writes: 'a verdict: two asks are one decision' },
-    'src/core/org/thread-audit-call.ts': { kind: 'own', writes: 'verdicts on which cards are one subject (a merge they lead to carries the words: tests/core/org/thread-merge-callers-guard.test.ts)' },
-    'src/core/org/thread-readable-write.ts': { kind: 'own', writes: 'a title and summary stored beside his words, which stay as typed' },
   }
 
   const ASKS = /\b(?:fastCallText|callFastModel|requestTurnCompleteSelfReport|askSideQuestion)\(/

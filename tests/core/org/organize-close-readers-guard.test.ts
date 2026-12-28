@@ -5,8 +5,8 @@
  * reads known, each reply box in the chat says Acknowledged, the task's own thread reads as seen,
  * and a session may no longer write on the card. Organize's close is a close by RULE (every reply
  * seen, nothing waiting on anyone), whoever pressed the key: it is written `by: 'agent'` with
- * `settled: 'organize'`, and who pressed is kept apart in `pressedBy`
- * (src/core/org/organize/close.action.ts). A release that never heard of Organize reads that shape
+ * `settled: 'organize'`, and who pressed is kept apart in `pressedBy`. No version writes one since
+ * 2026-12-28 (the agent closes its own card); the ones stored are read as before. A release that never heard of Organize reads that shape
  * as a close Walnut made by itself, so his message opens the card again.
  *
  * The readers are enumerated from the source: every file under src/ and web/src/ that reads the
@@ -34,7 +34,6 @@ import { closedOnHisWord } from '../../../src/core/org/thread-report-ask.js'
 import { closedAsFinished } from '../../../src/core/org/thread-groups.js'
 import { closedKept, normalizeThreads, type OrgThread, type ThreadWriter } from '../../../src/core/org/threads-model.js'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
-import { organizeClosed } from '../../../src/core/org/organize/close.action.js'
 import { closeClass } from '../../../src/core/org/thread-benchmark-rules.js'
 import { CLOSE_WHY, organizeClosedReason } from '../../../src/core/org/organize/closed-words.js'
 
@@ -57,7 +56,6 @@ afterAll(() => { setReadsNothingRead(() => false); setChoiceReadsRead(() => fals
  */
 const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent' | 'copy'>; note: string }> = {
   'src/core/human-inbox/sign-in-card.ts': { n: 1, how: ['his'], note: 'a sign-in card he closed himself closes its letters; Organize leaves a card that names a letter alone (organize/guards.ts), and a close of its would not count as his' },
-  'src/core/org/thread-unfinished.ts': { n: 1, how: ['agent'], note: 'the count of threads closed unfinished: his own close (closedBy) is not judged; Organize\'s, by agent, is judged and counted as closed by Walnut' },
   'src/core/org/thread-view.ts': { n: 1, how: ['his'], note: 'exchangesOf ackedByHim: every answer on a card he closed reads known' },
   'src/core/org/thread-subject-pairs.ts': { n: 1, how: ['his'], note: 'seenThereAt: his close of a task\'s thread is when he read its result' },
   'src/core/org/threads-model.ts': { n: 3, how: ['not-his', 'copy'], note: 'closedKept (a finished close kept while unread), normalizeThread twice (a missing writer reads human); his reply reopens a closed card whoever closed it, so fileMessage reads no writer' },
@@ -77,7 +75,6 @@ const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent
   'src/core/org/thread-benchmark-rules.ts': { n: 2, how: ['his', 'agent'], note: 'closeClass: human is himself; agent with settled is walnut, which is where an Organize close counts' },
   'src/core/org/reply-card-decision.ts': { n: 1, how: ['copy'], note: 'closedWhy: a line on a thread another task closed names that task, never a reading of his Acknowledge' },
   'src/core/org/thread-text-said.ts': { n: 1, how: ['his'], note: 'the step old_texts: an old text on a card he closed himself was read by that close; under Organize\'s, by agent, it is read only by a mark of his' },
-  'src/core/org/organize/reopen.ts': { n: 1, how: ['agent'], note: 'organizeCloseNow: agent with settled organize is the close an Organize run made, told from every other close before a Reopen takes it back' },
 }
 
 const DIRECT = /\bclosed[?!]?\.by\b/
@@ -114,6 +111,8 @@ function readersOfClosedBy(): Record<string, number> {
   return out
 }
 
+/** The close an older version's Organize key stored (none is made since 2026-12-28; the ones there still read so). */
+const organizeClosed = (t: OrgThread, pressedBy: ThreadWriter, at: string): OrgThread => ({ ...t, closed: { how: 'acked', at, by: 'agent', settled: 'organize', why: CLOSE_WHY, pressedBy } } as OrgThread)
 let seq = 0
 const q = (min: number, asked: string, said: string, seen: boolean) => ({
   id: `tm-${(++seq).toString(16).padStart(8, '0')}`, at: ago(min), text: asked, via: 'chat', readsNothing: true,
@@ -159,11 +158,8 @@ describe('who reads the writer of a close', () => {
     expect(found, 'a reader of closed.by that is not counted here: check that Organize\'s close (by agent, settled organize, pressedBy) reads right there, then count it in READERS').toEqual(Object.fromEntries(Object.entries(READERS).map(([file, r]) => [file, r.n])))
   })
 
-  it('no file writes Organize\'s close with the presser as its writer', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'src/core/org/organize/close.action.ts'), 'utf8')
-    expect(src).toMatch(/closed: \{ how: 'acked', at, by: 'agent', settled: 'organize', why, pressedBy \}/)
-    // The shape it wrote before (`by` the caller): gone.
-    expect(src).not.toMatch(/\bby, settled: 'organize'/)
+  it('no file writes Organize\'s close any more: the agent closes its own card, in its own name', () => {
+    for (const file of sources('src')) expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).not.toMatch(/closed: \{[^}]*settled: 'organize'/)
   })
 })
 

@@ -31,7 +31,6 @@ import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { guardWrite, unseenWordsOf } from '../../../src/core/org/organize/guards.js'
 import { sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { cardRefusal, pairRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { asStored } from '../../../src/core/org/thread-merge-keeps.js'
 import { releaseModule } from '../../helpers/release-threads-reader.js'
 
@@ -210,15 +209,10 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     })
   }
 
-  it('the thread that came back is marked split out, so no check proposes or joins the pair again', () => {
+  it('the thread that came back is marked split out', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const back = roundTrip(unmergeThread(merged, B, A, 'human', at(110))!.file)
     expect(of(back, A).splitOut).toBe(at(110))
-    expect(cardRefusal(of(back, A), T0 + 111 * 60_000)).toBe('split_out')
-    expect(pairRefusal(of(back, A), of(back, B), T0 + 111 * 60_000)).toBe('split_out')
-    // The merge it undoes was allowed.
-    const before = roundTrip(file(heaterAgain(), heaterNight()))
-    expect(pairRefusal(of(before, A), of(before, B), T0 + 99 * 60_000)).not.toBe('split_out')
   })
 
   it('the kept thread\'s fields go back in the groups that belong together: never a summary written since under the state before the merge', () => {

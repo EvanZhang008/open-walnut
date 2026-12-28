@@ -14,7 +14,6 @@ import path from 'node:path'
 import { acyclic, branchesAfterMerge, branchesAfterUnmerge, branchFor, nameParent, parentsKept, renameParent, splitBranch, WALNUT_PLACES, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { isGroupThread, layerTree, linesOf, openSubCards, rootParents, threadParents, withOpenSubCards } from '../../../src/core/org/thread-layers-view.js'
-import { applyAutoPlans } from '../../../src/core/org/thread-layers-auto-rules.js'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
 import { CLOSED_KEEP_MS, CLOSED_KEPT, mergeThreads, normalizeThreads, splitThreadMessage, sweepClosed, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -338,25 +337,22 @@ describe('what is read of one thread is its own line of the tree', () => {
 })
 
 /**
- * His no is final (rule 10, experiment threads_layers_auto): every writer that moves a thread off its
- * parent by his hand, or off a parent Walnut placed by anyone's, records it on the thread, and
- * Walnut's own writer (applyAutoPlans) never places a thread he took out, nor one whose parent a
- * session, he or a split gave it, nor one that is a parent itself. A parent that reads as Walnut's
- * is written only with Walnut's key (WALNUT_PLACES): every writer of branchOf ends in withBranch or
- * is listed in WRITERS above, withBranch refuses such a parent without the key however it is spelled,
- * and the key's holders are listed here.
+ * His no is final (rule 10): every writer that moves a thread off its parent by his hand, or off a parent
+ * an older Walnut placed by anyone's, records it on the thread. A parent that reads as Walnut's is written
+ * only with Walnut's key (WALNUT_PLACES): every writer of branchOf ends in withBranch or is listed in
+ * WRITERS above, withBranch refuses such a parent without the key however it is spelled, and the key's
+ * holders are listed here. None of them places a thread on a reading of Walnut's own (2026-12-28).
  */
-describe('his no is final, and Walnut writes its parents in one place', () => {
+describe('his no is final, and only an undo puts a parent of Walnut\'s back', () => {
   /** Who holds Walnut's key, and why. A new holder fails here until it is listed. */
   const KEY_HOLDERS: Record<string, string> = {
     'src/core/org/thread-layers.ts': 'the key itself, and withBranch and nameParent, which ask for it',
-    'src/core/org/thread-layers-auto-rules.ts': 'applyAutoPlans: Walnut\'s one writer of its own parents',
     'src/core/org/thread-change-undo.ts': 'regrouped: his Undo of a move puts back the parent Walnut had given the thread before it, as Walnut\'s (by him alone)',
     'src/core/org/threads-store.ts': 'patchThread: the Undo of a take-out puts Walnut\'s placement back as it was (the route takes via walnut only with by Walnut)',
   }
   it('only the listed holders use Walnut\'s key', () => {
     const found = walk('src').filter((f) => fs.readFileSync(f, 'utf8').split('\n').some((l) => !/^\s*(\/\/|\*)/.test(l) && /\bWALNUT_PLACES\b/.test(l)))
-    expect(found.sort(), 'a new writer of Walnut\'s own parents: go through applyAutoPlans (thread-layers-auto-rules.ts), which places at depth 1 and keeps his no').toEqual(Object.keys(KEY_HOLDERS).sort())
+    expect(found.sort(), 'a new writer of Walnut\'s own parents: the agent that keeps the Threads places them itself (branch_of)').toEqual(Object.keys(KEY_HOLDERS).sort())
   })
 
   it('a parent that reads as Walnut\'s is refused without the key, however it is spelled', () => {
@@ -368,10 +364,10 @@ describe('his no is final, and Walnut writes its parents in one place', () => {
       { id: a.id, by: 'agent', at: AT },
       { id: a.id, by: 'human', at: AT, via: spelled },
     ] as ThreadBranchOf[]) {
-      expect(() => withBranch(file([a, c]), c.id, branch, { by: 'agent', at: AT }), JSON.stringify(branch)).toThrow(/Only Walnut's own reading/)
+      expect(() => withBranch(file([a, c]), c.id, branch, { by: 'agent', at: AT }), JSON.stringify(branch)).toThrow(/not put under a parent as Walnut's/)
       expect(withBranch(file([a, c]), c.id, branch, { by: 'agent', at: AT, walnut: WALNUT_PLACES }).threads.find((t) => t.id === c.id)?.branchOf?.id).toBe(a.id)
     }
-    expect(() => nameParent(file([a, c]), 'Orchard', [c.id], 'agent', AT, spelled)).toThrow(/Only Walnut's own reading/)
+    expect(() => nameParent(file([a, c]), 'Orchard', [c.id], 'agent', AT, spelled)).toThrow(/not put under a parent as Walnut's/)
     // A session's own parent needs no key.
     expect(withBranch(file([a, c]), c.id, { id: a.id, by: 'agent', at: AT, via: 'said' }, { by: 'agent', at: AT }).threads.find((t) => t.id === c.id)?.branchOf?.via).toBe('said')
   })
@@ -390,29 +386,4 @@ describe('his no is final, and Walnut writes its parents in one place', () => {
     expect(withBranch(file([mine, walnuts]), mine.id, null, { by: 'human', at: AT }).threads.find((t) => t.id === mine.id)?.branchRefused).toBeUndefined()
   })
 
-  it('Walnut\'s writer places none of a refused, a final, or a parent thread, and always at depth 1', () => {
-    // The node's own subjects, no words of his (a thread of his words is placed by the agent alone: mayAutoPlace).
-    const own = { messages: [] }
-    const a = thread('Apple trees', own); const b = thread('Pear trees', own)
-    const refused = thread('Ladders', { ...own, branchRefused: { at: AT, apart: [] } })
-    const said = thread('Prune the pears', { ...own, branchOf: { ...under(b), via: 'said' } })
-    const split = thread('Pick the pears', { ...own, branchOf: { ...under(b), via: 'split' } })
-    const x = thread('Water the trees', own)
-    const f = file([a, b, refused, said, split, x])
-    const r = applyAutoPlans(f, [{ under: a.id, threads: [refused.id, said.id, split.id, b.id, x.id], why: '' }], AT)
-    // b is a parent (said and split hang under it); only x goes, under a.
-    expect(r.placed).toEqual([{ parent: a.id, threads: [x.id] }])
-    expect(chain(r.file, x.id)).toEqual([a.id])
-    // Under a branch: on its root.
-    const r2 = applyAutoPlans(f, [{ under: said.id, threads: [x.id], why: '' }], AT)
-    expect(chain(r2.file, x.id)).toEqual([b.id])
-    // Under a thread three levels down, and into a parent that only groups: right under the top each time.
-    const deep = thread('Loppers', { branchOf: { ...under(said), via: 'said' } })
-    expect(chain(applyAutoPlans({ ...f, threads: [...f.threads, deep] }, [{ under: b.id, threads: [x.id], why: '' }], AT).file, x.id)).toEqual([b.id])
-    const y = thread('Rake the leaves', own)
-    const g = applyAutoPlans(file([x, y, refused]), [{ name: 'Orchard', threads: [x.id, y.id], why: '' }], AT)
-    const z = thread('Net the cherries', own)
-    const more = applyAutoPlans({ ...g.file, threads: [...g.file.threads, z] }, [{ under: g.placed[0]!.parent, threads: [z.id], why: '' }], AT)
-    expect(chain(more.file, z.id)).toEqual([g.placed[0]!.parent])
-  })
 })

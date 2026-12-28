@@ -1,61 +1,42 @@
 /**
  * Organize on the Threads page (experiment threads_organize; web/src/components/org/ThreadOrganize*.tsx,
  * thread-organize-model.ts, thread-organize-run.ts, useThreadOrganize.ts): the key at the top of a
- * node's Threads, its menu, a run, the merges, the prompt dialog and the Outdated mark.
+ * node's Threads, its menu, a press, the merges, the prompt dialog and the Outdated mark. A press
+ * changes no card: it sends one message to each agent that keeps the cards, and the agent decides
+ * (2026-12-28; before that Organize combined, closed and merged the cards itself).
  * Walked as he uses it, on a lead's Threads on the Org page, with every flag production has on, on
  * invented garden threads. Everything is seeded before the server's first read of the node; every
- * later change goes through the server's own routes. The test server makes no model call: a compact's
- * words are the newest reply's, a close closes every thread the rule allows, and a merge
- * reads "Not sure" with what the finder saw (the "Sure" wording is walked in
- * tests/web/thread-organize-render.test.ts and, on the server, tests/e2e/thread-organize.test.ts).
+ * later change goes through the server's own routes.
  *
  *   1. the switch off: no bar, no key, no Outdated mark;
- *   2. the menu: one row per action with what it would touch (the server's preview), "View prompt" a
- *      stop of its own for Tab and the arrows, the foot's line, Escape gives the focus back to the key.
- *      A preview the server could not finish in time (its cut answer is made up at the page's
- *      network: the deadline cuts only a node far larger than this seed): a 0 says "Could not count
- *      in time" and can be pressed, one line says the counts were not finished, and the confirms
- *      never say "Nothing to do" or "No request" for it;
- *   3. Compact replies alone: the combined boxes appear, the result says the numbers, nothing is read;
- *      the changes are behind "Each change (n)"; Undo on a row and Undo all bring the boxes back. A
- *      thread whose replies were combined again since (through the server's routes): its Undo names
- *      the record this run wrote, the server refuses it, the row says so with no key and the newer
- *      record stays. What he undid stays undone: the preview no longer counts those threads;
- *   4. Close threads you have seen: only the threads whose every reply he has seen close (one with an
- *      unread reply and a snoozed one stay), the result lists them behind "Show all", Reopen brings
- *      one back. A new run over this result asks once first (its undo rows would go). A thread he
- *      reopened on its card and then closed himself, the result still open: its row says "You closed
- *      it since" and Undo all leaves his close alone. A thread he closed from ANOTHER browser
- *      context while this page's list is stale (its reads held): the row still offers Reopen, the
- *      server refuses it, and the row says the server's sentence with no key; his close stands. On a
- *      page opened anew a closed card says Organize closed it;
- *   5. Merge: with no model the run is sure of nothing, so it merges nothing and says which pairs stay
- *      apart; no key here merges. A merge a session made is on the card it went into and in the menu's
- *      "Merges" row, and its Undo gives the merged thread back as ONE card under its own id, with its
- *      summary line, and no "Merged into" row in Closed;
- *   6. a send that was not delivered to an agent (the step's two answers are made up at the page's
- *      network, nothing reaches the server): the agent is named with a Retry, which asks again
- *      under the SAME run id;
- *   7. Run all four (the node has filed an update on two cards since, so each holds two replies he
- *      has not seen: the threads whose compact he undid above are left alone): the confirm, the
- *      progress, Stop while the first step runs, the result says the
- *      request was not sent, "Run the other 3" goes on and the request goes out ONCE (the same run
- *      id asked again of the server answers `already` and the agent's session holds one request);
- *      the result is short (the changes closed) and fits a 900 px window, then opened;
- *   8. the prompt: view, edit, save (the next read of the actions has it), reset; a text too long is
+ *   2. the menu: one row per action with whom it would ask (the server's preview), "View prompt" a
+ *      stop of its own for Tab and the arrows, the foot's line, Escape gives the focus back to the key;
+ *   3. a preview the server could not finish in time (its cut answer is made up at the page's network:
+ *      the deadline cuts only a node far larger than this seed): a 0 says "Could not count in time"
+ *      and can be pressed, and the confirms never say "Nothing to do" for it;
+ *   4. a thread Organize closed itself, before it asked the agents, still says so on its closed card
+ *      and its own Reopen brings it back;
+ *   5. a merge a session made is on the card it went into and in the menu's "Merges" row, and its Undo
+ *      gives the merged thread back as ONE card under its own id, with its summary line, and no
+ *      "Merged into" row in Closed;
+ *   6. a message that was not delivered to an agent (both answers are made up at the page's network,
+ *      nothing reaches the server): the agent is named with a Retry, which asks again under the SAME
+ *      run id;
+ *   7. the prompt: view, edit, save (the next read of the actions has it), reset; a text too long is
  *      refused in the server's words with the draft kept; an emptied field cannot be saved; an
  *      unsaved draft survives closing the dialog;
- *   9. an Outdated thread (set through the server's route): the mark and its sentence on the card;
+ *   8. an Outdated thread (set through the server's route): the mark and its sentence on the card;
  *      taken off with an empty why;
- *  10. the two other hosts of the list, the session's Threads pane and the Threads only view, on a
+ *   9. the two other hosts of the list, the session's Threads pane and the Threads only view, on a
  *      task with no org role (a lead's Threads are on the Org page): the key opens the menu from the
- *      keyboard, the menu stays in the window, and a run's panel is readable in the narrow pane (the
- *      second walk combines replies of its own: what the first one undid stays apart);
- *  11. 390 px wide and dark, the list scrolled: the menu never leaves the view and nothing of the
- *      panel runs out sideways; the stale cards were asked within the hour, so the confirm promises
- *      no request and the run leaves the step that sends out; stills of the menu, the confirm, the
- *      progress, the stopped and the full result, the prompt dialog and the Outdated
- *      card (ORGANIZE_STILLS);
+ *      keyboard, the menu stays in the window, and a press's panel is readable in the narrow pane;
+ *  10. 390 px wide and dark, the list scrolled: the menu never leaves the view and nothing of the
+ *      panel runs out sideways; stills of the menu, the confirm, the message on its way, the result,
+ *      the prompt dialog and the Outdated card (ORGANIZE_STILLS);
+ *  11. Run all four, for real: the confirm names the agents and says it cannot be taken back, Cancel
+ *      sends nothing, Send puts ONE message in each agent's session with every pressed action in it,
+ *      the panel says whom it asked, no card changed and nothing was marked read, the same run id
+ *      asked again sends nothing, and a press right after finds nothing left to ask;
  *  12. the sweep on beside it (threads_sweep on the page; on the server, held for this test alone,
  *      the sweep's switch; the cards it counts are posted after that): the list has ONE bar row, the
  *      sweep's count at its left and the Organize key at the row's right end, its keys line holding
@@ -71,16 +52,14 @@ import { expectDialogHeadLine, expectDialogInset } from './dialog-title'
 import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { firstTurnOver, removeTask, send } from './thread-reply-card-helpers'
-import { SEPARATE, STAMP, WHY, call } from './threads-hold-changes'
+import { STAMP, call } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { KEYS_BESIDE, firstLineOf, firstLineSays, keysBesideFirstLine } from './thread-clear-all-top-helpers'
 import { nodeOpens } from './thread-sweep-helpers'
-import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
-import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
-import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
+import { PROD, cardSel, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
+import { NONE_SEEN_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, askToWords, confirmSendWords, countOf, previewWords } from '../../../web/src/components/org/thread-organize-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 import type { OrganizeActionId, OrganizePreview } from '../../../web/src/api/org-organize'
-import { choiceOptions } from '../../helpers/choice-card'
 import { storedThreads } from '../../helpers/numbered-threads.js'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -92,10 +71,6 @@ const FLAGS = [...PROD, 'threads_compact', 'threads_organize']
 /** What the routes and the reads need of the server; the page's own flags are pinned per test. */
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true }
 const ACTIONS: OrganizeActionId[] = ['compact', 'close', 'merge', 'stale']
-/** What the seed gives Compact: the frame's two answers, the barrel's three, and on the heater and the tap cards one answer beside the card's own reply. */
-const COMPACTS = { threads: 4, replies: 9 }
-/** What the run of all four combines: the two cards the node files an update on first (one answer and that update each). */
-const LATER_COMPACTS = { threads: 2, replies: 4 }
 const made: string[] = []
 const lead = { task: '', sid: '' }
 /** A task of the project with no org role that keeps Threads: the session's Threads pane and the Threads only view are its (a lead's are on the Org page). */
@@ -112,7 +87,6 @@ const T = {
   gauge: tid('e1'), seeds: tid('e2'), vine: tid('e3'), rhubarb: tid('e4'),
   bench: tid('f1'), trellis: tid('f2'), cloche: tid('f3'), barrow: tid('f4'),
 } as const
-const SEEN = [T.hedge, T.mower, T.apples, T.receipt, T.hinge]
 const TITLE: Record<string, string> = {
   [T.frame]: 'Cold frame', [T.barrel]: 'Rain barrel',
   [T.hedge]: 'Hedge trimming', [T.mower]: 'Lawn mower blade', [T.apples]: 'Apple harvest', [T.receipt]: 'Seed receipt', [T.hinge]: 'Shed door hinge',
@@ -135,8 +109,6 @@ const q = (min: number, asked: string, said: string, seen = false) => ({
 const thread = (id: string, messages: unknown[], extra: Record<string, unknown> = {}, idle = 90) => ({ id, title: TITLE[id]!, titled: true, state: 'answered', createdAt: ago(idle + 600), updatedAt: ago(idle), messages, ...extra })
 
 interface Stored { id: string; title: string; state: string; closed?: { settled?: string; why?: string; by?: string; at?: string }; mergedInto?: { id: string }; compact?: { parts: unknown[]; at?: string; undone?: true }; outdated?: { why: string }; snoozed?: unknown; messages: Array<{ id: string; readAt?: string; mergedFrom?: string }> }
-/** Its replies are combined now: a compact he undid stays on the thread as a record with `undone`, never drawn. */
-const combined = (t: Stored): boolean => !!t.compact && !t.compact.undone
 async function threads(request: APIRequestContext, node = lead.task): Promise<Stored[]> {
   return ((await (await request.get(`/api/v1/tasks/${node}/threads`)).json()) as { threads?: Stored[] }).threads ?? []
 }
@@ -147,17 +119,10 @@ async function stored(request: APIRequestContext, id: string): Promise<Stored> {
 }
 const readIds = (t: Stored) => t.messages.filter((m) => m.readAt).map((m) => m.id)
 const preview = async (request: APIRequestContext) => (await (await request.get(`/api/v1/org/organize/preview?node=${lead.task}`)).json()) as OrganizePreview
-/**
- * The node files its own update on a card, through the thread's own write, as its session. On a card
- * that holds one answer he has not seen, that makes two replies for him to read: what Compact combines.
- */
-async function nodeUpdate(request: APIRequestContext, node: { task: string; sid: string }, id: string, words: string): Promise<void> {
-  await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { reply: words, state: 'answered' }, node.sid)
-}
-/** How many times the lead's session holds the request Organize sends its agent. */
-async function requestsHeld(request: APIRequestContext): Promise<number> {
-  const history = JSON.stringify(await (await request.get(`/api/sessions/${lead.sid}/history`)).json())
-  return history.split('The cards:').length - 1
+/** How many times a session holds the message Organize sends its agent. */
+async function requestsHeld(request: APIRequestContext, sid = lead.sid): Promise<number> {
+  const history = JSON.stringify(await (await request.get(`/api/sessions/${sid}/history`)).json())
+  return history.split('asked for your cards to be tidied').length - 1
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -172,21 +137,22 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Allotment work ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  // The lead's agent, idle between turns: the one the stale request goes to. Its first turn is over before he reads the
+  // The lead's agent, idle between turns: the one a press asks. Its first turn is over before he reads the
   // threads below, so the ones he has read all of are still open (Walnut closes them at the end of its next one).
   lead.sid = await firstTurnOver(request, walnutHome, lead.task)
   await expect.poll(async () => ((await (await request.get(`/api/sessions/${lead.sid}`)).json()).session?.process_status ?? ''), { timeout: 90_000 }).not.toBe('running')
   seededAt = Date.now()
   const seed = [
-    // Replies he has not seen, two and three under one thread: what Compact combines.
+    // Replies he has not seen, two and three under one thread: what the agent is asked to combine.
     thread(T.frame, [q(260, 'Is the cold frame built?', 'The frame is half built.'), q(250, 'And now?', 'The cold frame is built, 2 panes are still missing.')]),
     thread(T.barrel, [q(248, 'Is the rain barrel full?', 'It is half full.'), q(246, 'After the storm?', 'Full, and the overflow runs to the pond.'), q(244, 'Does the lid fit?', 'The lid fits; one clip is loose.')]),
-    // Every reply seen and nothing waiting on anyone: what Close closes.
+    // Every reply seen and nothing waiting on anyone: what the agent is asked to close.
     thread(T.hedge, [q(300, 'Is the hedge cut?', 'The hedge is cut.', true)]),
     thread(T.mower, [q(298, 'Is the blade sharp?', 'The blade is sharpened.', true)]),
     thread(T.apples, [q(296, 'When do we pick the apples?', 'We pick them next Saturday.', true)]),
     thread(T.receipt, [q(294, 'Where is the seed receipt?', 'It is in the shed drawer.', true)]),
-    thread(T.hinge, [q(292, 'Is the shed door hinge fixed?', 'The hinge is oiled and tight.', true)]),
+    // Closed by the Organize key itself, as it did until 2026-12-28.
+    thread(T.hinge, [q(292, 'Is the shed door hinge fixed?', 'The hinge is oiled and tight.', true)], { closed: { how: 'acked', at: ago(60), by: 'agent', settled: 'organize', why: 'Every reply seen; nothing waits on anyone' } }),
     // One reply he has not seen: never closed. Seen, but he snoozed it: never closed either.
     thread(T.pond, [q(280, 'Is the liner sound?', 'The liner has one small tear, patched today.')]),
     thread(T.tyre, [q(278, 'Is the wheelbarrow tyre flat?', 'The tyre is pumped up.', true)], { snoozed: { until: new Date(seededAt + 3 * DAY * 60_000).toISOString(), at: ago(100), by: 'human' } }),
@@ -201,9 +167,7 @@ test.beforeAll(async ({ request }) => {
     // Nothing moved on them for four days, and he has not reacted to their reply: stale.
     thread(T.gauge, [q(5 * DAY, 'What did the rain gauge read?', 'It read 12 mm last week.')], {}, 4 * DAY),
     thread(T.seeds, [q(6 * DAY, 'Are the seeds ordered?', 'The bean seeds are ordered.')], {}, 4 * DAY),
-    // One answer he has not seen on each and no update of the node yet: nothing to combine until the
-    // node files one (the run of all four). A compact he undid is not combined again by Organize, so
-    // the run of all four gets replies of its own.
+    // One answer he has not seen on each, and nothing more.
     thread(T.vine, [q(140, 'Is the grape vine pruned?', 'The vine is pruned back to two buds.')]),
     thread(T.rhubarb, [q(138, 'Are the rhubarb crowns split?', 'Three crowns are split and replanted.')]),
   ]
@@ -228,8 +192,6 @@ async function openList(page: Page, v: View = V, flags: readonly string[] = FLAG
 const key = (page: Page) => page.getByTestId('org-rail').getByTestId('thread-organize-key')
 const panel = (page: Page) => page.getByTestId('org-rail').getByTestId('thread-organize-panel')
 const row = (menu: Locator, id: OrganizeActionId) => menu.locator(`[data-organize-row="${id}"]`)
-const step = (page: Page, id: OrganizeActionId) => panel(page).locator(`[data-testid="thread-organize-step"][data-action="${id}"]`)
-const combinedOf = (card: Locator) => card.locator('[data-testid="org-thread-entry"][data-combined]')
 /** The menu, open and read. */
 async function openMenu(page: Page): Promise<Locator> {
   await key(page).click()
@@ -238,29 +200,14 @@ async function openMenu(page: Page): Promise<Locator> {
   await expect(menu.getByTestId('thread-organize-row')).toHaveCount(ACTIONS.length, { timeout: 30_000 })
   return menu
 }
-/** Run one action from its row and wait for the run to end. */
-async function runOne(page: Page, id: OrganizeActionId): Promise<Locator> {
-  const menu = await openMenu(page)
-  await row(menu, id).getByTestId('thread-organize-run').click()
-  await expect(menu).toHaveCount(0)
-  await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 120_000 })
-  return panel(page)
-}
-/** The rows of what a run changed, open ("Each change (n)" is closed when the run ends). */
-async function openEach(result: Locator): Promise<void> {
-  const each = result.getByTestId('thread-organize-each')
-  if ((await each.getAttribute('aria-expanded')) !== 'true') await each.click()
-  await expect(result.getByTestId('thread-organize-each-list')).toBeVisible()
-}
 /** No raw thread id is on screen in `el` (a refusal names a thread by its title). */
 async function noThreadId(el: Locator): Promise<void> {
   expect((await el.innerText()).match(/\bth-[0-9a-f]{4,}/g) ?? [], 'thread ids in the text').toEqual([])
 }
-/** The head's note ("0 of 4 done") is on one line, never broken inside. */
-async function noteOnOneLine(root: Locator): Promise<void> {
-  const lines = await root.locator('.org-organize-panel-said > .org-organize-panel-note').evaluate((el) => new Set(Array.from(el.getClientRects()).map((r) => Math.round(r.top))).size)
-  expect(lines, 'the lines the head note is drawn on').toBe(1)
-}
+/** The names of the menu's actions, as its rows and the confirms say them. */
+const NAMES: Record<OrganizeActionId, string> = { compact: 'Compact replies', close: 'Close threads you have seen', merge: 'Merge threads on one subject', stale: 'Bring stale cards up to date' }
+/** The question before one action is sent. */
+const askOf = (page: Page, id: OrganizeActionId): Locator => page.getByRole('dialog', { name: `${NAMES[id]}?` })
 /** Is the box wholly inside the window? */
 async function inWindow(page: Page, el: Locator): Promise<{ ok: boolean; box: string }> {
   const b = (await el.boundingBox())!
@@ -285,12 +232,6 @@ async function scrollList(page: Page, to = 0): Promise<void> {
   }, to)
   await framesDrawn(page, 6)
 }
-/** No step's name is squeezed by what the step did: each keeps a width a few words fit in. */
-async function namesReadable(page: Page): Promise<void> {
-  const widths = await panel(page).locator('.org-organize-step-name').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().width)))
-  expect(widths.length).toBe(ACTIONS.length)
-  for (const w of widths) expect(w, `a step's name is ${w} px wide`).toBeGreaterThanOrEqual(90)
-}
 /** Every folded group of the list open, so a card anywhere in it is drawn. */
 async function openGroups(page: Page): Promise<void> {
   const rail = page.getByTestId('org-rail')
@@ -310,7 +251,7 @@ test('the switch off: no bar, no key', async ({ page }) => {
   await expect(page.getByTestId('org-thread-outdated')).toHaveCount(0)
 })
 
-test('the menu: a row per action with what it would touch, View prompt its own stop, Escape back to the key', async ({ page, request }) => {
+test('the menu: a row per action with whom it would ask, View prompt its own stop, Escape back to the key', async ({ page, request }) => {
   await openList(page)
   // The bar is the first row of the list, and the key is in it.
   await expect(page.locator('[data-testid="org-threads"] > [data-thread-list-bar]')).toHaveCount(1)
@@ -329,9 +270,9 @@ test('the menu: a row per action with what it would touch, View prompt its own s
     await expect(row(menu, id).getByTestId('thread-organize-run')).toBeEnabled()
     await expect(row(menu, id).getByTestId('thread-organize-view-prompt')).toHaveText('View prompt')
   }
-  // Two and three answers he has not seen, and two cards whose own reply stands beside one such answer.
-  expect(said.compact).toEqual(COMPACTS)
-  await expect(row(menu, 'compact').getByTestId('thread-organize-count')).toHaveText('9 replies in 4 threads')
+  // One agent keeps every card here; two of them hold several answers he has not seen, two one such answer beside the card's own reply.
+  await expect(row(menu, 'compact').getByTestId('thread-organize-count')).toHaveText('1 agent · 4 cards')
+  for (const id of ACTIONS) expect(said[id].agents, id).toBe(1)
   await expect(menu.getByRole('menuitem', { name: 'View prompt: Compact replies' })).toHaveCount(1)
   await expect(menu.getByTestId('thread-organize-run-all')).toContainText('Run all four…')
   await expect(menu.getByTestId('thread-organize-foot')).toHaveText(NONE_SEEN_WORDS)
@@ -368,10 +309,11 @@ test('a preview the server could not finish in time: a 0 says so and can be pres
   await openList(page)
   // The server's deadline cuts a preview only on a node far larger than this seed, so its cut answer
   // is made up here, at the page's network: the close count finished, every other action answered 0
-  // for all of its counts, and `partial`. The shape is the route's own (src/core/org/organize/preview.ts).
+  // for all of its counts, and `partial`. The shape is the route's own (src/core/org/organize/ask.ts).
   const whole = await preview(request)
   const isPreview = (url: URL) => url.pathname === '/api/v1/org/organize/preview'
-  await page.route(isPreview, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ compact: { threads: 0, replies: 0 }, close: whole.close, merge: { pairs: 0 }, stale: { agents: 0, cards: 0, unreached: 0 }, partial: true }) }))
+  const none = { agents: 0, cards: 0, unreached: 0 }
+  await page.route(isPreview, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ compact: none, close: whole.close, merge: none, stale: none, all: whole.close, who: { close: whole.who?.close, all: whole.who?.close }, partial: true }) }))
   const menu = await openMenu(page)
   for (const id of ['compact', 'merge', 'stale'] as const) {
     await expect(row(menu, id).getByTestId('thread-organize-count')).toHaveText(UNCOUNTED_WORDS)
@@ -385,7 +327,7 @@ test('a preview the server could not finish in time: a 0 says so and can be pres
   await expect(menu.getByTestId('thread-organize-run-all')).not.toHaveAttribute('aria-disabled', 'true')
   expect((await inWindow(page, menu)).ok).toBe(true)
   await still(page, menu, 'menu-partial-1280-light')
-  // "Run all four…": the confirm says the counts were not finished, keeps all four steps, and does not promise "no request".
+  // "Run all four…": the confirm says the counts were not finished and keeps all four actions.
   await menu.getByTestId('thread-organize-run-all').click()
   const dialog = page.getByRole('dialog', { name: 'Run all four?' })
   await expect(dialog).toBeVisible()
@@ -393,15 +335,14 @@ test('a preview the server could not finish in time: a 0 says so and can be pres
   for (const id of ['compact', 'merge', 'stale'] as const) await expect(dialog.locator(`.org-organize-confirm-steps > li[data-action="${id}"]`)).toContainText(UNCOUNTED_WORDS)
   await expect(dialog).not.toContainText('Nothing to do')
   await expect(dialog.getByTestId('thread-organize-confirm-partial')).toHaveText(PARTIAL_NOTE)
-  await expect(dialog.getByTestId('thread-organize-confirm-send')).toContainText('how many could not be counted in time')
-  await expect(dialog.getByTestId('thread-organize-confirm-send')).not.toContainText('No request')
+  await expect(dialog.getByTestId('thread-organize-confirm-send')).toHaveText(confirmSendWords('all', { ...whole, all: whole.close }))
   await still(page, dialog.locator('.app-modal'), 'confirm-partial-1280-light')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(panel(page)).toHaveCount(0)
-  // A cut row is pressed: the one that sends asks first, and its question names no made-up number.
+  // A cut row is pressed: its question names no made-up number.
   await row(await openMenu(page), 'stale').getByTestId('thread-organize-run').click()
-  const ask = page.getByRole('dialog', { name: 'Send the request to agents?' })
+  const ask = askOf(page, 'stale')
   await expect(ask).toBeVisible()
   await expect(ask).toContainText('how many could not be counted in time')
   await expect(ask).not.toContainText('about 0 agents')
@@ -414,267 +355,31 @@ test('a preview the server could not finish in time: a 0 says so and can be pres
   expect(await preview(request)).toEqual(whole)
 })
 
-test('Compact replies alone: the combined boxes, the numbers, Undo and Undo all', async ({ page, request }) => {
+test('a thread Organize closed itself before it asked the agents says so on its closed card, and comes back by its own Reopen', async ({ page, request }) => {
   await openList(page)
-  const frame = await openCard(page, T.frame)
-  await expect(boxesOf(frame)).toHaveCount(2)
-  const result = await runOne(page, 'compact')
-  await expect(key(page)).toBeFocused()
-  await expect(result.getByTestId('thread-organize-head')).toContainText('Combined 9 replies into 4.')
-  await expect(step(page, 'compact')).toHaveAttribute('data-mark', 'done')
-  await expect(step(page, 'compact').getByTestId('thread-organize-step-words')).toHaveText('Combined 9 replies into 4')
-  // The cards: one combined box each, and nothing read by it.
-  await expect(combinedOf(frame)).toHaveAttribute('data-combined', '2', { timeout: 30_000 })
-  await expect(combinedOf(await openCard(page, T.barrel))).toHaveAttribute('data-combined', '3')
-  expect((await stored(request, T.frame)).compact?.parts.length).toBe(2)
-  expect((await stored(request, T.barrel)).compact?.parts.length).toBe(3)
-  expect(readIds(await stored(request, T.frame))).toEqual([])
-  expect(readIds(await stored(request, T.barrel))).toEqual([])
-  // Beside Undo all what it takes back, before any press; the changes behind "Each change (4)", closed when the run ends.
-  await expect(result.getByTestId('thread-organize-undo-note')).toHaveText('Undoes 4 compacts.')
-  await expect(result.getByTestId('thread-organize-each')).toHaveText(eachChangeWords(COMPACTS.threads, 0))
-  await expect(result.getByTestId('thread-organize-each')).toHaveAttribute('aria-expanded', 'false')
-  await expect(result.locator('[data-testid="thread-organize-compact"]')).toHaveCount(0)
-  await openEach(result)
-  await expect(result.locator('[data-testid="thread-organize-compact"]')).toHaveCount(COMPACTS.threads)
-  const frameRow = result.locator(`[data-testid="thread-organize-compact"][data-thread-id="${T.frame}"]`)
-  await expect(frameRow).toContainText('Combined 2 replies: Cold frame')
-  await frameRow.getByTestId('thread-organize-compact-key').click()
-  await expect(frameRow.getByTestId('thread-organize-compact-done')).toHaveText('Undone')
-  // The head and the step's row say what stands now: one compact of the four was taken back.
-  await expect(result.getByTestId('thread-organize-head')).toHaveText('Combined 7 replies into 3 · 1 undone.')
-  await expect(step(page, 'compact').getByTestId('thread-organize-step-words')).toHaveText('Combined 7 replies into 3 · 1 undone')
-  await expect(combinedOf(await openCard(page, T.frame))).toHaveCount(0, { timeout: 30_000 })
-  await expect(boxesOf(page.locator(cardSel(T.frame)))).toHaveCount(2)
-  expect(combined(await stored(request, T.frame))).toBe(false)
-  // The note says what a press would take back now.
-  await expect(result.getByTestId('thread-organize-undo-note')).toHaveText('Undoes 3 compacts.')
-  // The barrel: its compact is undone and asked for again elsewhere, through the server's own routes
-  // (his own ask for the one thread), so the record on the thread is a newer one than this run wrote.
-  const wrote = (await stored(request, T.barrel)).compact!.at
-  await call(request, 'post', '/api/v1/org/threads-compact/undo', { node: lead.task, thread: T.barrel })
-  await call(request, 'post', '/api/v1/org/threads-compact/run', { node: lead.task, thread: T.barrel })
-  const newer = await stored(request, T.barrel)
-  expect(combined(newer)).toBe(true)
-  expect(newer.compact!.at).not.toBe(wrote)
-  // Its row's Undo names the record this run wrote: the server refuses it (409 `stale`), the row says
-  // so and has no key, and the newer record stays.
-  const barrelRow = result.locator(`[data-testid="thread-organize-compact"][data-thread-id="${T.barrel}"]`)
-  const refused = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/threads-compact/undo'), { timeout: 30_000 })
-  await barrelRow.getByTestId('thread-organize-compact-key').click()
-  const answer = await refused
-  expect(answer.status()).toBe(409)
-  expect((answer.request().postDataJSON() as { at?: string }).at).toBe(wrote)
-  await expect(barrelRow.getByTestId('thread-organize-compact-refused')).toHaveText(COMPACT_AGAIN_WORDS)
-  await expect(barrelRow.locator('button')).toHaveCount(0)
-  expect((await stored(request, T.barrel)).compact!.at).toBe(newer.compact!.at)
-  await expect(result.getByTestId('thread-organize-undo-note')).toHaveText('Undoes 2 compacts.')
-  // Undo all takes back the ones that are left, and leaves the one the server refused.
-  await result.getByTestId('thread-organize-undo-all').click()
-  await expect(result.getByTestId('thread-organize-compact-done')).toHaveCount(COMPACTS.threads - 1, { timeout: 60_000 })
-  await expect(barrelRow.getByTestId('thread-organize-compact-refused')).toHaveText(COMPACT_AGAIN_WORDS)
-  await expect.poll(async () => (await threads(request)).filter(combined).map((t) => t.id), { timeout: 30_000 }).toEqual([T.barrel])
-  await expect(result.getByTestId('thread-organize-undo-all')).toBeDisabled()
-  await expect(result.getByTestId('thread-organize-undo-note')).toHaveText('Nothing is left to undo.')
-  // Only the barrel's replies are still combined (its Undo was refused): the head says that, never the four of the run's end.
-  await expect(result.getByTestId('thread-organize-head')).toHaveText('Combined 3 replies into 1 · 3 undone.')
-  await expect(step(page, 'compact')).toHaveAttribute('data-mark', 'done')
-  await scrollList(page)
-  await still(page, result, 'result-compact-again-1280-light')
-  // The barrel's newer compact is undone where he made it, through the server's route.
-  await call(request, 'post', '/api/v1/org/threads-compact/undo', { node: lead.task, thread: T.barrel })
-  await expect.poll(async () => (await threads(request)).filter(combined).length, { timeout: 30_000 }).toBe(0)
-  // What he undid stays undone: Organize does not offer to combine those replies again.
-  expect((await preview(request)).compact).toEqual({ threads: 0, replies: 0 })
-  // The panel stays until he closes it; then the keys are back on the Organize key.
-  await result.getByTestId('thread-organize-panel-close').click()
-  await expect(panel(page)).toHaveCount(0)
-  await expect(key(page)).toBeFocused()
-})
-
-test('Close threads you have seen: only the seen ones close, the result lists them, Reopen brings one back', async ({ page, request, browser }) => {
-  await openList(page)
-  const said = await preview(request)
-  expect(said.close.threads).toBeGreaterThanOrEqual(SEEN.length)
-  const result = await runOne(page, 'close')
-  const closed = (await threads(request)).filter((t) => t.closed?.settled === 'organize').map((t) => t.id)
-  expect(closed.length).toBe(said.close.threads)
-  for (const id of SEEN) expect(closed, `${TITLE[id]} closed`).toContain(id)
-  // One with an unread reply and one he snoozed stay open; so do the cards with replies to combine.
-  for (const id of [T.pond, T.tyre, T.frame, T.barrel, T.heaterFrom, T.tapFrom, T.gauge, T.seeds]) expect((await stored(request, id)).closed, `${TITLE[id]} stays open`).toBeUndefined()
-  // Nothing was marked read by the close.
-  expect(readIds(await stored(request, T.pond))).toEqual([])
-  await expect(step(page, 'close').getByTestId('thread-organize-step-words')).toHaveText(`Closed ${closed.length} threads`)
-  // The test server makes no model call: the step says the rule alone closed them.
-  await expect(step(page, 'close').getByTestId('thread-organize-step-detail')).toHaveText(['No model read them: closed by the rule alone'])
-  // The first few by title, then all of them, each with its own Reopen.
-  const rows = result.locator('li[data-testid="thread-organize-close"]')
-  await expect(rows).toHaveCount(0)
-  await openEach(result)
-  await expect(rows).toHaveCount(3)
-  const all = result.getByTestId('thread-organize-show-all')
-  await expect(all).toHaveText(showAllWords(closed.length, false))
-  await all.click()
-  await expect(rows).toHaveCount(closed.length)
-  await expect(all).toHaveAttribute('aria-expanded', 'true')
-  for (const id of SEEN) await expect(result.locator(`li[data-testid="thread-organize-close"][data-thread-id="${id}"]`)).toContainText(TITLE[id]!)
-  await expect(rows.getByTestId('thread-organize-close-key')).toHaveCount(closed.length)
-  await scrollList(page)
-  await still(page, result, 'result-close-show-all-1280-light')
-  // With the list scrolled the rows pass under the bar, never through it or beside its key: every
-  // point across the bar is the bar's own.
-  await scrollList(page, 150)
-  const through = await page.locator('[data-testid="org-rail"] [data-thread-list-bar]').evaluate((bar) => {
-    const r = bar.getBoundingClientRect()
-    const out: string[] = []
-    for (let x = r.left + 2; x < r.right - 1; x += 12) {
-      const at = document.elementFromPoint(x, r.top + r.height / 2)
-      if (!at || !bar.contains(at)) out.push(`${Math.round(x)}: ${at?.getAttribute('data-testid') ?? at?.className ?? 'nothing'}`)
-    }
-    return out
-  })
-  expect(through, 'what shows through the bar').toEqual([])
-  await scrollList(page)
-  // Reopen on one row: that thread is open again, read as it was.
-  const hedge = result.locator(`li[data-testid="thread-organize-close"][data-thread-id="${T.hedge}"]`)
-  await hedge.getByTestId('thread-organize-close-key').click()
-  await expect(hedge.getByTestId('thread-organize-close-done')).toHaveText('Reopened')
-  await expect.poll(async () => (await stored(request, T.hedge)).closed ?? null, { timeout: 30_000 }).toBeNull()
-  expect(readIds(await stored(request, T.hedge)).length).toBe(1)
-  expect((await stored(request, T.mower)).closed?.settled).toBe('organize')
-  // A new run would take this result away, and with it the rows that undo it: the press asks ONCE
-  // first, and a no keeps the result as it is.
-  const thisRun = (await result.getAttribute('data-run'))!
-  await row(await openMenu(page), 'merge').getByTestId('thread-organize-run').click()
-  const replace = page.getByRole('dialog', { name: REPLACE_TITLE })
-  await expect(replace).toBeVisible()
-  await expect(replace).toContainText(`The undo rows of the last one go: ${closed.length - 1} closes could still be undone here.`)
-  await still(page, replace.locator('.app-modal'), 'new-run-asks-1280-light')
-  await replace.getByRole('button', { name: 'Cancel' }).click()
-  await expect(replace).toHaveCount(0)
-  await expect(panel(page)).toHaveAttribute('data-run', thisRun)
-  await expect(hedge.getByTestId('thread-organize-close-done')).toHaveText('Reopened')
-  // The apples: he reopens the thread on its own card, and later closes it himself. The result is still open.
+  expect((await stored(request, T.hinge)).closed?.settled).toBe('organize')
   await openGroups(page)
-  const apples = page.locator(cardSel(T.apples))
-  await expect(apples).toHaveCount(1, { timeout: 30_000 })
-  await apples.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  if (await apples.getByTestId('org-thread-folded').count()) await apples.getByTestId('org-thread-show').click()
-  await apples.getByTestId('org-thread-reopen').click()
-  await expect.poll(async () => (await stored(request, T.apples)).closed ?? null, { timeout: 30_000 }).toBeNull()
-  await scrollList(page)
-  const applesRow = result.locator(`li[data-testid="thread-organize-close"][data-thread-id="${T.apples}"]`)
-  await expect(applesRow.getByTestId('thread-organize-close-since')).toHaveText('Reopened since', { timeout: 30_000 })
-  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${T.apples}`, { close: 'acked' })
-  expect((await stored(request, T.apples)).closed?.settled).toBeUndefined()
-  // Its row says whose close it is now and offers no Reopen; Undo all counts without it and without the one already back.
-  await expect(applesRow.getByTestId('thread-organize-close-since')).toHaveText('You closed it since', { timeout: 30_000 })
-  await expect(applesRow.locator('button')).toHaveCount(0)
-  await expect(result.getByTestId('thread-organize-undo-note')).toHaveText(`Undoes ${closed.length - 2} closes.`)
-  await scrollList(page)
-  await still(page, result, 'result-closed-since-1280-light')
-  // The seed receipt: he closes it himself from ANOTHER browser context, and this page has not heard
-  // (its reads of the list are held, so the list here is stale and still shows Organize's close).
-  const receiptRow = result.locator(`li[data-testid="thread-organize-close"][data-thread-id="${T.receipt}"]`)
-  await expect(receiptRow.getByTestId('thread-organize-close-key')).toHaveText('Reopen')
-  const organizeClosedAt = (await stored(request, T.receipt)).closed!.at
-  const hold = await holdReads(page, lead.task)
-  const elsewhere = await browser.newContext()
-  try {
-    const origin = new URL(page.url()).origin
-    // Reopened there, then closed by him there: the thread's own write, as the card's keys send it.
-    for (const data of [{ reopen: true }, { close: 'acked' }]) {
-      const res = await elsewhere.request.patch(`${origin}/api/v1/tasks/${lead.task}/threads/${T.receipt}`, { data })
-      expect(res.ok(), `${JSON.stringify(data)}: ${await res.text()}`).toBe(true)
-    }
-  } finally {
-    await elsewhere.close()
-  }
-  const hisClose = (await stored(request, T.receipt)).closed
-  expect(hisClose?.by).toBe('human')
-  expect(hisClose?.settled).toBeUndefined()
-  // Here the row still offers Reopen. His press goes to the server with the time of Organize's close,
-  // and the server refuses it: the row says the server's sentence and has no key.
-  await framesDrawn(page, 30)
-  await expect(receiptRow.getByTestId('thread-organize-close-key')).toHaveText('Reopen')
-  const reopenAnswer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/org/organize/reopen'), { timeout: 30_000 })
-  await receiptRow.getByTestId('thread-organize-close-key').click()
-  const refusedReopen = await reopenAnswer
-  expect(refusedReopen.status()).toBe(409)
-  expect(refusedReopen.request().postDataJSON()).toEqual({ node: lead.task, thread: T.receipt, at: organizeClosedAt })
-  const said409 = (await refusedReopen.json()) as { error: { code: string; message: string }; now: string }
-  expect(said409.error.code).toBe('not_organize_close')
-  expect(said409.now).toBe('him')
-  await expect(receiptRow.getByTestId('thread-organize-close-refused')).toHaveText(said409.error.message)
-  await expect(receiptRow).toHaveAttribute('data-undo', 'refused')
-  await expect(receiptRow.locator('button')).toHaveCount(0)
-  await noThreadId(receiptRow)
-  // Nothing was written: his close stands as he made it.
-  expect((await stored(request, T.receipt)).closed).toEqual(hisClose)
-  await scrollList(page)
-  await still(page, result, 'reopen-refused-1280-light')
-  // The list catches up: the row keeps the server's sentence, and Undo all counts without it.
-  await hold.release()
-  await expect(result.getByTestId('thread-organize-undo-note')).toHaveText(`Undoes ${closed.length - 3} closes.`, { timeout: 30_000 })
-  await expect(receiptRow.getByTestId('thread-organize-close-refused')).toHaveText(said409.error.message)
-  // Undo all: every close that is still Organize's comes back; his own close stays his.
-  await result.getByTestId('thread-organize-undo-all').click()
-  await expect.poll(async () => (await threads(request)).filter((t) => t.closed?.settled === 'organize').length, { timeout: 90_000 }).toBe(0)
-  await expect(result.getByTestId('thread-organize-undo-all')).toBeDisabled()
-  const his = await stored(request, T.apples)
-  expect(his.closed, 'his own close is not reopened').toBeDefined()
-  expect(his.closed?.by).toBe('human')
-  expect(his.closed?.settled).toBeUndefined()
-  // The close the server refused to reopen is his still.
-  expect((await stored(request, T.receipt)).closed).toEqual(hisClose)
-  // Put back for the tests below, through the thread's own write.
-  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${T.apples}`, { reopen: true })
-  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${T.receipt}`, { reopen: true })
-})
-
-test('a thread Organize closed says so on its closed card', async ({ page, request }) => {
-  await openList(page)
-  await runOne(page, 'close')
-  expect((await stored(request, T.mower)).closed?.settled).toBe('organize')
-  await panel(page).getByTestId('thread-organize-panel-close').click()
-  await openGroups(page)
-  const card = page.locator(cardSel(T.mower))
+  const card = page.locator(cardSel(T.hinge))
   await expect(card).toHaveCount(1, { timeout: 30_000 })
   await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
   await expect(card.getByTestId('org-thread-closed')).toContainText('Closed by Organize: Every reply seen; nothing waits on anyone')
-  // The card's own Reopen is the same door the result's Reopen uses.
   await card.getByTestId('org-thread-reopen').click()
-  await expect.poll(async () => (await stored(request, T.mower)).closed ?? null, { timeout: 30_000 }).toBeNull()
-  // The rest come back through the thread's own write, for the tests below.
-  for (const t of (await threads(request)).filter((x) => x.closed?.settled === 'organize')) await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${t.id}`, { reopen: true })
-  expect((await threads(request)).filter((x) => x.closed?.settled === 'organize').length).toBe(0)
+  await expect.poll(async () => (await stored(request, T.hinge)).closed ?? null, { timeout: 30_000 }).toBeNull()
 })
 
-test('Merge: a run not sure merges nothing; a merge a session made has one Undo, which gives the thread back whole', async ({ page, request }) => {
-  await openList(page)
-  const before = await threads(request)
-  // The list at its top, as he opened it: the run's panel comes in above the cards he was reading.
-  await scrollList(page)
-  const result = await runOne(page, 'merge')
-  await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText('Nothing to merge')
-  await expect(step(page, 'merge')).toContainText(/\d+ pairs? left apart: not sure they are one subject/)
-  expect((await threads(request)).map((t) => [t.id, !!t.closed, !!t.mergedInto, t.messages.length])).toEqual(before.map((t) => [t.id, !!t.closed, !!t.mergedInto, t.messages.length]))
-  await expect(result.getByTestId('thread-organize-pair')).toHaveCount(0)
-  await noThreadId(panel(page))
-  await still(page, page.getByTestId('org-rail'), 'result-nothing-merged-1280-light')
-
-  // A session merges one of them (the route the run itself uses).
+test('Merges: a merge a session made has one Undo, which gives the thread back whole', async ({ page, request }) => {
+  // The session that keeps the cards merges one of them.
   const [sourceId, keptId] = [T.compostOne, T.compostTwo]
   const keptBefore = (await stored(request, keptId)).messages.length
   // The card that moves has a one-line summary under its title: the Undo must give it back.
   const SOURCE_LINE = 'Turned every second Monday by the crew'
   await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${sourceId}`, { latest: SOURCE_LINE })
-  await call(request, 'post', '/api/v1/org/organize/merges/apply', { node: lead.task, from: sourceId, into: keptId })
+  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${sourceId}`, { merge_into: keptId, left_open: 'none' }, lead.sid)
   await expect.poll(async () => (await stored(request, sourceId)).mergedInto?.id ?? '', { timeout: 30_000 }).toBe(keptId)
   expect((await stored(request, keptId)).messages.length).toBeGreaterThan(keptBefore)
 
-  // The page opened anew: no run, no panel. The menu's "Merges" row lists it, with Undo.
+  // No press, no panel. The menu's "Merges" row lists it, with Undo.
   await openList(page)
   await expect(panel(page)).toHaveCount(0)
   const menu = await openMenu(page)
@@ -684,9 +389,9 @@ test('Merge: a run not sure merges nothing; a merge a session made has one Undo,
   await still(page, menu, 'menu-merges-row-1280-light')
   await mergesRow.click()
   await expect(menu).toHaveCount(0)
-  await expect(panel(page)).toHaveAttribute('data-kind', 'review')
+  await expect(panel(page).getByTestId('thread-organize-head')).toHaveText('Merges')
   // Nothing ran to get here.
-  await expect(panel(page).getByTestId('thread-organize-step')).toHaveCount(0)
+  expect(await panel(page).getAttribute('data-ask')).toBeNull()
   const again = panel(page).locator(`[data-testid="thread-organize-pair"][data-from="${sourceId}"][data-into="${keptId}"]`)
   await expect(again.getByTestId('thread-organize-pair-merged')).toHaveText('Merged', { timeout: 30_000 })
   await expect(again).toContainText(TITLE[sourceId]!)
@@ -718,13 +423,12 @@ test('Merge: a run not sure merges nothing; a merge a session made has one Undo,
   await still(page, cards, 'merge-undone-card-1280-light')
 })
 
-test('a request not delivered to an agent: the agent is named with a Retry, which asks again under the same run id', async ({ page, request }) => {
+test('a message not delivered to an agent: the agent is named with a Retry, which asks again under the same run id', async ({ page, request }) => {
   await openList(page)
   expect(await requestsHeld(request)).toBe(0)
-  // Both answers of the step that sends are made up here, at the page's network, and nothing reaches
-  // the server: first the request could not be handed to the lead's agent, then it could. What the
-  // page must do is name the agent, offer Retry, and ask again under the SAME run id; how the server
-  // answers a real failure and its retry is its own test (tests/core/org/organize-stale-once.test.ts).
+  // Both answers are made up here, at the page's network, and nothing reaches the server: first the
+  // message could not be handed to the lead's agent, then it could. How the server answers a real
+  // failure and its retry is its own test (tests/core/org/organize-stale-once.test.ts).
   const leadName = `Allotment lead ${STAMP}`
   const at = new Date().toISOString()
   const failedOnce = { agents: 1, cards: 2, unreached: [], sent: [], failed: [{ task: lead.task, title: leadName, error: 'The session did not take the message.' }], at }
@@ -734,177 +438,42 @@ test('a request not delivered to an agent: the agent is named with a Retry, whic
     bodies.push(route.request().postDataJSON() as { action: string; run: string; node: string })
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ action: 'stale', result: bodies.length === 1 ? failedOnce : thenSent }) })
   })
-  const menu = await openMenu(page)
-  await row(menu, 'stale').getByTestId('thread-organize-run').click()
-  // The one action that sends asks first, for that step only; no count in its question, "about" in its words.
-  const ask = page.getByRole('dialog', { name: 'Send the request to agents?' })
+  const said = await preview(request)
+  await row(await openMenu(page), 'stale').getByTestId('thread-organize-run').click()
+  // The question names the agent it goes to, as the server's preview named it, and says it cannot be taken back.
+  const ask = askOf(page, 'stale')
   await expect(ask).toBeVisible()
-  await expect(ask).toContainText('the request to about 1 agent for')
+  await expect(ask.getByTestId('thread-organize-confirm-send')).toHaveText(confirmSendWords('stale', said))
   await expect(ask).toContainText('cannot be taken back')
-  // And it names the agent the request goes to, as the server's preview named it (the real one: only the run is made up).
-  const to = requestToWords(requestOf(await preview(request)))
-  expect(to).toMatch(new RegExp(`^Agents with stale cards now: .*${PROJECT}.* \\(\\d+ cards?\\)\\.$`))
+  const to = askToWords(said.who?.stale)
+  expect(to).toMatch(new RegExp(`^Goes to: .*${PROJECT}.* \\(\\d+ cards?\\)\\.$`))
   await expect(ask.getByTestId('thread-organize-confirm-to')).toHaveText(to!)
   await expect(ask.getByTestId('thread-organize-confirm-not-asked')).toHaveCount(0)
   await still(page, ask.locator('.app-modal'), 'confirm-stale-named-1280-light')
   await ask.getByRole('button', { name: 'Send' }).click()
   await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
-  await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText('Request not delivered')
-  const undelivered = step(page, 'stale').getByTestId('thread-organize-undelivered')
+  const said1 = panel(page).getByTestId('thread-organize-head')
+  await expect(said1).toContainText('The message was not delivered')
+  const undelivered = panel(page).getByTestId('thread-organize-undelivered')
   await expect(undelivered).toContainText(`Not delivered to: ${leadName}`)
   const retry = undelivered.getByTestId('thread-organize-resend')
   await expect(retry).toHaveText('Retry')
   await expect(undelivered).toContainText('nobody is asked twice')
-  // Nothing went, so nothing says a request cannot be taken back.
-  await expect(panel(page).getByTestId('thread-organize-undo-note')).toHaveCount(0)
   await scrollList(page)
   await still(page, panel(page), 'not-delivered-retry-1280-light')
   await retry.click()
   await expect.poll(() => bodies.length, { timeout: 60_000 }).toBe(2)
-  await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+  // The answer of the retry is the whole: the agent is asked, and nobody is listed as not delivered.
+  await expect(said1).toContainText('Asked 1 agent about 2 cards', { timeout: 60_000 })
+  await expect(undelivered).toHaveCount(0)
   // The same press again: one run id for both calls, the same action on the same node.
   expect(bodies.map((b) => [b.action, b.node])).toEqual([['stale', lead.task], ['stale', lead.task]])
   expect(bodies[1]!.run).toBe(bodies[0]!.run)
   expect(await panel(page).getAttribute('data-run')).toBe(bodies[0]!.run)
-  // The answer of the retry is the whole: the agent is asked, and nobody is listed as not delivered.
-  await expect(undelivered).toHaveCount(0, { timeout: 30_000 })
-  await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText('Request sent to 1 agent about 2 cards · cannot be taken back')
-  // Nothing of this reached the server: its agent holds no request, and the run below sends the first.
+  // Nothing of this reached the server: its agent holds no message.
   expect(await requestsHeld(request)).toBe(0)
   await panel(page).getByTestId('thread-organize-panel-close').click()
-})
-
-test('Run all four: the confirm, Stop after the first step, not sent, continue, the request goes out once', async ({ page, request }) => {
-  // The node files an update on two cards that each hold one answer he has not seen: two replies to
-  // read on each. The threads whose compact he undid above stay as he left them.
-  await nodeUpdate(request, lead, T.vine, 'The grape vine is tied in; the last cut is sealed.')
-  await nodeUpdate(request, lead, T.rhubarb, 'The rhubarb crowns are mulched and watered in.')
-  await openList(page)
-  const said = await preview(request)
-  expect(said.compact).toEqual(LATER_COMPACTS)
-  expect(said.stale.agents).toBe(1)
-  expect(said.stale.cards).toBeGreaterThanOrEqual(2)
-  expect(await requestsHeld(request)).toBe(0)
-  const menu = await openMenu(page)
-  await menu.getByTestId('thread-organize-run-all').click()
-  // The confirm: every step with its count, and in plain words when the request goes and that it cannot be taken back.
-  const dialog = page.getByRole('dialog', { name: 'Run all four?' })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.locator('.org-organize-confirm-steps > li')).toHaveCount(4)
-  await expect(dialog.locator('.org-organize-confirm-steps > li[data-action="compact"]')).toContainText(previewWords('compact', said)!)
-  await expect(dialog.getByTestId('thread-organize-confirm-send')).toContainText('Cannot be taken back once sent')
-  await expect(dialog.getByTestId('thread-organize-confirm-send')).toContainText('only at the last step')
-  // The counts were read when the menu opened: said as "about", and who is asked is decided when the run gets there.
-  await expect(dialog.getByTestId('thread-organize-confirm-send')).toContainText(`the request to about 1 agent for ${said.stale.cards} stale cards`)
-  await expect(dialog.getByTestId('thread-organize-confirm-to')).toHaveText(requestToWords(requestOf(said))!)
-  await expect(dialog.getByTestId('thread-organize-confirm-undo')).toContainText('Can be undone')
-  await still(page, dialog.locator('.app-modal'), 'confirm-1280-light')
-  // Cancel and Escape close it with nothing run, the focus back on the key.
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
-  await expect(key(page)).toBeFocused()
   await expect(panel(page)).toHaveCount(0)
-  // Again, and Run. The first step's call is held on its way so the progress and a Stop are seen with it in flight.
-  let release: () => void = () => {}
-  const held = new Promise<void>((resolve) => { release = resolve })
-  let calls = 0
-  await page.route('**/api/v1/org/organize/run', async (route) => {
-    calls++
-    if (calls === 1) await held
-    await route.continue().catch(() => {})
-  })
-  // He has scrolled down the list: the key is still at its top, and the run's panel comes into view under the bar.
-  await scrollList(page, 300)
-  await (await openMenu(page)).getByTestId('thread-organize-run-all').click()
-  await page.getByRole('dialog', { name: 'Run all four?' }).getByRole('button', { name: 'Run' }).click()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'running')
-  await expect.poll(async () => {
-    const bar = (await page.locator('[data-testid="org-rail"] [data-thread-list-bar]').boundingBox())!
-    const p = (await panel(page).boundingBox())!
-    return p.y >= bar.y + bar.height - 1 && p.y + p.height <= page.viewportSize()!.height
-  }, { timeout: 10_000 }).toBe(true)
-  const run = (await panel(page).getAttribute('data-run'))!
-  await expect(key(page)).toHaveAttribute('aria-busy', 'true')
-  await expect(step(page, 'compact')).toHaveAttribute('data-mark', 'running')
-  await expect(step(page, 'close')).toHaveAttribute('data-mark', 'next')
-  await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText('next · not sent yet')
-  await expect(panel(page).getByTestId('thread-organize-head')).toContainText('0 of 4 done')
-  await noteOnOneLine(panel(page))
-  await still(page, panel(page), 'progress-1280-light')
-  // A second Run cannot start meanwhile: the menu says a run is on its way and its rows are off.
-  const busy = await openMenu(page)
-  await expect(busy.getByTestId('thread-organize-menu-busy')).toBeVisible()
-  // Read, dimmed, and a press does nothing: it stays a stop of the keys (aria-disabled, not disabled).
-  await expect(busy.getByTestId('thread-organize-run-all')).toHaveAttribute('aria-disabled', 'true')
-  await busy.getByTestId('thread-organize-run-all').click({ force: true })
-  await expect(page.getByRole('dialog', { name: 'Run all four?' })).toHaveCount(0)
-  await expect(busy).toBeVisible()
-  await page.keyboard.press('Escape')
-  // Stop: the call in flight is not cut, the run stops when it answers.
-  await panel(page).getByTestId('thread-organize-stop').click()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'stopping')
-  await expect(panel(page).getByTestId('thread-organize-head')).toContainText('Stopping after this step')
-  await expect(panel(page).getByTestId('thread-organize-stop')).toBeDisabled()
-  release()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'stopped', { timeout: 120_000 })
-  expect(calls).toBe(1)
-  // What was done stays; the rest did not run, and the request reads not sent.
-  await expect(panel(page).getByTestId('thread-organize-head')).toContainText('Stopped after 1 of 4.')
-  await expect(step(page, 'compact')).toHaveAttribute('data-mark', 'done')
-  await expect(step(page, 'close').getByTestId('thread-organize-step-words')).toHaveText('did not run')
-  await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText('did not run')
-  await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText('not sent')
-  expect((await stored(request, T.vine)).compact?.parts.length).toBe(2)
-  // A compact he undid is not combined again by Organize.
-  expect(combined(await stored(request, T.frame))).toBe(false)
-  expect((await threads(request)).filter((t) => t.closed?.settled === 'organize').length).toBe(0)
-  expect(await requestsHeld(request)).toBe(0)
-  const go = panel(page).getByTestId('thread-organize-continue')
-  await expect(go).toHaveText('Run the other 3')
-  await expect(panel(page).getByTestId('thread-organize-continue-note')).toHaveText('Skips the 1 step already done and sends the request once.')
-  await scrollList(page)
-  await still(page, panel(page), 'stopped-1280-light')
-  // Continue: the finished step is skipped, the others run, under the same run id.
-  await go.click()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 180_000 })
-  expect(calls).toBe(4)
-  expect(await panel(page).getAttribute('data-run')).toBe(run)
-  // The result says the real numbers: the agent asked and the cards it was asked about.
-  await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText(/^Request sent to 1 agent about \d+ cards · cannot be taken back$/)
-  await expect(panel(page).getByTestId('thread-organize-undo-note')).toContainText('the request to agents cannot be taken back')
-  await namesReadable(page)
-  // The result as it ends: short, the changes behind "Each change (n)", the whole of it inside a 900 px window.
-  const each = panel(page).getByTestId('thread-organize-each')
-  await expect(each).toHaveAttribute('aria-expanded', 'false')
-  await expect(each).toHaveText(/^Each change \(\d+\)$/)
-  await expect(panel(page).locator('[data-testid="thread-organize-compact"], li[data-testid="thread-organize-close"]')).toHaveCount(0)
-  await scrollList(page)
-  const whole = await inWindow(page, panel(page))
-  expect(whole.ok, `the result closed is inside the 900 px window: ${whole.box}`).toBe(true)
-  await still(page, panel(page), 'result-1280-light')
-  // Opened: each change with its own way back. A taller window for the still, so the open list is whole in it.
-  await openEach(panel(page))
-  await expect(panel(page).locator('[data-testid="thread-organize-compact"]')).toHaveCount(LATER_COMPACTS.threads)
-  await page.setViewportSize({ width: V.width, height: 1500 })
-  await scrollList(page)
-  const opened = await inWindow(page, panel(page))
-  expect(opened.ok, `the result with its changes open is whole in the still: ${opened.box}`).toBe(true)
-  await still(page, panel(page), 'result-each-open-1280-light')
-  await page.setViewportSize({ width: V.width, height: V.height })
-  await framesDrawn(page, 6)
-  // Sent once: the agent's session holds one request, and the server answers the same run id with what it sent then.
-  await expect.poll(() => requestsHeld(request), { timeout: 60_000 }).toBe(1)
-  const again = await call<{ result: { already?: boolean; sent: unknown[] } }>(request, 'post', '/api/v1/org/organize/run', { node: lead.task, action: 'stale', run })
-  expect(again.result.already).toBe(true)
-  expect(again.result.sent.length).toBe(1)
-  await framesDrawn(page, 30)
-  expect(await requestsHeld(request)).toBe(1)
-  // Nothing was marked read by the whole run.
-  for (const id of [T.frame, T.barrel, T.pond, T.gauge, T.seeds, T.vine, T.rhubarb]) expect(readIds(await stored(request, id)), TITLE[id]).toEqual([])
-  // Undo all: the compacts and the closes come back; the request stays sent.
-  await panel(page).getByTestId('thread-organize-undo-all').click()
-  await expect.poll(async () => (await threads(request)).filter((t) => t.closed?.settled === 'organize' || combined(t)).length, { timeout: 90_000 }).toBe(0)
-  expect(await requestsHeld(request)).toBe(1)
 })
 
 test('the prompt: view, edit, save, reset, a refusal in words, and a draft that survives closing', async ({ page, request }) => {
@@ -1027,8 +596,8 @@ test('an Outdated thread: the mark and its sentence on the card, taken off with 
 /**
  * Organize in a list drawn somewhere else than the Org page (`root`: that list's own box): the key
  * opens the menu from the keyboard, the menu stays in the window, Escape gives the focus back; then
- * one action that can be undone runs, and its panel is readable in the pane: inside it, nothing
- * running out sideways, the step's name wide enough for its words. Everything is taken back.
+ * Compact replies is pressed from the keyboard and its panel is readable in the pane: inside it,
+ * nothing running out sideways. The answer is made up at the page's network, so no agent is asked.
  */
 async function walkHost(page: Page, root: Locator, name: string): Promise<void> {
   const bar = root.locator('[data-testid="org-threads"] > [data-thread-list-bar]')
@@ -1060,38 +629,29 @@ async function walkHost(page: Page, root: Locator, name: string): Promise<void> 
   await expect.poll(() => page.evaluate(() => `${document.activeElement?.getAttribute('data-testid') ?? ''}:${document.activeElement?.getAttribute('data-action') ?? ''}`)).toBe('thread-organize-clear-all:')
   await page.keyboard.press('ArrowDown')
   await expect.poll(() => page.evaluate(() => `${document.activeElement?.getAttribute('data-testid') ?? ''}:${document.activeElement?.getAttribute('data-action') ?? ''}`)).toBe('thread-organize-run:compact')
+  await page.route('**/api/v1/org/organize/run', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ action: 'compact', result: { agents: 1, cards: 2, unreached: [], sent: [{ task: shed.task, title: `Allotment work ${STAMP}`, session: shed.sid, cards: 2 }], failed: [], at: new Date().toISOString() } }) }))
   await page.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
+  await askOf(page, 'compact').getByRole('button', { name: 'Send' }).click()
   const p = root.getByTestId('thread-organize-panel')
   await expect(p).toHaveAttribute('data-phase', 'done', { timeout: 120_000 })
-  await expect(p.getByTestId('thread-organize-head')).toHaveText(/^Combined \d+ replies into \d+\.$/)
-  // Readable in the pane: the panel inside the list's box, nothing past its right edge, the step's name not squeezed.
+  await expect(p.getByTestId('thread-organize-head')).toContainText('Asked 1 agent about 2 cards')
+  // Readable in the pane: the panel inside the list's box, nothing past its right edge.
   const box = (await root.boundingBox())!
   const pb = (await p.boundingBox())!
   expect(pb.x, `${name}: the panel starts inside the pane`).toBeGreaterThanOrEqual(box.x - 0.5)
   expect(pb.x + pb.width, `${name}: the panel ends inside the pane`).toBeLessThanOrEqual(box.x + box.width + 0.5)
   const past = await p.evaluate((el) => { const c = el.getBoundingClientRect(); return Array.from(el.querySelectorAll('*')).filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.right > c.right + 1 }).map((e) => `${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''}`).slice(0, 6) })
   expect(past, `${name}: nothing of the panel runs out sideways`).toEqual([])
-  const nameWidth = await p.locator('.org-organize-step-name').first().evaluate((e) => Math.round(e.getBoundingClientRect().width))
-  expect(nameWidth, `${name}: the step's name is ${nameWidth} px wide`).toBeGreaterThanOrEqual(90)
-  await openEach(p)
-  await expect(p.locator('[data-testid="thread-organize-compact"]').first()).toBeVisible()
   await p.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await still(page, p, `panel-${name}`)
-  // Everything back, and the panel closed: the keys return to the key of this list.
-  await p.getByTestId('thread-organize-undo-all').click()
-  await expect(p.getByTestId('thread-organize-undo-all')).toBeDisabled({ timeout: 90_000 })
-  // Everything the run did was taken back: the head and the step's row say undone, with no check mark.
-  await expect(p.getByTestId('thread-organize-head')).toHaveText(/^Undone: \d+ repl(y is|ies are) separate again\.$/)
-  await expect(p.locator('[data-testid="thread-organize-step"][data-action="compact"]')).toHaveAttribute('data-mark', 'undone')
-  await expect(p.locator('.org-organize-step-mark svg')).toHaveCount(0)
-  await still(page, p, `panel-${name}-undone`)
+  // Closed, the focus returns to the key of this list.
   await p.getByTestId('thread-organize-panel-close').click()
   await expect(p).toHaveCount(0)
   await expect(k).toBeFocused()
 }
 
-/** The plain task's Threads and its agent, made once: two cards with replies he has not seen, which Compact combines. */
+/** The plain task's Threads and its agent, made once: two cards with replies he has not seen. */
 async function seedShed(request: APIRequestContext): Promise<void> {
   if (shed.sid) return
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
@@ -1100,8 +660,6 @@ async function seedShed(request: APIRequestContext): Promise<void> {
   const seed = [
     thread(T.bench, [q(160, 'Is the potting bench level?', 'One leg is still short.'), q(150, 'And now?', 'The bench is level; the shelf is not on yet.')]),
     thread(T.trellis, [q(148, 'Is the bean trellis up?', 'Two posts are in.'), q(146, 'After the weekend?', 'All posts are in.'), q(144, 'Is the netting on?', 'The netting is on; one corner is loose.')]),
-    // One answer he has not seen on each: combined only once the task files an update on them (the
-    // second host's walk; the first one's Undo all leaves the two above as he wants them, apart).
     thread(T.cloche, [q(142, 'Is the cloche mended?', 'One pane is taped.')]),
     thread(T.barrow, [q(141, 'Is the barrow handle fixed?', 'The handle is glued and clamped.')]),
   ]
@@ -1126,15 +684,10 @@ test('the session\'s Threads pane: the key, its menu inside the window, a readab
   const pane = column.locator('.session-threads-body')
   await expect(pane.locator(`[data-testid="org-thread"][data-thread-id="${T.bench}"]:not([data-copy])`)).toBeVisible({ timeout: 30_000 })
   await walkHost(page, pane, 'session-pane-1280-light')
-  // The walk closes the panel while Undo all's writes go: each still goes, so nothing stays combined.
-  await expect.poll(async () => (await threads(request, shed.task)).filter(combined).length, { timeout: 30_000 }).toBe(0)
 })
 
 test('the Threads only view: the key, its menu inside the window, a readable panel', async ({ page, request }) => {
   await seedShed(request)
-  // Replies of this walk's own: the walk above undid its compacts, and those are not combined again.
-  await nodeUpdate(request, shed, T.cloche, 'The cloche has a new pane; the frame is square again.')
-  await nodeUpdate(request, shed, T.barrow, 'The barrow handle holds; the clamp is off.')
   await send(request, 'patch', `/api/tasks/${shed.task}`, { threads_only: true })
   try {
     await preparePage(page, V, FLAGS)
@@ -1144,8 +697,6 @@ test('the Threads only view: the key, its menu inside the window, a readable pan
     await expect(view).toBeVisible({ timeout: 30_000 })
     await expect(view.locator(`[data-testid="org-thread"][data-thread-id="${T.bench}"]:not([data-copy])`)).toBeVisible({ timeout: 30_000 })
     await walkHost(page, view, 'threads-only-1280-light')
-    // The walk closes the panel while Undo all's writes go: each still goes, so nothing stays combined.
-    await expect.poll(async () => (await threads(request, shed.task)).filter(combined).length, { timeout: 30_000 }).toBe(0)
   } finally {
     await send(request, 'patch', `/api/tasks/${shed.task}`, { threads_only: false })
   }
@@ -1206,7 +757,8 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   await dialog.getByTestId('thread-organize-prompt-cancel').click()
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  // A run of all four at this width, tall enough to show the panel whole: the confirm, the progress, stopped, the result.
+  // A press of all four at this width, tall enough to show the panel whole: the confirm, the message on
+  // its way, the result. Its answer is made up here: the test below sends the real one.
   await page.setViewportSize({ width: 390, height: 1600 })
   await framesDrawn(page, 10)
   /** Nothing of the panel runs out of the window sideways. */
@@ -1219,53 +771,27 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   }
   let release: () => void = () => {}
   const held = new Promise<void>((resolve) => { release = resolve })
-  let calls = 0
+  const asked = { task: lead.task, title: `Allotment lead ${STAMP}` }
   await page.route('**/api/v1/org/organize/run', async (route) => {
-    calls++
-    if (calls === 1) await held
-    await route.continue().catch(() => {})
+    await held
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ action: 'all', result: { agents: 2, cards: 9, unreached: [{ task: shed.task, title: `Allotment work ${STAMP}`, why: 'stopped' }], sent: [{ ...asked, session: lead.sid, cards: 9 }], failed: [{ ...asked, title: 'South bed watering plan', error: 'The session did not take the message.' }], at: new Date().toISOString() } }) }).catch(() => {})
   })
   await (await openMenu(page)).getByTestId('thread-organize-run-all').click()
   const confirm = page.getByRole('dialog', { name: 'Run all four?' })
   await expect(confirm).toBeVisible()
   const c = await inWindow(page, confirm.locator('.app-modal'))
   expect(c.ok, `the confirm is inside the window: ${c.box}`).toBe(true)
-  await expect(confirm.getByTestId('thread-organize-confirm-send')).toContainText('No request to agents will be sent')
   await still(page, confirm.locator('.app-modal'), 'confirm-390-dark')
-  await confirm.getByRole('button', { name: 'Run' }).click()
+  await confirm.getByRole('button', { name: 'Send' }).click()
   await expect(panel(page)).toHaveAttribute('data-phase', 'running')
-  await expect(step(page, 'compact')).toHaveAttribute('data-mark', 'running')
-  // The step left out is not counted: three steps run, and none is done while the first one goes.
-  await expect(panel(page).getByTestId('thread-organize-head')).toContainText('0 of 3 done')
-  await fits('running')
-  await noteOnOneLine(panel(page))
+  await expect(panel(page).getByTestId('thread-organize-head')).toContainText('Asking the agents')
+  await fits('on its way')
   await still(page, panel(page), 'progress-390-dark')
-  await panel(page).getByTestId('thread-organize-stop').click()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'stopping')
   release()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'stopped', { timeout: 120_000 })
-  await expect(panel(page).getByTestId('thread-organize-head')).toContainText('Stopped after 1 of 3.')
-  await fits('stopped')
-  await still(page, panel(page), 'stopped-390-dark')
-  await panel(page).getByTestId('thread-organize-continue').click()
-  await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 180_000 })
-  // The stale cards were asked of their agent within the hour, so the preview counted no agent to ask:
-  // the confirm promised no request, the run left the step that sends out, and no call was made for it.
-  await expect(step(page, 'stale').getByTestId('thread-organize-step-words')).toHaveText(NO_AGENT_WORDS)
-  expect(calls).toBe(3)
-  // The result as it ends, the changes closed; then opened, with the whole closed list.
+  await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
   await fits('done')
-  await namesReadable(page)
   await scrollList(page)
   await still(page, panel(page), 'result-390-dark')
-  await openEach(panel(page))
-  await panel(page).getByTestId('thread-organize-show-all').click()
-  await fits('done, the changes open')
-  await scrollList(page)
-  await still(page, panel(page), 'result-each-open-390-dark')
-  // Everything that can be taken back is, for whoever reads the server after this file.
-  await panel(page).getByTestId('thread-organize-undo-all').click()
-  await expect(panel(page).getByTestId('thread-organize-undo-all')).toBeDisabled({ timeout: 90_000 })
   // The Outdated card.
   const card = await openCard(page, T.seeds)
   await expect(card.getByTestId('org-thread-outdated')).toBeVisible()
@@ -1277,6 +803,54 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
     return (await inWindow(page, card.getByTestId('org-thread-outdated'))).ok
   }, { timeout: 15_000 }).toBe(true)
   await still(page, card, 'outdated-390-dark')
+})
+
+test('Run all four: one message to each agent with every action in it, whom it asked, no card changed, and it goes out once', async ({ page, request }) => {
+  await openList(page)
+  const said = await preview(request)
+  // Two agents keep the cards of this view: the lead's own, and the one of the task below it.
+  expect(said.all.agents).toBe(2)
+  // By id: the cards he has read move to Closed at the end of the agent's turn, by the rule of any turn.
+  const shape = async () => (await threads(request)).sort((x, y) => x.id.localeCompare(y.id)).map((t) => [t.id, t.closed?.settled === 'organize', !!t.mergedInto, !!t.compact, readIds(t)])
+  const before = await shape()
+  expect(await requestsHeld(request)).toBe(0)
+  await (await openMenu(page)).getByTestId('thread-organize-run-all').click()
+  const dialog = page.getByRole('dialog', { name: 'Run all four?' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.org-organize-confirm-steps > li')).toHaveCount(4)
+  for (const id of ACTIONS) await expect(dialog.locator(`.org-organize-confirm-steps > li[data-action="${id}"]`)).toContainText(previewWords(id, said)!)
+  await expect(dialog.getByTestId('thread-organize-confirm-send')).toHaveText(confirmSendWords('all', said))
+  await expect(dialog.getByTestId('thread-organize-confirm-to')).toHaveText(askToWords(said.who?.all)!)
+  await still(page, dialog.locator('.app-modal'), 'confirm-1280-light')
+  // Cancel sends nothing.
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(panel(page)).toHaveCount(0)
+  expect(await requestsHeld(request)).toBe(0)
+  await (await openMenu(page)).getByTestId('thread-organize-run-all').click()
+  await dialog.getByRole('button', { name: 'Send' }).click()
+  await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 120_000 })
+  await expect(panel(page).getByTestId('thread-organize-head')).toContainText(`Asked 2 agents about ${countOf(said.all.cards, 'card', 'cards')}`)
+  await expect(panel(page)).toContainText('Each decides on its own cards. Until it does, they stay as they are.')
+  await noThreadId(panel(page))
+  await scrollList(page)
+  const fit = await inWindow(page, panel(page))
+  expect(fit.ok, `the result is inside the 900 px window: ${fit.box}`).toBe(true)
+  await still(page, panel(page), 'result-1280-light')
+  // One message in each agent's session, and no card was combined, merged, closed by the press or marked read.
+  for (const sid of [lead.sid, shed.sid]) await expect.poll(() => requestsHeld(request, sid), { timeout: 60_000 }).toBe(1)
+  expect(await shape()).toEqual(before)
+  // The same run id asked again sends nothing.
+  const run = await panel(page).getAttribute('data-run')
+  const again = await call<{ result: { already?: boolean } }>(request, 'post', '/api/v1/org/organize/run', { node: lead.task, action: 'all', run })
+  expect(again.result.already).toBe(true)
+  // The menu opened again: every card was asked within the hour, so there is nobody left to ask.
+  const menu = await openMenu(page)
+  for (const id of ACTIONS) await expect(row(menu, id).getByTestId('thread-organize-run'), id).toHaveAttribute('aria-disabled', 'true')
+  await expect(menu.getByTestId('thread-organize-run-all')).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await framesDrawn(page, 30)
+  for (const sid of [lead.sid, shed.sid]) expect(await requestsHeld(request, sid)).toBe(1)
 })
 
 test('the sweep on beside it: one bar row, the count at its left, the Organize key at its right, and each works', async ({ page, request }) => {

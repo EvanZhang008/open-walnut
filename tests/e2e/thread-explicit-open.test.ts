@@ -27,7 +27,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { threadIdNow } from '../../src/core/org/threads-model.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { cliTakesAndAnswers, flow, hintOf, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000e0a1'
@@ -46,11 +45,9 @@ const create = (body: Record<string, unknown>) => asSession('POST', `/tasks/${fl
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Turn the compost', project: PROJECT })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 }, 180_000)
 afterAll(async () => {
-  setAuditReadOverride('join', null)
   await stopFlow()
 })
 

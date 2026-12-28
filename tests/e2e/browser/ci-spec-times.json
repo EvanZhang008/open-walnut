@@ -1156,7 +1156,6 @@
   "thread-join-keeps-card.spec.ts": 8,
   "thread-jump-one-on-screen.spec.ts": 75,
   "thread-keys-below.spec.ts": 671,
-  "thread-layers-auto.spec.ts": 18,
   "thread-layers.spec.ts": 71,
   "thread-leave-stay.spec.ts": 178,
   "thread-leaves-at-once.spec.ts": 92,

@@ -19,7 +19,6 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { APART_MIN, apartOf, joinCandidates, keptApartPair } from '../../../src/core/org/thread-for-now.js'
-import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
@@ -139,18 +138,13 @@ describe('a reason to keep it apart', () => {
 })
 
 describe('a pair kept apart', () => {
-  it('is never a repeat candidate, whichever side names the other', () => {
-    const NOW = T0 + 60 * 60_000
+  it('is known as apart, whichever side names the other', () => {
     const t = (id: string, title: string, extra: Partial<OrgThread> = {}): OrgThread => ({ id, title, state: 'answered', createdAt: at(0), updatedAt: at(10), messages: [], ...extra } as OrgThread)
-    const tree = (own: OrgThread[]) => [{ task: { id: TASK, title: 'Orchard' }, threads: own }]
     const a = t('th-aaaa0001', 'Pear tree winter pruning cut')
     const b = t('th-aaaa0002', 'Pear tree pruning cut history')
-    expect(repeatCandidates(TASK, tree([a, b]), NOW).map((c) => c.key)).toContain('repeat:th-aaaa0001+th-aaaa0002')
     const apart = { reason: 'the history of the cut, not how to make it', at: at(20), by: `task:${TASK}` as const, from: [a.id] }
     expect(keptApartPair(a, { ...b, apart })).toBe(true)
     expect(keptApartPair({ ...b, apart }, a)).toBe(true)
-    expect(repeatCandidates(TASK, tree([a, { ...b, apart }]), NOW)).toEqual([])
-    expect(repeatCandidates(TASK, tree([{ ...b, apart }, a]), NOW)).toEqual([])
   })
 })
 

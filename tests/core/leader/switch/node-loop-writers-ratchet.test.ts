@@ -2,17 +2,17 @@
  * Guard: a writer that walks the nodes one after another stops at a leader switch's stop (beside
  * switch-stop-writers-ratchet.test.ts, which finds the clocks: a timer's tick asks the gate, but a
  * loop the tick starts runs on). Found by review (2026-12-02): Walnut's group read for parents
- * (core/org/thread-layers-auto.ts groupAllNodes) walked every node of the six-hourly sweep, up to a
+ * (removed 2026-12-28) walked every node of the six-hourly sweep, up to a
  * minute of model calls each, and never asked homeWritesStopped(): a sweep in flight would have
  * written org threads into the switch's final batch for an hour (the 2026-11-25 rollback class).
  *
  * The class, from the source: every loop under src/ over the node list (`threadTaskIds()`,
- * `nodesWalnutReads(...)`, a name its file assigns from either, or a function of the file that reads
+ * a name its file assigns from it, or a function of the file that reads
  * it): a `for ... of`, a `while`, and a `.map(`, `.forEach(` or `inBatches(` over it. Each is listed,
  * in its file's order:
  *   gated  the loop's body asks homeWritesStopped() (in code, never only in a string or comment);
  *   short  in-process reads and store writes only, a pass of a few milliseconds a node: its body
- *          reads no model, directly (auditRead, unanimousRead, callFastModel, sendMessage), through a function of
+ *          reads no model, directly (callFastModel, sendMessage), through a function of
  *          its own file that does, or through a name imported from a file that does. A pass in
  *          flight lands at most a last write, which the final batch's next pass carries.
  * A new loop over the nodes fails here until it is classified; a `short` one that reads a model
@@ -27,13 +27,12 @@ import { codeOf, sourcesUnder, spanFrom } from './clock-scan.js'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 const GATE = 'homeWritesStopped()'
-const SEED = /\b(?:threadTaskIds|nodesWalnutReads)\(/
-const MODEL = /\b(?:auditRead|unanimousRead|callFastModel|sendMessage)\(/
+const SEED = /\bthreadTaskIds\(/
+const MODEL = /\b(?:callFastModel|sendMessage)\(/
 
 type Kind = 'gated' | 'short'
 const LOOPS: Record<string, Array<[Kind, string]>> = {
   // ---- gated: a node's work reads a model ----
-  'src/core/org/thread-layers-auto.ts': [['gated', 'Walnut\'s group read for parents: model reads a node, at most GROUP_NODES_PER_SWEEP nodes']],
   // ---- short: store reads and writes only ----
   'src/core/sessions/owed-waits.ts': [
     ['short', 'threadWaitItems: reads each node\'s threads for the waits a task owes'],
@@ -76,8 +75,8 @@ export function bare(src: string): string {
 export function nodeLoops(code: string): string[] {
   if (!SEED.test(code)) return []
   // A function of the file that reads the node list is the list too (`nodesToRead()`), and so is a
-  // name the file assigns straight from either (`const nodes = nodesWalnutReads(all)`).
-  const calls = ['threadTaskIds', 'nodesWalnutReads']
+  // name the file assigns straight from it (`const nodes = threadTaskIds()`).
+  const calls = ['threadTaskIds']
   for (const m of code.matchAll(/\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
     const body = spanFrom(code, code.indexOf('{', m.index!), '{', '}').text
     if (SEED.test(body)) calls.push(m[1]!)
@@ -143,7 +142,7 @@ describe('a writer that walks the nodes stops at a leader switch\'s stop', () =>
   it('finds the shapes: for, while, map and inBatches over the list, a name assigned from it, a function that reads it', () => {
     const code = bare([
       'for (const a of await store.threadTaskIds()) { x(a) }',
-      'const all = nodesWalnutReads(tasks);',
+      'const all = threadTaskIds(tasks);',
       'for (const b of dueNodes(all, now)) if (homeWritesStopped()) break',
       'async function toRead() { return (await threadTaskIds()).filter(Boolean) }',
       'for (const c of (await toRead()).sort()) { z(c) }',
@@ -158,12 +157,12 @@ describe('a writer that walks the nodes stops at a leader switch\'s stop', () =>
   it('a gate named only in a string or a comment is no gate; a model read through one wrapper is seen', () => {
     const [loop] = nodeLoops(bare("for (const a of threadTaskIds()) { log('homeWritesStopped()'); /* homeWritesStopped() */ await judge(a) }"))
     expect(loop).not.toContain(GATE)
-    const file = "async function judge(id) { return auditRead('file', { taskId: id }) }\nfor (const a of threadTaskIds()) { await judge(a) }"
+    const file = "async function judge(id) { return callFastModel('file', { taskId: id }) }\nfor (const a of threadTaskIds()) { await judge(a) }"
     expect(readsModel(nodeLoops(bare(file))[0]!, file, 'src/core/org/x.ts', new Set())).toBe(true)
-    const imported = "import { joinOne } from './thread-audit-call.js'\nfor (const a of threadTaskIds()) { await joinOne(a) }"
-    expect(readsModel(nodeLoops(bare(imported))[0]!, imported, 'src/core/org/x.ts', new Set(['src/core/org/thread-audit-call.ts']))).toBe(true)
-    const dynamic = "for (const a of threadTaskIds()) { await (await import('./thread-audit-call.js')).x(a) }"
-    expect(readsModel(nodeLoops(bare(dynamic))[0]!, dynamic, 'src/core/org/x.ts', new Set(['src/core/org/thread-audit-call.ts']))).toBe(true)
+    const imported = "import { joinOne } from './fast-model-call.js'\nfor (const a of threadTaskIds()) { await joinOne(a) }"
+    expect(readsModel(nodeLoops(bare(imported))[0]!, imported, 'src/core/org/x.ts', new Set(['src/core/org/fast-model-call.ts']))).toBe(true)
+    const dynamic = "for (const a of threadTaskIds()) { await (await import('./fast-model-call.js')).x(a) }"
+    expect(readsModel(nodeLoops(bare(dynamic))[0]!, dynamic, 'src/core/org/x.ts', new Set(['src/core/org/fast-model-call.ts']))).toBe(true)
   })
 
   it('every loop over the nodes is classified, in its file\'s order (a new one: say how a switch stop ends it)', () => {

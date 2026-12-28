@@ -5,14 +5,12 @@
  * itself once moved his words:
  *   - the timing join (threads-model.ts fileMessage): a remark a minute after his last message;
  *   - the reaction join: "ok, thanks" with one, and with two, answers he has not reacted to (in his sight, by
- *     the node-wide receipt);
- *   - Walnut's own placing under a parent (thread-layers-auto-rules.ts): a thread of his, and one of the node's.
+ *     the node-wide receipt).
  * The source guard for the class: tests/core/org/thread-followup-joins-doors-guard.test.ts. Garden data.
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, SAME_CONVERSATION_MS, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { holdsHisWords, reactionHomeClear } from '../../../src/core/org/thread-agent-files.js'
-import { applyAutoPlans, mayAutoPlace, planFile, planGroups } from '../../../src/core/org/thread-layers-auto-rules.js'
+import { hasHisMessage, reactionHomeClear } from '../../../src/core/org/thread-agent-files.js'
 
 const TASK = 'garden-agent-files'
 const NODE = `task:${TASK}` as const
@@ -25,12 +23,12 @@ const COMPOST = 'which compost suits the balcony tomatoes?'
 const TOMATO = 'also fix the tomato label'
 
 
-describe('holdsHisWords', () => {
+describe('hasHisMessage', () => {
   it('a thread holding a message of his, or one his message opened', () => {
     const his = { messages: [{ id: 'tm-1', at: at(0), text: 'x', via: 'chat' as const }] }
-    expect(holdsHisWords(his)).toBe(true)
-    expect(holdsHisWords({ messages: [] })).toBe(false)
-    expect(holdsHisWords({ messages: [], opened: { by: 'him' } as OrgThread['opened'] })).toBe(true)
+    expect(hasHisMessage(his)).toBe(true)
+    expect(hasHisMessage({ messages: [] })).toBe(false)
+    expect(hasHisMessage({ messages: [], opened: { by: 'him' } as OrgThread['opened'] })).toBe(true)
   })
 })
 
@@ -132,40 +130,5 @@ describe('a bare reaction joins only the one answer he has not reacted to', () =
     expect(reactionHomeClear(snoozed, at(15 * 60), find(snoozed, answered.basil), DAY)).toBe(true)
     const closed: ThreadsFile = { ...answered.f, threads: answered.f.threads.map((t) => (t.id === answered.compost ? { ...t, closed: { how: 'acked', at: at(13 * 60), by: 'human' } } : t)) }
     expect(reactionHomeClear(closed, at(15 * 60), find(closed, answered.basil), DAY)).toBe(true)
-  })
-})
-
-describe('Walnut never places a thread of his under a parent on its own read', () => {
-  const AT = at(0)
-  let n = 0
-  const id = () => `th-${(++n).toString(16).padStart(12, '0')}`
-  const hisThread = (title: string): OrgThread => ({ id: id(), title, state: 'answered', createdAt: AT, updatedAt: AT, by: 'human', messages: [{ id: `tm-${id().slice(3)}`, at: AT, text: `${title}?`, via: 'chat' }], reply: `${title}: done.` })
-  const nodeThread = (title: string): OrgThread => ({ id: id(), title, state: 'answered', createdAt: AT, updatedAt: AT, by: NODE, messages: [], opener: { text: title, at: AT, from: 'task', by: NODE }, reply: `${title}: done.` } as OrgThread)
-  const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: TASK, threads })
-
-  it('the file read places a new thread of his nowhere; a node-only thread still goes under the open one', () => {
-    const beds = hisThread('Plan the raised beds')
-    const soil = hisThread('Soil for the beds')
-    const order = nodeThread('Order the soil delivery')
-    const f = file([beds, soil, order])
-    expect(mayAutoPlace(f, soil)).toBe(false)
-    expect(planFile(f, soil.id, beds.id)).toBeNull()
-    const plan = planFile(f, order.id, beds.id)
-    expect(plan).toMatchObject({ under: beds.id, threads: [order.id] })
-    const placed = applyAutoPlans(f, [plan!], AT).file
-    expect(find(placed, order.id).branchOf).toMatchObject({ id: beds.id, via: 'walnut' })
-    // A plan made before is checked on the write too.
-    const stale = { under: beds.id, threads: [soil.id], why: '' }
-    expect(find(applyAutoPlans(f, [stale], AT).file, soil.id).branchOf).toBeUndefined()
-  })
-
-  it('the group read makes no named parent of his threads; the node\'s own still group', () => {
-    const a = hisThread('Prune the roses')
-    const b = hisThread('Feed the roses')
-    const c = nodeThread('Rose feed order')
-    const d = nodeThread('Rose pruning tools')
-    const f = file([a, b, c, d])
-    expect(planGroups(f, [{ threads: [1, 2], root: null, name: 'Roses', why: '' }], [a.id, b.id, c.id, d.id])).toEqual([])
-    expect(planGroups(f, [{ threads: [3, 4], root: null, name: 'Roses', why: '' }], [a.id, b.id, c.id, d.id])).toEqual([expect.objectContaining({ name: 'Roses', threads: [c.id, d.id] })])
   })
 })

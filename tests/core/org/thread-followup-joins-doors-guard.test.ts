@@ -49,7 +49,6 @@ describe('only the session\'s own word joins his message\'s thread', () => {
   // `in` (default the file itself) holds it. Null only with the reason no thread of his is merged.
   type ApartCheck = { check: RegExp; before?: true; in?: string } | { none: string }
   const WALNUT_MERGES: Record<string, { calls: number; why: string; apart: ApartCheck }> = {
-    'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'losesNothing: a pure trial of the merge on a copy, nothing written', apart: { none: 'a trial on a copy: no thread of his is merged' } },
   }
   it('every merge or move Walnut writes as its own writer is listed with the word it rests on', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossNodes|moveThread|splitMessageInto)\s*\(/g
@@ -128,15 +127,12 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     'src/core/org/thread-followup-joins.ts': { calls: 3, word: 'the session\'s two doors (its under= line, thread_update branch_of), checked above' },
     'src/core/org/thread-join-check.ts': { calls: 1, word: 'a node\'s own split with merge_into, of a message already alone where the check put it' },
     'src/core/org/thread-merge-left.ts': { calls: 1, word: 'a pure trial (leftUnsaidRefusal) of the merge the session asked for: nothing written' },
-    'src/core/org/thread-audit-merge.ts': { calls: 1, word: 'a pure trial (losesNothing) on a copy: nothing written' },
-    'src/core/org/thread-audit-rules.ts': { calls: 1, word: 'a pure trial (mergeTakes) on a copy: nothing written' },
     'src/core/org/threads-model.ts': { calls: 5, word: 'the merge\'s own machinery: two trials, its record, a split\'s carry, and carryHisWords on the node\'s merge or close quoting his words' },
     'src/core/org/threads-store.ts': { calls: 1, word: 'the store\'s locked mergeThread, every caller\'s writer passed through' },
     'src/core/org/thread-tree-merge.ts': { calls: 3, word: 'a merge across the tree: a trial, the store\'s merge and its pointer, the caller\'s writer passed through' },
     'src/core/org/thread-merged-record.ts': { calls: 1, word: 'threadsAfterMerge builds the record' },
     'src/core/org/thread-change-undo.ts': { calls: 1, word: 'an Undo of a split, his press or a session\'s call: the thread the split made goes back into the one it left' },
     // Organize (threads_organize): his press on the key; the run merges the pairs its read is sure of, each with an Undo, and a session may merge one it was not sure of.
-    'src/core/org/organize/merge.action.ts': { calls: 2, word: 'a merge of the Organize run he pressed, or a session\'s of a pair that run left apart: a trial inside the store\'s merge write for Organize\'s three rules, and that store merge' },
     // His chat-only messages: the one thread the node's own lines write takes those of that turn (placeTurn, checked below).
     'src/core/org/thread-chat-first.ts': { calls: 1, word: 'the turn end, on the node\'s one thread line of that turn (placeTurn)', before: /async function joinTurn\(input: ForNowTurn, t: OrgThread, into: string, lineToCome = false\)/ },
     // His chat-only messages of this turn: the session's own thread_create naming `into` (an open thread after the list it was answered) takes them there.
@@ -177,11 +173,11 @@ describe('only the session\'s own word joins his message\'s thread', () => {
     const forNow = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-for-now.ts'), 'utf8')
     expect(forNow).not.toMatch(/\b(mergeThreads?|mergeAcrossNodes|moveThread|splitMessageInto|joinFollowUp)\s*\(/)
     expect(forNow).not.toMatch(/splitBackWords/)
-    expect(forNow).not.toMatch(/\bauditRead\(/)
+    expect(forNow).not.toMatch(/\bcallFastModel\(/)
   })
 
-  it('the turn end and Walnut\'s file read make no join (they import nothing of the rule that joins)', () => {
-    for (const f of ['src/core/org/thread-for-now.ts', 'src/core/org/thread-layers-auto.ts']) {
+  it('the turn end makes no join (it imports nothing of the rule that joins)', () => {
+    for (const f of ['src/core/org/thread-for-now.ts']) {
       expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/thread-followup-joins\.js/)
     }
   })
@@ -191,7 +187,7 @@ describe('only the session\'s own word joins his message\'s thread', () => {
 // experiment threads_agent_files, everyone's since 2026-12-19; 2026-12-16, the user saw the agent file his
 // message right and a Walnut step of its own put it on another thread). Read from the source, every place
 // where Walnut itself puts a message of his into an existing thread, places a thread of his under a parent,
-// or makes a remembered join, each listed with its gate (holdsHisWords, the module's readers) or the reason
+// or makes a remembered join, each listed with its gate (hasHisMessage, the module's readers) or the reason
 // it never moves his words on Walnut's own read. A new one fails here until it is listed.
 describe('only the agent files his messages', () => {
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -208,7 +204,6 @@ describe('only the agent files his messages', () => {
   it('the module\'s readers act with no switch', () => {
     const own = read(AGENT)
     expect(read('src/core/org/thread-agent-files-switch.ts')).not.toMatch(/experimentCache\(/)
-    expect(own).toMatch(/export const holdsHisWords = [^\n]*=> hasHisMessage\(t\);/)
     expect(own).not.toMatch(/timingJoinsNow|agentFilesNow/)
     expect(fnBody(own, 'reactionHomeClear')).toMatch(/^export function reactionHomeClear\([^\n]*\{\n  const now = Date\.parse\(at\);/)
   })
@@ -247,7 +242,6 @@ describe('only the agent files his messages', () => {
   // Every placement under a parent written as Walnut's own writer (withBranch, nameParent), by file.
   const WALNUT_PLACINGS: Record<string, { calls: number; word: string }> = {
     'src/core/org/thread-change-undo.ts': { calls: 1, word: 'regrouped: his own Undo puts back the parent Walnut had given the thread; by him alone, so no placement of Walnut\'s' },
-    'src/core/org/thread-layers-auto-rules.ts': { calls: 2, word: 'applyAutoPlans: every thread through placeable, so mayAutoPlace, which leaves a thread of his to the agent (holdsHisWords)' },
   }
   it('every placement Walnut writes as its own writer passes the one gate', () => {
     const CALL = /\b(withBranch|nameParent)\s*\(/g
@@ -266,20 +260,14 @@ describe('only the agent files his messages', () => {
       }
     }
     expect(found, 'a new placement by Walnut\'s own writer: list it with its gate').toEqual(Object.fromEntries(Object.entries(WALNUT_PLACINGS).map(([f, v]) => [f, v.calls])))
-    const rules = read('src/core/org/thread-layers-auto-rules.ts')
-    expect(fnBody(rules, 'mayAutoPlace')).toMatch(/&& !holdsHisWords\(t\);/)
-    const apply = fnBody(rules, 'applyAutoPlans')
-    expect([...apply.matchAll(/const threads = placeable\(next, p\.threads, (?:p\.under|null)\);/g)].length).toBe(2)
-    expect(rules).toMatch(/function placeable\([\s\S]{0,400}!mayAutoPlace\(file, byId\.get\(id\)\)/)
   })
 
   // Every merge or split Walnut writes as its own writer ('agent', WALNUT_WRITER: the merges listed in
   // WALNUT_MERGES above), by the function that makes it: the gate in that function before the call, or the
   // reason it never moves his words (review 2026-12-16, F1: three of Walnut's merges still moved his words
   // with the switch on). A new one fails here until listed.
-  const GATE = /\bholdsHisWords\(/
+  const GATE = /\bhasHisMessage\(/
   const WALNUT_MOVES: Record<string, { gate: true } | { exempt: string }> = {
-    'src/core/org/thread-audit-merge.ts#losesNothing': { exempt: 'a pure trial on a copy (would the merge lose anything of his): nothing is written' },
   }
   it('every merge or split Walnut writes as its own writer has the switch\'s gate or a reason', () => {
     const CALL = /\b(mergeThreads?|joinFollowUp|mergeAcrossNodes|moveThread|splitMessageInto|splitOutRun)\s*\(/g
@@ -306,7 +294,7 @@ describe('only the agent files his messages', () => {
       }
     }
     expect([...found].sort(), 'a new merge or split by Walnut\'s own writer: list it with its gate or the reason it never moves his words').toEqual(Object.keys(WALNUT_MOVES).sort())
-    expect(ungated, 'a Walnut merge with no holdsHisWords gate before it in its function').toEqual([])
+    expect(ungated, 'a Walnut merge with no hasHisMessage gate before it in its function').toEqual([])
     for (const [k, v] of Object.entries(WALNUT_MOVES)) if ('exempt' in v) expect(v.exempt.length, k).toBeGreaterThan(20)
   })
 })

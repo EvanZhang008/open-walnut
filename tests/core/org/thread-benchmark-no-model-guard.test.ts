@@ -1,8 +1,7 @@
 /**
  * Guard: the Threads benchmark asks no model (2026-12-18: its small-model read of each day was
  * removed; the benchmark keeps only what it counts from the threads). Fails when a file of the
- * benchmark reaches a door to a model again: the thread check's reads (thread-audit-call.ts
- * auditRead), the fast-model call (fast-model-call.ts callFastModel) or the cheap-model route
+ * benchmark reaches a door to a model again: the fast-model call (fast-model-call.ts callFastModel) or the cheap-model route
  * (cheap-model.ts), by a static or a dynamic import. The runtime half is in
  * tests/e2e/thread-benchmark.test.ts (every door wrapped, none may be touched by a count).
  */
@@ -18,7 +17,7 @@ const FILES = [
   'src/ops/thread-benchmark.ts',
   'src/web/routes/thread-benchmark-v1.ts',
 ]
-const DOORS = /thread-audit-call|fast-model-call|cheap-model|\bauditRead\b|\bcallFastModel\b|\bsetAuditReadOverride\b/
+const DOORS = /fast-model-call|cheap-model|\bcallFastModel\b/
 
 describe('the Threads benchmark asks no model', () => {
   it('finds its files', () => {

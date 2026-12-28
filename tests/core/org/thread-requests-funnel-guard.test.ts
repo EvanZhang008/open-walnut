@@ -67,7 +67,7 @@ describe('the requests layer sits in the one threads write', () => {
  * Elsewhere these helpers only build a trial file that is never written.
  */
 const MOVERS = /\b(?:moveThreadIn|moveThreadOut|relocateThreadOut|addMovedMessages|mergeMovedCopy)\)?\(/
-const TRIALS = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-tree-merge.ts']
+const TRIALS = ['src/core/org/thread-tree-merge.ts']
 describe('every door that brings another node\'s records says it moves', () => {
   it('in the store, each write that calls a move helper passes `move`; no other file writes one', () => {
     const files = sources('src').filter((p) => !p.endsWith(path.join('org', 'threads-model.ts')) && MOVERS.test(read(p))).sort()

@@ -41,7 +41,6 @@ describe('the threads a write of his names (threadsNamed)', () => {
   it('in what it sends: a reply, a choice, a merge, a reopen by the organizer', () => {
     expect(threadsNamed('/api/v1/tasks/t-1/threads', { text: 'Net it now', thread: A })).toEqual([A])
     expect(threadsNamed(`/api/v1/tasks/t-1/threads/${A}`, { merge_into: B }).sort()).toEqual([A, B])
-    expect(threadsNamed('/api/v1/org/organize/reopen', { node: 't-1', thread: A, at: '2026-12-06T08:00:00.000Z' })).toEqual([A])
   })
   it('a write to a Threads list that names none names no card as it is sent; a write to a letter names that letter\'s card only', () => {
     expect(threadsNamed('/api/v1/org/threads-sweep/undo', { batch: 'b-1' })).toEqual([])

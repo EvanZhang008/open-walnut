@@ -8,8 +8,6 @@
  * Once its place came off it is an ordinary thread again. Invented words (a bakery).
  */
 import { describe, expect, it } from 'vitest'
-import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
-import { repeatCandidates } from '../../../src/core/org/thread-audit-rules.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
 import { mergeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchForLine, type StatusThreadLine } from '../../../src/core/sessions/status-threads.js'
@@ -45,23 +43,13 @@ const rowOf = (f: ThreadsFile, id: string): string | undefined => {
 }
 
 describe('the thread of the task\'s own question while it asks', () => {
-  it('the auto-merge refuses it, and no merge moves it away (the other way still goes)', () => {
-    expect(cardRefusal(askThread(), NOW)).not.toBeNull()
+  it('no merge moves it away (the other way still goes)', () => {
     // A card the task opened itself too, so only the question holds the merge back.
     const own = { ...plain(), opener: { text: 'The rye loaves rise overnight.', at: at(50), from: 'node', by: `task:${NODE}` }, messages: [] } as OrgThread
     expect(() => mergeThreads(file(askThread(), own), 'th-eeee0001', 'th-eeee0002', `task:${NODE}`, at(0))).toThrow(/own question to him/)
     expect(() => mergeThreads(file(askThread(), own), 'th-eeee0002', 'th-eeee0001', `task:${NODE}`, at(0))).not.toThrow()
     const { reportAsk: _gone, ...ended } = askThread()
     expect(() => mergeThreads(file(ended as OrgThread, own), 'th-eeee0001', 'th-eeee0002', `task:${NODE}`, at(0))).not.toThrow()
-  })
-
-  it('the repeat check never pairs it; once its place came off, the rules read it as any card', () => {
-    const { reportAsk: _gone, ...ended } = askThread()
-    const without = repeatCandidates(NODE, tree(ended as OrgThread, plain()), NOW)
-    // The control: the same two cards pair once it no longer asks.
-    expect(without.some((c) => [c.a.thread.id, c.b.thread.id].includes('th-eeee0001'))).toBe(true)
-    const standing = repeatCandidates(NODE, tree(askThread(), plain()), NOW)
-    expect(standing.filter((c) => [c.a.thread.id, c.b.thread.id].includes('th-eeee0001'))).toEqual([])
   })
 
   it('the status question lists it as his question, no line asked, and a done line never closes it; once it no longer asks, both as before', () => {

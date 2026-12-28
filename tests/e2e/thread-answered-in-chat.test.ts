@@ -25,7 +25,6 @@ vi.mock('../../src/core/sessions/turn-end-transcript.js', async (orig) => {
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { threadsHeldFor, threadsHeldText } from '../../src/core/org/threads-held.js'
 import { waitingOnCard } from '../../src/core/org/asked-answer.js'
 import { validReplies, type ThreadReply } from '../../src/core/org/thread-requests.js'
@@ -55,7 +54,6 @@ const waitingOnHim = async (): Promise<string> => {
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Hang the garden gate', project: 'Garden', settleMs: SHORT_SETTLE_MS })
   await setTag(true, LIVE_THREADS_FLAGS)
-  setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Hanging the gate.'
   otherId = (await addTask({ title: 'Pond care', project: 'Pond' })).task.id
   await updateTaskRaw(otherId, { phase: 'IN_PROGRESS', session_id: OTHER_SID, threads_on: true } as never, { source: 'test' })
@@ -64,7 +62,6 @@ beforeAll(async () => {
 }, 180_000)
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
-  setAuditReadOverride('join', null)
   await stopFlow()
 })
 

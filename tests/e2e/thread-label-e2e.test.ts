@@ -23,7 +23,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-label
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { NO_DESCRIPTION, threadsHeldFor, threadsHeldText } from '../../src/core/org/threads-held.js'
 import { describeCall, shortTldrCall } from '../../src/core/org/thread-label-check.js'
 import { getTask } from '../../src/core/task-manager.js'
@@ -54,11 +53,9 @@ const nodeOpen = (title: string) => ({ from: 'node', title, text: `${title}: set
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Stake the beans', project: 'Garden' })
   await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true })
-  setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Staking the beans.'
 }, 180_000)
 afterAll(async () => {
-  setAuditReadOverride('join', null)
   await stopFlow()
 })
 

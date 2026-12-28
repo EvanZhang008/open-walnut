@@ -1,16 +1,14 @@
 /**
  * The Organize panel's lines start at one left edge (experiment threads_organize;
  * web/src/components/org/ThreadOrganizeRun.tsx, web/src/styles/thread-organize.css). A look at the
- * result of a run at 1440 px (2026-12-23) found that after a merge was undone the head and the step's row ("Merge threads on one subject") stood about 20 px right of the
- * heading "Merges": the head and every step kept the room of a check mark that was no longer drawn.
+ * panel at 1440 px (2026-12-23) found its head standing about 20 px right of the heading "Merges":
+ * the head kept the room of a check mark that was no longer drawn.
  *
- * The class: every line of the panel (its head, each step's row, each line of the result and of the
- * merges) starts at the panel's left edge inside its padding with the first thing it draws: a mark,
- * a word or a key. A mark takes room only where one is drawn. The one line that may start further
- * right is a step with no mark in a list where another step has one: it starts where those rows'
- * names start. Read after the run (a merge made, the head and the step marked) and after its
- * Undo (nothing marked). Made-up garden threads; the test server makes no model call, so the run's
- * answer is made up at the page's network over a merge the server really made.
+ * The class: every line of the panel (its head, each line of the result and of the merges) starts at
+ * the panel's left edge inside its padding with the first thing it draws: a mark, a word or a key. A
+ * mark takes room only where one is drawn. Read after a press that asked an agent (the head marked),
+ * then with the merges open (no mark), and after the Undo of the merge. Made-up garden threads; the
+ * press's answer is made up at the page's network, the merge is one the server really made.
  * ORGANIZE_EDGE_SHOTS=<dir> is where the picture goes.
  */
 import fs from 'node:fs'
@@ -74,8 +72,7 @@ const panel = (page: Page) => page.getByTestId('org-rail').getByTestId('thread-o
 
 /**
  * Every line of the panel, with how far right of the panel's left edge (inside its border and
- * padding) the first thing it draws starts (px): a mark's box, a word, a key. `after`: a step with no
- * mark in a list that keeps the marks' column, which starts where the names of that list start.
+ * padding) the first thing it draws starts (px): a mark's box, a word, a key.
  */
 const linesOf = (page: Page) => panel(page).evaluate((box) => {
   const cs = getComputedStyle(box)
@@ -94,57 +91,56 @@ const linesOf = (page: Page) => panel(page).evaluate((box) => {
     return out
   }
   const name = (el: Element) => el.getAttribute('data-testid') ?? String(el.className).split(' ')[0] ?? el.tagName
-  // The lines: the head, each step, and each line of every other part of the panel.
+  // The lines: the head, and each line of every other part of the panel.
   const lines: Element[] = []
   for (const part of Array.from(box.children)) {
-    if (part.matches('.org-organize-panel-head')) lines.push(part)
-    else if (part.matches('.org-organize-steps')) lines.push(...Array.from(part.children))
+    // A row of its own: the head, and the agents a message did not reach with their Retry beside them.
+    if (part.matches('.org-organize-panel-head, .org-organize-step-undelivered')) lines.push(part)
     else if (part.children.length && !part.matches('button')) lines.push(...Array.from(part.children).flatMap((line) => (line.matches('ul, ol') ? Array.from(line.children) : [line])))
     else lines.push(part)
   }
   return lines.map((line) => {
     const starts = drawn(line)
-    const after = line.matches('.org-organize-steps[data-marks] > .org-organize-step') && !line.querySelector('.org-organize-step-mark')?.childElementCount
-    return { line: name(line), words: (line.textContent ?? '').trim().slice(0, 40), by: starts.length ? r1(Math.min(...starts) - edge) : null, after }
+    return { line: name(line), words: (line.textContent ?? '').trim().slice(0, 40), by: starts.length ? r1(Math.min(...starts) - edge) : null }
   }).filter((l) => l.by !== null)
 })
 
-async function oneEdge(page: Page, when: string): Promise<void> {
+async function oneEdge(page: Page, when: string, least: number): Promise<void> {
   await framesDrawn(page, 6)
   const lines = await linesOf(page)
   console.log(`[thread-organize-one-edge] ${when}: ${JSON.stringify(lines)}`)
-  expect(lines.length, `${when}: the panel's lines were read`).toBeGreaterThanOrEqual(3)
-  const off = lines.filter((l) => !l.after && Math.abs(l.by!) > 1)
+  expect(lines.length, `${when}: the panel's lines were read`).toBeGreaterThanOrEqual(least)
+  const off = lines.filter((l) => Math.abs(l.by!) > 1)
   expect.soft(off, `${when}: every line of the panel starts at its left edge with the first thing it draws`).toEqual([])
 }
 
-test('every line of the Organize panel starts at one left edge: after a run that merged, and after its Undo', async ({ page, request }) => {
+test('every line of the Organize panel starts at one left edge: after a press, with a merge listed, and after its Undo', async ({ page, request }) => {
   await preparePage(page, V, FLAGS)
-  // The read that says SURE is the model's: here the pair the preview counts is merged through the route a session uses.
-  await page.route('**/api/v1/org/organize/run', async (route) => {
-    const asked = (await (await route.fetch()).json()) as { result: { proposals: Array<{ from: { id: string; title: string }; into: { id: string; title: string } }>; read: number } }
-    const p = asked.result.proposals[0]!
-    const res = await request.post('/api/v1/org/organize/merges/apply', { data: { node: lead, from: p.from.id, into: p.into.id } })
-    expect(res.ok(), await res.text()).toBe(true)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...asked, result: { merged: [{ from: p.from.id, into: p.into.id, title: p.from.title, intoTitle: p.into.title, at: new Date().toISOString() }], proposals: [], kept: [], read: asked.result.read } }) })
-  })
+  await page.route('**/api/v1/org/organize/run', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ action: 'all', result: { agents: 2, cards: 5, unreached: [{ task: 'plot-3', title: 'Orchard plan', why: 'stopped' }], sent: [{ task: lead, title: PROJECT, session: 's-1', cards: 3 }], failed: [{ task: 'plot-2', title: 'South bed plan', error: 'The session did not take the message.' }], at: new Date().toISOString() } }) }))
+  await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${T.one}`, { merge_into: T.two, left_open: 'none' })
   await openLead(page, PROJECT, T.pond)
-  await page.getByTestId('org-rail').getByTestId('thread-organize-key').click()
   const menu = page.getByTestId('thread-organize-menu')
-  await expect(menu.getByTestId('thread-organize-row').first()).toBeVisible({ timeout: 30_000 })
-  await menu.locator('[data-organize-row="merge"]').getByTestId('thread-organize-run').click()
-  await expect(menu).toHaveCount(0)
+  const open = async () => {
+    await page.getByTestId('org-rail').getByTestId('thread-organize-key').click()
+    await expect(menu.getByTestId('thread-organize-row').first()).toBeVisible({ timeout: 30_000 })
+  }
+  await open()
+  await menu.getByTestId('thread-organize-run-all').click()
+  await page.getByRole('dialog', { name: 'Run all four?' }).getByRole('button', { name: 'Send' }).click()
   await expect(panel(page)).toHaveAttribute('data-phase', 'done', { timeout: 120_000 })
   const head = panel(page).getByTestId('thread-organize-head')
+  await expect(head).toContainText('Asked 1 agent about 3 cards')
+  await oneEdge(page, 'a press answered', 3)
+  await panel(page).getByTestId('thread-organize-panel-close').click()
+  await open()
+  await menu.getByTestId('thread-organize-merges-row').click()
   const pair = panel(page).getByTestId('thread-organize-pair')
   await expect(pair).toHaveCount(1, { timeout: 30_000 })
-  await expect(head).toContainText('Merged 1 pair')
-  await oneEdge(page, 'a merge made')
+  await expect(panel(page).locator('.org-organize-step-mark'), 'no room kept for a mark').toHaveCount(0)
+  await oneEdge(page, 'a merge listed', 2)
   await pair.getByTestId('thread-organize-merge-undo').click()
-  await expect(head).toContainText('Undone: 1 pair is two threads again', { timeout: 30_000 })
-  // Nothing of the run stands: no mark on the head or on the step, and no room kept for one.
-  await expect(panel(page).locator('.org-organize-step-mark')).toHaveCount(0)
-  await oneEdge(page, 'the merge undone')
+  await expect(pair).toHaveCount(0, { timeout: 30_000 })
+  await oneEdge(page, 'the merge undone', 2)
   await page.mouse.move(0, 0)
   await framesDrawn(page, 6)
   const r = (await panel(page).boundingBox())!

@@ -121,8 +121,6 @@ describe('no list draws a thread inside another thread\'s card', () => {
       })
     }
     expect(bad, 'add the thread\'s fields (thread-layers-served.ts layerFields) to the answer').toEqual([])
-    // Over all of the node's own threads, Walnut's placements left out while its switch is off (branchesDrawn).
-    expect(read('src/core/org/thread-layers-served.ts')).toMatch(/branchesDrawn\(mine\b/)
     // An answer that carries one stored thread as a write returned it would count nothing below it: inItsTree adds its fields.
     for (const f of ['org-threads-v1.ts', 'thread-items-v1.ts', 'thread-parents-v1.ts']) expect(read(`src/web/routes/${f}`), f).not.toMatch(/(?:task_id:.*|json\(\{ )\b(?:thread|from): (?:out|r|opened|joined)\.\w+[,\s}]/)
   })

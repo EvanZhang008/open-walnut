@@ -1,8 +1,8 @@
 /**
  * Guard: no control in the web app lets a person merge, split or move a thread (2026-12-24, the user,
  * paraphrased: merging and moving is done by the AI only, and can be undone). The person has one write
- * on where threads and their messages are: Undo (POST /tasks/:id/threads/:thread/undo, and Organize's
- * merges/split-back).
+ * on where threads and their messages are: Undo (POST /tasks/:id/threads/:thread/undo: an Organize merge
+ * is undone there too).
  *
  * The class is found by the write a control calls, never by a control's name. The doors are read from
  * the server's own routes: every route whose handler organises threads (a merge, a split, a move, a
@@ -20,7 +20,7 @@ const ROUTES = path.join(ROOT, 'src/web/routes')
 const WEB = path.join(ROOT, 'web/src')
 
 /** A handler that organises threads calls one of these. An undo (`undoThreadChange`, `splitBack`) is none of them. */
-const ORGANISES = /\b(?:\w*(?:merge|split|move)\w*Thread\w*|(?:apply|skip)Merge|\w+ThreadParent)\(/
+const ORGANISES = /\b(?:\w*(?:merge|split|move)\w*Thread\w*|\w+ThreadParent)\(/
 
 interface Doors { paths: string[]; fields: string[] }
 
@@ -91,7 +91,7 @@ const doors = doorsOf(fs.readdirSync(ROUTES).filter((f) => f.endsWith('.ts')).ma
 
 describe('only the AI merges, splits and moves threads', () => {
   it('reads the doors from the routes', () => {
-    expect(doors.paths).toEqual(expect.arrayContaining(['apply', 'move', 'skip', 'split', 'thread-parents']))
+    expect(doors.paths).toEqual(expect.arrayContaining(['move', 'split', 'thread-parents']))
     expect(doors.paths).not.toEqual(expect.arrayContaining(['undo']))
     expect(doors.fields).toEqual(expect.arrayContaining(['branch_of', 'merge_into']))
   })
@@ -117,7 +117,6 @@ describe('only the AI merges, splits and moves threads', () => {
       'a named parent': "await apiPost(`/api/v1/tasks/${task}/thread-parents`, { name, threads });",
       'merge by field': 'void state.update(t.id, { merge_into: other });',
       'group by field': "void leave.patch({ 'branch_of': '' });",
-      'apply a proposal': "const B = '/api/v1/org/organize/';\nawait apiPost(`${B}merges/apply`, { node, from, into });",
       'the op': "await apiPost('/api/v1/ops/run', { op: 'thread_move', args });",
     }
     for (const [name, src] of Object.entries(caught)) expect(organisesIn(src, doors), name).not.toEqual([])

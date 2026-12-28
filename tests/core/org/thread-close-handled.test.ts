@@ -20,7 +20,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { closedKept, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { withCloseHandled } from '../../../src/core/org/thread-close-handled.js'
 import { forgetNodeCloses, setNodeCloses } from '../../../src/core/org/thread-node-close.js'
-import { staleCardsOf } from '../../../src/core/org/organize/stale.action.js'
+import { staleAnswered } from '../../../src/core/org/thread-tidy-stale.js'
 import { ackHoldsResult } from '../../../src/core/org/thread-known.js'
 import { ackKnown } from '../../../src/core/org/thread-ack.js'
 import { applyThreadLines, patchForLine } from '../../../src/core/sessions/status-threads.js'
@@ -160,7 +160,7 @@ describe.each([['files', false], ['the database', true]] as const)('an agent clo
     await store.setThreadAnswers(NODE, new Map([[message.id, { text: FIRST, at: new Date().toISOString() }]]))
     await store.patchThread(NODE, id, { state: 'answered' }, by())
     await expect(store.patchThread(NODE, id, { close: 'acked', close_why: WHY }, by())).rejects.toMatchObject({ code: 'no_answer' })
-    expect(staleCardsOf(await store.readThreads(NODE), Date.now() + 5 * 86_400_000).map((t) => t.id)).toEqual([id])
+    expect((await store.readThreads(NODE)).threads.filter((t) => staleAnswered(t, Date.now() + 5 * 86_400_000)).map((t) => t.id)).toEqual([id])
   })
 
   it('refused with an answer of its own in the same call: closed, he would never see it', async () => {

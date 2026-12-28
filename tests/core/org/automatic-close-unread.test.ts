@@ -16,7 +16,6 @@ vi.mock('../../../src/core/org/threads-store.js', () => ({ writeThreadsFor: (nod
 import { settleKnown } from '../../../src/core/org/thread-ack.js'
 import { closeEnded, type EndedTask } from '../../../src/core/org/thread-ended.js'
 import { completeCloseFile } from '../../../src/core/org/thread-complete-close.js'
-import { closeFile } from '../../../src/core/org/organize/close.action.js'
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
 import { doneDayFile, settleFile } from '../../../src/core/org/thread-settle.js'
 import { splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -59,7 +58,6 @@ const DOORS: Record<string, Record<string, Door> | string> = {
     'he read it in the chat': (first) => settleFile(file(card(first, { reactedAt: at(9) })), { now: NOW }).file.threads[0]!,
     'a done card a day later': (first) => doneDayFile(file(card(first, { doneAt: at(5) })), { now: NOW }).file.threads[0]!,
   },
-  'src/core/org/organize/close.action.ts organizeClosed': { 'the Organize key': (first) => closeFile(file(card(first)), { now: NOW, by: 'human', ids: new Set([T]) } as never).file.threads[0]! },
   'src/core/org/thread-ended.ts closeEnded': { 'its work ended': (first) => closeEnded(file(card(first, { state: 'pending', tasks: ['bed-b'] })), new Map([['bed-a', { phase: 'TODO' } as EndedTask], ['bed-b', DONE]]), NOW).file.threads[0]! },
   'src/core/org/thread-complete-close.ts completeClosedThread': { 'its task was completed': (first) => completeCloseFile(file(card(first)), { id: 'bed-a', phase: 'COMPLETE', completed_at: at(1) }, { now: NOW }).file.threads[0]! },
   'src/core/org/ask-threads.ts closeEndedAskThreads': 'only a thread as the task\'s question opened it, nothing answered on it',

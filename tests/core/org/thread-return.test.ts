@@ -160,13 +160,7 @@ describe('class guard: every way a thread is put before him steps aside what it 
 
   it('only the store (and his own Acknowledge) calls the model\'s open or update; the store settles what it replaces on both', () => {
     const direct = all.filter(({ f, s }) => f !== 'core/org/threads-model.ts' && /\b(?:openThread|updateThread)\(/.test(s)).map((a) => a.f).sort()
-    // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
-    // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.
-    expect(direct).toEqual(['core/org/organize/reopen.ts', 'core/org/thread-ack.ts', 'core/org/threads-store.ts'])
-    const reopen = all.find((a) => a.f === 'core/org/organize/reopen.ts')!.s
-    expect(reopen.match(/\bupdateThread\(/g)).toHaveLength(1)
-    expect(reopen).toMatch(/updateThread\(cur, threadId, \{ reopen: true \}, by, /)
-    expect(reopen).not.toMatch(/'needs'|state:/)
+    expect(direct).toEqual(['core/org/thread-ack.ts', 'core/org/threads-store.ts'])
     const store = all.find((a) => a.f === 'core/org/threads-store.ts')!.s
     const body = (name: string) => store.slice(store.indexOf(`export async function ${name}(`), store.indexOf('\nexport ', store.indexOf(`export async function ${name}(`) + 10))
     // Its refusals are a step of their own (a caller may ask them before it writes anything else), run first.

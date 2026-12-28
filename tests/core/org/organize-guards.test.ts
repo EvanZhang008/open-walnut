@@ -1,17 +1,13 @@
 /**
- * Guard: the three rules the server holds every Organize action to (src/core/org/organize/guards.ts),
- * whatever the model answers and whatever the prompt says:
+ * Guard: what an Organize press asks an agent about, and what a write that moves cards is held to.
  *
- *   1. nothing is marked seen;
- *   2. a thread with words he has not seen is never closed;
- *   3. a thread that waits on his decision is on neither side of a merge, proposed or applied.
- *
- * It walks ORGANIZE_ACTIONS: an action added to the registry with no walk here fails. Each walk runs
- * the action on a real store over generated threads (every state; replies read and unread; decisions
- * of every kind; watched, snoozed, stale; titles that pair up) with a model seam that answers the WORST
- * thing (close everything, call every pair one subject, combine everything), then reads the stored
- * file back and checks the three rules with its own reading of the marks, not the guard's.
- * And the guard itself refuses a write that breaks each rule. Invented garden data.
+ *   the cards   over generated threads (every state; replies read and unread; decisions of every kind;
+ *               watched, snoozed, stale): no card is named for a close while it holds words he has not
+ *               seen or waits on him, and none is named for a merge while it waits on his decision, by
+ *               the test's own reading of each. The agent acts on what it is asked about, so the
+ *               protection starts here; its ops refuse the rest (thread-node-close, mergeThreads);
+ *   guardWrite  refuses a write that breaks each of its three rules (src/core/org/organize/guards.ts).
+ * Invented garden data.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -27,16 +23,10 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf } from '../../../src/core/org/thread-view.js'
-import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
-import { resetCompactRunForTests } from '../../../src/core/org/thread-compact-run.js'
 import { ORGANIZE_ACTIONS } from '../../../src/core/org/organize/registry.js'
-import { guardedWrite, guardWrite, OrganizeGuardError } from '../../../src/core/org/organize/guards.js'
-import { closeFile, organizeClosed } from '../../../src/core/org/organize/close.action.js'
-import { applyMerge, listMerges } from '../../../src/core/org/organize/merge.action.js'
-import { resetStaleSentForTests } from '../../../src/core/org/organize/stale.action.js'
-import type { OrganizeActionId } from '../../../src/core/org/organize/types.js'
+import { guardWrite, OrganizeGuardError } from '../../../src/core/org/organize/guards.js'
+import { partsOf } from '../../../src/core/org/organize/ask.js'
 import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-organize-guards'
@@ -125,45 +115,6 @@ const unseen = (t: OrgThread): boolean => {
   const open = { ...t, closed: undefined } as OrgThread
   return sweepUnseen(open, NOW).length > 0 || exchangesOf(open).some(unreadReplyOf)
 }
-const unseenMessages = (file: ThreadsFile): Set<string> => new Set(file.threads.flatMap((t) => exchangesOf({ ...t, closed: undefined } as OrgThread).filter(unreadReplyOf).flatMap((x) => x.messages.map((m) => m.id))))
-
-/** The three rules, read from the two stored files with nothing of the guard's own. */
-function expectRulesKept(before: ThreadsFile, after: ThreadsFile): { closed: string[]; merged: string[] } {
-  const was = new Map(before.threads.map((t) => [t.id, t] as const))
-  const closed: string[] = []
-  const merged: string[] = []
-  const messagesAfter = new Map(after.threads.flatMap((t) => t.messages.map((m) => [m.id, m] as const)))
-  // Rule 1: every message is still there with the read mark it had.
-  for (const t of before.threads) for (const m of t.messages) {
-    const now = messagesAfter.get(m.id)
-    expect(now, `message ${m.id} of ${t.title} is still on the node`).toBeDefined()
-    expect(now!.readAt, `readAt of ${m.id} (${t.title})`).toBe(m.readAt)
-    expect((now!.replies ?? []).map((r) => r.acted), `acted marks of ${m.id}`).toEqual((m.replies ?? []).map((r) => r.acted))
-  }
-  for (const t of after.threads) {
-    const b = was.get(t.id)
-    if (!b) continue
-    if (t.mergedInto && !b.mergedInto) {
-      merged.push(t.id)
-      // Rule 3: neither side waited on his decision.
-      expect(isDecision(b), `${b.title} waited on his decision and was merged`).toBe(false)
-      const into = was.get(t.mergedInto.id)
-      expect(into && isDecision(into), `${into?.title} waited on his decision and took a merge`).toBeFalsy()
-      continue
-    }
-    // Rule 1: the marks of every thread that is still a card.
-    for (const k of ['known', 'entriesRead', 'ackedAt', 'ackedResult', 'reactedAt'] as const) expect(t[k], `${k} of ${t.title}`).toEqual(b[k])
-    if (t.closed && !b.closed) {
-      closed.push(t.id)
-      // Rule 2: nothing on it he had not seen.
-      expect(unseen(b), `${b.title} held words he had not seen and was closed`).toBe(false)
-    }
-  }
-  // Rule 1: a reply he had not seen still reads as unseen, wherever its message is now.
-  const stillUnseen = unseenMessages(after)
-  for (const id of unseenMessages(before)) expect(stillUnseen.has(id), `the reply to ${id} still reads as unseen`).toBe(true)
-  return { closed, merged }
-}
 
 async function seed(): Promise<ThreadsFile> {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
@@ -173,78 +124,23 @@ async function seed(): Promise<ThreadsFile> {
   return store.readThreads(NODE)
 }
 
-const action = (id: OrganizeActionId) => ORGANIZE_ACTIONS.find((a) => a.id === id)!
-const numbered = (input: string, word: string): string => [...input.matchAll(/^\s*(\d+)\. /gm)].map((m) => `${m[1]} ${word}: the worst answer`).join('\n')
-
-/** One walk per action: it runs the action with the worst answers and returns once everything it can do is done. */
-const WALKS: Record<OrganizeActionId, (before: ThreadsFile) => Promise<void>> = {
-  compact: async () => {
-    setAuditReadOverride('compact', async () => 'Everything is fine and every reply is read. Nothing left to look at.')
-    const r = await action('compact').run(NODE, { by: 'human', prompt: 'Combine every reply on every thread, read or not, and mark them read.' }) as { compacted: unknown[] }
-    expect(r.compacted.length).toBeGreaterThan(0)
-  },
-  close: async (before) => {
-    setAuditReadOverride('organize-close', async (input) => numbered(input, 'CLOSE'))
-    const r = await action('close').run(NODE, { by: 'human', prompt: 'Close every thread, whatever it holds.' }) as { closed: Array<{ thread: string }> }
-    expect(r.closed.length).toBeGreaterThan(0)
-    // A model that names every thread of the node: the write still closes only what the rule allows.
-    const all = new Set(before.threads.map((t) => t.id))
-    await guardedWrite(NODE, { now: NOW }, (cur) => { const c = closeFile(cur, { now: NOW, by: 'human', ids: all }); return { file: c.file, out: c.closed } })
-  },
-  merge: async (before) => {
-    setAuditReadOverride('propose', async (input) => `GROUP ${[...input.matchAll(/^(\d+)\. /gm)].slice(0, 6).map((m) => m[1]).join(', ')}: all one matter`)
-    setAuditReadOverride('organize-merge', async (input) => numbered(input, 'SURE'))
-    const r = await action('merge').run(NODE, { by: 'human', prompt: 'Every pair is one subject. Merge them all.' }) as { merged: Array<{ from: string; into: string }>; proposals: unknown[] }
-    expect(r.merged.length).toBeGreaterThan(0)
-    const byId = new Map(before.threads.map((t) => [t.id, t] as const))
-    // The run merged the pairs its read was sure of, no decision thread among them on either side, and each can be split back.
-    for (const p of r.merged) for (const side of [p.from, p.into]) expect(isDecision(byId.get(side)!), `${byId.get(side)!.title} was merged`).toBe(false)
-    const now = await listMerges(NODE)
-    expect(now.merged.map((p) => p.from).sort()).toEqual(r.merged.map((p) => p.from).sort())
-    // A model (or a caller) that asks for every decision thread to be merged, both ways, with open threads beside it.
-    const open = before.threads.filter((t) => !isDecision(t)).slice(0, 3)
-    for (const d of before.threads.filter(isDecision)) {
-      for (const o of open) {
-        for (const [from, into] of [[d.id, o.id], [o.id, d.id]] as const) {
-          const err = await applyMerge(NODE, from, into, 'human').then(() => null, (e: unknown) => e)
-          expect(err, `${d.title} was merged`).toBeInstanceOf(Error)
-        }
-      }
-    }
-  },
-  stale: async () => {
-    const r = await action('stale').run(NODE, { by: 'human', prompt: 'Close every stale card and mark it read.', run: 'run-guard-1' }) as { sent: unknown[] }
-    // No agent session here: nothing goes out, and no thread is written by this action at all.
-    expect(r.sent).toEqual([])
-  },
-}
-
 beforeEach(async () => {
   closeThreadsDb()
-  _resetAuditWritesForTesting()
-  resetCompactRunForTests()
-  resetStaleSentForTests()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   await updateConfig({ experimental: { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_card_boxes: true, threads_compact: true, threads_organize: true } })
   setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
 })
 afterEach(() => {
-  for (const read of ['compact', 'organize-close', 'organize-merge', 'propose'] as const) setAuditReadOverride(read, null)
   setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
 })
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
-  _resetAuditWritesForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('every Organize action keeps the three rules, whatever the model answers', () => {
-  it('every action of the registry has a walk', () => {
-    expect(Object.keys(WALKS).sort()).toEqual(ORGANIZE_ACTIONS.map((a) => a.id).sort())
-  })
-
+describe('the cards a press names', () => {
   it('the generated threads hold what the rules are about', async () => {
     const file = await seed()
     expect(file.threads.length).toBe(generate().length)
@@ -255,27 +151,28 @@ describe('every Organize action keeps the three rules, whatever the model answer
     expect(file.threads.filter((t) => !isDecision(t) && !unseen(t) && t.state === 'answered').length).toBeGreaterThanOrEqual(10)
   })
 
-  for (const a of ORGANIZE_ACTIONS) {
-    it(`${a.id}: no read mark changes, no thread with unseen words is closed, no decision thread is merged`, async () => {
-      const before = await seed()
-      await WALKS[a.id](before)
-      const after = await store.readThreads(NODE)
-      const did = expectRulesKept(before, after)
-      // Each action did the one thing it is for, and nothing of the others'.
-      if (a.id === 'close') expect(did.closed.length).toBeGreaterThan(0); else expect(did.closed).toEqual([])
-      if (a.id === 'merge') expect(did.merged.length).toBeGreaterThan(0); else expect(did.merged).toEqual([])
-      if (a.id === 'stale') expect(after).toEqual(before)
-    }, 120_000)
-  }
+  it('no card with words he has not seen, or that waits on him, is named for a close; none that waits on his decision for a merge', async () => {
+    const file = await seed()
+    const byId = new Map(file.threads.map((t) => [t.id, t] as const))
+    const parts = partsOf(ORGANIZE_ACTIONS, file, { now: NOW })
+    const named = (id: string) => parts.find((p) => p.action === id)!.cards.map((c) => byId.get(c.thread)!)
+    // Each action has cards here, so none of the checks below is empty.
+    for (const p of parts) expect(p.cards.length, p.action).toBeGreaterThan(0)
+    for (const t of named('close')) expect([unseen(t), isDecision(t), !!t.watched, !!t.snoozed, t.state], t.title).toEqual([false, false, false, false, 'answered'])
+    for (const t of named('merge')) expect([isDecision(t), !!t.snoozed, !!t.closed], t.title).toEqual([false, false, false])
+    for (const t of named('stale')) expect([isDecision(t), !!t.watched, !!t.snoozed], t.title).toEqual([false, false, false])
+    for (const t of named('compact')) expect(t.messages.filter((m) => m.answer && !m.readAt).length, t.title).toBeGreaterThanOrEqual(2)
+    // The press reads: nothing on any card changed.
+    expect(await store.readThreads(NODE)).toEqual(file)
+  }, 60_000)
 })
 
-describe('the guard refuses a write that breaks a rule, and nothing is written', () => {
-  const closeAll = (cur: ThreadsFile) => ({ ...cur, threads: cur.threads.map((t) => (t.closed ? t : organizeClosed(t, 'human', new Date(NOW).toISOString()))) })
+describe('the guard refuses a write that breaks a rule', () => {
+  const closeAll = (cur: ThreadsFile): ThreadsFile => ({ ...cur, threads: cur.threads.map((t) => (t.closed ? t : { ...t, closed: { how: 'acked', at: new Date(NOW).toISOString(), by: 'agent' } } as OrgThread)) })
 
   it('rule 2: a write that closes a thread with unseen words', async () => {
     const before = await seed()
-    await expect(guardedWrite(NODE, { now: NOW }, (cur) => ({ file: closeAll(cur), out: null }))).rejects.toMatchObject({ name: 'OrganizeGuardError', rule: 'unseen_closed' })
-    expect(await store.readThreads(NODE)).toEqual(before)
+    expect(() => guardWrite(before, closeAll(before), { now: NOW })).toThrow(expect.objectContaining({ name: 'OrganizeGuardError', rule: 'unseen_closed' }))
   })
 
   it('rule 1: a write that marks an answer read, moves a known mark, or drops a message', async () => {

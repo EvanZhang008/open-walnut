@@ -20,7 +20,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-for-n
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { repeatCandidates } from '../../src/core/org/thread-audit-rules.js'
+import { keptApartPair } from '../../src/core/org/thread-one-matter.js'
 import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0a1'
@@ -72,8 +72,7 @@ describe('the reply that answers his message places the thread it opened', () =>
     expect(kept.apart).toMatchObject({ reason: 'the history of the cut, not how to make it', by: `task:${flow.taskId}`, from: [pear] })
     expect((await openIds()).sort()).toEqual([pear, id].sort())
     const all = await threads()
-    const pairs = repeatCandidates(flow.taskId, [{ task: { id: flow.taskId, title: 'Orchard helper' }, threads: all }], Date.now())
-    expect(pairs.some((c) => [c.a.thread.id, c.b.thread.id].sort().join() === [pear, id].sort().join())).toBe(false)
+    expect(keptApartPair(all.find((t) => t.id === pear)!, all.find((t) => t.id === id)!)).toBe(true)
   }, 90_000)
 })
 

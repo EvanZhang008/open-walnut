@@ -28,7 +28,7 @@ import { boxesInTimeOrder, boxesOfCard, type CardBox, type CardBoxes } from '../
 import { ackAllNow, ackRepliesLabel } from '../../web/src/components/org/thread-card-ack'
 import { NO_STAYS, stayAcked, stayBoxes, stayChose, staySnoozed, type AckStays } from '../../web/src/components/org/ack-stay'
 import {
-  COMPACT_CHANGED_WORDS, COMPACT_FAILED_WORDS, COMPACT_NOTHING_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS,
+  COMPACT_ASKED_BEFORE_WORDS, COMPACT_ASKED_WORDS, COMPACT_CHANGED_WORDS, COMPACT_FAILED_WORDS, COMPACT_NO_SESSION_WORDS, COMPACT_NOTHING_WORDS, COMPACT_STOPPED_WORDS, COMPACT_WORDS, UNDO_COMPACT_WORDS,
   combinedLabel, compactFoldOf, earlierLabel, foldView, withoutShown, compactMenuOf, compactOwnKey, compactRunWords, latchNext, openWithFold, partAcked, partHead, partMessages, sameRecord,
 } from '../../web/src/components/org/thread-compact-model'
 
@@ -554,14 +554,21 @@ describe('the card\'s menu and its words', () => {
     expect(partHead('03:20', false)).toBe('03:20')
   })
 
-  const runs: Array<{ name: string; run: Parameters<typeof compactRunWords>[0]; says: string | null }> = [
-    { name: 'combined: nothing to say', run: { compacted: [{ thread: 'th-00000000d0a1' }], skipped: [] }, says: null },
-    { name: 'the replies changed meanwhile', run: { compacted: [], skipped: [{ why: 'changed' }] }, says: COMPACT_CHANGED_WORDS },
-    { name: 'too few left', run: { compacted: [], skipped: [{ why: 'few' }] }, says: COMPACT_NOTHING_WORDS },
-    { name: 'a record covers them already', run: { compacted: [], skipped: [{ why: 'compacted' }] }, says: COMPACT_NOTHING_WORDS },
-    { name: 'the write failed', run: { compacted: [], skipped: [{ why: 'failed' }] }, says: COMPACT_FAILED_WORDS },
-    { name: 'out of time', run: { compacted: [], skipped: [{ why: 'later' }] }, says: COMPACT_FAILED_WORDS },
-    { name: 'an answer that names nothing', run: { compacted: [], skipped: [] }, says: COMPACT_FAILED_WORDS },
+  /** Whom his press asked: its agent, nobody, or an agent that could not be reached. */
+  const none = { agents: 0, cards: 0, unreached: [], sent: [], failed: [], at: '2026-12-14T09:00:00.000Z' }
+  const agent = { task: 'task-garden', title: 'Garden lead', session: 'session-garden', cards: 1 }
+  const at = (over: object) => ({ compacted: [], skipped: [], asked: { ...none, ...over } }) as unknown as Parameters<typeof compactRunWords>[0]
+  const runs: Array<{ name: string; run: Parameters<typeof compactRunWords>[0]; says: { words: string; said?: true } | null }> = [
+    { name: 'combined: nothing to say', run: { compacted: [{ thread: 'th-00000000d0a1' }], skipped: [] } as never, says: null },
+    { name: 'its agent was asked: the replies stay until it writes', run: at({ sent: [agent] }), says: { words: COMPACT_ASKED_WORDS, said: true } },
+    { name: 'asked within the hour already', run: at({ askedBefore: 1, already: true }), says: { words: COMPACT_ASKED_BEFORE_WORDS, said: true } },
+    { name: 'asked, the delivery not confirmed', run: at({ unsure: [agent], already: true }), says: { words: COMPACT_ASKED_BEFORE_WORDS, said: true } },
+    { name: 'the message did not go', run: at({ failed: [{ task: 't', title: 'Garden lead', error: 'x' }] }), says: { words: COMPACT_FAILED_WORDS } },
+    { name: 'its task has no session', run: at({ unreached: [{ ...agent, why: 'no_session' }] }), says: { words: COMPACT_NO_SESSION_WORDS } },
+    { name: 'its session is stopped', run: at({ unreached: [{ ...agent, why: 'stopped' }] }), says: { words: COMPACT_STOPPED_WORDS } },
+    { name: 'the replies changed meanwhile', run: { compacted: [], skipped: [{ why: 'changed' }] } as never, says: { words: COMPACT_CHANGED_WORDS } },
+    { name: 'too few left', run: { compacted: [], skipped: [{ why: 'few' }] } as never, says: { words: COMPACT_NOTHING_WORDS } },
+    { name: 'a card its agent is not asked about', run: at({}), says: { words: COMPACT_NOTHING_WORDS } },
   ]
-  it.each(runs)('a run that asked for one thread: $name', ({ run, says }) => { expect(compactRunWords(run)).toBe(says) })
+  it.each(runs)('his press on one thread: $name', ({ run, says }) => { expect(compactRunWords(run)).toEqual(says) })
 })

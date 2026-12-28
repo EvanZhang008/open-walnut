@@ -1,19 +1,16 @@
 /**
- * Compact, the write (experiment threads_compact, src/core/org/thread-compact-run.ts), on a real
- * threads file with no server, after review round 1:
+ * Compact, the write (experiment threads_compact, src/core/org/thread-compact-run.ts), on a real threads
+ * file with no server. The words are the agent's own; with none, the newest reply's words stand for all:
  *
- *   S4  Undo is kept on the thread, not in the process: a file that says "undone" (as a process that
- *       has since restarted left it) keeps Walnut's own run off those replies; he may always ask himself;
- *   C4  (round 2) a reply that comes after an Undo does not void it: the run counts only the replies
- *       outside the ones he undid, combines when those alone are enough, and its record names only
- *       them; the memory goes once none of the replies he undid is unread;
- *   C5  (round 2) only his own ask for that one thread goes over the memory: a run of the whole node
- *       and a session's ask skip with `undone`, and the count of a preview leaves the thread out;
- *   C6  (round 2) each `compacted` row carries the `at` of the record the run wrote;
- *   R1  a record whose newest part he read is replaced by the next run, never kept beside a second;
- *   R2  the write checks the words too: a reply written anew at the same time while the model read
- *       is not written under words that were read from the old ones;
- *   S5  a caller's deadline that ran out writes nothing: the thread is left for the next run;
+ *   S4  an Undo is kept on the thread, not in the process: a file that says "undone" (as a process that
+ *       has since restarted left it) keeps the agent's write off those replies; he may always ask himself;
+ *   C4  a reply that comes after an Undo does not void it: a write counts only the replies outside the
+ *       ones he undid, and its record names only them; the memory goes once none of those is unread;
+ *   C5  only his own ask for that one thread goes over the memory: his press takes it off (forgetUndo)
+ *       before its agent is asked, and nothing he sees changes by the press;
+ *   R1  a record whose newest part he read is replaced by the next write, never kept beside a second;
+ *   R2  a reply written anew while the write waits is not covered by words checked against the old ones;
+ *   W   an agent's own words that drop a fact of the newest reply are refused, and nothing is written;
  *   N1  what is off is named, switch by switch;
  *   N2  an Undo that names another record than the stored one changes nothing.
  * Invented garden data.
@@ -32,18 +29,16 @@ import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers } from '../../../src/core/org/thread-view.js'
-import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
-import { withAnswerBy } from '../../../src/lib/answer-by.js'
-import { COMPACT_ASKED_MIN, compactDrawn, compactParts, partRef, undoneRecord, withoutCompact, type CompactThread, type ThreadCompact } from '../../../src/core/org/thread-compact.js'
+import { compactDrawn, compactParts, partRef, undoneRecord, withoutCompact, type CompactThread, type ThreadCompact } from '../../../src/core/org/thread-compact.js'
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js'
-import { COMPACT_NEEDS, THREADS_OFF_WHY, compactNode, compactOffWhy, compactOn, compactRunCounts, undoCompact } from '../../../src/core/org/thread-compact-run.js'
+import { COMPACT_NEEDS, THREADS_OFF_WHY, compactAskStay, compactOffWhy, compactOn, compactThread, forgetUndo, undoCompact } from '../../../src/core/org/thread-compact-run.js'
 import { storeNumbered } from '../../helpers/numbered-threads.js'
 
 const NODE = 'node-compact-run'
 const MOMENT = '2026-12-01T00:00:00.000Z'
 const T0 = Date.now() - 6 * 60 * 60_000
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
-const BEDS = 'th-0000000cb001', SHED = 'th-0000000cb002', POND = 'th-0000000cb003', HEDGE = 'th-0000000cb004'
+const BEDS = 'th-0000000cb001', SHED = 'th-0000000cb002', HEDGE = 'th-0000000cb004'
 const mid = (t: string, n: number) => `tm-${t.slice(-4)}00000${n}`
 
 /** His message `n` of thread `t`, asked at minute `min`, with the node's answer a minute later (or none); `read`: he read it. */
@@ -74,12 +69,13 @@ const view = (t: OrgThread) => t as unknown as CompactThread
 const refsOf = (t: OrgThread) => compactParts(view(t), new Set(), Date.now()).map(partRef)
 const drawn = async (id: string) => { const all = (await store.readThreads(NODE)).threads; return compactDrawn(view(all.find((t) => t.id === id)!), sharedAnswers(all), Date.now(), true) }
 const answer = (messageId: string, text: string) => store.setThreadAnswers(NODE, new Map([[messageId, { text, at: new Date().toISOString() }]]))
-/** A run of the whole node nobody of his asked for, from three unread replies (`min` is the caller's own). */
-const nodeRun = () => compactNode(NODE, { min: 3, by: 'agent' })
-/** His ask: for one thread it is his own (the thread menu's Compact); with none, a run of the whole node. */
-const asked = (only?: string) => compactNode(NODE, { min: COMPACT_ASKED_MIN, by: 'human', ...(only ? { only, own: true } : {}) })
-/** One `compacted` row as a run answers it: the record's own time with it (C6). */
-const row = (thread: string, title: string, parts: number, model = false) => ({ thread, title, parts, model, at: expect.any(String) })
+/** The agent's write on thread `id`: its own combined words, or with none the newest reply's stand for all (`keep` latest). */
+const combine = (id: string, text: string | null = null) => compactThread(NODE, id, { by: `task:${NODE}`, text })
+/** His own write on that one thread. */
+const his = (id: string) => compactThread(NODE, id, { by: 'human', text: null, own: true })
+/** The answer of a write that combined: the record's own time with it (C6). */
+const did = (thread: string, title: string, parts: number, model = false) => ({ compacted: [{ thread, title, parts, model, at: expect.any(String) }], skipped: [] })
+const left = (thread: string, why: string) => ({ compacted: [], skipped: [{ thread, why }] })
 /** He read these messages' replies elsewhere (a write as his Acknowledge of each leaves it: the read mark alone). */
 const readReplies = (thread: string, ns: readonly number[]) => store.writeThreadsFor(NODE, (cur) => ({
   file: { ...cur, threads: cur.threads.map((t) => (t.id === thread ? { ...t, messages: t.messages.map((m) => (ns.some((n) => m.id === mid(thread, n)) ? { ...m, readAt: new Date().toISOString() } : m)) } : t)) },
@@ -108,7 +104,6 @@ beforeEach(async () => {
   setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => MOMENT)
 })
 afterEach(() => {
-  setAuditReadOverride('compact', null)
   setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined)
 })
 afterAll(async () => {
@@ -118,15 +113,15 @@ afterAll(async () => {
 })
 
 describe('S4: Undo is kept on the thread', () => {
-  it('compact, undo: what is left is the undone memory and nothing else; Walnut\'s own run leaves those replies alone', async () => {
+  it('compact, undo: what is left is the undone memory and nothing else; the agent\'s next write leaves those replies alone', async () => {
     await seed(beds())
     const before = await stored(BEDS)
-    const ran = (await nodeRun()).compacted
-    expect(ran).toEqual([row(BEDS, 'Raised beds', 3)])
+    const ran = await combine(BEDS)
+    expect(ran).toEqual(did(BEDS, 'Raised beds', 3))
     const record = (await stored(BEDS)).compact!
-    // C6: the row names the record it wrote.
-    expect(ran[0]!.at).toBe(record.at)
-    expect(record).toMatchObject({ parts: refsOf(before), by: 'agent', model: false, text: 'All beds are filled now, with 40 bags of soil.' })
+    // The answer names the record it wrote.
+    expect(ran.compacted[0]!.at).toBe(record.at)
+    expect(record).toMatchObject({ parts: refsOf(before), by: `task:${NODE}`, model: false, text: 'All beds are filled now, with 40 bags of soil.' })
     expect(record.undone).toBeUndefined()
 
     expect(await undoCompact(NODE, BEDS, 'human')).toBe('undone')
@@ -138,31 +133,30 @@ describe('S4: Undo is kept on the thread', () => {
     // A second Undo has nothing to take.
     expect(await undoCompact(NODE, BEDS, 'human')).toBe('none')
 
-    const again = await nodeRun()
-    expect(again).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'undone' }] })
+    expect(await combine(BEDS)).toEqual(left(BEDS, 'undone'))
     expect((await stored(BEDS)).compact).toEqual(now.compact)
   })
 
   it('after a restart: a process that never saw the Undo reads it from the file and still leaves the replies alone', async () => {
     // The file as a server that has since stopped left it: the undone memory is all there is of the Undo.
     const plain = beds()
-    const left = undoneRecord({ text: 'Combined.', parts: refsOf(plain), at: at(100), by: 'agent', auto: true }, at(120), 'human')
-    await seed(beds({ compact: left }))
-    expect((await stored(BEDS)).compact).toEqual(left)
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'undone' }] })
-    expect((await stored(BEDS)).compact).toEqual(left)
+    const memory = undoneRecord({ text: 'Combined.', parts: refsOf(plain), at: at(100), by: 'agent', auto: true }, at(120), 'human')
+    await seed(beds({ compact: memory }))
+    expect((await stored(BEDS)).compact).toEqual(memory)
+    expect(await combine(BEDS)).toEqual(left(BEDS, 'undone'))
+    expect((await stored(BEDS)).compact).toEqual(memory)
 
     // A new reply arrives: his Undo still stands. One reply outside what he undid is nothing to combine.
     await answer(mid(BEDS, 4), 'Planted with beans and peas.')
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'undone' }] })
-    expect((await stored(BEDS)).compact).toEqual(left)
+    expect(await combine(BEDS)).toEqual(left(BEDS, 'undone'))
+    expect((await stored(BEDS)).compact).toEqual(memory)
     expect(await drawn(BEDS)).toBeNull()
   })
 
   it('he asks himself on replies he undid: combined, his, and the memory is gone', async () => {
     const plain = beds()
     await seed(beds({ compact: undoneRecord({ text: 'Combined.', parts: refsOf(plain), at: at(100), by: 'agent', auto: true }, at(120), 'human') }))
-    expect((await asked(BEDS)).compacted).toEqual([row(BEDS, 'Raised beds', 3)])
+    expect(await his(BEDS)).toEqual(did(BEDS, 'Raised beds', 3))
     const now = await stored(BEDS)
     expect(now.compact).toMatchObject({ by: 'human' })
     expect(now.compact!.undone).toBeUndefined()
@@ -170,7 +164,7 @@ describe('S4: Undo is kept on the thread', () => {
     expect(now.compact!.apart).toBeUndefined()
   })
 
-  it('nothing of an Undo is kept in the process: the run module holds no table of undone compacts', async () => {
+  it('nothing of an Undo is kept in the process: the module holds no table of undone compacts', async () => {
     const src = (await fsp.readFile(path.resolve(__dirname, '../../../src/core/org/thread-compact-run.ts'), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     expect(src).not.toMatch(/new (?:Map|Set|WeakMap)\b/)
     expect(src).toMatch(/undoneRecord\(/)
@@ -179,76 +173,72 @@ describe('S4: Undo is kept on the thread', () => {
 })
 
 describe('C4: a reply that comes after his Undo does not void it', () => {
-  it('three combined by itself, Undo, a fourth reply: nothing is combined; three new ones: only they are, the undone ones a box each', async () => {
+  it('three combined, Undo, a fourth reply: nothing is combined; two new ones: only they are, the undone ones a box each', async () => {
     await seed(hedge(3))
-    const first = (await nodeRun()).compacted
-    expect(first).toEqual([row(HEDGE, 'Hedge', 3)])
+    const first = await combine(HEDGE)
+    expect(first).toEqual(did(HEDGE, 'Hedge', 3))
     const undid = (await stored(HEDGE)).compact!.parts
-    expect(await undoCompact(NODE, HEDGE, 'human', first[0]!.at)).toBe('undone')
+    expect(await undoCompact(NODE, HEDGE, 'human', first.compacted[0]!.at)).toBe('undone')
 
-    // The node's next turn writes a fourth reply: one reply outside what he undid.
+    // A fourth reply: one reply outside what he undid is nothing to combine.
     await answer(mid(HEDGE, 4), HEDGE_SAID[3]!)
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'undone' }] })
+    expect(await combine(HEDGE)).toEqual(left(HEDGE, 'undone'))
     expect((await stored(HEDGE)).compact).toMatchObject({ undone: true, parts: undid })
     expect(await drawn(HEDGE)).toBeNull()
-    // A fifth: two outside, still fewer than the run by itself combines.
-    await answer(mid(HEDGE, 5), HEDGE_SAID[4]!)
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'undone' }] })
-    expect((await stored(HEDGE)).compact).toMatchObject({ undone: true, parts: undid })
 
-    // A sixth: the three new ones alone are enough. The record names only them and keeps the undone ones beside it.
-    await answer(mid(HEDGE, 6), HEDGE_SAID[5]!)
-    const second = (await nodeRun()).compacted
-    expect(second).toEqual([row(HEDGE, 'Hedge', 3)])
+    // A fifth: the two new ones are enough. The record names only them and keeps the undone ones beside it.
+    await answer(mid(HEDGE, 5), HEDGE_SAID[4]!)
+    const second = await combine(HEDGE)
+    expect(second).toEqual(did(HEDGE, 'Hedge', 2))
     const now = await stored(HEDGE)
-    expect(now.compact).toMatchObject({ by: 'agent', text: HEDGE_SAID[5], at: second[0]!.at })
+    expect(now.compact).toMatchObject({ text: HEDGE_SAID[4], at: second.compacted[0]!.at })
     expect(now.compact!.undone).toBeUndefined()
-    expect(now.compact!.parts.map((p) => p.id)).toEqual([4, 5, 6].map((n) => mid(HEDGE, n)))
+    expect(now.compact!.parts.map((p) => p.id)).toEqual([4, 5].map((n) => mid(HEDGE, n)))
     expect(now.compact!.apart).toEqual(undid)
-    // What the page draws from: the record holds over its own three parts, and all six replies are
-    // still unread boxes, so the three he undid are boxes of their own before the combined one.
-    expect((await drawn(HEDGE))!.parts.map((p) => p.id)).toEqual([4, 5, 6].map((n) => mid(HEDGE, n)))
-    expect(refsOf(now).map((p) => p.id)).toEqual([1, 2, 3, 4, 5, 6].map((n) => mid(HEDGE, n)))
+    // What the page draws from: the record holds over its own two parts, and all five replies are still
+    // unread boxes, so the three he undid are boxes of their own before the combined one.
+    expect((await drawn(HEDGE))!.parts.map((p) => p.id)).toEqual([4, 5].map((n) => mid(HEDGE, n)))
+    expect(refsOf(now).map((p) => p.id)).toEqual([1, 2, 3, 4, 5].map((n) => mid(HEDGE, n)))
     // Nothing was read by any of it.
     expect(now.messages.some((m) => m.readAt)).toBe(false)
 
-    // The next run finds nothing more: the undone ones are not "new replies beside the record".
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'compacted' }] })
+    // A second write finds nothing more: the undone ones are not "new replies beside the record".
+    expect(await combine(HEDGE)).toEqual(left(HEDGE, 'compacted'))
     expect((await stored(HEDGE)).compact).toEqual(now.compact)
 
-    // He undoes the newer record too: the memory holds all six, and Walnut leaves all six alone.
-    expect(await undoCompact(NODE, HEDGE, 'human', second[0]!.at)).toBe('undone')
+    // He undoes the newer record too: the memory holds all five, and all five are left alone.
+    expect(await undoCompact(NODE, HEDGE, 'human', second.compacted[0]!.at)).toBe('undone')
     expect((await stored(HEDGE)).compact).toEqual({ text: '', parts: [...undid, ...now.compact!.parts], at: expect.any(String), by: 'human', undone: true })
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'undone' }] })
+    expect(await combine(HEDGE)).toEqual(left(HEDGE, 'undone'))
   })
 
   it('a reply he undid that the node wrote anew is a new reply: it counts outside the memory', async () => {
-    const plain = hedge(5)
-    // He undid replies 1 to 3; replies 4 and 5 came since.
-    await seed(hedge(5, { compact: undoneRecord({ text: 'Combined.', parts: refsOf(plain).slice(0, 3), at: at(100), by: 'agent', auto: true }, at(120), 'human') }))
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'undone' }] })
+    const plain = hedge(4)
+    // He undid replies 1 to 3; reply 4 came since.
+    await seed(hedge(4, { compact: undoneRecord({ text: 'Combined.', parts: refsOf(plain).slice(0, 3), at: at(100), by: 'agent', auto: true }, at(120), 'human') }))
+    expect(await combine(HEDGE)).toEqual(left(HEDGE, 'undone'))
     // The same turn end heard again with fuller words: reply 3 keeps its time and gets new words.
     await store.writeThreadsFor(NODE, (cur) => ({
       file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === mid(HEDGE, 3) ? { ...m, answer: { ...m.answer!, text: 'The clippings are on the compost, 6 barrows of them.' } } : m)) })) },
       out: true,
     }))
-    expect((await nodeRun()).compacted).toEqual([row(HEDGE, 'Hedge', 3)])
+    expect(await combine(HEDGE)).toEqual(did(HEDGE, 'Hedge', 2))
     const now = await stored(HEDGE)
-    expect(now.compact!.parts.map((p) => p.id)).toEqual([3, 4, 5].map((n) => mid(HEDGE, n)))
+    expect(now.compact!.parts.map((p) => p.id)).toEqual([3, 4].map((n) => mid(HEDGE, n)))
     expect(now.compact!.apart!.map((p) => p.id)).toEqual([1, 2].map((n) => mid(HEDGE, n)))
   })
 
   it('the memory goes once none of the replies he undid is unread: an undone record goes whole', async () => {
-    const left = undoneRecord({ text: 'Combined.', parts: refsOf(beds()), at: at(100), by: 'agent', auto: true }, at(120), 'human')
-    await seed(beds({ compact: left }))
+    const memory = undoneRecord({ text: 'Combined.', parts: refsOf(beds()), at: at(100), by: 'agent', auto: true }, at(120), 'human')
+    await seed(beds({ compact: memory }))
     // He reads two of the three: one is still unread, the memory stays.
     await readReplies(BEDS, [1, 2])
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [] })
-    expect((await stored(BEDS)).compact).toEqual(left)
-    // He reads the last: nothing of the memory is unread, a run takes it off, and nothing else of the thread moves.
+    expect(await combine(BEDS)).toEqual(left(BEDS, 'few'))
+    expect((await stored(BEDS)).compact).toEqual(memory)
+    // He reads the last: nothing of the memory is unread, a write takes it off, and nothing else of the thread moves.
     await readReplies(BEDS, [3])
     const before = await stored(BEDS)
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [] })
+    expect(await combine(BEDS)).toEqual(left(BEDS, 'few'))
     const after = await stored(BEDS)
     expect(after.compact).toBeUndefined()
     expect(after).toEqual(withoutCompact(before))
@@ -256,14 +246,14 @@ describe('C4: a reply that comes after his Undo does not void it', () => {
 
   it('a standing record that keeps undone replies beside it: once he read those, only `apart` goes', async () => {
     const all = refsOf(hedge(6))
-    const standing: ThreadCompact = { text: HEDGE_SAID[5]!, parts: all.slice(3), at: at(150), by: 'agent', auto: true, model: false, apart: all.slice(0, 3) }
+    const standing: ThreadCompact = { text: HEDGE_SAID[5]!, parts: all.slice(3), at: at(150), by: `task:${NODE}`, model: false, apart: all.slice(0, 3) }
     await seed(hedge(6, { compact: standing }))
     expect((await stored(HEDGE)).compact).toEqual(standing)
     await readReplies(HEDGE, [1, 2])
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'compacted' }] })
+    expect(await combine(HEDGE)).toEqual(left(HEDGE, 'compacted'))
     expect((await stored(HEDGE)).compact).toEqual(standing)
     await readReplies(HEDGE, [3])
-    expect(await nodeRun()).toEqual({ compacted: [], skipped: [{ thread: HEDGE, why: 'compacted' }] })
+    expect(await combine(HEDGE)).toEqual(left(HEDGE, 'compacted'))
     const { apart: _gone, ...kept } = standing
     expect((await stored(HEDGE)).compact).toEqual(kept)
     expect((await drawn(HEDGE))!.parts).toHaveLength(3)
@@ -272,45 +262,32 @@ describe('C4: a reply that comes after his Undo does not void it', () => {
 
 describe('C5: only his own ask for that one thread goes over a compact he undid', () => {
   const undone = () => undoneRecord({ text: 'Combined.', parts: refsOf(beds()), at: at(100), by: 'agent', auto: true }, at(120), 'human')
-  const shed = () => thread(SHED, 'Tool shed', [q(SHED, 1, 10, 'Is the shed tidy?', 'The shed is swept.'), q(SHED, 2, 20, 'Is the lock oiled?', 'The lock is oiled.')])
-  const threads = async () => (await store.readThreads(NODE)).threads
 
-  it('a run of the whole node (the Organize key, a session\'s run with no thread) skips it with `undone`; its preview does not count it', async () => {
-    await seed(beds({ compact: undone() }), shed())
-    // What a preview counts: the shed's two replies, never the beds' three.
-    expect(compactRunCounts(await threads(), Date.now(), COMPACT_ASKED_MIN)).toEqual({ threads: 1, replies: 2 })
-    expect(await asked()).toEqual({ compacted: [row(SHED, 'Tool shed', 2)], skipped: [{ thread: BEDS, why: 'undone' }] })
-    expect((await stored(BEDS)).compact).toEqual(undone())
-    expect(compactRunCounts(await threads(), Date.now(), COMPACT_ASKED_MIN)).toEqual({ threads: 0, replies: 0 })
-    // `own` with no thread named is no ask for one thread.
-    expect((await compactNode(NODE, { min: COMPACT_ASKED_MIN, by: 'human', own: true })).skipped).toContainEqual({ thread: BEDS, why: 'undone' })
-    expect((await stored(BEDS)).compact).toEqual(undone())
-  })
-
-  it('a session\'s ask for that one thread skips it too; his own ask from the thread\'s menu still combines', async () => {
+  it('the agent\'s write skips it; his press takes the memory off, changes nothing he sees, and the agent may combine again', async () => {
     await seed(beds({ compact: undone() }))
-    expect(await compactNode(NODE, { min: COMPACT_ASKED_MIN, by: 'task:lead', only: BEDS })).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'undone' }] })
+    expect(await combine(BEDS)).toEqual(left(BEDS, 'undone'))
+    expect(await compactAskStay(NODE, BEDS, false)).toBe('undone')
     expect((await stored(BEDS)).compact).toEqual(undone())
-    expect(await asked(BEDS)).toEqual({ compacted: [row(BEDS, 'Raised beds', 3)], skipped: [] })
-    expect((await stored(BEDS)).compact).toMatchObject({ by: 'human', parts: refsOf(beds()) })
+    // His press on that card: it may be asked about, and the memory is what goes.
+    expect(await compactAskStay(NODE, BEDS, true)).toBeNull()
+    const before = await stored(BEDS)
+    expect(await forgetUndo(NODE, BEDS)).toBe(undone().at)
+    expect(await stored(BEDS)).toEqual(withoutCompact(before))
+    expect(await combine(BEDS)).toEqual(did(BEDS, 'Raised beds', 3))
   })
 
-  it('with a reply outside what he undid, a whole-node run he asked for combines only the outside ones when they are two', async () => {
-    const plain = hedge(5)
-    await seed(hedge(5, { compact: undoneRecord({ text: 'Combined.', parts: refsOf(plain).slice(0, 3), at: at(100), by: 'agent', auto: true }, at(120), 'human') }))
-    expect(compactRunCounts(await threads(), Date.now(), COMPACT_ASKED_MIN)).toEqual({ threads: 1, replies: 2 })
-    expect((await asked()).compacted).toEqual([row(HEDGE, 'Hedge', 2)])
-    const now = await stored(HEDGE)
-    expect(now.compact!.parts.map((p) => p.id)).toEqual([4, 5].map((n) => mid(HEDGE, n)))
-    expect(now.compact!.apart!.map((p) => p.id)).toEqual([1, 2, 3].map((n) => mid(HEDGE, n)))
-    // His own ask from the menu then takes all five as one, and the memory is gone.
-    expect((await asked(HEDGE)).compacted).toEqual([row(HEDGE, 'Hedge', 5)])
-    expect((await stored(HEDGE)).compact!.apart).toBeUndefined()
+  it('a press on a card with no Undo to forget writes nothing; one with too few unread replies asks nothing', async () => {
+    await seed(beds(), hedge(1))
+    const before = await store.readThreads(NODE)
+    expect(await forgetUndo(NODE, BEDS)).toBeUndefined()
+    expect(await store.readThreads(NODE)).toEqual(before)
+    expect(await compactAskStay(NODE, HEDGE, true)).toBe('few')
+    expect(await compactAskStay(NODE, 'th-000000000bad', true)).toBe('no_thread')
   })
 })
 
 describe('R1: a record whose newest part he read is replaced, never kept beside a second', () => {
-  it('Walnut\'s own run combines the replies still unread anew: one record, over exactly them', async () => {
+  it('the next write combines the replies still unread anew: one record, over exactly them', async () => {
     // The record names replies 1 to 3; he read the third (the newest) elsewhere, and a fourth came.
     const base = thread(SHED, 'Tool shed', [
       q(SHED, 1, 10, 'Is the shed tidy?', 'The shed is swept.'),
@@ -323,7 +300,7 @@ describe('R1: a record whose newest part he read is replaced, never kept beside 
     await seed(read)
     expect(await drawn(SHED)).toBeNull()
 
-    expect((await nodeRun()).compacted).toEqual([row(SHED, 'Tool shed', 3)])
+    expect(await combine(SHED)).toEqual(did(SHED, 'Tool shed', 3))
     const now = await stored(SHED)
     expect(now.compact!.parts.map((p) => p.id)).toEqual([mid(SHED, 1), mid(SHED, 2), mid(SHED, 4)])
     expect(now.compact!.text).toBe('The window has a new pane.')
@@ -334,67 +311,34 @@ describe('R1: a record whose newest part he read is replaced, never kept beside 
   })
 })
 
-describe('R2: the write checks the words the model read', () => {
-  it('a reply written anew at the same time while the model read: nothing is written (`changed`)', async () => {
+describe('R2: the write covers only the replies its words were checked against', () => {
+  it('a reply written anew between the check and the write: nothing is written (`changed`)', async () => {
     await seed(beds())
-    setAuditReadOverride('compact', async () => {
-      // The same turn end heard again with fuller words: the newest answer's words change, its time stays.
-      await store.writeThreadsFor(NODE, (cur) => ({
-        file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === mid(BEDS, 3) ? { ...m, answer: { ...m.answer!, text: 'All beds are filled now, with 45 bags of soil and 2 of compost.' } } : m)) })) },
-        out: true,
-      }))
-      return 'All beds are filled now, with 40 bags of soil.'
-    })
-    expect(await asked(BEDS)).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'changed' }] })
+    // The same turn end heard again with fuller words: the newest answer's words change, its time stays.
+    const anew = () => store.writeThreadsFor(NODE, (cur) => ({
+      file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === mid(BEDS, 3) ? { ...m, answer: { ...m.answer!, text: 'All beds are filled now, with 45 bags of soil and 2 of compost.' }, replies: undefined } : m)) } as OrgThread)) },
+      out: true,
+    }))
+    // Both wait on the node's lock: the one asked first writes first, after the compact read the file.
+    const real = store.readThreads
+    const spy = vi.spyOn(store, 'readThreads').mockImplementationOnce(async (id) => { const file = await real(id); await anew(); return file })
+    try { expect(await combine(BEDS, 'All beds are filled now, with 40 bags of soil.')).toEqual(left(BEDS, 'changed')) } finally { spy.mockRestore() }
     expect((await stored(BEDS)).compact).toBeUndefined()
     // Asked again, the words are read from what stands now.
-    setAuditReadOverride('compact', null)
-    expect((await asked(BEDS)).compacted).toHaveLength(1)
+    expect(await combine(BEDS)).toEqual(did(BEDS, 'Raised beds', 3))
     expect((await stored(BEDS)).compact!.text).toBe('All beds are filled now, with 45 bags of soil and 2 of compost.')
   })
 })
 
-describe('S5: a caller\'s deadline that ran out writes nothing', () => {
-  it.each([
-    ['no read is started (the run\'s own loop sees the time is up)', 1_000],
-    ['the read answers that no time is left', 2_200],
-  ])('%s: the thread is left for the next run, with no stand-in words', async (_what, left) => {
+describe('W: the agent\'s own words', () => {
+  it('are stored as they are, marked its own; words that drop a fact of the newest reply are refused with why, and nothing is written', async () => {
     await seed(beds())
-    let reads = 0
-    setAuditReadOverride('compact', async () => { reads++; return 'All beds are filled now, with 40 bags of soil.' })
-    const out = await withAnswerBy(Date.now() + left, () => asked())
-    expect(out).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'later' }] })
-    expect(reads).toBe(0)
+    expect(await combine(BEDS, 'All beds are filled.')).toMatchObject({ compacted: [], skipped: [{ thread: BEDS, why: 'words', miss: { why: 'lost' } }] })
     expect((await stored(BEDS)).compact).toBeUndefined()
-    // The next run, with time, combines it with the model's words.
-    expect((await asked()).compacted).toEqual([row(BEDS, 'Raised beds', 3, true)])
-  })
-
-  it('a read the caller\'s deadline cut short of its own budget: left for the next run too', async () => {
-    await seed(beds())
-    setAuditReadOverride('compact', () => new Promise<string>(() => {}))
-    const started = Date.now()
-    // The caller waits 4 s more: the read gets 2.5 s of its 20 s, and the model does not answer in them.
-    // The model never answers: a read that waited out its own budget instead of the caller's would outlast this test.
-    const out = await withAnswerBy(started + 4_000, () => asked())
-    expect(out).toEqual({ compacted: [], skipped: [{ thread: BEDS, why: 'later' }] })
-    expect((await stored(BEDS)).compact).toBeUndefined()
-  }, 20_000)
-
-  it('a read that had its whole budget and failed still gets the stand-in words: the compact happens', async () => {
-    await seed(beds())
-    setAuditReadOverride('compact', async () => { throw new Error('the model is down') })
-    expect((await asked()).compacted).toEqual([row(BEDS, 'Raised beds', 3)])
-    expect((await stored(BEDS)).compact).toMatchObject({ model: false, text: 'All beds are filled now, with 40 bags of soil.' })
-  })
-
-  it('threads the run did not reach before the caller stops waiting are all left, none half done', async () => {
-    const more = (id: string, title: string) => thread(id, title, [q(id, 1, 10, 'Is it done?', `${title}: started.`), q(id, 2, 20, 'And now?', `${title}: done.`)])
-    await seed(beds(), more(SHED, 'Tool shed'), more(POND, 'Pond'), more(HEDGE, 'Hedge'))
-    const out = await withAnswerBy(Date.now() + 1_000, () => asked())
-    expect(out.compacted).toEqual([])
-    expect(out.skipped.map((s) => s.why)).toEqual(['later', 'later', 'later', 'later'])
-    for (const id of [BEDS, SHED, POND, HEDGE]) expect((await stored(id)).compact, id).toBeUndefined()
+    const words = 'All three beds are filled, with 40 bags of soil; the soil had run out once.'
+    expect(await combine(BEDS, words)).toEqual(did(BEDS, 'Raised beds', 3, true))
+    expect((await stored(BEDS)).compact).toMatchObject({ text: words, model: true, by: `task:${NODE}` })
+    expect((await stored(BEDS)).messages.some((m) => m.readAt)).toBe(false)
   })
 })
 
@@ -430,7 +374,7 @@ describe('N1: what is off is named, switch by switch', () => {
 describe('N2: an Undo says which record it means', () => {
   it('another record than the stored one: nothing changes; the stored one\'s own time: undone', async () => {
     await seed(beds())
-    expect((await asked(BEDS)).compacted).toHaveLength(1)
+    expect((await his(BEDS)).compacted).toHaveLength(1)
     const record = (await stored(BEDS)).compact!
     // A page that still shows an older record presses Undo.
     expect(await undoCompact(NODE, BEDS, 'human', at(1))).toBe('stale')

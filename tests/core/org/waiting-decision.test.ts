@@ -19,9 +19,7 @@ import { cardAnswerFit } from '../../../src/core/org/card-answer-thread.js'
 import { threadDecisionsOf } from '../../../src/core/org/card-decision.js'
 import { cardAsk, cardPointed, cardsFor, onceAsked, pointerTo, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
 import { asStored, servedAsking, waitingDecision } from '../../../src/core/org/kept-served.js'
-import { cardHead } from '../../../src/core/org/thread-audit-rules.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
-import { layerCard } from '../../../src/core/org/thread-layers-auto-rules.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { asksDecision } from '../../../src/core/org/undecided.js'
 import { threadPushContent } from '../../../src/core/push/thread-push.js'
@@ -75,8 +73,6 @@ const READERS: Record<string, (t: OrgThread) => string | null | undefined> = {
   'thread_get': (t) => threadRead(t).ask as string,
   'thread_list': (t) => threadRow(t).ask as string,
   'the decisions a task\'s threads carry': (t) => threadDecisionsOf({ threads_on: true }, [t]).find((d) => d.open)?.ask,
-  'a check of two cards': (t) => cardHead(t, '~~')[1]?.replace('Ask: ', ''),
-  'a read of a card\'s matter': (t) => /Ask: (.*)/.exec(layerCard(t, 1, '~~'))?.[1],
 }
 
 describe('a card that keeps a decision under a later answer', () => {

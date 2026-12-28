@@ -21,7 +21,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { runThreadRecheck } from '../../../src/core/org/thread-recheck.js'
-import { compactNode } from '../../../src/core/org/thread-compact-run.js'
+import { compactThread } from '../../../src/core/org/thread-compact-run.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../../src/core/org/threads-store.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
@@ -60,7 +60,7 @@ const passes = async (from: number, to: number, obey: (note: string, min: number
 }
 /** What an agent does that takes each reminder at its word: asked how unread replies are shown it combines them; told a message has no answer, it answers again, under two of his messages. */
 const obeys = async (note: string, min: number, nth: number) => {
-  if (note.includes('thread_compact')) await compactNode(id, { min: 2, by: `task:${id}` as Any, only: T, words: { text: null } })
+  if (note.includes('thread_compact')) await compactThread(id, T, { by: `task:${id}` as Any, text: null })
   if (!/only your holding words|has no reply on this thread/.test(note)) return
   const text = `All four beds are planted, told again for the ${nth}. time: carrots, peas, beans and leeks, netted since noon.`
   await under(min + 1, 0, text); await under(min + 1.1, 2, text)

@@ -12,7 +12,6 @@ import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/r
 import { handedByWrite, handedOnFor, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
 import { cardsWithWords, linesInOrder } from '../../../src/core/org/turn-words.js'
-import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { handedWorkOf } from '../../../src/core/org/thread-at-work.js'
 import { heldOpen, waitsForAnswer } from '../../../src/core/org/thread-answer-facts.js'
@@ -364,7 +363,6 @@ describe('the incident\'s shape: a new ask on a lead, a hand-off reply', () => {
     const { f, id, q } = asked('working')
     const file = updateThread(fileWhole(f, q, whole(RESULT, 3)), id, { state: 'answered' }, BY, at(4)).file
     expect(heldOpen(thread(file, id), thread(file, id).messages[0])).toBe(false)
-    expect(cardRefusal(thread(file, id), Date.parse(at(5)))).toBeNull()
   })
 
   // R5, accepted (N1): an answered card whose opener kept ordinary "on it" words is still his question.

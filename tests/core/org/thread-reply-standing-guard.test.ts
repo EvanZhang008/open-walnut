@@ -60,8 +60,6 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',
   'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
   'src/core/org/threads-model.ts': 'ackReaction: a split source with a word still owed is not finished',
-  'src/core/org/organize/merge.action.ts': 'applyMerge: the kept card gets its state back (keepState) only when every moved message has its answer; a word still owed is no finished one',
-  'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
   'src/core/org/thread-home.ts': 'putBack: an answered thread that gets a message back which waits, holding words read as waiting, works again',
   'src/core/org/thread-kept-fields.ts': 'takeStepOff: the state a thread had before a change comes back only when no message a later one brought waits',
   'src/core/org/thread-unmerge.ts': 'settledSince: a thread a merge taken back brings back is answered only when none of his messages on it waits, holding words read as waiting',

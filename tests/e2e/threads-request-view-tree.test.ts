@@ -107,9 +107,9 @@ describe('sub-threads on a real server', () => {
     const src = list.find((t) => t.id === SOURCE)!
     expect(entriesOf(src).map((e) => e.r.no)).toEqual([51])
     expect(src.closed).toBeFalsy()
-    expect(parentsHere(list, true).get(subId)).toMatchObject({ id: SOURCE })
+    expect(parentsHere(list).get(subId)).toMatchObject({ id: SOURCE })
     // The Tree draws the sub-thread under its parent, one indent in.
-    const tree = inFamilies({ open: list }, ['open'], parentsHere(list, true))
+    const tree = inFamilies({ open: list }, ['open'], parentsHere(list))
     expect(tree.lists.open.map((t) => t.id)).toEqual([SOURCE, subId])
     expect([...tree.child].map(([t, level]) => [t.id, level])).toEqual([[subId, 1]])
     // The sub-thread's later request branches out in turn, one level further down.
@@ -119,7 +119,7 @@ describe('sub-threads on a real server', () => {
     expect(entriesOf(all.find((t) => t.id === subId)!).map((e) => e.r.no)).toEqual([57])
     expect(entriesOf(all.find((t) => t.id === nested.json.thread.id)!).map((e) => e.r.no)).toEqual([58])
     expect(all.find((t) => t.id === nested.json.thread.id)!.branchOf?.id).toBe(subId)
-    const deeper = inFamilies({ open: all }, ['open'], parentsHere(all, true))
+    const deeper = inFamilies({ open: all }, ['open'], parentsHere(all))
     expect([...deeper.child].map(([t, level]) => [t.id, level]).sort()).toEqual([[subId, 1], [nested.json.thread.id, 2]].sort())
   })
 })

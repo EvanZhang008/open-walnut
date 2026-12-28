@@ -2,20 +2,22 @@
  * Compact on a real server (experiment threads_compact, core/org/thread-compact-run.ts and its
  * routes): several replies of a node he has not read, on one thread, become one combined reply.
  *
- *   - the run compacts a thread with 2 and with 3 unread replies; nothing is marked read and no field
+ *   - a write (`keep`) compacts a thread with 2 and with 3 unread replies; nothing is marked read and no field
  *     a list sorts by moves; the list keeps its order;
  *   - Undo gives the stored thread back but for one field: `compact` stays as the memory of the Undo
  *     (no words, `undone`), so no ask but his own combines those replies again; an Undo that names
  *     another record than the stored one changes nothing (409 `stale`);
- *   - the model's words are used when they pass the check, and replaced by the newest reply when
- *     they drop one of its paths; a session caller is taken like a person, and recorded;
+ *   - the agent's own words are stored when they keep the newest reply's facts, and refused with what they
+ *     dropped when they do not, nothing written; a session caller is taken like a person, and recorded;
+ *   - a press (no `keep`) combines nothing here: it asks the agent that keeps the thread, and says when
+ *     that agent cannot be reached; the replies stay as they are;
  *   - a reply filed after the record is not a part of it; asked again, it is combined in;
  *   - his Acknowledge of the parts (the normal PATCH `ack_answers`) reads them, and the record no
  *     longer holds; his Acknowledge of the NEWEST part alone ends it too, the older ones still unread;
  *   - the record survives the SQLite round trip and a server restart;
  *   - a merge keeps the kept thread's record and drops the moving thread's; a split leaves the
  *     record where it was, with one part fewer (not drawn once the part that left was the newest);
- *   - never by itself, however many replies are unread (2026-12-26): only his ask, or a session's, combines;
+ *   - never by itself, however many replies are unread (2026-12-26): only a write with `keep` combines;
  *   - switch off: the routes answer 409, and a stored record is not drawn.
  * Invented garden data.
  */
@@ -34,9 +36,8 @@ import * as store from '../../src/core/org/threads-store.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { threadsSqliteOn, useThreadsDb } from '../../src/core/org/threads-backend.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { compactDrawn, compactHolds, compactParts, liveParts, partRef, withoutCompact, type CompactThread } from '../../src/core/org/thread-compact.js'
-import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
+import { compactOn } from '../../src/core/org/thread-compact-run.js'
 
 // The real switch of the Threads database: a forced run of the suites must not decide the round trip below.
 delete process.env.WALNUT_THREADS_SQLITE
@@ -125,11 +126,16 @@ async function switches(on: boolean, compact = on): Promise<void> {
 
 const post = (route: 'run' | 'undo', body: object, headers: Record<string, string> = {}) =>
   fetch(`${base}/api/v1/org/threads-compact/${route}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-const run = async (threadId?: string, headers: Record<string, string> = {}) => {
-  const res = await post('run', { node: leadId, ...(threadId ? { thread: threadId } : {}) }, headers)
+type Ran = { compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at: string }>; skipped: Array<{ thread: string; why: string; miss?: { why: string; facts: string[] } }>; asked?: Record<string, unknown> }
+const sent = async (body: object, headers: Record<string, string> = {}): Promise<Ran> => {
+  const res = await post('run', { node: leadId, ...body }, headers)
   expect(res.status).toBe(200)
-  return (await res.json()) as { compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at: string }>; skipped: Array<{ thread: string; why: string }> }
+  return (await res.json()) as Ran
 }
+/** The write: combined with `words`, or with none the newest reply's words stand for all. */
+const run = (threadId: string, headers: Record<string, string> = {}, words?: string) => sent({ thread: threadId, ...(words ? { keep: 'combined', text: words } : { keep: 'latest' }) }, headers)
+/** A press of Compact on the card: it asks. */
+const press = (threadId?: string) => sent(threadId ? { thread: threadId } : {})
 /** One `compacted` row as a run answers it: with the `at` of the record it wrote. */
 const row = (thread: string, title: string, parts: number, model: boolean) => ({ thread, title, parts, model, at: expect.any(String) })
 /** A session's call: taken like a person's, but for a compact he undid. */
@@ -150,23 +156,20 @@ beforeAll(async () => {
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
   await fs.mkdir(dir, { recursive: true })
   await fs.writeFile(path.join(dir, `${leadId}.json`), JSON.stringify({ version: 1, taskId: leadId, threads: SEED }))
-  // No run by itself until the test of it: an armed wait never comes due.
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   await switches(true)
 }, 60_000)
 
 afterAll(async () => {
-  setAuditReadOverride('compact', null)
-  resetCompactRunForTests()
   await config({ threads_sqlite: false }).catch(() => {})
   await switches(false).catch(() => {})
   await stopServer()
 })
 
-describe('compact when he asks', () => {
+describe('several replies written as one', () => {
   it('a thread with 2 and one with 3 unread replies are combined; nothing is marked read, no list field moves, the list keeps its order', async () => {
-    // Numbered first, as every thread is at its first write, so the run's own write is all that differs.
+    // Numbered first, as every thread is at its first write, so the write's own field is all that differs.
     await store.writeThreadsFor(leadId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t })) }, out: null }))
     const before = { two: await stored(TWO), three: await stored(THREE) }
     const order = await listed()
@@ -180,7 +183,7 @@ describe('compact when he asks', () => {
 
     for (const [tid, was] of [[TWO, before.two], [THREE, before.three]] as const) {
       const now = await stored(tid)
-      // The record: exactly the unread replies, named as the page's Acknowledge names them; by him; no model here, so the newest reply's words.
+      // The record: exactly the unread replies, named as the page's Acknowledge names them; by him; with no words sent, the newest reply's.
       expect(now.compact!.parts).toEqual(refs(was))
       expect(now.compact!.by).toBe('human')
       expect(now.compact!.auto).toBeUndefined()
@@ -231,47 +234,40 @@ describe('compact when he asks', () => {
     expect(await (await post('undo', { node: leadId, thread: THREE, at: withRecord.compact!.at })).json()).toEqual({ undone: false })
   })
 
-  it('after his Undo a session\'s ask for the thread leaves its replies apart; his own ask combines them, with the model\'s words when they keep the newest reply\'s facts', async () => {
-    const inputs: string[] = []
+  it('after his Undo an agent\'s write for the thread leaves its replies apart; his own goes over it, with the words sent', async () => {
     const words = 'Both bins are turned now, 40 minutes of work.\n\nBefore that: neither was turned because the fork was missing; the first report that the left bin was turned was wrong.'
-    setAuditReadOverride('compact', async (input) => { inputs.push(input); return words })
-    // He undid this thread's compact above. A session is not refused, and combines nothing: no model is asked.
     const undid = (await stored(THREE)).compact
-    expect(await run(THREE, SESSION)).toEqual({ compacted: [], skipped: [{ thread: THREE, why: 'undone' }] })
-    expect(inputs).toHaveLength(0)
+    expect(await run(THREE, SESSION, words)).toEqual({ compacted: [], skipped: [{ thread: THREE, why: 'undone' }] })
     expect((await stored(THREE)).compact).toEqual(undid)
-    // His own ask from the thread's menu goes over his Undo.
-    const out = await run(THREE)
-    expect(out.compacted).toEqual([row(THREE, 'Compost bins', 3, true)])
+    expect((await run(THREE, {}, words)).compacted).toEqual([row(THREE, 'Compost bins', 3, true)])
     const now = await stored(THREE)
     expect(now.compact).toMatchObject({ text: words, model: true, by: 'human' })
     expect(now.compact!.undone).toBeUndefined()
-    // One read for the one thread, holding its subject and every reply.
-    expect(inputs).toHaveLength(1)
-    expect(inputs[0]).toContain('Subject: Compost bins')
-    for (const said of ['The left bin is turned.', 'Correction: neither bin was turned, the fork was missing.', 'Both bins are turned now, 40 minutes of work.']) expect(inputs[0]).toContain(said)
   })
 
-  it('words that drop a path of the newest reply are replaced by that reply, whole', async () => {
+  it('words that drop a path of the newest reply are refused with that path, and nothing is written; sent again with it, they are taken', async () => {
     expect(await (await post('undo', { node: leadId, thread: TWO })).json()).toEqual({ undone: true })
-    let reads = 0
-    setAuditReadOverride('compact', async () => { reads++; return 'Fixed: the pump now starts 10 minutes after the heater. It first looked like the thermostat.' })
-    expect((await run(TWO)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, false)])
-    // Told the path it lost, the second read drops it again: the newest reply stands in.
-    expect(reads).toBe(2)
-    expect((await stored(TWO)).compact).toMatchObject({ text: PATH_REPLY, model: false })
-  })
-
-  it('words that drop a fact get a second read told it as written; words that then keep it are taken', async () => {
-    expect(await (await post('undo', { node: leadId, thread: TWO })).json()).toEqual({ undone: true })
-    const inputs: string[] = []
+    const left = await stored(TWO)
+    const refused = await run(TWO, {}, 'Fixed: the pump now starts 10 minutes after the heater. It first looked like the thermostat.')
+    expect(refused).toMatchObject({ compacted: [], skipped: [{ thread: TWO, why: 'words', miss: { why: 'lost', facts: ['/garden/logs/heater.txt'] } }] })
+    expect(await stored(TWO)).toEqual(left)
     const kept = 'Fixed: the pump now starts 10 minutes after the heater (it first looked like the thermostat); the log is in /garden/logs/heater.txt.'
-    setAuditReadOverride('compact', async (input) => { inputs.push(input); return inputs.length === 1 ? 'Fixed: the pump now starts 10 minutes after the heater.' : kept })
-    expect((await run(TWO)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, true)])
+    expect((await run(TWO, {}, kept)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, true)])
     expect((await stored(TWO)).compact).toMatchObject({ text: kept, model: true })
-    expect(inputs).toHaveLength(2)
-    expect(inputs[1]).toContain('It left out these facts of the newest reply')
-    expect(inputs[1]).toContain('\n/garden/logs/heater.txt\n')
+  })
+
+  it('a press combines nothing: with no session to ask it says so, the replies stay as they are, and an Undo of his is forgotten', async () => {
+    const before = await stored(KEEP)
+    const out = await press(KEEP)
+    expect(out).toMatchObject({ compacted: [], skipped: [], asked: { agents: 0, sent: [], failed: [], unreached: [{ task: leadId, cards: 1, why: 'no_session' }] } })
+    expect(await stored(KEEP)).toEqual(before)
+    // Nothing to combine: why, and nobody asked.
+    expect(await press(A2)).toEqual({ compacted: [], skipped: [{ thread: A2, why: 'few' }] })
+    // Undone, then pressed: he asks for it now, so what he had kept apart may be combined again.
+    expect((await run(KEEP)).compacted).toHaveLength(1)
+    expect(await (await post('undo', { node: leadId, thread: KEEP })).json()).toEqual({ undone: true })
+    expect((await press(KEEP)).asked).toBeDefined()
+    expect(await stored(KEEP)).toEqual(before)
   })
 
   it('a reply filed after the record is not a part of it; asked again, it is combined in', async () => {
@@ -285,8 +281,7 @@ describe('compact when he asks', () => {
     expect(refs(now).at(-1)!.id).toBe(mid(THREE, 4))
     expect(record.parts.some((p) => p.id === mid(THREE, 4))).toBe(false)
     // He asks again: one combined reply and one new one are two, so they become one.
-    setAuditReadOverride('compact', async () => 'We spread it in March, 2 weeks before planting. Both bins are turned.')
-    expect((await run(THREE)).compacted).toEqual([row(THREE, 'Compost bins', 4, true)])
+    expect((await run(THREE, {}, 'We spread it in March, 2 weeks before planting. Both bins are turned.')).compacted).toEqual([row(THREE, 'Compost bins', 4, true)])
     expect((await stored(THREE)).compact!.parts).toEqual(refs(now))
   })
 
@@ -328,13 +323,15 @@ describe('compact when he asks', () => {
     expect((await post('run', { node: leadId, thread: 'compost' })).status).toBe(400)
     expect((await post('run', { node: leadId, thread: 'th-00000000dead' })).status).toBe(404)
     expect((await post('undo', { node: leadId })).status).toBe(400)
+    expect((await post('run', { node: leadId, keep: 'latest' })).status).toBe(400)
+    expect((await post('run', { node: leadId, thread: KEEP, keep: 'combined' })).status).toBe(400)
+    expect((await post('run', { node: leadId, thread: KEEP, keep: 'all' })).status).toBe(400)
     expect((await post('run', { node: 'no-such-task' })).status).toBe(404)
   })
 })
 
 describe('the record goes where its thread goes', () => {
   it('the SQLite round trip and a server restart keep it', async () => {
-    setAuditReadOverride('compact', null)
     expect((await run(KEEP)).compacted).toEqual([row(KEEP, 'Seed order', 3, false)])
     const record = (await stored(KEEP)).compact!
     // Into the database and read from it.
@@ -396,7 +393,7 @@ describe('the record goes where its thread goes', () => {
 })
 
 describe('never by itself', () => {
-  it('a burst of turn ends leaves four unread replies as they are; he asks, and they are one', async () => {
+  it('a burst of turn ends leaves four unread replies as they are; written as one, they are one', async () => {
     await answer(mid(A2, 2), 'The lock is oiled.')
     await answer(mid(A3, 3), 'Fed with 2 l of rose feed.')
     await answer(mid(A3, 4), 'Mulched with bark.')
@@ -410,7 +407,7 @@ describe('never by itself', () => {
     expect((await stored(A2)).compact).toBeUndefined()
   }, 60_000)
 
-  it('a compact he undid is not made again on the same replies for a session that asks', async () => {
+  it('a compact he undid is not made again on the same replies by an agent', async () => {
     expect(await (await post('undo', { node: leadId, thread: A3 })).json()).toEqual({ undone: true })
     const left = (await stored(A3)).compact!
     expect(left).toMatchObject({ undone: true, text: '', by: 'human' })
@@ -429,7 +426,7 @@ describe('never by itself', () => {
     expect(refs(await stored(A3))).toHaveLength(5)
     expect(await run(A3, SESSION)).toEqual({ compacted: [], skipped: [{ thread: A3, why: 'undone' }] })
     expect((await stored(A3)).compact).toEqual(left)
-    // He asks for it himself: made, and his.
+    // He writes it himself: made, and his.
     expect((await run(A3)).compacted).toEqual([row(A3, 'Rose bed', 5, false)])
     expect((await stored(A3)).compact!.by).toBe('human')
     expect((await stored(A3)).compact!.undone).toBeUndefined()

@@ -23,7 +23,6 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-threads-set-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
-import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { THREADS_BY_RUN } from '../../src/core/experimental.js'
 import { cliTakesAndAnswers, flow, questionAfter, say, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -36,11 +35,10 @@ beforeAll(async () => {
   const put = await fetch(`${flow.base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads: true } }) })
   expect(put.status).toBe(200)
   // The model reads the set makes answer at once: nothing joins.
-  setAuditReadOverride('join', async () => '')
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Digging the beds.'
 }, 180_000)
 
-afterAll(async () => { setAuditReadOverride('join', null); await stopFlow() })
+afterAll(async () => { await stopFlow() })
 
 /** A thread call as the session makes it (its caller header). */
 async function asSession(method: string, path: string, body: unknown): Promise<{ status: number; json: Record<string, any> }> {

@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardSummaryOf } from '../../../src/core/org/thread-one-matter.js'
 import { setLineWordsCurrent } from '../../../src/core/org/thread-words-over.js'
-import { losesNothing } from '../../../src/core/org/thread-audit-merge.js'
 
 const at = (min: number) => new Date(Date.now() - (60 - min) * 60_000).toISOString()
 const NODE = 'garden-1'
@@ -67,8 +66,6 @@ describe('a merge that carries a composed card', () => {
     const t = mergeThreads(f, plain, composed, 'agent', at(20), { carry: true }).thread
     const was = of(f, composed)
     expect([t.reply, t.replyAt, t.wordsOver]).toEqual([was.reply, was.replyAt, was.wordsOver])
-    // Walnut's own lossless merge never takes the line's words off unread: it asks its second read.
-    expect(losesNothing(of(f, plain), of(f, composed), Date.parse(at(20)), false)).toBe(false)
   })
 
   it('the switch turned off after the card was composed: the merge carries its result, never its line\'s words (review r1)', () => {

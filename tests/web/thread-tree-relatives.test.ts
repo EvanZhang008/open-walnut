@@ -36,7 +36,7 @@ const closed = (min: number) => ({ closed: { how: 'acked', at: at(min), by: 'hum
 
 /** The List's groups of `all`, as the list makes them (thread-groups.ts groupThreads). */
 const listOf = (all: readonly OrgThread[]) => groupThreads(all as never, NOW) as unknown as Record<ThreadGroup, OrgThread[]>
-const treeOf = (all: readonly OrgThread[]) => inFamilies(listOf(all), THREAD_GROUPS, parentsHere(all, true))
+const treeOf = (all: readonly OrgThread[]) => inFamilies(listOf(all), THREAD_GROUPS, parentsHere(all))
 const groupOf = (lists: Record<ThreadGroup, OrgThread[]>, id: string) => THREAD_GROUPS.find((g) => lists[g].some((t) => t.id === id))!
 const idsOf = (set: ReadonlySet<OrgThread>) => [...set].map((t) => t.id).sort()
 

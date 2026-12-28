@@ -71,7 +71,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/team-note.ts': [1, 'task'],
   'src/core/org/thread-ack.ts': [1, 'move'],
   'src/core/org/thread-agent-files.ts': [1, 'own'],
-  'src/core/org/thread-audit-rules.ts': [1, 'own'],
   'src/core/org/thread-benchmark-rules.ts': [1, 'old'],
   'src/core/org/thread-capture.ts': [2, 'judge'],
   'src/core/org/thread-change-undo.ts': [1, 'move'],
@@ -82,7 +81,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-covered.ts': [6, 'words'],
   'src/core/org/thread-decision-waits.ts': [1, 'own'],
   'src/core/org/pressed-question.ts': [1, 'own'],
-  'src/core/org/thread-describe.ts': [2, 'words'],
   'src/core/org/thread-for-now-propose.ts': [1, 'words'],
   'src/core/org/thread-groups.ts': [2, 'judge'],
   'src/core/org/thread-holds.ts': [1, 'own'],
@@ -183,7 +181,7 @@ it('every test of a card\'s state against needs is counted, with what it asks', 
 
 it('the readers that ask it read the judge', () => {
   for (const rel of ['src/core/push/thread-push.ts', 'src/core/sessions/standing-asks.ts', 'src/core/sessions/owed-waits.ts', 'src/core/sessions/status-thread-line.ts', 'src/core/org/his-answers.ts',
-    'src/core/org/thread-settle.ts', 'src/core/org/thread-owed.ts', 'src/core/org/thread-one-matter.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-capture.ts', 'src/core/org/thread-groups.ts',
+    'src/core/org/thread-settle.ts', 'src/core/org/thread-owed.ts', 'src/core/org/thread-one-matter.ts', 'src/core/org/thread-capture.ts', 'src/core/org/thread-groups.ts',
     'web/src/components/org/thread-ask-model.ts']) {
     expect(readFileSync(path.join(ROOT, rel), 'utf8'), rel).toMatch(/import \{[^}]*\b(?:asksDecision|keptDecisions)\b[^}]*\} from '[^']*undecided(?:\.js)?'/)
   }

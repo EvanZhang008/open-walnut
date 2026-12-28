@@ -16,12 +16,8 @@ import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-benchmark-e2e'))
-/** Every ask of a model, through either door (a read of the thread check's kind, or a direct fast-model call). */
+/** Every ask of the fast model. */
 const modelAsks = vi.hoisted(() => [] as string[])
-vi.mock('../../src/core/org/thread-audit-call.js', async (orig) => {
-  const real = await orig<typeof import('../../src/core/org/thread-audit-call.js')>()
-  return { ...real, auditRead: async (...args: Parameters<typeof real.auditRead>) => { modelAsks.push(`auditRead:${args[0]}`); return real.auditRead(...args) } }
-})
 vi.mock('../../src/core/fast-model-call.js', async (orig) => {
   const real = await orig<typeof import('../../src/core/fast-model-call.js')>()
   return { ...real, callFastModel: async (...args: Parameters<typeof real.callFastModel>) => { modelAsks.push(`callFastModel:${args[0].source}`); return real.callFastModel(...args) } }

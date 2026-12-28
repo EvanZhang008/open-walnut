@@ -98,7 +98,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/adopt-notice.ts': 1,
   'src/core/org/follow-up-answer.ts': 2,             // a session told its decision was settled by words it already has, or left open by a picture send, as Walnut's quiet notes
   'src/core/org/reflection/nightly.ts': 1,           // a node's day, to the node itself, as Walnut's note
-  'src/core/org/organize/stale.action.ts': 1,        // the Organize key asks the agent of stale cards to bring them up to date, as Walnut's note
+  'src/core/org/organize/ask.ts': 1,        // the Organize key (or one card's Compact) asks each card's agent to put it in order, as Walnut's note
   'src/core/org/direction-notice.ts': 1,             // a worker's leader is told another leader directed it, as Walnut's notice
   // A teammate's folded ask answered elsewhere: one Walnut note, source wait-until like needs-recheck.
   'src/core/sessions/ask-answer.ts': 1,
@@ -216,7 +216,7 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   'nothing-wakes': 'agent', 'thread-recheck': 'agent', topic: 'agent', 'wait-until': 'agent',
   // Removed notes, still in older queued rows (core/sessions/task-wait-resume.ts).
   'thread-audit': 'agent', 'title-topic': 'agent',
-  // The Organize key asking a card's agent to bring its stale cards up to date (core/org/organize/stale.action.ts).
+  // The Organize key asking a card's agent to put its cards in order (core/org/organize/ask.ts).
   'organize-stale': 'agent',
 };
 

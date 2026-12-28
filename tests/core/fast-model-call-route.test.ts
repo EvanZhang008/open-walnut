@@ -27,7 +27,7 @@ vi.mock('../../src/core/cheap-model.js', async (orig) => ({
   backgroundAiDisabled: () => false,
 }));
 
-import { callFastModel, CLI_FALLBACK_MIN_MS, CUT_LOG, FAIR_DIRECT_TRY_MS, FAST_READ_MIN_TOKENS, fastReadSpawns } from '../../src/core/fast-model-call.js';
+import { callFastModel, CLI_FALLBACK_MIN_MS, CUT_LOG, FAIR_DIRECT_TRY_MS, FAST_READ_MIN_TOKENS} from '../../src/core/fast-model-call.js';
 import { DIRECT_ROUTE_RETRY_MS, DIRECT_TIMEOUT_SKIP_MS, DIRECT_TIMEOUTS_TO_SKIP, FastCallTimeoutError, directFastRoute, directRouteBroken, fastCallRoute, noteDirectRouteFailed, noteDirectRouteTimedOut, resetDirectRouteMemory } from '../../src/core/cheap-model.js';
 import type { Config } from '../../src/core/types.js';
 
@@ -55,7 +55,7 @@ beforeEach(() => {
 
 describe('a read has room for the model\'s thinking, and an answer cut at its cap is seen', () => {
   const capOf = (n: number) => (sendMessageMock.mock.calls[n]![0] as { config: { maxTokens?: number } }).config.maxTokens;
-  const read = (maxTokens?: number) => callFastModel({ system: 's', input: 'i', source: 'thread-audit', read: 'propose', taskId: 'task-garden', directMs: 4_000, capMs: 6_000, ...(maxTokens ? { maxTokens } : {}) });
+  const read = (maxTokens?: number) => callFastModel({ system: 's', input: 'i', source: 'thread-audit', taskId: 'task-garden', directMs: 4_000, capMs: 6_000, ...(maxTokens ? { maxTokens } : {}) });
 
   it('a caller\'s smaller cap is raised to the floor, a larger one is kept', async () => {
     sendMessageMock.mockResolvedValue(text('NONE'));
@@ -64,21 +64,6 @@ describe('a read has room for the model\'s thinking, and an answer cut at its ca
     await read();
     await read(6000);
     expect([0, 1, 2, 3].map(capOf)).toEqual([FAST_READ_MIN_TOKENS, FAST_READ_MIN_TOKENS, FAST_READ_MIN_TOKENS, 6000]);
-  });
-
-  it('says whether a read here starts a CLI process: only with the CLI as main provider and no direct route standing', async () => {
-    expect(await fastReadSpawns()).toBe(false);
-    // The direct route found broken: reads go through the CLI until it is tried again.
-    noteDirectRouteFailed('bedrock');
-    expect(await fastReadSpawns()).toBe(true);
-    resetDirectRouteMemory();
-    // No direct route set up at all.
-    config.providers = { claude_cli: {} };
-    expect(await fastReadSpawns()).toBe(true);
-    // A direct API as the main provider: every read is an API call.
-    config.agent = { main_provider: 'bedrock' };
-    config.providers = { bedrock: {} };
-    expect(await fastReadSpawns()).toBe(false);
   });
 
   it('an answer the model stopped at its cap is logged in numbers, whole or empty; one that ended by itself is not', async () => {
@@ -96,8 +81,8 @@ describe('a read has room for the model\'s thinking, and an answer cut at its ca
       sendMessageMock.mockResolvedValueOnce({ content: [{ type: 'thinking', thinking: 'the cards are about pruning' }], stopReason: 'max_tokens' });
       expect((await read()).text).toBe('');
       expect(cuts()).toMatchObject([
-        { source: 'thread-audit', read: 'propose', taskId: 'task-garden', provider: 'bedrock', maxTokens: 6000, textChars: 38 },
-        { source: 'thread-audit', read: 'propose', taskId: 'task-garden', provider: 'bedrock', maxTokens: FAST_READ_MIN_TOKENS, textChars: 0 },
+        { source: 'thread-audit', taskId: 'task-garden', provider: 'bedrock', maxTokens: 6000, textChars: 38 },
+        { source: 'thread-audit', taskId: 'task-garden', provider: 'bedrock', maxTokens: FAST_READ_MIN_TOKENS, textChars: 0 },
       ]);
       // Numbers only: no word of the answer or of the model's thinking.
       expect(JSON.stringify(cuts())).not.toMatch(/pear|pruning/);
@@ -273,31 +258,5 @@ describe('setups with no direct route are unchanged', () => {
     expect(sendMessageMock).toHaveBeenCalledTimes(2);
     expect(providerOf(0)).toBeUndefined();
     expect(providerOf(1)).toBeUndefined();
-  });
-});
-
-describe('a read on a model someone chose', () => {
-  const CHOSEN = 'global.anthropic.claude-opus-5-6';
-  const chosen = () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 20_000, model: CHOSEN });
-
-  it('rides the direct route with that model', async () => {
-    sendMessageMock.mockResolvedValue(text('ok'));
-    expect((await chosen()).text).toBe('ok');
-    expect((sendMessageMock.mock.calls[0]![0] as { config: object }).config).toMatchObject({ provider: 'bedrock', model: CHOSEN });
-  });
-
-  it('never goes on through the CLI, which would answer with its own default model, and leaves the fast route standing', async () => {
-    sendMessageMock.mockResolvedValue(timedOut);
-    for (let i = 0; i < DIRECT_TIMEOUTS_TO_SKIP + 1; i++) await expect(chosen()).rejects.toThrow();
-    sendMessageMock.mockRejectedValue(Object.assign(new Error('no credentials'), { name: 'CredentialsProviderError' }));
-    await expect(chosen()).rejects.toThrow();
-    expect(sendMessageMock).toHaveBeenCalledTimes(DIRECT_TIMEOUTS_TO_SKIP + 2);
-    expect(routeOn()).toBe(true);
-  });
-
-  it('with no route that serves it, says so and asks nobody', async () => {
-    config.providers = { claude_cli: {} };
-    await expect(chosen()).rejects.toThrow(/no route here serves/);
-    expect(sendMessageMock).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@
  *
  * The store's own split door tells the requests layer that its write only moves things
  * (threads-store.ts splitThread: `move`), so a message that leaves a thread files no reply and no act
- * (thread-requests-write.ts). Organize's split back (organize/merge.action.ts splitBack) writes with
+ * (thread-requests-write.ts). Organize's split back (thread-merge-back.ts splitBack) writes with
  * writeThreadsFor, which hands the layer no `move`. The layer finds a message that changed threads in
  * any write by itself; this test shows the two doors leave the same thing.
  *
@@ -29,7 +29,6 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../../../src/core/org/thread-view.js'
 import { _forgetNumberMarks, readNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
-import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-store.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
 
 const BY_ORGANIZE = 'node-split-back-organize'
@@ -86,7 +85,6 @@ async function upToTheMerge(node: string): Promise<void> {
 
 beforeEach(async () => {
   closeThreadsDb()
-  _resetAuditWritesForTesting()
   _forgetNumberMarks()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
@@ -99,7 +97,6 @@ afterEach(() => {
 afterAll(async () => {
   _resetThreadsBackendForTesting(undefined)
   closeThreadsDb()
-  _resetAuditWritesForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 

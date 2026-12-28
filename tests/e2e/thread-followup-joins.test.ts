@@ -24,11 +24,6 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-followup-joins-e2e', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
-// Walnut's own grouping reads nothing here: the session's doors are what is watched.
-vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
-  ...(await orig<typeof import('../../src/core/org/thread-layers-auto.js')>()),
-  noteTurnPlaced: async () => {},
-}))
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'

@@ -30,7 +30,7 @@ import * as store from '../../src/core/org/threads-store.js'
 import { sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { COMPACT_ASKED_MIN, compactParts, compactRefusal, storedOfRow, type CompactThread } from '../../src/core/org/thread-compact.js'
-import { compactOn, resetCompactRunForTests } from '../../src/core/org/thread-compact-run.js'
+import { compactOn } from '../../src/core/org/thread-compact-run.js'
 
 delete process.env.WALNUT_THREADS_SQLITE
 
@@ -99,13 +99,15 @@ beforeAll(async () => {
 }, 60_000)
 
 afterAll(async () => {
-  resetCompactRunForTests()
   await stopServer()
 })
 
 describe('a thread of a task below, combined through the lead whose list shows it', () => {
-  it('a thread of a task below that keeps Threads: combined on its task through the lead', async () => {
-    const ran = await post('run', { node: leadId, thread: KEPT })
+  it('a thread of a task below that keeps Threads: a press asks that task\'s agent; a write is combined on its task, through the lead', async () => {
+    const asked = (await (await post('run', { node: leadId, thread: KEPT })).json()) as { compacted: unknown[]; asked: unknown }
+    expect(asked).toMatchObject({ compacted: [], asked: { sent: [], unreached: [{ task: keeperId, cards: 1, why: 'no_session' }] } })
+    expect((await storedOn(keeperId, KEPT)).compact).toBeUndefined()
+    const ran = await post('run', { node: leadId, thread: KEPT, keep: 'latest' })
     expect(ran.status).toBe(200)
     expect((await storedOn(keeperId, KEPT)).compact?.parts.map((p) => p.id)).toEqual([mid(KEPT, 1), mid(KEPT, 2)])
     expect(readIds(await storedOn(keeperId, KEPT))).toEqual([])
@@ -133,7 +135,7 @@ describe('one rule on both sides: the card below and the server', () => {
     // The thread with a shared reply: the card offers its two replies, and the server combines those two.
     const shares = rows.find((t) => t.id === SHARES)!
     expect(compactRefusal(storedOfRow(view(shares)), new Set(), now, COMPACT_ASKED_MIN)).toBeNull()
-    const ran = (await (await post('run', { node: leadId, thread: SHARES })).json()) as { compacted: Array<{ thread: string; parts: number }> }
+    const ran = (await (await post('run', { node: leadId, thread: SHARES, keep: 'latest' })).json()) as { compacted: Array<{ thread: string; parts: number }> }
     expect(ran.compacted).toEqual([expect.objectContaining({ thread: SHARES, parts: 2 })])
     expect((await storedOn(keeperId, SHARES)).compact?.parts.map((p) => p.id)).toEqual([mid(SHARES, 1), mid(SHARES, 2)])
   })
