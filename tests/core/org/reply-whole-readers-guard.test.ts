@@ -162,7 +162,7 @@ describe('the readers of the description are listed, and no answer carries the w
  */
 const EARLIER: Record<string, string> = {
   'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
-  'src/core/org/thread-covered.ts': 'a card that keeps a note keeps its own words too, so a summary never drops the note',
+  'src/core/org/thread-covered.ts': 'a note is filed as a message before a summary takes the place of the card\'s own words, so it is never dropped',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, as stored, so a copied note is found',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/held-thread-model.ts': 'the end of a letter or a Board choice: it drops the old one, as setReply does',

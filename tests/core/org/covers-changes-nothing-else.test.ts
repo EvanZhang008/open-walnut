@@ -16,6 +16,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { coversNow } from '../../../src/core/org/thread-keep-one.js'
+import { replyKeyOf } from '../../../src/core/org/thread-reply-view.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { nodeShared } from '../../../src/core/org/thread-view.js'
@@ -41,6 +42,8 @@ const msg = (i: number, more: Raw[] = []): Raw => ({ id: tm(i + 1), at: ago(80 -
 const base = (more: Raw = {}, last: Raw[] = []): Raw => ({ id: ID, title: 'Garden', titled: true, state: 'answered', by: BY, tno: 1, nextN: 20, createdAt: ago(90), updatedAt: ago(20), reply: A[2], replyAt: ago(55), reply_by: BY, reply_sid: SID, messages: [msg(0), msg(1), msg(2, last)], ...more })
 const waits = (more: Raw = {}): Raw => ({ state: 'needs', ask: 'Oak or pine?', options: OPT, reply: Q, replyAt: ago(30), needsAt: ago(30), askId: 'ask-aaaaa1', ...more })
 const asks = (text = Q): Raw => reply('A2', 9, 30, text, { kind: 'ask', from: 'ask', ask: 'Oak or pine?', options: ['Oak', 'Pine'], choices: OPT, askId: 'ask-aaaaa1' })
+/** A question with the words a report put under it (src/core/org/report-said.ts withReport). */
+const WITH_REPORT = `${Q}\n\n${NOTE}`
 const WITH_NOTE = `${Q}${UNDER}${NOTE}`
 
 const SHAPES: Record<string, () => Raw> = {
@@ -56,6 +59,9 @@ const SHAPES: Record<string, () => Raw> = {
   'an earlier note under its words': () => base({ reply: `${A[2]}${UNDER}${NOTE}`, replyEarlier: NOTE }),
   'an earlier note kept apart alone': () => base({ replyEarlier: NOTE }),
   'words that no message says': () => base({ reply: NOTE, replyAt: ago(50) }),
+  'words older than all he wrote there': () => base({ reply: NOTE, replyAt: ago(200), state: 'pending' }),
+  'words his task\'s report added to, the question over': () => base({ reply: `${A[2]}\n\n${NOTE}`, reportSaid: { text: NOTE, at: ago(50), own: A[2], key: replyKeyOf(`${A[2]}\n\n${NOTE}`) } }),
+  'words his task\'s report added to, its question still open': () => base({ reply: WITH_REPORT, askId: 'ask-aaaaa1', needsAt: ago(30), reportSaid: { text: NOTE, at: ago(20), own: Q, key: replyKeyOf(WITH_REPORT) } }, [{ ...asks(WITH_REPORT), undecided: true, keptOpen: ago(25) }]),
   'pending with no time': () => base({ state: 'pending' }),
   'pending with a time of its own': () => base({ state: 'pending', snoozed: { until: ago(-300), at: ago(40), by: 'agent' } }),
   'put aside by him': () => base({ snoozed: { until: ago(-300), at: ago(40), by: 'human' } }),
@@ -65,11 +71,11 @@ const SHAPES: Record<string, () => Raw> = {
 afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
 /** The shapes whose card says words that no message says. */
-const OWN_WORDS: Record<string, string> = { 'words that no message says': NOTE, 'an earlier note under its words': NOTE, 'an earlier note kept apart alone': NOTE }
+const OWN_WORDS: Record<string, string> = { 'words older than all he wrote there': NOTE, 'words his task\'s report added to, the question over': `${A[2]}\n\n${NOTE}`, 'words that no message says': NOTE, 'an earlier note under its words': NOTE, 'an earlier note kept apart alone': NOTE }
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[])
 /** All of a card but what a summary may change: the marks (of each reply, and the old ones), the card's time, and which words head it. */
 const rest = (t: Raw): Raw => {
-  const { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, reply_by: _b, reply_sid: _s, reply_host: _h, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
+  const { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
   return { ...card, messages: messages.map(({ replies: _x, readAt: _ra2, answerFiled: _af, ...m }: Raw) => m) }
 }
 
@@ -102,8 +108,8 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
       expect(now.filter((r) => !r.acted && r.kind !== 'ask').map((r) => r.text), 'one to read').toEqual([SUM])
       expect(waitingOnCard(after as never).map((w) => [w.ask, w.labels])).toEqual(waited)
       // The card's own words change only where a message says them all, and never over a decision.
-      if (before.state === 'needs' || before.replyEarlier) expect(after.reply).toBe(before.reply)
-      else expect(after.reply).toBe(SUM)
+      if (before.state === 'needs' || name.endsWith('its question still open')) expect([after.reply, after.replyEarlier, after.reportSaid]).toEqual([before.reply, before.replyEarlier, before.reportSaid])
+      else expect([after.reply, after.replyEarlier, after.reportSaid]).toEqual([SUM, undefined, undefined])
       if (!before.snoozed) expect(status5Of(after as never, Date.now()).thread).toBe(waited.length ? 'decide' : 'read')
     })
   })
@@ -137,11 +143,11 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
     'his own words with a note kept apart': () => { const t = base({ reply: 'Leave the gate as it is.', replyAt: ago(30), reply_by: 'human', reply_sid: undefined, replyEarlier: NOTE }); t.messages.push({ id: tm(9), at: ago(30), text: 'Leave the gate as it is.', via: 'follow-up', req: 4, round: 'A', n: 15, sid: SID, replies: [reply('A1', 8, 28, 'The gate stays.')] }); return t },
   }
   it.each(Object.keys(NOTED))('no word of the card is lost by the next plain write: %s', async (name) => {
-    const before = await put(NOTED[name]!()), said = [before.reply, before.replyEarlier, ...repliesOf(before).map((r) => r.text)].filter(Boolean).flatMap((x: string) => x.split(UNDER))
+    const before = await put(NOTED[name]!()), said = [before.reply, before.replyEarlier, ...repliesOf(before).map((r) => r.text)].filter(Boolean).flatMap((x: string) => x.split(UNDER)).flatMap((x: string) => x.split('\n\n'))
     await patchThread(N, ID, { reply: SUM, covers: covers(before) } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
     await patchThread(N, ID, { state: 'answered', reply: 'The hose is mended too.' } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
     const all = JSON.stringify(await card())
-    for (const x of said) expect(all, x).toContain(x)
+    for (const x of said) expect(all, x).toContain(JSON.stringify(x).slice(1, -1))
     expect(waitingOnCard(await card() as never).map((w) => w.ask)).toEqual(waitingOnCard(before as never).map((w) => w.ask))
   })
 

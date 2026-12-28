@@ -15,13 +15,14 @@ import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
 import { fileCarried, fileSummary } from './thread-requests-replies.js';
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
+import { keptDecisions } from './undecided.js';
 import { unnamedAnswer } from './unnamed-answer.js';
 import { Edit } from './thread-requests-edit.js';
 import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { carriedNote, descriptionOf, notesIn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
+import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
 import { readOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
-import { says } from './thread-text-stands.js';
+import { says, standsIn } from './thread-text-stands.js';
 import { nodeShared } from './thread-view.js';
 
 /** The one reply a call with `covers` puts in the place of the unread ones. */
@@ -54,13 +55,21 @@ export const saidAlready = (t: OrgThread, s: Summary): ThreadReply[] => [t.opene
 function fileUnsaid(e: Edit, at: string): void {
   const t = e.t, on = e.latestRead();
   if (t.state === 'needs' || !on) return;
-  const notes = [...new Set([...notesIn(descriptionOf(t) ?? ''), ...(t.replyEarlier?.trim() ? [t.replyEarlier.trim()] : [])])];
-  if (t.reply_by !== 'human' && summaryUnsaid(t as unknown as Status5Thread)) fileSummary(e);
-  for (const text of notes) if (!numberedHolds(e.t as unknown as RequestThread, text)) {
+  // Words older than all he wrote there have no request of their own to stand under: they are kept as a note is.
+  const older = t.reply_by !== 'human' && summaryUnsaid(t as unknown as Status5Thread) && !fileSummary(e) ? [headOf(t).trim()] : [];
+  for (const text of [...older, ...notesOf(t)]) if (text && !numberedHolds(e.t as unknown as RequestThread, text)) {
     const since = t.replyAt ?? t.updatedAt;
     fileCarried(e.head(on)!, e.round(on, FIRST_ROUND), { at: since, filedAt: since, kind: 'update', text, from: 'summary', noAnswer: true, placed: true, acted: { at, how: 'done', in: at } });
   }
 }
+
+/** The card's own words, without a note under them. */
+const headOf = (t: OrgThread): string => splitEarlier(descriptionOf(t) ?? '').head;
+/** The earlier notes the card keeps under or beside its own words. */
+const notesOf = (t: OrgThread): string[] => [...new Set([...notesIn(descriptionOf(t) ?? ''), ...(t.replyEarlier?.trim() ? [t.replyEarlier.trim()] : [])])];
+/** Every word of the card's own stands in a message: his own in one he wrote, the agent's and each note in a reply. */
+const allSaid = (t: OrgThread): boolean => notesOf(t).every((n) => numberedHolds(t as unknown as RequestThread, n))
+  && (t.reply_by === 'human' ? t.messages.some((m) => standsIn(headOf(t), m.text)) : !summaryUnsaid(t as unknown as Status5Thread));
 
 /** `s` filed on `e` as one more message: under the Request of his that waits for an answer, else under the last he wrote that the agent read. */
 export function putSummary(e: Edit, s: Summary, upTo: string): void {
@@ -75,11 +84,15 @@ export function putSummary(e: Edit, s: Summary, upTo: string): void {
   fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(many ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
 }
 
-/** The card's own words are the summary's now, where a message says every word they were; else, and over a decision, they stay. */
+/**
+ * The card's own words are the summary's now, where a message says every word they were (fileUnsaid): the older ones stood on the phone and in
+ * an agent's thread_list as what the card says today, though they were void (2026-12-28). A decision's words stay, the task's own question too.
+ */
 function headed(t: OrgThread, s: Summary): OrgThread {
   // They say it already: only the note a build before 2026-12-26 left under them goes, where a message holds it.
   if (carriedNote(t).head.trim() === s.text) return numberedHolds(t as unknown as RequestThread, carriedNote(t).note) ? withoutCarriedNote(t, s.text) ?? t : t;
-  if (t.state === 'needs' || t.reply_by === 'human' || t.replyEarlier || t.reportSaid || carriedNote(t).note || summaryUnsaid(t as unknown as Status5Thread)) return t;
+  // A report under a question still open is that question's: the next report takes its place there (report-said.ts settleReport).
+  if (t.state === 'needs' || t.reportAsk || (reportSaidOn(t) && keptDecisions(t).length > 0) || !allSaid(t)) return t;
   const next = { ...t, replyAt: s.at, lineReplyAt: NO_LINE_REPLY };
   setReply(next, s.text, s.by, s.source);
   next.replyAt = s.at;
@@ -99,7 +112,7 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   const all = e.keys().flatMap((k) => e.head(k)?.replies() ?? []);
   const newest = (of: readonly ThreadReply[]): ThreadReply | undefined => of.reduce<ThreadReply | undefined>((a, r) => (!a || r.at >= a.at ? r : a), undefined);
   // The reply that holds them is known by its words: filed into an older reply it adds to, it keeps that one's time.
-  const summary = splitEarlier(descriptionOf(t) ?? '').head;
+  const summary = headOf(t);
   const holder = by ? saidAlready(t, by).filter((r) => !r.acted).at(-1) : only ? newest(all.filter((r) => r.kind === 'ask' && !r.acted)) : newest(all.filter((r) => says(r.text, summary))) ?? newest(all.filter((r) => !r.acted && !isTold(r) && Date.parse(r.at) > until));
   // A thread not numbered yet has no replies: its read marks alone say what he has to read.
   if (!holder && all.length) return t;
