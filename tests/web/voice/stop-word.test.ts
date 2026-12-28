@@ -818,10 +818,11 @@ describe('the hook (useVoiceConversation.ts)', () => {
   it('judges the words of a take over the answer before they become a message, on every way a take is heard', () => {
     expect(hook).toContain('const onlyAsksToStop = async (take: number, text: string, cut = false): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase(cut))?.(text);');
     const effect = hook.slice(hook.indexOf("case 'finish-take': {"), hook.indexOf("case 'send': {"));
-    // Heard ahead, heard whole: both ask the one judge, and no words reach the machine beside these. (A take heard
+    // Heard ahead, heard whole: both ask the judge, no words reach the machine beside these, and a take with no voice
+    // in it is asked for a stop before it is taken for a noise. (A take heard
     // again from its line over the composer is never sent on its own, so nothing judges it.)
     expect(effect.match(/(= |await )heardAs\(/g)).toHaveLength(2);
-    expect(effect.match(/await onlyAsksToStop\(/g)).toHaveLength(1);
+    expect(effect.match(/await onlyAsksToStop\(/g)).toHaveLength(2);
     // The third: a take with no voice in it (a low, short "stop" has as little as a knock) is let go only when its words are not the stop.
     expect(effect).toContain('const saysStop = !!soon && await onlyAsksToStop(take, soon.text, true);\n            if (clip && noVoice && !saysStop) {');
     expect(effect).toContain('const stop = await onlyAsksToStop(take, text, !!cutBy || saysStop);');

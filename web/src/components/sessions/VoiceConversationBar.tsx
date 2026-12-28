@@ -7,6 +7,7 @@
 import type { VoiceConversation } from '../../hooks/useVoiceConversation';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import type { VoicePhase } from '../../voice/conversation-machine';
+import { lineWords } from '../../voice/unsent-lines';
 import { ICON_CLOSE } from '@/components/common/Icons';
 import '@/styles/voice-conversation.css';
 
@@ -197,7 +198,7 @@ export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
       )}
       {voice.asides.map((aside) => (
         <div key={aside.id} className="composer-prompt-warning voice-notice" role="status" data-testid="voice-aside">
-          <span>{aside.note}</span>
+          <span>{lineWords(aside)}</span>
           {aside.words
             ? <button type="button" className="btn btn-sm" onClick={() => voice.asideKeep(aside.id)}>Add to draft</button>
             : <button type="button" className="btn btn-sm" onClick={() => voice.asideRetry(aside.id)}>Try again</button>}

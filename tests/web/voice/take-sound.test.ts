@@ -21,6 +21,21 @@ describe('a take may hold words', () => {
     expect(0.003).toBeLessThan(LISTEN_OPTIONS.minSpeechRms * 0.6)
   })
 
+  it('says how long nothing was over the room, so what was said and ended is told from someone still talking', () => {
+    const take = new TakeSound()
+    let now = 0
+    const say = (rms: number, ms: number) => { for (let t = 0; t < ms; t += 50) take.push(rms, (now += 50)) }
+    say(0.0005, 1000)
+    expect(take.stillMs(now)).toBeNull()
+    say(0.05, 500)
+    expect(take.stillMs(now)).toBe(0)
+    say(0.0005, 1500)
+    expect(take.stillMs(now)).toBe(1500)
+    expect(take.sound).toBe(true)
+    take.begin()
+    expect(take.stillMs(now)).toBeNull()
+  })
+
   it('not for a silent room, nor for the same soft level in a louder room, where it is the room', () => {
     const silent = new TakeSound()
     feed(silent, 0.0005, 60_000)

@@ -30,7 +30,7 @@ export interface VoiceElsewhereAbout {
 }
 
 export function useVoiceElsewhere(
-  voice: Pick<VoiceConversation, 'open' | 'stop'> & Omit<VoiceStatusOf, 'unheard'>,
+  voice: Pick<VoiceConversation, 'open' | 'stop' | 'asides'> & Omit<VoiceStatusOf, 'unheard'>,
   /** The panel's page: Home's signal, or null for a panel that is not in Home. */
   pageShown: RouteShownSignal | null,
   about: VoiceElsewhereAbout,
@@ -41,6 +41,8 @@ export function useVoiceElsewhere(
   const { open, stop } = voice;
   const phase = voice.state?.phase ?? null;
   const word = open ? voiceStatusWord(voice) : '';
+  // (A line about a sound nobody was heard talking in is no sentence of theirs.)
+  const unsent = voice.asides.filter((line) => !line.passing).length;
   const { sessionId, title, inColumn } = about;
   const taskId = about.taskId ?? null;
   /** What "Back to session" needs of the panel, as last drawn (read at the press, never an effect's reason to run). */
@@ -64,7 +66,7 @@ export function useVoiceElsewhere(
     // Whether the keys are seen first, so a conversation opened in front never shows a card.
     keys.arm(true);
     voiceElsewhere.open(id, {
-      sessionId, taskId, title, word, inColumn, stop,
+      sessionId, taskId, title, word, unsent, inColumn, stop,
       paused: phase === 'paused',
       micOn: phase !== null && phase !== 'paused',
       focusKeys: keys.focusClose,
@@ -79,7 +81,7 @@ export function useVoiceElsewhere(
         if (!way.current.inColumn) yieldFullscreen('voice-card-back', way.current.panel?.current);
       },
     }, pageShown);
-  }, [id, keys, open, stop, phase, word, sessionId, taskId, title, inColumn, pageShown]);
+  }, [id, keys, open, stop, phase, word, unsent, sessionId, taskId, title, inColumn, pageShown]);
   useEffect(() => () => { keys.arm(false); voiceElsewhere.gone(id); }, [id, keys]);
   return keys.ref;
 }

@@ -14,7 +14,7 @@ const EVENTS: VoiceEvent[] = [
   { type: 'speech-start' }, { type: 'end-of-speech' },
   { type: 'transcribed', take: 2, text: 'words' }, { type: 'transcribed', take: 2, text: '' }, { type: 'transcribed', take: 2, text: 'stop', stop: true }, { type: 'transcribed', take: 1, text: 'late' },
   { type: 'transcribe-failed', take: 2, error: 'e', kept: true }, { type: 'transcribe-failed', take: 2, error: 'e' }, { type: 'transcribe-failed', take: 1, error: 'late' },
-  { type: 'send-failed', error: 'e' },
+  { type: 'send-failed', error: 'e' }, { type: 'send-failed', error: 'e', turn: true },
   { type: 'reply', spoken: 'x' }, { type: 'reply', spoken: null }, { type: 'reply', spoken: 'x', streamed: true }, { type: 'reply', spoken: null, streamed: true }, { type: 'reply', spoken: null, continues: true }, { type: 'reply', spoken: null, streamed: true, continues: true },
   { type: 'piece', spoken: 'x' }, { type: 'run-stopped' }, { type: 'replay', spoken: 'x' },
   { type: 'barge-in' }, { type: 'barge-in', cut: true }, { type: 'take-quiet' },
@@ -93,6 +93,67 @@ describe('only the person pauses voice mode', () => {
     expect(reduceVoice(working, { type: 'take-quiet' }).state.phase).toBe('waiting')
   })
 
+  it('an answer they talked over is read on whole when the take was not heard and they say nothing more: no part is left out or left behind', () => {
+    const reading: VoiceState = { ...openVoice().state, phase: 'speaking', turn: true, streamed: true, lastSpoken: 'One. Two.' }
+    const talkedOver = ([{ type: 'barge-in' }, { type: 'speech-start' }, { type: 'end-of-speech' }] as VoiceEvent[]).reduce((s, e) => reduceVoice(s, e).state, reading)
+    for (const more of [null, 'Three.']) {
+      const hearing = more ? reduceVoice(talkedOver, { type: 'piece', spoken: more }).state : talkedOver
+      const failed = reduceVoice(hearing, { type: 'transcribe-failed', take: hearing.take, error: 'e', kept: true })
+      // The speaker keeps the answer: nothing stops or mutes it.
+      expect(failed.effects, `${more}`).toEqual([{ type: 'start-take', take: hearing.take + 1 }])
+      expect(failed.state, `${more}`).toMatchObject({ phase: 'listening', hold: true })
+      expect(reduceVoice(failed.state, { type: 'take-quiet' }).effects, `${more}`).toEqual([{ type: 'leave-take' }, { type: 'resume-speaking', more }])
+      // They say it again instead: that cuts it, as the first time would have.
+      const again = ([{ type: 'speech-start' }, { type: 'end-of-speech' }] as VoiceEvent[]).reduce((s, e) => reduceVoice(s, e).state, failed.state)
+      expect(reduceVoice(again, { type: 'transcribed', take: again.take, text: 'wait' }).effects.map((e) => e.type), `${more}`).toEqual(['stop-speaking', 'mute-turn', ...(again.cut ? ['mute-turn'] : []), 'send'])
+    }
+  })
+
+  it('a loud sound held the answer and its take is not heard: the answer goes on whole, and once', () => {
+    const reading: VoiceState = { ...openVoice().state, phase: 'speaking', turn: true, streamed: true, lastSpoken: 'One. Two.' }
+    for (const heard of [false, true]) {
+      const seen: string[] = []
+      let state = reading
+      const tell = (e: VoiceEvent) => { const step = reduceVoice(state, e); state = step.state; seen.push(...step.effects.map((x) => x.type)) }
+      tell({ type: 'barge-in', cut: true })
+      if (heard) { tell({ type: 'speech-start' }); tell({ type: 'end-of-speech' }) } else tell({ type: 'take-quiet' })
+      tell({ type: 'piece', spoken: 'Three.' })
+      tell({ type: 'transcribe-failed', take: state.take, error: 'e', kept: true })
+      expect(state, `${heard}`).toMatchObject({ phase: 'listening', hold: true, talkedOver: undefined, pending: 'Three.' })
+      // Another noise in the next take, with no words in it, or nothing at all: the same end.
+      if (heard) { tell({ type: 'speech-start' }); tell({ type: 'end-of-speech' }); tell({ type: 'transcribed', take: state.take, text: '' }) } else tell({ type: 'take-quiet' })
+      tell({ type: 'take-quiet' })
+      expect(state, `${heard}`).toMatchObject({ phase: 'speaking', hold: false, pending: null, lastSpoken: 'One. Two. Three.' })
+      expect(seen.filter((e) => e === 'resume-speaking'), `${heard}`).toHaveLength(1)
+      expect(seen.filter((e) => e === 'stop-speaking' || e.startsWith('mute') || e === 'speak' || e === 'enqueue'), `${heard}`).toEqual([])
+    }
+  })
+
+  it('a message refused in any phase is told, and only a turn that still runs is waited for', () => {
+    for (const state of states()) {
+      for (const turn of [false, true]) {
+        const { state: next } = reduceVoice(state, { type: 'send-failed', error: 'It did not go out.', turn })
+        expect(next, state.phase).toMatchObject({ error: 'It did not go out.', turn })
+        if (state.phase === 'speaking' && !state.pending && !state.dictating) {
+          expect(reduceVoice(next, { type: 'speech-done' }).state).toMatchObject({ phase: turn ? 'waiting' : 'listening', error: 'It did not go out.' })
+        }
+      }
+    }
+  })
+
+  it('a tap that meant to pause on a take that is not heard: paused, and the line of its kept recording is the only one', () => {
+    const state: VoiceState = { ...openVoice().state, phase: 'transcribing', take: 2, pauseIfEmpty: true, error: 'an older one' }
+    expect(reduceVoice(state, { type: 'transcribe-failed', take: 2, error: 'e', kept: true }).state).toMatchObject({ phase: 'paused', error: null })
+    expect(reduceVoice(state, { type: 'transcribe-failed', take: 2, error: 'e' }).state).toMatchObject({ phase: 'paused', error: 'e' })
+  })
+
+  it('a microphone that does not open again under an answer stops the voice: nothing is read under Paused', () => {
+    const reading: VoiceState = { ...openVoice().state, phase: 'speaking', lastSpoken: 'One.' }
+    expect(reduceVoice(reading, { type: 'mic-failed', error: 'e' })).toMatchObject({ state: { phase: 'paused', error: 'e' }, effects: [{ type: 'stop-speaking' }] })
+    expect(reduceVoice({ ...reading, turn: true }, { type: 'mic-failed', error: 'e' }).effects.map((e) => e.type)).toEqual(['stop-speaking', 'mute-begun'])
+    expect(reduceVoice(openVoice().state, { type: 'mic-failed', error: 'e' }).effects).toEqual([])
+  })
+
   it('while a dictation has the microphone a failure neither pauses nor lets go of what it holds', () => {
     const state: VoiceState = { ...openVoice().state, phase: 'transcribing', take: 2, heard: true, dictating: true, hold: true }
     const failed = reduceVoice(state, { type: 'transcribe-failed', take: 2, error: 'e', kept: true })
@@ -103,12 +164,12 @@ describe('only the person pauses voice mode', () => {
   it('no code beside the machine makes it paused, and the machine has one way in', () => {
     const code = (path: string) => read(path).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     const machine = code('web/src/voice/conversation-machine.ts')
-    expect(machine.match(/phase: 'paused'/g)?.length, 'a second way into paused beside `pause`').toBe(1)
+    expect(machine.match(/phase: ['"`]paused/g)?.length, 'a second way into paused beside `pause`').toBe(1)
     for (const file of readdirSync('web/src/voice').filter((f) => f.endsWith('.ts') && f !== 'conversation-machine.ts')) {
-      expect(code(`web/src/voice/${file}`), `${file} makes the conversation paused`).not.toMatch(/phase: 'paused'/)
+      expect(code(`web/src/voice/${file}`), `${file} makes the conversation paused`).not.toMatch(/phase: ['"`]paused/)
     }
     const hook = code('web/src/hooks/useVoiceConversation.ts')
-    expect(hook).not.toMatch(/phase: 'paused'/)
+    expect(hook).not.toMatch(/phase: ['"`]paused/)
     // The state is only ever what the machine returned, or none (closed).
     expect([...hook.matchAll(/stateRef\.current = ([^;]+);/g)].map((m) => m[1])).toEqual(['step.state', 'null', 'step.state'])
     // A tap is the person's: one place says it, and only a key's press calls that.

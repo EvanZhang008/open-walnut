@@ -38,6 +38,8 @@ export interface VoiceElsewhereFace {
   title: string | null;
   /** The composer's own word for where the conversation is (VoiceConversationBar.tsx voiceStatusWord). */
   word: string;
+  /** What they said that was not sent and still stands over the composer (unsent-lines.ts). */
+  unsent?: number;
   paused: boolean;
   /** The microphone is open: a phase that is not paused (it is closed while paused, and until voice has opened). */
   micOn: boolean;
@@ -67,6 +69,7 @@ export interface VoiceElsewhereCard {
   taskId: string | null;
   title: string | null;
   word: string;
+  unsent: number;
   /** on: listening, sending, working or speaking. paused: open, the microphone closed. off: turned off from this card. */
   state: 'on' | 'paused' | 'off';
   micOn: boolean;
@@ -149,7 +152,7 @@ function setBack(id: number, entry: Entry): void {
 }
 
 const sameCard = (a: VoiceElsewhereCard, b: VoiceElsewhereCard): boolean =>
-  a.sessionId === b.sessionId && a.taskId === b.taskId && a.title === b.title && a.word === b.word
+  a.sessionId === b.sessionId && a.taskId === b.taskId && a.title === b.title && a.word === b.word && a.unsent === b.unsent
   && a.state === b.state && a.micOn === b.micOn && a.back === b.back;
 
 /** The page of `id`'s panel showed or went away, or its voice control came into sight or left it. */
@@ -173,7 +176,7 @@ export const voiceElsewhere = {
   /** Voice is open in the panel `id`, as `face` says; `signal` is the panel's page (null: not in Home). */
   open(id: number, face: VoiceElsewhereFace, signal: RouteShownSignal | null): void {
     const card: VoiceElsewhereCard = {
-      id, sessionId: face.sessionId, taskId: face.taskId, title: face.title, word: face.word,
+      id, sessionId: face.sessionId, taskId: face.taskId, title: face.title, word: face.word, unsent: face.unsent ?? 0,
       state: face.paused ? 'paused' : 'on', micOn: face.micOn, back: backOf(id, { inColumn: face.inColumn, mounted: true, signal }),
     };
     const had = entries.get(id);
@@ -304,14 +307,16 @@ export function voiceCardTitle(card: Pick<VoiceElsewhereCard, 'state'>): string 
   return card.state === 'off' ? 'Voice is off' : card.state === 'paused' ? 'Voice is paused' : 'Voice is on';
 }
 
+/** What was said and not sent stands over the composer, which is not what the person sees: the card says so first. */
+const line = (unsent: number | undefined, ...parts: (string | null | undefined)[]): string =>
+  [unsent ? `${unsent} not sent` : '', ...parts].map((part) => part?.trim()).filter(Boolean).join(' \u00b7 ');
+
 /** The one-row card's words after its title: the task voice is in, alone (its title says the rest). */
-export function voiceCardTask(card: Pick<VoiceElsewhereCard, 'title'>): string | undefined {
-  return card.title?.trim() || undefined;
+export function voiceCardTask(card: Pick<VoiceElsewhereCard, 'title'> & { unsent?: number }): string | undefined {
+  return line(card.unsent, card.title) || undefined;
 }
 
 /** The card's line: the microphone, and the task voice is in. */
-export function voiceCardWhere(card: Pick<VoiceElsewhereCard, 'micOn' | 'title'>): string {
-  const mic = `Microphone ${card.micOn ? 'on' : 'off'}`;
-  const title = card.title?.trim();
-  return title ? `${mic} \u00b7 ${title}` : mic;
+export function voiceCardWhere(card: Pick<VoiceElsewhereCard, 'micOn' | 'title'> & { unsent?: number }): string {
+  return line(card.unsent, `Microphone ${card.micOn ? 'on' : 'off'}`, card.title);
 }

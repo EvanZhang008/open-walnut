@@ -32,18 +32,27 @@ export class TakeSound {
   private floor: number | null = null;
   private run = 0;
   private found = false;
+  private soundAt: number | null = null;
 
-  /** One sample of the mic while the take is open. */
-  push(rms: number): void {
+  /** One sample of the mic while the take is open, taken at `now`. */
+  push(rms: number, now = performance.now()): void {
     const floor = this.floor ?? Math.min(rms, FLOOR_START);
     if (rms <= Math.max(SOUND_MIN_RMS, floor * SOUND_OVER_ROOM)) this.run = 0;
-    else if (++this.run >= SOUND_MIN_SAMPLES) this.found = true;
+    else {
+      this.soundAt = now;
+      if (++this.run >= SOUND_MIN_SAMPLES) this.found = true;
+    }
     this.floor = rms < floor ? floor * 0.7 + rms * 0.3 : floor * 0.997 + rms * 0.003;
   }
 
   /** Something in the take was over the room: it may hold words. */
   get sound(): boolean {
     return this.found;
+  }
+
+  /** How long nothing was over the room; null when nothing was yet. */
+  stillMs(now = performance.now()): number | null {
+    return this.soundAt === null ? null : now - this.soundAt;
   }
 
   /**
@@ -54,6 +63,7 @@ export class TakeSound {
   begin(room?: TakeSound): void {
     this.run = 0;
     this.found = false;
+    this.soundAt = null;
     if (room && room.floor !== null) this.floor = room.floor;
   }
 }

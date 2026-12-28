@@ -14,11 +14,11 @@ test.afterEach(async ({ page }) => { await dropFakes(page) })
 const TAKE_DEADLINE_MS = 130_000
 const DEADLINE_HERE_MS = 3_000
 
-async function shortDeadline(page: Page) {
+async function shortDeadline(page: Page, lasts = DEADLINE_HERE_MS) {
   await page.addInitScript(([real, here]) => {
     const set = window.setTimeout.bind(window)
     window.setTimeout = ((fn: TimerHandler, ms?: number, ...rest: unknown[]) => set(fn, ms === real ? here : ms, ...rest)) as typeof window.setTimeout
-  }, [TAKE_DEADLINE_MS, DEADLINE_HERE_MS] as const)
+  }, [TAKE_DEADLINE_MS, lasts] as const)
 }
 
 /** Every phase the keys show from now on, in order. */
@@ -95,4 +95,31 @@ test('a message that is refused: voice mode listens again and says so, and the c
   await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
   await expect(page.getByTestId('send-retry').first()).toBeVisible()
   expect(await phases(page)).toEqual(['listening', 'transcribing', 'waiting', 'listening'])
+})
+
+test('they say it again while the engine hangs, and stop: what they said meanwhile is told as soon as the first take fails, and is not put in front of the next sentence', async ({ page }) => {
+  await shortDeadline(page, 6_000)
+  await setup(page, { serverVoice: true })
+  // The pass that hears a take aside answers only once the first take is with the engine that hangs.
+  let hears = false
+  await page.route('**/api/stt/draft', (route) => (hears && route.request().postDataJSON().final
+    ? route.fulfill({ json: { text: 'I say it once more', durationMs: 300, audioMs: 60_000 } })
+    : route.fulfill({ status: 500, json: { error: 'The speech model is still loading' } })))
+  await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
+  await page.route('**/api/stt/transcribe**', () => { /* no answer at all */ })
+  await openVoice(page)
+  const bar = page.getByTestId('voice-bar')
+  await talkAndPause(page)
+  await expect(bar).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
+  hears = true
+  await talkAndPause(page)
+  await expect(bar).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+  // Seconds, not the minute after which a take that only waits is started afresh.
+  await expect(page.getByTestId('voice-aside').filter({ hasText: 'Heard, not sent: "I say it once more"' })).toBeVisible({ timeout: 12_000 })
+  await expect(page.getByTestId('voice-aside').filter({ hasText: 'That was not transcribed, so it was not sent' })).toBeVisible()
+  await expect(bar).toHaveAttribute('data-phase', 'listening')
+  expect(await sends(page)).toHaveLength(0)
+  // The next sentence is a take of its own.
+  await talkAndPause(page)
+  await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(1)
 })

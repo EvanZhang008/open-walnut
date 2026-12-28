@@ -625,6 +625,12 @@ export function useVoiceConversation(
     leaveTake(mic, standbySoundRef.current.sound, where);
   };
 
+  /** Nobody talks in the recording that stands by any more, or nobody did for so long that it only holds the room. */
+  const standbyIsOver = () => {
+    const now = performance.now();
+    return standbySoundRef.current.sound ? (standbySoundRef.current.stillMs(now) ?? 0) > STANDBY_QUIET_MS : now - standbySinceRef.current > TAKE_REFRESH_MS;
+  };
+
   const takeHoldsSound = () => takeSoundRef.current.sound || activityRef.current.sound;
 
   /**
@@ -770,14 +776,19 @@ export function useVoiceConversation(
         // A take that holds an answer listens with the levels that stopped it: the soft voice that did is still talking.
         activityRef.current.reset(stateRef.current?.hold && !stateRef.current.talkedOver ? HELD_TAKE_OPTIONS : LISTEN_OPTIONS);
         listenSinceRef.current = performance.now();
-        // A recording that stood by while a slow engine read the take before, with nothing in it over the room: as
-        // any take that only waits, it starts afresh, so the engine is not given minutes of a room with the next words.
-        if (mic?.standingBy && !standbySoundRef.current.sound && performance.now() - standbySinceRef.current > TAKE_REFRESH_MS) mic.discardTake();
+        // A recording that stood by while the engine read the take before is this take only for someone still talking
+        // in it. What was said in it and ended would lie here with no pause to end it (a speech start is only
+        // heard in a take), in front of the next words: it is heard aside now. A long one of the room alone goes.
+        if (standbyIsOver()) leaveStandby(mic);
         // (A recording that stood by goes on as this take, and so does what is kept of it so far.)
         if (!mic?.standingBy) soFarRef.current = noneSoFar();
         takeSoundRef.current.begin();
         // A recording that stood by while the take before was read is this take: what was over the room in it counts for it.
-        if (mic?.standingBy && standbySoundRef.current.sound) bySoundRef.current = effect.take;
+        if (mic?.standingBy && standbySoundRef.current.sound) {
+          bySoundRef.current = effect.take;
+          // They may have just finished: with no more from them it is heard aside after seconds, not after the minute.
+          if (!stateRef.current?.listenFirst) listenSinceRef.current -= TAKE_REFRESH_MS - LISTEN_FIRST_MS;
+        }
         // A dictation records: this take is the box's, and nothing of it is recorded here (a take of its own opens when it ends).
         // A microphone closed by a pause opens all the same: when the dictation ends it is what hears them.
         if (stateRef.current?.dictating) {
@@ -930,7 +941,7 @@ export function useVoiceConversation(
         lostRef.current = false;
         sentRef.current = sentWords(effect.text, Date.now(), sentRef.current);
         setEngineNote(withoutReadingNote);
-        answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
+        const takeBack = answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         newAnswer();
         const userUuid = newUserUuid();
@@ -943,16 +954,17 @@ export function useVoiceConversation(
         const sending = cut
           ? Promise.race([cut, new Promise<void>((resolve) => setTimeout(resolve, CUT_REPORT_WAIT_MS))]).then(sendNow)
           : sendNow();
+        const refused = (error: string) => { if (genRef.current === gen) dispatch({ type: 'send-failed', error, turn: takeBack() }); };
         void sending.then((ok) => {
           if (ok) mark('sentMs');
           if (ok && userUuid && genRef.current === gen && experimentalOn('voice_answer_beside')) void answeredBeside(effect.text, userUuid, gen);
           if (ok && aheadOf) unheardTakes.sent(aheadOf);
-          if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: SEND_FAILED_NOTE });
+          if (!ok) refused(SEND_FAILED_NOTE);
         }, (err) => {
           // It broke before the chat had the message: the words go in the composer.
           log.warn('voice', 'a send broke: its words go in the composer', { sessionId, error: err instanceof Error ? err.message : String(err) });
           afterClose(sessionId, effect.text, null);
-          if (genRef.current === gen) dispatch({ type: 'send-failed', error: SEND_BROKE_NOTE });
+          refused(SEND_BROKE_NOTE);
         });
         return;
       }

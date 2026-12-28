@@ -138,6 +138,9 @@ function unreadFrom(read: string, text: string): number {
   return -1;
 }
 
+/** A message sent: how many messages of the turn had begun by then, whether later ones were muted until it, and whether the turn is its own. */
+export interface Sent { at: number; muted: boolean; began: boolean }
+
 export class StreamReader {
   private readonly messages: Message[] = [];
   private readonly open = new Map<string, Message>();
@@ -152,8 +155,8 @@ export class StreamReader {
   muteCount = 0;
   /** Segments released this turn. */
   released = 0;
-  /** How many messages had begun when a message was sent during this turn, or -1. */
-  sendMark = -1;
+  /** The messages sent that this turn answers or ran under, but for those refused (`takeBack`). */
+  private sends: Sent[] = [];
 
   constructor(private readonly budgetSeconds = STREAM_BUDGET_SECONDS) {}
 
@@ -265,9 +268,34 @@ export class StreamReader {
     this.muteNew = false;
   }
 
-  /** The person sent a message while this turn runs: what began before it answers the older one. */
-  markSend(): void {
-    if (this.sendMark < 0) this.sendMark = this.messages.length;
+  /** How many messages had begun when a message was first sent during this turn, or -1. */
+  get sendMark(): number {
+    return this.sends.find((s) => !s.began)?.at ?? -1;
+  }
+
+  /** The person sent a message while this turn runs: what began before it answers the older one. `began`: this turn is that message's own. */
+  markSend(began = false): Sent {
+    const sent: Sent = { at: this.messages.length, muted: this.muteNew, began };
+    this.sends.push(sent);
+    return sent;
+  }
+
+  /** The turn of the messages sent during `older` begins: they are this one's own. */
+  takeOver(older: StreamReader): void {
+    this.sends = older.sends.filter((s) => !s.began).map((s) => Object.assign(s, { at: 0, muted: false, began: true }));
+  }
+
+  /** That message was refused: nothing answers it, and what was cut to say it stays cut. True when nothing is left of this turn: no text, and no message it could answer. */
+  takeBack(sent: Sent): boolean {
+    const i = this.sends.indexOf(sent);
+    if (i < 0) return false;
+    this.sends.splice(i, 1);
+    if (sent.muted) {
+      const later = this.sends[i];
+      if (later) later.muted = true;
+      else this.muteNew = true;
+    }
+    return this.empty && !this.sends.length;
   }
 
   /** No text of this turn has arrived yet. */

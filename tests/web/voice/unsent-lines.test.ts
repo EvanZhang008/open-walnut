@@ -4,7 +4,7 @@
  * before must still be told. Words never leave the screen for a later take.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { LINES_MAX, UnsentLines } from '../../../web/src/voice/unsent-lines'
+import { lineWords, LINES_MAX, UnsentLines } from '../../../web/src/voice/unsent-lines'
 
 const take = () => ({ blob: new Blob(['x']), format: 'webm' })
 const words = (text: string) => ({ note: `Heard, not sent: "${text}"`, words: text })
@@ -84,6 +84,20 @@ describe('the lines of words not sent', () => {
     expect(lines.all().map((l) => [l.id, l.words, l.sessionId])).toEqual([[kept, 'one', 'a'], [sound, 'found after all', 'a'], [other, null, 'b']])
     lines.spoke('b')
     expect(lines.all().map((l) => l.id)).toEqual([kept, sound])
+  })
+
+  it('a line that made room is counted on the one that came, so the first of many failed sentences is not lost without a word', () => {
+    const lines = new UnsentLines()
+    for (const note of ['one', 'two', 'three']) lines.add(take(), { note, words: null }, 'a')
+    expect(lines.all().every((l) => !l.earlier)).toBe(true)
+    lines.add(take(), { note: 'Four.', words: null }, 'a')
+    expect(lines.all().map((l) => l.note)).toEqual(['two', 'three', 'Four.'])
+    expect(lineWords(lines.all().at(-1)!)).toBe('Four. 1 earlier one is in Settings, under Recent recordings.')
+    // The count goes on when the line that holds it makes room too, and stays when it says something else.
+    for (const note of ['five', 'six', 'seven']) lines.add(take(), { note, words: null }, 'a')
+    expect(lines.all().map((l) => l.earlier)).toEqual([1, 1, 2])
+    lines.reword(lines.all().at(-1)!.id, words('found'))
+    expect(lines.all().at(-1)!.earlier).toBe(2)
   })
 
   it('a line that is gone is not brought back by what its take was heard to say', () => {

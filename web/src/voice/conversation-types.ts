@@ -83,7 +83,8 @@ export type VoiceEvent =
   | { type: 'transcribed'; take: number; text: string; stop?: boolean }
   /** `kept`: its recording is, and a line over the composer says so and can hear it again (unsent-lines.ts). */
   | { type: 'transcribe-failed'; take: number; error: string; kept?: boolean }
-  | { type: 'send-failed'; error: string }
+  /** `turn`: a turn from before those words still runs (voice-answer.ts `sent`). */
+  | { type: 'send-failed'; error: string; turn?: boolean }
   /**
    * The session's turn ended; `spoken` is what to say (null: nothing speakable).
    * `streamed`: the answer was already said as it streamed, and `spoken` is only a

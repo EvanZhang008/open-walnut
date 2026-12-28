@@ -35,7 +35,7 @@ let holdScript: 'han' | null = null
 vi.mock('../../../web/src/api/reply-language', () => ({ replyHoldScript: () => holdScript }))
 
 import { clearLanguage, VoiceAnswer, type VoiceAnswerHost } from '../../../web/src/voice/voice-answer'
-import type { VoiceEvent, VoiceState } from '../../../web/src/voice/conversation-machine'
+import { openVoice, reduceVoice, type VoiceEvent, type VoiceState } from '../../../web/src/voice/conversation-machine'
 
 const SID = 'session-1'
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)) }
@@ -700,6 +700,90 @@ describe('words said beside a step that still runs', () => {
     answer.sayBeside('Still on the second part.')
     answer.mute()
     open()
+    await settle()
+    expect(events).toEqual([])
+  })
+})
+
+// 2026-12-28: a message refused while an older turn ran left that turn's end saying "another one runs", so voice mode
+// waited for an answer nobody was writing. The reader and the machine together, as the hook wires them.
+describe('a message that is refused', () => {
+  function together() {
+    let state: VoiceState = { ...openVoice().state, phase: 'waiting', turn: true }
+    const told = (e: VoiceEvent) => { state = reduceVoice(state, e).state }
+    const answer = new VoiceAnswer({ sessionId: () => SID, state: () => state, gen: () => 1, dispatch: told })
+    const say = (words: string) => {
+      told({ type: 'tap' }); told({ type: 'speech-start' }); told({ type: 'end-of-speech' })
+      told({ type: 'transcribed', take: state.take, text: words })
+      const takeBack = answer.sent()
+      return () => told({ type: 'send-failed', error: 'It did not go out.', turn: takeBack() })
+    }
+    const delta = async (text: string, msgId = 'm1') => { answer.onDelta({ sessionId: SID, delta: text, msgId }); await settle() }
+    const result = async (text: string) => { answer.onResult({ sessionId: SID, result: text }); await settle() }
+    return { answer, told, say, delta, result, state: () => state }
+  }
+
+  it('between two pieces of a running turn: that turn is the last, before its end or after it', async () => {
+    for (const refusedFirst of [true, false]) {
+      const t = together()
+      t.answer.sent()
+      await t.delta('The build is green. ')
+      t.told({ type: 'speech-done' })
+      expect(t.state().phase).toBe('waiting')
+      const refused = t.say('And the tests?')
+      if (refusedFirst) {
+        refused()
+        expect(t.state()).toMatchObject({ phase: 'listening', turn: true, error: 'It did not go out.' })
+        t.told({ type: 'take-quiet' })
+      }
+      await t.delta('The tests pass too. ')
+      expect(t.state().phase).toBe('speaking')
+      await t.result('The build is green. The tests pass too.')
+      if (!refusedFirst) { expect(t.state().turn).toBe(true); refused() }
+      expect(t.state(), `${refusedFirst}`).toMatchObject({ phase: 'speaking', turn: false })
+      t.told({ type: 'speech-done' })
+      expect(t.state().phase, `${refusedFirst}`).toBe('listening')
+    }
+  })
+
+  it('while the end of the older turn is still being put into words: it is told as the last one', async () => {
+    const t = together()
+    t.answer.sent()
+    await t.delta('The build is green. ')
+    const refused = t.say('And the tests?')
+    await t.delta('More.\n\n---\n\nThe long part.')
+    let open!: () => void
+    gate = new Promise((r) => { open = r })
+    await t.result('The build is green. More.\n\n---\n\nThe long part.')
+    refused()
+    open()
+    await settle()
+    expect(t.state().turn).toBe(false)
+  })
+
+  it('with no other turn: none is waited for, and the next one the session starts is read', async () => {
+    const { answer, events, delta, set } = setup()
+    expect(answer.sent()()).toBe(false)
+    set({ turn: false, phase: 'listening' })
+    delta('Something of its own. ')
+    await settle()
+    expect(events).toEqual([{ type: 'piece', spoken: 'Something of its own.' }])
+  })
+
+  it('one of two sent: the other is still waited for, and what was cut to say them stays cut once both are refused', async () => {
+    const { answer, events, delta } = setup()
+    answer.sent()
+    delta('One. This is the first part. ')
+    await settle()
+    answer.mute()
+    const first = answer.sent()
+    const second = answer.sent()
+    expect(first()).toBe(true)
+    // Asked twice (a send that both answers and breaks), it is taken back once.
+    expect(first()).toBe(true)
+    expect(second()).toBe(true)
+    events.length = 0
+    delta('The rest of what they cut. ', 'm2')
     await settle()
     expect(events).toEqual([])
   })

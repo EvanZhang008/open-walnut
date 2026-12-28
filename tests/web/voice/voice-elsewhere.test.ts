@@ -75,7 +75,7 @@ Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: 
 ;(dom.window.HTMLElement.prototype as unknown as { focus: () => void }).focus = function focus(this: unknown) { focused = this }
 
 // Loaded while the file is collected, where no hook limit applies (before-all-cold-import-ratchet.test.ts).
-const { voiceElsewhere, voiceCardTitle, voiceCardWhere } = await import('../../../web/src/voice/voice-elsewhere')
+const { voiceElsewhere, voiceCardTask, voiceCardTitle, voiceCardWhere } = await import('../../../web/src/voice/voice-elsewhere')
 const { useVoiceElsewhere, useVoiceEndsWithExperiment } = await import('../../../web/src/hooks/useVoiceElsewhere')
 const { VoiceKeys, voiceStatusWord } = await import('../../../web/src/components/sessions/VoiceConversationBar')
 const { VoiceElsewhereCards, goBackToSession } = await import('../../../web/src/components/sessions/VoiceElsewhereCard')
@@ -130,7 +130,7 @@ describe('which conversations have a card', () => {
     expect(voiceElsewhere.cards()).toEqual([])
     expect(heard).not.toHaveBeenCalled()
     home.set(false)
-    expect(voiceElsewhere.cards()).toEqual([{ id, sessionId: 'sess-herbs', taskId: 'task-herbs', title: 'Plan the herb border', word: 'Listening', state: 'on', micOn: true, back: 'column' }])
+    expect(voiceElsewhere.cards()).toEqual([{ id, sessionId: 'sess-herbs', taskId: 'task-herbs', title: 'Plan the herb border', word: 'Listening', unsent: 0, state: 'on', micOn: true, back: 'column' }])
     expect(heard).toHaveBeenCalledTimes(1)
     home.set(true)
     expect(voiceElsewhere.cards()).toEqual([])
@@ -453,6 +453,20 @@ describe('the card\'s words', () => {
     // A session nobody named: the microphone alone, no dangling dot.
     expect(voiceCardWhere({ micOn: true, title: null })).toBe('Microphone on')
     expect(voiceCardWhere({ micOn: true, title: '  ' })).toBe('Microphone on')
+    // What they said and was not sent stands over the composer, out of sight here: the card says it first, in both its forms.
+    expect(voiceCardWhere({ micOn: true, title: 'Plan the herb border', unsent: 2 })).toBe('2 not sent \u00b7 Microphone on \u00b7 Plan the herb border')
+    expect(voiceCardTask({ title: 'Plan the herb border', unsent: 1 })).toBe('1 not sent \u00b7 Plan the herb border')
+    expect(voiceCardTask({ title: null })).toBeUndefined()
+  })
+
+  it('follow what is not sent as it comes and goes', () => {
+    const home = page(false)
+    const id = voiceElsewhere.newId()
+    voiceElsewhere.open(id, face(), home)
+    voiceElsewhere.open(id, face({ unsent: 1 }), home)
+    expect(voiceElsewhere.cards()).toMatchObject([{ unsent: 1, word: 'Listening' }])
+    voiceElsewhere.open(id, face(), home)
+    expect(voiceElsewhere.cards()).toMatchObject([{ unsent: 0 }])
   })
 })
 

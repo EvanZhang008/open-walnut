@@ -9,8 +9,8 @@
  * or that an earlier page left behind, is told wherever they are now.
  *
  * A later take never takes an earlier one's words off the screen: only past LINES_MAX lines shown
- * together the oldest goes, one without words first, never the one just added. Another session's
- * lines do not count.
+ * together the oldest goes, one without words first, never the one just added, which then says how many
+ * went (`earlier`): their recordings are in Settings. Another session's lines do not count.
  */
 
 import type { Unheard } from './unheard-takes';
@@ -25,6 +25,8 @@ export interface UnsentLine {
   words: string | null;
   /** It is about a sound nobody was heard talking in: the line goes when they next speak. */
   passing?: boolean;
+  /** So many lines made room for this one: their recordings are with the others, in Recent recordings. */
+  earlier?: number;
   /** The session it was said in; null: shown in whichever session is open. */
   sessionId: string | null;
 }
@@ -69,12 +71,14 @@ export class UnsentLines {
   add(take: Unheard, text: UnsentLineText, sessionId: string | null): number {
     const id = ++this.lastId;
     this.takes.set(id, take);
-    const all = [...this.lines, { ...text, id, sessionId }];
+    const line: UnsentLine = { ...text, id, sessionId };
+    const all = [...this.lines, line];
     // The lines shown beside the new one: its session's and no session's (every line, for one of no session).
     const beside = () => all.filter((l) => sessionId === null || l.sessionId === null || l.sessionId === sessionId);
     for (let shown = beside(); shown.length > LINES_MAX; shown = beside()) {
       const gone = shown.slice(0, -1).find((l) => !l.words && !this.busy.has(l.id)) ?? shown[0]!;
       all.splice(all.indexOf(gone), 1);
+      line.earlier = (line.earlier ?? 0) + 1 + (gone.earlier ?? 0);
       this.forget(gone.id);
     }
     this.set(all);
@@ -84,7 +88,7 @@ export class UnsentLines {
   /** The line `id` says something else now (its take was heard again); nothing when it is gone. */
   reword(id: number, text: UnsentLineText): void {
     if (!this.takes.has(id)) return;
-    this.set(this.lines.map((l) => (l.id === id ? { ...text, id, sessionId: l.sessionId } : l)));
+    this.set(this.lines.map((l) => (l.id === id ? { ...text, id, sessionId: l.sessionId, ...(l.earlier ? { earlier: l.earlier } : {}) } : l)));
   }
 
   remove(id: number): void {
@@ -122,6 +126,10 @@ export class UnsentLines {
     for (const listener of this.listeners) listener();
   }
 }
+
+/** What a line says: its note, and how many lines made room for it. */
+export const lineWords = ({ note, earlier }: Pick<UnsentLine, 'note' | 'earlier'>): string =>
+  !earlier ? note : `${note} ${earlier === 1 ? '1 earlier one is' : `${earlier} earlier ones are`} in Settings, under Recent recordings.`;
 
 /** The page's lines. */
 export const unsentLines = new UnsentLines();

@@ -761,10 +761,10 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
       // It was a noise after all: nothing is sent, the answer goes on, or the turn that still works is waited for; with neither, it listens.
       const noise = reduceVoice(quiet.state, { type: 'transcribed', take: over.take, text: '' })
       expect([noise.state.phase, noise.effects.map((e) => e.type)], from.phase).toEqual(from === speaking ? ['speaking', ['resume-speaking']] : ['waiting', []])
-      // The engine failed: it listens again in a take of its own, which is no talk-over's, and one nobody speaks into waits for the turn.
+      // The engine failed: it listens again in a take of its own, which is no talk-over's; when nobody speaks into it the answer goes on, or the turn is waited for.
       const failed = reduceVoice(quiet.state, { type: 'transcribe-failed', take: over.take, error: 'no', kept: true })
       expect(failed.effects, from.phase).toEqual([{ type: 'start-take', take: over.take + 1 }])
-      expect([failed.state.phase, failed.state.talkedOver, reduceVoice(failed.state, { type: 'take-quiet' }).state.phase], from.phase).toEqual(['listening', undefined, 'waiting'])
+      expect([failed.state.phase, failed.state.talkedOver, reduceVoice(failed.state, { type: 'take-quiet' }).state.phase], from.phase).toEqual(['listening', undefined, from === speaking ? 'speaking' : 'waiting'])
       const over2 = reduceVoice({ ...quiet.state, turn: false, hold: false }, { type: 'transcribed', take: over.take, text: '' })
       expect([over2.state.phase, over2.state.talkedOver, over2.effects.map((e) => e.type)], from.phase).toEqual(['listening', undefined, ['start-take']])
     }
@@ -836,10 +836,10 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     expect(run([{ type: 'take-quiet' }], stopped.state).effects).toEqual([])
   })
 
-  it('a tap that pauses, a failed transcription and a mic that went away cut it', () => {
+  it('a tap that pauses and a mic that went away cut it; a take that was not heard decides nothing, so the next one holds it on', () => {
     expect(run([{ type: 'tap', sound: false }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-begun', 'leave-take'], state: { phase: 'paused', hold: false } })
     const failed = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribe-failed', take: heldTake.take, error: 'no engine' }], heldTake)
-    expect(failed).toMatchObject({ effects: ['finish-take', 'stop-speaking', 'mute-begun', 'start-take'], state: { phase: 'listening', hold: false } })
+    expect(failed).toMatchObject({ effects: ['finish-take', 'start-take'], state: { phase: 'listening', hold: true, listenFirst: true } })
     expect(run([{ type: 'mic-failed', error: 'gone' }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-begun'], state: { phase: 'paused', hold: false } })
     // Replay is the person's own ask: the held answer is cut, then the last one is read from its start.
     expect(run([{ type: 'replay', spoken: 'First part.' }], heldTake)).toMatchObject({ effects: ['stop-speaking', 'mute-begun', 'leave-take', 'speak'], state: { phase: 'speaking', hold: false } })
@@ -890,7 +890,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
       expect(has('hold-speaking'), `held twice after ${where}`).toBe(false)
       if (stillHeld) {
         expect(['listening', 'transcribing'], `held outside its take after ${where}`).toContain(step.state.phase)
-        expect(step.state.take, `held into another take after ${where}`).toBe(state.take)
+        expect(step.state.take, `held into another take after ${where}`).toBe(event.type === 'transcribe-failed' && step.state !== state ? state.take + 1 : state.take)
         expect(has('speak') || has('enqueue') || has('mute-turn') || has('mute-begun'), `the speaker was touched while it holds, after ${where}`).toBe(false)
       }
       if (resumed) {

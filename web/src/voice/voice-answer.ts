@@ -23,7 +23,7 @@
 import { spokenReply, type SpokenReply } from '../api/voice';
 import { log } from '../utils/log';
 import { joinSpoken, type VoiceEvent, type VoiceState } from './conversation-machine';
-import { StreamReader } from './stream-reader';
+import { StreamReader, type Sent } from './stream-reader';
 import { askUntilAnswered, mayPass, type Waits } from './broken-piece';
 import { LiveReplyHold } from '../../../src/lib/reply-language-live';
 import { replyHoldScript } from '../api/reply-language';
@@ -58,6 +58,8 @@ interface Turn {
   from: Set<string>;
   /** The message fed last: what a tool call or the turn's end closes is its. */
   fed?: string;
+  /** The only message it was to answer was refused: it never comes. */
+  gone?: true;
 }
 
 interface StreamEvent {
@@ -142,16 +144,24 @@ export class VoiceAnswer {
   constructor(private readonly host: VoiceAnswerHost) {}
 
   /** A message went out: its turn is read as it streams (a muted turn reads what comes next).
-   *  `reopen`: true when the reading of a running turn had broken off (`VoiceSpeaker.reopen`): the rest of the message it broke off in stays unread. */
-  sent(reopen?: (turn: number) => boolean): void {
+   *  `reopen`: true when the reading of a running turn had broken off (`VoiceSpeaker.reopen`): the rest of the message it broke off in stays unread.
+   *  Returned: what to call when the message is refused after all. It takes back what this did, and says whether a turn still runs. */
+  sent(reopen?: (turn: number) => boolean): () => boolean {
     this.stopped = false;
+    let sent: Sent;
     if (this.turn) {
       if (reopen?.(this.turn.id)) { this.turn.lead = null; this.turn.reader.mute(); }
-      this.turn.reader.markSend();
+      sent = this.turn.reader.markSend();
       this.turn.reader.resume();
     } else {
       this.turn = newTurn();
+      sent = this.turn.reader.markSend(true);
     }
+    return () => {
+      // (Words held back until their language is clear are words of a turn too.)
+      if (this.turn?.reader.takeBack(sent) && !this.hold.currentId) { this.turn.gone = true; this.turn = null; }
+      return this.turn !== null;
+    };
   }
 
   /** Nothing more of the running turn is read, nor of one still finishing. `begun`: of the running turn, only what it has begun to say. */
@@ -347,12 +357,15 @@ export class VoiceAnswer {
     // A message sent while this turn ran gets a turn of its own when this result answers
     // something that began before it: this ends only the older turn.
     const continues = !!turn && outcome !== 'unseen' && turn.reader.sendMark >= 0 && index < turn.reader.sendMark;
-    this.turn = continues ? newTurn() : null;
+    const next = continues && turn ? newTurn() : null;
+    if (next && turn) next.reader.takeOver(turn.reader);
+    this.turn = next;
     this.ending = turn;
     const muteCount = turn?.reader.muteCount ?? 0;
     const muted = () => !!turn && turn.reader.muteCount !== muteCount;
     const gen = this.host.gen();
-    const more = continues ? { continues: true } : {};
+    // (Asked when it is told: the message may have been refused meanwhile.)
+    const more = () => (next && !next.gone ? { continues: true } : {});
     this.then(async () => {
       try {
         if (gen !== this.host.gen()) return;
@@ -373,7 +386,7 @@ export class VoiceAnswer {
           if (muted()) line = null;
           if (line) { turn.said.push(line); this.keep(line); }
           this.lastReply = joined(turn.said) ?? this.lastReply;
-          this.host.dispatch({ type: 'reply', spoken: line?.text ?? null, streamed: true, ...more });
+          this.host.dispatch({ type: 'reply', spoken: line?.text ?? null, streamed: true, ...more() });
           return;
         }
         // Nothing of it streamed: the whole answer, as before.
@@ -386,7 +399,7 @@ export class VoiceAnswer {
         // A result with no turn of its own (nothing of it streamed, no send seen) is a turn all the same.
         if (reply) reply = { ...reply, turn: turn?.id ?? nextTurnId() };
         if (reply) { this.lastReply = reply; this.keep(reply); }
-        this.host.dispatch({ type: 'reply', spoken: reply?.text ?? null, ...more });
+        this.host.dispatch({ type: 'reply', spoken: reply?.text ?? null, ...more() });
       } finally {
         if (this.ending === turn) this.ending = null;
       }
