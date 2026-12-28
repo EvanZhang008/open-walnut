@@ -371,6 +371,23 @@ describe('foldSameAsk beside it in its team', () => {
     expect(withdrawnAtOf([w('2026-11-02T00:00:00.000Z', ASK, { id: 'x', title: 'X' })], ASK)).toBeNull()
   })
 
+  it('withdrawnAtOf: an answer taken back to one question is none taken back to a part of it, or to one in close words', () => {
+    const at = '2026-11-02T00:00:00.000Z'
+    const w = (ask: string, askId?: string) => [{ key: askKey(ask), ask, text: 'x', answeredBy: 'a', answeredByTitle: 'A', answeredAt: at, by: 'b', byTitle: 'B', at, needsAgain: true, told: 'now' as const, ...(askId ? { askId } : {}) }]
+    const BOTH = 'Mend the garden gate and paint the shed door green?'
+    expect(withdrawnAtOf(w(BOTH), 'Paint the shed door green?')).toBeNull()
+    expect(withdrawnAtOf(w(BOTH), 'Mend the garden gate and paint the shed door green before the winter rain?')).toBeNull()
+    // Its words, or their key (all a pointer keeps); a question with no word of its own by its words alone.
+    expect(withdrawnAtOf(w(BOTH), ` ${BOTH.toUpperCase()}`)).toBe(at)
+    expect(withdrawnAtOf(w(BOTH), askKey(BOTH))).toBe(at)
+    expect(withdrawnAtOf(w('Should we do it?'), 'Is it ok now?')).toBeNull()
+    expect(withdrawnAtOf(w('Should we do it?'), 'Should we do it?')).toBe(at)
+    // Both ids: they decide alone.
+    expect(withdrawnAtOf(w(BOTH, 'ask-1111'), 'Paint the shed door green?', 'ASK-1111')).toBe(at)
+    expect(withdrawnAtOf(w(BOTH, 'ask-1111'), BOTH, 'ask-2222')).toBeNull()
+    expect(withdrawnAtOf(w(BOTH, 'ask-1111'), null, 'ask-1111')).toBe(at)
+    expect(withdrawnAtOf(w(BOTH), null)).toBeNull()
+  })
 })
 
 describe('the teams a task is in', () => {

@@ -146,7 +146,7 @@ describe('two questions are one decision only by an id or the agent\'s own word'
   it('two tasks\' asks fold by an id, or by a session\'s own word', () => {
     const src = code('src/core/same-ask.ts')
     const fold = src.slice(src.indexOf('export function foldSameAsk('))
-    expect(fold.slice(0, fold.indexOf('\n}\n'))).not.toMatch(/sameAskText|sameAskReworded|askIsPartOf|sameDecision/)
+    expect(fold.slice(0, fold.indexOf('\n}\n'))).not.toMatch(/sameAskText|sameAskReworded|sameDecision/)
   })
 })
 

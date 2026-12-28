@@ -586,7 +586,7 @@ describe('every path that tells an ask changed compares the decision', () => {
   })
 
   it('every file that compares ask WORDS says why words are right there', () => {
-    const WORDS = /\b(sameAskReworded|sameAskShape|askShape|sameAskText|askKey|askIsPartOf|answerHolds|findSameAsk)\(/
+    const WORDS = /\b(sameAskReworded|sameAskShape|askShape|sameAskText|askKey|answerHolds|findSameAsk)\(/
     const ALLOWED: Record<string, string> = {
       'src/core/same-ask.ts': 'the word tests themselves',
       'src/core/turn-said.ts': 'not a change of an ask: a wait in the very words of the question kept beside it is not shown to him a second time as what comes next',

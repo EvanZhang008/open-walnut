@@ -178,17 +178,6 @@ function nameDirections(text: string): string {
  * staging environment" agree; "from the old staging database" and "from the old production
  * database" do not).
  */
-/** Whether every direction target of `part` agrees with one of `whole`'s for that direction word. */
-function pointsWithin(part: readonly string[], whole: readonly string[]): boolean {
-  const split = (l: string) => { const [dir = '', to = ''] = l.split('>'); return { dir, to: new Set(to.split('+').filter(Boolean)) }; };
-  const within = (x: Set<string>, y: Set<string>) => [...x].every((v) => y.has(v));
-  const ws = whole.map(split);
-  return part.map(split).every((p) => {
-    const same = ws.filter((w) => w.dir === p.dir);
-    return same.length === 0 || same.some((w) => within(p.to, w.to) || within(w.to, p.to));
-  });
-}
-
 export function sameDirections(a: readonly string[], b: readonly string[]): boolean {
   const targets = (links: readonly string[]) => {
     const by = new Map<string, Array<Set<string>>>();
@@ -581,17 +570,16 @@ export const ASKS_WITHDRAWN_MAX = 8;
 
 /**
  * When an answer to `ask` was last taken back on that task (Task.asks_withdrawn), or null: by the decision id when the
- * record and the asker (`decision`) both have one, else by the words of the ask (or its askKey, all a pointer keeps):
- * the same, reworded, or a part of them. Several: any of the words the one decision is known by. Pure.
+ * record and the asker (`decision`) both have one, else by the same words or their key (recordOfAsk), never by close words
+ * or a part of them. Several: any of the words the one decision is known by. Pure.
  */
 export function withdrawnAtOf(list: readonly AskAnswerWithdrawal[] | null | undefined, ask: string | readonly string[] | null | undefined, decision?: string): string | null {
-  const asks = (typeof ask === 'string' ? [ask] : ask ?? []).filter(Boolean);
+  // With no words, its id alone still says it.
+  const asks = typeof ask === 'string' ? [ask] : ask?.length ? ask : [''];
   let best: string | null = null;
   for (const w of list ?? []) {
     if (w.via) continue;
-    const same = decision && w.askId ? w.askId.toLowerCase() === decision.toLowerCase()
-      : asks.some((a) => w.key === askKey(a) || sameAskReworded(w.ask, a) || askIsPartOf(a, w.ask));
-    if (same && (!best || w.at > best)) best = w.at;
+    if (asks.some((a) => recordOfAsk(w, a, decision)) && (!best || w.at > best)) best = w.at;
   }
   return best;
 }
@@ -665,29 +653,6 @@ export function answerHolds(
   if (sameId && decision!.key && answer.decisionKey && decision!.key !== answer.decisionKey) return false;
   if (sameId && decision!.said && (!decision!.key || decision!.key === answer.decisionKey)) return true;
   return askedInWords(answer.ask, ask);
-}
-
-/**
- * Whether `part` asks only what `whole` already asks: at least SAME_ASK_MIN_WORDS content words, all
- * of them in `whole`, the same numbers, and the same "not" (askShape). Pure.
- */
-export function askIsPartOf(part: string, whole: string): boolean {
-  const p = askShape(part);
-  const w = askShape(whole);
-  if (p.neg !== w.neg || p.words.length < SAME_ASK_MIN_WORDS) return false;
-  const at = new Map(w.words.map((x, i) => [x, i] as const));
-  // Every word in it; with a number, in the same order too, since a number belongs to the words
-  // before it ("production database 1" is no part of "staging database 1 and production database
-  // 2"); and pointing the same way ("from production to staging" is no part of "from staging to
-  // production").
-  const ordered = p.words.some((x) => x.startsWith('#'));
-  let last = -1;
-  for (const x of p.words) {
-    const i = at.get(x);
-    if (i === undefined || (ordered && i < last)) return false;
-    last = i;
-  }
-  return !p.links || !w.links || pointsWithin(p.links, w.links);
 }
 
 /** The answers recorded for the decision `id`; none with no id. Pure. */
