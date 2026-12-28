@@ -127,6 +127,7 @@ import { LIGHT_CARD, ToolsInHead, useLightCard } from './light-card';
 import { bringBack } from './RequestCard';
 import { LightDetails, LightOverdue } from './thread-light-details';
 import { useOneAnswer } from './thread-light-count';
+import { NewsLaterOf, useLiveLater, useNewsLater } from './useNewsLater';
 import { LightAckAll } from './thread-light-foot';
 import { LightHead } from './thread-light-head';
 import { LightReply } from './thread-light-reply';
@@ -295,7 +296,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Drawn once the page holds a read of the node begun after them (card-live-hold.ts), so they never move.
   // None while his reply holds the card as at his press (useStayLive): that picture has no message of his to file them under, so they
   // took the place of the decision's own words until they were stored (2026-12-24). They come under his question when the hold ends.
-  const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useStayLive(t.id, useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id));
+  const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useLiveLater(t.id, useStayLive(t.id, useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id)));
   const rows = useLiveRowsThread(t, live, liveSid);
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
@@ -790,7 +791,8 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   /** Drawn in this view's Threads list (OrgThreads' root): only there is a latest line held past a turn (thread-fold.tsx). */
   inList?: boolean;
 }) {
-  const t = useReplacedLater(useLostMarked(given));
+  // An answer that comes while he has the lighter card in sight waits behind its head's key (useNewsLater.ts).
+  const { t, news } = useNewsLater(useReplacedLater(useLostMarked(given)), useLightCard());
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId();
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A
@@ -801,12 +803,12 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   if (useLeftNow(state, t.id, cardId)) return null;
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
   return (
-    <CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
+    <NewsLaterOf.Provider value={news}><CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={!compact || !!compact.keysBelow}>
       {t.owner && owner
         ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
-    </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf>
+    </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf></NewsLaterOf.Provider>
   );
 }
 /** A list's card: drawn again only for a change of its own (thread-item-same.ts). */

@@ -15,6 +15,7 @@
  * item of its own once there is more on it.
  */
 import { useReplacedLaterIn } from './replaced-words-later';
+import { NewsLaterOf, newsPlaceOf, useNewsLaterIn } from './useNewsLater';
 import { Fragment, memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { decidesHere, snoozedNow } from '@open-walnut/thread-view';
@@ -217,7 +218,9 @@ const factsOf = (a: Parameters<typeof decisionOf>[1], everyAck: boolean, once: b
 export function ConversationList({ threads: given, root, handle, from, name, waiting, onNeeds, ...item }: Omit<ItemProps, 'c' | 'open' | 'kept' | 'onOpen' | 'onStood'> & {
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; /** Told which of them need him: the number over the list. */ onNeeds: (n: TimeNeeds | null) => void; whole: (t: OrgThread) => ReactNode;
 }) {
-  const { shared, now, owner } = item, threads = useReplacedLaterIn(given);
+  const { shared, now, owner } = item, joined = useLightCard();
+  // What comes to an item he has in sight waits behind its "1 new" (useNewsLater.ts).
+  const { threads, news: later } = useNewsLaterIn(useReplacedLaterIn(given), joined);
   // The read ones he opened, this visit only.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // The conversations of each line of handled ones he opened, this visit only.
@@ -229,7 +232,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const askThreads = useExperimental('ask_threads');
   const everyAck = useExperimental('threads_ack_every_card');
   const status = useExperimental('threads_conversation_status');
-  const once = useExperimental('threads_request_response'), joined = useLightCard();
+  const once = useExperimental('threads_request_response');
   const facts = useMemo(() => factsOf({ owner, shared, oneCard, askThreads }, everyAck, once, status, joined), [everyAck, once, status, joined, owner, shared, oneCard, askThreads]);
   const made = useMemo(() => new WeakMap<OrgThread, Conversation[]>(), [facts]); // eslint-disable-line react-hooks/exhaustive-deps -- the facts they were made with
   const staysNow = useAckStaysNow();
@@ -277,7 +280,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const restWas = useRef<ReadonlyMap<string, Placed>>(new Map());
   const ends = rests.map((r) => ({ ...r, place: r.open ? placed(restWas.current.get(r.key) ?? null, r.items) : null }));
   // Told as the page draws them: the number's key goes down the page.
-  useSayNeeds(timeNeeds([...place.order.map((id) => byId.get(id)!), ...rests.flatMap((r) => r.items)].filter((c) => !aside(c)), greyed), onNeeds);
+  useSayNeeds(timeNeeds([...place.order.map((id) => byId.get(id)!), ...rests.flatMap((r) => r.items)].filter((c) => !aside(c)), greyed, later ? (c) => { const w = later.waits(c.t.id, { ids: newsPlaceOf(c) }); return { n: w.length, decide: w.filter((x) => x.decides).length }; } : undefined), onNeeds);
   const [count, countNow, setCount] = useHeldState(() => STEP + Math.max(0, from ? place.order.indexOf(from) : 0));
   const rows = firstRows(rowsOf(place.order.map((id) => byId.get(id)!)), count + place.added), drawn = rows.flatMap(heldIn);
   const more = place.order.length > drawn.length;
@@ -390,7 +393,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     return <HandledLine key={r.key} h={r} open={open} onTurn={turn} now={now} thread={!open && r.list.includes(firsts.get(r.list[0]!.t.id)!) ? { [THREAD_ITEM]: '' } : {}}>{r.list.map((c) => drawOne(c, true))}</HandledLine>;
   };
   if (!list.length) return <EmptyState size="section" title="No conversations yet" />;
-  return (<>
+  return (<NewsLaterOf.Provider value={later}>
     <NewsDot list={news} unseen={unseen} root={root} onGo={toTop} />
     {drawn.length > 0
       ? <ul className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list">{rows.map(draw)}</ul>
@@ -400,5 +403,5 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
       {r.under.length > 0 && <ul className="org-thread-list thread-time-list" {...COVER_LIST_PROPS} data-testid="thread-time-list-rest">{r.rows.map(draw)}</ul>}
     </Fragment>))}
     {(more || total > drawn.length + under.length) && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}
-  </>);
+  </NewsLaterOf.Provider>);
 }

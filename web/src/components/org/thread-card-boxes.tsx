@@ -132,6 +132,7 @@ import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 import { BoxLast } from './box-last';
 import { useLightCard } from './light-card';
+import { useAskedAgain } from './useNewsLater';
 import { ReadTogether } from './thread-light-answer';
 import { LongAnswersOf, useLongAnswers } from './long-answer';
 import { HandledKey, LightFoot, type LightFootParts } from './thread-light-foot';
@@ -239,7 +240,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
   const under = useMemo(() => decisionUnder(live, t), [live, t]);
   // None while it waits on him: his own answer is the last of its options.
-  const answered = !!useChoiceHeld(t.id) || !!at?.decided;
+  const answered = !!useChoiceHeld(t.id) || !!at?.decided, askedAgain = useAskedAgain(t.id, b.at) && !answered;
   // Its words are the question's, whatever the thread asks next. Those of an earlier version, kept by the box, are drawn in it as it waits and are its own from his press on.
   const asks = useRef('');
   if (!answered || !asks.current) asks.current = replyKeyOf(live);
@@ -260,7 +261,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const pickTo = useContext(ChangePickContext), picked = at?.decided?.pick, to = picked && pickTo ? pickPlaceOn(live, t) : null;
   // `when`: the time the decision was put to him (`at`), or its task's report said more under it since (`saidAt`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <>{over}<DecisionBox root={root} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={!(b.saidAt ?? b.at) ? undefined : light ? <LightTime at={b.saidAt ?? b.at} now={now} /> : clock(b.saidAt ?? b.at, now)} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked)) } : {}) }} /></>;
+  return <>{over}<DecisionBox root={root} askedAgain={askedAgain} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu ? <CardBoxMenu label="More for this decision" onShow={null} snooze={snooze} off={snooze ? null : hadMenu} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={!(b.saidAt ?? b.at) ? undefined : light ? <LightTime at={b.saidAt ?? b.at} now={now} /> : clock(b.saidAt ?? b.at, now)} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked)) } : {}) }} /></>;
 }
 
 

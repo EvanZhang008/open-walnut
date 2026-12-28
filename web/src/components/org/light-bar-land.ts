@@ -19,6 +19,7 @@ import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { pinnedOf } from './keys-below';
 import { sweepFramesOf } from './thread-sweep-frame';
+import { HOLDS } from './thread-light-news';
 import { bringUnderBar, headRoomOf, listBarOf, whileSettling } from './thread-focus';
 import { barLinePx, barStuck } from './thread-list-bar-model';
 import type { PageSweep } from './thread-sweep-page-model';
@@ -40,7 +41,10 @@ export interface LightSweep {
   go: (id: string, on?: Landing) => void;
 }
 
-const LIVE = ':not([data-ack-stay], [data-ack-stay] *)';
+const LIVE = ':not([data-ack-stay], [data-ack-stay] *, [data-asked-again], [data-asked-again] *)';
+/** The key of what came while he looked (thread-light-news.tsx): it stands for those answers till it is pressed. */
+const news = (kind: AskKind): string => `[${HOLDS}~="${kind}"]`;
+export const isNews = (el: Element | null): boolean => !!el?.hasAttribute(HOLDS);
 const ASKS: Record<AskKind, string> = {
   decide: `:is(.org-thread-box[data-kind="decision"]:not([data-grey]), [data-each="decide"])${LIVE}`,
   // A message with a status, and the box of one that has none (an older server's), known by its key.
@@ -48,7 +52,7 @@ const ASKS: Record<AskKind, string> = {
 };
 /** The answers of `kind` a card draws that wait for him, each once. */
 export function asksIn(card: Element, kind: AskKind): HTMLElement[] {
-  const all = [...card.querySelectorAll<HTMLElement>(ASKS[kind])];
+  const all = [...card.querySelectorAll<HTMLElement>(`${ASKS[kind]}, ${news(kind)}`)];
   return all.filter((el) => !all.some((x) => x !== el && x.contains(el)));
 }
 

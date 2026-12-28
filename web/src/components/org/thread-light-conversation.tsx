@@ -22,6 +22,7 @@ import type { CardBoxes } from './thread-card-boxes-model';
 import type { OnFollowUp } from './thread-follow-up-send';
 import { LightAckAll, type LightFootParts } from './thread-light-foot';
 import { LightMenu, ToDecide } from './thread-light-head';
+import { NewsKey } from './thread-light-news';
 import { LightReply } from './thread-light-reply';
 import { LightTime } from './thread-light-words';
 import { boxesIn, requestOf, type Conversation } from './thread-time-model';
@@ -30,12 +31,15 @@ import { ThreadTitle } from './thread-words-edit';
 import { CardWriteFailure } from './thread-write-failure';
 import type { CardLeave } from './useLeaveCard';
 import { useMinuteNow } from '@/utils/minute-clock';
+import { newsPlaceOf, useWaiting } from './useNewsLater';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-light-foot.css';
 
 /** Its thread and that thread's latest line; `reply` opens "Reply to thread" where its foot has no key for it. */
 export function LightFrom({ c, state, leave, greyed, onCard, onFold, reply }: { c: Conversation; state: OrgThreadsState; leave: CardLeave; greyed: boolean; onCard: (key: Element) => void; /** Makes a read one its line again. */ onFold: (() => void) | null; reply: (() => void) | undefined }) {
   const { t } = c, boxes = boxesIn(c), [rename, setRename] = useState(0);
+  // The messages of its Request: what comes under one of them waits for this item, and for no other of the thread.
+  const asked = useMemo(() => newsPlaceOf(c), [c]), late = useWaiting(t.id, asked);
   const line = useHeadLine(t, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: boxes } }) }), says = useCardIds()(line ?? '').trim();
   const minute = useMinuteNow(!!t.snoozed), snoozed = snoozedNow(t, minute) ? t.snoozed?.until : undefined;
   return (<>
@@ -45,9 +49,10 @@ export function LightFrom({ c, state, leave, greyed, onCard, onFold, reply }: { 
           {rename ? <ThreadTitle t={t} state={state} rename={rename} onEnd={() => setRename(0)} />
             : <button type="button" className="btn btn-link btn-link-title light-from-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={(e) => onCard(e.currentTarget)}>{t.title}</button>}
         </span>
-        <ToDecide n={c.b?.kind === 'decision' && !c.read && !c.rests && !c.past && !greyed ? 1 : 0} keep={greyed} of=".thread-time-item" />
+        <ToDecide n={c.b?.kind === 'decision' && !c.read && !c.rests && !c.past && !greyed && !late.over ? 1 : 0} keep={greyed || late.n > 0} of=".thread-time-item" />
       </span>
       {says && <span className="light-from-latest"><span className="light-from-dot">{'\u00a0\u00b7'} </span>{says}</span>}
+      <NewsKey thread={t.id} ids={asked} />
       <span className="light-from-keys">
         {t.watched && <span className="thread-light-word">Watching</span>}
         {onFold && <DisclosureButton expanded className="light-from-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={onFold} />}

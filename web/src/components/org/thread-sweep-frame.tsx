@@ -212,7 +212,7 @@ export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
 
 /** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). */
 export function sweepOptionsOf(frame: Element): HTMLButtonElement[] {
-  return [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)];
+  return [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest('[inert]'));
 }
 
 /**

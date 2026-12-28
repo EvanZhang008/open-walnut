@@ -21,10 +21,11 @@ const stopOf = (c: Conversation): string => (c.b ? c.id : c.t.id);
 /** A list of conversations: each one's stop, as drawn (`order`), those that need him (`needs`), those of them that ask him to choose (`decides`), and whose thread each is (`of`). */
 export type TimeNeeds = Pick<PageSweep, 'order'> & { needs: string[]; decides: string[]; of: Record<string, string> };
 
-/** `list` in the order the page draws it. Pure. */
-export const timeNeeds = (list: readonly Conversation[], greyed: ReadonlySet<string>): TimeNeeds => ({
-  needs: list.filter((c) => needsHimIn(c, greyed.has(c.id))).map(stopOf),
-  decides: list.filter((c) => needsHimIn(c, greyed.has(c.id)) && boxesIn(c).some((b) => b.kind === 'decision')).map(stopOf),
+const NOTHING = () => ({ n: 0, decide: 0 });
+/** `list` in the order the page draws it. `late`: the answers of one that wait behind its "1 new" (news-later.ts), his to read as any. Pure. */
+export const timeNeeds = (list: readonly Conversation[], greyed: ReadonlySet<string>, late: (c: Conversation) => { n: number; decide: number } = NOTHING): TimeNeeds => ({
+  needs: list.filter((c) => needsHimIn(c, greyed.has(c.id)) || late(c).n > 0).map(stopOf),
+  decides: list.filter((c) => (needsHimIn(c, greyed.has(c.id)) && boxesIn(c).some((b) => b.kind === 'decision')) || late(c).decide > 0).map(stopOf),
   order: list.map(stopOf),
   of: Object.fromEntries(list.map((c) => [stopOf(c), c.t.id])),
 });

@@ -731,7 +731,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   one line for every Request he is through with ("9 handled Requests"), and "Acknowledge all N", N by the bar's own
   count of answers. The line opens downwards, with Expand all only while it is open; a Request he handles while he
   looks stays greyed where it stands and is in that line the next time the card is drawn (`drawn-open.ts` HANDLED). A
-  card of one answer has no foot: "Reply to thread..." is in its menu then. A long answer he has
+  card of one answer has no foot: "Reply to thread..." is in its menu then. Which it is, is read as he comes to the card: no press
+  of his takes the key away (`useOneAnswer`). A long answer he has
   not opened is left out of that number and of the press, and its title says so. Its Undo says how many its own press
   read and stays while they are greyed; opens he long answers after it, "Acknowledge" has the seat and that Undo stands
   beside it (`thread-light-presses.ts`).
@@ -763,6 +764,17 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   What he sent stands in the field's place, in the
   room it had, until the card is drawn anew and has it among its Requests; his next letter, or "Reply" beside it, brings the
   field again under it.
+- **An answer that comes while he looks waits behind "1 new"** in the card's head (`thread-light-news.tsx`; 2026-12-28, the user:
+  "nothing jumps while I look"). The rule is `news-later.ts`: the card draws the thread without the replies that came since, with the
+  summary, latest line and question it had before them, and with his own words, his presses and every status as they are now.
+  `useNewsLater.ts` says when: the card is in his view and the page is too. It is given the thread where `replaced-words-later.ts`
+  is, in `ThreadItem` and `ConversationList` (there for the one item the answer came to). The key, the card out of his view, the
+  page hidden, the card folded or drawn anew: each lets go, and all of it is drawn. Only the drawing waits: the bar and the tab count
+  the thread itself, and the next press of a bar key shows what waits, then goes to it. No press on the card reads it, for the card
+  has no box of it, so the foot says "Acknowledge 2" without "all", and its title says what stays unread. A decision waits the same
+  way ("1 new, to decide"); where it took the place of the one drawn, that one says "Asked again" and its options are off. Words
+  being written on a card he already had in view wait too, till they are stored. A card in the chat is one reply and never grows, so
+  it has no such key. `tests/web/news-later.test.ts`, `tests/e2e/browser/thread-light-new.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
   thread's latest, "1 to decide", the thread's menu); the foot only where the Request holds more than one answer, for
   those answers alone; and "WIP", "Snoozed" and "Done" as lines at the end (`time-for-him.ts` LIGHT_RESTS), what he put

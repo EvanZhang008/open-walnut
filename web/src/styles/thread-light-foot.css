@@ -91,3 +91,18 @@
 @container thread-cards (max-width: 640px) {
   .thread-light-stay, .thread-light:not(.has-close, .is-popped) .thread-light-stay { inset-block-start: auto; inset-block-end: -8px; inset-inline-end: 16px; min-height: 36px; }
 }
+
+/* "1 new" in the head (thread-light-news.tsx): over the end of its line, as the stay's word is, so it takes no room from it. */
+.thread-light-head, .thread-time-item.thread-light .light-from { position: relative; }
+.light-news { display: none; }
+.light-news[data-shown] { position: absolute; z-index: 1; inset-block-start: -4px; inset-inline-end: 76px; display: flex; align-items: center; min-height: 32px; padding-inline-start: 12px; background: var(--card-bg); }
+.thread-light:not(.has-close, .is-popped) .light-news { inset-inline-end: 46px; }
+.thread-time-item.thread-light .light-news { inset-block-start: -7px; inset-inline-end: 28px; background: var(--item-ground, var(--card-bg)); }
+.light-news-key { white-space: nowrap; }
+.light-news-key > .task-unread-dot { margin-inline-end: 6px; }
+@container thread-cards (max-width: 640px) {
+  .light-news[data-shown] { inset-block-start: -8px; min-height: 40px; }
+  .thread-time-item.thread-light .light-news[data-shown] { inset-block-start: -11px; }
+}
+/* A decision another one took the place of: as it stood, and nothing in it answers. */
+.thread-light [data-asked-again] .org-thread-box-choices { opacity: 0.5; }

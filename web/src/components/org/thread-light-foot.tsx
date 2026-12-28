@@ -4,7 +4,7 @@
  * the row, with Expand all only while it is open; at the right one Acknowledge for every answer of the card. A Request he handles
  * while he looks stays greyed where it stands, and is counted in that line the next time the card is drawn (drawn-open.ts).
  */
-import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -15,7 +15,9 @@ import { staysUnread, useUnopened } from './long-answer';
 import { boxesAckAll } from './thread-card-ack';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { ReadTogether, Seat } from './thread-light-answer';
+import { waitsUnread } from './news-later';
 import { useAsksOn } from './thread-light-count';
+import { useWaiting } from './useNewsLater';
 import { footSeats, namesOut, stillOut, undoable, type FootPress } from './thread-light-presses';
 import { AckUndoContext } from './useAckStay';
 
@@ -48,6 +50,8 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
   const { m, boxes, greyed } = useCardKey(t, card, true), undo = useContext(AckUndoContext), together = useContext(ReadTogether);
   const unopened = useUnopened(), whole0 = useAsksOn(t).read, all0 = unread ?? whole0;
   const kept = unopened.size ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open].reduce((sum, b) => sum + leftIn(t, b, greyed, unopened), 0) : 0, n = Math.max(0, all0 - kept);
+  // Those that wait behind "1 new" (news-later.ts): no box of the card holds them, so it neither counts nor reads them, and says so.
+  const late = useWaiting(t.id, useMemo(() => (unread === undefined ? null : new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].flatMap((b) => b.messages.map((x) => x.id)))), [unread, boxes])).n;
   const most = useRef(0), presses = useRef<readonly FootPress[]>([]), twice = useRef(false);
   if (all0 > 1) most.current = Math.max(most.current, all0);
   const whole = cardGreyed(m, t.id), pending = !!m.stays.get(t.id)?.pending;
@@ -64,11 +68,11 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
   useLayoutEffect(() => { if (two) at.current?.closest('.light-foot')?.toggleAttribute('data-two-keys', true); }, [two]);
   if (!most.current) return null;
   const all = asks ? boxesAckAll(t, boxes, { min: 1, left: (b) => holdsOf(t, b, greyed, unopened).left }) : null;
-  const word = (k: number) => (kept ? `Acknowledge ${k}` : `Acknowledge all ${k}`);
+  const word = (k: number) => (kept || late ? `Acknowledge ${k}` : `Acknowledge all ${k}`);
   const ask = all ? () => {
     const names = all.patch.ack_answers?.map((a) => a.id) ?? [];
     // Beside an earlier press it goes by the answers, not the card: the card's own grey would leave this one no Undo once that one is taken back.
-    const each = kept > 0 || presses.current.length > 0;
+    const each = kept > 0 || late > 0 || presses.current.length > 0;
     if (names.length) presses.current = [...presses.current, { n, names }];
     if (together) together.current = namesOut(presses.current);
     onAck(all.patch, each);
@@ -84,7 +88,7 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
   return (
     <span className="light-foot-ack" ref={at}>
       {(beside || twice.current) && <Seat size="btn-foot" ask={undefined} undo={back(beside)} waiting={!!beside && !filed(beside)} keep words={{ press: '', undo: `Undo ${beside?.n}`, room: `Undo ${most.current}` }} />}
-      <Seat size="btn-foot" ask={ask} undo={back(seat)} waiting={!!seat && !filed(seat)} keep testId="org-thread-ack-all" title={kept ? staysUnread(kept) : undefined} words={{ press: word(n), undo: `Undo ${seat?.n}`, room: `Acknowledge all ${most.current}` }} />
+      <Seat size="btn-foot" ask={ask} undo={back(seat)} waiting={!!seat && !filed(seat)} keep testId="org-thread-ack-all" title={[kept && staysUnread(kept), late && waitsUnread(late)].filter(Boolean).join('; ') || undefined} words={{ press: word(n), undo: `Undo ${seat?.n}`, room: `Acknowledge all ${most.current}` }} />
     </span>
   );
 }

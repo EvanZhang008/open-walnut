@@ -1,0 +1,173 @@
+/**
+ * When an answer that came waits behind "1 new" (news-later.ts holds the rule): only on a lighter card he has in sight, the page in
+ * view. Each card with a head for the key tells its place here (NewsKey, thread-light-news.tsx), so one that is folded, a bounded one
+ * and one not drawn yet have none, and draw all there is. Three things let go of it: the key, the card out of his sight, the page
+ * out of his view; then the card grows where he does not see it, and the list's keeper holds the rest (useScrollAnchor).
+ *
+ * Every place that draws a card's boxes takes its thread through here, after useReplacedLater: ThreadItem (the pop-out card too),
+ * ConversationList. There an item is one Request, so what comes for another one of its thread waits for that one alone.
+ */
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore, type RefObject } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { viewOf } from '@/utils/clip-ancestors';
+import type { LiveFor } from './card-stream';
+import { ANY, POST, drawnOf, knownOf, readOn, showWaits, type Known, type Waits } from './news-later';
+import { bringUnderBar, listBarOf, shownUnderBar } from './thread-focus';
+import { boxesIn, type Conversation } from './thread-time-model';
+
+/** Where one drawn card stands. `ids`: the messages of his it draws; none: it is the whole card. */
+interface Spot { el: Element; ids: ReadonlySet<string> | null }
+const draws = (s: Spot, w: Pick<Waits, 'on'>): boolean => !s.ids || s.ids.has(w.on);
+/** The page is in his view, and some of `el` is. */
+function inSight(el: Element): boolean {
+  if (document.visibilityState !== 'visible' || !el.isConnected || !el.getClientRects().length) return false;
+  const r = el.getBoundingClientRect(), view = viewOf(el);
+  return r.bottom > view.top + 1 && r.top < view.bottom - 1;
+}
+
+/** The list `card` is in: what its bar is a part of. */
+function listOf(card: Element): Element {
+  for (let el = card.parentElement; el; el = el.parentElement) if (listBarOf(el)) return el;
+  return card.parentElement ?? card;
+}
+
+/** What the threads of one list hold back. */
+export class NewsLater {
+  private readonly had = new Map<string, Known>();
+  private readonly spots = new Map<string, Set<Spot>>();
+  private readonly told = new Set<() => void>();
+  /** The cards that show the words of an answer as it is written: he has it already when it is stored. */
+  readonly writing = new Set<string>();
+  /** Draws the list again. */
+  again: () => void = () => {};
+  readonly on = (fn: () => void): (() => void) => { this.told.add(fn); return () => { this.told.delete(fn); }; };
+  private readonly tell = (): void => { for (const fn of [...this.told]) fn(); };
+
+  /** `t` as its card draws it. */
+  read(t: OrgThread): OrgThread {
+    const had = this.had.get(t.id);
+    if (!had) { this.had.set(t.id, knownOf(t)); return t; }
+    readOn(had, t, (on) => !this.writing.has(t.id) && this.sees(t.id, on));
+    return drawnOf(had);
+  }
+  /** He has the card of `thread` in sight, where it draws message `on`; left out: any of it. */
+  sees(thread: string, on?: string): boolean { return [...(this.spots.get(thread) ?? [])].some((s) => (on === undefined || draws(s, { on })) && inSight(s.el)); }
+  at(thread: string, spot: Spot): () => void {
+    const all = this.spots.get(thread) ?? new Set<Spot>();
+    this.spots.set(thread, all.add(spot));
+    return () => { all.delete(spot); };
+  }
+  waits(thread: string, spot: Pick<Spot, 'ids'> | null): Waits[] { return [...(this.had.get(thread)?.waits.values() ?? [])].filter((w) => !spot || draws(spot as Spot, w)); }
+  over(thread: string): ReadonlySet<string> | undefined { return this.had.get(thread)?.over; }
+  /** Shows what waits for the card at `spot`. */
+  show(thread: string, spot: Pick<Spot, 'ids'>): boolean {
+    const had = this.had.get(thread), any = !!had && showWaits(had, (w) => draws(spot as Spot, w));
+    if (any) { this.again(); this.tell(); }
+    return any;
+  }
+  /** Lets go of all he does not see now. */
+  letGo(): void {
+    let any = false;
+    for (const [id, had] of this.had) {
+      if (!had.waits.size) continue;
+      const seen = [...(this.spots.get(id) ?? [])].filter((s) => inSight(s.el));
+      if (showWaits(had, (w) => !seen.some((s) => draws(s, w)))) any = true;
+    }
+    if (any) { this.again(); this.tell(); }
+  }
+  /** The cards something waits for. */
+  watched(): Element[] { return [...this.had].flatMap(([id, had]) => (had.waits.size ? [...(this.spots.get(id) ?? [])].map((s) => s.el) : [])); }
+}
+export const NewsLaterOf = createContext<NewsLater | null>(null);
+
+/** `threads` as their cards draw them, and what holds the rest. Off: the threads, and none. */
+export function useNewsLaterIn(threads: readonly OrgThread[], on: boolean): { threads: readonly OrgThread[]; news: NewsLater | null } {
+  const ref = useRef<NewsLater | null>(null), [turn, again] = useReducer((n: number) => n + 1, 0);
+  if (!on) ref.current = null; else ref.current ??= new NewsLater();
+  const news = ref.current;
+  if (news) news.again = again;
+  const made = useMemo(() => {
+    if (!news) return threads;
+    const all = threads.map((t) => news.read(t));
+    return all.every((t, i) => t === threads[i]) ? threads : all;
+  }, [threads, news, turn]); // eslint-disable-line react-hooks/exhaustive-deps -- `turn`: what waits changed
+  // Out of his sight it waits no more.
+  useEffect(() => {
+    const cards = news?.watched() ?? [];
+    if (!news || !cards.length) return undefined;
+    const look = () => news.letGo();
+    const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((all) => { if (all.some((x) => !x.isIntersecting)) look(); });
+    for (const el of cards) io?.observe(el);
+    document.addEventListener('visibilitychange', look);
+    return () => { io?.disconnect(); document.removeEventListener('visibilitychange', look); };
+  }, [news, made]);
+  // A card folded, or gone from the page, has no place any more.
+  useLayoutEffect(() => { news?.letGo(); });
+  return { threads: made, news };
+}
+/** One card of them. */
+export function useNewsLater(t: OrgThread, on: boolean): { t: OrgThread; news: NewsLater | null } {
+  const { threads, news } = useNewsLaterIn(useMemo(() => [t], [t]), on);
+  return { t: threads[0]!, news };
+}
+
+export interface CardNews { n: number; decide: number; show: () => void }
+const QUIET = '0 0 0', none = (): (() => void) => () => {};
+/** How many answers wait for the card `thread` here, how many of them ask him to decide, and how many decisions it draws those took the place of. `ids`: only those under these messages. */
+export function useWaiting(thread: string, ids: ReadonlySet<string> | null = null): { n: number; decide: number; over: number } {
+  const news = useContext(NewsLaterOf);
+  const says = useSyncExternalStore(news?.on ?? none, () => { if (!news) return QUIET; const w = news.waits(thread, { ids }); return `${w.length} ${w.filter((x) => x.decides).length} ${[...(news.over(thread) ?? [])].filter((x) => x !== ANY).length}`; });
+  const [n = 0, decide = 0, over = 0] = says.split(' ').map(Number);
+  return { n, decide, over };
+}
+/** A decision drawn here, put to him at `at`, asks him no more: another one waits in its place. */
+export function useAskedAgain(thread: string, at: string | null | undefined): boolean {
+  const news = useContext(NewsLaterOf);
+  return useSyncExternalStore(news?.on ?? none, () => { const over = news?.over(thread); return !!over && (over.has(ANY) || (!!at && over.has(at))); });
+}
+/** The words of an answer being written, on a card he looked at before they began: none of them, for they are an answer that comes. Once drawn they are drawn to their end. */
+export function useLiveLater(thread: string, live: LiveFor | null): LiveFor | null {
+  const news = useContext(NewsLaterOf), drawn = useRef<boolean | null>(null);
+  if (!live) drawn.current = null; else drawn.current ??= !news?.sees(thread);
+  const shows = !!live && !!drawn.current;
+  useEffect(() => { if (!news || !shows) return undefined; news.writing.add(thread); return () => { news.writing.delete(thread); }; }, [news, thread, shows]);
+  return shows ? live : null;
+}
+/** The messages of his an item of By conversation draws. */
+export function newsPlaceOf(c: Conversation): ReadonlySet<string> {
+  const boxes = boxesIn(c), ids = boxes.flatMap((b) => b.messages.map((m) => m.id));
+  return new Set(boxes.some((b) => !b.messages.length && b.kind !== 'decision') || !ids.length ? [...ids, POST] : ids);
+}
+
+/** The first of the answers `shown` as `card` draws them: by the reply it is, else by its words; a decision by its box. */
+export function firstShown(card: Element, shown: readonly Waits[]): HTMLElement | null {
+  const says = new Set(shown.map((w) => w.reply.id)), text = (x: Element) => x.textContent?.replace(/\s+/g, ' ') ?? '';
+  const starts = shown.map((w) => w.reply.text.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
+  const all = [...card.querySelectorAll<HTMLElement>('.org-request-response')];
+  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? (shown.some((w) => w.decides) ? card.querySelector<HTMLElement>('.org-thread-box[data-kind="decision"]') : null) ?? all.find((x) => starts.some((w) => text(x).includes(w))) ?? null;
+}
+
+/** The key's own: `at`, on what stands where the key does, tells the place of the card round it. `pressed`: told of what it showed. */
+export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at: RefObject<HTMLElement | null>): CardNews {
+  const news = useContext(NewsLaterOf), waits = useWaiting(thread, ids), was = useRef<{ shown: readonly Waits[]; focus: boolean } | null>(null);
+  const cardOf = () => at.current?.closest<HTMLElement>('.thread-light') ?? null;
+  const key = ids && [...ids].join(' ');
+  useLayoutEffect(() => { const el = cardOf(); return news && el ? news.at(thread, { el, ids }) : undefined; }, [news, thread, key]); // eslint-disable-line react-hooks/exhaustive-deps -- `key` says `ids`
+  // Pressed: the first that came is brought to him only where it stands out of his sight.
+  useLayoutEffect(() => {
+    const had = was.current, card = cardOf();
+    if (!had || !card || waits.n) return;
+    was.current = null;
+    const el = firstShown(card, had.shown);
+    if (!el) return;
+    const root = listOf(card);
+    if (!shownUnderBar(root, el).top) bringUnderBar(root, el);
+    el.style.scrollMarginTop = '';
+    // The key he pressed is gone: the next Tab goes on from what it showed.
+    if (had.focus) { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+    at.current?.dispatchEvent(new CustomEvent<HTMLElement>(NEWS_SHOWN, { bubbles: true, detail: el }));
+  });
+  return { ...waits, show: () => { if (!news) return; was.current = { shown: news.waits(thread, { ids }), focus: !!at.current?.contains(document.activeElement) }; news.show(thread, { ids }); } };
+}
+/** What waited is drawn: `detail` is the first of it. */
+export const NEWS_SHOWN = 'walnut:news-shown';

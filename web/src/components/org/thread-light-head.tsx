@@ -23,6 +23,8 @@ import { goToDecision } from './thread-focus';
 import { compactMenuItems } from './thread-compact-menu';
 import { ThreadTitle } from './thread-words-edit';
 import { useAsksOn } from './thread-light-count';
+import { NewsKey } from './thread-light-news';
+import { useWaiting } from './useNewsLater';
 import { useCompactMenu } from './useThreadCompact';
 import type { OrgThreadsState } from './useOrgThreads';
 
@@ -58,19 +60,21 @@ export function LightHead({ t, state, line, needs, word, ago, open, onOpen, cont
   const held = useAckStaysOf((m) => m.stays.has(t.id));
   // Put aside, or taken by another's write: no answer's row says that, nor has its Undo.
   const aside = useAckStaysOf((m) => { const s = m.stays.get(t.id); return !!s && (!!s.snoozed || !!s.gone); });
-  const { decide: n, read } = useAsksOn(t), through = held && !n && !read;
+  const late = useWaiting(t.id), news = late.n > 0;
+  const { decide, read } = useAsksOn(t), n = Math.max(0, decide - late.over), through = held && !decide && !read;
   // Nothing on it is his after his press: the word it has when it is drawn anew, at once; that its press left him something, only its messages say.
   const stands = through && word === STATUS5_WORDS.read ? '' : word, right = needs && !through ? '' : [tools.watch?.on ? 'Watching' : '', stands].filter(Boolean).join(' \u00b7 ');
-  const just = useJustNow(held, n + read > 0);
+  const just = useJustNow(held, decide + read > 0);
   return (
     <div className="thread-light-head">
       <div className="thread-light-name">
         <ThreadTitle t={t} {...(state ? { state } : {})} rename={rename} />
-        <ToDecide n={n} keep={held} of=".org-thread" says={aside ? '' : stands} />
+        <ToDecide n={n} keep={held || news} of=".org-thread" says={aside ? '' : stands} />
         <DisclosureButton expanded={open} className="thread-light-latest" data-testid="org-thread-details-key" aria-controls={controls} {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); onOpen(!open); }}>{says ? <span data-testid="org-thread-tldr">{says}</span> : 'Details'}</DisclosureButton>
       </div>
       <div className="thread-light-keys">
         {ago && <span className="thread-light-ago">{ago}</span>}
+        <NewsKey thread={t.id} />
         {aside && <span className="thread-light-stay"><CardStayLabel threadId={t.id} /></span>}
         <span hidden={aside} className={`thread-light-word${just ? ' is-just' : ''}`} data-testid="org-thread-state-word" aria-live="polite">{right}</span>
         <LightMenu t={t} tools={tools} onRename={state && !t.closed ? () => setRename((x) => x + 1) : null} />

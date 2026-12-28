@@ -6,14 +6,16 @@
  * several items: it is counted once.
  */
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { frameLater } from '@/utils/frame-later';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import type { ServedStatus5 } from './conversation-status';
-import { GONE_ON, asksIn, nextStop, offOf, stopsOf, type AskKind, type Here, type LightSweep, type Stop } from './light-bar-land';
+import { GONE_ON, asksIn, isNews, nextStop, offOf, stopsOf, type AskKind, type Here, type LightSweep, type Stop } from './light-bar-land';
 import { asksLeft } from './thread-pressed';
+import { NEWS_SHOWN } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
 import { stopIdOf, sweepFrameOf, sweepFramesOf } from './thread-sweep-frame';
 
@@ -103,9 +105,18 @@ export function useLightBar(light: LightSweep | null): LightBar {
 
   const land = useLeanCallback((l: LightSweep, { card, el, drawn }: Stop, kind: AskKind) => {
     const root = l.root.current!;
+    // Behind "1 new": shown first, then gone to as any.
+    let shown: HTMLElement | undefined;
+    if (el && isNews(el)) {
+      const is = (e: Event) => { shown = (e as CustomEvent<HTMLElement>).detail; };
+      root.addEventListener(NEWS_SHOWN, is);
+      flushSync(() => el.click());
+      root.removeEventListener(NEWS_SHOWN, is);
+    }
     l.go(card, {
       id: card,
       find: () => {
+        if (shown?.isConnected) return shown;
         if (drawn && el?.isConnected) return el;
         const frame = sweepFrameOf(root, card);
         return frame ? asksIn(frame, kind)[0] ?? frame : null;
