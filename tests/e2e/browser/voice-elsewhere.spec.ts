@@ -100,7 +100,7 @@ async function expectGreyed(page: Page, title = TITLE) {
 
 /** The card's box once its entrance has ended. */
 async function boxOf(l: Locator) {
-  await l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)).then(() => {}))
+  await l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))).then(() => {}))
   return l.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } })
 }
 
@@ -366,8 +366,13 @@ test('its own chat hidden beside Files or Changed: the card comes, and goes with
   await openSession(page)
   await openVoice(page)
   const panel = columnOf(page)
-  for (const view of ['Files', 'Changed']) {
-    await panel.getByRole('button', { name: view, exact: true }).first().click()
+  // The Changed chip by its test id: its name carries a count once files changed.
+  const views = [
+    { name: 'files', key: panel.getByRole('button', { name: 'Files', exact: true }).first() },
+    { name: 'changed', key: panel.getByTestId('session-changed-chip').first() },
+  ]
+  for (const view of views) {
+    await view.key.click()
     const hide = panel.getByRole('button', { name: 'Hide chat', exact: true })
     const show = panel.getByRole('button', { name: 'Show chat', exact: true })
     await expect(hide.or(show).first()).toBeVisible({ timeout: 20_000 })
@@ -378,7 +383,7 @@ test('its own chat hidden beside Files or Changed: the card comes, and goes with
     await hide.click()
     await expectOn(page, 'Listening')
     await expectPressable(page)
-    await page.screenshot({ path: `${SHOTS}/chat-hidden-${view.toLowerCase()}.png` })
+    await page.screenshot({ path: `${SHOTS}/chat-hidden-${view.name}.png` })
     await show.click()
     await expect(card(page)).toHaveCount(0)
     await expectInFront(page)
