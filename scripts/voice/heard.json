@@ -56,6 +56,10 @@
       "LAG_FIRST_SAMPLES": "77fd0ac83264",
       "LAG_EVERY": "c77eb718bb59",
       "ABSENT_AFTER": "16e511ceddb4",
+      "LAG_EARLY": "b061100da128",
+      "LAG_EARLY_SOUND": "0aa318430762",
+      "LAG_EARLY_EVERY": "99e48d4389af",
+      "LAG_EARLY_LEAD": "97a4e32bb532",
       "LAG_MIN_RMS": "904ca6468fa1",
       "LAG_MIN_FOLLOW": "c4301a130ca3",
       "LAG_SURE_FOLLOW": "76f7997fbad8",
@@ -70,6 +74,11 @@
       "STEADY_SHARE": "78bb79ee4e1b",
       "STEADY_SECONDS": "b164322af42e",
       "SETTLE_SAMPLES": "3abdc30405d1",
+      "KEPT_PASSES": "fee0772678a8",
+      "KEPT_AGAIN_PASSES": "2f0ebb03bb3b",
+      "KEPT_AGAIN_EVERY": "db7fdc883ec2",
+      "READY_LEFT": "bdf42e910db6",
+      "READY_OVER": "3bcdc4acab6a",
       "PRE_EMPHASIS": "12393add7dfd",
       "SILENT_POWER": "784aee3a07d7",
       "FOLLOW_STEP": "d2c8b4f9425d",
@@ -85,7 +94,7 @@
       "SINC_HALF": "2ac474cc6c71",
       "SINC_PLACES": "5250cfa2c0d2",
       "SINC": "a69a1b6cae4a",
-      "EchoSubtractor": "f5ef6b5dcaad"
+      "EchoSubtractor": "1bee11750139"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -101,11 +110,15 @@
       "ECHO_TAIL_FALL": "435c9fcc54ea",
       "PLAYED_MIN_RMS": "e14e3de0c97b",
       "START_LEAK": "a65d6cdfb2ce",
+      "START_BLOCKS": "a9d448ca920b",
+      "LEAK_LEAST": "285234391adc",
+      "TAIL_LEAK": "07f4e345e5cd",
+      "PAUSE_UNDER": "787de20e697e",
       "RING": "7421f9892b41",
       "rms": "b74dc02c7e5e",
-      "ShortSoundFinder": "09261b32dd58",
+      "ShortSoundFinder": "27b98d6c32d3",
       "Downsampler": "b91cef1c5289",
-      "ClipCutter": "3dfbf4540a2a",
+      "ClipCutter": "6b264154792e",
       "SOUND_VIEWS": "cbc3f9bc5e02",
       "VIEW_FADE": "3887826d17fa",
       "VIEW_SILENCE": "de6e094e9ffb",
@@ -850,6 +863,112 @@
       "heard": 0,
       "date": "2026-12-28",
       "commit": "55657d12aa"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 14,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "the answer with nobody talking (29 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 6,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "the answer with nobody talking (18 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 1 s into the first answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said 1 m away in a made-up room, 3 s into the first answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 8,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "a quick lone \"Stop.\" said close by in a made-up room, 6 s into the first answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 8,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "4f58a4170e"
     }
   ],
   "notTested": [
