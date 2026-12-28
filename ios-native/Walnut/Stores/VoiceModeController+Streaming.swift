@@ -118,6 +118,8 @@ extension VoiceModeController {
     /// started over keeps the one before it.
     private func noteSeen() {
         guard let turn = streamTurn, !latestLiveText.isEmpty else { return }
+        // Its first words, or a new part's (the session may just have changed the speed).
+        if turn.seen.isEmpty || !latestLiveText.hasPrefix(turn.seen.prefix(64)) { VoiceSpeed.learn(fresh: !turn.seen.isEmpty) }
         if !turn.seen.isEmpty, !latestLiveText.hasPrefix(turn.seen.prefix(64)) {
             streamTurn?.seenEarlier += "\n" + turn.seen
             // The page moved the part it showed into a row (a tool call began): its last

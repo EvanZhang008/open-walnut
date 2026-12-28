@@ -333,6 +333,8 @@ const AUDIO_IMPORTERS = [
   'ios-native/Walnut/Core/VoiceDuplex.swift',
   'ios-native/Walnut/Core/VoiceRecorder.swift',
   'ios-native/Walnut/Core/VoiceSessionDiagnosis.swift',
+  // The default speech rate only: it opens nothing.
+  'ios-native/Walnut/Core/VoiceSpeed.swift',
   'ios-native/Walnut/Stores/FocusMusicPlayer.swift',
   'ios-native/Walnut/Talk/TalkCue.swift',
   'ios-native/Walnut/Talk/TalkPlayback.swift',

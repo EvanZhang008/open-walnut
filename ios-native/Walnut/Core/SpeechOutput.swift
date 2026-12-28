@@ -135,7 +135,7 @@ final class SpeechOutput: NSObject {
         }
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = voice
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        utterance.rate = VoiceSpeed.rate
         utterance.postUtteranceDelay = 0.05
         AppLog.info("voice-mode", replacing ? "speaking" : "speaking on", [
             "id": id, "language": language, "voice": utterance.voice?.identifier ?? "default",

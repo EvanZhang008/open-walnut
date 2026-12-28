@@ -29,6 +29,7 @@ extension VoiceModeController {
         listensOnItsOwn = true
         // Before the microphone: iOS keeps one open with Walnut left only under a card that shows.
         putUpCard()
+        VoiceSpeed.learn()
         if let quickAck { Task { await quickAck.learn() } }
         if let words = ackForLaunch {
             ackForLaunch = nil

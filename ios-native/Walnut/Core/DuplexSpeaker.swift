@@ -192,7 +192,7 @@ final class DuplexSpeaker: VoiceSpeaker {
         }
         let utterance = AVSpeechUtterance(string: piece.text)
         utterance.voice = voice
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        utterance.rate = VoiceSpeed.rate
         synthesizer.write(utterance, toBufferCallback: each)
     }
 

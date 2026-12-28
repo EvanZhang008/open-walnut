@@ -548,6 +548,8 @@ final class VoiceModeController {
     ) {
         if streaming { sawTurnSinceSend = true }
         let wasStreaming = latestStreaming
+        // Before an answer that comes whole.
+        if streaming != wasStreaming { VoiceSpeed.learn() }
         latestRows = rows
         latestStreaming = streaming
         latestLiveText = liveText

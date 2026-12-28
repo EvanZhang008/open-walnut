@@ -247,6 +247,8 @@ message on agent `general`).
 - A sound over the answer stops it at once. When its take holds no words (a cough, a car, wind) the
   answer goes on from the start of its sentence and the session is told of no cut
   (`VoiceModeController+ReadOn.swift`), in front as well.
+- iOS's voice reads at the speed set for voice mode on the server (`tts.speed`), asked for as each answer
+  comes (`Core/VoiceSpeed.swift`). Below 0.83 iOS's compact voices were not heard to slow any more.
 - No simulator shows iOS's own part: a locked phone's microphone, a call, real earphones.
 
 ## Voice mode under a panel
