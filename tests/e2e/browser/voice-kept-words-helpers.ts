@@ -76,8 +76,19 @@ async function keepTakesHeard(page: Page): Promise<() => Promise<HeardTake[]>> {
   return () => page.evaluate(() => Promise.all((window as unknown as { __takes?: Promise<{ audio: string; format: string }>[] }).__takes ?? []))
 }
 
-/** The synthetic mic's level is set, and the page's clock at that moment comes back. */
-const setMicAt = (page: Page, level: number) => page.evaluate((g) => { (window as unknown as { __micGain: (g: number) => void }).__micGain(g); return performance.now() }, level)
+/**
+ * The synthetic mic's level is set, and two clocks at that moment come back: the page's, and the mic's own.
+ * What a take holds is compared with the mic's: on a busy machine the made-up mic falls behind the page
+ * (2026-12-28, load 65: it gave 1.1 to 1.6 s of sound in 1.5 to 2.1 s, and a second recorder left running
+ * beside voice mode held the same as the take, to 10 ms), and what it never played was not lost by voice mode.
+ */
+const setMicAt = (page: Page, level: number) => page.evaluate((g) => {
+  const w = window as unknown as { __micGain: (g: number) => void; __syntheticMicGain: GainNode }
+  w.__micGain(g)
+  return { page: performance.now(), mic: w.__syntheticMicGain.context.currentTime * 1000 }
+}, level)
+/** A level set takes hold at the mic's next block, and a recorder writes 20 ms frames. */
+const MIC_SLACK_MS = 120
 
 /** The made-up voice (or the room, at QUIET) holds `level` for `ms`: how long something sounds, never a wait for the page to do its work. */
 async function holdMic(page: Page, level: number, ms: number): Promise<void> {
@@ -360,10 +371,11 @@ export function registerVoiceKeptWordsScenarios(): void {
     const takes = await takesHeard()
     expect(takes).toHaveLength(2)
     const sound = loudMs(takes[1]!)
-    const measured = `said for ${Math.round(to - from)} ms from the middle of the engine's reading, the next take holds ${JSON.stringify(sound)}`
+    const measured = `said for ${Math.round(to.page - from.page)} ms (${Math.round(to.mic - from.mic)} by the mic) from the middle of the engine's reading, the next take holds ${JSON.stringify(sound)}`
     console.log(`[talked on] ${measured}`)
-    expect(to - from, measured).toBeGreaterThan(1_500)
-    expect(sound.loud, measured).toBeGreaterThan(to - from - 300)
+    // (They still talk when the engine is done: the wait above ends on the next take. This is only that it was no short sound.)
+    expect(to.page - from.page, measured).toBeGreaterThan(1_000)
+    expect(sound.loud, measured).toBeGreaterThan(to.mic - from.mic - MIC_SLACK_MS)
   })
 
   test('a sentence that goes on across the moment the engine is done is one take, not split at a gap between two words', async ({ page }) => {
@@ -514,9 +526,9 @@ export function registerVoiceKeptWordsScenarios(): void {
     await expect.poll(() => captured.cuts.length).toBe(1)
     const takes = await takesHeard()
     const sound = loudMs(takes.at(-1)!)
-    const measured = `said for ${Math.round(to - from)} ms, the take holds ${JSON.stringify(sound)}`
+    const measured = `said for ${Math.round(to.page - from.page)} ms (${Math.round(to.mic - from.mic)} by the mic), the take holds ${JSON.stringify(sound)}`
     console.log(`[first words] ${measured}`)
-    // All of what was said but the moment the recorder takes to begin: not the third of a second the talk-over takes to be told.
-    expect(sound.loud, measured).toBeGreaterThan(to - from - 300)
+    // All of what was said but the moment the recorder takes to begin (at the second loud sample, 50 ms apart): not the third of a second the talk-over takes to be told.
+    expect(sound.loud, measured).toBeGreaterThan(to.mic - from.mic - 250)
   })
 }
