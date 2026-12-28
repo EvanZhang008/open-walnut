@@ -354,6 +354,8 @@ const SCENARIOS = [
   { id: 'd-far', leak: 0, voice: 'far', what: 'answer', atMs: 3000 },
   { id: 'd-mid', leak: 0, voice: 'mid', what: 'answer', atMs: 3000 },
   { id: 'd-stop', leak: 0, voice: 'near', phrase: 'stop', what: 'answer', atMs: 3000 },
+  // The same 1 s into the answer: how soon after an answer's first sound the word is heard with headphones.
+  { id: 'd-stop1', leak: 0, voice: 'near', phrase: 'stop', what: 'answer', atMs: 1000 },
   { id: 'd-stopslow', leak: 0, voice: 'near', phrase: 'stopslow', what: 'answer', atMs: 3000 },
   // The person's voice as a room gives it (reverberation, weaker with distance), 3 s into the answer as `c`.
   // A lone "Stop." is transcribed as "Stop." (`stt`), another lone word as itself (ROOM_WORDS), a sentence as an ordinary one.

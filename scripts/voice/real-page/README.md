@@ -294,6 +294,7 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `w-okay6`, `w-yes6`, `w-right6`, `w-start6`, `w-still6`, `w-top6`, `w-store6` | another short word, which does not ask to stop, 6 s into the answer; needs `--stt`, not in the record |
 | `b-stop6`, `b-stopslow6` | a lone "Stop.", quick or slow, 6 s into the answer; needs `--stt` |
 | `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted`, `--bed` and `--stt` (without the bed the loop device gives exact zeros, and the listener waits for a microphone that has begun) |
+| `d-stop1` | the quick one with headphones 1 s into the answer; needs the same |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
 | `r-room-sentence-near`, `-1m`, `-3m` | the sentence as a made-up room gives it from that distance |
 | `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |

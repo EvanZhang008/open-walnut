@@ -19,6 +19,7 @@ const FORMS = {
   'b-stop6': ['stop', 'a quick lone "Stop." near the microphone, 6 s into the answer'],
   'b-stopslow6': ['stop', 'a slow lone "Stop." near the microphone, 6 s into the answer'],
   'd-stop': ['stop', 'a quick lone "Stop.", 3 s into the answer'],
+  'd-stop1': ['stop', 'a quick lone "Stop.", 1 s into the answer'],
   'd-stopslow': ['stop', 'a slow lone "Stop.", 3 s into the answer'],
   // A lone "Stop." as a made-up room gives it, at each time into the first answer after voice opens.
   ...Object.fromEntries([['near', 'close by'], ['1m', '1 m away']].flatMap(([at, where]) =>
