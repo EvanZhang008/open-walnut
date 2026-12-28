@@ -82,7 +82,8 @@ import { choiceReadsOn } from './choice-reads-switch.js';
 import { liveLetter } from './letter-thread-model.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
 import { closedUpdate, opensForNews } from './thread-closed-by.js';
-import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
+import { withLinesWaiting } from './thread-requests-edit.js';
+import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnQueuedNow, turnWritingNow, withTurnWrites, writerNow } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
@@ -251,6 +252,8 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
  */
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
 interface WriteOpts {
+  /** The session this write speaks for, where no turn's door says it: what it has not seen, the write files nothing under (reply-queued.ts waitingForWrite). */
+  reader?: string;
   acts?: RequestActs | null;
   move?: { from?: string; outOf?: string; back?: true; sameDecision?: true } | null;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with the reply as the card in force. */
@@ -369,7 +372,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     answers = standIn || opts.move ? null : answersMoved(read.threads, made.threads);
     return made;
   };
-  const stepAll = (read: ThreadsFile): ThreadsFile => {
+  // What an agent writes files nothing under a line of his it surely has not seen: one that still waits in a session's queue.
+  // A status report's question is no turn's write, and says its session itself (`reader`).
+  const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(writerNow() ?? opts.reader, { own: turnQueuedNow() });
+  const stepAll = (read: ThreadsFile): ThreadsFile => { const waiting = waitingOn(read.threads); return waiting.size ? withLinesWaiting(waiting, () => stepWhole(read)) : stepWhole(read); };
+  const stepWhole = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const filed = withoutStaleRecords(stepRequests(read));
     // News for him ends his Snooze, whichever door filed it (news-ends-snooze.ts); a write that only moves what is there brings none.
@@ -697,6 +704,8 @@ export interface ThreadDoor {
   unsnoozed?: true;
   /** Only while the thread is still open here, decided under the lock. */
   openOnly?: boolean;
+  /** As WriteOpts.reader. */
+  reader?: string;
   /**
    * The question a turn's report asks, put on that turn's reply (ask-on-reply.ts): the end of that turn (ms). Refused
    * (`thread_changed`) once he wrote there after it, decided under the lock; else stored as a report's (OrgThread.reportAskedAt).
@@ -1053,7 +1062,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers!, ...(summary ? { summary } : {}) }, now) } : {}),
     ...(summary ? { file: { thread: id, put: (e: Edit) => { besideFiled = coveredMod!.putSummary(e, summary, rest.covers ?? '') && !rest.covers; } } } : {}),
-    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
   });

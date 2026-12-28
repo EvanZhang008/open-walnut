@@ -16,7 +16,7 @@ import { pointsElsewhere } from '../ask-decision.js';
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { answerFirstWords, lastHisMessage, owedSinceAsk, returnLack, wroteSinceNeeds } from './thread-return.js';
+import { answerFirstWords, lastHisMessage, owedSinceAsk, quotedWhole, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, ThreadError, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { noteLineWrote, opAskedThisTurn, opWroteThisTurn, saidThisTurn, type TurnBound } from './reply-card-op.js';
@@ -414,7 +414,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const withAnswer = !!words && await readAllSinceAsk(before, sessionId, saw);
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), withAnswer);
   // Asked before his words on the card had their answer (threads_answer_before_ask).
-  if (lack === 'answer') throw new ThreadError('returned_ask', 409, answerFirstWords(before));
+  if (lack === 'answer') throw new ThreadError('returned_ask', 409, answerFirstWords(before), quotedWhole(before));
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;

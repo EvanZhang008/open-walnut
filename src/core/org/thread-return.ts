@@ -28,6 +28,7 @@
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
 import { oneDecision } from '../ask-decision.js';
+import { clipTo } from './thread-answer-max.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
@@ -148,15 +149,27 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   return (handsToUser ? wroteSinceNeeds(cur) : changed && askedBefore(cur)) ? 'new' : null;
 }
 
+/** The most characters of his line a refusal quotes: nearly every line whole, for the session may not have it yet (lines-told.ts). */
+const QUOTED_MAX = 2_000;
+/** The line of his on `cur` the agent answers first, as a refusal quotes it. */
+function quotedLine(cur: OrgThread): { his: OrgThread['messages'][number] | undefined; owed: boolean; words: string; whole: boolean } {
+  const owed = owedSinceAsk(cur), his = (owed.length ? owed : owedSinceAsk(cur, true)).at(-1);
+  const words = withoutCredentials(his?.text ?? '').replace(/\s+/g, ' '), whole = words.length <= QUOTED_MAX;
+  return { his, owed: owed.length > 0, words: whole ? words : clipTo(words, QUOTED_MAX), whole };
+}
+/** That line, when the refusal holds it whole. */
+export const quotedWhole = (cur: OrgThread): OrgThread['messages'] => { const { his, whole } = quotedLine(cur); return his && whole ? [his] : []; };
+
 /**
  * threads_answer_before_ask: why a decision on `cur` waits for the agent's answer to him, and what the next one is, for the op's refusal and a
  * card line's (reply-card-stop.ts). His words may have ended the one before, or stand beside it while it asks on (asked-answer.ts).
  */
 export function answerFirstWords(cur: OrgThread): string {
-  const owed = owedSinceAsk(cur), his = (owed.length ? owed : owedSinceAsk(cur, true)).at(-1);
-  const quoted = his ? ` "${withoutCredentials(his.text).replace(/\s+/g, ' ').slice(0, 80)}"` : '';
-  const said = `he ${owed.length ? `wrote${quoted}, which has no answer yet` : `answered${quoted}, and you have not said what came of it`}. `, stands = asksThere(cur) || asksDecision(cur);
-  return `${said}${stands ? 'The decision there still asks him. ' : ''}A question put first reads to him as his words being ignored. `
+  const { his, owed, words, whole } = quotedLine(cur);
+  const quoted = his ? ` "${words}"` : '', rest = his && !whole ? ` (cut: thread_get {"id": "${cur.id}", "message": "${his.id}"} reads it whole)` : '';
+  const byNumber = his && !his.reqNode && his.req !== undefined ? `Its number is #${his.req}: words over a card line with continues="#${his.req}" answer it. ` : '';
+  const said = `he ${owed ? `wrote${quoted}${rest}, which has no answer yet` : `answered${quoted}${rest}, and you have not said what came of it`}. `, stands = asksThere(cur) || asksDecision(cur);
+  return `${said}${stands ? 'The decision there still asks him. ' : ''}${byNumber}A question put first reads to him as his words being ignored. `
     + (stands ? 'Answer him; that decision stays on his card, so it is asked again, in the same reply, only when it changed. '
       : 'Answer him, and when the matter still waits on him after that, end the same reply with the decision asked again, fitted to what he said: else nobody raises it again. ')
     + 'Only what he said yes to is a yes: the rest stays stopped.';

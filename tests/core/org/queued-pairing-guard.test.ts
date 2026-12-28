@@ -140,7 +140,9 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/sessions/status-thread-question.ts > threadQuestionFor': 'the status question\'s fence for each thread',
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
     'src/core/org/reply-card-decision.ts > readAllSinceAsk': 'a reply answers his words since the decision only when none of them is still queued for the session',
-    'src/core/org/reply-queued.ts > queuedOnCard': 'an answer on a card another task holds: the writer\'s queue and those his lines there went to',
+    'src/core/org/reply-queued.ts > queuedOnCards x2': 'an answer on a card another task holds: the writer\'s queue and those his lines there went to',
+    'src/core/org/reply-queued.ts > waitingForWrite': 'the writer\'s queue, for a write whose turn has not handed on what its end saw',
+    'src/core/org/card-line-below.ts > linesForBelow': 'the writer\'s queue as its turn\'s end saw it, for its lines on cards another task holds',
     'src/core/org/reply-queued.ts > waitingRowIds': 'the rows not read yet, by id, for a thread_create for his chat (thread-explicit-open.ts): a host\'s held rows through it, and the queue\'s own rows whatever their hint names',
   },
   fenceTurn: {
@@ -217,6 +219,16 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
     expect(code('src/core/org/reply-card-saw.ts')).toMatch(/const sawMessage = \(t: OrgThread, m: ThreadMessage, saw: ReplySaw\): boolean => !queuedUnread\(t, saw\.queued, m\) && \(!!m\.answer \|\|/)
   })
 
+  // 2026-12-27: the card lines asked the queue, a thread_update and a decision did not, and a line he added while the agent worked read as answered.
+  it('every write asks which of his lines still wait in the one write step, so a new door cannot forget it', () => {
+    expect(callers('withLinesWaiting')).toEqual(['src/core/org/threads-store.ts > mutateThreads'])
+    expect(callers('linesWaitingOn')).toEqual(['src/core/org/reply-queued.ts > waitingForWrite'])
+    expect(callers('waitingForWrite')).toEqual(['src/core/org/threads-store.ts > mutateThreads'])
+    expect(code('src/core/org/threads-store.ts')).toMatch(/\n  const waitingOn = await [^\n]*waitingForWrite\([^\n]*\n  const stepAll = [^\n]*waitingOn\(read\.threads\)[^\n]*withLinesWaiting\(waiting,/)
+    // What files words under a message asks unreadByNode, which knows the queue; none reads a delivery's state for it.
+    for (const f of ['thread-requests-replies', 'thread-requests-write', 'thread-requests-also', 'thread-requests-said', 'unnamed-answer', 'ask-on-reply', 'report-said', 'undecided-write']) expect(code(`src/core/org/${f}.ts`), f).not.toMatch(/delivery\?*\.state/)
+  })
+
   it('only reply-queued.ts reads the threads hint off queue rows, and nobody fences a whole thread', () => {
     const hintReaders = SOURCES().filter((f) => { const c = code(f); return /\bgetQueue\(/.test(c) && /kind === 'threads'|\bqueueKeyOf\(/.test(c) })
     expect(hintReaders).toEqual(['src/core/org/reply-queued.ts'])
@@ -288,7 +300,8 @@ describe('a host-run session: every producer of a turn\'s messages reads the hos
   })
 
   it('only the leader\'s reader of queued lines reads the held ones', () => {
-    expect(callers('heldOnHost').filter((c) => !c.startsWith('src/core/org/host-held-lines.ts'))).toEqual(['src/core/org/reply-queued.ts > queuedLines'])
+    expect(callers('heldOnHost').filter((c) => !c.startsWith('src/core/org/host-held-lines.ts'))).toEqual(['src/core/org/reply-queued.ts > heldLinesOf'])
+    expect(callers('heldLinesOf')).toEqual(['src/core/org/reply-queued.ts > queuedLines', 'src/core/org/reply-queued.ts > waitingForWrite'])
   })
 
   it('the ledger copies at exactly the events whose turn end writes card lines', () => {

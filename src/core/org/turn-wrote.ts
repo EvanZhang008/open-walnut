@@ -36,6 +36,8 @@ import { isEngineRow } from '../sessions/engine-error-row.js';
 import { lastWordRow, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } from '../../lib/turn-end-marker.js';
 import { commandRunsOp } from '../../lib/walnut-op-command.js';
 import { isCallId } from '../../lib/op-call-id.js';
+import { givenBy, noteLinesTold } from './lines-told.js';
+import type { QueuedLines } from './reply-queued.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { TURN_WRITES_MAX, type TurnWrite } from './turn-write-mark.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
@@ -81,7 +83,8 @@ export const TURN_WRITE_OPS: Readonly<Record<string, string | null>> = {
 };
 
 /** What a door knows of the turn it writes for: the session, and where the write sits in its chat. */
-export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined }
+/** `queued`: his lines in the session's queue as the turn's end saw it (reply-queued.ts); read at the write when absent. */
+export interface TurnDoor { sid?: string | undefined; at?: string | undefined; op?: string | undefined; row?: string | undefined; call?: string | undefined; queued?: QueuedLines | undefined }
 
 /** The op call a write of it came from: its op id (`x-walnut-op-id`, lib/op-call-id.ts writeOpId) holds the call id. Pure. */
 export function callOfOpId(opId: unknown): string | undefined {
@@ -99,7 +102,7 @@ export function opTurn(source: { sid?: string | undefined } | null | undefined, 
   return { sid: source.sid, op, ...(call ? { call } : {}) };
 }
 
-interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; live: boolean; marked?: boolean }
+interface Writing { turn: Omit<TurnWrite, 'at'> & { at?: string }; queued?: QueuedLines | undefined; live: boolean; marked?: boolean }
 const writing = new AsyncLocalStorage<Writing>();
 
 /**
@@ -111,9 +114,13 @@ const writing = new AsyncLocalStorage<Writing>();
  */
 export async function writtenByTurn<T>(turn: TurnDoor | null | undefined, fn: () => Promise<T>): Promise<T> {
   if (!turn?.sid) return fn();
-  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, live: true };
+  const ctx: Writing = { turn: { sid: turn.sid, ...(turn.at ? { at: turn.at } : {}), ...(turn.op ? { op: turn.op } : {}), ...(turn.row ? { row: turn.row } : {}), ...(turn.call ? { call: turn.call } : {}) }, queued: turn.queued, live: true };
   try {
     return await writing.run(ctx, fn);
+  } catch (err) {
+    // Refused with his own line quoted: the session has its words now.
+    noteLinesTold(turn.sid, givenBy(err));
+    throw err;
   } finally {
     ctx.live = false;
   }
@@ -125,6 +132,12 @@ export async function turnWritingNow(): Promise<TurnWrite | null> {
   if (!ctx?.live || !(await turnThreadsOn())) return null;
   return { ...ctx.turn, at: ctx.turn.at ?? new Date().toISOString() };
 }
+
+/** The session whose door this write runs in, whatever the switch of the marks says; none outside a door. */
+export const writerNow = (): string | undefined => { const ctx = writing.getStore(); return ctx?.live ? ctx.turn.sid : undefined; };
+
+/** The queue the current door's turn end saw (TurnDoor.queued), if it said. */
+export const turnQueuedNow = (): QueuedLines | undefined => { const ctx = writing.getStore(); return ctx?.live ? ctx.queued : undefined; };
 
 /** The current door's write left a mark (threads-store.ts mutateThreads, when withTurnWrites changed the file). */
 export function noteTurnMarked(): void {

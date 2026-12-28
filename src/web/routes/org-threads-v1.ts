@@ -1303,7 +1303,8 @@ const SHOWN_MAX = 200
  * The node's own session was shown these messages of his whole (thread_get, once its answer is cut to the caller's room:
  * ops/org-threads.ts): those still on their way are seen (core/org/thread-reply.ts repliesSeenByOwner) and still go as his
  * message. The one door that marks them: a read alone cannot know what its caller was shown (2026-12-26: every plain
- * thread_get marked them, each cut to 600 characters). Anyone else's call marks nothing.
+ * thread_get marked them, each cut to 600 characters). Another task's
+ * read marks nothing on the thread; it is noted for that session alone (lines-told.ts).
  */
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/shown', leaderOnly, route(async (req, res) => {
   const task = await threadTask(req)
@@ -1311,7 +1312,11 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/shown', leaderOnly, route(as
   if (!Array.isArray(messages) || !messages.length || messages.length > SHOWN_MAX || !messages.every((m) => typeof m === 'string' && THREAD_MESSAGE_ID_RE.test(m))) throw new RouteError(400, 'bad_request', `messages must be 1 to ${SHOWN_MAX} message ids (tm-...).`)
   const own = !!header(req, 'x-walnut-caller-sid') && (await callerOf(req)).by === `task:${task.id}`
   const { repliesSeenByOwner } = await import('../../core/org/thread-reply.js')
-  res.json({ task_id: task.id, seen: own ? await repliesSeenByOwner(task.id, await threadNowOf(req, task.id), messages as string[]) : 0 })
+  const thread = await threadNowOf(req, task.id), ids = new Set(messages as string[])
+  // Whichever session read them has their words: what it writes there may answer them, though their row still waits (lines-told.ts).
+  const [{ noteLinesTold }, { readThreads }] = await Promise.all([import('../../core/org/lines-told.js'), import('../../core/org/threads-store.js')])
+  noteLinesTold(header(req, 'x-walnut-caller-sid') || undefined, (await readThreads(task.id)).threads.find((t) => t.id === thread)?.messages.filter((m) => ids.has(m.id)) ?? [])
+  res.json({ task_id: task.id, seen: own ? await repliesSeenByOwner(task.id, thread, messages as string[]) : 0 })
 }))
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(async (req, res) => {
   const task = await nodeTask(req)

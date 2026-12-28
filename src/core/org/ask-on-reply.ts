@@ -80,7 +80,7 @@ export async function askOnTurnReply(x: { taskId: string; sid: string; report: S
     await store.patchThread(taskId, t.id, {
       state: 'needs', ask: ask.ask, user_kind: own.kind, user_kind_why: own.why,
       ...(report.ask_options?.length ? { options: report.ask_options.map((o) => ({ label: o.label, ...(o.detail ? { detail: o.detail } : {}), ...(o.recommended ? { recommended: true } : {}) })) } : {}),
-    }, `task:${taskId}`, undefined, { author: true, openOnly: true, reportOf: turn.endedMs });
+    }, `task:${taskId}`, undefined, { author: true, openOnly: true, reportOf: turn.endedMs, reader: x.sid });
     // The report keeps the id of a question it asked before in these words: one another card had is that card's, unless the session named it.
     const decision = !report.ask_said && hadByAnother(file.threads, ask.id, t.id) ? mintAskId() : ask.id;
     await markThreadDecision(taskId, t.id, decision, 'certain');

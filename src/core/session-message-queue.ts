@@ -1440,6 +1440,11 @@ export async function getQueue(sessionId: string): Promise<QueuedMessage[]> {
   return s.queues[sessionId] ?? [];
 }
 
+/** Every session's queue as it is now, to look into and never to change (org/reply-queued.ts waitingForWrite). */
+export async function queuesNow(): Promise<Readonly<Record<string, readonly QueuedMessage[]>>> {
+  return (await getStore()).queues;
+}
+
 /**
  * The row queued under a send's own user line uuid, if any: the same send again (a resend whose
  * first answer was lost) is that row, never a second copy (web/routes/session-chat.ts).

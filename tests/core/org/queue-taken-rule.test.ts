@@ -24,7 +24,9 @@ import { noteEndHeard, noteLinesTaken, resetLinesTakenForTesting, takenBeforeLas
 import { parkMessages } from '../../../src/core/session-queue-park.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { fenceTurn, notRead, queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
+import { fenceTurn, linesWaitingOn, notRead, queueFateOf, queuedLines, queuedUnread, waitingForWrite, type QueuedLine } from '../../../src/core/org/reply-queued.js'
+import { noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting } from '../../../src/core/org/host-held-lines.js'
+import { forgetHostJudged, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { seenUpTo } from '../../../src/core/org/reply-card.js'
 import { answeredHere } from '../../../src/core/org/reply-card-decision.js'
 
@@ -257,6 +259,46 @@ describe('a line the CLI took after a turn\'s end was heard waits for that end, 
     started()
     expect(await at(t, 'end-1')).toBe(false)
     expect(await at(t, 'end-unknown')).toBe(false)
+  })
+})
+
+// 2026-12-28: a write looked at every session with a row, 80 ms at 300 of them. It looks only at those whose line can be on its threads.
+describe('what a write asks (waitingForWrite): the same messages wait as when every session is looked at', () => {
+  const OTHER = 'a11ce000-0000-4000-8000-00000000beef', HELD = 'a11ce000-0000-4000-8000-00000000ca5e'
+  const row = async (sid: string, text: string, id: string, thread: string) => { await enqueueMessage(sid, composeHinted(text, { before: [renderHintBlock('threads', `filed under thread ${thread} "Tulips"`)], after: [] }), { sentBy: 'person', id } as never) }
+  /** Every session, one by one, as a write did before. */
+  const byAll = async (t: OrgThread, sids: string[]) => {
+    const all = new Map<string, QueuedLine[]>()
+    for (const sid of sids) for (const [thread, lines] of await queuedLines(sid)) all.set(thread, [...(all.get(thread) ?? []), ...lines])
+    return [...linesWaitingOn([t], all)]
+  }
+
+  it.each([
+    ['its own session', { sid: SID }, SID, 'qm-tulip-1', WORDS, true],
+    ['its row in another session, by id', { sid: SID, key: 'qm-tulip-1' }, OTHER, 'qm-tulip-1', 'other words', true],
+    ['its row in another session, by the id it was sent on with', { sid: SID, delivery: { state: 'claimed', at: new Date().toISOString(), queued: 'qm-tulip-1' } }, OTHER, 'qm-tulip-1', 'other words', true],
+    ['no session named, a row that names its thread with its words', { sid: undefined }, OTHER, 'qm-tulip-2', WORDS, true],
+    ['another session, its words, another id', { sid: SID, key: 'qm-tulip-1' }, OTHER, 'qm-tulip-2', WORDS, false],
+    ['no session named, other words', { sid: undefined }, OTHER, 'qm-tulip-2', 'when do the roses go in?', false],
+    ['answered already', { sid: SID, key: 'qm-tulip-1', answer: { text: 'This week.', at: new Date().toISOString() } }, SID, 'qm-tulip-1', WORDS, false],
+  ] as const)('%s', async (_what, more, sid, id, text, waits) => {
+    const t0 = fileMessage(emptyThreads('garden-node'), { text: WORDS, via: 'chat', sid: SID, at: new Date().toISOString() }).file.threads[0]!
+    const t = { ...t0, messages: [{ ...t0.messages[0]!, ...more }] } as OrgThread
+    await row(sid, text, id, t.id)
+    const got = [...(await waitingForWrite(SID))([t])]
+    expect(got).toEqual(waits ? [t.messages[0]!.id] : [])
+    expect(got).toEqual(await byAll(t, [SID, OTHER]))
+  })
+
+  it('a row its host still holds, by its id', async () => {
+    const t0 = fileMessage(emptyThreads('garden-node'), { text: WORDS, via: 'chat', sid: HELD, at: new Date().toISOString(), key: 'qm-tulip-9' }).file.threads[0]!
+    noteHostJudged(HELD, 'garden-box')
+    noteHostReportsLines('garden-box', true)
+    await noteHeldOnHost(HELD, [{ id: 'qm-tulip-9', message: composeHinted(WORDS, { before: [renderHintBlock('threads', `filed under thread ${t0.id} "Tulips"`)], after: [] }), enqueuedAt: new Date().toISOString() } as never])
+    try {
+      expect([...(await waitingForWrite(SID))([t0])]).toEqual([t0.messages[0]!.id])
+      expect(await byAll(t0, [HELD])).toEqual([t0.messages[0]!.id])
+    } finally { forgetHostJudged(HELD); resetHostHeldForTesting() }
   })
 })
 

@@ -395,8 +395,12 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   most 40 until 2026-12-23). Several messages of his can
   share a number: a reply is stored under the one it answers, and one that names none under the last the
   node had read (never the first of the number; every reply went there until 2026-12-23), and that one reply answers
-  the older lines too (2026-12-27). A line still in a session's queue at the turn's end was not read: it waits, on the
-  writer's own card and on another task's (`reply-queued.ts` `notRead`, `queuedOnCard`). Where his questions each need an
+  the older lines too (2026-12-27). One rule for a card line and a `thread_update`: words answer a line of his only
+  when their writer has seen it (2026-12-28). It has when the line was handed to its session, or nobody knows (after a restart);
+  when Walnut gave that session its words, in a refusal that quotes it or a `thread_get` that shows it whole (`lines-told.ts`, in memory
+  only: a restart forgets it, and the next refusal quotes it again); or when the words name it by number. So a line that surely waits in a queue, handed to
+  no session, stays open, on the writer's own card and on another task's, whoever writes (`thread-requests-edit.ts`
+  `unreadByNode`, asked in every write step: `threads-store.ts` `mutateThreads`). Where his questions each need an
   answer in their own Request (`ownAnswer`), one that names none (a `thread_update` never does) goes by what waits
   (`unnamed-answer.ts`, 2026-12-26): one Request, and it is its answer, however old the question; several, and it answers none
   of them (`noAnswer`, kept under his newest). One out with a task is left out while another waits. A decision goes by

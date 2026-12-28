@@ -56,7 +56,7 @@ import { LEFT_OPEN_ARG } from './thread-agent-files-switch.js';
 import type { ThreadVia } from './thread-row-words.js';
 import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
-import { asksThere, endedReportAsk, picksChoice, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
+import { asksThere, endedReportAsk, picksChoice, quotedWhole, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision } from './thread-one-matter.js';
@@ -252,7 +252,8 @@ export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
   mergeRefusal?: MergeRefusal;
-  constructor(public code: ThreadErrorCode, public status: number, message: string) {
+  /** `gives`: his messages this refusal quotes whole: who gets it has their words (lines-told.ts). */
+  constructor(public code: ThreadErrorCode, public status: number, message: string, public gives?: readonly ThreadMessage[]) {
     super(message);
     this.name = 'ThreadError';
   }
@@ -1720,7 +1721,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Another decision on a card that asked him before is its own card (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
   const back = returnRefusal(cur, patch, by, handing, opts.answered);
-  if (back) throw new ThreadError('returned_ask', 409, back);
+  if (back) throw new ThreadError('returned_ask', 409, back, quotedWhole(cur));
   if (handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
     patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : cur.reply ?? '') };
   }

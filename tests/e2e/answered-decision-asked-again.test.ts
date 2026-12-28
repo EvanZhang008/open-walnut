@@ -28,6 +28,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-answered-ask
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { getQueue, markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -35,6 +36,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { choiceReadsNow } from '../../src/core/org/choice-reads-switch.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
+import { validReplies } from '../../src/core/org/thread-requests.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { askAgainIfRepeat, asksOnceOn } from '../../src/core/ask-repeat.js'
@@ -311,6 +313,12 @@ describe('he answered the subtask, and the parent\'s card names it', () => {
 /** The task answers him on the card he wrote on: until it has, no card of its own asks him anything again (thread-return.ts). */
 const acts = async (w: Node, id: string): Promise<void> => went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${id}`, { state: 'answered', reply: `I do as you said (${n += 1}).` }, w.sid))
 
+/** What is kept as said to his newest line on the card. */
+const underHis = async (w: Node, id: string): Promise<string[]> => validReplies(((await stored(w, id)).messages.at(-1) as { replies?: unknown }).replies).filter((x) => !x.noAnswer).map((x) => x.text)
+
+/** The task's session takes what waits in its queue, as its CLI does: no turn runs in this file. */
+const taken = async (w: Node): Promise<void> => { const rows = await markProcessing(w.sid); await removeProcessed(w.sid, rows.map((r) => r.id)) }
+
 /** A card of a new task that asked `d` and has his answer: a click on the first choice, or his own `words` on the card. `unread`: the task has not answered him there. */
 async function answered(title: string, d: Decision, words?: string, unread = false): Promise<{ w: Node; id: string; askId: string }> {
   const w = await node(title), id = await plainCard(w, title)
@@ -322,7 +330,7 @@ async function answered(title: string, d: Decision, words?: string, unread = fal
     await send(w, words, { threadId: id, ...boxWire(keptQuestionOf(asAsked(await cardOf(w, id) as never))?.box) })
     await vi.waitFor(async () => expect((await stored(w, id)).messages.at(-1)?.text).toBe(words), { timeout: 15_000, interval: 100 })
   }
-  if (!unread) await acts(w, id)
+  if (!unread) { await taken(w); await acts(w, id) }
   return { w, id, askId }
 }
 
@@ -340,6 +348,37 @@ describe('words of his that pick nothing', () => {
     const on = beside ? await plainCard(w, 'The barrows') : id
     went(await cardAsks(w, on, D))
     expect(asksHim(await cardOf(w, on))).toBe(true)
+  })
+
+  // 2026-12-28: his line was still in the queue, the refusal quoted it and said to answer him first, and the answer did not count.
+  it.each([
+    ['its own card', false],
+    ['another card of the task', true],
+  ])('his words still wait in the queue: %s is refused with them whole, and the answer that follows lets the decision through', async (_where, beside) => {
+    const WORDS = `wait, let me look at both of them first, ${beside ? 'the one by the pond' : 'the one by the shed'} has a loose wheel and I would rather not push it uphill`
+    const D: Decision = { ask: `Which cart carries the sand${beside ? ' to the pond' : ''}?`, picks: ['The steel cart', 'The wooden cart'] }
+    const { w, id } = await answered(beside ? 'Pond sand' : 'Sand', D, WORDS, true)
+    const on = beside ? await plainCard(w, 'The carts') : id, unseen = await getQueue(w.sid)
+    expect(unseen).toHaveLength(1)
+    const no = await cardAsks(w, on, D)
+    expect(no.status, no.text).toBe(409)
+    const said = JSON.parse(no.text).error.message as string
+    expect(said).toContain(WORDS)
+    expect(said).toMatch(/continues=\\?"#\d+/)
+    await acts(w, id)
+    expect(await underHis(w, id)).toEqual([expect.stringContaining('I do as you said')])
+    went(await cardAsks(w, on, D))
+    expect(asksHim(await cardOf(w, on))).toBe(true)
+    expect(await getQueue(w.sid)).toEqual(unseen)
+  })
+
+  it('an answer written before the task has his words does not count, and says nothing of them', async () => {
+    const WORDS = 'wait, let me look at both of them first'
+    const D: Decision = { ask: 'Which rake clears the moss?', picks: ['The spring rake', 'The iron rake'] }
+    const { w, id } = await answered('Moss', D, WORDS, true)
+    await acts(w, id)
+    expect(await underHis(w, id)).toEqual([])
+    expect((await cardAsks(w, id, D)).status).toBe(409)
   })
 
   it('another task that names the decision is told once what he wrote, and decides itself whether to ask', async () => {

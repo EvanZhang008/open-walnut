@@ -31,7 +31,7 @@ import { wasAsked } from './thread-requests-replies.js';
 import { ASK_OVER, askedOnCard, oneDecision } from '../ask-decision.js';
 import type { HeldKind } from './held-marks.js';
 import { endItem, itemKey } from './held-over.js';
-import { answerFirstWords, endedUnanswered } from './thread-return.js';
+import { answerFirstWords, endedUnanswered, quotedWhole } from './thread-return.js';
 import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './thread-named-verdict.js';
 
 // The verdict on a named card lives where the merge's refusal reads it too (thread-merge-way.ts), outside this module's cycle.
@@ -99,7 +99,7 @@ export async function refuseOverHisReply(nodeTaskId: string, by: ThreadWriter, c
   const asks = [threadWords(card).ask, card.title];
   const held = file.threads.find((t) => t.id !== card.id && !answers.includes(t.id) && !t.closed && !t.movedTo && !otherItem(t, card.opener?.ref) && (t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true)
     && (asks.some((ask) => oneDecision({ ask: threadWords(t).ask ?? t.title }, { ask })) || oneDecision({ ask: cardSays(t)?.text }, { ask: cardSays(card)?.text })));
-  if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords(held)} Answer him there; a decision still needed then goes on that card.`);
+  if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords(held)} Answer him there; a decision still needed then goes on that card.`, quotedWhole(held));
 }
 
 /** The ids `supersedes` names that are the writer's own open asks (anything else is ignored). */

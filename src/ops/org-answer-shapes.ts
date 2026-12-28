@@ -207,13 +207,13 @@ const STORED_CUT = 'cut when stored: the chat holds it whole (task_history)'
 const COMING_WHOLE = 'cut when stored: the whole one is on its way to you as his message'
 
 /**
- * His replies still on their way that `answer`, the read of `t` as its caller gets it, shows whole: every word of the
- * message, not cut to body_max, by the answer's cap or when it was stored. What marks them read by the node. Pure.
+ * His messages that `answer`, the read of `t` as its caller gets it, shows whole, of those the caller may not have yet (a reply still on its way, a line with no answer): every word of the
+ * message, not cut to body_max, by the answer's cap or when it was stored. What marks them read by the caller. Pure.
  */
 export function repliesShownWhole(t: ThreadLike, answer: unknown): string[] {
   const shown = objOf(objOf(answer).thread)
   const rows = [shown.messages_shown, shown.messages].flatMap((x) => (Array.isArray(x) ? x as Obj[] : []))
-  return (t.messages ?? []).filter((m) => deliveryOpen(m) && !m.delivery?.seen && !m.clipped && rows.some((r) => r?.id === m.id && r.text === m.text)).map((m) => m.id)
+  return (t.messages ?? []).filter((m) => (deliveryOpen(m) ? !m.delivery?.seen : !m.answer) && !m.clipped && rows.some((r) => r?.id === m.id && r.text === m.text)).map((m) => m.id)
 }
 
 /**

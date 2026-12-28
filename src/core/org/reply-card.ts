@@ -69,7 +69,7 @@ import { beforeOwnReply, type TurnOwn } from './thread-answer-write.js';
 import type { ForNowTurn } from './thread-for-now.js';
 import { fenceTurn, fencedTurn, notRead, queuedLines } from './reply-queued.js';
 import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetReadMarks, turnAgain, type ReadMarkRecord } from './reply-turn-read.js';
-import { turnThreadsOn, writtenByTurn } from './turn-wrote.js';
+import { turnThreadsOn, writtenByTurn } from './turn-wrote.js'; import { givenBy, noteLinesTold } from './lines-told.js';
 import { noteEndRead } from '../sessions/turn-ends.js';
 import { endCardWrite } from './reply-card-end.js';
 import { endReplyRow, lateRowFor, type LateReplyRow } from './turn-lines-durable.js';
@@ -271,7 +271,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
     const words = await import('./turn-words.js'), lines = words.withGivenWords(nowFile, words.turnLines(nowFile, reads), cards, reads.length);
     const row = cards.length && (await turnThreadsOn()) ? (input.replyRow && !input.replyRow.unread ? lateRowFor(input.replyRow, input) : await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }, !!input.replyRow?.unread)) : undefined;
-    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ ...(joinHis ? { joinHis } : {}), task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued }, () => writeCards({ ...(joinHis ? { joinHis } : {}), task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : true) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
@@ -359,8 +359,8 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
       } catch (err) {
         refuse(refusal.needs(c, err, current.some((t) => t.id === c.thread && closedByHim(t)))); // on a thread he closed himself: told once (thread-closed-by.ts closedByHim)
-        // A decision that was not written is named by every status question too, until a line for it is (status-thread-asked.ts).
-        noteLineAsks(task.id, [c.thread], []);
+        // A decision that was not written is named by every status question too, until a line for it is (status-thread-asked.ts). Refused with his line quoted, the session has its words now.
+        noteLineAsks(task.id, [c.thread], []); noteLinesTold(sessionId, givenBy(err));
       }
     }
     // A thread he asked to close, in his own words on the line: closed as thread_update closes it. One he closed himself, not on a line's words of his, is refused and told once (review r3).
