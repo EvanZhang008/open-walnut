@@ -18,6 +18,9 @@ const k = vi.hoisted(() => ({
   /** What the host's relay to the Mac answers ('never': the Mac was handed it and sleeps). */
   relay: 'never' as 'never' | Record<string, unknown>,
   relayed: [] as string[], other: [] as string[],
+  /** What the Mac says of a message it is asked to give back; `asked` counts. */
+  withdraw: 'not-received', asked: [] as string[],
+  onRelay: null as null | (() => void),
 }))
 class BridgeOfflineError extends Error {}
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
@@ -25,7 +28,8 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeRequest: async (host: string, cmd: string, params: Record<string, unknown>) => {
     if (cmd === 'ping' && host === '__local__') { if (k.awake) { k.heardAt = Date.now(); return { ok: true } } throw new Error('timed out') }
     if (cmd === 'ping') return { ok: true }
-    if (cmd === 'session.message') { k.relayed.push(String(params.messageId)); return k.relay === 'never' ? new Promise(() => {}) : k.relay }
+    if (cmd === 'session.message') { k.relayed.push(String(params.messageId)); k.onRelay?.(); return k.relay === 'never' ? new Promise(() => {}) : k.relay }
+    if (cmd === 'session.control' && params.action === 'message.withdraw') { k.asked.push(String((params.params as { messageId?: string })?.messageId ?? params.messageId)); return { ok: true, result: { state: k.withdraw } } }
     k.other.push(cmd)
     return { ok: false, error: 'not in this test' }
   },
@@ -52,6 +56,7 @@ import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1
 import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
 import { hostRoute, macAway } from '../../../src/core/session-channel/companion-host-ops.js'
 import { _resetMacHeardForTesting } from '../../../src/core/leader/mac-heard.js'
+import { flushOnce } from '../../../src/core/send-queue-sweep.js'
 import { enqueueSessionSend, flushSendQueue, listBankedSends, markSendOutcome, readSendOutcome } from '../../../src/core/send-queue.js'
 
 const app = express()
@@ -80,7 +85,7 @@ beforeEach(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   _resetCompanionListenerForTesting()
   _resetMacHeardForTesting(50)
-  queue.length = 0; k.relayed.length = 0; k.other.length = 0
+  queue.length = 0; k.relayed.length = 0; k.other.length = 0; k.asked.length = 0; k.withdraw = 'not-received'; k.onRelay = null
   k.awake = true; k.relay = 'never'
   k.heardAt = Date.now() - 10_000
   await linkHost()
@@ -110,12 +115,23 @@ describe('the Mac just fell asleep, and nothing calls it away yet', () => {
   }, 15_000)
 
   it('the Mac answers but cannot reach the host: its host takes the words, never a wait for the Mac', async () => {
-    k.relay = { ok: false, error: 'session.message: no primary server connected (it did not answer a ping)' }
+    k.relay = { ok: false, error: 'session.message: no primary server connected' }
     const r = await send('hello', 'qm-mobile-s3')
     expect(r.status, JSON.stringify(r.body)).toBe(202)
     expect(queue).toEqual(['qm-mobile-s3'])
-    expect(k.other).toEqual([])
+    expect(k.asked, 'a Mac that is up is asked first').toEqual(['qm-mobile-s3'])
   })
+
+  it('a message he removed on a Mac that is up, its link to the host down, never goes', async () => {
+    await markSendOutcome(SID, 'qm-mobile-s5', 'maybe-relayed')
+    k.relay = { ok: false, error: 'session.message: no primary server connected' }
+    k.withdraw = 'removed'
+    const r = await send('hello', 'qm-mobile-s5')
+    expect(r.status, JSON.stringify(r.body)).toBe(202)
+    await vi.waitFor(async () => expect(await listBankedSends()).toEqual([]), { timeout: 10_000 })
+    expect(queue).toEqual([])
+    expect((await readSendOutcome(SID, 'qm-mobile-s5'))?.code).toBe('removed_on_mac')
+  }, 15_000)
 
   it('an awake Mac takes them as before, and its host is not asked', async () => {
     k.relay = { ok: true }
@@ -138,6 +154,21 @@ describe('words held here from before', () => {
     await vi.waitFor(() => expect(queue).toEqual(['qm-mobile-h1', 'qm-mobile-h2']), { timeout: 10_000 })
     await vi.waitFor(async () => expect(await listBankedSends()).toEqual([]))
     expect(k.relayed, 'no relay to a Mac asleep').toEqual([])
+  }, 20_000)
+
+  it('the first of two is left waiting by a relay the Mac slept on: the second does not pass it', async () => {
+    await enqueueSessionSend(SID, 'devbox', 'first', 'qm-mobile-o1', null, { acceptedAt: Date.now() - 5_000 })
+    await enqueueSessionSend(SID, 'devbox', 'second', 'qm-mobile-o2', null, { acceptedAt: Date.now() - 4_000 })
+    // Heard this instant, so the first is relayed; asleep by the time the relay gives up.
+    k.heardAt = Date.now() + 1_000
+    k.awake = false
+    k.relay = { ok: false, error: 'session.message: timed out' }
+    k.onRelay = () => { k.heardAt = Date.now() - 10_000 }
+    await flushOnce()
+    expect(k.relayed).toEqual(['qm-mobile-o1'])
+    expect(queue, 'the second waits behind the first').toEqual([])
+    await flushOnce()
+    expect(queue).toEqual(['qm-mobile-o1', 'qm-mobile-o2'])
   }, 20_000)
 
   it('the host not linked: the words stay held, and go once it is', async () => {

@@ -7,12 +7,6 @@
  * mobile events pushed up the bridge (`mobile-event`). The daemon runs, spawns and stores nothing
  * here: each relay is one trusted-client pick, one timeout and one pending map.
  *
- * Words to transcribe and a phone send go only to a client that answers now (whenAnswering). A Mac
- * that just fell asleep keeps its socket, and reads as gone only three beats (45 s) later; a frame
- * written to it in that stretch waits there until it wakes, and nobody can say it never arrived.
- * Asked first, a silent one gets nothing, so the relay answers that no server is connected and the
- * companion takes its other way at once.
- *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), right after the cloud
  * bridge (daemon-cloud-bridge.ts) whose links it reads; its dispatcher answers the relay
  * commands through what it returns, the update's busy check reads the pending maps and the
@@ -28,18 +22,14 @@ export interface DaemonBridgeRelaysDeps<W extends object> extends DaemonReplies<
   walnutScope: ReturnType<typeof createWalnutScope>
   /** The home each trusted socket bound (gateway hello). */
   gatewayClientHomes: WeakMap<W, string>
-  /** The trusted client a relay goes to (never a bridge socket), for the Walnut of `home`; none of `skip`. */
-  pickTrustedClient: (home?: string, skip?: ReadonlySet<W>) => { client: W | null; quiet: number; quietForMs: number | null }
+  /** The trusted client a relay goes to (never a bridge socket), for the Walnut of `home`. */
+  pickTrustedClient: (home?: string) => { client: W | null; quiet: number; quietForMs: number | null }
   noPrimaryError: (contract: string, picked: { client: W | null; quiet: number; quietForMs: number | null }) => string
   /** Whether `ws` answers a relay another Walnut's link asked. */
   answersForOtherWalnut: (ws: W, home: string) => boolean
   bridgeHomeOf: (ws: W) => string
   bridgeLinkFor: (home: string) => BridgeLink<W> | null
   wsId: (ws: W) => number
-  /** When anything was last heard from this client (a frame, a ping, a pong). */
-  heardAtOf: (ws: W) => number | undefined
-  /** Ask it for a pong. */
-  pingClient: (ws: W) => void
   /** The runtime's timers. */
   setTimeout: typeof globalThis.setTimeout
   clearTimeout: typeof globalThis.clearTimeout
@@ -49,50 +39,7 @@ export interface DaemonBridgeRelaysDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRelaysDeps<W>) {
-  const { walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor, wsId, heardAtOf, pingClient, setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame } = deps
-
-  /** Heard this lately: handed the relay with no ping (a Mac asleep since then is the caller's to notice). */
-  const HEARD_LATELY_MS = 250
-  /** How long a ping's answer is waited for; the companion answers its phone within 8 s. */
-  const ANSWER_WAIT_MS = 3_000
-  /** The pick's own client is given this long before another that answers takes the relay. */
-  const FIRST_PICK_MS = 500
-  const ANSWER_LOOK_MS = 25
-
-  /**
-   * The pick for `home`, once it is known to answer: at once when it was heard lately, else after a
-   * ping, else the next client that answers. None: `picked.client` is null and `silent` names how
-   * many were asked in vain; nothing was written to any of them but the ping.
-   */
-  function whenAnswering(home: string, go: (picked: ReturnType<typeof pickTrustedClient>, silent: number) => void): void {
-    const first = pickTrustedClient(home)
-    const askedAt = Date.now()
-    const answers = (ws: W, since: number): boolean => (heardAtOf(ws) ?? 0) >= since
-    if (!first.client || answers(first.client, askedAt - HEARD_LATELY_MS)) { go(first, 0); return }
-    const asked = new Set<W>()
-    const look = (): void => {
-      const silent = new Set<W>()
-      for (;;) {
-        const picked = pickTrustedClient(home, silent)
-        const waited = Date.now() - askedAt
-        if (!picked.client) {
-          if (waited < ANSWER_WAIT_MS && silent.size > 0) { setTimeout(look, ANSWER_LOOK_MS); return }
-          if (silent.size > 0) logMsg('warn', 'relay: no client answered a ping, nothing was handed over', { asked: [...silent].map(wsId), waitedMs: waited })
-          go(picked, silent.size)
-          return
-        }
-        if (!asked.has(picked.client)) { asked.add(picked.client); pingClient(picked.client) }
-        if (answers(picked.client, askedAt) && (picked.client === first.client || waited >= FIRST_PICK_MS || silent.size === 0)) { go(picked, silent.size); return }
-        silent.add(picked.client)
-      }
-    }
-    look()
-  }
-
-  /** The relay's refusal, with why when a client was there but left the ping unanswered. */
-  function noneAnswers(contract: string, picked: ReturnType<typeof pickTrustedClient>, silent: number): string {
-    return noPrimaryError(contract, picked) + (silent > 0 ? ' (it did not answer a ping)' : '')
-  }
+  const { walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor, wsId, setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame } = deps
 
   // ── STT relay: bridge audio → the connected walnut server's local engine ──
   // The daemon has no transcription engine of its own. A bridge `stt` request
@@ -119,23 +66,20 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     // request straight back to the cloud). Normally there is exactly one: the
     // walnut server's DaemonConnection.
     const home = bridgeHomeOf(ws)
+    const target = pickTrustedClient(home).client
+    if (!target) {
+      return sendError(ws, id, 'stt: no transcription host connected')
+    }
     const relayId = ++sttRelayCounter
     const timer = setTimeout(() => {
       sttRelayPending.delete(relayId)
       sendError(ws, id, 'stt: transcription timed out')
     }, STT_RELAY_TIMEOUT_MS)
     sttRelayPending.set(relayId, { ws, id, timer, home })
-    whenAnswering(home, ({ client: target }) => {
-      if (!target) {
-        sttRelayPending.delete(relayId)
-        clearTimeout(timer)
-        return sendError(ws, id, 'stt: no transcription host connected')
-      }
-      logMsg('info', 'stt: relaying to transcription host', { relayId, format, audioB64Len: audio.length })
-      // `preview`: a live draft of a take still recording ('stt-preview-v1'), never kept.
-      // `noContext`: a clip of one short word, to be heard without the vocabulary (the web's stop word).
-      sendEvent(target, 'stt-request', { relayId, audio, format, language, ...(preview === true ? { preview: true } : {}), ...(noContext === true ? { noContext: true } : {}) })
-    })
+    logMsg('info', 'stt: relaying to transcription host', { relayId, format, audioB64Len: audio.length })
+    // `preview`: a live draft of a take still recording ('stt-preview-v1'), never kept.
+    // `noContext`: a clip of one short word, to be heard without the vocabulary (the web's stop word).
+    sendEvent(target, 'stt-request', { relayId, audio, format, language, ...(preview === true ? { preview: true } : {}), ...(noContext === true ? { noContext: true } : {}) })
   }
 
   function cmdSttResult(ws: W, id: number, cmd: Record<string, unknown>) {
@@ -314,8 +258,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
   let messageRelayCounter = 0
   const messageRelayPending = new Map<number, {
     ws: W; id: number; timer: ReturnType<typeof setTimeout>
-    /** The trusted client it was handed to (null: still asking one to answer), the request as sent, and how often it moved. */
-    target: W | null; request: Record<string, unknown>; hops: number
+    /** The trusted client it was handed to, the request as sent, and how often it moved. */
+    target: W; request: Record<string, unknown>; hops: number
     /** The Walnut whose bridge link asked ('' = an older server's link); a reroute keeps to it. */
     home: string
   }>()
@@ -365,6 +309,11 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     // request straight back to the cloud). Normally there is exactly one: the
     // walnut server's DaemonConnection.
     const home = bridgeHomeOf(ws)
+    const picked = pickTrustedClient(home)
+    const target = picked.client
+    if (!target) {
+      return sendError(ws, id, noPrimaryError('session.message: no primary server connected', picked))
+    }
     const relayId = ++messageRelayCounter
     const timer = setTimeout(() => {
       messageRelayPending.delete(relayId)
@@ -381,19 +330,9 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       // When he sent it, for one that waited on the companion (its clock); an older server ignores it.
       ...(cmd.person === true && typeof cmd.sentAt === 'number' ? { sentAt: cmd.sentAt } : {}),
     }
-    const pending = { ws, id, timer, target: null as W | null, request, hops: 0, home }
-    messageRelayPending.set(relayId, pending)
-    whenAnswering(home, (picked, silent) => {
-      const target = picked.client
-      if (!target) {
-        messageRelayPending.delete(relayId)
-        clearTimeout(timer)
-        return sendError(ws, id, noneAnswers('session.message: no primary server connected', picked, silent))
-      }
-      pending.target = target
-      logMsg('info', 'session.message: relaying to primary server', { relayId, sid: targetSid, messageId, to: wsId(target) })
-      sendEvent(target, 'message-request', request)
-    })
+    messageRelayPending.set(relayId, { ws, id, timer, target, request, hops: 0, home })
+    logMsg('info', 'session.message: relaying to primary server', { relayId, sid: targetSid, messageId, to: wsId(target) })
+    sendEvent(target, 'message-request', request)
   }
 
   function cmdMessageResult(ws: W, id: number, cmd: Record<string, unknown>) {

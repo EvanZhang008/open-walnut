@@ -239,11 +239,11 @@ sessionExtrasV1Router.post('/sessions/:id/controls', async (req: Request, res: R
           'The cloud companion answers in a fixed mode, so this chat\'s mode cannot be changed while it answers')
         return
       }
-      // A session its host runs and judges, the Mac away and the host linked: the host takes the
+      // A session its host runs and judges, the Mac away or silent and the host linked: the host takes the
       // mode (companion-host-rows.ts applyControlViaHost), as GET reads it.
-      const operated = await (await import('../../core/session-channel/companion-host-ops.js')).hostOperated(sessionId)
-      if (operated) {
-        const a = await (await import('../../core/session-channel/companion-host-rows.js')).applyControlViaHost(operated, body.id, body.value)
+      const route = await (await import('../../core/session-channel/companion-host-ops.js')).hostRoute(sessionId)
+      if (route.kind === 'operated') {
+        const a = await (await import('../../core/session-channel/companion-host-rows.js')).applyControlViaHost(route.t, body.id, body.value)
         res.status(a.status).json(a.body)
         return
       }

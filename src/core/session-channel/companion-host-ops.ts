@@ -53,7 +53,9 @@ import type { StoppedBy } from '../sessions/person-stop.js'
 const MAC_ALIAS = '__local__'
 /**
  * How long the Mac's own bridge may be gone (counted from its last heartbeat) before the Mac reads
- * as away: a bridge blip or a deploy's restart does not flip the paths (review L4). A restart the
+ * as away: a bridge blip or a deploy's restart does not hand over what the companion then does as the
+ * one in charge (review L4). An operation of a session its host runs itself does go to that host in a
+ * blip (hostRoute): the host is the one that carries it out either way, once. A restart the
  * Mac announced (its heartbeat's restartingMs) holds it longer, to that window's end.
  */
 export const MAC_BLIP_MS = 15_000

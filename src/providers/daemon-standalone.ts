@@ -1446,9 +1446,8 @@ function ledAway(client: ServerWebSocket<WsData>): boolean {
 /**
  * `home` is the Walnut whose bridge link the relay came in on: a named link's
  * relay goes only to that Walnut's server (servesBridgeHome); '' keeps the old pick.
- * `skip`: clients already found not to answer (daemon-bridge-relays.ts whenAnswering).
  */
-function pickTrustedClient(home = '', skip?: ReadonlySet<ServerWebSocket<WsData>>): { client: ServerWebSocket<WsData> | null; quiet: number; quietForMs: number | null } {
+function pickTrustedClient(home = ''): { client: ServerWebSocket<WsData> | null; quiet: number; quietForMs: number | null } {
   const now = Date.now()
   let fresh: ServerWebSocket<WsData> | null = null
   let suspect: ServerWebSocket<WsData> | null = null
@@ -1456,7 +1455,6 @@ function pickTrustedClient(home = '', skip?: ReadonlySet<ServerWebSocket<WsData>
   let quiet = 0
   for (const client of wsClients) {
     if (!isServerClient(client)) continue
-    if (skip?.has(client)) continue
     if (!servesBridgeHome(client, home)) continue
     const at = typeof client.data?.lastHeardAt === 'number' ? client.data.lastHeardAt : now
     const tier = trustedTier(client, now)
@@ -7728,8 +7726,7 @@ const { BRIDGE_FILE, bridgeLinks, bridgeFileFor, bridgeLinkOf, bridgeLinkFor, se
 
 // ── Bridge relays: STT, launch, control, message, mobile events (daemon-bridge-relays.ts) ──
 const bridgeRelays = createDaemonBridgeRelays({ walnutScope, gatewayClientHomes, pickTrustedClient, noPrimaryError, answersForOtherWalnut, bridgeHomeOf, bridgeLinkFor,
-  wsId, heardAtOf: (ws) => ws.data?.lastHeardAt, pingClient: (ws) => { try { ws.ping(String(Date.now())) } catch { /* closing */ } },
-  setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame })
+  wsId, setTimeout, clearTimeout, logMsg, sendOk, sendError, sendEvent, sendFrame })
 const { sttRelayPending, launchRelayPending, controlRelayPending, messageRelayPending, rerouteMessageRelays, cmdSttRelay, cmdSttResult, cmdLaunchRelay,
   cmdLaunchResult, cmdControlRelay, cmdControlResult, cmdMessageRelay, cmdMessageResult, cmdMobileEvent } = bridgeRelays
 

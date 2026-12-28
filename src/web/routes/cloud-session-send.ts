@@ -351,8 +351,9 @@ async function cloudSendOnce(
     }
     // The thread rides the frame: the leader files it there, its announce or not (daemon-connection.ts);
     // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
+    // When he sent it rides too: a Mac that slept on it reads it hours later, and what he did since stands.
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true } : {}), ...from,
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...box, ...(person ? { person: true, sentAt: acceptedAt } : {}), ...from,
     }, 50_000).catch((err: unknown) => {
       if (err instanceof BridgeOfflineError) throw err
       // Transport-level failure mid-relay (bridge WS died, request timer):
@@ -503,6 +504,14 @@ async function cloudSendOnce(
     const ops = await import('../../core/session-channel/companion-host-ops.js')
     const t = await ops.hostTakesNow(sessionId)
     if (t) {
+      // The Mac may be up, only its link to the host down: what it holds or ended is the sweep's to settle.
+      const { macSaysOfSend } = await import('../../core/send-direct-gate.js')
+      const said = await macSaysOfSend({ sessionId, messageId })
+      if (said !== 'free' && said !== 'unreachable' && await holdIt('the Mac has a word on it', { provablyUnsent: !relayedBefore, macLinkDown: true })) {
+        res.status(202).json(await held())
+        void drainBankedSends()
+        return
+      }
       const a = await queueOnHost(t, { sessionId, text, images: [], messageId, answerBy: order.answerBy, acceptedAt, ...heard })
       if (a.status >= 500 && await holdIt('its host did not take it yet', { provablyUnsent: !relayedBefore && !a.maybeTaken, macLinkDown: true })) {
         res.status(202).json(await held())

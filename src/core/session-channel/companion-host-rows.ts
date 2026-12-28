@@ -1,6 +1,6 @@
 /**
  * The cloud companion's reads and row actions of a session its host runs and judges, while the Mac
- * is away and the host is linked (companion-host-ops.ts hostOperated), each one answered in the
+ * is away and the host is linked (companion-host-ops.ts hostRoute), each one answered in the
  * Mac's own shape through the host's own routes (call frames on the listener link, listener-wire.ts
  * LISTENER_CALLS, checked there by the host's route table: its own session, the row its own):
  *
@@ -23,7 +23,7 @@
  * Queued; then the rows showed with actions that all failed. A host older than a call answers
  * `not_callable`: each function then returns null and the route answers as it did before.
  */
-import { callOperatedHost as call, hostError, NEEDS_UPDATE, hostOperated, type HostAnswer, type OperatedSession } from './companion-host-ops.js'
+import { callOperatedHost as call, hostError, NEEDS_UPDATE, hostRoute, type HostAnswer, type OperatedSession } from './companion-host-ops.js'
 import { callArgsOut } from './host-calls.js'
 import { listenerLinkOf } from './companion-listener.js'
 import type { RowCaller } from '../sessions/person-row-guard.js'
@@ -261,12 +261,12 @@ export async function applyControlViaHost(t: OperatedSession, id: unknown, value
 
 /**
  * A row action of `sid` on the companion: the operated session, or null when it is not one the
- * companion operates through a linked host now (the Mac answers, or the host's link is down): the
+ * companion operates through a linked host now (hostRoute: the Mac answers, or the host's link is down): the
  * route goes on as before (its relay to the Mac, or its 501), since no direct path is taken there.
  */
 async function operated(sid: string): Promise<{ t: OperatedSession } | null> {
-  const t = await hostOperated(sid)
-  return t ? { t } : null
+  const route = await hostRoute(sid)
+  return route.kind === 'operated' ? { t: route.t } : null
 }
 
 /**

@@ -37,8 +37,6 @@ function relays() {
     bridgeHomeOf: () => '',
     bridgeLinkFor: () => null,
     wsId: () => 1,
-    heardAtOf: () => Date.now(),
-    pingClient: () => {},
     setTimeout: ((fn: () => void) => ({ fn })) as unknown as typeof globalThis.setTimeout,
     clearTimeout: (() => {}) as typeof globalThis.clearTimeout,
     logMsg: () => {},

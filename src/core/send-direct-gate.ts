@@ -92,6 +92,16 @@ export async function askMacToWithdraw(
 }
 
 /**
+ * The Mac's word on a send about to go to its host's own queue instead: asked only while the Mac
+ * answers (leader/mac-heard.ts), so a Mac asleep costs nothing and one that is up, its link to the
+ * host down, still says that he removed the message there or that an earlier one waits.
+ */
+export async function macSaysOfSend(op: { opId?: string; sessionId: string; messageId: string }, timeoutMs = 3_000): Promise<MacVerdict> {
+  const { macAnswersNow } = await import('./leader/mac-heard.js');
+  return await macAnswersNow() ? askMacToWithdraw(op, timeoutMs) : 'unreachable';
+}
+
+/**
  * What the host's stream shows for some message ids. `complete`: the whole
  * stream was searched; `ordered`: the host's daemon writes a send's markers
  * inside the delivery (send-markers-v1). Both false for a tail read.
