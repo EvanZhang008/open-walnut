@@ -1838,8 +1838,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (opts.line && patch.state !== undefined) { if (patch.state !== cur.state) next.lineState = at; }
   else if (!keepsLine && (patch.state !== undefined || patch.close || patch.reopen)) delete next.lineState;
   if (handing && by !== 'human') next.needsAt = at;
-  // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered).
-  if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || next.state === 'answered')) delete next.snoozed;
+  // Real news takes a snooze off: the thread now waits on him (needs) or its result is in (answered). His own ends by what he has to
+  // read or choose, never by a state alone (news-ends-snooze.ts): done with no new words brought the card back before his time.
+  if (next.snoozed && next.state !== cur.state && (next.state === 'needs' || (next.state === 'answered' && !(eachMessageRead() && hisSnoozeRuns(next, at))))) delete next.snoozed;
   // One he set and that still runs is his: only he moves it or ends it (news took it off above).
   // Set on his words (`opts.snoozeSaidAt`, checked by the store: snooze-said.ts) it is his own too.
   const saidAt = opts.snoozeSaidAt, his = by === 'human' || !!saidAt;

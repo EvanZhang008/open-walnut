@@ -9,7 +9,8 @@
  * (thread-requests-replies.ts), one brought from another thread, one that stood on the card before his Snooze, what he marks unread himself, and
  * how a letter or Board choice ended when another task answered it for him: he reads that at the time he set; nor a summary (`none`,
  * the thread it is on: thread-covered.ts), which says again what stood there.
- * The snooze then goes as a move to needs or answered takes it off (threads-model.ts updateThread): nothing is due at its
+ * A state alone is none: done with no new words leaves his Snooze (2026-12-28, the user's lead: only its time, something new to read or
+ * choose, or he himself ends it). The snooze then goes as a move to needs takes it off (threads-model.ts updateThread): nothing is due at its
  * old time, so what he acknowledged since stays acknowledged and no session is woken.
  *
  * A snooze the node set is its own wait and stays: the card shows what he has to read over it (thread-view.ts snoozedNow).

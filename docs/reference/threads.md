@@ -3092,7 +3092,7 @@ unread stayed under Waiting with nobody told.
 - **News ends his snooze at once** (`news-ends-snooze.ts`, 2026-12-26): in the store's one write step, so every door is held to
   it: a thread_update, a card line, a decision, the report's question. News is a reply that write filed that is his to
   act on. Words that only tell him (wip, snoozed), a reply that grew in place, one brought from another card and his own Mark
-  unread are none, nor is a letter or Board choice another task answered for him. The snooze is taken off the card, so nothing is due at its old time. A wait the node set stays on the card,
+  unread are none, nor is a letter or Board choice another task answered for him, nor a state alone: done with no new words leaves it (2026-12-28). The snooze is taken off the card, so nothing is due at its old time. A wait the node set stays on the card,
   which shows him what he has to read over it.
 - **Only his own snooze puts a question of his aside** (`snoozedNow`, 2026-12-26): a wait a session or Walnut set hides
   neither the task's question on the card nor a decision a write left open. The card Walnut opens for a task's question waits

@@ -75,6 +75,10 @@ const QUIET: Record<string, (id: string) => Promise<unknown>> = {
   'a wip word': (id) => node(id, { state: 'working', reply: 'Halfway through the back bed.' }),
   'a snoozed word': (id) => node(id, { state: 'pending', reply: 'The back bed waits for the rain to stop.' }),
   'a latest line': (id) => node(id, { latest: 'Digging the back bed' }),
+  // A state alone is nothing to read or choose (2026-12-28).
+  'a wip state with no words': (id) => node(id, { state: 'working' }),
+  'done with no words': async (id) => { await node(id, { state: 'working' }); await node(id, { state: 'answered' }) },
+  'done with a line that says nothing is for him': async (id) => { await node(id, { state: 'working' }); await node(id, { state: 'answered', latest: 'The back bed is dug' }) },
   // The words he read already: the same reply, no news.
   'the same reply again': (id) => node(id, { reply: FIRST }),
   'a wip word filed under his message': (id) => answer(id, 'Halfway through the back bed.', 10, 'update', true),
