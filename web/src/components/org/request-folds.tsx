@@ -158,7 +158,7 @@ export function RunLine({ id, name, says, from }: { id: string; name: string; /*
   return (
     <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : says && <span className="org-request-state">{says}</span>}>
-        <span className="org-request-fold-name">{ICON_MORE}{name}</span>
+        <span className="org-request-fold-name"><span className="org-request-fold-icon">{ICON_MORE}</span>{name}</span>
       </DisclosureButton>
     </li>
   );
@@ -174,7 +174,7 @@ export function RunFold({ id, name, span, answer, says, onTurn, children }: { /*
   return (
     <div className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : answer || says ? <span className="org-request-state">{answer || says}</span> : span && <span className="org-request-when">{span}</span>}>
-        {answer ? name : <span className="org-request-fold-name">{ICON_MORE}{name}</span>}
+        {answer ? name : <span className="org-request-fold-name"><span className="org-request-fold-icon">{ICON_MORE}</span>{name}</span>}
       </DisclosureButton>
       {open && <div id={body} className="org-request-fold-body">{children}</div>}
     </div>

@@ -123,7 +123,7 @@
 :is(.org-request-earlier, .light-handled-key) .org-request-collapse { margin-inline-start: 8px; line-height: inherit; }
 .org-request-fold { min-width: 0; }
 .org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
-.org-request-fold-name > svg { margin-inline-end: 8px; vertical-align: middle; }
+.org-request-fold-icon { display: inline-flex; margin-inline-end: 8px; vertical-align: middle; }
 /* One line at every width, whatever he said or chose in it (2026-12-28, the user, over eight lines of his own replies on a folded row: "why so verbose"): its name first, then what stands at its end, cut where the row ends. */
 .org-request-fold-key > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .org-request-fold-key > .org-request-when { flex: 1 1 0; min-width: 0; margin-inline-start: 12px; text-align: end; overflow: hidden; white-space: nowrap; }
