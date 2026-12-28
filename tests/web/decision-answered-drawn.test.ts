@@ -224,8 +224,8 @@ describe.each(KINDS)('%s', (kind) => {
     await draw(withEnded(after, 'replied'), true)
     await openAll()
     const now = decision()
-    // Whether an answer is owed is the record's to say (thread-status5.ts unanswered): a letter's own answer is told by the letter, and nobody owes him one (2026-12-28).
-    const owed = !!words && kind !== 'a letter'
+    // Whether an answer is owed is the record's to say (thread-status5.ts unanswered), the same through every door: his words to a letter's decision said nothing once the page asked the record alone (2026-12-28).
+    const owed = !!words
     expect(after.status5?.unanswered?.length ?? 0, 'as served').toBe(owed ? 1 : 0)
     expect(now, 'drawn anew, the server says he answered').toMatchObject({ options: LABELS, details, off, picked, word: owed ? '' : 'Replied' })
     // The open one marks the option below; the line it folds to names it (withoutPick).

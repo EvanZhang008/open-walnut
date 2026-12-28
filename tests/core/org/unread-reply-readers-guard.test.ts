@@ -74,6 +74,7 @@ const DECIDING = new Map(SOURCES.filter((f) => DECIDING_CODE.test(f) && f !== FA
 
 /** Readers of the holding fact whose decision is not his sight, each with why. */
 const NOT_SIGHT: Record<string, string> = {
+  'src/core/org/thread-status5.ts > letterWordsWait': 'whether his words to a letter\'s decision still wait: not once the letter\'s own thread holds the answer; what of that answer he has not read is asked apart',
   'web/src/components/org/waits-on.ts > waitsOn': 'whether a question the server lists as unanswered has a real answer in the place answers had before replies, so its Request never says No reply yet over it; what he has not read is asked apart',
   'src/core/org/one-reply.ts > oneReplyOf': 'which answers are one reply (exchangesOf joins them): holding words and a result are never one reply; whether the joined exchange is unread for him stays the view\'s (exchangesOf known, unreadReplyOf)',
   'src/web/routes/org-threads-v1.ts > replacedHolds': 'the v1 mark of answers that are history (hold_replaced): a corrected answer that is holding words is left unmarked so the phone keeps its question owed, as heldOpen does; what is unread for him stays the view\'s',

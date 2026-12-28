@@ -38,7 +38,7 @@ import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
 import { cardHost, hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
-import { asksAnswer, handOffOf, holdReplaced, personsReply } from './thread-answer-facts.js';
+import { asksAnswer, handOffOf, hasOwnAnswer, holdReplaced, personsReply } from './thread-answer-facts.js';
 import { pickedIn } from './thread-picked.js';
 import { summaryAnswers } from './answered-since.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
@@ -178,6 +178,13 @@ function placesOf(byId: ReadonlyMap<string, Status5Thread['messages'][number]>, 
 
 const messagesById = (t: Status5Thread): Map<string, Status5Thread['messages'][number]> => new Map(t.messages.map((m) => [m.id, m]));
 
+/**
+ * His own words to a letter's decision wait as those to any other door's do, until the letter's own thread holds the answer (hasOwnAnswer)
+ * or the node says something after them (coveredIn). A letter's other words are the letter's to tell, and an option said alone asks for an
+ * act (2026-12-28: his typed answer to a letter lost "No reply yet" and its box went grey, with nobody having answered him). Pure.
+ */
+const letterWordsWait = (m: HisMessage): boolean => m.via === 'letter' && answeredAsk(m as never) !== undefined && !(m as { picked?: true }).picked && !hasOwnAnswer(m as never) && asksAnswer({ ...m, via: 'follow-up' });
+
 type RequestView = ReturnType<typeof requestsOf>[number];
 type HisMessage = Status5Thread['messages'][number];
 /** A message of his a request waits on, and which of its replies answer it. */
@@ -299,7 +306,7 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   let post: { asks: ThreadReply; item: Served5 } | undefined, postBox: Served5 | undefined;
   const wayOf = new Map(t.messages.map((m) => [m.id, (m as { delivery?: { state?: string } }).delivery?.state]));
   // An "ok, thanks" of his asks for nothing, so it waits for nothing; nor does one found later to have asked for nothing.
-  const asks = new Set(withBoxes ? t.messages.filter((m) => asksAnswer(m) && !(m as { asksNothing?: true }).asksNothing).map((m) => m.id) : []);
+  const asks = new Set(withBoxes ? t.messages.filter((m) => (asksAnswer(m) || letterWordsWait(m)) && !(m as { asksNothing?: true }).asksNothing).map((m) => m.id) : []);
   const requests = requestsOf(t);
   const isOnItsWay = (id: string) => { const way = wayOf.get(id); return way === 'pending' || way === 'claimed'; };
   const hisIn: ReturnType<typeof hisOf> = withBoxes ? hisOf(t, requests) : new Map();
