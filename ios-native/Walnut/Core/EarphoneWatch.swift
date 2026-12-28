@@ -11,7 +11,7 @@ final class EarphoneWatch {
         ) { note in
             let why = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
             let before = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
-            let fromThePhone = before.map(Self.isThePhone) ?? false
+            let fromThePhone = before.map { Self.isThePhone($0.outputs.map(\.portType)) } ?? false
             MainActor.assumeIsolated {
                 switch why {
                 case .oldDeviceUnavailable where !fromThePhone: gone()
@@ -30,10 +30,11 @@ final class EarphoneWatch {
     /// Off the main thread: the session answers through another process. No hardware is asked in a silent run.
     private nonisolated static func soundsFromThePhone() async -> Bool {
         guard !AudioSilence.isOn else { return false }
-        return await Task.detached { isThePhone(AVAudioSession.sharedInstance().currentRoute) }.value
+        return await Task.detached { isThePhone(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType)) }.value
     }
 
-    private nonisolated static func isThePhone(_ route: AVAudioSessionRouteDescription) -> Bool {
-        route.outputs.allSatisfy { $0.portType == .builtInSpeaker || $0.portType == .builtInReceiver }
+    /// A session that only records has no output to name: then the change itself says enough.
+    nonisolated static func isThePhone(_ outputs: [AVAudioSession.Port]) -> Bool {
+        !outputs.isEmpty && outputs.allSatisfy { $0 == .builtInSpeaker || $0 == .builtInReceiver }
     }
 }

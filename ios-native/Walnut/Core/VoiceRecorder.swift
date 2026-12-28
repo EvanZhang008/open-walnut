@@ -529,13 +529,14 @@ final class VoiceRecorder: NSObject {
     /// mode listens on instead of pausing on it.
     private(set) var lastTakeHadNoWords = false
 
-    /// The last take asked about was heard by nobody: the link was down or died under it, or the server had no
-    /// Mac or voice engine to ask (a 5xx). A refusal of the take itself (4xx) is not this.
-    private(set) var lastTakeGotNoAnswer = false {
-        didSet { if !lastTakeGotNoAnswer { lastServerNotice = nil } }
-    }
-    /// What the server said then, when it was a server that answered.
-    private(set) var lastServerNotice: String?
+    /// The last take asked about was heard by nobody: the link was down or died under it, or the server that
+    /// answered had no Mac to ask. A refusal, or a server with no voice engine, is not this: waiting changes nothing.
+    private(set) var lastTakeGotNoAnswer = false
+    /// Takes sent to be heard so far: a retry that asked for none (another box is uploading) adds none.
+    private(set) var asks = 0
+    /// The take being asked for waits for its Mac: no answer is not counted against it.
+    private var asksForWaiting = false
+    private static let macAwayCodes: Set<String> = ["stt_pending", "bridge_offline", "bridge_unavailable", "primary_unreachable"]
 
     /// `ahead`: the take's words when they were heard already (`VoiceHearAhead`), asked once its
     /// file is complete; nil from it and the take is transcribed whole.
@@ -789,7 +790,8 @@ final class VoiceRecorder: NSObject {
     ///
     /// `only`: that take and no other (one a call cut off).
     func retryPending(
-        userInitiated: Bool = true, includeRetired: Bool = false, only: String? = nil, now: Date = Date()
+        userInitiated: Bool = true, includeRetired: Bool = false, waiting: Bool = false, only: String? = nil,
+        now: Date = Date()
     ) async -> String? {
         guard canStart else { return nil }
         lastTakeGotNoAnswer = false
@@ -836,8 +838,10 @@ final class VoiceRecorder: NSObject {
         // It clears only when it actually recovers something (below).
         if userInitiated { errorMessage = nil }
         state = .transcribing
+        asksForWaiting = waiting
         var parts: [String] = []
         defer {
+            asksForWaiting = false
             VoiceRecordingStore.releaseDrain(owner: drainOwnerID)
             state = .idle
             refreshPending()
@@ -1008,6 +1012,7 @@ final class VoiceRecorder: NSObject {
         url: URL, id: String, trigger: AttemptTrigger = .liveTake
     ) async -> TranscribeOutcome {
         lastTakeGotNoAnswer = false
+        asks += 1
         do {
             guard let recording = store.recording(id: id) else {
                 throw VoiceRecordingStore.StoreError.recordingMissing
@@ -1095,9 +1100,8 @@ final class VoiceRecorder: NSObject {
             if error.isCancelled { return noteCancelled(id: id, trigger: trigger) }
             switch error {
             case .network: lastTakeGotNoAnswer = true
-            case .server(let status, _, _, _, _) where status >= 500:
-                lastTakeGotNoAnswer = true
-                lastServerNotice = Self.sentence(error.voiceNotice)
+            case .server(let status, let code, _, _, _):
+                lastTakeGotNoAnswer = status == 502 || status == 504 || Self.macAwayCodes.contains(code)
             default: break
             }
             return note(
@@ -1126,7 +1130,8 @@ final class VoiceRecorder: NSObject {
         _ kind: VoiceRetryPlan.FailureKind, id: String, message: String,
         userNotice: String?, trigger: AttemptTrigger, extra: [String: String] = [:]
     ) -> TranscribeOutcome {
-        store.noteAttempt(id: id, reason: "transcribe-failed", kind: kind, message: message)
+        store.noteAttempt(id: id, reason: "transcribe-failed", kind: kind, message: message,
+                          counts: !(asksForWaiting && lastTakeGotNoAnswer))
         // Re-read rather than recompute: the sidecar on disk is the only thing
         // the next drain will consult, so the message the user sees now and the
         // decision the drain makes later cannot disagree.
@@ -1170,7 +1175,7 @@ final class VoiceRecorder: NSObject {
     private func noteCancelled(id: String, trigger: AttemptTrigger) -> TranscribeOutcome {
         store.noteAttempt(
             id: id, reason: "background", kind: .cancelled,
-            message: "upload cancelled"
+            message: "upload cancelled", counts: !asksForWaiting
         )
         if trigger.isUserRetry {
             errorMessage = "Retry interrupted. Recording kept."

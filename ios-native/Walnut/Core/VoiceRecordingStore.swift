@@ -285,16 +285,17 @@ struct VoiceRecordingStore {
         }
     }
 
-    /// Failed attempts update diagnostics, never reset or replace saved text.
+    /// Failed attempts update diagnostics, never reset or replace saved text. `counts` false: a take that
+    /// waits for a Mac to answer and is asked for by itself, which must not wear out its retries.
     @discardableResult
     func noteAttempt(
         id: String, reason: String, kind: VoiceRetryPlan.FailureKind,
-        message: String, at: Date = Date()
+        message: String, counts: Bool = true, at: Date = Date()
     ) -> Bool {
         do {
             try update(id: id) { side in
                 side.reason = side.transcript == nil ? reason : "transcribed"
-                side.attempts += 1
+                if counts { side.attempts += 1 }
                 side.verdicts = VoiceRetryPlan.verdictCount(previous: side.verdicts, kind: kind)
                 side.lastError = message
                 side.lastErrorKind = kind.rawValue

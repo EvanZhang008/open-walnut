@@ -139,10 +139,14 @@ final class VoiceModeController {
     @ObservationIgnored var link = LinkWatch.shared
     /// How long after a failure a link that never went down is tried again.
     @ObservationIgnored var linkRetryAfter: TimeInterval = 5
-    /// How often the waiting takes were heard again since the newest of them, or since the link moved.
+    /// How often the waiting takes were asked for again since the link moved.
     @ObservationIgnored var lostTriesMade = 0
-    /// The line that says a take waits, as it stands in `keptNote`.
-    @ObservationIgnored var lostNote: String?
+    /// A sentence older than the one going out was left behind: they are told after it.
+    @ObservationIgnored var olderNotSent = false
+    /// Does anyone answer at all? A cheap question, before a take is asked for again.
+    @ObservationIgnored var serverAnswers: () async -> Bool = { await VoiceSpeed.serverAnswers() }
+    /// How long a take is heard before that is asked of its server.
+    @ObservationIgnored var answerPatience: TimeInterval = 10
     /// Retry is out: nothing starts to listen under it.
     @ObservationIgnored var retrying = false
     /// `shutDown` ran.
@@ -261,7 +265,7 @@ final class VoiceModeController {
     @ObservationIgnored private var sawTurnSinceSend = false
 
     /// Permission and question cards already announced, by request id.
-    @ObservationIgnored private var announcedRequests: Set<String> = []
+    @ObservationIgnored var announcedRequests: Set<String> = []
     /// Walnut coming back to the front (`appBecameActive`); removed by `shutDown`.
     @ObservationIgnored private var activeObserver: NSObjectProtocol?
     private let notifications: NotificationCenter
@@ -426,14 +430,17 @@ final class VoiceModeController {
             liveWords.freeze()
             let over = takeSaidOver
             takeSaidOver = nil
-            guard let text = await recorder.stopAndTranscribe(ahead: handsFree ? { [hearAhead] url in
+            let hanging = handsFree ? endWhenNobodyAnswers() : nil
+            let heard = await recorder.stopAndTranscribe(ahead: handsFree ? { [hearAhead] url in
                 await hearAhead.claim(takeURL: url, level: stillLevel)
-            } : nil) else {
+            } : nil)
+            let nobodyAnswered = await hanging?.end() ?? false
+            guard let text = heard else {
                 // The recorder kept the audio (or there was nothing to keep) and set
                 // its own sentence; the notice rows show it with Retry.
                 liveWords.clear()
                 if recorder.lastTakeHadNoWords { noteHeard("", over: over) }
-                if handsFree, recorder.errorMessage == nil || recorder.lastTakeHadNoWords {
+                if handsFree, !nobodyAnswered, recorder.errorMessage == nil || recorder.lastTakeHadNoWords {
                     // No words in it (a cough, a door, or a voice the engine missed): listen on,
                     // and say so beside it.
                     if recorder.lastTakeHadNoWords { noteNoWords(take: takeID, heldASound: heldASound) }
@@ -450,7 +457,7 @@ final class VoiceModeController {
                 cutHeldAnswer()
                 // It may hold words: nothing of the turn they stopped is read before it is heard.
                 stopWholeTurn()
-                if handsFree, !isClosed, recorder.lastTakeGotNoAnswer, let takeID,
+                if handsFree, !isClosed, nobodyAnswered || recorder.lastTakeGotNoAnswer, let takeID,
                    waitForTheLink(LostTake(id: takeID, ended: ended, paused: pausesIfEmpty, over: over)) { return }
                 // The recorder's own sentence says why.
                 keptNote = nil
@@ -467,6 +474,7 @@ final class VoiceModeController {
             }
             guard let words = await afterLostTakes(text) else { return }
             await deliver(words, pausesIfEmpty: pausesIfEmpty)
+            tellOlderNotSent()
         }
     }
 
@@ -496,11 +504,12 @@ final class VoiceModeController {
     func awaitNoMore() { awaitingAnswer = false }
 
     /// A saved take the person retried from the notice rows.
-    func deliverRecovered(_ text: String) async {
-        await deliver(text)
+    /// `waited`: said before whatever is unread now, so it ends none of that.
+    func deliverRecovered(_ text: String, waited: Bool = false) async {
+        await deliver(text, waited: waited)
     }
 
-    private func deliver(_ text: String, pausesIfEmpty: Bool = false) async {
+    private func deliver(_ text: String, pausesIfEmpty: Bool = false, waited: Bool = false) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             if handsFree {
@@ -513,10 +522,12 @@ final class VoiceModeController {
             notice = "No speech heard. Tap the mic and try again."
             return
         }
-        tellHeldCut()
-        // What they cut to say this is not read on.
-        stopWholeTurn()
-        forgetWhatItBegan()
+        if !waited || !notAloud {
+            tellHeldCut()
+            // What they cut to say this is not read on.
+            stopWholeTurn()
+            forgetWhatItBegan()
+        }
         if savesSends { sending = trimmed }
         saveUnsent()
         awaitingAnswer = true
@@ -790,6 +801,8 @@ final class VoiceModeController {
             // Never over a take: the person is talking. Replay reads it later.
             guard recorder.state == .idle, !notAloud else {
                 leave(row)
+                // Not read aloud, and nothing listened while it was awaited.
+                resumeIfQuiet()
                 return
             }
             speakingSoon = true

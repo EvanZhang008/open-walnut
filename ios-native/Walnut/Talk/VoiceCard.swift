@@ -41,7 +41,7 @@ final class VoiceLiveActivity: VoiceCard {
         let asked = Date(), inFront = WorkCardController.isInFront()
         enqueue {
             AppLog.info("voice-mode", "the card was told", [
-                "status": status.rawValue, "ms": String(Int(Date().timeIntervalSince(asked) * 1000)), "inFront": String(inFront),
+                "status": state.status.rawValue, "ms": String(Int(Date().timeIntervalSince(asked) * 1000)), "inFront": String(inFront),
             ])
         }
     }

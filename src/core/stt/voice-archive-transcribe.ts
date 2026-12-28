@@ -334,6 +334,10 @@ async function transcribe(id: string, language?: string): Promise<VoiceTranscrip
       const { installingNotice } = await import('../../web/routes/stt-v1.js')
       throw new VoiceArchiveError(503, 'stt_unavailable', installingNotice())
     }
+    // The Mac did not answer and could still hear it: the phone asks again by itself.
+    if (FOLLOWER && copied !== true) {
+      throw new VoiceArchiveError(503, 'stt_pending', 'Your Mac does not answer; your recording remains saved. Retry once it is back')
+    }
     const { chooseOpenAiHint } = await import('../../web/routes/stt-v1.js')
     const hint = chooseOpenAiHint(result.attempts)
     throw new VoiceArchiveError(503, 'stt_unavailable', `Transcription is unavailable; your recording remains saved${hint ? `. ${hint}` : ''}`)

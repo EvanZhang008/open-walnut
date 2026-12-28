@@ -556,14 +556,14 @@ describe('durable voice cloud copies', () => {
     expect(await transcribeVoiceRecording(record.id)).toMatchObject({ text: 'mac text' })
     expect(engine).not.toHaveBeenCalled()
   })
-  it('a hosted-only companion still says the service is unavailable when nothing can transcribe', async () => {
+  it('a companion with no engine of its own says the Mac may still hear it, while the Mac is away', async () => {
     await updateConfig({ stt: { engine: 'openai' } })
     const saved = process.env.OPENAI_API_KEY
     delete process.env.OPENAI_API_KEY
     try {
       const record = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'm4a' })
       link.connected = false
-      await expect(transcribeVoiceRecording(record.id)).rejects.toMatchObject({ status: 503, code: 'stt_unavailable' })
+      await expect(transcribeVoiceRecording(record.id)).rejects.toMatchObject({ status: 503, code: 'stt_pending' })
       expect((await voiceArchive.readAudio(record.id)).audio.toString()).toBe('speech')
     } finally { if (saved !== undefined) process.env.OPENAI_API_KEY = saved }
   })

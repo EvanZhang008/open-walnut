@@ -113,7 +113,13 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         let strip = element(app, "voicePanel.strip")
         let band = { [app = app!] in app.navigationBars.allElementsBoundByIndex.last!.frame.maxY...(strip.frame.minY - 8) }
         let last = element(app, "task.delete")
-        // Beside the rows, which are menus.
+        // A finger's quick swipe scrolls from anywhere, a row that is a menu too.
+        let top = element(app, "task.statusToggle")
+        let from = top.frame.minY
+        element(app, "task.detail.scroll").swipeUp()
+        waitStill(top, timeout: 5)
+        XCTAssertTrue(!top.exists || top.frame.minY < from - 40, "a quick swipe on the rows does not scroll the task page")
+        // The slow drags go beside the rows, which are menus.
         XCTAssertTrue(scrollList(app, last, band: band, x: 8) { distanceIntoBand($0, band()) }, "the panel's last row does not come up over the strip")
         attach(app, "\(look)-task-last-row")
         XCTAssertTrue(scrollList(app, project, up: true, band: band, x: 8) { distanceIntoBand($0, band()) }, "no way back up to the project")

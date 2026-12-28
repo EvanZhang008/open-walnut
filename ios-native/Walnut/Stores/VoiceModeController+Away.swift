@@ -27,6 +27,8 @@ extension VoiceModeController {
 
     func status(working: Bool, needsAnswer: Bool) -> VoicePanelStatus {
         if wasTaken { return .stopped }
+        // Nothing is said aloud, so the card says that it waits for them, also while it listens.
+        if notAloud, needsAnswer, phase == .listening { return .needsAnswer }
         return VoicePanelStatus(
             phase: phase, handsFree: handsFree, pausedByPerson: pausedByPerson,
             working: working, needsAnswer: needsAnswer)

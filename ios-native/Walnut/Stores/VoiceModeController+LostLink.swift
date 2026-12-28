@@ -6,7 +6,7 @@ import Foundation
 ///   a take gets no answer ──▶ it waits in order, voice mode listens on and says so
 ///   the link is back, nobody is talking, no send is out ──▶ each waiting take is heard again
 ///   their words ──▶ one message, oldest first, in front of anything said since
-///   still no answer ──▶ it waits on, asked again less and less often (`lostTries`)
+///   still no answer ──▶ it waits on, asked for again as soon as anyone answers
 ///   the server refuses one ──▶ it and those after it keep their row with Retry, as any other failure
 ///
 /// Never twice, and never what the person gave up (the user, 2026-12-28): Discard, Retry, Cancel and
@@ -38,10 +38,10 @@ extension VoiceModeController {
     static let sendsLostWithin: TimeInterval = 600
     /// A path that just came up often answers nothing yet.
     static let linkSettles: TimeInterval = 1
-    /// The waits between the tries on a link that never went down, as many times `linkRetryAfter`, then none:
-    /// a Mac asleep is back in a minute or in an hour. All are inside `sendsLostWithin`, and with the first
-    /// attempt under `VoiceRetryPlan.attemptCeiling`, so the row still says it is pending afterwards.
-    static let lostTries: [Double] = [1, 4, 16, 40]
+    static let olderNotSentLine = "Something you said earlier is not sent. It is kept in Walnut."
+    static let olderNotSentLineChinese = "\u{4E4B}\u{524D}\u{6709}\u{4E00}\u{53E5}\u{8FD8}\u{6CA1}\u{53D1}\u{51FA}\u{53BB}\u{FF0C}\u{5DF2}\u{7ECF}\u{5B58}\u{5728} Walnut \u{91CC}\u{3002}"
+    /// After the first try, this many times `linkRetryAfter` between two.
+    static let laterTries: Double = 6
     /// Nothing listens while a take is heard again. After the first time, not for a minute each.
     static let laterHearingLimit: TimeInterval = 20
 
@@ -50,7 +50,6 @@ extension VoiceModeController {
         guard !isTooOld(take) else { return false }
         AppLog.info("voice-mode", "a take waits for the link", ["id": take.id, "waiting": String(lostTakes.count + 1)])
         lostTakes.append(take)
-        lostTriesMade = 0
         recorder.errorMessage = nil
         followTheLink()
         awaitNoMoreOfTheCut()
@@ -65,6 +64,7 @@ extension VoiceModeController {
     func forgetLostTakes() {
         lostTakesRound += 1
         lostTakes = []
+        lostTriesMade = 0
         linkWait?.cancel()
         linkWait = nil
         dropLinkNote()
@@ -84,16 +84,10 @@ extension VoiceModeController {
         for i in lostTakes.indices { lostTakes[i].paused = false }
     }
 
-    /// Says that it waits and why: a server that answered says it best (its Mac asleep, no voice engine yet).
-    private func noteLost() {
-        lostNote = link.path?.isUp == false ? Self.noLinkNote
-            : recorder.lastServerNotice.map { "\($0) It is sent once it can be heard." } ?? Self.noAnswerNote
-        keptNote = lostNote
-    }
+    private func noteLost() { keptNote = link.path?.isUp == false ? Self.noLinkNote : Self.noAnswerNote }
 
     private func dropLinkNote() {
-        if keptNote == lostNote { keptNote = nil }
-        lostNote = nil
+        if keptNote == Self.noLinkNote || keptNote == Self.noAnswerNote { keptNote = nil }
     }
 
     /// Hears the waiting takes when the phone comes to a working path, or a little later on one that
@@ -105,8 +99,7 @@ extension VoiceModeController {
         linkWait?.cancel()
         let link = link
         var moves = link.moves, wasUp = link.isUp
-        var due = lostTriesMade < Self.lostTries.count
-            ? Date().addingTimeInterval(linkRetryAfter * Self.lostTries[lostTriesMade]) : .distantFuture
+        var due = Date().addingTimeInterval(lostTriesMade == 0 ? linkRetryAfter : linkRetryAfter * Self.laterTries)
         linkWait = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.stillWaits() else { return }
@@ -117,7 +110,16 @@ extension VoiceModeController {
                     self.noteLost()
                     due = Date().addingTimeInterval(Self.linkSettles)
                 }
-                if link.isUp, Date() >= due, self.mayHearLostTakes { return await self.sendLostTakes() }
+                if link.isUp, Date() >= due, self.mayHearLostTakes {
+                    // Nothing listens while a take is heard: not for a Mac that answers nobody.
+                    let answers = await self.serverAnswers()
+                    guard !Task.isCancelled else { return }
+                    if !answers {
+                        due = Date().addingTimeInterval(self.linkRetryAfter * 2)
+                    } else if self.stillWaits(), self.mayHearLostTakes {
+                        return await self.sendLostTakes()
+                    }
+                }
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
@@ -128,13 +130,26 @@ extension VoiceModeController {
     private func stillWaits() -> Bool {
         guard lostTakes.contains(where: isTooOld), isAppActive() || mayHearLostTakes else { return !lostTakes.isEmpty }
         lostTakes.removeAll(where: isTooOld)
-        guard lostTakes.isEmpty else { return true }
-        dropLinkNote()
-        if !isAppActive() {
+        if lostTakes.isEmpty { dropLinkNote() }
+        if !isAppActive(), goesOnAway {
             if recorder.state == .recording { yieldTake(reason: "gave way to a word on what was not sent") }
-            waitForTheirTap()
+            olderNotSent = true
+            tellOlderNotSent()
         }
-        return false
+        return !lostTakes.isEmpty
+    }
+
+    /// With Walnut in front its row says it.
+    func tellOlderNotSent() {
+        guard olderNotSent else { return }
+        olderNotSent = false
+        troubleSaidAgainFrom = .distantPast
+        _ = sayFromBehind(Self.olderNotSentLine, chinese: Self.olderNotSentLineChinese)
+    }
+
+    /// Ends the hearing of a take once nobody answers any more: a Mac that fell asleep holds it for minutes.
+    func endWhenNobodyAnswers() -> HangingTake {
+        HangingTake(after: answerPatience, answers: serverAnswers) { [recorder] in recorder.endTranscription() }
     }
 
     private func isTooOld(_ take: LostTake) -> Bool { Date().timeIntervalSince(take.ended) >= Self.sendsLostWithin }
@@ -157,7 +172,7 @@ extension VoiceModeController {
         guard let heard = await hearLostTakes() else { return resumeIfQuiet() }
         if heard.listensAgain { listensOnItsOwn = true }
         if !heard.words.isEmpty {
-            await deliverRecovered(heard.words.joined(separator: " "))
+            await deliverRecovered(heard.words.joined(separator: " "), waited: true)
         } else if heard.failed {
             waitForTheirTap()
         } else if !readWhatTheSoundStopped() {
@@ -172,6 +187,7 @@ extension VoiceModeController {
         guard handsFree, !lostTakes.isEmpty, !isClosed, !retrying else { return text }
         guard let heard = await hearLostTakes(before: text) else { return nil }
         if heard.listensAgain { listensOnItsOwn = true }
+        olderNotSent = heard.failed
         return (heard.words + [text]).joined(separator: " ")
     }
 
@@ -211,13 +227,14 @@ extension VoiceModeController {
                 lostTakes.removeFirst()
                 continue
             }
-            let words = await recorder.retryPending(includeRetired: true, only: next.id)
+            let asks = recorder.asks
+            let words = await recorder.retryPending(includeRetired: true, waiting: true, only: next.id)
             guard round == lostTakesRound else {
                 if let words { heard.words.append(words) }
                 break
             }
             let after = recorder.store.recording(id: next.id)
-            if words == nil, let after, after.attempts == take.attempts {
+            if words == nil, after != nil, recorder.asks == asks {
                 // Another box is uploading: this one was not asked about, so nothing of it failed.
                 recorder.errorMessage = nil
                 if Date() < limit {
@@ -241,7 +258,7 @@ extension VoiceModeController {
                 keptNote = Self.noWordsNote
             } else if after == nil {
                 recorder.errorMessage = nil
-            } else if text == nil, recorder.lastTakeGotNoAnswer || after?.lastErrorKind == .cancelled {
+            } else if text == nil, recorder.lastTakeGotNoAnswer || Date() >= limit {
                 recorder.errorMessage = nil
                 break
             } else {
@@ -260,6 +277,7 @@ extension VoiceModeController {
         }
         if heard.words.isEmpty { saveUnsent() }
         if heard.failed { lostTakes = [] }
+        if lostTakes.isEmpty { lostTriesMade = 0 }
         AppLog.info("voice-mode", "takes that waited for the link heard", [
             "withWords": String(heard.words.count), "failedAgain": String(heard.failed), "stillWait": String(lostTakes.count),
         ])
@@ -271,5 +289,36 @@ extension VoiceModeController {
         let known = words + [text].compactMap(\.self)
         sending = known.isEmpty ? nil : known.joined(separator: " ")
         saveUnsent()
+    }
+}
+
+/// Watches a take being heard, and gives it up once its server answers nobody.
+@MainActor
+final class HangingTake {
+    private var gaveUp = false
+    private var watch: Task<Void, Never>?
+
+    init(after patience: TimeInterval, answers: @escaping () async -> Bool, giveUp: @escaping @MainActor () -> Void) {
+        watch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(patience))
+            // Twice in a row: one question can be lost on a link that works.
+            while !Task.isCancelled {
+                var silent = await !answers()
+                if silent, !Task.isCancelled { silent = await !answers() }
+                if silent { break }
+                try? await Task.sleep(for: .seconds(patience / 2))
+            }
+            while !Task.isCancelled {
+                self?.gaveUp = true
+                giveUp()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    /// The take ended. True: it was given up.
+    func end() -> Bool {
+        watch?.cancel()
+        return gaveUp
     }
 }

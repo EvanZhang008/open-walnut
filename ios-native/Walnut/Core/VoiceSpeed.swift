@@ -31,6 +31,12 @@ enum VoiceSpeed {
     private static var asking = false
     private static var askAgain = false
 
+    /// Anyone answers, whatever the answer is. In a demo and in unit tests nobody has to.
+    static func serverAnswers() async -> Bool {
+        guard AppConfig.isConfigured, !DemoMode.isActive, !InstallMarker.isHostedUnitTestProcess else { return true }
+        return await WalnutAPI().answers()
+    }
+
     /// Ask the server; nothing waits for it. At most once in 3 s, except where it may just have been changed
     /// (`fresh`: the session went on after a tool call).
     static func learn(fresh: Bool = false, now: Date = Date()) {
@@ -61,6 +67,13 @@ extension WalnutAPI {
         let speed: Double?
         /// A server that names none reads as the voice makes it.
         var times: Double { min(1.5, max(0.5, speed ?? 1)) }
+    }
+
+    func answers() async -> Bool {
+        do {
+            let _: VoiceSpeedStatus = try await send("GET", "/voice/status", body: Optional<String>.none, timeout: 4)
+            return true
+        } catch APIError.network { return false } catch { return !Task.isCancelled }
     }
 
     /// Nil: no answer.

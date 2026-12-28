@@ -202,4 +202,53 @@ final class VoiceEarphonesTests: XCTestCase {
         defer { session.end() }
         XCTAssertTrue(session.voice.notAloud)
     }
+
+    /// A session that only records names no output, so the route says nothing about the earphones.
+    func testARouteWithNoOutputIsNotThePhone() {
+        XCTAssertFalse(EarphoneWatch.isThePhone([]))
+        XCTAssertTrue(EarphoneWatch.isThePhone([.builtInSpeaker]))
+        XCTAssertFalse(EarphoneWatch.isThePhone([.bluetoothA2DP]))
+    }
+
+    /// Nothing is said aloud, so its card says what waits for them, while it listens too.
+    func testTheCardSaysThatAnAnswerIsWaitedFor() async {
+        let p = await listening()
+        defer { p.end() }
+        XCTAssertEqual(p.voice.status(working: true, needsAnswer: true), .listening)
+        SilentRoom.earphones(out: true)
+        XCTAssertEqual(p.voice.status(working: true, needsAnswer: true), .needsAnswer)
+    }
+
+    /// What they said before the answer goes out late: it ends nothing of that answer.
+    func testWordsThatWaitedForTheMacKeepTheAnswer() async {
+        let p = await outWhileReading()
+        defer { p.end() }
+        await p.voice.deliverRecovered("turn on the lights", waited: true)
+        XCTAssertEqual(p.sent, ["turn on the lights"])
+        XCTAssertEqual(p.cuts, [])
+        await p.voice.readAloud(why: "test")
+        await waitUntil("reading on") { p.room.said.count == 2 }
+        assertGoesOnFromASentence(p)
+    }
+
+    /// The answer being read is newer than one that waited unread before.
+    func testTheNewerAnswerIsTheOneReadOn() async {
+        let p = await listening()
+        defer { p.end() }
+        SilentRoom.earphones(out: true)
+        p.answer("The kettle is on.")
+        try? await Task.sleep(for: .milliseconds(300))
+        // Earphones in while they talk: it is not read then.
+        p.room.talk(SilentRoom.words(seconds: 2))
+        await waitUntil("hearing them") { p.voice.takeHeardSpeech }
+        SilentRoom.earphones(out: false)
+        await waitUntil("sent") { !p.sent.isEmpty }
+        p.room.earphonesOut = 2
+        p.answer("The kettle is on.", then: answer)
+        await waitUntil("the earphones out again") { p.voice.notAloud }
+        let before = p.room.said.count
+        await p.voice.readAloud(why: "test")
+        await waitUntil("reading on") { p.room.said.count == before + 1 }
+        assertGoesOnFromASentence(p)
+    }
 }

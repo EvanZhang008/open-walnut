@@ -87,7 +87,8 @@ struct VoiceCardButtons: View {
             if notAloud {
                 Button(intent: VoiceReadAloudIntent()) { face(VoiceNotAloud.button, icon: "speaker.wave.2").frame(minHeight: 30) }
             }
-            Button(intent: VoiceModeOffIntent()) { face("Turn off voice", icon: "mic.slash").frame(minHeight: 30) }
+            Button(intent: VoiceModeOffIntent()) { face(notAloud ? "Turn off" : "Turn off voice", icon: "mic.slash").frame(minHeight: 30) }
+                .accessibilityLabel("Turn off voice")
         }
         .tint(.gray) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
         .buttonStyle(.borderedProminent) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens

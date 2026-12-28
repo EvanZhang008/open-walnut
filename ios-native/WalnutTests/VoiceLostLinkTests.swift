@@ -198,25 +198,71 @@ final class VoiceLostLinkTests: XCTestCase {
         XCTAssertNil(p.voice.keptNote)
     }
 
-    /// A Mac away for good is not asked for ever, and after ten minutes the take is a kept one with Retry.
-    func testTheTriesComeToAnEnd() async {
+    /// However long the Mac is away, the take keeps its retries: its row never says it cannot be transcribed.
+    func testAskingAgainAndAgainWearsNothingOut() async {
         let p = await listeningPhone()
         defer { p.end() }
         await loseTakes(on: p)
-        p.voice.linkRetryAfter = 0.02
+        p.voice.linkRetryAfter = 0.05
         p.loses = 100
         p.link.pathChanged(SilentPhone.cellular)
-        let tries = 1 + VoiceModeController.lostTries.count
-        await waitUntil("every try made", seconds: 40) { p.takes.count == tries }
-        try? await Task.sleep(for: .seconds(2))
-        XCTAssertEqual(p.takes.count, tries)
-        XCTAssertEqual(p.voice.lostTakes.count, 1, "it goes on waiting for the link to move")
-        XCTAssertEqual(p.voice.phase, .listening)
-        p.voice.lostTakes = p.voice.lostTakes.map { .init(id: $0.id, ended: Date().addingTimeInterval(-VoiceModeController.sendsLostWithin)) }
-        await waitUntil("given up") { p.voice.lostTakes.isEmpty }
-        XCTAssertNil(p.voice.keptNote)
+        await waitUntil("asked ten times", seconds: 60) { p.takes.count >= 10 }
+        XCTAssertEqual(p.recorder.store.recording(id: p.voice.lostTakes[0].id)?.attempts, 1)
         await p.recorder.recountPending()
         XCTAssertEqual(p.recorder.pendingCount, 1)
+        p.loses = 0
+        await waitUntil("sent") { !p.sent.isEmpty }
+        XCTAssertEqual(p.sent, ["turn on the lights"])
+    }
+
+    /// Nothing listens while a take is heard, so it is asked for only once somebody answers.
+    func testWhileNobodyAnswersItListensAndAsksForNothing() async {
+        let p = await listeningPhone()
+        defer { p.end() }
+        var up = false, questions = 0
+        p.voice.serverAnswers = { questions += 1; return up }
+        p.voice.linkRetryAfter = 0.1
+        await loseTakes(on: p)
+        p.link.pathChanged(SilentPhone.cellular)
+        await waitUntil("asked whether anyone is there") { questions >= 4 }
+        XCTAssertEqual(p.takes.count, 1)
+        XCTAssertEqual(p.voice.phase, .listening)
+        XCTAssertEqual(p.voice.keptNote, VoiceModeController.noAnswerNote)
+        up = true
+        await waitUntil("sent") { !p.sent.isEmpty }
+        XCTAssertEqual(p.takes.count, 2)
+    }
+
+    /// The Mac falls asleep with a take in its hands: it is not held for minutes.
+    func testATakeNobodyAnswersIsLetGoAndSentLater() async {
+        let p = await listeningPhone()
+        defer { p.end() }
+        var up = false
+        p.voice.serverAnswers = { up }
+        p.voice.answerPatience = 0.3
+        p.voice.linkRetryAfter = 0.2
+        p.hearsAfter = .seconds(60)
+        p.room.talk(SilentRoom.words(seconds: 1.5))
+        await waitUntil("waits") { p.voice.lostTakes.count == 1 }
+        await waitUntil("listening on") { p.voice.phase == .listening }
+        XCTAssertEqual(p.sent, [])
+        p.hearsAfter = .zero
+        up = true
+        await waitUntil("sent") { !p.sent.isEmpty }
+        XCTAssertEqual(p.sent, ["turn on the lights"])
+    }
+
+    /// Ten minutes with Walnut left: they were told it goes out by itself, so that is taken back.
+    func testGivenUpWithWalnutLeftIsSaid() async {
+        let p = await listeningPhone()
+        defer { p.end() }
+        p.leave()
+        await loseTakes(on: p)
+        await waitUntil("listening on") { p.voice.phase == .listening }
+        p.voice.lostTakes = p.voice.lostTakes.map { .init(id: $0.id, ended: Date().addingTimeInterval(-VoiceModeController.sendsLostWithin)) }
+        await waitUntil("told") { p.room.said.last == VoiceModeController.olderNotSentLine }
+        await waitUntil("listening on") { p.voice.phase == .listening }
+        XCTAssertEqual(p.voice.lostTakes, [])
         XCTAssertEqual(p.sent, [])
     }
 
@@ -387,18 +433,18 @@ final class VoiceLostLinkTests: XCTestCase {
     // MARK: - A server that answers
 
     /// A server that answers with an error is not a lost link: he is told as before.
-    /// The server answers for a Mac asleep: the take waits, and the line is the server's own.
+    /// The server answers for a Mac that does not: the take waits.
     func testAServerWithNoMacToAskKeepsItWaiting() async {
         let p = await listeningPhone()
         defer { p.end() }
         let hears = p.recorder.uploadOverride
-        p.voice.linkRetryAfter = 1
+        p.voice.linkRetryAfter = 0.2
         p.recorder.uploadOverride = { _ in
-            throw APIError.server(status: 503, code: "stt_unavailable", message: "Your Mac is asleep", serverHash: nil, serverContent: nil)
+            throw APIError.server(status: 503, code: "stt_pending", message: "Your Mac does not answer", serverHash: nil, serverContent: nil)
         }
         p.room.talk(SilentRoom.words(seconds: 1.5))
         await waitUntil("waits") { p.voice.lostTakes.count == 1 }
-        XCTAssertTrue(p.voice.keptNote?.hasPrefix("Your Mac is asleep.") == true, p.voice.keptNote ?? "no line")
+        XCTAssertEqual(p.voice.keptNote, VoiceModeController.noAnswerNote)
         XCTAssertNil(p.recorder.errorMessage)
         XCTAssertTrue(p.voice.listensOnItsOwn)
         p.recorder.uploadOverride = hears
@@ -407,9 +453,11 @@ final class VoiceLostLinkTests: XCTestCase {
         XCTAssertNil(p.voice.keptNote)
     }
 
-    /// A refusal of the take itself, or of this phone, is told at once.
+    /// A refusal of the take or of this phone, and a server with no voice engine, are told at once.
     func testARefusalDoesNotWait() async {
-        for error in [APIError.unauthorized, .server(status: 413, code: "too_large", message: "too large", serverHash: nil, serverContent: nil)] {
+        for error in [APIError.unauthorized,
+                      .server(status: 503, code: "stt_unavailable", message: "No engine", serverHash: nil, serverContent: nil),
+                      .server(status: 413, code: "too_large", message: "too large", serverHash: nil, serverContent: nil)] {
             let p = await listeningPhone()
             p.recorder.uploadOverride = { _ in throw error }
             p.room.talk(SilentRoom.words(seconds: 1.5))
