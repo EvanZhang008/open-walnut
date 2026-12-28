@@ -489,12 +489,18 @@ export function cutToFit(value: unknown, max: number, whole?: string): unknown {
   // An outside-data frame's reading note goes after the data it is about, never before.
   const first = new Set(['id', 'ok', 'outcome', 'next', 'ref', 'error', 'code', '_cut', ...(root.note === OUTSIDE_DATA_NOTE ? ['note'] : [])])
   const rest = Object.keys(root).filter((k) => !first.has(k))
-  let left = 0
-  while (size(root) > max && rest.length) {
+  const told = root._cut as Record<string, unknown>
+  for (let left = 1; size(root) > max && rest.length; left++) {
     delete root[rest.pop()!]
-    left++
+    told.keys_left_out = left
   }
-  if (left) (root._cut as Record<string, unknown>).keys_left_out = left
+  // Only the answer's own sentences and this note are left (a receipt with a small cap): the note's list
+  // of what was cut goes before they do (2026-12-28: agent_memory_write answered 818 characters of its 800).
+  if (size(root) > max) {
+    delete told.fields
+    delete told.more_fields
+    told.fields_cut = cuts.size
+  }
   return root
 }
 

@@ -19,9 +19,11 @@ import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src
 import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 import { definePluginOp, removePluginOps } from '../../../src/ops/index.js'
 import { getOp, opNames } from '../../../src/ops/registry.js'
-import { ANSWER_CEILING_CHARS, answerPolicy } from '../../../src/ops/answer.js'
+import { ANSWER_CEILING_CHARS, agentAnswer, answerPolicy, answersWhole, cutToFit } from '../../../src/ops/answer.js'
+import { answerSize } from '../../../src/lib/tool-answer-size.js'
 
 const HOUR = 3_600_000
+const text6k = () => 'a line of the file. '.repeat(300)
 const SID = '7c2e9a10-4b6d-4f1e-8a3b-5d9c0e1f2a3b'
 let dir: string
 
@@ -54,6 +56,55 @@ describe('a watch and an op\'s own answer cap', () => {
     expect(names.filter((n) => sizeNotes(n, HOUR).length)).toEqual([])
     expect(names.filter((n) => !sizeNotes(n, 3 * HOUR).length)).toEqual([])
     expect(DEFAULT_CHECKS).not.toHaveProperty('max_answer_chars')
+  })
+
+  // 2026-12-28, an hour after the limit became the op's own: agent_memory_write answered 818 characters of
+  // its 800. The cutter counted keys it left out after it had measured, and 800 had no room for a
+  // receipt's two sentences and its note. An op whose answers cannot hold its cap fails every watch on it.
+  it('every op holds its answers to its own cap, whatever they carry, on both surfaces', () => {
+    let seed = 11
+    const rnd = (n: number) => { seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff; return (seed >> 8) % n }
+    const words = ['line', 'memory', '"quoted"', '\u4e2d\u6587\u5b57', 'a/b.ts:12', '\n- item', '`code`']
+    const text = (n: number) => { let s = ''; while (s.length < n) s += `${words[rnd(words.length)]} `; return s.slice(0, n) }
+    const lens = [40, 150, 290, 700, 3_000]
+    const value = [
+      () => text(lens[rnd(5)]!),
+      () => Array.from({ length: rnd(30) }, () => ({ id: text(20), text: text(lens[rnd(4)]!) })),
+      () => ({ text: text(lens[rnd(5)]!), at: '2026-12-28' }),
+    ]
+    const over: string[] = []
+    for (const name of opNames()) {
+      const op = getOp(name)!
+      if (answersWhole(op, {})) continue
+      for (let i = 0; i < 6; i++) {
+        const result = {
+          id: SID, task_id: SID, title: text(rnd(120) + 5), ...Object.fromEntries(Array.from({ length: rnd(14) }, (_, f) => [`field_${f}`, value[rnd(3)]!()])),
+          outcome: text(lens[rnd(5)]!), next: text(lens[rnd(4)]!),
+        }
+        for (const surface of ['mcp', 'cli'] as const) {
+          const { size } = answerSize(agentAnswer(op, {}, result, false, surface), surface)
+          if (size > answerPolicy(op).max) over.push(`${name} ${surface} ${size} of ${answerPolicy(op).max}`)
+        }
+      }
+    }
+    expect(over).toEqual([])
+  })
+
+  it('the count of keys left out and the list of cuts are inside the cap too', () => {
+    const wide = { outcome: 'o'.repeat(280), next: 'n'.repeat(110), ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`key_${i}`, 'v'.repeat(30 + i)])), body: { text: 'x'.repeat(5_000) } }
+    const over: string[] = []
+    for (let max = 640; max <= 1_200; max++) {
+      const size = JSON.stringify(cutToFit(wide, max, 'agent_memory_read {}')).length
+      if (size > max) over.push(`${size} of ${max}`)
+    }
+    expect(over).toEqual([])
+  })
+
+  it('a memory write\'s receipt leaves out the file and keeps every line it says was left out', () => {
+    const dropped = ['Never push on a Friday.', 'The owner of the parser is the search task.']
+    const outcome = `MEMORY.md of "x" replaced: 5,900 of 6k characters. It left out: ${dropped.map((d) => `"${d}"`).join('; ')}.`
+    const got = agentAnswer(getOp('agent_memory_write')!, {}, { task_id: SID, memory: { text: text6k() }, dropped, left_out: 2, outcome, next: 'Put back what is still valid.' }, false, 'mcp')
+    expect(got).toEqual({ task_id: SID, left_out: 2, outcome, next: 'Put back what is still valid.' })
   })
 
   it('the browser answer that rang in real use passes, and a number the watch names still wins', () => {
