@@ -95,22 +95,9 @@ final class OrgDecisionStagesTests: XCTestCase {
     func testASecondPickShowsAtOnceAndStands() throws {
         let look = OrgLightCard.Visit(), pressed = Date(), t = try row("3", "asks", "asked")
         var stays = OrgAckStay.Stays()
-        func card(_ live: OrgThread, _ sent: [OrgThreadSent]) throws -> OrgLightCard {
-            stays.settle([live])
-            let t = try XCTUnwrap(stays.drawn([live]).first), sent = OrgThreadSent.standing(sent, on: t, live: live)
-            let boxes = OrgThreadBoxes.of(t, shared: [], decision: true, now: pressed, byReply: true, sent: sent, aside: true)
-            var x = OrgLightCard.Input(thread: t, boxes: boxes, now: pressed, sent: sent, visit: look)
-            x.stay.chose = stays.choseWord(t.id, box: true)
-            x.place = .init(lines: [], shown: Set((boxes.open + [boxes.decision].compactMap { $0 }).map(\.key)))
-            return OrgLightCard.of(x)
-        }
+        func card(_ live: OrgThread, _ sent: [OrgThreadSent]) throws -> OrgLightCard { try light(live, &stays, sent, look) }
         func waiting(_ c: OrgLightCard) -> [OrgLightCard.Row] { c.rows.filter { $0.state == .decides } }
-        func pick(_ r: OrgLightCard.Row, _ option: Int, key: String) throws -> OrgThreadSent {
-            let o = try XCTUnwrap(r.decision?.options[option])
-            var s = OrgThreadSent(o.label, on: t, ref: nil, says: OrgLightCard.on(r.box, of: t, option: o, visit: look.id), now: pressed)
-            s.key = key
-            return s
-        }
+        func pick(_ r: OrgLightCard.Row, _ option: Int, key: String) throws -> OrgThreadSent { try press(r, option, key: key, on: t, look) }
         XCTAssertEqual(waiting(try card(t, [])).count, 2)
         let first = try XCTUnwrap(waiting(try card(t, [])).first { $0.decision?.cards == true })
         stays.choose(t, word: OrgAckStay.choseWord("Yes"), owed: true, at: pressed)
@@ -126,6 +113,76 @@ final class OrgDecisionStagesTests: XCTestCase {
             XCTAssertEqual(answered?.state.ended?.word, "Chose No", says)
             XCTAssertEqual(answered?.state.ended?.chosen, "o2", says)
         }
+    }
+
+    /// Another option is his while the agent wrote nothing after his pick, by the server's own rule (src/core/org/thread-repick.ts).
+    func testAnotherOptionIsHisTillTheAgentWrites() throws {
+        let hedge = "ask-73w5m5", path = "ask-mugfip", t = try row("3", "asks", "after-the-second-pick"), late = "2099-01-01T00:00:00.000Z"
+        XCTAssertEqual(OrgThreadRepick.place(hedge, on: t), .init(re: "opener", at: nil, reply: "A2"))
+        XCTAssertEqual(OrgThreadRepick.place(path, on: t), .init(re: "opener", at: nil, reply: "A4"))
+        XCTAssertNil(OrgThreadRepick.place(hedge, on: try row("3", "asks", "asked")), "he picked nothing yet")
+        XCTAssertNil(OrgThreadRepick.place(hedge, on: try row("3", "asks", "after-the-first-pick")), "another question of the card waits")
+
+        func with(_ change: (inout OrgThread) -> Void) -> OrgThreadBoxes.Ref? { var t = t; change(&t); return OrgThreadRepick.place(hedge, on: t) }
+        func reply(by: String?) -> OrgThreadReply { .init(id: "rp-000000000009", name: "A9", at: late, text: "It is cut.", kind: "update", by: by) }
+        let stood = t.opener?.replies?.list ?? [], asker = try XCTUnwrap(stood.first { $0.askId == hedge }?.by)
+        XCTAssertNil(with { $0.opener?.replies = .init(stood + [reply(by: asker)]) }, "the agent wrote a reply")
+        XCTAssertNil(with { $0.opener?.replies = .init(stood + [reply(by: nil)]) }, "words with no writer are the agent's")
+        XCTAssertNotNil(with { $0.opener?.replies = .init(stood + [reply(by: "task:another")]) }, "another task's words are no act on it")
+        XCTAssertNil(with { $0.updatedAt = late; $0.by = asker }, "the agent wrote where it stands")
+        XCTAssertNotNil(with { $0.updatedAt = late; $0.by = "human" }, "he did something else to the card")
+        XCTAssertNil(with { $0.replyAt = late }, "the agent wrote the card's words")
+        XCTAssertNil(with { $0.closed = .init(how: "done", at: late, by: "human") })
+        XCTAssertNil(with { t in for i in t.messages.indices { t.messages[i].via = "letter" } }, "a letter holds it")
+    }
+
+    /// He changes his pick: the new one reads "Chose" at once, no choice moves or goes, and it goes to the reply that asks it.
+    /// Refused, the first stands again and says so. Once the agent wrote, no other can be pressed. In a card drawn as at his press.
+    func testAChangedPickShowsAtOnceAndARefusedOneGoesBack() throws {
+        var look = OrgLightCard.Visit(), stays = OrgAckStay.Stays()
+        let asked = try row("3", "asks", "asked"), live = try row("3", "asks", "after-the-second-pick")
+        let before = try light(asked, &stays, [], look).rows.filter { $0.state == .decides }
+        stays.choose(asked, word: OrgAckStay.choseWord("Yes"), owed: true, at: Date())
+        for r in before {
+            let first = try press(r, 0, key: "k-1", on: asked, look)
+            func now(_ live: OrgThread, _ sent: [OrgThreadSent]) throws -> OrgLightCard.Row {
+                try XCTUnwrap(try light(live, &stays, sent, look).rows.first { $0.box.key == r.box.key })
+            }
+            XCTAssertNil(try now(asked, [first]).change, "the server has no pick of his yet")
+            let one = try now(live, [first]), to = try XCTUnwrap(one.change, "no other can be pressed: \(r.name)")
+            XCTAssertEqual(one.state.ended?.chosen, "o1")
+            let two = try now(live, [first, try press(one, 1, key: "k-2", on: asked, look)])
+            XCTAssertEqual(two.state.ended?.chosen, "o2", "his second press does not show")
+            XCTAssertEqual(two.state.ended?.word, "Chose No")
+            XCTAssertEqual(two.decision, one.decision, "a choice moved")
+
+            let body = WalnutAPI.ThreadFollowUpBody(text: "No", images: nil, messageId: "m-1", threadId: live.id, threadRe: to.re, threadReAt: to.at, threadReplies: to.reply)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: String])
+            XCTAssertEqual(sent, ["text": "No", "messageId": "m-1", "threadId": live.id, "threadRe": "opener", "threadReplies": r.decision?.cards == true ? "A2" : "A4"])
+
+            look.refused = [OrgLightCard.drawn(r.box, asked)]
+            let back = try now(live, [first])
+            XCTAssertEqual(back.state.ended?.chosen, "o1", "the first does not stand again")
+            XCTAssertEqual(back.state.ended?.refused, true)
+            look.refused = []
+
+            var wrote = live
+            wrote.messages[0].answer = .init(text: "On it.", at: "2099-01-01T00:00:00.000Z", interim: true)
+            XCTAssertNil(OrgThreadRepick.place("ask-73w5m5", on: wrote))
+        }
+    }
+
+    /// On a page made anew his changed pick is the question's one word: neither pick is a line of his own.
+    func testAPickHeChangedIsNoLineOfHisOwn() throws {
+        var t = try row("3", "asks", "after-the-second-pick")
+        let first = try XCTUnwrap(t.messages.first { $0.text == "Yes" }?.id)
+        let changed = #"{"id":"tm-aaaa02","at":"2026-12-27T14:38:00.000Z","text":"No","re":"opener","inBox":true,"repick":{"was":"Yes","options":["Yes","No"],"askId":"ask-73w5m5"}}"#
+        XCTAssertEqual(OrgThreadRepick.over(t), [])
+        t.messages.append(try JSONDecoder().decode(OrgThreadMessage.self, from: Data(changed.utf8)))
+        XCTAssertEqual(OrgThreadRepick.over(t), [first, "tm-aaaa02"])
+        // With words or a picture of his it is more than a pick.
+        t.messages[t.messages.count - 1].images = ["a.png"]
+        XCTAssertEqual(OrgThreadRepick.over(t), [first])
     }
 
     /// He answered it on another card: this one says so, what he chose and where, asks nothing and has no key to press.
@@ -261,6 +318,24 @@ final class OrgDecisionStagesTests: XCTestCase {
     private func asking(_ t: OrgThread) -> [String] { drawn(t).open.filter { $0.ack != nil }.compactMap(\.text) }
     private func drawn(_ t: OrgThread) -> OrgThreadBoxes.Boxes {
         OrgThreadBoxes.of(t, shared: [], decision: t.state == "needs", now: Date(), byReply: true)
+    }
+
+    /// The lighter page's card of `live`, held as his presses in `stays` hold it.
+    private func light(_ live: OrgThread, _ stays: inout OrgAckStay.Stays, _ sent: [OrgThreadSent], _ look: OrgLightCard.Visit) throws -> OrgLightCard {
+        stays.settle([live])
+        let now = Date(), t = try XCTUnwrap(stays.drawn([live]).first), sent = OrgThreadSent.standing(sent, on: t, live: live)
+        let boxes = OrgThreadBoxes.of(t, shared: [], decision: true, now: now, byReply: true, sent: sent, aside: true)
+        var x = OrgLightCard.Input(thread: t, live: live, boxes: boxes, now: now, sent: sent, visit: look)
+        x.stay.chose = stays.choseWord(t.id, box: true)
+        x.place = .init(lines: [], shown: Set((boxes.open + [boxes.decision].compactMap { $0 }).map(\.key)))
+        return OrgLightCard.of(x)
+    }
+    /// His press on choice `option` of `r`.
+    private func press(_ r: OrgLightCard.Row, _ option: Int, key: String, on t: OrgThread, _ look: OrgLightCard.Visit) throws -> OrgThreadSent {
+        let o = try XCTUnwrap(r.decision?.options[option])
+        var s = OrgThreadSent(o.label, on: t, ref: nil, says: OrgLightCard.on(r.box, of: t, option: o, visit: look.id), now: Date())
+        s.key = key
+        return s
     }
 
     /// The card `name` of a case as the phone reads it at `stage`.

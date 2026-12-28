@@ -89,12 +89,16 @@ final class WalkData: @unchecked Sendable {
     private var watches: [String] = []
     var watched: [String] { locked { watches } }
 
-    init(light: Bool = false, only: Bool = true) {
+    /// `snoozed`: one card is all there is, its reply put aside for three hours.
+    init(light: Bool = false, only: Bool = true, snoozed: Bool = false) {
         self.light = light
         self.only = only
         threadsOn = only
         cards = invented()
         if light { cards = lighter(cards) }
+        guard snoozed else { return }
+        cards = cards.filter { $0.id == Self.bike }
+        cards[0].asked[0].replies[0].snoozed = Self.iso(-180)
     }
 
     /// What waits for him: his decisions, and the replies he has not read.

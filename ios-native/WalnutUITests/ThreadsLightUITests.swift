@@ -3,9 +3,9 @@ import XCTest
 /// The lighter Threads page (experiment threads_phone_light, `OrgLight`), walked by hand as he would, a picture at each step:
 /// it opens on the first reply that waits, one key takes him through all of them and past none, a press moves nothing, the
 /// list goes anywhere, words half typed are kept, and what comes in while he reads or types moves nothing. The data is
-/// `WalkData`'s, invented; two questions on one card are the real server's (`ThreadDecisionStages`).
+/// `WalkData`'s, invented; two questions on one card are the real server's (`ThreadsLightDecisionsUITests.swift`).
 final class ThreadsLightUITests: ThreadStagesUITestCase {
-    private typealias D = WalkData
+    typealias D = WalkData
 
     // MARK: - All that waits, one after another
 
@@ -293,35 +293,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("74-taken-back")
     }
 
-    // MARK: - Two questions on one card
-
-    func testTwoDecisionsStandOnOneCardEachWithItsChoices() throws {
-        let data = try Served("3"), card = try data.card("asks")
-        data.also = ["threads_phone_light": true]
-        try open(data, on: card)
-        shot("81-two-questions")
-        XCTAssertTrue(says("org.threads.count", "2 to decide"), "it says \(count)")
-        XCTAssertFalse(el("org.threads.go").exists, "a key to choices that are all in sight")
-        // The second of them is the one the card waits on, which the server answered first in this record of it.
-        goes(to: "Cut the hedge before spring?")
-        let had = count, before = reads()
-        try tap(XCTUnwrap(topmost(Self.keys), "no choice under his finger"))
-        XCTAssertTrue(pollUntil(timeout: 15) { data.isAt("after-the-first-pick") }, "his pick was not sent")
-        XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his pick")
-        moves(data, to: "after-the-first-pick")
-        same(before, reads(), "picked")
-        XCTAssertTrue(says("org.threads.count", "1 to decide"), "it says \(count)")
-        XCTAssertTrue(element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.acked' AND label CONTAINS 'Chose'")).firstMatch.exists, "no row says what he chose")
-        shot("82-the-first-chosen")
-        // He is at the one he answered, and the other waits above it.
-        press("org.threads.next")
-        rest(1.5)
-        try tap(XCTUnwrap(topmost(Self.keys), "the other question has no choices"))
-        XCTAssertTrue(pollUntil(timeout: 15) { data.isAt("after-the-second-pick") }, "his second pick was not sent")
-        XCTAssertTrue(says("org.threads.count", "Threads"), "it says \(count)")
-        shot("83-both-chosen")
-    }
-
     // MARK: - The groups, and the three dots of a card
 
     func testTheGroupsAreRowsThatOpenAndACardKeepsWhatItCanDo() throws {
@@ -353,12 +324,12 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
 
     // MARK: - Steps
 
-    private static let keys = ["org.thread.box.ack", "org.thread.ack", "org.thread.option."]
-    private static let asking = keys + ["org.thread.box.status"]
-    private static let words = ["org.thread.box.asks", "org.thread.box.bubble", "org.thread.box.text"]
+    static let keys = ["org.thread.box.ack", "org.thread.ack", "org.thread.option."]
+    static let asking = keys + ["org.thread.box.status"]
+    static let words = ["org.thread.box.asks", "org.thread.box.bubble", "org.thread.box.text"]
 
     /// `push`: the thread the tapped notification names.
-    private func launch(_ data: WalkData, push: String = D.long) throws {
+    func launch(_ data: WalkData, push: String = D.long) throws {
         fixture = try data.serve()
         let token = "chat-place-fixture"
         app = UITestLaunch.launch(["-walnut.serverUrl", try XCTUnwrap(fixture).url, "-walnut.deviceToken", token,
@@ -372,18 +343,18 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(el("session.menu").waitForExistence(timeout: 45), "the task's chat did not open")
     }
 
-    private func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
-    private func el(_ card: String, _ id: String) -> XCUIElement { element(card).descendants(matching: .any).matching(identifier: id).firstMatch }
-    private var count: String { readOnce(el("org.threads.count"))?.label ?? "" }
-    private func says(_ id: String, _ words: String) -> Bool { pollUntil(timeout: 8) { (readOnce(self.el(id))?.label ?? "").contains(words) } }
+    func el(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    func el(_ card: String, _ id: String) -> XCUIElement { element(card).descendants(matching: .any).matching(identifier: id).firstMatch }
+    var count: String { readOnce(el("org.threads.count"))?.label ?? "" }
+    func says(_ id: String, _ words: String) -> Bool { pollUntil(timeout: 8) { (readOnce(self.el(id))?.label ?? "").contains(words) } }
 
-    private func press(_ id: String) {
+    func press(_ id: String) {
         let key = el(id)
         XCTAssertTrue(key.waitForExistence(timeout: 8), "not there: \(id)")
         key.tap()
     }
 
-    private func menuRow(_ id: String) {
+    func menuRow(_ id: String) {
         press("session.menu")
         let row = app.buttons[id].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the menu has no \(id)")
@@ -391,7 +362,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     /// Where the page shows, between its bar with the pinned heading and what floats over its end.
-    private func pageBand() -> ClosedRange<CGFloat> {
+    func pageBand() -> ClosedRange<CGFloat> {
         let list = listBand(app), root = try? app.snapshot()
         let top = [root?.first(id: "org.threads.count")?.frame.maxY, root?.first(id: "org.threads.pinned")?.frame.maxY].compactMap { $0 }.max() ?? list.lowerBound
         let floats = ["org.threads.go", "org.threads.next", "org.threads.ended", "org.thread.write.what"].compactMap { root?.first(id: $0)?.frame.minY }.min()
@@ -400,7 +371,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     /// The three dots beside the heading under the bar, pinned or the card's own in its place.
-    private func dots() -> XCUIElementSnapshot? {
+    func dots() -> XCUIElementSnapshot? {
         guard let root = try? app.snapshot(), let bar = root.first(id: "org.threads.count")?.frame.maxY else { return nil }
         let all = root.allNodes.filter { $0.identifier == "org.thread.more" && $0.frame.midY > bar }
         guard let pinned = root.first(id: "org.threads.pinned")?.frame else { return all.min { $0.frame.minY < $1.frame.minY } }
@@ -408,13 +379,13 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     /// The heading under the bar is `title`'s: pinned, or the card's own title in its place.
-    private func headed(_ title: String, _ when: String) {
+    func headed(_ title: String, _ when: String) {
         let pinned = readOnce(el("org.threads.pinned"))?.label
         XCTAssertEqual(pinned ?? topmost(["org.thread.title"])?.label, title, "\(when): the heading is another card's")
     }
 
     /// The first element of the page in sight named by one of `ids` (with a dot at its end: all that begin with it): of the reply he is at.
-    private func topmost(_ ids: [String]) -> XCUIElementSnapshot? {
+    func topmost(_ ids: [String]) -> XCUIElementSnapshot? {
         let band = pageBand()
         return (try? app.snapshot())?.allNodes.filter { n in
             ids.contains { $0.hasSuffix(".") ? n.identifier.hasPrefix($0) : n.identifier == $0 } && n.identifier != "org.thread.option.left" && !n.frame.isEmpty
@@ -422,17 +393,17 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         }.min { $0.frame.minY < $1.frame.minY }
     }
 
-    private func tap(_ n: XCUIElementSnapshot) {
+    func tap(_ n: XCUIElementSnapshot) {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: n.frame.midX, dy: n.frame.midY)).tap()
     }
 
-    private func reach(_ target: XCUIElement) {
+    func reach(_ target: XCUIElement) {
         scrollList(app, target, tries: 16, searches: 20, band: { self.pageBand() }) { distanceIntoBand($0, self.pageBand()) }
         XCTAssertTrue(target.exists && target.isHittable, "not under his finger: \(target)")
     }
 
     /// The words in sight and where each stands, each said once on the page.
-    private func reads() -> [String: CGFloat] {
+    func reads() -> [String: CGFloat] {
         let band = pageBand()
         let nodes = ((try? app.snapshot())?.allNodes ?? []).filter {
             $0.elementType == .staticText && $0.label.count > 12 && $0.frame.minY > band.lowerBound && $0.frame.minY < band.upperBound
@@ -440,14 +411,14 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         return Dictionary(grouping: nodes, by: \.label).filter { $0.value.count == 1 }.mapValues { $0[0].frame.minY }
     }
 
-    private func same(_ before: [String: CGFloat], _ after: [String: CGFloat], _ when: String, by most: CGFloat = 1.5) {
+    func same(_ before: [String: CGFloat], _ after: [String: CGFloat], _ when: String, by most: CGFloat = 1.5) {
         let both = Set(before.keys).intersection(after.keys)
         XCTAssertFalse(both.isEmpty, "\(when): nothing he was reading is in sight: \(before.keys) then \(after.keys)")
         for words in both { XCTAssertEqual(after[words] ?? 0, before[words] ?? 0, accuracy: most, "\(when): \"\(words)\" moved") }
     }
 
     /// Goes to the reply named by one of `names`, by the list.
-    private func goes(to names: String...) {
+    func goes(to names: String...) {
         press("org.threads.count")
         let list = el("org.threads.list")
         XCTAssertTrue(list.waitForExistence(timeout: 5), "no list")
@@ -466,7 +437,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     /// Types `words` in the writing sheet.
-    private func write(_ words: String, _ what: String) {
+    func write(_ words: String, _ what: String) {
         let input = el("org.thread.write.input")
         XCTAssertTrue(input.waitForExistence(timeout: 8), "no writing sheet")
         input.tap()
@@ -477,7 +448,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     @discardableResult
-    private func holdsADraft(_ what: String) throws -> XCUIElementSnapshot {
+    func holdsADraft(_ what: String) throws -> XCUIElementSnapshot {
         shot(what)
         let key = try XCTUnwrap(topmost(["org.thread.box.reply"]), "no key for the reply")
         XCTAssertTrue(key.label.contains("Draft") || (key.value as? String ?? "").contains("not sent"), "the key does not say Draft: \(key.label)")
@@ -485,7 +456,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     }
 
     /// The server says the threads changed, till the count is another than `was`.
-    private func arrives(more was: String) {
+    func arrives(more was: String) {
         var told = Date.distantPast
         XCTAssertTrue(pollUntil(timeout: 20) {
             if Date().timeIntervalSince(told) > 3 {

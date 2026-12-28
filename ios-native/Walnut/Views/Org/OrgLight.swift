@@ -18,6 +18,8 @@ enum OrgLight {
     static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) && OrgKeysBelow.inForce(isOn) }
 
     static let ownAnswer = "Write my own answer"
+    /// Over the choices, once another one he took did not go: the one before it stands again.
+    static let changeRefused = "Decided \u{00B7} Change not sent"
 
     /// What the key of a reply says while words of his wait in it: `notSent`, a send of theirs that did not go.
     static func draftWord(notSent: Bool) -> String { notSent ? "Not sent" : "Draft" }

@@ -117,6 +117,12 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     var asks: String? = nil
     /// The thread it was in before a merge brought it here (additive, 2026-12-25).
     var mergedFrom: String? = nil
+    /// The question his words answer, and the pick of his on it that this one takes the place of (additive, 2026-12-25;
+    /// server thread-repick.ts Repick).
+    var onQuestion: OnQuestion? = nil
+    var repick: Repick? = nil
+    struct OnQuestion: Codable, Equatable { var askId: String? = nil }
+    struct Repick: Codable, Equatable { let was: String; let options: [String]; var askId: String? = nil }
     /// The phone's own: the row it took over on the card (`OrgThreadSent`), whose place and view it keeps.
     var drawnAs: String? = nil
     var drawnId: String { drawnAs ?? id }
@@ -131,6 +137,8 @@ struct OrgThreadReply: Codable, Equatable {
         var how: String? = nil
         /// The option he took.
         var pick: Pick? = nil
+        /// He took it on another card.
+        var there: OrgThreadPresence? = nil
     }
     var id: String? = nil
     var name: String? = nil
@@ -163,8 +171,11 @@ struct OrgThreadReply: Codable, Equatable {
     /// It only tells how the work goes ("on it"): nothing for him to read or press.
     var told: Bool? = nil
     var onlyTells: Bool { told == true || kind == "working" }
+    /// Who wrote it, and when it was filed.
+    var by: String? = nil
+    var filedAt: String? = nil
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, askId, options, choices, voidWhy, snoozed, told }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, askId, options, choices, voidWhy, snoozed, told, by, filedAt }
 
     /// Read leniently: choices of another shape are none, never a reply that cannot be read.
     struct Choices: Codable, Equatable {
@@ -850,18 +861,18 @@ extension WalnutAPI {
     /// `thread-box-v1` (`ServerClientSettings.takesBox`).
     func sendThreadFollowUp(sessionId: String, threadId: String, text: String, images: [ImagePayload] = [], messageId: String,
                             box: OrgThreadBoxes.Ref? = nil) async throws -> SessionSendReceipt {
-        struct Body: Encodable {
-            let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String
-            let threadRe: String?; let threadReAt: String?; let threadReplies: String?
-        }
         struct Accepted: Decodable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(sessionId))/messages",
-            body: Body(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId,
-                       threadRe: box?.re, threadReAt: box?.at, threadReplies: box?.reply),
+            body: ThreadFollowUpBody(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId,
+                                     threadRe: box?.re, threadReAt: box?.at, threadReplies: box?.reply),
             timeout: images.isEmpty ? nil : 180,
             retrySafe: true
         )
         return sessionSendReceipt(session: sessionId, text: text, pictures: !images.isEmpty, messageId: accepted.messageId, queued: accepted.queued)
+    }
+    struct ThreadFollowUpBody: Encodable {
+        let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String
+        let threadRe: String?; let threadReAt: String?; let threadReplies: String?
     }
 }

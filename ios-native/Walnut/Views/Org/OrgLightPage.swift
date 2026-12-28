@@ -78,7 +78,7 @@ final class OrgLightPage {
 
     /// Card `t` as it is drawn now. Worked out again only when something it is made of changed.
     func card(_ t: OrgThread, reads: OrgThreadReads, sent: [OrgThreadSent], stay: OrgLightCard.Stay, approvals: [OrgLightCard.Approval], canReply: Bool,
-              drafts: String, byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
+              live: OrgThread? = nil, drafts: String, byReply: Bool, drawn: OrgDrawnOpen) -> OrgLightCard {
         let m = made[t.id] ?? Made()
         made[t.id] = m
         let boxes = m.boxes.boxes(.init(thread: t, shared: reads.shared, now: reads.now, decision: reads.waitsOnHim, bodyless: reads.bodyless, byReply: byReply, sent: sent, aside: true)) {
@@ -90,6 +90,7 @@ final class OrgLightPage {
             if !holds.isEmpty { visits[t.id, default: .init()].drafts.formUnion(holds) }
         }
         var x = OrgLightCard.Input(thread: t, boxes: boxes, canReply: canReply, now: reads.now, sent: sent, approvals: approvals, visit: visit(t.id), stay: stay)
+        x.live = live
         x.cardAck = reads.cardAckDrawn(boxes, entries: boxes == nil ? reads.entries() : nil) != nil
         if let boxes {
             let open = ([boxes.decision].compactMap { $0 } + boxes.open).map(\.key) + x.visit.drafts
@@ -98,7 +99,7 @@ final class OrgLightPage {
         if m.input == x { return m.card }
         m.input = x
         m.card = OrgLightCard.of(x)
-        for r in m.card.rows where r.state == .decides { visits[t.id, default: .init()].asked[OrgLightCard.drawn(r.box, t)] = r.decision }
+        for r in m.card.rows + m.card.past.flatMap(\.rows) where r.state == .decides || r.change != nil { visits[t.id, default: .init()].asked[OrgLightCard.drawn(r.box, t)] = r.decision }
         return m.card
     }
 
@@ -108,6 +109,13 @@ final class OrgLightPage {
         let v = OrgLightCard.Visit()
         visits[id] = v
         return v
+    }
+
+    /// His change of the question `reply` of card `id` is on its way, or did not go (`refused`).
+    func changes(_ id: String, _ reply: String, refused: Bool) {
+        guard visit(id).refused.contains(reply) != refused else { return }
+        if refused { visits[id]?.refused.insert(reply) } else { visits[id]?.refused.remove(reply) }
+        look.turn += 1
     }
 
     /// The cards of the list's open part as this draw has them. `keeps`: the server's own, whose order stands.

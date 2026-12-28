@@ -1,0 +1,81 @@
+import XCTest
+
+/// The walk of the lighter Threads page (`ThreadsLightUITests`), on what he decided and on a page where nothing waits.
+extension ThreadsLightUITests {
+    // MARK: - Two questions on one card
+
+    func testTwoDecisionsStandOnOneCardEachWithItsChoices() throws {
+        let data = try Served("3"), card = try data.card("asks")
+        data.also = ["threads_phone_light": true]
+        try open(data, on: card)
+        shot("81-two-questions")
+        XCTAssertTrue(says("org.threads.count", "2 to decide"), "it says \(count)")
+        XCTAssertFalse(el("org.threads.go").exists, "a key to choices that are all in sight")
+        // The second of them is the one the card waits on, which the server answered first in this record of it.
+        goes(to: "Cut the hedge before spring?")
+        let had = count, before = reads()
+        try tap(XCTUnwrap(topmost(Self.keys), "no choice under his finger"))
+        XCTAssertTrue(pollUntil(timeout: 15) { data.isAt("after-the-first-pick") }, "his pick was not sent")
+        XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his pick")
+        moves(data, to: "after-the-first-pick")
+        same(before, reads(), "picked")
+        XCTAssertTrue(says("org.threads.count", "1 to decide"), "it says \(count)")
+        XCTAssertTrue(chose("Yes", on: card), "no row says what he chose")
+        shot("82-the-first-chosen")
+        // He is at the one he answered, and the other waits above it.
+        press("org.threads.next")
+        rest(1.5)
+        try tap(XCTUnwrap(topmost(Self.keys), "the other question has no choices"))
+        XCTAssertTrue(pollUntil(timeout: 15) { data.isAt("after-the-second-pick") }, "his second pick was not sent")
+        XCTAssertTrue(says("org.threads.count", "Threads"), "it says \(count)")
+        shot("83-both-chosen")
+        moves(data, to: "after-the-second-pick")
+
+        // He thinks again: the option he left is his while the agent wrote nothing, and only the reply that asked hears of it.
+        let left = element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.option.left' AND enabled == true AND label BEGINSWITH 'No'")).firstMatch
+        XCTAssertTrue(left.waitForExistence(timeout: 10) && left.isHittable, "the option he left takes no tap")
+        let stood = reads()
+        left.tap()
+        XCTAssertTrue(pollUntil(timeout: 15) { data.sent?["threadReplies"] as? String == "A4" }, "his change was not sent: \(data.sent ?? [:])")
+        XCTAssertEqual(data.sent?["text"] as? String, "No")
+        XCTAssertEqual(data.sent?["threadRe"] as? String, "opener")
+        XCTAssertNil(data.sent?["threadReAt"], "his change reads what it does not name")
+        XCTAssertTrue(chose("No", on: card), "no row says what he chose now")
+        rest(1)
+        same(stood, reads(), "changed")
+        shot("84-another-chosen")
+
+        // The chat and back: the page is a new one, and the line of each handled Request says what he chose.
+        menuRow("session.onlyChat")
+        press("threadsOnly.chatBack")
+        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 20), "the page did not come back")
+        rest(2)
+        if !el("org.thread.row").exists { press("org.threads.fold.working"); rest(1) }
+        if !el("org.thread.boxes.earlier").exists { press("org.thread.row"); rest(1) }
+        press("org.thread.boxes.earlier")
+        rest(1)
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.line' AND label CONTAINS 'Cut the hedge before spring?' AND label CONTAINS 'Chose Yes'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "the handled Request does not say what he chose")
+        shot("85-opened-again")
+    }
+
+    private func chose(_ option: String, on card: String) -> Bool {
+        element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.acked' AND label CONTAINS %@", "Chose \(option)")).firstMatch.waitForExistence(timeout: 5)
+    }
+
+    // MARK: - Nothing waits
+
+    /// All there is was put aside: the top of the page says that nothing is for him, never that someone is at work on it.
+    func testWithOnlySnoozedBelowNobodyIsSaidToBeAtWork() throws {
+        let data = WalkData(light: true, snoozed: true)
+        try launch(data, push: D.bike)
+        XCTAssertTrue(says("org.threads.count", "Threads"), "it says \(count)")
+        XCTAssertTrue(el("org.threads.fold.waiting").waitForExistence(timeout: 15), "nothing is snoozed")
+        XCTAssertFalse(el("org.threads.fold.working").exists, "something is under way")
+        rest(2)
+        shot("86-only-snoozed")
+        func top() -> String { ((try? app.snapshot())?.allNodes ?? []).filter { $0.identifier == "org.threads.empty" }.map(\.label).joined(separator: " ") }
+        XCTAssertTrue(pollUntil(timeout: 8) { top().contains("Nothing for you now") }, "the top says: \(top())")
+        XCTAssertFalse(top().contains("is on the ones below"), "the top says: \(top())")
+    }
+}

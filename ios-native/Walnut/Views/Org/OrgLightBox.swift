@@ -229,7 +229,7 @@ struct OrgLightBox: View {
     private func decision(_ d: OrgLightCard.Decision) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                OrgLightStatus(words: ended.map { $0.snoozed ? $0.word : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil, strong: ended?.snoozed == false)
+                OrgLightStatus(words: ended.map { $0.snoozed ? $0.word : $0.refused ? OrgLight.changeRefused : "Decided" } ?? (d.options.isEmpty ? "Your answer" : "Choose one"), asks: ended == nil, strong: ended?.snoozed == false)
                     .accessibilityIdentifier("org.thread.box.status")
                 Spacer(minLength: 0)
                 // Words he had begun when he chose stay his, to send as a reply.
@@ -269,8 +269,10 @@ struct OrgLightBox: View {
             .modifier(OrgLightChoice())
         }
         .buttonStyle(.orgLightWords)
-        .disabled(ended != nil)
+        // Another one is his while the agent wrote nothing since.
+        .disabled(ended != nil && (taken || row.change == nil))
         .allowsHitTesting(!busy)
+        .accessibilityHint(ended != nil && !taken && row.change != nil ? "Changes your choice" : "")
         .accessibilityIdentifier(ended == nil ? "org.thread.option.\(o.id)" : taken ? "org.thread.acked" : "org.thread.option.left")
         .modifier(OrgLightMark(id: id, part: .choice(o.id)))
     }

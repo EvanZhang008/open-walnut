@@ -16,7 +16,7 @@ extension OrgThreadsView {
         let sent = store.sent(on: t), t = OrgThreadSent.drawn(t, sent)
         let asks = t.closed == nil ? (drawn.approvals[t.id] ?? []).map { OrgLightCard.Approval(id: $0.id, name: $0.lead.text) } : []
         return lightPage.card(t, reads: OrgThreadReads(thread: t, shared: shared, now: now), sent: sent, stay: stay, approvals: asks, canReply: sessionId != nil,
-                              drafts: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), byReply: ServerClientSettings.shared.acksByReply, drawn: drawnOpen)
+                              live: s == nil ? nil : store.threads?.first { $0.id == t.id }, drafts: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), byReply: ServerClientSettings.shared.acksByReply, drawn: drawnOpen)
     }
 
     /// The page's cards: the open part (what is for him, and what waits for him among the threads not placed yet, in this visit's
@@ -249,6 +249,7 @@ extension OrgThreadsView {
     }
 
     private func lightPick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) {
+        guard row.change == nil else { return lightRepick(t, row, option) }
         guard let d = row.decision else { return }
         let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
         guard OrgThreadFollowUpSends.shared.begin(lock, from: lock) else { return }
@@ -256,6 +257,20 @@ extension OrgThreadsView {
         Task {
             defer { OrgThreadFollowUpSends.shared.end(lock) }
             _ = await pick(t, .init(label: option.label, words: "", images: [], owed: true, draftKey: nil), stayed: false, names: d.cards ? nil : d, on: on)
+        }
+    }
+
+    /// Another choice on a question he picked on: his words to the reply that asks it. Refused, the one before it stands again.
+    private func lightRepick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) {
+        let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
+        guard let to = row.change, row.state.ended?.chosen != option.id, OrgThreadFollowUpSends.shared.begin(lock, from: lock) else { return }
+        let on = OrgLightCard.on(row.box, of: t, option: option, visit: lightPage.visit(t.id).id)
+        lightPage.changes(t.id, on.reply, refused: false)
+        Task {
+            defer { OrgThreadFollowUpSends.shared.end(lock) }
+            guard case .notSent = await boxFollowUp(t, to, draftKey: lock, text: option.label, images: [], stayed: false, on: on) else { return }
+            lightPage.changes(t.id, on.reply, refused: true)
+            AccessibilityNotification.Announcement(OrgLight.changeRefused).post()
         }
     }
 
