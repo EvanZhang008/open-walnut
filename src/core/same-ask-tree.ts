@@ -146,7 +146,8 @@ export async function askedElsewhere(taskId: string, onStatus: boolean): Promise
   return [...signIns, ...letters, ...cards].filter(await toldIn(self, everything));
 }
 
-async function readOpenLetters(): Promise<OpenLetter[]> {
+/** The open letters that ask him for a decision. */
+export async function readOpenLetters(): Promise<OpenLetter[]> {
   const { openLettersShared } = await import('./human-inbox/store.js');
   const { awaitsUserDecision } = await import('./human-inbox/open-decision.js');
   const letters = await openLettersShared();

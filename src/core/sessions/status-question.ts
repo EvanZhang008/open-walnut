@@ -387,7 +387,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     // The asks its tree already holds, so it does not ask the user the same again (same-ask.ts).
     const { sameAskQuestionFor } = await import('../same-ask-tree.js');
     const sameAsk = await sameAskQuestionFor(taskId);
-    // What he answered on other tasks' cards since it was last listed, once (recent-answers.ts).
+    // To a task with a question for him: what he answered on other tasks' cards since it was last listed, once (recent-answers.ts).
     const recent = await (await import('../recent-answers.js')).recentAnswersFor(task);
     // Its open threads, each asked where it stands (status-thread-question.ts).
     const { threadQuestionFor } = await import('./status-thread-question.js');
