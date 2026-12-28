@@ -104,7 +104,8 @@ export function neverRanInTurn(jobs) {
  * `none`, `job` (run this one again, with what needs it: one at a time is all GitHub takes) or
  * `failed` (several legs never ran and no job that ran is red: run every failed or cancelled job
  * again). A leg that never got a machine is run again whatever else is red, a required one first;
- * a leg that ran is never run again.
+ * a leg that ran is never run again. `ranRed`: a leg that ran is red, so this run stays red whatever
+ * the leg run again says (ci-start.mjs then tests main's newer head instead).
  */
 export function planRetry(jobs, patterns, attempt) {
   if (attempt >= MAX_ATTEMPT) return { action: 'none', why: `attempt ${attempt} is the last this runs` }
@@ -118,7 +119,7 @@ export function planRetry(jobs, patterns, attempt) {
       const why = never.length === 1
         ? `${never[0].name} never got a runner`
         : `${never.length} legs never got a runner and a leg that ran is red; one per attempt`
-      return { action: 'job', ids: [never[0].id], names: [never[0].name], why }
+      return { action: 'job', ids: [never[0].id], names: [never[0].name], why, ranRed }
     }
     return { action: 'failed', names: never.map((j) => j.name), why: 'legs never got a runner and nothing that ran is red' }
   }

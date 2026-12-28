@@ -385,7 +385,12 @@ function ciTurn(head, dryRun, own) {
   // run may be going again all the same. (2026-12-03: the jobs list of CI run 47072312819 answered
   // HTTP 502 every time, and every ask stopped here, so main's new head got no run.)
   const plan = own(`reading the legs of CI run ${ended?.id}`, () => retryPlan(ended), null)
-  if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
+  // A red run stays red whatever its last leg says, and each try waits for a Mac, up to about
+  // an hour, while it holds the next run (2026-12-28, CI run 52184752829: attempt 3, for one leg).
+  // Main's newer head runs every leg, that one too.
+  const leave = plan?.ranRed && ended.head_sha !== head
+  if (leave) console.log(`CI run ${ended.id} of main: ${plan.names.join(', ')} is not run again: the run is red anyway, and main has a newer head to test`)
+  else if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
   const verdict = decide({ head, runs })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return

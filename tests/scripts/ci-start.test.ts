@@ -416,12 +416,12 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
   const bot = { triggering_actor: { login: 'github-actions[bot]' } }
   const posts = (calls: string[]) => calls.filter((c) => c.includes('POST'))
 
-  it('runs again a leg of the ended run that never got a machine, beside a red one, and starts nothing new', () => {
+  it('runs again a leg of the ended run that never got a machine, beside a red one, while main has no newer head, and starts nothing new', () => {
     // CI run 46841840074: Test (slow) ran red, two iOS UI shards never got a runner.
-    const ended = run(1, OLD, 'completed', { conclusion: 'failure', ...bot })
+    const ended = run(1, HEAD, 'completed', { conclusion: 'failure', ...bot })
     const leg = (id: number, name: string, conclusion: string, runner = `GitHub Actions ${id}`) => ({ id, name, conclusion, runner_name: runner, steps: runner ? [{ name: 'Set up job', conclusion: 'success' }] : [] })
     const jobs = [leg(10, 'CI OK', 'failure'), leg(11, 'Test (slow)', 'failure'), leg(12, 'iOS app (ui 9/9)', 'cancelled', ''), leg(13, 'iOS app (ui 8/9)', 'cancelled', '')]
-    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, jobs: { 1: jobs }, rerun: { ...ended, status: 'queued', conclusion: null }, dispatched: fresh() }, (go, calls) => {
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [HEAD]: [ended] }, jobs: { 1: jobs }, rerun: { ...ended, status: 'queued', conclusion: null }, dispatched: fresh() }, (go, calls) => {
       const r = go()
       expect(r.code, r.out).toBe(0)
       expect(r.out).toContain('runs again (queued)')
@@ -430,6 +430,22 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       // The next ask finds the run going again and waits for it.
       expect(go().out).toContain('is queued')
       expect(dispatches(calls())).toEqual([])
+    })
+  })
+
+  it('leaves a leg that got no machine when the run is red anyway and main has a newer head: that head runs at once', () => {
+    // 2026-12-28, CI run 52184752829: seven legs red, and attempt 3 waited for a Mac for one more while main went on.
+    const ended = run(1, OLD, 'completed', { conclusion: 'failure', ...bot })
+    const jobs = [
+      { id: 11, name: 'Test (e2e 3/12)', conclusion: 'failure', runner_name: 'GitHub Actions 11', steps: [{ name: 'Set up job', conclusion: 'success' }] },
+      { id: 12, name: 'Binary matrix / macos-15 (walnut-darwin-arm64)', conclusion: 'cancelled', runner_name: '', steps: [] },
+    ]
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [ended] }, jobs: { 1: jobs }, dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).toContain('is not run again: the run is red anyway')
+      expect(calls().filter((c) => c.includes('/rerun'))).toEqual([])
+      expect(dispatches(calls())).toHaveLength(1)
     })
   })
 
