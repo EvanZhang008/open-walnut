@@ -14,7 +14,7 @@
  * Kept by thread, as long as one card of it is on the page: a card that moves to another group is drawn anew
  * there in the same commit, and keeps this.
  */
-import { useEffect } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { clearedAt, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { sendOf } from './sent-in-place';
 
@@ -30,21 +30,24 @@ interface Drawn { /** Its rule folds it now, and it stands open since it was dra
 const drawn = new Map<string, Drawn>();
 const of = (id: string): Drawn => drawn.get(id) ?? drawn.set(id, { cards: 0, whole: 0, open: false, first: null, folds: new Map(), foldsOf: null }).get(id)!;
 
-/** Holds what is kept of `id` while a card of it is on the page (none for ''). `whole`: this is the card, not the boxes in it. */
-export function useDrawnOpen(id: string, whole = false): void {
+/** Holds what is kept of `id` while a card of it is on the page (none for ''). `whole`: this is the card, not the boxes in it. Returns whether it is counted yet: on its first draw it is not. */
+export function useDrawnOpen(id: string, whole = false): RefObject<boolean> {
+  const counted = useRef(false);
   useEffect(() => {
     if (!id) return;
     const d = of(id);
     d.cards++;
     if (whole) d.whole++;
-    return () => { d.cards--; if (whole) d.whole--; setTimeout(() => { if (!d.cards && drawn.get(id) === d) drawn.delete(id); }, 0); };
+    counted.current = true;
+    return () => { counted.current = false; d.cards--; if (whole) d.whole--; setTimeout(() => { if (!d.cards && drawn.get(id) === d) drawn.delete(id); }, 0); };
   }, [id, whole]);
+  return counted;
 }
 
-/** Card `id` starts afresh, though one of it is on the page (the Time view, each time he comes to it). Not while another list draws it too: it would fold there under his eyes. */
-export function startAnew(id: string): void {
+/** Card `id` starts afresh, though one of it is on the page (the Time view, each time he comes to it). Not while another list draws it too: it would fold there under his eyes (`counted`: this one is among those that are, useDrawnOpen). */
+export function startAnew(id: string, counted: boolean): void {
   const d = drawn.get(id);
-  if (d && d.whole < 2) { d.open = false; d.shown = false; d.first = null; }
+  if (d && d.whole <= (counted ? 1 : 0)) { d.open = false; d.shown = false; d.first = null; }
 }
 
 /** Whether card `id` is drawn folded: `folds` as the rule says now, `own` when by his own fold. Drawn open once, its word no longer folds it (see the header). */
@@ -159,7 +162,10 @@ export function foldsOf(id: string, runs: readonly { key: string; rests: boolean
 export const answeredInFront = (id: string, m: string): boolean => { const was = drawn.get(id)?.first?.answers; return !!was && !was.has(m); };
 
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
-export const drawnRun = (id: string, key: string): string | undefined => drawn.get(id)?.first?.runs.get(key);
+export const drawnRun = (id: string, b: Placed): string | undefined => drawn.get(id)?.first?.runs.get(runBox(b));
+/** A box as its Request is kept by it. Every question of a card has the box key `decision`: each is its own by when it was asked, or the next one stood in the Request of the last. */
+interface Placed { key: string; kind?: string; at?: string | null }
+const runBox = (b: Placed): string => (b.kind === 'decision' ? `${b.key}\n${b.at ?? ''}` : b.key);
 
 /**
  * What each box of card `id` was as first drawn: `isQuiet` one with nothing for him, `past` the keys behind Load earlier
@@ -169,7 +175,7 @@ export const drawnRun = (id: string, key: string): string | undefined => drawn.g
  * that one (sent-in-place.ts `run`): his own press put it there. One drawn already whose Request the agent says later stays
  * where it stands, and goes into it the next time the card is drawn anew.
  */
-export function firstDrawn<B extends { key: string; ackId?: string; messages?: ReadonlyArray<{ id: string; text: string }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
+export function firstDrawn<B extends Placed & { ackId?: string; messages?: ReadonlyArray<{ id: string; text: string }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
   const d = of(id);
   const boxes = [...open, ...earlier];
   const quiet = new Set([...open.filter((b) => isQuiet(b, false)), ...earlier.filter((b) => isQuiet(b, true))].map((b) => b.key));
@@ -177,16 +183,16 @@ export function firstDrawn<B extends { key: string; ackId?: string; messages?: R
   const at = [clearedAt(id), releasedAt([id]), ...boxes.map((b) => (b.ackId ? releasedBoxAt(id, b.ackId) : null))].reduce<number>((x, y) => Math.max(x, y ?? 0), 0);
   if (!d.first || at > (d.released ?? 0)) {
     d.released = at || d.released;
-    d.first = { held: (!d.first && d.next) || heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [b.key, runOf(b)])) };
+    d.first = { held: (!d.first && d.next) || heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [runBox(b), runOf(b)])) };
     d.next = undefined;
     d.first.past = new Set(past());
   } else {
     const { runs } = d.first;
     const sentIn = (b: B) => b.messages?.map((m) => sendOf(id, m)?.run).find((run) => run !== undefined);
-    for (const b of boxes) if (!runs.has(b.key)) runs.set(b.key, sentIn(b) ?? runOf(b));
+    for (const b of boxes) if (!runs.has(runBox(b))) runs.set(runBox(b), sentIn(b) ?? runOf(b));
     // One with something for him again is drawn whole, and stays so.
     for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }
-    d.first.behind = [...quiet].some((k) => !d.first!.lines.has(k)) || boxes.some((b) => runs.get(b.key) !== runOf(b));
+    d.first.behind = [...quiet].some((k) => !d.first!.lines.has(k)) || boxes.some((b) => runs.get(runBox(b)) !== runOf(b));
   }
   return d.first;
 }

@@ -225,11 +225,11 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))));
   // Something he asked here has no answer yet, whatever was said after it, or one is still being written.
   const waits = waitsOn(t), owed = [...run.flatMap(({ b }) => saidWith(b)), ...notYet.map((x) => asSaid(x))].filter(waits);
-  const open = (last !== lead && !!last.live) || owed.length > 0, grey = isGrey || (readThere && !open);
+  const open = (last !== lead && !!last.live) || owed.length > 0;
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const hisOwn = standingIn(run[0]!.b).length > 0;
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
-  const asking = !!inside?.some((d) => d.waits);
+  const asking = !!inside?.some((d) => d.waits), grey = isGrey || (readThere && !open && !asking);
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   const all = parts.flat();
   const pressed = useAckStaysOf((m) => all.filter((x) => { const a = x.each.acks[0] ?? x.each.own; return !!a && boxGreyed(m, t.id, a.id, a.at); }).map((x) => x.key).join('\n')).split('\n');
@@ -257,7 +257,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The card greyed whole by his press here has its label here with nothing of the box greyed: read too, so no key beside it.
   const cardRead = !!stay.whole, done = stay.on || cardRead;
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
-  const needs = left.length > 0 || asking || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
+  const needs = left.length > 0 || !!inside?.some((d) => d.waits && !d.aside) || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: that says so beside its time, so nothing is said here, never "Acknowledged". One he put aside
   // says until when. Only a sentence drawn in none of its own places here (it stands in the decision's field, which has no time) is said to wait here.
   const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : status;

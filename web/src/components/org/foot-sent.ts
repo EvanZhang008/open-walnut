@@ -52,7 +52,7 @@ export function withFootSent(t: OrgThread, sent: readonly SentInPlace[]): OrgThr
  */
 export function footSent(t: OrgThread, words: string, images: readonly ImageAttachment[] | undefined, to: CardBox<OrgThreadMessage> | null): SentInPlace {
   const ref: ThreadBox | undefined = to ? boxReplyRef(t, to) ?? wordsRefOf(t, to) : undefined, s = sentNow(t, words, { from: 'foot', images, ...(ref ? { re: ref.re, replies: ref.replies, reply: ref.reply } : {}) });
-  s.run = (ref && askedOn(t, ref).sameAs && drawnRun(t.id, to!.key)) || s.key;
+  s.run = (ref && askedOn(t, ref).sameAs && drawnRun(t.id, to!)) || s.key;
   return s;
 }
 export const useFootSent = (t: OrgThread, sent: readonly SentInPlace[]): OrgThread => useMemo(() => withFootSent(t, sent), [t, sent]);

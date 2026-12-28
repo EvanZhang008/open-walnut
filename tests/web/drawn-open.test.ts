@@ -1,6 +1,6 @@
 /** What was drawn whole stays whole (web/src/components/org/drawn-open.ts; 2026-12-23, the user: "this page must be static"). */
 import { describe, expect, it } from 'vitest'
-import { cardFolds, firstDrawn } from '../../web/src/components/org/drawn-open'
+import { cardFolds, drawnRun, firstDrawn } from '../../web/src/components/org/drawn-open'
 import { sentNow } from '../../web/src/components/org/sent-in-place'
 import { noteReleased } from '../../web/src/components/org/ack-stay-release'
 
@@ -51,5 +51,13 @@ describe('a card and its messages stay as the page first drew them', () => {
     sentNow(thread, 'And this one?', { from: 'reply', run: 'a' })
     const now = firstDrawn('th-s', { open: [was, mine('l', 'local-1', 'And this one?'), mine('b', 'b', 'And this one?'), mine('c', 'c', 'Ask again')], earlier: [] }, quiet(), () => [], run)
     expect([...now.runs]).toEqual([['a', 'a'], ['l', 'a'], ['b', 'a'], ['c', 'a']])
+  })
+  it('a new question stands in its own Request, never in that of the one before it', () => {
+    const ask = (at: string, run: string) => ({ ...box('decision'), kind: 'decision', at, run })
+    const run = (b: { key: string; run?: string }) => b.run ?? b.key
+    firstDrawn('th-q', { open: [ask('2026-12-28T10:00:00.000Z', 'first')], earlier: [] }, quiet(), () => [], run)
+    const next = ask('2026-12-28T11:00:00.000Z', 'second')
+    firstDrawn('th-q', { open: [next], earlier: [] }, quiet(), () => [], run)
+    expect(drawnRun('th-q', next)).toBe('second')
   })
 })

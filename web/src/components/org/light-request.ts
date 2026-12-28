@@ -105,7 +105,7 @@ const isAsk = (x: Line): boolean => x.b.kind === 'decision';
 export const asksLast = (run: Line[]): Line[] => (run.length > 1 && run.some(isAsk) ? [...run.filter((x) => !isAsk(x)), ...run.filter(isAsk)] : run);
 
 /** One decision drawn inside a Request. `waits`: it waits for him. */
-export interface Inside { key: string; at: string; waits: boolean; node: ReactNode }
+export interface Inside { key: string; at: string; waits: boolean; /** He put it off: it waits, and asks nothing of him till then. */ aside?: boolean; node: ReactNode }
 interface Part<I> { key: string; last: boolean; items: I[] }
 
 /**

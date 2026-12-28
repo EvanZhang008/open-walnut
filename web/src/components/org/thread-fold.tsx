@@ -174,10 +174,10 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const byRule = folded && !held && !wrote;
   // With threads_keys_below a card drawn open stays open whatever its word becomes: only he folds it (drawn-open.ts).
   const still = below && !!id && !treeRow && !place?.approval;
-  useDrawnOpen(still ? id : '', true);
+  const counted = useDrawnOpen(still ? id : '', true);
   useDrawnAnew(still ? id : '', useLeanCallback(() => { visit?.opened.delete(t.id); drawShown((n) => n + 1); }, [visit, t.id]));
   const since = visit?.drawn ?? came;
-  if (since && still && !since.has(id)) { since.add(id); startAnew(id); }
+  if (since && still && !since.has(id)) { since.add(id); startAnew(id, counted.current); }
   const drawnFolded = still ? cardFolds(id, byRule, !byDefault) : byRule;
   // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.
   // One pass settles it: `drawnFolded` reads `was` only in a turn that does not open the card.

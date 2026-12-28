@@ -597,7 +597,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow choseOf={choseOf} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Its Requests: the boxes of one question are one card, in the place of the first of them, by what the card says of each now (drawn-open.ts keeps it while he looks).
-  const runKey = (b: Box): string => (heads && (joins || b.kind !== 'decision') ? drawnRun(t.id, b.key) : undefined) ?? runOfBox(heads, b, homeOn(b));
+  const runKey = (b: Box): string => (heads && (joins || b.kind !== 'decision') ? drawnRun(t.id, b) : undefined) ?? runOfBox(heads, b, homeOn(b));
   let runs = new Map<string, Line[]>();
   let before = boxes.earlier;
   const readRuns = () => { runs = new Map(heads ? runsOf([...drawn.map((b) => ({ b, earlier: false })), ...before.map((b) => ({ b, earlier: true }))], runKey).map((run) => [runKey(run[0]!.b), run]) : []); };
@@ -605,7 +605,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const request = (all: Line[]) => {
     // His answer to a decision in it is his part on that.
     const asks = all.filter((x) => x.b.kind === 'decision'), run = asks.length ? all.filter((x) => x.b.kind !== 'decision') : all, did = (b: Box): boolean => !!placeOf(b)?.decided;
-    const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), node: row(b, false, true) })) : undefined;
+    const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: !!conv && cardBoxStatus(conv, boxes, b, { earlier: false, below })?.status === 'wait', node: row(b, false, true) })) : undefined;
     const back = [...run].reverse();
     // The one that asks something of him says the Request's word, the newest with a key first.
     const { b, earlier } = back.find((x) => !x.earlier && !!x.b.ack) ?? back.find((x) => { const s = conv && cardBoxStatus(conv, boxes, x.b, { earlier: x.earlier, below }); return !!s && needsHimBy(s.status); }) ?? back.find((x) => ownWords(x.b).answered ?? x.b.more?.some((r) => r.answered)) ?? back[0]!;
