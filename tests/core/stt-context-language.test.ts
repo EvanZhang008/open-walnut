@@ -25,10 +25,12 @@ let withContext = EN
 let asChinese = ZH // the answer heard as Chinese
 let slowMs = 0
 let plainFails = false
+let readsHint = true // the Mac's engine; false: Qwen3-ASR on llama-server, which reads a named language only when forced
 vi.mock('../../src/core/stt/engine-mlx.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   createMlxEngine: () => ({
     name: 'mlx',
+    get readsLanguageHint() { return readsHint },
     isAvailable: async () => ({ available: true }),
     transcribe: async (req: { language?: string; forceLanguage?: boolean }) => {
       const asZh = req.language === 'zh'
@@ -103,6 +105,7 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     asChinese = ZH
     slowMs = 0
     plainFails = false
+    readsHint = true
     _resetLanguageMemoryForTest()
     _setTitleTermsForTest(['Walnut'], Date.now(), true)
   })
@@ -213,6 +216,14 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT, language: 'auto', forceLanguage: true })
     expect(calls).toEqual(['auto', 'zh'])
     expect(forced).toEqual([true, false])
+  })
+
+  it('an engine that reads no language hint is not asked twice: its second hearing would be the first again', async () => {
+    readsHint = false
+    const r = await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
+    expect(calls).toEqual(['auto'])
+    expect(r.text).toBe(EN)
+    expect(r.durationMs).toBe(40)
   })
 
   it('a language the caller chose is left alone', async () => {

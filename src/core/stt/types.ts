@@ -50,6 +50,13 @@ export interface SttEngine {
   readonly name: string;
   /** The model it runs, when it has one worth naming (recorded with each take). */
   readonly model?: string;
+  /**
+   * A language a request names changes what this engine writes, forced or not (the Mac's MLX engine).
+   * An engine without it reads a named language only when forced (Qwen3-ASR on llama-server), so
+   * hearing a take again "as Chinese" would be the first hearing once more: the language recheck is
+   * left out there (index.ts).
+   */
+  readonly readsLanguageHint?: boolean;
   /** Check if this engine is available (model exists, binary found, etc.) */
   isAvailable(): Promise<{ available: boolean; error?: string }>;
   /** Transcribe audio to text */

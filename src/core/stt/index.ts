@@ -429,14 +429,16 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
       req.signal?.throwIfAborted();
       const plain = await engine.transcribe({ ...req, prompt: undefined });
       result = { ...plain, durationMs: result.durationMs + plain.durationMs };
-    } else if (QWEN_ENGINES.has(engine.name) && (!req.language || req.language === 'auto')
+    } else if (QWEN_ENGINES.has(engine.name) && engine.readsLanguageHint && (!req.language || req.language === 'auto')
       && result.durationMs <= LANGUAGE_RECHECK_MAX_MS && mayBeTranslated(result.text)
       && !(req.preview && !opts.comparison && Date.now() < englishPreviewsUntil)
       && (await import('./user-terms.js')).userWritesCjk()) {
       // Qwen3-ASR can write a Chinese speaker's take, or a stretch of it, as an
       // English translation (context-language.ts). Heard again as Chinese it
       // writes what was said; a take spoken in English stays English and the
-      // first answer is kept, as it is when this second hearing fails.
+      // first answer is kept, as it is when this second hearing fails. Only an
+      // engine that reads the language named as a hint is asked: one that does
+      // not would be sent the same request again (types.ts, `readsLanguageHint`).
       try {
         req.signal?.throwIfAborted();
         // A hint, never a forced language: forced, the Linux engine translates English speech (types.ts).

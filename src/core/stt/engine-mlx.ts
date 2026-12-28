@@ -108,6 +108,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
 
   return {
     name: 'mlx',
+    readsLanguageHint: true,
     model,
 
     async warmup() {
