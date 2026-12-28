@@ -61,7 +61,8 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
           const snapshot = lines[m.lineUuid] ??= { rows: [] };
           if (!snapshot.rows.some((r) => r.id === m.id)) snapshot.rows.push({ ...m });
         }
-        if (fateOf(s, m.id) || isPhoneMessageId(m.id)) setFate(s, m.id, 'removed');
+        // A person's words go back to their composer: this copy is given up, as by a Discard.
+        if (fateOf(s, m.id) || isPhoneMessageId(m.id)) setFate(s, m.id, 'removed', Date.now(), m.sentBy === 'person' ? 'discarded' : undefined);
       }
     }
     if (ran) noteDelivered(s, gone);

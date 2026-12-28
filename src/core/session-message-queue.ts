@@ -223,11 +223,11 @@ export async function enqueueMessage(
     if (opts?.onceById && opts.id && fateOf(s, opts.id) === 'taken' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
-    // A trigger fire's row a person removed, or Walnut set aside unrun, before it ran, and any row a person
-    // discarded: a replay of it is not queued again. Words reach a host's queue by two roads (the companion,
-    // and the Mac once it wakes): the later copy must not bring back what he gave up. A row a Stop or a
-    // failed start took out is not given up: its Retry queues it again.
-    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : discardedByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
+    // A trigger fire's or a phone's row that left before it ran, and any row a person gave up (their Discard, or
+    // a Stop that put the words back in their composer): a replay of it is not queued again. Words reach a
+    // host's queue by two roads (the companion, and the Mac once it wakes): the later copy must not bring them
+    // back. A row that waits for a Retry is parked, not removed.
+    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : discardedByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
     // A phone message the companion relayed, a row taken once: its fate is written with its row.

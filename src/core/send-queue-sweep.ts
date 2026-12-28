@@ -455,8 +455,9 @@ async function deliverBankedThroughHost(
   if (said !== 'free' && said !== 'unreachable') return settleByMac(op, file, said);
   const { sendViaHost } = await import('./session-channel/companion-host-ops.js');
   const a = await sendViaHost(t, { text: op.message, messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
-  // The host's final no to words no other road carries: told, so nothing behind it waits on them.
-  if (a.status >= 400 && a.status < 500 && !a.maybeTaken && op.provablyUnsent === true) {
+  // The host's final no to words no other road carries: told, so nothing behind it waits on them. That it
+  // does not run the session (404) is no final no: the session may be on its way to it.
+  if (a.status >= 400 && a.status < 500 && a.status !== 404 && !a.maybeTaken && op.provablyUnsent === true) {
     const e = (a.body.error ?? {}) as { code?: unknown; message?: unknown };
     const why = typeof e.message === 'string' ? e.message : `its host answered ${a.status}`;
     await settleUnsendable(op, file, typeof e.code === 'string' ? e.code : 'send_refused', `Not sent: ${op.hostName ?? op.host} refused it (${why}).`, why);

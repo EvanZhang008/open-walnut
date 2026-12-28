@@ -16,6 +16,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-send-once
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { deleteMessage, getQueue, noteTakenOnce, resetCache, sendMessageToSession, takeLinesForHost } from '../../../src/core/session-message-queue.js'
+import { removeTaken } from '../../../src/core/session-queue-lines.js'
 import { homePathClass } from '../../../src/core/home-manifest/index.js'
 
 const SID = '50000000-0000-4000-8000-00000000f3f3'
@@ -88,13 +89,17 @@ describe('a send by its id once (onceById)', () => {
     expect(await getQueue(SID)).toEqual([])
   })
 
-  it('a page\'s own id is given up the same way; a row a Stop took out is not, and its Retry queues it', async () => {
-    for (const [id, discarded] of [['qm-0a1b2c3d', true], ['qm-mobile-ffeeddccbbaa', false]] as const) {
+  it('a page\'s own id is given up the same way: by a discard, or by a Stop that put the words back in the composer', async () => {
+    for (const [id, giveUp] of [
+      ['qm-0a1b2c3d', () => deleteMessage(SID, 'qm-0a1b2c3d', { discarded: true })],
+      ['qm-4e5f6a7b', async () => removeTaken(SID, ['qm-4e5f6a7b'], { ran: false })],
+    ] as const) {
       await sendMessageToSession(SID, 'words', { source: 'mobile', messageId: id, onceById: true })
-      expect(await deleteMessage(SID, id, { discarded })).toBe(true)
+      await giveUp()
+      expect(await getQueue(SID)).toEqual([])
       resetCache()
       await sendMessageToSession(SID, 'words', { source: 'mobile', messageId: id, onceById: true })
-      expect((await getQueue(SID)).map((m) => m.id)).toEqual(discarded ? [] : [id])
+      expect(await getQueue(SID), id).toEqual([])
     }
   })
 

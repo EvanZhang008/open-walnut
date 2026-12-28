@@ -98,11 +98,13 @@ export async function askMacToWithdraw(
  * since, he may have given the message up there, so the send waits for its word ('hold').
  */
 export async function macSaysOfSend(op: { opId?: string; sessionId: string; messageId: string }, timeoutMs = 3_000): Promise<MacVerdict> {
+  const prior = await readSendOutcome(op.sessionId, op.messageId);
+  // It gave the message back once and never takes it again.
+  if (prior?.state === 'withdrawn') return 'free';
   const { macAnswersNow, macUpSince } = await import('./leader/mac-heard.js');
   const said = await macAnswersNow() ? await askMacToWithdraw(op, timeoutMs) : 'unreachable';
-  if (said !== 'unreachable') return said;
-  const prior = await readSendOutcome(op.sessionId, op.messageId);
-  if (prior?.state !== 'maybe-relayed') return said;
+  if (said === 'free') await markSendOutcome(op.sessionId, op.messageId, 'withdrawn');
+  if (said !== 'unreachable' || prior?.state !== 'maybe-relayed') return said;
   return await macUpSince(Date.parse(prior.relayedAt ?? prior.at)) ? 'hold' : said;
 }
 

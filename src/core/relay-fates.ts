@@ -24,7 +24,7 @@
  */
 
 export type RelayFate = 'taken' | 'removed' | 'withdrawn' | 'fenced';
-/** What became of an id and when; a third entry marks a 'removed' one a person gave up themselves (their Discard). */
+/** What became of an id and when; a third entry marks a 'removed' one a person gave up (their Discard, or a Stop that gave the words back). */
 export type RelayFates = Record<string, [RelayFate, number] | [RelayFate, number, 'discarded']>;
 
 /**
