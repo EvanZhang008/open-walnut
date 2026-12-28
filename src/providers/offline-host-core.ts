@@ -4042,6 +4042,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function holdWrite(home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>, opIdWithoutCall?: string, opts: { when?: HoldWhen } = {}): GatewayResult | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
+      // A test run's write is refused, never held (core/test-run.ts): the replay has no label, so it would be an ordinary write.
+      if (payload.testRun !== undefined) return null
       // A close: held only as a session's close of its own task, however the hold is asked; a bulk
       // call's own row only by the gateway, which sends the rest on (holdOwnClose).
       if ((CLOSE_OPS as readonly string[]).indexOf(name) !== -1) {
@@ -4350,7 +4352,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     { held: GatewayResult; taskId: string; rest?: Record<string, unknown>; dropped?: number } | null {
     try {
       const name = typeof payload.name === 'string' ? payload.name : ''
-      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string') return null
+      if (capability !== 'tools.call' || (CLOSE_OPS as readonly string[]).indexOf(name) === -1 || typeof payload.argsFile === 'string' || payload.testRun !== undefined) return null
       if (!holdsOwnCloses(home)) return null
       const callerSid = callerSidOf(home, rawCallerSid)
       if (!callerSid || !sessionOf(home, callerSid)) return null

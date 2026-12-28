@@ -53,6 +53,7 @@ import path from 'node:path';
 import { CLOUD_MODE, TASKS_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
+import { isTestRunTask, withTestRun } from './test-run.js';
 import type { Task } from './types.js';
 import { opByPerson, type TaskWriter } from './user-ask-park.js';
 import { appendNoteEntry } from './note-sections.js';
@@ -408,7 +409,8 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     let primarySource = 'local';
     if (!isInboxProject(snapshotProject)) {
       try {
-        const ensured = await tm.ensureProject(snapshotProject, 'local', { writer: 'cloud-outbox' });
+        // A test task's new project is a test project here too, as addTask makes it (test-run.ts).
+        const ensured = await withTestRun(isTestRunTask(snapshot) ? 'companion' : undefined, () => tm.ensureProject(snapshotProject, 'local', { writer: 'cloud-outbox' }));
         // Take the name the registry decided on, not the phone's spelling: it is
         // the canonical casing, and for a project deleted here it is Inbox ('')
         // or the survivor of a rename — the replica has no way to know either.

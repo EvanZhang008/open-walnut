@@ -72,14 +72,15 @@ describe('a test run on the companion', () => {
   })
 
   it("every mark the Mac's gateway reads off a call is read by the companion's too", () => {
-    const marks = (file: string): Set<string> => new Set([...fs.readFileSync(file, 'utf8').matchAll(/\bpayload\.([A-Za-z]+)/g)].map((m) => m[1]!))
-    const mac = fs.readFileSync('src/core/peers/capability-router.ts', 'utf8')
-    const call = mac.slice(mac.indexOf('payload.testRun') - 6_000)
-    const read = [...new Set([...call.matchAll(/\bpayload\.([A-Za-z]+)/g)].map((m) => m[1]!))]
-    expect(read).toEqual(expect.arrayContaining(['testRun', 'client', 'callId', 'callerProof']))
-    const here = marks('src/core/leader/backup-gateway.ts')
-    /** Read by what it hands the whole payload to. */
-    const led = marks('src/core/leader/led-asks-gateway.ts')
-    expect(read.filter((m) => !here.has(m) && !led.has(m)), 'the companion would drop it: read it in backup-gateway.ts').toEqual([])
+    const text = (file: string): string => fs.readFileSync(file, 'utf8')
+    /** `payload.x`, and a helper given the whole payload (`readsIt(payload)`). */
+    const marks = (src: string): string[] => [...new Set([...src.matchAll(/\bpayload\.([A-Za-z]+)|\b([A-Za-z]+)\(payload\)/g)].map((m) => m[1] ?? `${m[2]}()`))]
+    const mac = text('src/core/peers/capability-router.ts')
+    const read = marks(mac.slice(mac.indexOf('payload.testRun') - 6_000))
+    expect(read).toEqual(expect.arrayContaining(['testRun', 'client', 'callId', 'callerProof', 'relayedCallerUnproven()', 'senderFields()']))
+    const here = new Set([...marks(text('src/core/leader/backup-gateway.ts')), ...marks(text('src/core/leader/led-asks-gateway.ts'))])
+    /** An outside program's label and key: what one makes while the Mac is away names no program (known, 2026-12-28). */
+    const OF_THE_MAC_ALONE = ['senderFields()']
+    expect(read.filter((m) => !here.has(m) && !OF_THE_MAC_ALONE.includes(m)), 'the companion would drop it: read it in backup-gateway.ts').toEqual([])
   })
 })

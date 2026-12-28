@@ -95,6 +95,7 @@ describe.skipIf(!liveWallsAvailable())('a task a session made and closed on the 
     // The control's start was tried: the run of the kept starts is over for both.
     await waitFor(() => macSaid(open, RAN).length > 0, 180_000, 'the Mac to run the start of the task left open')
     await waitFor(async () => (await onMac(closed))?.phase === 'COMPLETE', 60_000, 'the close on the Mac')
+    await waitFor(async () => (await onMac(tried))?.phase === 'COMPLETE', 60_000, 'the test run\'s close on the Mac')
     await sleep(2 * T)
 
     const order = logOf(world.primary.daemonDir, [closed, tried, open]).filter((l) => /offline handover|asked starts|task-op|phase transition/.test(l)).join('\n')

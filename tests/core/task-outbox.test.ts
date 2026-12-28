@@ -379,6 +379,22 @@ describe('task-outbox: primary side', () => {
     expect(await fsp.readFile(prefFile, 'utf8')).toBe(before);
   });
 
+  it("a test run's task from the companion brings a test project, and never marks one that is there", async () => {
+    current = await loadWithCloudMode(false);
+    const { outbox, tm } = current;
+    await tm.ensureProject('Harbour', 'local');
+    const at = '2026-12-28T19:00:00Z';
+    const create = (id: string, project: string, mark: Record<string, unknown>) => outbox.applyTaskOp({ opId: `op-${id}`, type: 'create', at, task: {
+      id, title: id, status: 'todo', phase: 'TODO', priority: 'none', project, source: 'local', created_at: at, updated_at: at, description: '', note: '', summary: '', ...mark } as never });
+    await create('gulls-1', 'Gull Count', { plugin_only: '@test-run' });
+    await create('gulls-2', 'Harbour', { plugin_only: '@test-run' });
+    await create('lights-1', 'Lighthouse', {});
+    const projects = await tm.getStoreProjects();
+    expect(Object.fromEntries(['Gull Count', 'Harbour', 'Lighthouse'].map((p) => [p, !!projects[p]?.metadata?.test_run])))
+      .toEqual({ 'Gull Count': true, Harbour: false, Lighthouse: false });
+    expect((await tm.getTask('gulls-1')).plugin_only).toBe('@test-run');
+  });
+
   it('create op inserts with the SAME id, ensures the project registry row, deletes the op file', async () => {
     current = await loadWithCloudMode(false);
     const { outbox, tm } = current;
