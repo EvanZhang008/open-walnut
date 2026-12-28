@@ -745,6 +745,8 @@ export function useVoiceConversation(
         return;
       case 'finish-take': {
         const take = effect.take;
+        // A draft of this take still in the engine would be ahead of the take itself.
+        live().giveWay();
         const claimed = ahead().claim(take);
         const sessionId = sessionRef.current;
         // The conversation closed while this take was heard: nothing is sent, and its recording is kept with its

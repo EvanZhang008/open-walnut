@@ -13,7 +13,7 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -34,7 +34,7 @@ if os.environ.get("FAKE_NO_FACTORY") != "1":
 `;
 
 const STT_UTILS = `
-import os
+import os, time
 
 class Arr:
     """The slice of mx.array the guard uses: ndim, shape, slicing, tolist, setitem."""
@@ -77,6 +77,10 @@ class StubModel:
                 repetition_penalty=repetition_penalty, repetition_context_size=repetition_context_size)
         history, out = [500], []
         while len(out) < max_tokens:
+            if os.environ.get("FAKE_STEP_MS"):
+                time.sleep(float(os.environ["FAKE_STEP_MS"]) / 1000)
+                with open(os.environ["FAKE_STEPS_LOG"], "a") as f:
+                    f.write("%s\\n" % (system_prompt or "-"))
             row = [0.0] * VOCAB
             row[WORDS[len(out)] if len(out) < len(WORDS) else FILLER] = 10.0
             row[OTHER], row[EOS] = 5.0, 1.0
@@ -221,6 +225,39 @@ describe('mlx daemon loop guard, through the real script', () => {
     expect(reply.loopGuardOff).toMatch(/hook never ran/);
     expect((await health(port)).loopGuard).toBe(false);
   }, 30_000);
+});
+
+/**
+ * 2026-12-28, voice mode on real use: the pass that hears a finished take waited behind passes the page had
+ * dropped for it, each run to its end (2.1 to 3.7 s to hear a take the engine reads in about one).
+ */
+describe('a hearing its client dropped', () => {
+  it('stops at its next token, one still in line never starts, and the take behind them is heard whole', async (ctx) => {
+    if (!python) ctx.skip();
+    const stepsLog = join(workDir, 'steps.log');
+    const steps = async (who: string) => (await readFile(stepsLog, 'utf8').catch(() => '')).split('\n').filter((l) => l === who).length;
+    const { port } = await startDaemon({ FAKE_STEP_MS: '60', FAKE_STEPS_LOG: stepsLog });
+    const wav = join(privateTmp, 'dropped.wav');
+    await writeFile(wav, wavBytes());
+    const begin = (who: string) => {
+      const abort = new AbortController();
+      const done = fetch(`http://127.0.0.1:${port}/inference`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wav, system_prompt: who }), signal: abort.signal,
+      }).then(() => 'answered', () => 'dropped');
+      return { abort, done };
+    };
+    const running = begin('running');
+    await vi.waitFor(async () => expect(await steps('running')).toBeGreaterThan(0), { timeout: 10_000, interval: 20 });
+    const waiting = begin('waiting');
+    const take = hear(port, { system_prompt: 'take' });
+    waiting.abort.abort();
+    running.abort.abort();
+    expect(await Promise.all([running.done, waiting.done])).toEqual(['dropped', 'dropped']);
+    expect(await take).toMatchObject({ text: GUARDED_TEXT, loopGuard: 2 });
+    // Left alone it is GUARDED_TEXT.length (28) steps.
+    expect(await steps('running')).toBeLessThan(GUARDED_TEXT.length / 2);
+    expect(await steps('waiting')).toBe(0);
+  }, 40_000);
 });
 
 describe('mlx engine logs what the loop guard did', () => {

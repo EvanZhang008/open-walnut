@@ -86,9 +86,9 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
   // Requests currently against the daemon — the idle TTL must not fire while
   // one is in flight (a dictation longer than the TTL would be killed mid-run).
   let inFlight = 0;
-  // A request we stopped waiting for (a dropped live draft) keeps the daemon
-  // generating: it cannot see the closed socket. Until its own deadline the
-  // daemon counts as busy, so a missed probe never retires it mid-orphan.
+  // A request we stopped waiting for (a dropped live draft) stops at the
+  // daemon's next token, which can be seconds away (encoding a long clip). Until
+  // its own deadline the daemon counts as busy, so a missed probe never retires it.
   let abandonedBusyUntil = 0;
   // The last time a transcription or a warmup used the daemon (releaseIfIdle).
   let lastUsedAt = Date.now();
@@ -116,7 +116,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
     source: MLX_SERVER_PY,
     argv: (port) => [model, String(port), String(idleTtlMs / 1000), MLX_DAEMON_REV],
     startupTimeoutMs: STARTUP_TIMEOUT_MS,
-    // A dictation in flight, or one we abandoned (the daemon cannot tell), keeps it busy.
+    // A dictation in flight, or one we abandoned (it stops at its next token), keeps it busy.
     isBusy: () => inFlight > 0 || Date.now() < abandonedBusyUntil,
   });
   const ensureServerRunning = () => daemon.ensure();
@@ -225,8 +225,9 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
         } catch (err) {
           if (req.signal?.aborted) {
             if (!dispatched) throw err;
-            // Dropped mid-generate: the daemon keeps going for about as long
-            // as the audio lasts (realtime is the pessimistic end), plus slack.
+            // Dropped mid-generate: the daemon stops at its next token, but one whose
+            // hook did not install (loopGuardOff) keeps going for about as long as the
+            // audio lasts (realtime is the pessimistic end), plus slack.
             abandonedBusyUntil = Math.max(abandonedBusyUntil, Date.now() + Math.min(timeoutMs, (wavBytes / 32_000) * 1000 + 30_000));
             throw err;
           }

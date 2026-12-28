@@ -5,7 +5,10 @@
  * stdlib-only on purpose (http.server + json) so the only requirement on the
  * configured Python env is mlx-audio itself. ThreadingHTTPServer keeps health
  * checks responsive during a long generate(); the model itself is serialized
- * behind a lock (one GPU, no benefit to overlap).
+ * behind a lock (one GPU, no benefit to overlap). A request whose client hung
+ * up stops at its next token: voice mode drops each hearing of a take for a
+ * fuller one, and a dropped one that ran to its end held the finished take up
+ * (2026-12-28: 2.1 to 3.7 s to hear it in 5 of 8 rounds).
  */
 
 import { createHash } from 'node:crypto';
@@ -86,7 +89,7 @@ class LoopGuard:
 `;
 
 export const MLX_SERVER_PY = `
-import json, os, sys, tempfile, threading, time
+import json, os, select, socket, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_ID = sys.argv[1]
@@ -104,6 +107,23 @@ last_activity = time.time()
 ${LOOP_GUARD_PY}
 # Guards made for the request in progress (filled under gen_lock).
 _guards = []
+
+class ClientGone(Exception):
+    """The client of the request in progress hung up: nobody reads its words."""
+
+# The connection of the request in progress (set under gen_lock).
+_client = None
+
+def _hung_up(conn):
+    """Whether the client closed this connection. A client that only waits has sent nothing more."""
+    try:
+        if not select.select([conn], [], [], 0)[0]:
+            return False
+        return conn.recv(1, socket.MSG_PEEK) == b""
+    except ValueError:  # select cannot look at this one: not known, so its words are kept
+        return False
+    except OSError:
+        return True
 
 def _eos_ids():
     """The model's end-of-text token ids, or [] when it does not say."""
@@ -125,6 +145,10 @@ def _guard_processor(guard):
     # daemon never asks for) hands it each sample's history in turn: the length
     # then never grows by one between calls, so it never acts there.
     def process(tokens, logits):
+        # A pass nobody waits for any more stops at this token: the next request (the take the person
+        # just finished saying) waits behind it.
+        if _client is not None and _hung_up(_client):
+            raise ClientGone()
         try:
             if tokens.ndim != 1:
                 return logits
@@ -214,7 +238,7 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, {"status": "ok", "model": MODEL_ID, "rev": REV, "loopGuard": loop_guard_off is None})
 
     def do_POST(self):
-        global last_activity, loop_guard_off
+        global last_activity, loop_guard_off, _client
         # Lets a config change (different model) retire the previous daemon
         # cleanly even though no server holds its process handle anymore.
         if self.path == "/shutdown":
@@ -261,8 +285,15 @@ class Handler(BaseHTTPRequestHandler):
                 kwargs["repetition_penalty"] = 1.0
             t0 = time.time()
             with gen_lock:
+                # Hung up while it waited for its turn.
+                if _hung_up(self.connection):
+                    raise ClientGone()
                 _guards.clear()
-                out = model.generate(wav, **kwargs)
+                _client = self.connection
+                try:
+                    out = model.generate(wav, **kwargs)
+                finally:
+                    _client = None
                 built = len(_guards)
                 fired = sum(g.fired for g in _guards)
                 _guards.clear()
@@ -282,6 +313,9 @@ class Handler(BaseHTTPRequestHandler):
             if reply["loopGuard"] is None:
                 reply["loopGuardOff"] = loop_guard_off or "turned off by the request"
             self._reply(200, reply)
+        except ClientGone:
+            last_activity = time.time()
+            self.close_connection = True
         except Exception as e:  # noqa: BLE001 — daemon must answer, not die
             self._reply(500, {"error": str(e)})
 
