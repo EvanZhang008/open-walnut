@@ -38,6 +38,9 @@
   .light-from-dot { display: none; }
 }
 
+/* What "Description and tasks" in its menu opens, on the item's own edge under its first line. */
+.thread-time-item .thread-light-details { padding: 6px 0 10px; }
+
 /* A foot under the item's own answers, from edge to edge as a card's is. */
 .thread-time-item.thread-light .light-foot { margin: 0 calc(1px - var(--light-edge)) -12px; padding: 8px calc(var(--light-edge) - 1px); }
 .thread-time-item.thread-light .light-foot > .org-thread-follow { margin: 0; padding: 0; }

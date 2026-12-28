@@ -124,7 +124,7 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const field: FieldHere = { open: fieldAt === c.id, onOpen: (on) => onField(t.id, on ? c.id : null), begins, wrote };
   const lighter = useLightConversation({ c, boxes, owner, leave, now, onFollowUp, reply, field, decides: asks }), foot = light ? lighter.foot : undefined;
   return (<>
-    {light ? <LightFrom c={c} state={state} leave={leave} greyed={greyed} onCard={(key) => toCard(t, { id: c.id, key: key.closest(ITEM) })} onFold={folds ? () => onOpen(c.id, false) : null} reply={lighter.openReply} />
+    {light ? <LightFrom c={c} state={state} owner={owner} now={now} leave={leave} greyed={greyed} onCard={(key) => toCard(t, { id: c.id, key: key.closest(ITEM) })} onFold={folds ? () => onOpen(c.id, false) : null} reply={lighter.openReply} />
     : <div className="thread-time-head" data-fit-header="" data-fit-top="">
       {/* Red, as the status under it says (ThreadState.tsx). */}
       {needsHimIn(c, greyed) && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}

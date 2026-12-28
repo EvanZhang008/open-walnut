@@ -56,11 +56,11 @@
 .thread-light-details { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--light-edge) 12px; color: var(--fg-secondary); font-weight: 400; }
 .ask-card-question > .thread-light-details { padding-block: 8px 0; }
 .thread-light-line { margin: 0; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
-.org-thread.thread-light.is-keys-below .thread-light-details > :is(.org-thread-parent-line, .org-thread-tasks, .org-thread-id) { margin-inline: 0; padding-inline: 0; }
-.org-thread.thread-light.is-keys-below .org-thread-description-row { flex-direction: row; align-items: flex-start; gap: 4px; padding: 0; }
-.org-thread.thread-light.is-keys-below .org-thread-description-line { margin-block: 2px -4px; }
-.org-thread.thread-light.is-keys-below .org-thread-description-row > .org-thread-description { flex: 0 1 auto; order: -1; min-width: 0; margin: 0; padding: 0; line-height: 20px; }
-.org-thread.thread-light .org-thread-description-line:empty + .org-thread-description { flex: 1 1 auto; }
+.thread-light:is(.org-thread.is-keys-below, .thread-time-item) .thread-light-details > :is(.org-thread-parent-line, .org-thread-tasks, .org-thread-id) { margin-inline: 0; padding-inline: 0; }
+.thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-row { flex-direction: row; align-items: flex-start; gap: 4px; padding: 0; }
+.thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-line { margin-block: 2px -4px; }
+.thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-row > .org-thread-description { flex: 0 1 auto; order: -1; min-width: 0; margin: 0; padding: 0; line-height: 20px; }
+.thread-light:is(.org-thread, .thread-time-item) .org-thread-description-line:empty + .org-thread-description { flex: 1 1 auto; }
 /* Every line of the card's own between its head and its Requests stands on the title's edge, and so does the question in the head of a card of a task below. */
 .org-thread.thread-light.is-keys-below > :is(.org-thread-overdue, .org-thread-follows, .org-thread-snoozed, .topic-thread-badge, .org-thread-parent-line, .org-thread-known, .org-thread-held-ask, .org-thread-summary, .thread-approvals),
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > :is(.org-thread-parent-line, .org-thread-follows, .org-thread-snoozed, .org-thread-stand-in-note, .org-thread-error, .thread-approvals) { margin: 0 var(--light-edge) 8px; }

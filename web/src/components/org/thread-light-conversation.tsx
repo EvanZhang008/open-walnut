@@ -23,6 +23,7 @@ import type { OnFollowUp } from './thread-follow-up-send';
 import { LightAckAll, type LightFootParts } from './thread-light-foot';
 import { LightMenu, ToDecide } from './thread-light-head';
 import { NewsKey } from './thread-light-news';
+import { useItemDetails } from './thread-light-item-details';
 import { LightReply } from './thread-light-reply';
 import { LightTime } from './thread-light-words';
 import { boxesIn, requestOf, type Conversation } from './thread-time-model';
@@ -36,11 +37,12 @@ import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-light-foot.css';
 
 /** Its thread and that thread's latest line; `reply` opens "Reply to thread" where its foot has no key for it. */
-export function LightFrom({ c, state, leave, greyed, onCard, onFold, reply }: { c: Conversation; state: OrgThreadsState; leave: CardLeave; greyed: boolean; onCard: (key: Element) => void; /** Makes a read one its line again. */ onFold: (() => void) | null; reply: (() => void) | undefined }) {
+export function LightFrom({ c, state, owner, now, leave, greyed, onCard, onFold, reply }: { c: Conversation; state: OrgThreadsState; /** The task that keeps the thread. */ owner: Task | undefined; now: number; leave: CardLeave; greyed: boolean; onCard: (key: Element) => void; /** Makes a read one its line again. */ onFold: (() => void) | null; reply: (() => void) | undefined }) {
   const { t } = c, boxes = boxesIn(c), [rename, setRename] = useState(0);
   // The messages of its Request: what comes under one of them waits for this item, and for no other of the thread.
   const asked = useMemo(() => newsPlaceOf(c), [c]), late = useWaiting(t.id, asked);
   const line = useHeadLine(t, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: boxes } }) }), says = useCardIds()(line ?? '').trim();
+  const details = useItemDetails(c, state, owner, now);
   const minute = useMinuteNow(!!t.snoozed), snoozed = snoozedNow(t, minute) ? t.snoozed?.until : undefined;
   return (<>
     <div className="light-from" data-testid="thread-light-from">
@@ -57,9 +59,10 @@ export function LightFrom({ c, state, leave, greyed, onCard, onFold, reply }: { 
         {t.watched && <span className="thread-light-word">Watching</span>}
         {onFold && <DisclosureButton expanded className="light-from-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={onFold} />}
         <LightMenu t={t} onRename={t.closed ? null : () => setRename((n) => n + 1)}
-          tools={{ snooze: { current: snoozed, to: (until) => void leave.patch({ snooze: until }) }, watch: { on: !!t.watched, turn: () => void state.update(t.id, { watch: !t.watched }) }, ...(reply ? { reply } : {}), unread: () => bringBack(leave, t, { open: boxes, earlier: [] }) }} />
+          tools={{ snooze: { current: snoozed, to: (until) => void leave.patch({ snooze: until }) }, details: details.tool, watch: { on: !!t.watched, turn: () => void state.update(t.id, { watch: !t.watched }) }, ...(reply ? { reply } : {}), unread: () => bringBack(leave, t, { open: boxes, earlier: [] }) }} />
       </span>
     </div>
+    {details.shown}
     <CardWriteFailure failure={leave.failure} />
   </>);
 }

@@ -7,7 +7,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
-import { ICON_ARROW_DOWN, ICON_CHAT, ICON_EYE, ICON_EYE_FILLED, ICON_LINK, ICON_MAIL, ICON_MORE, ICON_PENCIL, ICON_SNOOZE } from '@/components/common/Icons';
+import { ICON_ARROW_DOWN, ICON_CHAT, ICON_EYE, ICON_EYE_FILLED, ICON_LINK, ICON_LIST, ICON_MAIL, ICON_MORE, ICON_PENCIL, ICON_SNOOZE } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useMenuButton } from '@/components/settings/sections/useMenuButton';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
@@ -28,9 +28,13 @@ import { useWaiting } from './useNewsLater';
 import { useCompactMenu } from './useThreadCompact';
 import type { OrgThreadsState } from './useOrgThreads';
 
+/** Its Description and tasks, opened in place where no line of the head does it. */
+export interface Details { open: boolean; turn: () => void }
+
 /** What the card's menu does; one left out has no row. */
 export interface LightTools {
   snooze: { current: string | undefined; to: (until: string) => void };
+  details?: Details;
   watch?: { on: boolean; turn: () => void };
   /** Opens "Reply to thread" at the card's foot, on a card whose foot has no key for it (thread-light-reply.tsx). */
   reply?: (() => void) | undefined;
@@ -113,6 +117,7 @@ function itemsOf(t: OrgThread, tools: LightTools, onRename: (() => void) | null,
     ...(tools.reply ? [{ key: 'reply', label: 'Reply to thread\u2026', icon: ICON_CHAT, title: 'Write about the thread as a whole; it acknowledges none of its answers', onSelect: tools.reply }] : []),
     { key: 'snooze', label: current ? 'Change when it comes back\u2026' : 'Snooze\u2026', icon: ICON_SNOOZE, title: 'Put this thread aside until a time you pick', onSelect: () => openPicker() },
     ...(current ? [{ key: 'unsnooze', label: 'Unsnooze', icon: ICON_SNOOZE, title: 'Bring this thread back now', onSelect: () => to('') }] : []),
+    ...(tools.details ? [{ key: 'details', label: tools.details.open ? 'Hide description and tasks' : 'Description and tasks', icon: ICON_LIST, title: 'What this thread is about, where it came from and its tasks', onSelect: tools.details.turn }] : []),
     ...(tools.watch ? [{ key: 'watch', label: tools.watch.on ? 'Stop watching' : 'Keep in Watching', icon: tools.watch.on ? ICON_EYE_FILLED : ICON_EYE, title: tools.watch.on ? 'Take it off your Watching list' : 'Keep it on your Watching list at the top, whatever its state', onSelect: tools.watch.turn }] : []),
     ...(onRename ? [{ key: 'rename', label: 'Rename', icon: ICON_PENCIL, title: 'Give this thread another name', onSelect: onRename }] : []),
     // Pasted in Walnut, a thread's id is the link that opens it.
