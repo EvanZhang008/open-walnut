@@ -223,6 +223,14 @@ function keyed(compound: string): boolean {
  * a model wrote can be what they find (or why it is meant to). Key: `file: <rule>:has(<branch>)`.
  */
 const UNKEYED_HAS: Record<string, string> = {
+  "web/src/styles/thread-light-decision.css: .thread-light .light-choices .org-answer-words .chat-send-group:has(> :disabled)":
+    "the send button of his own answer (no rendered output inside it)",
+  "web/src/styles/thread-light-decision.css: .thread-light .light-choices .org-answer-words:focus-within .chat-send-group:has(> :disabled)":
+    "the send button of his own answer (no rendered output inside it)",
+  "web/src/styles/thread-light-card.css: .org-thread.thread-light.is-keys-below .org-thread-merged-in:has(+ :not(.org-thread-merged-in))":
+    "the card's own lines side by side (rendered output sits deeper)",
+  "web/src/styles/thread-light-card.css: .org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:has(> .inline-image-block)":
+    "his own message's pictures, folded to one line; it changes that message only",
   "web/src/styles/globals.css: .model-picker-rail:has(:focus-visible)":
     "the model picker's own rail (no rendered output inside it)",
   "web/src/styles/globals.css: .fv-wysiwyg-editor:not(:focus-within) > .editor-mic-dock:not(:has(:active)":
