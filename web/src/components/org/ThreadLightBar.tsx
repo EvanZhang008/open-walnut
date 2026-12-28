@@ -6,13 +6,15 @@
  *
  * After a press the key says which one he is at, "3 of 8 to acknowledge", for as long as the black mark stands on it.
  *
+ * A message of his that did not go has a red key of its own, "1 not sent", for as long as it is so (light-bar-lost.ts).
+ *
  * Nothing here moves while he looks: a key with none left leaves its seat empty until he comes back, a count that gets shorter
  * keeps its room, and the room of Clear all is there from the start.
  */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_ARROW_DOWN } from '@/components/common/Icons';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { SWEEP_NOTHING, sweepDecideWords, sweepReadWords, sweepTurnWords } from '../../../../src/core/org/thread-sweep';
+import { SWEEP_NOTHING, sweepDecideWords, sweepLostWords, sweepReadWords, sweepTurnWords } from '../../../../src/core/org/thread-sweep';
 import type { AskKind } from './light-bar-land';
 import { useListClear } from './stay-clear-all';
 import { UNDO_WORD } from './stay-words';
@@ -43,12 +45,12 @@ function useMost(n: number, visit: number): number {
 }
 
 export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: ReactNode }) {
-  const { count, up, turn, next, land, look } = useLightBar(sweep.light), visit = useVisit();
+  const { count, up, turn, lost, nextLost, next, land, look } = useLightBar(sweep.light), visit = useVisit();
   // Escape on a card goes back to the key he came by (thread-sweep-frame.tsx sweepRunKeyOf).
   const [by, setBy] = useState<AskKind>('decide');
   const run: AskKind = count[by] ? by : by === 'read' ? 'decide' : 'read';
   const most = { decide: useMost(count.decide, visit), read: useMost(count.read, visit) };
-  const none = !!sweep.light && !count.decide && !count.read;
+  const none = !!sweep.light && !count.decide && !count.read && !lost;
   return (
     <div className="thread-sweep-top thread-light-keys-line">
       {KEYS.map(({ kind, words, testId, next: goes }) => {
@@ -64,6 +66,13 @@ export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: React
           </button>
         );
       })}
+      {/* After the two, so it moves neither as it comes. */}
+      {lost > 0 && (
+        <button type="button" className="btn btn-sm btn-danger thread-light-key is-lost" data-testid="thread-sweep-not-sent" aria-label={`${sweepLostWords(lost)}: go to it`} title={`${sweepLostWords(lost)}: go to it`} data-up={up.lost ? '' : undefined} onClick={nextLost}>
+          <span className="thread-light-key-words">{sweepLostWords(lost)}</span>
+          <span className="thread-sweep-go">{ICON_ARROW_DOWN}</span>
+        </button>
+      )}
       {none && <span className={`thread-sweep-said thread-light-none${most.decide || most.read ? ' is-over' : ''}`} data-testid="thread-sweep-said">{SWEEP_NOTHING}</span>}
       <LightWhere look={look} land={land} />
       {note}

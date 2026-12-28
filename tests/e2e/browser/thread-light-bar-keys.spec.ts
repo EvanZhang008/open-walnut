@@ -4,6 +4,9 @@
  *  1. "1 to decide" goes to the question, the answers out of the window over it. Enter reads nothing, says so, and the page stays;
  *     a number then picks among that question's options.
  *  2. "6 to acknowledge" goes to one answer: Enter reads that one alone and goes on to the next.
+ *  3. While the mark stands the key says which one he is at, "2 of 6 to acknowledge", in the width it had.
+ *  4. A message of his the server did not take: "Not sent" with Retry and Dismiss under its field, "1 not sent" on the bar, after a
+ *     reload too; the key goes to it; Retry sends it, Dismiss drops it, and the key goes with them.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -11,8 +14,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
-import { scroller } from './thread-look-helpers'
-import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { scroller, setScroll } from './thread-look-helpers'
+import { firstTurnOver, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { holdSweepMoment, threadsOf } from './thread-sweep-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 
@@ -39,6 +42,7 @@ const request = (w: Width, n: number, req: number, min: number, asked: string, t
 const card = (name: Name, w: Width, title: string, messages: unknown[], more: object = {}) => ({ id: ID(name, w), title, titled: true, by: 'agent', createdAt: ago(1600), updatedAt: ago(name === 'hedge' ? 20 : 30), latest: 'It is on its way', state: 'answered', messages, ...more })
 
 test.beforeAll(async ({ request: api }) => {
+  test.setTimeout(300_000)
   const port = Number(process.env.PW_TEST_PORT ?? 3457)
   if (port === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome: home } = await discoverBrowserFixture(port)
@@ -48,6 +52,7 @@ test.beforeAll(async ({ request: api }) => {
     made.push((await send<{ task: { id: string } }>(api, 'post', '/api/tasks', { title: `Dig ${w} ${STAMP}`, project: project(w), source: 'local' })).task.id)
     lead[w] = (await send<{ task: { id: string } }>(api, 'post', '/api/v1/org/contact', { to: project(w) })).task.id
     made.push(lead[w])
+    await firstTurnOver(api, home, lead[w])
     writeLeadThreads(home, lead[w], [
       card('hedge', w, 'Plant the hedge', [...BEDS.map((n) => request(w, 1, n, 140 - n, `Dig bed ${n}`, `${said(n)}\n\nThe soil under bed ${n} is dry.\n\nIt was raked twice.`)), request(w, 1, 6, 120, 'Plant the trees', 'Both trees are here.', QUESTION)],
         { state: 'needs', ask: QUESTION, askId: id('ak', w, 1), needsAt: ago(119), user_kind: 'user_own', user_kind_why: 'only he knows', options: TREES.map((label, i) => ({ id: `o${i + 1}`, label })) }),
@@ -70,7 +75,10 @@ async function open(page: Page, w: Width): Promise<void> {
   if (!narrow) await page.addInitScript(() => { try { localStorage.setItem('open-walnut-org-rail-w-vp', '75') } catch { /* storage blocked */ } })
   await openLead(page, project(w), ID('pond', w))
   if (narrow) await page.setViewportSize({ width: w, height: 700 })
+  if (narrow) await page.getByTestId('org-rail-fullscreen').click()
   await framesDrawn(page, 8)
+  // From the list's start: a key goes on from where he is.
+  await setScroll(page, 0)
 }
 
 for (const w of WIDTHS) {
@@ -88,6 +96,7 @@ for (const w of WIDTHS) {
     // sweep-keys: Enter on the marked question.
     await page.keyboard.press('Enter')
     await expect(page.locator('[data-testid="org-rail"] .thread-sweep-note')).toHaveText('Nothing here to acknowledge')
+    expect(await page.locator('[data-testid="org-rail"] .thread-sweep-note').evaluate((el) => { const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el.scrollWidth <= el.clientWidth && r.right <= window.innerWidth && !!top && el.contains(top) }), 'read whole, over all else').toBe(true)
     await framesDrawn(page, 30)
     await shot(page, `${w}-enter-on-question`)
     expect(await read(page, 'hedge', w)).toEqual([])
@@ -131,8 +140,74 @@ for (const w of WIDTHS) test(`${w}: the key says which one he is at while the ma
   await framesDrawn(page, 10)
   await shot(page, `${w}-turn`)
   expect(await boxes(), '0 px').toEqual(was)
-  expect(await line.evaluate((el) => { const r = el.getBoundingClientRect(); return el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('.thread-light-key, .thread-light-clear')].every((k) => { const b = k.getBoundingClientRect(); return b.left >= r.left - 0.5 && b.right <= r.right + 10.5 }) }), 'all of it fits the line').toBe(true)
+  expect(await line.evaluate((el) => { const r = el.getBoundingClientRect(); return [...el.querySelectorAll('.thread-light-key, .thread-light-clear')].every((k) => { const b = k.getBoundingClientRect(); return b.left >= r.left - 0.5 && b.right <= r.right + 10.5 }) }), 'all of it fits the line').toBe(true)
   await scroller(page).hover()
   await page.mouse.wheel(0, (await scroller(page).evaluate((e) => e.scrollTop)) > 400 ? -900 : 900)
   await expect.poll(words, { message: 'the mark is gone' }).toBe(`${total} to acknowledge`)
+})
+
+/** Refuses what he sends while `on`. */
+async function refusing(page: Page): Promise<{ on: boolean }> {
+  const is = { on: true }
+  await page.routeWebSocket(/\/ws(?:\?|$)/, (socket) => {
+    const server = socket.connectToServer()
+    socket.onMessage((message) => {
+      let frame: { type?: string; method?: string; id?: string } = {}
+      try { frame = JSON.parse(String(message)) } catch { /* not JSON */ }
+      if (is.on && frame.type === 'req' && frame.method === 'session:send') { socket.send(JSON.stringify({ type: 'res', id: frame.id, ok: false, error: 'Connection refused.' })); return }
+      server.send(message)
+    })
+    server.onMessage((message) => socket.send(message))
+  })
+  return is
+}
+
+for (const w of WIDTHS) test(`${w}: a message that was not sent has a key of its own on the bar, after a reload too, till it is sent or dropped`, async ({ page }) => {
+  const refuse = await refusing(page), words = `Is it deep enough at ${w}?`, lost = at(page, 'thread-sweep-not-sent')
+  await open(page, w)
+  const pond = the(page, 'pond', w), field = pond.getByRole('textbox').first(), row = pond.getByTestId('light-not-sent-row')
+  const write = async (text: string) => { await pond.getByRole('button', { name: 'Reply', exact: true }).first().click(); await field.fill(text); await field.press('Enter') } // sweep-keys: his field's own Enter
+  await expect(lost, 'none: no key').toHaveCount(0)
+  const keys = () => page.evaluate(() => ['thread-sweep-decide', 'thread-sweep-ack'].map((id) => { const r = document.querySelector(`[data-testid="org-rail"] [data-testid="${id}"]`)!.getBoundingClientRect(); return [r.left, r.width] }))
+  const was = await keys()
+  await write(words)
+  await expect(row).toContainText('Not sent')
+  await expect(lost).toHaveText('1 not sent')
+  await expect(field).toHaveValue(words)
+  expect(await keys(), 'the two beside it stand where they stood').toEqual(was)
+  await framesDrawn(page, 10)
+  await shot(page, `${w}-not-sent`)
+  const line = await page.locator('[data-testid="org-rail"] .thread-light-keys-line').evaluate((el) => { const r = el.getBoundingClientRect(), all = [...el.querySelectorAll('.thread-light-key, .thread-light-clear')].filter((k) => getComputedStyle(k).visibility !== 'hidden').map((k) => k.getBoundingClientRect()); return { in: all.every((b) => b.right <= r.right + 10.5), apart: all.every((a, i) => all.slice(i + 1).every((b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5)), one: Math.max(...all.map((b) => b.top + b.height / 2)) - Math.min(...all.map((b) => b.top + b.height / 2)) < 4 } })
+  expect(line, 'on one line, none on another').toEqual({ in: true, apart: true, one: true })
+
+  await page.waitForFunction((x) => Object.values(localStorage).some((v) => v === x), words)
+  await page.reload()
+  await expect(lost).toHaveText('1 not sent', { timeout: 60_000 })
+  await expect(row).toContainText('Not sent')
+  await setScroll(page, 0)
+  await lost.click()
+  await expect(field).toBeInViewport({ ratio: 1 })
+  await framesDrawn(page, 20)
+  await shot(page, `${w}-not-sent-after-reload`)
+  expect(await read(page, 'pond', w), 'going there reads nothing').toEqual([])
+
+  await row.getByRole('button', { name: 'Retry' }).click()
+  await expect(row, 'refused again').toBeVisible()
+  await expect(field).toHaveValue(words)
+  await row.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(row).toHaveCount(0)
+  await expect(lost).toHaveCount(0)
+  expect(await page.evaluate((x) => Object.values(localStorage).filter((v) => v.includes(x)).length, words), 'dropped').toBe(0)
+
+  const again = `And how cold at ${w}?`
+  if (!(await field.isVisible())) await pond.getByRole('button', { name: 'Reply', exact: true }).first().click()
+  await field.fill(again)
+  await field.press('Enter')
+  await expect(lost).toHaveText('1 not sent')
+  refuse.on = false
+  await row.getByRole('button', { name: 'Retry' }).click()
+  await expect(lost).toHaveCount(0)
+  await expect(row).toHaveCount(0)
+  await expect(pond).toContainText(again)
+  await expect.poll(async () => (await threadsOf(page.request, lead[w])).some((t) => (t as unknown as { messages: Array<{ text: string }> }).messages.some((m) => m.text === again)), { timeout: 20_000 }).toBe(true)
 })

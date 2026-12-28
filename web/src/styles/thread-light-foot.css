@@ -50,6 +50,9 @@
 .light-fold > .light-fold-ago { order: 2; font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; }
 .light-fold > .ask-fold-show { position: absolute; inset: 0; inline-size: auto; block-size: auto; margin: 0; opacity: 0; }
 .light-fold:has(> .ask-fold-show:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Under a field whose words did not go (NotSentRow.tsx). */
+.light-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.org-thread-follow .light-failed > .org-thread-error { margin: 0 4px 0 0; }
 
 /* What the line opens: a Request a row, its name and what he did, and opened there on a grey of its own. */
 .org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests > .light-handled { margin-top: 8px; padding: 4px 0 0; border-top: 1px solid var(--border); }

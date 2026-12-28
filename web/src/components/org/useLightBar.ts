@@ -14,6 +14,8 @@ import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import type { ServedStatus5 } from './conversation-status';
 import { GONE_ON, asksIn, isNews, nextStop, offOf, stopsOf, turnOf, type AskKind, type Here, type LightSweep, type Stop } from './light-bar-land';
+import { goToLost, lostIsUp, nextLost, rowOfLost } from './light-bar-lost';
+import { useNotSentIn } from './not-sent';
 import { asksLeft } from './thread-pressed';
 import { NEWS_SHOWN } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
@@ -54,7 +56,11 @@ const frameOf = (el: Element): HTMLElement | null => el.closest<HTMLElement>('.o
 /** On the card of the answer a press brought him to, which has HERE (thread-light-bar.css). */
 const HERE_CARD = 'data-light-landed';
 
-export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<AskKind, boolean>;
+/** What a key of the bar goes to: what waits for him, or words of his that did not go. */
+type BarKey = AskKind | 'lost';
+export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<BarKey, boolean>;
+  /** How many of his messages in this list were not sent (not-sent.ts), and to the next of them. */
+  lost: number; nextLost: () => void;
   /** Which one of its kind the mark stands on: "3 of 8 to acknowledge". Null while none is marked. */
   turn: { kind: AskKind; n: number } | null;
   next: (kind: AskKind) => void;
@@ -66,10 +72,11 @@ export interface LightBar { count: LightCount; /** The next one of each kind is 
 export function useLightBar(light: LightSweep | null): LightBar {
   const { sweep, rows, stays, now } = light ?? {};
   const count = useMemo(() => (sweep && rows && stays ? lightCount({ sweep, rows, stays, now: now! }) : NOTHING), [sweep, rows, stays, now]);
-  const at = useRef({ light, count });
-  at.current = { light, count };
+  const lost = useNotSentIn((thread) => !!rowOfLost(rows, thread)), lostAt = useRef<string | null>(null);
+  const at = useRef({ light, count, lost });
+  at.current = { light, count, lost };
   const here = useRef<Here | null>(null);
-  const [up, setUp] = useState<Record<AskKind, boolean>>({ decide: false, read: false });
+  const [up, setUp] = useState<Record<BarKey, boolean>>({ decide: false, read: false, lost: false });
   const said = useRef(up);
   const [turn, setTurn] = useState<LightBar['turn']>(null), turned = useRef(turn);
   const look: LightBar['look'] = useRef(null);
@@ -90,8 +97,8 @@ export function useLightBar(light: LightSweep | null): LightBar {
     const frames = sweepFramesOf(root), stops = (kind: AskKind) => stopsOf(root, c.cards, c.have[kind], kind, frames), all = { decide: stops('decide'), read: stops('read') };
     const on = here.current?.el.hasAttribute(HERE) ? here.current : null, n = on ? turnOf(all[on.kind], on.el, c.have[on.kind]) : 0, now = on && n ? { kind: on.kind, n } : null;
     if (now?.kind !== turned.current?.kind || now?.n !== turned.current?.n) { turned.current = now; setTurn(now); }
-    const of = (kind: AskKind) => !!nextStop(root, all[kind], kind, here.current)?.up, is = { decide: of('decide'), read: of('read') };
-    if (is.decide === said.current.decide && is.read === said.current.read) return;
+    const of = (kind: AskKind) => !!nextStop(root, all[kind], kind, here.current)?.up, is = { decide: of('decide'), read: of('read'), lost: lostIsUp(root, at.current.lost, lostAt.current) };
+    if (is.decide === said.current.decide && is.read === said.current.read && is.lost === said.current.lost) return;
     said.current = is;
     setUp(is);
   }, [drop]);
@@ -107,7 +114,7 @@ export function useLightBar(light: LightSweep | null): LightBar {
     ro?.observe(root, { box: 'border-box' }); // the keeper's room is a padding of it
     return () => { box.removeEventListener('scroll', go); ro?.disconnect(); go.cancel(); drop(); look.current?.(null, null); };
   }, [light?.root, !light, read, drop]); // eslint-disable-line react-hooks/exhaustive-deps -- once the list has a sweep
-  useEffect(() => { later.current?.(); }, [count]);
+  useEffect(() => { later.current?.(); }, [count, lost.length]);
 
   const land = useLeanCallback((l: LightSweep, { card, el, drawn }: Stop, kind: AskKind) => {
     const root = l.root.current!;
@@ -159,5 +166,12 @@ export function useLightBar(light: LightSweep | null): LightBar {
     const l = at.current.light, id = stopIdOf(card);
     if (l && id) land(l, { card: id, el, drawn: true }, kind);
   }, [land]);
-  return { count, up, turn, next, land: landAt, look };
+  const nextOfLost = useLeanCallback(() => {
+    const { light: l, lost: all } = at.current, root = l?.root.current, to = root ? nextLost(root, all, lostAt.current) : null;
+    if (!l || !root || !to) return;
+    drop();
+    lostAt.current = to.lost.draft;
+    goToLost(l, root, to);
+  }, [drop]);
+  return { count, up, turn, lost: lost.length, nextLost: nextOfLost, next, land: landAt, look };
 }

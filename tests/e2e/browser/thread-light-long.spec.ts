@@ -4,7 +4,7 @@
  *  1. Not read yet, it shows its opening (whole blocks, its conclusion among them) and one key that says how much is left and that
  *     it is shut. The key shows the rest where it stands; nothing over it moves; no change of the window's width counts it anew; it
  *     is open yet after a reload.
- *  2. "Acknowledge 2" counts and sends only what stands whole; Enter presses that, and then reads nothing. Its own Acknowledge
+ *  2. "Acknowledge 2" counts and sends only what stands whole; Enter on the long one, where the bar goes, reads nothing. Its own Acknowledge
  *     reads it, shut as it is.
  *  3. A Reply to another answer, and his answer to a decision, leave it unread.
  *  4. The bar counts it as one and goes to its opening; By conversation shows it the same way; a search for words past its opening opens it.
@@ -183,7 +183,7 @@ for (const w of WIDTHS) {
     await expect.poll(() => read(page, w, 'twice')).toEqual(['The path is swept.'])
   })
 
-  test(`${w}: the bar goes to its opening; Enter reads what stands whole, and never the long one`, async ({ page }) => {
+  test(`${w}: the bar goes to its opening; Enter there reads neither it nor another answer, and says why`, async ({ page }) => {
     const card = await open(page, w, 'enter'), sent = named(page), bar = at(page, 'thread-sweep-ack')
     const count = async () => Number(/(\d+) to /.exec((await bar.getAttribute('aria-label'))!)![1]), before = await count()
     // Round to the long answer of this card.
@@ -194,12 +194,14 @@ for (const w of WIDTHS) {
     await expect(more(card), 'it lands on the opening').toHaveText(/more lines/)
     const frame = page.locator(`${cardSel(ID('enter', w))}[data-sweep-keys="armed"], ${cardSel(ID('enter', w))} [data-sweep-keys="armed"]`).first()
     await expect(frame).toBeAttached({ timeout: 10_000 })
-    await foot(card).scrollIntoViewIfNeeded()
     await settle(page)
+    // The key goes to what it marks and reads nothing else of the card meanwhile (thread-sweep-frame.tsx markedIn).
     await page.keyboard.press('Enter')
-    await expect.poll(() => read(page, w, 'enter')).toEqual([FIRST, LAST])
-    expect(sent).toEqual([[FIRST, LAST]])
-    await expect.poll(count, 'the long one is one to acknowledge yet').toBe(before - 2)
+    await expect(page.locator('[data-testid="org-rail"] .thread-sweep-note')).toHaveText('Open the long answer first')
+    await settle(page)
+    expect(sent).toEqual([])
+    expect(await read(page, w, 'enter')).toEqual([])
+    expect(await count(), 'all of them wait yet').toBe(before)
   })
 
   test(`${w}: words to another answer, and his choice, leave it unread`, async ({ page }) => {

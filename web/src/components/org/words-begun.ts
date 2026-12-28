@@ -11,6 +11,7 @@
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import type { ViewMessage } from '@open-walnut/thread-view';
+import { moveNotSent } from './not-sent';
 import { replyBoxOf, type CardBox } from './thread-card-boxes-model';
 
 interface Ack { id: string; at: string }
@@ -56,8 +57,9 @@ export function forgetBegun(draft: string): void {
   if (readDraftJson<unknown>(seenKey(draft)) !== undefined) clearDraft(seenKey(draft));
 }
 
-/** His words go from one field to the other (a decision that left, a Reply that takes the card's words): what he had before him goes with them. */
+/** His words go from one field to the other (a decision that left, a Reply that takes the card's words): what he had before him goes with them, and that they did not go. */
 export function moveBegun(from: string, to: string): void {
+  moveNotSent(from, to);
   const was = begunWith(from);
   forgetBegun(to);
   if (was) putBegun(to, was);

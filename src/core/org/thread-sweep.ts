@@ -237,6 +237,8 @@ export const sweepDecideWords = (n: number): string => `${n} to decide`;
 export const sweepReadWords = (n: number): string => `${n} to acknowledge`;
 /** The same while he is at one of them: "3 of 8 to acknowledge". `words`: the key's own. */
 export const sweepTurnWords = (at: number, words: string): string => `${at} of ${words}`;
+/** His messages that did not go. */
+export const sweepLostWords = (n: number): string => `${n} not sent`;
 export const SWEEP_NOTHING = 'Nothing needs you';
 
 /** "18 older cards not marked" / "1 older card not marked". */

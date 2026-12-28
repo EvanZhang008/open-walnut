@@ -11,6 +11,7 @@
  * (gatherCardDraft), and the decision's field takes back its own (wordsBackFrom).
  */
 import { clearDraft, draftHash, draftHolds, draftKey, draftKeysWith, onDraftKeys, readDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { NOT_SENT } from './not-sent';
 import { begunOn, moveBegun } from './words-begun';
 import { lockOf, parsedLock, sameLock, type OpenDecision } from './card-field-target';
 import type { CardBoxes } from './thread-card-boxes-model';
@@ -53,7 +54,7 @@ const AT = ':at';
 /** Every question of the thread he has written words for: its own key, and the draft they are in. */
 function decisionDrafts(threadId: string): Array<{ key: string; draft: string }> {
   const of = draftKey('thread-follow', threadId, 'decision');
-  return draftKeysWith(FOLLOW).filter((k) => (k === of || k.startsWith(`${of}:`)) && !k.endsWith(':seen')).flatMap((k) => {
+  return draftKeysWith(FOLLOW).filter((k) => (k === of || k.startsWith(`${of}:`)) && !k.endsWith(':seen') && !k.endsWith(`:${NOT_SENT}`)).flatMap((k) => {
     if (!k.endsWith(AT)) return [{ key: k, draft: k }];
     const draft = readDraftJson<unknown>(k);
     return typeof draft === 'string' ? [{ key: k.slice(0, -AT.length), draft }] : [];
@@ -133,8 +134,8 @@ const DECISION = 'decision';
 
 /** A draft of a card's field or Reply: the thread he wrote it on, and the message (or the card's own words) it is a Reply to. */
 interface Wrote { key: string; thread: string; to?: string }
-/** The records kept beside a Reply's draft: what it was begun for, what he had before him. */
-const BESIDE: ReadonlySet<string> = new Set(['for', 'seen', 'at']);
+/** The records kept beside a Reply's draft: what it was begun for, what he had before him, that it did not go. */
+const BESIDE: ReadonlySet<string> = new Set(['for', 'seen', 'at', NOT_SENT]);
 /** The message a box's key starts with. */
 const messageIn = (key: string | undefined): string | undefined => key?.split(':')[0];
 const parsed = new WeakMap<readonly string[], Wrote[]>();

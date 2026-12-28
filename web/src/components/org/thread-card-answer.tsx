@@ -27,7 +27,9 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard, type WordsSent } from './useLeaveCard';
 import { ownerName } from './thread-origin';
 import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
-import { ToolsInHead } from './light-card';
+import { ToolsInHead, useLightCard } from './light-card';
+import { NotSentRow } from './NotSentRow';
+import { forgetNotSent, sayNotSent, useNotSent } from './not-sent';
 import { CardStayTools, DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
@@ -37,6 +39,7 @@ import { ThreadCardMenu } from './ThreadCardMenu';
 
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
 import { STAY_LIVE } from '@/utils/stay-live';
+import { discardDraft, draftKeysChanged } from '@/utils/drafts';
 import { FieldNote, type FieldNoteOf } from './thread-sending';
 export type { OnFollowUp };
 
@@ -106,36 +109,54 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const cardHeld = useCardGreyed(threadId);
   const mayHold = useHoldsPresses();
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
-  const notSent = failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.') : null;
+  // The lighter card keeps it beside his words, for a reload and for the bar over the list (not-sent.ts); what the card itself was told last is of any of its fields.
+  const light = useLightCard(), key = draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId)), kept = useNotSent(key, light);
+  const root = useRef<HTMLDivElement>(null), onWay = useRef(0), had = useRef(false), [dropped, setDropped] = useState(0);
+  const sendId = box ? 'org-thread-box-follow-send' : 'org-thread-follow-send';
+  const words = (v: string) => {
+    if (goesTo && v) { typedOn.current = true; setSentTo(false); }
+    // He emptied it: nothing is left that did not go. A send on its way empties it too.
+    if (light && !v.trim() && had.current && !onWay.current) forgetNotSent(key);
+    had.current = !!v.trim();
+    onWords?.(v);
+  };
+  const drop = () => { forgetNotSent(key); discardDraft(key); setFailed(false); setDropped((n) => n + 1); onWords?.(''); };
+  const notSent = light && !failed ? null : failed || (!!failure && (failure.how === 'follow-up' || failure.how === 'reply')) ? (typeof failed === 'string' ? failed : 'Not sent. Your words and pictures are still here.') : null;
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
   return (
-    <div className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} {...(stayLive ? STAY_LIVE : {})}>
+    <div ref={root} className={`org-thread-follow${box ? ' org-thread-box-follow' : ''}${filesUnder ? ' is-card-field' : ''}`} data-testid={box ? 'org-thread-box-follow' : 'org-thread-follow'} aria-label={named} role="group" {...(filesUnder ? { 'data-files-under': filesUnder } : {})} data-not-sent={kept ? key : undefined} {...(stayLive ? STAY_LIVE : {})}>
       <ReplyComposer
+        // Dropped, the box is another one, with none of his words or pictures in it.
+        key={dropped}
         placeholder={placeholder ?? (box ? 'Follow up\u2026' : asRequests ? 'Anything else for this thread?' : 'Follow up on this request')}
-        draftKey={draft ?? (box ? boxDraftKey(threadId, box.key) : cardDraftKey(threadId))}
+        draftKey={key}
         sessionId={sessionId}
         {...(owner || cardOwner ? { taskId: owner?.id ?? cardOwner!.task_id } : {})}
         {...(box ? { label: named } : {})}
         testId={box ? 'org-thread-box-follow-input' : 'org-thread-follow-input'}
-        sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
+        sendTestId={sendId}
         holdHeight={cardHeld || !!held}
         holdOnSend={mayHold}
         {...(answers ? { answers } : {})}
         // "Sent to" holds until he types again (a send empties the box, which is no new words).
-        {...(onWords || goesTo ? { onValueChange: (v: string) => { if (v) { typedOn.current = true; setSentTo(false); } onWords?.(v); } } : {})}
+        {...(onWords || goesTo || light ? { onValueChange: words } : {})}
         onSend={async (text, images) => {
           setFailed(false);
           setSentTo(false);
           typedOn.current = false;
+          if (light) { forgetNotSent(key); onWay.current++; }
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));
-          if (ok !== true) setFailed(ok || true);
+          if (ok !== true && !(light && sayNotSent(key, threadId, ok || 'Not sent. Your words are still here.'))) setFailed(ok || true);
+          // His words are in the box again a step later, with no write that says so: the bar counts them from then.
+          if (light) setTimeout(() => { onWay.current--; if (ok !== true) draftKeysChanged(); }, 0);
           if (ok === true && !typedOn.current) setSentTo(threadId);
           return ok === true;
         }}
       />
       {goesTo && <GoesTo to={goesTo} sent={sentTo === threadId} />}
-      {filesUnder ? <FieldNote note={note} failure={notSent} />
+      {kept ? <NotSentRow why={kept} onRetry={() => root.current?.querySelector<HTMLButtonElement>(`[data-testid="${sendId}"]`)?.click()} onDismiss={drop} />
+        : filesUnder ? <FieldNote note={note} failure={notSent} />
         : notSent && <span className="org-thread-error" data-testid="org-thread-follow-failed">{notSent}</span>}
     </div>
   );

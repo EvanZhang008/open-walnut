@@ -826,9 +826,18 @@ through `thread-focus.ts` `barEndOf`, never the bar's own bottom). It is read by
 keys take. A press opens a menu: "Top of this card", then each Request of it that waits for him with its counts, gone to as
 the keys go (`tests/e2e/browser/thread-light-where.spec.ts`).
 
+**A message of his that was not sent** (`not-sent.ts`, `NotSentRow.tsx`, `light-bar-lost.ts`): under its field stands "Not
+sent" with Retry, which sends what the field holds now, and Dismiss, which drops the words and pictures. That it did not go
+is one record beside the field's draft (`<draft>:failed`), so it is said after a reload too, goes with the words when they
+move to another field, and ends as he sends, empties or dismisses them. The bar counts those records of the threads in the
+list in a red key after its two, "1 not sent", which goes to each in turn and reads and sends nothing; with none there is no
+key and no room. In a row of 820 px or less it stands in the place of Clear all, and the Organize menu has Clear all meanwhile;
+one of 640 px or less draws no arrows (`tests/web/not-sent.test.ts`). A chat card's own field is not counted:
+it is in no list. An option that did not go is said on the option, as before.
+
 **The keys act on the marked answer** (`thread-sweep-frame.tsx` `markedIn`): while the black mark a key of the bar put on an
 answer stands there, Enter acknowledges that one alone, once its own key is in the view, and the numbers choose among that
-question's own options alone. On a marked question Enter reads nothing and the bar says "Nothing here to acknowledge"; on a
+question's own options alone. On a marked question Enter reads nothing and the bar says "Nothing here to acknowledge", in a line under it over the list; on a
 long answer he has not opened, "Open the long answer first". After such a press the page goes on to the next that waits,
 marked as well, and its keys come on a moment later as on any landing, on the same card too. With no mark they act on the
 card as before. The card's foot no longer says "Enter Acknowledge". Before (2026-12-28) Enter on a marked question
