@@ -284,7 +284,10 @@ async function transcribe(id: string, language?: string): Promise<VoiceTranscrip
       // this box's text reaches the Mac first, the Mac keeps that one instead.
       primary = await (watch ? Promise.race([asked, watch.away]) : asked)
       if (primary === 'away') asked.catch(() => {})
-    } catch {
+    } catch (err) {
+      // The Mac answered that it cannot hear it: asking again later changes nothing.
+      const { status, said } = err as { status?: number; said?: { code: string; message: string } }
+      if (status && (said?.code === 'stt_unavailable' || said?.code === 'bad_audio')) throw new VoiceArchiveError(status, said.code, said.message)
       throw new VoiceArchiveError(503, 'stt_pending', 'The Mac may still be transcribing; your recording remains saved. Retry to recover its result')
     } finally {
       watch?.stop()

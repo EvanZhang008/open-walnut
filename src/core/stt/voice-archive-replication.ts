@@ -29,7 +29,11 @@ export async function voicePrimaryAction(operation: string, id: string, body: un
   if (reply.ok !== true || !reply.result || typeof reply.result !== 'object') throw new Error('Voice archive primary request failed')
   const result = reply.result as Record<string, unknown>
   if (typeof result.status !== 'number' || result.status < 200 || result.status >= 300) {
-    throw Object.assign(new Error('Voice archive primary refused the request'), { status: result.status })
+    const said = (result.body as { error?: { code?: unknown; message?: unknown } } | undefined)?.error
+    throw Object.assign(new Error('Voice archive primary refused the request'), {
+      status: result.status,
+      ...(typeof said?.code === 'string' && typeof said.message === 'string' ? { said: { code: said.code, message: said.message } } : {}),
+    })
   }
   return result
 }

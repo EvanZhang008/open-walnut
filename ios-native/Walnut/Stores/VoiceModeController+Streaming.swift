@@ -351,7 +351,12 @@ extension VoiceModeController {
         // person's before it), and after the person's last message.
         let lastUser = latestRows.lastIndex { $0.role == "user" && $0.kind == nil } ?? -1
         let anchor = streamTurn?.anchorRowID.flatMap { id in latestRows.firstIndex { $0.id == id } } ?? -1
-        let answers = latestRows[(max(lastUser, anchor) + 1)...].filter(Self.isAnswer)
+        var answers = latestRows[(max(lastUser, anchor) + 1)...].filter(Self.isAnswer)
+        if answers.isEmpty, streamTurn?.over == true, lastUser > anchor {
+            // It ended before their last message (words that waited for the Mac went out below it).
+            let after = latestRows[(anchor + 1)...]
+            answers = after.prefix { !($0.role == "user" && $0.kind == nil) }.filter(Self.isAnswer)
+        }
         return answers.map { TimelineTurnMarker.strip($0.text, listHidden: hidden) }.joined(separator: "\n\n")
     }
 

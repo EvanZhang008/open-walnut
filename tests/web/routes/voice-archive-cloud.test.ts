@@ -320,6 +320,18 @@ describe('durable voice cloud copies', () => {
     expect((await primary.get(record.id)).storage).toBe('primary')
     expect(engine).not.toHaveBeenCalled()
   })
+  it('passes on what the Mac says when it cannot hear the take at all', async () => {
+    const real = bridge.getMockImplementation()!
+    for (const [status, code] of [[503, 'stt_unavailable'], [422, 'bad_audio']] as const) {
+      const record = await voiceArchive.ingestAudio({ audio: Buffer.from(`speech ${code}`), format: 'm4a' })
+      bridge.mockImplementation(async (...args) => {
+        if (args[2].params.operation === 'transcribe') return { ok: true, result: { status, body: { error: { code, message: 'Said by the Mac' } } } }
+        return real(...args)
+      })
+      await expect(transcribeVoiceRecording(record.id)).rejects.toMatchObject({ status, code, message: 'Said by the Mac' })
+    }
+    expect(engine).not.toHaveBeenCalled()
+  })
   it('does not run a second engine for a malformed primary reply', async () => {
     const record = await voiceArchive.ingestAudio({ audio: Buffer.from('speech'), format: 'm4a' })
     const real = bridge.getMockImplementation()!
