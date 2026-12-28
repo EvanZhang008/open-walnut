@@ -33,6 +33,7 @@ const { answerDraftKey, boxReplyDraftKey, cardDraftKey } = await import('../../w
 const { decidesAs, decisionOf } = await import('../../web/src/components/org/ThreadDecisionOnly')
 const { writeDraft } = await import('../../web/src/utils/drafts')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { groupThreads } = await import('../../src/core/org/thread-groups')
 const { requestSwitches } = await import('../helpers/request-page')
 const { MADE_UP_NOW: NOW, madeUpThread, seeded } = await import('../helpers/made-up-threads')
 type Conversation = import('../../web/src/components/org/thread-time-model').Conversation
@@ -164,4 +165,44 @@ it('on the card of before each keeps a line of its own', async () => {
   await draw([orchard([4])])
   await click(all('thread-time-rest')[0]!)
   expect([all('thread-time-handled').length, all('thread-time-line').length]).toEqual([0, 3])
+})
+
+it('a line of handled ones says "Requests" where each behind it is one, however it was answered, and "handled" alone beside words that are none', async () => {
+  const ask = 'Larch or oak?', chosen = (n: number) => asked(n, 'Choose the wood', 'Larch is cheaper.', { kind: 'ask', from: 'ask', ask, askId: 'wood', options: ['Larch', 'Oak'], acted: { how: 'choice', at: at(3), pick: { id: 'a', label: 'Larch' } } })
+  const words = (n: number, text: string, more: Row) => { const { asks: _asks, ...m } = asked(n, 'x', 'Good to hear.', { acted: ACK, ...more }); return { ...m, text } }
+  const plain = (n: number) => asked(n, `Job ${n}`, `Job ${n} is done.`, { acted: ACK })
+  const thread = (more: Row, ...messages: Row[]) => serve({ id: 'th-0a1b2c3d6e21', title: 'Orchard', titled: true, state: 'answered', createdAt: at(200), updatedAt: at(2), messages, ...more })
+  const post = { opener: { id: 'rp-0a1b2c3d4ef1', text: 'The beds are dug.', at: at(150), from: 'node', by: 'agent', req: 9, round: 'A', replies: [{ name: 'A1', at: at(150), filedAt: at(150), kind: 'update', text: 'The beds are dug.', from: 'opener', acted: ACK }] } }
+  const SHAPES: Array<[string, any, string]> = [
+    ['two answers', thread({}, plain(1), plain(2)), '2 handled Requests'],
+    ['a choice he made', thread({}, plain(1), chosen(2)), '2 handled Requests'],
+    ['a Request that begins with words that ask nothing', thread({}, plain(1), { ...words(2, 'Thanks for that.', {}), req: 2, asksNothing: true }, { ...asked(3, 'Mix the mortar', 'It is mixed.', { acted: ACK }), req: 2 }), '2 handled Requests'],
+    ['an update of the agent beside a Request', thread(post, plain(1)), '2 handled'],
+  ]
+  for (const [name, t, says] of SHAPES) {
+    await draw([t])
+    await click(all('thread-time-rest-done')[0]!)
+    expect(lines(), name).toEqual([says])
+    await click(all('thread-time-handled-key')[0]!)
+    expect(all('thread-time-line').filter((el) => /^Request \d/.test(text(el))).length, `${name}: its lines say so too`).toBe(says.endsWith('Requests') ? 2 : 1)
+  }
+})
+
+it('what waits in a thread he, or its agent, put aside stands under "Snoozed" as in the List, never under "WIP"', async () => {
+  const put = { snoozed: { until: '2099-01-01T00:00:00.000Z', at: at(2) } }
+  const one = (id: string, more: Row, messages: Row[]) => serve({ id, title: id.slice(-2), titled: true, state: 'answered', createdAt: at(200), updatedAt: at(2), messages, ...more })
+  const threads = [
+    one('th-0a1b2c3d6e11', { state: 'working' }, [asked(1, 'Prune the pears', 'The pears are pruned.', put)]),
+    one('th-0a1b2c3d6e12', {}, [asked(2, 'Tie the wires', 'The wires are tied.', put)]),
+    one('th-0a1b2c3d6e13', { state: 'pending' }, [{ ...asked(3, 'Turn the compost', ''), replies: [] }]),
+    one('th-0a1b2c3d6e14', { state: 'working' }, [{ ...asked(4, 'Oil the ladder', ''), replies: [] }]),
+    one('th-0a1b2c3d6e15', { state: 'working', ...put }, [{ ...asked(5, 'Dig the pond', ''), replies: [] }]),
+  ]
+  const groups = groupThreads(threads, NOW), idsIn = (g: 'working' | 'waiting') => groups[g].map((t) => t.id).sort()
+  expect([idsIn('working').length > 0, idsIn('waiting').length > 1], JSON.stringify([idsIn('working'), idsIn('waiting')])).toEqual([true, true])
+  for (const [line, g] of [['wip', 'working'], ['wait', 'waiting']] as const) {
+    await draw(threads)
+    await click(all(`thread-time-rest-${line}`)[0]!)
+    expect([...new Set([...host.querySelectorAll('[data-testid="thread-time-list-rest"] [data-thread-id]')].map((el) => el.getAttribute('data-thread-id')))].sort(), line).toEqual(idsIn(g))
+  }
 })

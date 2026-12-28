@@ -17,7 +17,6 @@ import { firstWords } from './card-field-target';
 import { useCardIds } from './card-ids';
 import { useHeadLine } from './ConversationStatus';
 import { bringBack, leftIn } from './RequestCard';
-import { headOfBox, requestHeads } from './request-runs';
 import type { BoxReplyTo } from './thread-box-reply';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { OnFollowUp } from './thread-follow-up-send';
@@ -25,7 +24,7 @@ import { LightAckAll, type LightFootParts } from './thread-light-foot';
 import { LightMenu, ToDecide } from './thread-light-head';
 import { LightReply } from './thread-light-reply';
 import { LightTime } from './thread-light-words';
-import { boxesIn, type Conversation } from './thread-time-model';
+import { boxesIn, requestOf, type Conversation } from './thread-time-model';
 import { drawnOnNodeCard } from './thread-tldr';
 import { ThreadTitle } from './thread-words-edit';
 import { CardWriteFailure } from './thread-write-failure';
@@ -41,12 +40,14 @@ export function LightFrom({ c, state, leave, greyed, onCard, onFold, reply }: { 
   const minute = useMinuteNow(!!t.snoozed), snoozed = snoozedNow(t, minute) ? t.snoozed?.until : undefined;
   return (<>
     <div className="light-from" data-testid="thread-light-from">
-      <span className="light-from-name">
-        {rename ? <ThreadTitle t={t} state={state} rename={rename} onEnd={() => setRename(0)} />
-          : <button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={(e) => onCard(e.currentTarget)}>{t.title}</button>}
+      <span className="light-from-main">
+        <span className="light-from-name">
+          {rename ? <ThreadTitle t={t} state={state} rename={rename} onEnd={() => setRename(0)} />
+            : <button type="button" className="btn btn-link btn-link-title light-from-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={(e) => onCard(e.currentTarget)}>{t.title}</button>}
+        </span>
+        <ToDecide n={c.b?.kind === 'decision' && !c.read && !c.rests && !c.past && !greyed ? 1 : 0} keep={greyed} of=".thread-time-item" />
       </span>
       {says && <span className="light-from-latest"><span className="light-from-dot">{'\u00a0\u00b7'} </span>{says}</span>}
-      <ToDecide n={c.b?.kind === 'decision' && !c.read && !c.rests && !c.past && !greyed ? 1 : 0} keep={greyed} of=".thread-time-item" />
       <span className="light-from-keys">
         {t.watched && <span className="thread-light-word">Watching</span>}
         {onFold && <DisclosureButton expanded className="light-from-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={onFold} />}
@@ -95,7 +96,7 @@ export function useLightConversation({ c, boxes, owner, leave, now, onFollowUp, 
 
 /** One he is through with, as a line: its Request, then its thread. One with words he began is never one (time-handled.tsx wroteIn). */
 export function LightLine({ c, behind, now, onOpen }: { c: Conversation; /** The line it is behind says its thread. */ behind?: boolean | undefined; now: number; onOpen: () => void }) {
-  const b = boxesIn(c)[0], n = b ? headOfBox(requestHeads(c.t), b)?.n : undefined, words = firstWords(c.title ?? (b?.messages[0]?.text || plainLine(b?.text ?? '') || c.t.title), 40);
+  const b = boxesIn(c)[0], n = b ? requestOf(c)?.n : undefined, words = firstWords(c.title ?? (b?.messages[0]?.text || plainLine(b?.text ?? '') || c.t.title), 40);
   return (
     <DisclosureButton expanded={false} block className="thread-time-line light-time-line" data-testid="thread-time-line" onClick={onOpen}
       trailing={<span className="thread-time-when" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>}>

@@ -18,6 +18,7 @@ import { useReplacedLaterIn } from './replaced-words-later';
 import { Fragment, memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { decidesHere, snoozedNow } from '@open-walnut/thread-view';
+import { backingNode, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardBox } from './thread-card-boxes-model';
 import { DisclosureButton } from '@/components/controls';
@@ -43,6 +44,7 @@ import { asksAnew } from './thread-decided';
 import { useKeysBelow } from './keys-below';
 import { LIGHT_CARD, useLightCard } from './light-card';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
+import { useAtWork } from './at-work-hooks';
 import { BoxAloneContext } from './stay-label';
 import { justCleared } from './ack-stay-release';
 import { AckStayDrawnContext } from './useAckStay';
@@ -55,7 +57,7 @@ import { DecisionAloneContext } from './card-field-slot';
 import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
-import { boxesIn, byConversation, placed, withBoxes, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
+import { boxesIn, byConversation, placed, restOf, withBoxes, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
 import { quietTitle } from '@/components/approvals/thread-approvals';
 import { filedAs, type SentInPlace } from './sent-in-place';
 import { LIGHT_RESTS, LIGHT_REST_WORDS, restWords, useForHim } from './time-for-him';
@@ -207,9 +209,6 @@ function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>): Rea
   return out;
 }
 
-/** Which line at the end of the lighter list one with nothing for him goes under: words of his with no answer yet are in the works, as is a question he put aside and a thread List has under WIP. */
-const wipOrDone = (c: Conversation): string => (!c.t.closed && (c.his || c.rests || (!c.b && c.t.state === 'working')) ? 'wip' : 'done');
-
 export interface TimeListHandle { /** Brings a thread's conversation `stop`, else its newest for him, into view; false: it has none here. */ show: (threadId: string, stop?: string) => boolean }
 
 /** What the model asks of a card here. */
@@ -266,11 +265,13 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const firsts = useMemo(() => firstsOf(list, greyed), [list, greyed]);
   // Of a thread he put aside: none of it is for him till it is back, and it is under a line of its own (the lighter list alone has them, inTime).
   const aside = (c: Conversation) => snoozedNow(c.t, now);
-  const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || (joined && wroteIn(c, firsts.get(c.t.id) === c)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : wipOrDone(c)) : undefined);
+  // The List's own group of a thread, by its one reader; asked once a thread.
+  const atWork = useAtWork(), groupOf = useMemo(() => { const by = new Map<OrgThread, ThreadGroup>(); return (t: OrgThread) => by.get(t) ?? by.set(t, threadGroupOf(t, true, now, atWork, backingNode(owner), shared)).get(t)!; }, [now, atWork, owner, shared]);
+  const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || (joined && wroteIn(c, firsts.get(c.t.id) === c)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : restOf(c, groupOf(c.t))) : undefined);
   const place = placed(was.current, top);
   const whole = useRef(new Set<string>());
   // Those he is through with, folded as the List folds them; not on the card of before.
-  const rowsOf = (cs: readonly Conversation[]): Row[] => (joined ? handledRows(cs, (c) => { const first = firsts.get(c.t.id) === c; return (c.read || greyed.has(c.id)) && !keptOf(whole.current, c) && !(first && leftWords(c.t)) && !wroteIn(c, first); }) : [...cs]);
+  const rowsOf = (cs: readonly Conversation[]): Row[] => (joined ? handledRows(cs, (c) => { const first = firsts.get(c.t.id) === c; return ((c.read && !c.aside) || greyed.has(c.id)) && !keptOf(whole.current, c) && !(first && leftWords(c.t)) && !wroteIn(c, first); }) : [...cs]);
   const byId = useMemo(() => new Map(list.map((c) => [c.id, c])), [list]);
   // Under each open line, its own in the order he has them.
   const restWas = useRef<ReadonlyMap<string, Placed>>(new Map());

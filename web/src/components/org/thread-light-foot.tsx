@@ -26,11 +26,15 @@ export function LightFoot({ reply, ack, handled, all }: LightFootParts & { /** T
   return <div className="light-foot" data-testid="org-thread-light-foot">{reply}{handled}<span className="light-foot-end">{all}{ack}</span></div>;
 }
 
+/** "9 handled Requests", on a card's foot and By conversation: `only` Requests among them, else "9 handled". */
+export const handledWords = (n: number, only: boolean): readonly [string, string] => [`${n} handled`, only ? ` ${n > 1 ? 'Requests' : 'Request'}` : ''];
+
 /** `n` Requests he is through with, `only` Requests among them (no update of the agent's own). `from`: the merged threads they came from, for a jump to one (thread-merged-show.ts). */
 export function HandledKey({ n, only, says, open, onTurn, from }: { n: number; only: boolean; says: string; open: boolean; onTurn: () => void; from: string | undefined }) {
+  const [count, what] = handledWords(n, only);
   return (
-    <DisclosureButton expanded={open} inline className="light-handled-key" data-testid="org-thread-handled" data-merged-from={open ? undefined : from} title={says} aria-label={`${n} handled${only ? ` ${n > 1 ? 'Requests' : 'Request'}` : ''}: ${says}`} {...STAY_LIVE} onClick={onTurn}>
-      {n} handled{only && <span className="light-handled-what"> {n > 1 ? 'Requests' : 'Request'}</span>}
+    <DisclosureButton expanded={open} inline className="light-handled-key" data-testid="org-thread-handled" data-merged-from={open ? undefined : from} title={says} aria-label={`${count}${what}: ${says}`} {...STAY_LIVE} onClick={onTurn}>
+      {count}{what && <span className="light-handled-what">{what}</span>}
     </DisclosureButton>
   );
 }

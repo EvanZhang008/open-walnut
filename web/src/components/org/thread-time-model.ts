@@ -13,9 +13,10 @@
  * not say different things. Pure.
  */
 import { cardView, changedForHimAt, snoozedNow } from '@open-walnut/thread-view';
+import type { ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { questionAt } from '../../../../src/core/org/choice-reads';
-import { asksByStatus, conversationsOf } from './conversation-status';
+import { asksByStatus, cardBoxStatus, conversationsOf } from './conversation-status';
 import { withMoreAnswers } from './request-more-answers';
 import { waitsIn } from './waits-on';
 import { withLastWordOnce, withOlderWords } from './request-older-words';
@@ -29,7 +30,7 @@ import { oneAnswerOnce, waitingAsServed } from './request-one-answer';
 import { withHisWords } from './request-reactions';
 import { everyBoxAck } from './thread-card-ack';
 import { asStored } from './request-stored-words';
-import { headOfBox, ownPart, requestHeads, runOfBox, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
+import { headOfBox, ownPart, requestHeads, runOfBox, storedAlone, withOwnAnswers, withStoredReplies, withUpdatesUnder, type RequestHead } from './request-runs';
 import { boxesAsking } from './kept-question';
 import { flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords } from './thread-drawn-now';
@@ -59,6 +60,8 @@ export interface Conversation {
   his: boolean;
   /** Nothing in it waits for him, though he is not through with it: a question he put aside, words he has not read on a thread that is closed (Done, as in the List). */
   rests?: true;
+  /** An answer in it is put aside, and nothing else in it is his: he is not through with it, though it is a line. */
+  aside?: true;
   /** The decision in it is one he answered here (withAnswered), whatever else of its Request stands beside it. */
   past?: true;
   /** One he answered here (withAnswered): what its thread held as he did. */
@@ -74,6 +77,23 @@ export function withBoxes(c: Conversation, make: (b: CardBox<OrgThreadMessage>) 
   if (!run.length) return null;
   const { run: _run, ...rest } = c;
   return { ...rest, b: made[was.indexOf(c.b!)] ?? run[run.length - 1]!, ...(run.length > 1 ? { run } : {}) };
+}
+
+/** The Request `c` is, as the card numbers it: by the first of its boxes that is in one, a decision by the message it was asked under. None: words of the agent's own, or of his that ask nothing. */
+export function requestOf(c: Pick<Conversation, 't' | 'b' | 'run'>, heads: ReadonlyMap<string, RequestHead> = requestHeads(c.t)): RequestHead | undefined {
+  for (const b of boxesIn(c)) { const h = heads.get(runOfBox(heads, b, homeOf(heads, c.t, b))); if (h?.n) return h; }
+  return undefined;
+}
+
+/**
+ * Which line at the end of the lighter list `c`, with nothing for him, goes under. What still waits in it (words of his with no answer
+ * yet, what is put aside) and the card of a task below stand where the List has their thread (`group`: threadGroupOf), or, where that
+ * is another, by what waits in it; the rest is done. Pure.
+ */
+export function restOf(c: Conversation, group: ThreadGroup): 'wip' | 'wait' | 'done' {
+  const aside = !!c.rests || !!c.aside;
+  if (c.t.closed || (c.b && !c.his && !aside)) return 'done';
+  return group === 'waiting' ? 'wait' : group === 'working' ? 'wip' : !c.b ? 'done' : aside ? 'wait' : 'wip';
 }
 
 const latest = (...at: Array<string | undefined>): string => at.reduce<string>((a, b) => (b && b > a ? b : a), '');
@@ -142,6 +162,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
       // One the store moved the answer of to another message of his may still hold a message he has to read.
       his: by !== 'asks' && (b.kind === 'waiting' || owed(b) || (by === 'works' && !read)),
       ...(!read && (t.closed || (b.kind === 'decision' && says === 'through' && !readsWait(t, b))) ? { rests: true as const } : {}),
+      ...(facts.joined && conv?.of && cardBoxStatus(conv, { decision: null, open: [box] }, box, { earlier: false, below: true })?.status === 'wait' ? { aside: true as const } : {}),
     };
   };
   return byRequest([...(boxes.decision ? [of(boxes.decision, false)] : []), ...boxes.open.map((b) => of(b, false)), ...boxes.earlier.map((b) => of(b, true))], (b) => (b.kind === 'decision' ? (facts.joined ? homed(b) : undefined) : runOfBox(heads, b)));
@@ -171,7 +192,7 @@ function byRequest(items: readonly Conversation[], request: (b: CardBox<OrgThrea
     joined.set(first, {
       id: first.id, t: first.t, b: drawn[run.indexOf(last)]!, run: drawn, ...(first.title ? { title: first.title } : {}),
       at: latest(...run.map((c) => c.at)), said: latest(...run.map((c) => c.said)),
-      read: run.every((c) => c.read), his: !asks.length && run.some((c) => c.his && !c.read), ...(!asks.length && run.some((c) => c.rests) ? { rests: true as const } : {}),
+      read: run.every((c) => c.read), his: !asks.length && run.some((c) => c.his && !c.read), ...(!asks.length && run.some((c) => c.rests) ? { rests: true as const } : {}), ...(!asks.length && run.some((c) => c.aside) ? { aside: true as const } : {}),
     });
   }
   return items.flatMap((c) => { const j = joined.get(c); return j === undefined ? [c] : j ? [j] : []; });

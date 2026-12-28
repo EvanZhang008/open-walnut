@@ -15,19 +15,24 @@
 /* Nothing of an item is pinned: the bar over the list alone stays. */
 .thread-time-item.thread-light .org-request-response > .org-request-foot { position: static !important; }
 .light-from { display: flex; align-items: baseline; min-width: 0; margin-bottom: 1px; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+/* Its name and "1 to decide": on a wide item the latest line stands between the two. */
+.light-from-main { display: contents; }
 .light-from-name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; color: var(--fg-secondary); }
-.light-from-name > .btn-link-title { max-width: 100%; white-space: nowrap; }
+/* A pixel inside its edge, which would shave its first letter. */
+.light-from .light-from-name > .light-from-title { display: block; max-width: calc(100% + 1px); margin-inline-start: -1px; padding-inline-start: 1px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .light-from-name > .org-thread-title { font-size: inherit; line-height: inherit; font-weight: inherit; }
 .light-from-name:has(> .is-renamed-here) { flex: 1 1 0; }
-.light-from-latest { flex: 0 100 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.light-from > .thread-light-wait { flex: none; margin-inline-start: 12px; }
-.light-from-keys { flex: none; display: flex; align-items: center; align-self: flex-start; gap: 4px; height: 18px; margin: 0 -8px 0 auto; }
+.light-from-latest { order: 1; flex: 0 100 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.light-from .thread-light-wait { order: 2; flex: none; margin-inline-start: 12px; }
+.light-from-keys { order: 3; flex: none; display: flex; align-items: center; align-self: flex-start; gap: 4px; height: 18px; margin: 0 -8px 0 auto; }
 .light-from-fold.wn-disclosure { width: 28px; min-height: 28px; margin: 0; padding: 0; justify-content: center; }
 @container thread-cards (max-width: 640px) {
-  .light-from { display: grid; grid-template-columns: minmax(0, auto) auto 1fr auto; }
-  .light-from-name { grid-area: 1 / 1; }
-  .light-from > .thread-light-wait { grid-area: 1 / 2; margin-inline-start: 8px; }
-  .light-from-keys { grid-area: 1 / 4; margin-inline-end: -4px; }
+  .light-from { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+  /* How many to decide beside a short name, under a long one. */
+  .light-from-main { grid-area: 1 / 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+  .light-from-name { max-width: 100%; }
+  .light-from .thread-light-wait { margin-inline-start: 0; }
+  .light-from-keys { grid-area: 1 / 2; margin-inline-end: -4px; }
   .thread-time-item.thread-light .org-request-title { --title-over: 6px; }
   .light-from-latest { grid-area: 2 / 1 / auto / -1; }
   .light-from-dot { display: none; }

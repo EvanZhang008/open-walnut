@@ -8,9 +8,10 @@ import type { ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime, timeAgo } from '@/utils/time';
 import { draftHolds } from '@/utils/drafts';
-import { headOfBox, requestHeads } from './request-runs';
+import { requestHeads } from './request-runs';
 import { cardDraftKey, repliesIn, wroteAnswer } from './thread-box-draft';
-import { boxesIn, type Conversation } from './thread-time-model';
+import { handledWords } from './thread-light-foot';
+import { boxesIn, requestOf, type Conversation } from './thread-time-model';
 
 /** Words he began, or a picture alone, stand in `c`, so it is never a line: in a Reply of it, for its question, or, in its thread's `first`, in "Reply to thread". */
 export const wroteIn = (c: Conversation, first: boolean): boolean =>
@@ -48,12 +49,12 @@ export function firstRows(rows: readonly Row[], n: number): Row[] {
 
 /** The line of `h`, and what it opens (`children`), each a line of its own. `thread`: what a jump to its thread finds, where that one is behind it. */
 export function HandledLine({ h, open, onTurn, now, thread, children }: { h: Handled; open: boolean; onTurn: () => void; now: number; thread: Readonly<Record<string, string>>; children: ReactNode }) {
-  const { t } = h.list[0]!, n = h.list.length, heads = requestHeads(t), only = h.list.every((c) => !!headOfBox(heads, boxesIn(c)[0]!)?.n), at = h.list.reduce((a, c) => (c.at > a ? c.at : a), '');
+  const { t } = h.list[0]!, n = h.list.length, heads = requestHeads(t), only = h.list.every((c) => !!requestOf(c, heads)), at = h.list.reduce((a, c) => (c.at > a ? c.at : a), '');
   return <>
     <li className="thread-time-item is-read is-line is-handled" data-testid="thread-time-handled" data-thread-id={t.id} {...thread}>
       <DisclosureButton expanded={open} block className="thread-time-line light-time-line" data-testid="thread-time-handled-key" onClick={onTurn}
         trailing={<span className="thread-time-when" title={fullTime(at)}>{timeAgo(at, { now })}</span>}>
-        <span className="thread-time-line-name">{n} handled{only && ' Requests'}</span>
+        <span className="thread-time-line-name">{handledWords(n, only)}</span>
         <span className="thread-time-line-words">{t.title}</span>
       </DisclosureButton>
     </li>

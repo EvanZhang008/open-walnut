@@ -695,7 +695,9 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
 - **Its head** (`thread-light-head.tsx`): the name, "N to decide" (a press goes to the first), and the latest
   line, a key that opens the rest under it (`thread-light-details.tsx`: the description, who asked, the parent
   thread, its tasks, the id). Its `...` holds Snooze, Keep in Watching, Rename, Copy link and Mark unread; the
-  last row has none of them. A thread that needs him is told by its messages, not by the head. Nothing of the
+  last row has none of them. A thread that needs him is told by its messages, not by the head. Once his press leaves nothing for him
+  the head says at once what it says when the card is drawn anew ("WIP", "Done"): at the right, on a narrow card where "1 to decide"
+  stood. That room stays while he looks and is gone when he is back (`useJustNow`). Nothing of the
   card stays pinned, so a jump to it starts at its own top; the bar says where he is instead (below).
 - **The quiet lines around the Requests** ("Merged in: ...", "Nothing new from ... on this", the question of a thread shown
   under its lead) start where the name does. On a card of 640 px and less each kind is one line: "3 merged in" opens to the
@@ -764,10 +766,10 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
   thread's latest, "1 to decide", the thread's menu); the foot only where the Request holds more than one answer, for
   those answers alone; and "WIP", "Snoozed" and "Done" as lines at the end (`time-for-him.ts` LIGHT_RESTS), what he put
-  aside counted nowhere as his. A thread has one
+  aside counted nowhere as his, and what waits in a thread under the group the List has the thread in (`restOf`). A thread has one
   field over all its items, in the one he opened it in; once that one is a line, in another that stands whole. What he is
   through with is folded as the List folds it (`time-handled.tsx`): one quiet line where it stands, neighbours of one
-  thread one line together, "3 handled Requests", which opens to a line each. One with words he began, or a picture alone,
+  thread one line together, "3 handled Requests" ("3 handled" where one of them is no Request: `requestOf`, `handledWords`), which opens to a line each. One with words he began, or a picture alone,
   is never a line (`wroteIn`; words to the whole thread are in the thread's first), and what he handles while he looks
   stays as it is till he is back (`tests/web/time-handled-lines.test.ts`).
 
