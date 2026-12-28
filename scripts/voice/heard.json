@@ -123,13 +123,15 @@
       "NEAR_AHEAD_S": "e81161ca6343",
       "inWord": "a40c0a93b293",
       "answerNearText": "75f93c66b8a0",
-      "READ_DEADLINE_MS": "a89889a335ad",
-      "WAITING_MOST": "429b126650fc",
-      "FAILS_BEFORE_OFF": "1534ccc1f756",
-      "StopWordReader": "09bc3129ccc1",
+      "stop-word-reader:READ_DEADLINE_MS": "a89889a335ad",
+      "stop-word-reader:WAITING_MOST": "429b126650fc",
+      "stop-word-reader:FAILS_BEFORE_OFF": "1534ccc1f756",
+      "stop-word-reader:RETRY_FIRST_MS": "f0618ae2b74f",
+      "stop-word-reader:RETRY_MOST_MS": "a95d9ac2c355",
+      "stop-word-reader:StopWordReader": "2c990a884344",
       "stop-word-listener:added": "5cee52b9d955",
       "stop-word-listener:addTap": "436db7e1c0ce",
-      "stop-word-listener:StopWordListener": "97b6fbeb29d6",
+      "stop-word-listener:StopWordListener": "803388c3737d",
       "stop-word.worker:TELL_EVERY_S": "9ac8a9a10415",
       "stop-word.worker:scope": "1d08f4fa75b2",
       "stop-word.worker:statement ebeadc149215": "ebeadc149215",
@@ -698,6 +700,60 @@
       "heard": 0,
       "date": "2026-12-28",
       "commit": "f23f5a13c3"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 5,
+      "date": "2026-12-28",
+      "commit": "810685fab2"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 5,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "810685fab2"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 13,
+      "date": "2026-12-28",
+      "commit": "810685fab2"
+    },
+    {
+      "what": "the answer with nobody talking (89 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "810685fab2"
     }
   ],
   "notTested": [
@@ -713,6 +769,7 @@
     "a quick lone \"Stop.\" from a metre off on the real page (as a made-up room gives it over the speaker, on macOS, commit f6a428901, 2026-12-25): the page stopped the answer in 0 of 6 takes; the listener cut a clip of the word each time and the speech engine read it as other words (\"It's not.\" or a one-syllable word of another language)",
     "a delay between playing and hearing that moves faster than 0.3 ms a second: at 1 ms a second on the Linux loop a lone \"Stop.\" stopped the answer in 4 of 9 takes (1 of 7 before the delay follower)",
     "a delay that falls back between two answers, or has moved on over a pause of a minute: the follower does not carry over it and the filter learns again as it did before (simulated, the delay falling back at the start of the second answer by what it had grown over the first: a lone \"Stop.\" a third as loud as the answer read in 5 of 16 takes; 0 of 16 before the follower)",
-    "a wireless speaker for real: how fast its delay moves is not known until the numbers of the closing log line (\"stop word listening ended\": lagLeastMs, lagMostMs, answerLeft) are read from real use"
+    "a wireless speaker for real: how fast its delay moves is not known until the numbers of the closing log line (\"stop word listening ended\": lagLeastMs, lagMostMs, answerLeft) are read from real use",
+    "a voice further than about a metre with the speaker on"
   ]
 }
