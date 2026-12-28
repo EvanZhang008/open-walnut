@@ -195,19 +195,24 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     /// On the lock screen its card says it listens, follows what it does, and turns it off.
     @MainActor
     func testOnTheLockScreenTheCardSaysItListensAndTurnsItOff() throws {
-        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "6"])
+        // He talks 8 s after each time it is locked.
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "8"])
         listen()
-        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
-        sleep(2)
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(onThePhone("Listening").waitForExistence(timeout: 10), "the lock screen does not say it listens")
-        shotOfThePhone("lock-1-listening")
-        // iOS asks once, with the first card on a lock screen.
+        lock()
+        // The first card a fresh simulator draws took 12 s to come (run 52251613819), and iOS asks once whether
+        // Walnut may show them.
+        let off = springboard.buttons["Turn off voice"]
+        XCTAssertTrue(off.waitForExistence(timeout: 40), "no card on the lock screen")
+        shotOfThePhone("lock-0-the-first-card")
         let allow = springboard.buttons["Allow"]
         if allow.exists, allow.isHittable { allow.tap() }
+        app.activate()
+        listen(timeout: 90)
+        lock()
+        XCTAssertTrue(onThePhone("Listening").waitForExistence(timeout: 10), "the lock screen does not say it listens")
+        shotOfThePhone("lock-1-listening")
         XCTAssertTrue(onThePhone("Speaking").waitForExistence(timeout: 25), "the answer was not read with the phone locked")
         shotOfThePhone("lock-2-reads-the-answer")
-        let off = springboard.buttons["Turn off voice"]
         XCTAssertTrue(off.waitForExistence(timeout: 5), "no way to turn it off on the lock screen")
         off.tap()
         XCTAssertTrue(off.waitForNonExistence(timeout: 10), "the card stayed")
@@ -216,6 +221,13 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         XCTAssertTrue(element(app, "chat.voiceMode").waitForExistence(timeout: 15), "voice mode is still on")
         XCTAssertFalse(status.exists)
         attach(app, "lock-4-back-off")
+    }
+
+    /// Locked, and its screen lit.
+    private func lock() {
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(2)
+        XCUIDevice.shared.press(.home)
     }
 
     private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
