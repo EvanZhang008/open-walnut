@@ -15,6 +15,7 @@ import type { AskKind } from './light-bar-land';
 import { useListClear } from './stay-clear-all';
 import { UNDO_WORD } from './stay-words';
 import { SWEEP_RUN_KEY } from './thread-sweep-frame';
+import { LightWhere } from './ThreadLightWhere';
 import { useLightBar } from './useLightBar';
 import type { ThreadSweep } from './useThreadSweep';
 
@@ -40,7 +41,7 @@ function useMost(n: number, visit: number): number {
 }
 
 export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: ReactNode }) {
-  const { count, up, next } = useLightBar(sweep.light), visit = useVisit();
+  const { count, up, next, land, look } = useLightBar(sweep.light), visit = useVisit();
   // Escape on a card goes back to the key he came by (thread-sweep-frame.tsx sweepRunKeyOf).
   const [by, setBy] = useState<AskKind>('decide');
   const run: AskKind = count[by] ? by : by === 'read' ? 'decide' : 'read';
@@ -61,6 +62,7 @@ export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: React
         );
       })}
       {none && <span className={`thread-sweep-said thread-light-none${most.decide || most.read ? ' is-over' : ''}`} data-testid="thread-sweep-said">{SWEEP_NOTHING}</span>}
+      <LightWhere look={look} land={land} />
       {note}
       <LightClear />
     </div>

@@ -88,8 +88,24 @@ export function barStays(rowPx: number, older: number, way: number, viewPx: numb
 
 /** On the kept row while some of its lines scroll away: how tall they are (px). Their place is in the row, so its own height still counts them. */
 export const BAR_TUCKS = 'data-tucks';
-/** How tall the row `bar` is where it is kept at the top: without the lines that scroll away. */
-export const barPinnedPx = (bar: HTMLElement): number => bar.offsetHeight - (Number(bar.getAttribute(BAR_TUCKS)) || 0);
+/**
+ * On the narrow row over lighter cards: how far the line that says where he is reaches under it (px; ThreadLightWhere.tsx, 30 px tall,
+ * 2 of them the row's own, thread-light-bar.css). It comes and goes as he scrolls, so its room is a part of the row for every jump.
+ */
+export const BAR_LINE = 'data-bar-line';
+export const LIGHT_LINE = 28;
+export const barLinePx = (bar: HTMLElement): number => Number(bar.getAttribute(BAR_LINE)) || 0;
+/** On the row while that line shows. */
+export const BAR_LINE_ON = 'data-bar-line-on';
+/** How tall the row `bar` is where it is kept at the top: without the lines that scroll away, with the room of the line under it. */
+export const barPinnedPx = (bar: HTMLElement): number => bar.offsetHeight - (Number(bar.getAttribute(BAR_TUCKS)) || 0) + barLinePx(bar);
+/** Where what the row covers of the list now ends (the window's px): its bottom, or that of the line under it while it shows. */
+export const barEnd = (bar: HTMLElement): number => bar.getBoundingClientRect().bottom + (bar.hasAttribute(BAR_LINE_ON) ? barLinePx(bar) : 0);
+/** Whether the row has left its own place, the first row of its list under the list's top padding (`pad`): cards are scrolled under it. */
+export function barStuck(bar: HTMLElement, pad?: number): boolean {
+  const list = bar.parentElement;
+  return !!list && bar.getBoundingClientRect().top - (list.getBoundingClientRect().top + list.clientTop + (pad ?? (parseFloat(getComputedStyle(list).paddingTop) || 0))) > 0.5;
+}
 
 /**
  * The list's bar row as drawn, kept at the top or not (the one to find a key of the row in; what
@@ -132,7 +148,9 @@ export function keepTabFocusBelowBar(bar: HTMLElement, box: HTMLElement): () => 
     const to = e.target;
     if (!(to instanceof HTMLElement) || performance.now() - tabAt > TAB_MS || !bar.isConnected) return;
     // No further than the list's start: with nothing to scroll no keeper is told of a scroll that does not come.
-    const short = Math.min(box.scrollTop, bar.contains(to) ? tuckedShort(bar, list, to) : bar.getBoundingClientRect().bottom + TAB_GAP - to.getBoundingClientRect().top);
+    // Scrolled up, the line under the row may come: what he tabbed to stands clear of its room too.
+    const under = to.getBoundingClientRect().top, covered = barEnd(bar) + TAB_GAP > under;
+    const short = Math.min(box.scrollTop, bar.contains(to) ? tuckedShort(bar, list, to) : covered ? bar.getBoundingClientRect().bottom + barLinePx(bar) + TAB_GAP - under : 0);
     if (short > 0) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop -= short; }
   };
   document.addEventListener('keydown', onKey, true);

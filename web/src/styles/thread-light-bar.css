@@ -18,6 +18,21 @@
 .thread-light-clear { margin-left: auto; }
 .thread-light-clear > small { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 
+/* Where he is, once his card's name has left the top (ThreadLightWhere.tsx): the thread, then the Request, each on one line. Its seat
+   is there from the start, so what stands beside it never moves for it. */
+.thread-light-where { display: flex; align-items: center; flex: 1 1 0; min-width: 0; visibility: hidden; }
+.thread-light-where[data-on] { visibility: visible; }
+/* Beside it the note takes room only while it says something. */
+.thread-light-keys-line > .thread-sweep-note:empty { flex: none; }
+.thread-light-where-key { display: flex; }
+.thread-light-where-key, .thread-light-where-key > .btn { flex: 0 1 auto; min-width: 0; }
+.thread-light-where-name, .thread-light-where-request { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-md); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-light-where-name { font-weight: 400; color: var(--fg-muted); }
+.thread-light-where-request { margin-inline-start: 4px; font-weight: 600; color: var(--fg); }
+.thread-light-where-row { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
+.thread-light-where-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thread-light-where-row > small { flex: none; font-size: var(--font-size-sm); color: var(--fg-muted); }
+
 /* Cards scrolled under it fade out at its foot. */
 .thread-light-bar[data-stuck] { box-shadow: 0 -12px 0 var(--bg); }
 .thread-light-bar[data-stuck]::after {
@@ -47,6 +62,12 @@
   .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: inline-flex; }
   /* Its words end where the cards do. */
   .thread-light-bar .thread-light-clear { flex-direction: column; align-items: flex-end; gap: 0; margin-right: -10px; }
+  /* A line of its own right under the bar, on the page's ground, the last 2 px of the bar's own padding its first (thread-list-bar-model.ts LIGHT_LINE); cards fade out under it. */
+  .thread-light-where { position: absolute; left: 0; right: 0; top: calc(100% + 2px); height: 30px; background: var(--bg); }
+  .thread-light-where::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
+  .thread-light-where-name, .thread-light-where-request { font-size: var(--font-size-sm); }
+  .thread-light-where-name { min-width: 3em; }
+  .thread-light-where-request { flex: 0 0 auto; max-width: 72%; font-weight: 500; }
   .thread-light-clear > .thread-light-clear-words { line-height: 15px; }
   .thread-light-clear > small { font-size: var(--font-size-xs); line-height: 13px; }
 }

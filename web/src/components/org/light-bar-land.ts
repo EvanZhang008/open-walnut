@@ -20,6 +20,7 @@ import type { AckStays } from './ack-stay';
 import { pinnedOf } from './keys-below';
 import { sweepFramesOf } from './thread-sweep-frame';
 import { bringUnderBar, headRoomOf, listBarOf, whileSettling } from './thread-focus';
+import { barLinePx, barStuck } from './thread-list-bar-model';
 import type { PageSweep } from './thread-sweep-page-model';
 import type { TimeNeeds } from './time-needs';
 
@@ -119,8 +120,8 @@ export interface Here { kind: AskKind; el: HTMLElement; off: number }
 /** He has gone on from the answer once it stands this far from where it was put (px). */
 export const GONE_ON = 200;
 
-/** The bottom of the bar the list keeps at its top: what is over it is not in sight. */
-const lineOf = (root: HTMLElement): number => listBarOf(root)?.getBoundingClientRect().bottom ?? viewOf(root).top;
+/** Under what an answer is brought to stand: the bar the list keeps at its top, with the room of the line under it once cards are scrolled there. */
+const lineOf = (root: HTMLElement): number => { const bar = listBarOf(root); return bar ? bar.getBoundingClientRect().bottom + (barLinePx(bar) && barStuck(bar) ? barLinePx(bar) : 0) : viewOf(root).top; };
 /** How far `el` stands under the bar. */
 export const offOf = (root: HTMLElement, el: HTMLElement): number => el.getBoundingClientRect().top - lineOf(root);
 const topOf = (root: HTMLElement, s: Stop): number => (!s.el ? Infinity : (s.drawn ? placeOf(root, s.el).to : s.el).getBoundingClientRect().top);

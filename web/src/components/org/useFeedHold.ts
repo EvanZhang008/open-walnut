@@ -39,7 +39,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
-import { listBarOf } from './thread-focus';
+import { barEndOf } from './thread-focus';
 import { onOwnWrite, ownMove } from '@/api/own-thread-writes';
 import { showsNewAtTopIn } from './shows-new-at-top';
 
@@ -78,13 +78,13 @@ const boxOf = (el: Element | null) => (el && el.getClientRects().length ? el.get
 
 /**
  * The part of the page he sees of the list: its scroll box, less a header drawn over its top and the
- * bar the list keeps there over its cards (the sweep's, thread-focus.ts listBarOf: what is under it
+ * bar the list keeps there over its cards (the sweep's, thread-focus.ts barEndOf: what is under it
  * is not in view, and the dot at the view's top edge sits below it), within the window.
  */
 export function viewOf(root: HTMLElement): ViewSpan {
   const box = scrollBoxOf(root);
   const r = box?.getBoundingClientRect();
-  const bar = listBarOf(root)?.getBoundingClientRect().bottom ?? 0;
+  const bar = barEndOf(root) ?? 0;
   return { top: Math.max((r?.top ?? 0) + (box ? coveredTop(box) : 0), bar, 0), bottom: Math.min(r?.bottom ?? window.innerHeight, window.innerHeight) };
 }
 

@@ -29,7 +29,7 @@ import { LIST_BAR } from './thread-focus';
 import { useHeldState } from '@/hooks/held-state';
 import { keepEqual } from '@/utils/keep-equal';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { BAR_KEPT_SHARE, BAR_KEPT_SHARE_NARROW, BAR_NARROW_PX, BAR_ROW, BAR_TUCKS, barPinnedPx, barRow, barStays, keepTabFocusBelowBar, type BarStay } from './thread-list-bar-model';
+import { BAR_KEPT_SHARE, BAR_KEPT_SHARE_NARROW, BAR_LINE, BAR_NARROW_PX, BAR_ROW, BAR_TUCKS, LIGHT_LINE, barPinnedPx, barRow, barStays, keepTabFocusBelowBar, type BarStay } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { useKeysBelow } from './keys-below';
 import { useLightCard } from './light-card';
@@ -56,8 +56,8 @@ export interface ThreadListBarProps {
 const NO_ROW = { current: null };
 
 /** How the row stands (barStays), and where its lines that stay stand while others are tucked under them (thread-list-bar.css; px from its top). */
-interface Stands extends BarStay { pad: number; gap: number; head: number; keys: number }
-const WHOLE: Stands = { level: 0, tucks: 0, pad: 0, gap: 0, head: 0, keys: 0 };
+interface Stands extends BarStay { /** Under it, a line comes and goes that says where he is (BAR_LINE; px). */ line: number; pad: number; gap: number; head: number; keys: number }
+const WHOLE: Stands = { level: 0, tucks: 0, line: 0, pad: 0, gap: 0, head: 0, keys: 0 };
 
 /** The row's lines as they are laid out now, by their heights: a line that sticks reports its place as stuck. */
 function linesOf(bar: HTMLElement): { older: number; way: number } & Pick<Stands, 'pad' | 'gap' | 'head' | 'keys'> {
@@ -106,12 +106,12 @@ export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadL
       const h = view.clientHeight;
       const w = el.offsetWidth;
       const over = light ? overCounts(el) : 0;
-      if (over) { seen = { view: h, width: w, level: 1 }; setStands({ ...WHOLE, level: 1, tucks: over }); return; }
+      if (over) { seen = { view: h, width: w, level: 1 }; setStands({ ...WHOLE, level: 1, tucks: over, line: LIGHT_LINE }); return; }
       const narrow = keysBelow && w <= BAR_NARROW_PX;
       const { older, way, ...at } = linesOf(el);
       const stay = barStays(el.offsetHeight, older, way, h, h === seen.view && w === seen.width ? seen.level : undefined, narrow, narrow ? BAR_KEPT_SHARE_NARROW : BAR_KEPT_SHARE);
       seen = { view: h, width: w, level: stay.level };
-      setStands(stay.tucks ? { ...stay, ...at } : { ...WHOLE, level: stay.level });
+      setStands(stay.tucks ? { ...WHOLE, ...stay, ...at } : { ...WHOLE, level: stay.level });
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;
@@ -123,7 +123,7 @@ export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadL
   // Another view's row (with its line of ways, or without) is another row: decided afresh, before it is painted.
   }, [row, keysBelow, setStands, hasLine, light]);
   const keptAtTop = row === 'bar' && stands.level < 3;
-  const { tucks } = stands;
+  const { tucks, line: under } = stands;
   // threads_keys_below: a card's name stays at the top of the list under this row, however many lines of the row stay there (--list-bar, thread-keys-below.css).
   const below = keysBelow && keptAtTop;
   useLayoutEffect(() => {
@@ -136,7 +136,7 @@ export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadL
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => later());
     ro?.observe(el);
     return () => { ro?.disconnect(); later.cancel(); list.style.removeProperty('--list-bar'); };
-  }, [below, tucks]);
+  }, [below, tucks, under]);
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // What he tabs to is never left under it (keepTabFocusBelowBar): in every layout the list is drawn in.
@@ -148,7 +148,7 @@ export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadL
   if (row === 'none') return null;
   return (
     <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
-      {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
+      {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(under ? { [BAR_LINE]: under } : {}), ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{light && lineKey ? [more[0], lineKey, ...more.slice(1)] : more}</div>}
       {line && <div className="thread-list-bar-line">{line}</div>}

@@ -55,7 +55,7 @@ import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
 import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
-import { CARD_HEAD, askThreadFocus, endThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
+import { CARD_HEAD, askThreadFocus, endThreadFocus, barEndOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
 // The Tree's hint, indent and named parents (org-requests.css).
@@ -163,7 +163,7 @@ const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: 
 /** The row he reads in `view` of the list `root` (rowReadIn), below its bar row, with how far its top stands from `edge` (the box's top; `end`: its bottom). */
 function rowRead(view: PlacedView, root: Element, edge: number, end: number): ViewPlace['row'] | null {
   const by = READ_BY[view];
-  const below = listBarOf(root)?.getBoundingClientRect().bottom ?? edge;
+  const below = barEndOf(root) ?? edge;
   const rows = by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { el, id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; });
   // One he is writing in, its top in view, is the one he reads: another in view may come back shorter, and its field would move. In the Time
   // view its top may be above the view too (a decision taller than a phone's pane).

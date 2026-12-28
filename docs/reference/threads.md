@@ -696,7 +696,7 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   line, a key that opens the rest under it (`thread-light-details.tsx`: the description, who asked, the parent
   thread, its tasks, the id). Its `...` holds Snooze, Keep in Watching, Rename, Copy link and Mark unread; the
   last row has none of them. A thread that needs him is told by its messages, not by the head. Nothing of the
-  card stays pinned, so a jump to it starts at its own top.
+  card stays pinned, so a jump to it starts at its own top; the bar says where he is instead (below).
 - **The quiet lines around the Requests** ("Merged in: ...", "Nothing new from ... on this", the question of a thread shown
   under its lead) start where the name does. On a card of 640 px and less each kind is one line: "3 merged in" opens to the
   three (`thread-merged-in.tsx` `MergedInLines`), and the rest of the second is behind the latest line, with what else the
@@ -788,6 +788,15 @@ start, then its Undo in the same seat. A row of 640 px or less has the keys of t
 conversation as one key with a menu, `TimeWayMenu.tsx`) and the counts last, and only the counts stay at the top.
 The groups for him have a heading that is read out and not drawn, so they are never folded; every other group is one
 quiet line, "WIP · 1" and its chevron.
+
+**Where he is** (`ThreadLightWhere.tsx`, `light-where.ts`): once a card's head has left the top of the list the bar says the
+thread's name, and "Request 2 <title>" once that title has left as well, while the card fills a fifth of the view or more; both
+are gone when the head is back. In a wide row it stands between the counts and Clear all; at 640 px or less it is one line
+of 30 px right under the bar. It is drawn over the list, so nothing in the list moves for it, and its room is in the bar's own
+height for every jump (`thread-list-bar-model.ts` `BAR_LINE`, `barPinnedPx`; what is covered at this moment is `barEnd`, asked
+through `thread-focus.ts` `barEndOf`, never the bar's own bottom). It is read by one hit test, in the one look a frame the bar's
+keys take. A press opens a menu: "Top of this card", then each Request of it that waits for him with its counts, gone to as
+the keys go (`tests/e2e/browser/thread-light-where.spec.ts`).
 
 **A card in the chat** (`web/src/components/sessions/chat-card-lighter.tsx`, `chat-card-request.ts`,
 `thread-light-chat.css`): `chat-thread-card.tsx` goes on saying what the card is and what a press does; the lighter

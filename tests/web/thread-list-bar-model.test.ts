@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { BAR_KEPT_SHARE_NARROW, barPinnedPx, barRow, barKeptAtTop, barStays, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
+const { BAR_KEPT_SHARE_NARROW, barEnd, barPinnedPx, barRow, barKeptAtTop, barStays, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
 
 describe('barRow: how the row is drawn', () => {
   it.each([
@@ -96,11 +96,19 @@ describe('barStays: the lines there is no room for scroll away, and the keys of 
 })
 
 describe('barPinnedPx: how much of the view the kept row covers', () => {
-  it.each([['', 160], ['data-tucks="62"', 98]] as const)('%s', (attr, px) => {
+  it.each([['', 160], ['data-tucks="62"', 98], ['data-tucks="62" data-bar-line="28"', 126]] as const)('%s', (attr, px) => {
     const { document } = parseHTML(`<div id="row" ${attr}></div>`)
     const row = document.getElementById('row') as unknown as HTMLElement
     Object.defineProperty(row, 'offsetHeight', { value: 160 })
     expect(barPinnedPx(row)).toBe(px)
+  })
+})
+
+describe('barEnd: where what the kept row covers of the list ends', () => {
+  it.each([['no line under it', '', 160], ['its room alone, the line not shown', 'data-bar-line="28"', 160], ['the line shown', 'data-bar-line="28" data-bar-line-on', 188], ['shown in a wide row, inside it', 'data-bar-line-on', 160]] as const)('%s', (_, attr, px) => {
+    const row = parseHTML(`<div id="row" ${attr}></div>`).document.getElementById('row') as unknown as HTMLElement
+    row.getBoundingClientRect = () => ({ bottom: 160 }) as DOMRect
+    expect(barEnd(row)).toBe(px)
   })
 })
 

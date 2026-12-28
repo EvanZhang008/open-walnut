@@ -21,7 +21,7 @@ import { mayBeLong } from '../../../../src/core/org/long-answer';
 import { LongAnswersOf, OPENED, UNOPENED, blocksIn, cutKnown, holdCut, isToRead, keepCut, measureCut, messageOf, moreWords, opensBy, type Cut } from './long-answer';
 import type { Each } from './request-each';
 import type { CardBox } from './thread-card-boxes-model';
-import { bringUnderBar, listBarOf } from './thread-focus';
+import { barEndOf, bringUnderBar } from './thread-focus';
 import '@/styles/thread-light-long.css';
 
 interface Props { t: OrgThread; /** The box it is drawn in. */ box: string; each: Each; p: CardBox<OrgThreadMessage>; live: boolean; children: ReactNode }
@@ -92,7 +92,7 @@ function Opening({ name, thread, id, text, unread, children }: { name: string; t
     flushSync(() => { setFound(false); if (opened) setKept(`-${thread}`); });
     // Its start is over what he sees: he is at the end of words that went. Its opening comes under the bar.
     const el = root.current!.closest<HTMLElement>('.org-request-response') ?? root.current!, list = el.closest('.org-threads');
-    if (!list || el.getBoundingClientRect().top >= Math.max(viewOf(el).top, listBarOf(list)?.getBoundingClientRect().bottom ?? 0)) return;
+    if (!list || el.getBoundingClientRect().top >= Math.max(viewOf(el).top, barEndOf(list) ?? 0)) return;
     bringUnderBar(list, el);
     el.style.scrollMarginTop = '';
   };

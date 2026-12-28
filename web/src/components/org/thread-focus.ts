@@ -12,7 +12,7 @@ import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAND_IN } from './cards-soon';
 import { decisionPastEnd, forHimIn, forHimPastEnd } from './land-on-decision';
-import { barPinnedPx } from './thread-list-bar-model';
+import { barEnd, barPinnedPx } from './thread-list-bar-model';
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -136,6 +136,8 @@ export const THREAD_ITEM = 'data-thread-item';
 export const listBarOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.hasAttribute(LIST_BAR)) ?? null;
 /** What of the view that row covers once the list is scrolled: the lines of it that stay (thread-list-bar-model.ts barStays). */
 const barRoomOf = (root: Element): number => { const bar = listBarOf(root); return (bar && barPinnedPx(bar)) || 0; };
+/** Where what that row covers of the list `root` now ends (the window's px); none kept there: undefined. The ONE place to ask it: what is over it is not in sight. */
+export const barEndOf = (root: Element): number | undefined => { const bar = listBarOf(root); return bar ? barEnd(bar) : undefined; };
 /** The room a row brought to the top of the list `root` keeps above itself: the gap, below the bar row the list keeps there (whatever that row holds). */
 export const headRoomOf = (root: Element): number => HEAD_GAP + barRoomOf(root);
 
@@ -181,7 +183,7 @@ export function bringUnderBar(root: Element, el: HTMLElement, over = headRoomOf(
  */
 export function shownUnderBar(root: Element, el: Element): { top: boolean; any: boolean } {
   const view = viewOf(el);
-  const from = Math.max(view.top, listBarOf(root)?.getBoundingClientRect().bottom ?? view.top);
+  const from = Math.max(view.top, barEndOf(root) ?? view.top);
   const r = el.getBoundingClientRect();
   return { top: r.top >= from - 0.5 && r.top + Math.min(END_ROOM, r.height) <= view.bottom + 0.5, any: r.bottom > from && r.top < view.bottom };
 }

@@ -45,7 +45,7 @@ import { countDrawn, goesOnFrom, type TimeNeeds } from './time-needs';
 import { SWEEP_ID, sweepWords, type SweepWords } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { landOn, type Landing, type LightSweep } from './light-bar-land';
-import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
+import { barEndOf, listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { LIGHT_CARD } from './light-card';
 import { SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft } from './thread-sweep-frame';
@@ -155,7 +155,7 @@ function useSweepSince(on: boolean, switchOn: boolean): string | undefined {
 }
 
 /** The page height the list's bar ends at: a card under it is not on screen (thread-sweep-frame.tsx inViewNow). */
-const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? listBarOf(root)?.getBoundingClientRect().bottom : undefined);
+const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? barEndOf(root) : undefined);
 
 /**
  * The frame that has the sweep's focus: since when it is on screen

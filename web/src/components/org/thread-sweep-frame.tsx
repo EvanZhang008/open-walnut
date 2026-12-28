@@ -95,7 +95,7 @@ export function ThreadSweepFoot({ on }: { on: boolean }) {
 const SWEEP_ROOM = 'data-sweep-room';
 
 /** What the sweep knows a card on the page by: its thread; an item of Time by conversation by its own id, for a thread has several. */
-const stopIdOf = (el: HTMLElement): string | undefined => (el.matches('.thread-time-item') ? el.dataset.group : el.dataset.threadId);
+export const stopIdOf = (el: HTMLElement): string | undefined => (el.matches('.thread-time-item') ? el.dataset.group : el.dataset.threadId);
 
 /** The sweep jumps to the card `to`: the cards it stood on before give back the room of their key hint. */
 export function dropSweepRooms(root: Element, to: string): void {

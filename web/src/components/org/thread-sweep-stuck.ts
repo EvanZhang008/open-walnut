@@ -8,6 +8,7 @@
 import { useEffect, type RefObject } from 'react';
 import { frameLater } from '@/utils/frame-later';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+import { barStuck } from './thread-list-bar-model';
 
 /** On the bar while cards are scrolled under it. */
 export const SWEEP_STUCK = 'data-stuck';
@@ -18,10 +19,9 @@ export function useBarStuck(ref: RefObject<HTMLElement | null>): void {
     const list = bar?.parentElement;
     const box = bar && typeof getComputedStyle === 'function' ? scrollBoxOf(bar) : null;
     if (!bar || !list || !box) return undefined;
-    // The bar's own place: the first row of its list, under the list's top padding.
     const pad = parseFloat(getComputedStyle(list).paddingTop) || 0;
     const read = () => {
-      const stuck = bar.getBoundingClientRect().top - (list.getBoundingClientRect().top + list.clientTop + pad) > 0.5;
+      const stuck = barStuck(bar, pad);
       if (bar.hasAttribute(SWEEP_STUCK) !== stuck) bar.toggleAttribute(SWEEP_STUCK, stuck);
     };
     const later = frameLater(read);

@@ -6,7 +6,7 @@
  */
 import { holdInBox, keepAt, placeInList, scrollerOf } from '@/hooks/scroll-jump';
 import { CARD_ROWS } from './leave-motion-parts';
-import { bringUnderBar, listBarOf, shownUnderBar } from './thread-focus';
+import { barEndOf, bringUnderBar, shownUnderBar } from './thread-focus';
 
 /** In the Time view one he answered or read before folds with this clear too, though no press of his greys it any more (ThreadTimeList.tsx keptOf). */
 const GREYED = '[data-ack-stay], [data-ack-stay-box], .thread-time-item.is-greyed';
@@ -43,8 +43,8 @@ export function holdPastClear(from: Element | undefined, leaving: ReadonlySet<st
   // came down 427 px to its foot, and the one above with it). The one before it, when it
   // stays as it is, holds for both: a line stands closer under a line, and all above would come down by that much.
   const line = list && from.closest<HTMLElement>(`.thread-time-item, .is-by-time :is(${CARD_ROWS})`);
-  const root = line?.closest('.org-threads'), bar = root && listBarOf(root);
-  const top = list ? (bar ?? list).getBoundingClientRect()[bar ? 'bottom' : 'top'] : 0;
+  const root = line?.closest('.org-threads');
+  const top = list ? (root && barEndOf(root)) ?? list.getBoundingClientRect().top : 0;
   const before = line?.previousElementSibling;
   const stays = line && line.getBoundingClientRect().top >= top - CUT
     ? (before && !before.matches(GREYED) && !leaving.has((before as HTMLElement).dataset.threadId ?? '') && before.getBoundingClientRect().bottom > top ? before : line)
