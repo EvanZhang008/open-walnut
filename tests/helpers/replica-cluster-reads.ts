@@ -100,12 +100,19 @@ export function sessionCliEnv(c: ReplicaCluster, sid: string): Record<string, st
   return env
 }
 
-/** On a failure: the cluster's logs in a file that outlives it, its path printed. */
+/**
+ * On a failure: the cluster's logs in a file that outlives it, its path printed. On CI that file goes
+ * with the machine and the gate keeps no test's stdout, so the host's last lines go to stderr as well.
+ */
 export function keepLogsOnFailure(c: () => ReplicaCluster | undefined, label: string): void {
   if (!vitest) throw new Error('keepLogsOnFailure runs inside a vitest test only')
   vitest.onTestFailed(() => {
     const cl = c()
-    if (cl) process.stdout.write(`replica-cluster: ${label} logs at ${writeClusterLogs(cl, label)}\n`)
+    if (!cl) return
+    process.stdout.write(`replica-cluster: ${label} logs at ${writeClusterLogs(cl, label)}\n`)
+    if (!process.env.CI) return
+    const last = hostDaemonLog(cl).slice(-200).map((l) => `${label} host: ${JSON.stringify(l).slice(0, 400)}`)
+    process.stderr.write(`${last.join('\n')}\n`)
   })
 }
 
