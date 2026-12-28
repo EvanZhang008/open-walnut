@@ -59,7 +59,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { toldLog.stop(); _resetOrgEnabledForTesting(); await stopServer(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }); });
 
-describe('his follow-ups answered by the node\'s summary alone', () => {
+describe('his follow-ups with only the node\'s summary after them', () => {
   it('no reminder says he has no reply, and the thread stays out of his sight; once the node calls it answered thread_get counts none unanswered', async () => {
     const lead = await newLead();
     const id = (await fileThreadMessage(lead.id, { text: 'when do the tomato seedlings go out?', via: 'chat', at: ago(300) })).thread.id;
@@ -70,8 +70,9 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     const before = await run(lead, 'thread_get', { id });
     expect(before.outcome).toContain('5 message(s), 5 with no answer yet');
 
-    // The node answers in a turn he did not start: only its summary, the thread still working.
-    await run(lead, 'thread_update', { id, state: 'working', reply: 'The seedlings go out after the last frost; the basil waits a week more.' });
+    // The node writes in a turn he did not start: only how the work goes, and it says so (needs: nothing; without it, words on a
+    // thread at work are his to read and answer him, 2026-12-27).
+    await run(lead, 'thread_update', { id, state: 'working', needs: 'nothing', reply: 'Looking up the frost dates for the seedlings and the basil.' });
     const t = (await readThreads(lead.id)).threads.find((x) => x.id === id)!;
     expect(t.messages.every((m) => !m.answer)).toBe(true);
     expect(t).toMatchObject({ state: 'working', replyAt: expect.any(String) });
@@ -123,7 +124,7 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     expect(moved.at < t.replyAt!).toBe(true);
     expect(moved.arrivedAt).toBe(t.updatedAt);
     expect(hisLastUnanswered(t)).toBe(true);
-    expect((await run(lead, 'thread_get', { id: into })).outcome).toContain('2 with no answer yet');
+    expect((await run(lead, 'thread_get', { id: into })).outcome).toContain('2 message(s), 1 with no answer yet');
     expect(await runThreadRecheck(Date.parse(t.updatedAt) + 31 * 60_000)).toContain(lead.id);
     const note = (await notes(lead))[0].message.split('<system-reminder>')[0];
     // His message was written about two and a half hours before this pass, not when the merge wrote the thread.
