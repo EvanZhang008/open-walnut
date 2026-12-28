@@ -16,7 +16,7 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { clause } from '../../../utils/format.js';
 import { nodeArtifactsDir } from '../../artifacts/paths.js';
-import { messageOf, renderWords, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
+import { askingNow, messageOf, reflectedTeam, renderWords, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
 import { guidanceFileOf, keepLeftOut, leftOutFileOf, linesGone, readGuidance, readWaitingKept, waitingFileOf } from './guidance-file.js';
 import { forgetPutBack, hisDeletedOf, olderKey } from './guidance-user-edit.js';
 import { GUIDANCE_QUOTED_ROOM, GUIDANCE_TEXT_ROOM } from './guidance-budget.js';
@@ -53,7 +53,7 @@ export function guidanceFacts(nodeId: string, nodeName: string, lines: readonly 
 }
 
 /** The note. Pure. */
-export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; file: string; guidance: string; pains: string }): string {
+export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; asking: ReturnType<typeof askingNow>; file: string; guidance: string; pains: string }): string {
   const team = p.words.filter((w) => !w.own);
   const n = team.reduce((s, w) => s + w.messages.length, 0);
   return [
@@ -70,6 +70,11 @@ export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; un
       '- About you, not your team: your MEMORY.md.',
       `- A complaint, about the product or about how an agent went about it, goes in the pain registry with his words, so its fix is followed up: POST /api/v1/org/nodes/${p.nodeId}/pains (the api op) with { "complaint": { "same_as": "<the pain it repeats, from pains.md beside your guidance when there is one; left out for a new one>", "title", "scope": "all_users" or "only_him", "quote": { "at", "text", "taskId", "images" } as the file shows them, "rootCause", "owner": { "taskId", "title" }, "habit": true when only about how an agent went about it (no test can guard that) } }.`,
       '',
+      ...(p.asking.length ? [
+        'What your team asks him now, as his Needs you shows it. Nobody else checks a question he has not answered: is it his to decide, asked once, true, and answered at a glance? Where it is not, tell that task (task_send).',
+        ...p.asking.map((a) => `  - ${a.title} (${a.id}): ${a.ask}`),
+        '',
+      ] : []),
       'A day with nothing to learn is a good answer: write nothing then. Nothing here is his yes to a step his rules keep with him, and this needs no message to him.',
       '',
       p.guidance,
@@ -113,7 +118,8 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
   const listFrom = state.listFrom ?? new Date(nowMs - FIRST_LOOKBACK_MS).toISOString();
   const lookback = new Date(nowMs - LOOKBACK_MS).toISOString();
   // Read before the evening is marked done: a read that fails is tried again on the next tick.
-  const { words, unread } = await wordsOfTeam(node, await deps.allTasks(), listFrom > lookback ? listFrom : lookback, deps, nowMs, new Set(Object.keys(state.listed ?? {})));
+  const all = await deps.allTasks();
+  const { words, unread } = await wordsOfTeam(node, all, listFrom > lookback ? listFrom : lookback, deps, nowMs, new Set(Object.keys(state.listed ?? {})));
 
   const lines = (await readGuidance(node.id)).map((l) => l.text);
   forgetPutBack(state, lines);
@@ -138,7 +144,7 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
     await fsp.writeFile(file, renderWords(nodeName, new Date(nowMs).toISOString(), words));
   }
   const guidance = guidanceFacts(node.id, nodeName, lines, (await readWaitingKept(node.id).catch(() => [])).length, deleted, leftOut);
-  const ok = await deps.send(node, nightlyText({ nodeId: node.id, words, unread, file, guidance, pains }), 'Reflect on your team\'s day').catch((err) => {
+  const ok = await deps.send(node, nightlyText({ nodeId: node.id, words, unread, asking: askingNow(reflectedTeam(node, all, nowMs)), file, guidance, pains }), 'Reflect on your team\'s day').catch((err) => {
     log.task.warn('reflection: the nightly note was not sent', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) });
     return false;
   });

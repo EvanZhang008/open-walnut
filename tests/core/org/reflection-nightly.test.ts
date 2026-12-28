@@ -122,6 +122,14 @@ describe('the nightly note', () => {
     expect(sent[0]).toContain('could not be read: Paint the buoy (w-2)')
   })
 
+  it('names what the team asks him now, as recorded, and leaves out one shown elsewhere or done', async () => {
+    const asks = (id: string, title: string, over: object = {}) => ({ ...worker, id, title, user_status: { state: 'needs', ask: `Paint it now? (${id})`, ...over } }) as unknown as Task
+    const tasks = [vp, worker, asks('w-3', 'The buoy'), asks('w-4', 'The rope', { sameAsk: { id: 'w-3', title: 'The buoy' } }), asks('w-5', 'The lamp', { state: 'working' })]
+    await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), 'look at the pier')] }, { tasks }))
+    expect(sent[0]).toContain('  - The buoy (w-3): Paint it now? (w-3)')
+    expect(sent[0]).not.toMatch(/w-4|w-5/)
+  })
+
   it('a picture sent alone is listed; two different ones at one moment are two', async () => {
     const pic = (id: string, file: string) => messageOf({ id, at: iso(at(19, 9)), text: '', images: [file] })[0]!
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [pic('a', '/shots/pier.png'), pic('b', '/shots/buoy.png')] }))

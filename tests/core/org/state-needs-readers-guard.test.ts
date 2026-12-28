@@ -30,6 +30,7 @@ export const stateReads = (rel: string, source: string) => sitesIn(rel, source, 
 type Asks = 'judge' | 'own' | 'line' | 'move' | 'words' | 'task' | 'old'
 const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/ask-decision.ts': [4, 'task'],
+  'src/core/org/reflection/day-words.ts': [1, 'task'],
   'src/core/org/answered-in-turn.ts': [2, 'line'],
   'src/core/org/answered-twins.ts': [1, 'judge'],
   // A report that only asked keeps no state once its question ended.

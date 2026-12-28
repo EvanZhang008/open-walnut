@@ -57,17 +57,27 @@ export function mergeMessages(onTask: readonly HisMessage[], threads: ReadonlyAr
   return out.filter((m) => !m.ids.some((id) => listed.has(id))).sort((a, b) => a.at.localeCompare(b.at));
 }
 
-/**
- * What he wrote since `since`, and no note listed yet, to the node and to each task it manages, most messages first, the node's own chat last.
- * A task under another node that reflects is left to that node, so one message is read by one lead.
- */
-export async function wordsOfTeam(node: Task, all: readonly Task[], since: string, deps: WordsDeps, nowMs: number, listed: ReadonlySet<string> = new Set()): Promise<{ words: TaskWords[]; unread: Array<{ id: string; title: string }> }> {
+/** The tasks a node reflects on. One under another node that reflects is left to that node, so one message is read by one lead. */
+export function reflectedTeam(node: Task, all: readonly Task[], nowMs: number): Task[] {
   const reflects = (t: Task) => t.id !== node.id && t.phase !== 'COMPLETE' && dutyOn(t, 'reflection');
   const managed = managedTasks(node, all, nowMs);
   const covered = new Set(managed.filter(reflects).flatMap((r) => [r.id, ...managedTasks(r, all, nowMs).map((t) => t.id)]));
+  return managed.filter((t) => !covered.has(t.id) && t.id !== node.id);
+}
+
+/** What the team asks him now, as his Needs you shows it: a record, not judged. Pure. */
+export const askingNow = (team: readonly Task[]): Array<{ id: string; title: string; ask: string }> => team.flatMap((t) => {
+  const us = t.user_status;
+  return t.phase !== 'COMPLETE' && us?.state === 'needs' && us.ask && !us.sameAsk ? [{ id: t.id, title: t.title, ask: maskSecrets(us.ask).replace(/\s+/g, ' ').trim() }] : [];
+});
+
+/**
+ * What he wrote since `since`, and no note listed yet, to the node and to each task it manages, most messages first, the node's own chat last.
+ */
+export async function wordsOfTeam(node: Task, all: readonly Task[], since: string, deps: WordsDeps, nowMs: number, listed: ReadonlySet<string> = new Set()): Promise<{ words: TaskWords[]; unread: Array<{ id: string; title: string }> }> {
   const out: TaskWords[] = [];
   const unread: Array<{ id: string; title: string }> = [];
-  for (const task of [...managed.filter((t) => !covered.has(t.id) && t.id !== node.id), node]) {
+  for (const task of [...reflectedTeam(node, all, nowMs), node]) {
     let messages: HisMessage[];
     try { messages = mergeMessages(await deps.readMessages(task.id), await deps.readThreads(task.id), since, listed); } catch (err) {
       // One broken file never holds back the rest: nothing of it counts as listed, so a later note has it.
