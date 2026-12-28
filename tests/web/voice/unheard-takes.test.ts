@@ -1,11 +1,9 @@
 /**
- * What the person said is never lost when it could not be transcribed (web/src/voice/unheard-takes.ts,
- * the machine's `hear-again`): the recording is kept, one press hears it again, and one the server
- * never got is put with the others once it answers.
+ * What the person said is never lost when it could not be transcribed (web/src/voice/unheard-takes.ts):
+ * the recording is kept, one press hears it again, and one the server never got is put with the others once it answers.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UnheardTakes } from '../../../web/src/voice/unheard-takes'
-import { canHearAgain, openVoice, reduceVoice, type VoiceState } from '../../../web/src/voice/conversation-machine'
 
 const clip = (name: string) => ({ blob: new Blob([name]), format: 'webm' })
 const heard = (text: string) => ({ text, durationMs: 1 }) as never
@@ -253,34 +251,5 @@ describe('a take heard aside', () => {
     await vi.waitFor(() => expect(kept.size).toBe(0))
     await unheard.save()
     expect(deps.save).not.toHaveBeenCalled()
-  })
-})
-
-describe('the machine', () => {
-  const at = (state: VoiceState, ...events: Parameters<typeof reduceVoice>[1][]) => events.reduce((s, e) => reduceVoice(s, e).state, state)
-  const failedTake = () => {
-    const s = at(openVoice().state, { type: 'speech-start' }, { type: 'end-of-speech' })
-    return at(s, { type: 'transcribe-failed', take: s.take, error: 'not transcribed', kept: true })
-  }
-
-  it('offers it again only for the take that failed, and the words that come are sent', () => {
-    const s = failedTake()
-    expect(canHearAgain(s)).toBe(true)
-    const again = reduceVoice(s, { type: 'hear-again' })
-    expect(again.effects).toEqual([{ type: 'hear-again', take: s.take }])
-    expect(again.state).toMatchObject({ phase: 'transcribing', error: null })
-    const sent = reduceVoice(again.state, { type: 'transcribed', take: s.take, text: 'the words' })
-    expect(sent.effects).toEqual([{ type: 'send', text: 'the words' }])
-    // The send failing is another matter: there is nothing to hear again.
-    expect(canHearAgain(at(sent.state, { type: 'send-failed', error: 'offline' }))).toBe(false)
-    // Failing again offers it again.
-    expect(canHearAgain(at(again.state, { type: 'transcribe-failed', take: s.take, error: 'still down', kept: true }))).toBe(true)
-  })
-
-  it('talking on instead starts a new take, and the old one is not offered over it', () => {
-    const s = at(failedTake(), { type: 'tap' })
-    expect(s.phase).toBe('listening')
-    expect(canHearAgain(s)).toBe(false)
-    expect(reduceVoice(s, { type: 'hear-again' }).effects).toEqual([])
   })
 })

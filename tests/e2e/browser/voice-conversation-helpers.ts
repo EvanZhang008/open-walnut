@@ -820,7 +820,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
-  test('a take that could not be transcribed says its recording is kept, and Try again sends its words', async ({ page }) => {
+  test('a take that could not be transcribed says its recording is kept, voice mode keeps listening, and Try again gives its words', async ({ page }) => {
     await setup(page, { serverVoice: true })
     let up = false
     const again: string[] = []
@@ -829,20 +829,24 @@ export function registerVoiceConversationScenarios(): void {
       again.push(new URL(route.request().url()).pathname)
       return up ? route.fulfill({ json: { text: 'What I said first', durationMs: 400, recordingId: 'rec-kept' } }) : route.fulfill({ status: 500, json: { error: 'The speech model is still loading' } })
     })
-    await openVoice(page)
+    const column = await openVoice(page)
     await talkAndPause(page)
-    const line = page.getByTestId('voice-error')
+    const line = page.getByTestId('voice-aside')
     await expect(line).toContainText('the recording is kept: The speech model is still loading', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
     await line.screenshot({ path: 'test-results/voice-not-transcribed.png' })
-    await page.getByTestId('voice-hear-again').click()
+    await line.getByRole('button', { name: 'Try again' }).click()
     await expect.poll(() => again.length).toBe(1)
     // Still down: said again, and offered again.
-    await expect(page.getByTestId('voice-hear-again')).toBeVisible()
+    await expect(line).toContainText('the recording is kept: The speech model is still loading')
     expect(await sends(page)).toHaveLength(0)
     up = true
-    await page.getByTestId('voice-hear-again').click()
-    await expect.poll(async () => (await sends(page)).map((m) => m.message), { timeout: 10_000 }).toEqual(['What I said first'])
+    await line.getByRole('button', { name: 'Try again' }).click()
+    await expect(line).toContainText('Heard, not sent: "What I said first"', { timeout: 10_000 })
+    await line.getByRole('button', { name: 'Add to draft' }).click()
+    await expect(column.locator('textarea').first()).toHaveValue('What I said first')
     await expect(line).toHaveCount(0)
+    expect(await sends(page)).toHaveLength(0)
     expect(again).toEqual(['/api/stt/recordings/rec-kept/transcribe', '/api/stt/recordings/rec-kept/transcribe'])
   })
 

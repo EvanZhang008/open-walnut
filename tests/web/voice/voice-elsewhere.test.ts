@@ -463,7 +463,7 @@ function conversation(phase: VoicePhase | null, over: { reading?: boolean; heari
     state: phase ? { phase, heard: false, lastHeard: null, lastSpoken: null, error: null, take: 1 } as unknown as VoiceState : null,
     level: 0, hearingMore: !!over.hearingMore, unheard: !!over.unheard, stopWordOff: !!over.stopWordOff, engine: null, engineNote: null, micError: null, micWarning: null, liveText: null,
     reading: over.reading ? { text: 'The border is planned.', at: 4 } : null, stoppedReading: null,
-    start: () => {}, stop: over.stop ?? (() => {}), tap: () => {}, replay: () => {}, hearAgain: null, stoppedRun: () => {},
+    start: () => {}, stop: over.stop ?? (() => {}), tap: () => {}, replay: () => {}, stoppedRun: () => {},
     asides: [], asideKeep: () => {}, asideRetry: () => {}, asideDismiss: () => {},
   } as unknown as VoiceConversation
 }

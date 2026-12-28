@@ -188,8 +188,8 @@ describe('voice conversation while a dictation has the microphone', () => {
     const tapped = run([{ type: 'tap' }, { type: 'send-failed', error: 'The message did not go out.' }], sent())
     expect(tapped.state).toMatchObject({ phase: 'listening', turn: false, error: 'The message did not go out.' })
     expect(run([{ type: 'take-quiet' }], tapped.state).state.phase).toBe('listening')
-    // Waiting, as before: paused, with the line.
-    expect(run([{ type: 'send-failed', error: 'x' }], sent()).state).toMatchObject({ phase: 'paused', error: 'x' })
+    // Waiting: it listens again, with the line. Only the person pauses it.
+    expect(run([{ type: 'send-failed', error: 'x' }], sent()).state).toMatchObject({ phase: 'listening', turn: false, error: 'x' })
   })
 
   it('a tap pauses, and never hears a sound of the box as a take; paused stays paused through it', () => {

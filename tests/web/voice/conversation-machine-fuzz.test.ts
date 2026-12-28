@@ -18,6 +18,7 @@
  *    word, no take ends as a message, and the voice starts only when asked (Replay), with
  *    nothing new read behind it; an answer being read is held and goes on when the dictation
  *    ends, never cut by it, and a pause stays a pause;
+ *  - only the person pauses it: a tap, at once or once the take it ended was heard (or no microphone opens);
  *  - no state is a dead end: a tap, or the events the machine waits for, always
  *    lead back to listening.
  */
@@ -144,6 +145,8 @@ function step(state: VoiceState, event: VoiceEvent, world: World): VoiceState {
     expect(next.phase, `waiting with a dictation recording, ${where()}`).not.toBe('waiting')
     if (next.phase === 'listening') expect(next.heard, `speech heard in a dictation's take, ${where()}`).toBe(false)
   }
+  // Only the person pauses it (conversation-machine-pause.test.ts tries every state and event).
+  if (next.phase === 'paused' && state.phase !== 'paused') expect(event.type === 'tap' || event.type === 'mic-failed' || !!state.pauseIfEmpty, `paused by itself on ${event.type}, ${where()}`).toBe(true)
   // A stop word that cut an answer leaves nothing of it waiting to be read later.
   if (event.type === 'stop-word' && (has('stop-speaking') || has('mute-turn')) && state.phase !== 'speaking') {
     expect(next.pending ?? null, `a stopped answer still waits to be read, ${where()}`).toBeNull()

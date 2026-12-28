@@ -37,7 +37,7 @@ import { useLeanCallback } from './useLeanCallback';
 import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceAside, voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
-import { answerUnderWay, beginsAnswer, canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
+import { answerUnderWay, beginsAnswer, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { someoneSpoke } from '../voice/someone-spoke';
 import { CANCELLED_ROOM_LEAK, HELD_OFTEN_OPTIONS, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
@@ -110,6 +110,10 @@ const NO_VOICE_NOTE = 'This device has no voice of its own for this language. Th
 const MAY_HOLD_WORDS_NOTE = 'This may have your words, not sent. Recording saved.';
 /** Speech was heard and the engine found no words in it. */
 const NO_WORDS_NOTE = 'No words found in what you said. Recording saved.';
+/** The send was refused: the chat shows the message with its Retry (or sends it itself once the connection is back). */
+const SEND_FAILED_NOTE = 'The message did not go out. It is kept in the chat.';
+/** The send broke before the chat had the message. */
+const SEND_BROKE_NOTE = 'The message did not go out. Its words are in the draft.';
 const notSentNote = (words: string): string => `Heard, not sent: "${words}"`;
 /**
  * A take being said is kept in the browser as far as it got this often at most, and less often as it grows (each
@@ -185,8 +189,6 @@ export interface VoiceConversation {
   tap: () => void;
   /** Read the last answer again. */
   replay: () => void;
-  /** The last take was not transcribed and its recording is kept: hear it again. Null when there is none. */
-  hearAgain: (() => void) | null;
   /** The person stopped the session's turn from the bar: its answer is not read. */
   stoppedRun: () => void;
   /** The takes that did not become a message and have something to show, oldest first (a few at most). */
@@ -225,7 +227,7 @@ function notHeard(err: unknown, take: Unheard | null): string {
   const where = !take ? '' : take.recordingId ? ', and the recording is kept'
     : take.inBrowser ? ', and the recording is kept in this browser until Walnut answers'
       : ', and the recording is kept while this page stays open, until Walnut answers';
-  return `That was not transcribed${where}: ${sttFailureMessage(err)}`;
+  return `That was not transcribed, so it was not sent${where}: ${sttFailureMessage(err)}`;
 }
 
 function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void, lost: () => void): VoiceAnswer {
@@ -275,8 +277,6 @@ export function useVoiceConversation(
   const overAnswerRef = useRef({ take: 0, at: 0, between: false });
   /** The take a talk-over cut the answer for (the machine's `talkedOver`): when, and what the answer had said and was about to say. */
   const talkedOverRef = useRef({ take: 0, at: 0, said: '', coming: '' });
-  /** `talkedOver` of the take that was finished last with no speech start in it, for its words to be judged by (heard again too); null for any other take. */
-  const cutByRef = useRef<{ take: number; at: number; said: string; coming: string } | null>(null);
   /** When loud time was last counted in the open take. */
   const loudAtRef = useRef(0);
   /** The take whose sound was asked for a voice at a quiet moment in it (`endIfNoise`), and the voice found. */
@@ -340,8 +340,6 @@ export function useVoiceConversation(
   /** The answer beside a running step that is waited for (`answeredBeside`). */
   const besideRef = useRef<AbortController | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
-  /** The take the line "not transcribed" is about, heard again on request. */
-  const unheardRef = useRef<Unheard | null>(null);
   /** Since when the room was quiet with a recording standing by and the session at work; null while someone may be talking. */
   const standbyQuietRef = useRef<number | null>(null);
   /** When the recording that stands by began. */
@@ -772,6 +770,9 @@ export function useVoiceConversation(
         // A take that holds an answer listens with the levels that stopped it: the soft voice that did is still talking.
         activityRef.current.reset(stateRef.current?.hold && !stateRef.current.talkedOver ? HELD_TAKE_OPTIONS : LISTEN_OPTIONS);
         listenSinceRef.current = performance.now();
+        // A recording that stood by while a slow engine read the take before, with nothing in it over the room: as
+        // any take that only waits, it starts afresh, so the engine is not given minutes of a room with the next words.
+        if (mic?.standingBy && !standbySoundRef.current.sound && performance.now() - standbySinceRef.current > TAKE_REFRESH_MS) mic.discardTake();
         // (A recording that stood by goes on as this take, and so does what is kept of it so far.)
         if (!mic?.standingBy) soFarRef.current = noneSoFar();
         takeSoundRef.current.begin();
@@ -810,7 +811,6 @@ export function useVoiceConversation(
         const inIt = opened && voiceInRef.current.take === take ? voiceInRef.current.voice : null;
         // Nobody spoke: the answer the take holds goes on. One that is stopped again and again by nobody stays stopped, as a stop does.
         const nothingSaid = () => dispatch({ type: 'transcribed', take, text: '', ...(opened && stateRef.current?.hold && noiseHoldsRef.current >= NOISE_HOLDS_END ? { stop: true } : {}) });
-        cutByRef.current = cutBy;
         // The conversation closed while this take was heard: nothing is sent, and its recording is kept with its
         // words; closed back to the keyboard, those words go in the composer, and not heard is said there.
         // Closed another way (another session is shown): its words, or that it was not heard, wait over the composer.
@@ -909,37 +909,15 @@ export function useVoiceConversation(
             await heardAs(result.text ?? '', false);
           } catch (err) {
             if (genRef.current !== gen) { closed(null, kept ? MAY_HOLD_WORDS_NOTE : null); return; }
-            unheardRef.current = kept;
-            dispatch({ type: 'transcribe-failed', take, error: notHeard(err, kept), kept: !!kept });
+            log.warn('voice', 'a take was not transcribed', { sessionId, take, kept: !!kept, error: err instanceof Error ? err.message : String(err) });
+            const error = notHeard(err, kept);
+            if (kept) showAside(kept, { note: error, words: null }, sessionId);
+            dispatch({ type: 'transcribe-failed', take, error, kept: !!kept });
           }
         })();
         // The engine reads the take from here on. Someone who talks on meanwhile is recorded (the mic handed the
         // take over above, before the first wait): the next take begins with it. Not after a tap that meant to pause.
         if (!stateRef.current?.pauseIfEmpty) standBy(mic);
-        return;
-      }
-      case 'hear-again': {
-        const kept = unheardRef.current;
-        if (!kept) return;
-        const sessionId = sessionRef.current;
-        // (Closed back to the keyboard while it was heard again: its words go in the composer, as for any take.)
-        const closed = (text: string | null, note: string | null) => {
-          if (boxGenRef.current === gen) { afterClose(sessionId, text, note); return; }
-          const words = text?.trim();
-          if (words || note) showAside(kept, words ? { note: notSentNote(words), words } : { note: note!, words: null }, null);
-        };
-        void unheardTakes.hear(kept).then(
-          async (result) => {
-            const cutBy = cutByRef.current?.take === effect.take ? cutByRef.current : null;
-            const stop = await onlyAsksToStop(effect.take, result.text ?? '', !!cutBy);
-            const answers = cutBy && !stop && await saysTheAnswer(result.text ?? '', cutBy);
-            if (answers) showAside(kept, { note: notSentNote(result.text!.trim()), words: result.text!.trim() }, sessionId);
-            const text = answers ? '' : result.text ?? '';
-            if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text, ...(stop ? { stop } : {}) });
-            else closed(stop ? null : text, null);
-          },
-          (err) => { if (genRef.current === gen) dispatch({ type: 'transcribe-failed', take: effect.take, error: notHeard(err, kept), kept: true }); else closed(null, MAY_HOLD_WORDS_NOTE); },
-        );
         return;
       }
       case 'send': {
@@ -956,6 +934,7 @@ export function useVoiceConversation(
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         newAnswer();
         const userUuid = newUserUuid();
+        const sessionId = sessionRef.current;
         const sendNow = () => sendRef.current(effect.text, userUuid);
         // The take these words came from, when they were heard ahead of its recording being kept.
         const aheadOf = sentAheadRef.current;
@@ -968,8 +947,13 @@ export function useVoiceConversation(
           if (ok) mark('sentMs');
           if (ok && userUuid && genRef.current === gen && experimentalOn('voice_answer_beside')) void answeredBeside(effect.text, userUuid, gen);
           if (ok && aheadOf) unheardTakes.sent(aheadOf);
-          if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: 'The message did not go out. Tap and say it again.' });
-        }, (err) => { if (genRef.current === gen) dispatch({ type: 'send-failed', error: err instanceof Error ? err.message : String(err) }); });
+          if (!ok && genRef.current === gen) dispatch({ type: 'send-failed', error: SEND_FAILED_NOTE });
+        }, (err) => {
+          // It broke before the chat had the message: the words go in the composer.
+          log.warn('voice', 'a send broke: its words go in the composer', { sessionId, error: err instanceof Error ? err.message : String(err) });
+          afterClose(sessionId, effect.text, null);
+          if (genRef.current === gen) dispatch({ type: 'send-failed', error: SEND_BROKE_NOTE });
+        });
         return;
       }
       case 'speak':
@@ -1279,7 +1263,7 @@ export function useVoiceConversation(
         take.recordingId ??= result.recordingId;
         unsentLines.reword(id, words ? { note: notSentNote(words), words } : { note: NO_WORDS_NOTE, words: null });
       },
-      () => unsentLines.reword(id, { note: MAY_HOLD_WORDS_NOTE, words: null }),
+      (err) => unsentLines.reword(id, { note: notHeard(err, take), words: null }),
     ).finally(done);
   }, []);
 
@@ -1310,8 +1294,6 @@ export function useVoiceConversation(
     dispatch({ type: 'run-stopped' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
-
-  const hearAgain = useLeanCallback(() => dispatch({ type: 'hear-again' }), [dispatch]);
 
   const replay = useLeanCallback(() => {
     const last = answer().last();
@@ -1484,5 +1466,5 @@ export function useVoiceConversation(
     return () => close(false);
   }, [sessionId, close]);
 
-  return { open: state !== null || opening, state, level, hearingMore, unheard, stopWordOff, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, hearingMore, unheard, stopWordOff, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
 }

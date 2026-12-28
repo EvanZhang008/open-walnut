@@ -38,10 +38,6 @@ export interface VoiceState {
   /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
    *  reported, but it held sound). The mic pauses whatever it holds; its words, if any, are kept in the composer. */
   pauseIfEmpty?: boolean;
-  /** The take whose recording is kept and was not heard: it can be heard again while it is still the last one. */
-  unheard?: number;
-  /** That take was ended by a tap that meant to pause: its words go in the composer, not out. */
-  unheardToBox?: boolean;
   /** The person talked over the answer and the speaker holds it: this take (`listening`, then
    *  `transcribing`) says whether it is cut (words) or goes on (none). Never set outside that take,
    *  but for a dictation: it holds the answer being read through its own takes, until it ends. */
@@ -56,8 +52,6 @@ export interface VoiceState {
 export type VoiceEffect =
   | { type: 'start-take'; take: number }
   | { type: 'finish-take'; take: number }
-  /** Hear the kept recording of this take once more. */
-  | { type: 'hear-again'; take: number }
   /** The open take ends without becoming a message: dropped when nothing in it was over the room, else kept and heard aside. */
   | { type: 'leave-take' }
   | { type: 'send'; text: string }
@@ -87,10 +81,8 @@ export type VoiceEvent =
    * to stop (the page's judge, with the experiment `voice_stop_word`): they are no message.
    */
   | { type: 'transcribed'; take: number; text: string; stop?: boolean }
-  /** `kept`: its recording is, so it can be heard again. */
+  /** `kept`: its recording is, and a line over the composer says so and can hear it again (unsent-lines.ts). */
   | { type: 'transcribe-failed'; take: number; error: string; kept?: boolean }
-  /** The person asked for the take that was not heard to be heard again. */
-  | { type: 'hear-again' }
   | { type: 'send-failed'; error: string }
   /**
    * The session's turn ended; `spoken` is what to say (null: nothing speakable).
@@ -121,7 +113,7 @@ export type VoiceEvent =
    * for its next piece.
    */
   | { type: 'stop-word' }
-  /** The mic did not open again (after a pause). */
+  /** The mic did not open again (after a pause): the one thing the person did not do that leaves the conversation paused. */
   | { type: 'mic-failed'; error: string }
   /** A dictation's microphone opened (`on`: from the press on its key) or closed on this page (utils/dictation-live.ts). */
   | { type: 'dictation'; on: boolean }

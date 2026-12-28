@@ -5,8 +5,11 @@
  *       ▲  ▲                                   │ (no words)            │ (the turn's answer)
  *       │  └───────────────────────────────────┘                       ▼
  *       └──────(done speaking, or the person talks over it)──── speaking
- *   paused: the mic is off (a tap, an error); a tap listens again. Silence never pauses it:
- *   only the person does (2026-12-21: "only the user says so").
+ *   paused: the mic is off; a tap listens again. Only the person pauses it (2026-12-21: "only the
+ *   user says so"): silence never does, and nothing that fails does. A take that was not heard and a
+ *   message that did not go out are said over the composer, and it listens again. The one exception is a
+ *   microphone that does not open again after a pause (`mic-failed`): there is nothing to listen with, and
+ *   the tap that asked for it is asked for again. `pause` is the one way in.
  *   An answer that ends while paused is kept for Replay, never read on its own: paused stays paused.
  *
  * The person can talk at any time. Talking while the answer is read stops the voice
@@ -82,6 +85,18 @@ function listen(state: VoiceState, extra: VoiceEffect[] = [], patch: Partial<Voi
 }
 
 /**
+ * The mic goes off until a tap: the one way into `paused`, for what the person did (a tap, at once or once the
+ * take it ended was heard) and for a microphone that is not there. Anything else that goes wrong listens again.
+ */
+function pause(state: VoiceState, effects: VoiceEffect[] = [], patch: Partial<VoiceState> = {}): Step {
+  return { state: { ...state, ...patch, phase: 'paused', heard: false, pauseIfEmpty: false, talkedOver: undefined }, effects };
+}
+
+/** The tap that ended this take meant to pause: paused, as asked. An answer that came meanwhile is kept for Replay, as any that ends while paused. */
+const pauseAsTapped = (state: VoiceState, effects: VoiceEffect[] = [], error = state.error): Step =>
+  pause(state, effects, { error, pending: null, lastSpoken: state.pending ?? state.lastSpoken });
+
+/**
  * An answer is under way: being read, held by a sound that stopped the voice, or waiting for its next
  * piece. The stop word's listener reads a sound only then.
  */
@@ -101,9 +116,6 @@ export const beginsAnswer = (before: VoiceState, event: VoiceEvent, after: Voice
   || (event.type === 'speech-done' && after.phase === 'speaking')
   || (event.type === 'replay' && before.phase !== 'speaking' && after.phase === 'speaking')
   || (event.type === 'piece' && before.phase === 'speaking' && !before.streamed);
-
-/** The last take was not heard, and the line that says so stands. */
-export const canHearAgain = (state: VoiceState): boolean => state.phase === 'paused' && !!state.error && state.unheard === state.take;
 
 const same = (state: VoiceState): Step => ({ state, effects: [] });
 
@@ -255,13 +267,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         const begun = !!state.turn && (!!state.streamed || !!state.pending || !!state.cut);
         return listen({ ...state, pending: null, lastSpoken }, begun && !state.hold ? [{ type: 'mute-turn' }] : []);
       }
-      // The tap meant to pause and the take held no words after all: paused, as asked. An answer
-      // that came meanwhile is kept for Replay, as any answer that ends while paused.
-      if (state.pauseIfEmpty) {
-        const paused: VoiceState = { ...state, phase: 'paused', heard: false, pauseIfEmpty: false, pending: null, lastSpoken: state.pending ?? state.lastSpoken };
-        // No speech was reported for this take, so its words are not sent on their own: they wait in the composer.
-        return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
-      }
+      // The tap meant to pause. No speech was reported for this take, so its words, if any, are not sent on
+      // their own: they wait in the composer.
+      if (state.pauseIfEmpty) return pauseAsTapped(state, text ? [{ type: 'keep-words', text }] : []);
       // A noise while the session works, and nobody spoke: the turn is waited for again.
       if (!text && state.talkedOver && !state.hold && state.turn && !state.pending && !state.dictating) return { state: { ...state, phase: 'waiting', listenFirst: false, cut: false }, effects: [] };
       // Noise, a cough: nothing to send; an answer the talk-over held goes on, one that came meanwhile is read, else keep listening.
@@ -273,17 +281,19 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       return { state: { ...state, phase: 'waiting', lastHeard: text, error: null, pending: null, turn: true, cut: false, streamed: false, listenFirst: false, pauseIfEmpty: false }, effects: [...stale, { type: 'send', text }] };
     }
 
-    case 'transcribe-failed':
+    case 'transcribe-failed': {
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
-      // A take the tap meant to pause on held sound: it may be words, so it is said too, and heard again its words go in the composer.
-      return { state: { ...state, phase: 'paused', error: event.error, pauseIfEmpty: false, talkedOver: undefined, unheard: event.kept ? state.take : undefined, unheardToBox: !!state.pauseIfEmpty }, effects: [] };
-
-    case 'hear-again':
-      if (!canHearAgain(state)) return same(state);
-      return { state: { ...state, phase: 'transcribing', error: null, unheard: undefined, pauseIfEmpty: !!state.unheardToBox }, effects: [{ type: 'hear-again', take: state.take }] };
+      // (A kept recording has a line of its own over the composer, with the way to hear it again.)
+      const error = event.kept ? null : event.error;
+      if (state.pauseIfEmpty) return pauseAsTapped(state, [], error);
+      // It listens again, first of all for them to say it once more: an answer that waited, or a turn that still
+      // works, has its turn when they say nothing (`take-quiet`).
+      return listen(state, [], { error, listenFirst: !!state.pending || !!state.turn });
+    }
 
     case 'send-failed':
-      if (state.phase === 'waiting') return { state: { ...state, phase: 'paused', error: event.error }, effects: [] };
+      // No turn began with those words, so none is waited for.
+      if (state.phase === 'waiting') return listen(state, [], { turn: false, error: event.error });
       // It listens already (a tap or their voice during the send, a dictation): the line says the words did not
       // go out, and no turn began with them, so none is waited for afterwards (a turn that does run says so by its next piece).
       if ((state.phase === 'listening' || state.phase === 'transcribing') && state.turn) return same({ ...state, turn: false, error: event.error });
@@ -381,7 +391,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       return listen(state, [], { error: event.error });
 
     case 'mic-failed':
-      return { state: { ...state, phase: 'paused', heard: false, pauseIfEmpty: false, error: event.error }, effects: [] };
+      return pause(state, [], { error: event.error });
 
     case 'tap':
       switch (state.phase) {
@@ -394,7 +404,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
           if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
           // (A sound in a take that is a dictation's is the box's, not this take's.)
           if (event.sound && !state.dictating) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
-          return { state: { ...state, phase: 'paused' }, effects: [{ type: 'leave-take' }] };
+          return pause(state, [{ type: 'leave-take' }]);
         case 'transcribing':
           return same(state);
         // Say more while it works (the message queues behind the running turn).

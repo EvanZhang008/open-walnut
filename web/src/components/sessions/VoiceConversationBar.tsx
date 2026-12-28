@@ -180,9 +180,9 @@ export function VoiceReadingLine({ voice }: { voice: VoiceConversation }) {
 }
 
 /**
- * The lines over the composer: what voice mode has to say about itself, with the way to hear a take
- * again when that is what failed; and a take that did not become a message (an answer began over
- * it, it was taken for a noise, the engine found no words): its words, which go in the box on
+ * The lines over the composer: what voice mode has to say about itself; and a take that did not become a
+ * message (the engine did not hear it or found no words, an answer began over it, it was taken for a
+ * noise): its words, which go in the box on
  * request and are never sent on their own, or that its recording is kept and can be tried again.
  */
 export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
@@ -193,7 +193,6 @@ export function VoiceNotice({ voice }: { voice: VoiceConversation }) {
       {notice && (
         <div className="composer-prompt-warning voice-notice" role="status" data-testid="voice-error">
           <span>{notice}</span>
-          {voice.hearAgain && <button type="button" className="btn btn-sm" onClick={voice.hearAgain} data-testid="voice-hear-again">Try again</button>}
         </div>
       )}
       {voice.asides.map((aside) => (
