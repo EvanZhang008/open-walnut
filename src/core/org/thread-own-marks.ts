@@ -1,5 +1,9 @@
-/** Walnut's own bookkeeping on a card, never part of a read: what stood before its description was written (thread-describe.ts). */
-const OWN_MARKS: ReadonlySet<string> = new Set(['describeWas']);
+/**
+ * Walnut's own bookkeeping on a card, never part of a read: what stood before its description was written
+ * (thread-describe.ts), and the marks of the card reads removed on 2026-12-27, which a card in the database
+ * keeps until it is next written.
+ */
+const OWN_MARKS: ReadonlySet<string> = new Set(['describeWas', 'fullTold', 'askRead']);
 
 /**
  * `body` without any card's OWN_MARKS (the /api/v1 thread reads and the agents' thread_get and

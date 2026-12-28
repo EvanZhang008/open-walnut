@@ -9,6 +9,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-old-card-
 
 import { normalizeLetterRecord } from '../../../src/core/human-inbox/normalize.js'
 import { normalizeAudit } from '../../../src/core/org/thread-audit-store.js'
+import { withoutOwnMarks } from '../../../src/core/org/thread-own-marks.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
 
 const AT = '2026-12-01T08:00:00.000Z'
@@ -24,6 +25,8 @@ describe('data with the marks of the removed card reads', () => {
     expect(clean).toHaveLength(1)
     expect(clean[0]).toMatchObject({ id: thread.id, summary: thread.summary, state: 'needs' })
     expect(normalizeThreads({ threads: [{ ...thread, ...marks }] }, 'bed-a').threads).toEqual(clean)
+    // A card in the database is read as it was written: a thread read drops the marks instead.
+    expect(withoutOwnMarks({ threads: [{ ...thread, ...marks }] })).toEqual({ threads: [thread] })
   })
 
   it('a letter opens with every other field as it was', () => {
