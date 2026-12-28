@@ -92,7 +92,7 @@ export function PhonePhaseSheet({ task, onSetPhase }: PhonePhaseSheetProps) {
         <MenuCaret size={10} />
       </button>
       {listOpen && createPortal(
-        <div className="phone-confirm-sheet-root phone-phase-sheet-root" data-testid="phone-phase-sheet">
+        <div className="phone-confirm-sheet-root phone-phase-sheet-root wn-cover" data-testid="phone-phase-sheet">
           <button type="button" className="phone-confirm-sheet-backdrop" aria-label="Close" onClick={() => list.close()} />
           <div className="phone-confirm-sheet phone-phase-sheet" role="listbox" aria-label="Status">
             <h2 className="phone-confirm-sheet-title">Status</h2>

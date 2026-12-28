@@ -4,8 +4,11 @@
  *
  * "Seen" is a hit test, as a press would land (`keysInFront`): the control is drawn and on the
  * page, its box has a size, the centre of the box lies inside the window, and the top-most element
- * at that centre is the control or a part of it. Elements of the corner stack are passed over: the
- * card stands there, and a card lying over the keys must never be what keeps itself up.
+ * at that centre is the control or a part of it. The voice card itself is passed over: a card lying
+ * over the keys must never be what keeps itself up. So are the notice stack's and a slot's own
+ * boxes, which draw nothing. Every other notice of the stack is a cover like any other: an approval
+ * card or a toast over the keys puts them out of sight (2026-12-27: the whole stack was passed
+ * over, and an approval card lying over the keys brought no card).
  *
  * This one test holds every cover and knows none of them: another session's full screen, a file's
  * or a drawing's own, the Scratchpad, a focus cover, a phone's layers and drawer, the notification
@@ -29,6 +32,12 @@
  * again (`forget`), they are not seen until a look says so, since what was seen is from before the
  * page left (a sheet that was away then may cover them now).
  *
+ * A notice that lay over the keys keeps them out of sight for as long as its kind still shows and
+ * the keys stand where they stood (`stillUnder`). The card's coming moves the other notices: a
+ * toast rises to make room under it, a crowded stack takes its short forms. The keys showing
+ * through for that reason must not send the card away, or the notice would drop back over them
+ * and bring it again, and so on. Once that kind has left, or the keys have moved, a look decides.
+ *
  * tests/web/voice/voice-keys-seen.test.ts.
  */
 import { subscribeFullscreen } from '@/hooks/fullscreen-owner';
@@ -36,26 +45,56 @@ import { subscribePhoneOverlays } from '@/hooks/usePhoneOverlayHistory';
 import { whenPressServed } from '@/utils/press-served';
 import { subscribeWorkingSecond } from '@/utils/working-clock';
 
-/** The notices' own place (components/common/corner-stack.tsx STACK_CLASS), where the card stands. */
-const CORNER_STACK = '.corner-stack';
+/** The notice stack's and a slot's own boxes (components/common/corner-stack.tsx): they hold the notices and draw nothing. */
+const STACK_BOXES = '.corner-stack, .corner-slot';
+/** The voice card's own slot in the stack (components/sessions/VoiceElsewhereCard.tsx). */
+const VOICE_SLOT = '.corner-slot-voice';
+/** One kind of notice in the stack. */
+const SLOT = '.corner-slot';
 /** Two looks this far apart must agree before the keys are said to be out of sight. */
 export const STEADY_MS = 250;
 /** The look after the motion of what was just done has ended. */
 const SETTLE_MS = 260;
 
-/** Whether a press at the middle of `el` would land on it: drawn, sized, in the window, nothing over it. */
-export function keysInFront(el: HTMLElement | null): boolean {
-  if (!el || !el.isConnected) return false;
+/** What a look finds at the middle of the keys. */
+interface Front {
+  /** A press there would land on the keys: drawn, sized, in the window, nothing over them but the voice card. */
+  seen: boolean;
+  /** The slot of the stack's notice that lies over them, when one does. */
+  slot: Element | null;
+  /** Where the keys' box starts, in whole pixels. */
+  left: number;
+  top: number;
+}
+
+/** Not on the page, no box, or outside the window. */
+const NOWHERE: Front = { seen: false, slot: null, left: NaN, top: NaN };
+
+function frontOf(el: HTMLElement | null): Front {
+  if (!el || !el.isConnected) return NOWHERE;
   const box = el.getBoundingClientRect();
-  if (!(box.width > 0 && box.height > 0)) return false;
+  if (!(box.width > 0 && box.height > 0)) return NOWHERE;
   const x = box.left + box.width / 2;
   const y = box.top + box.height / 2;
-  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
+  if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return NOWHERE;
+  const at = { left: Math.round(box.left), top: Math.round(box.top) };
   for (const hit of el.ownerDocument.elementsFromPoint(x, y)) {
-    if (hit.closest(CORNER_STACK)) continue;
-    return hit === el || el.contains(hit);
+    if (hit.closest(VOICE_SLOT) || hit.matches(STACK_BOXES)) continue;
+    if (hit === el || el.contains(hit)) return { seen: true, slot: null, ...at };
+    return { seen: false, slot: hit.closest(SLOT), ...at };
   }
-  return false;
+  return { seen: false, slot: null, ...at };
+}
+
+/** Whether a press at the middle of `el` would land on it: drawn, sized, in the window, nothing over it. */
+export function keysInFront(el: HTMLElement | null): boolean {
+  return frontOf(el).seen;
+}
+
+/** The kind of notice that lay over the keys still shows, and the keys stand where they stood then. */
+function stillUnder(under: Front | null, now: Front): boolean {
+  const slot = under?.slot as HTMLElement | null | undefined;
+  return !!slot && slot.isConnected && slot.offsetHeight > 0 && under!.left === now.left && under!.top === now.top;
 }
 
 export interface VoiceKeysWatch {
@@ -76,6 +115,8 @@ interface Watch {
   told: boolean | null;
   /** When the first of the looks that found it out of sight was made; null while it is seen. */
   unseenAt: number | null;
+  /** The last look that found a notice of the stack over the keys; null once they were seen again. */
+  under: Front | null;
   report: (seen: boolean) => void;
 }
 
@@ -93,7 +134,13 @@ function tell(watch: Watch, seen: boolean): void {
 }
 
 function look(watch: Watch): void {
-  if (keysInFront(watch.el)) {
+  const front = frontOf(watch.el);
+  if (front.slot) watch.under = front;
+  // The card is up and the notice that brought it still stands: the keys show only because the
+  // card's coming moved it.
+  const held = front.seen && watch.told === false && stillUnder(watch.under, front);
+  if (front.seen && !held) {
+    watch.under = null;
     watch.unseenAt = null;
     tell(watch, true);
     return;
@@ -154,7 +201,7 @@ function listen(): () => void {
  * (a conversation opened in its panel) and end when the last one is let go.
  */
 export function watchVoiceKeys(report: (seen: boolean) => void): VoiceKeysWatch {
-  const watch: Watch = { el: null, armed: false, told: null, unseenAt: null, report };
+  const watch: Watch = { el: null, armed: false, told: null, unseenAt: null, under: null, report };
   return {
     ref(el) {
       if (el === watch.el) return;
@@ -169,6 +216,7 @@ export function watchVoiceKeys(report: (seen: boolean) => void): VoiceKeysWatch 
       if (on) {
         watch.told = null;
         watch.unseenAt = null;
+        watch.under = null;
         watching.add(watch);
         unlisten ??= listen();
         tell(watch, true);
@@ -181,6 +229,7 @@ export function watchVoiceKeys(report: (seen: boolean) => void): VoiceKeysWatch 
     forget() {
       if (!watch.armed) return;
       watch.unseenAt = null;
+      watch.under = null;
       tell(watch, false);
       lookSoon();
     },

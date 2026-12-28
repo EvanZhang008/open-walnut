@@ -7,64 +7,25 @@
  * mocked speech routes and the mock session, so nothing reaches a real speech engine. A PW_VIDEO
  * run holds each step for a moment, so the clip can be read; any other run does not wait.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { leadForPage, openSessionBoard, openSubtaskRow } from './board-view-helpers'
-import { seedColumnsOnce } from './draft-helpers'
-import { MOCK_SESSION_ID, waitForStream, waitForWs } from './mock-session-harness'
+import { MOCK_SESSION_ID, waitForWs } from './mock-session-harness'
 import { dropFakes } from './route-teardown'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answer, sends, setup, talkAndPause } from './voice-conversation-helpers'
+import {
+  bar, beat, BESIDE, besideOf, boxOf, card, caughtByCard, columnOf, expectGreyed, expectInFront, expectOn, expectPressable, expectWhole, go, keysInFront,
+  openSession, openVoice, SHOTS, TITLE, voiceClose, watchCardAndKeys,
+} from './voice-elsewhere-helpers'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the synthetic mic needs MediaRecorder')
 test.use({ viewport: { width: 1440, height: 900 } })
 
-const TITLE = 'Fix the login redirect'
 const LONG_TITLE = 'Fix the login redirect after sign in on the phone and the Mac app, and keep the filters of the page it came from'
 const SAID = 'Does it work in the phone app too?'
-/** A second session of the fixture, in the column beside. */
-const BESIDE = 'pw-changes-session'
-const SHOTS = 'test-results/voice-elsewhere-shots'
-
-// Where a step shows that nothing changed, it lets the page draw a number of frames (framesDrawn: about 60 a
-// second on an idle machine), never a fixed time: the card's own looks ride the page's frames and its second clock.
-const beat = (page: Page, ms = 1_000) => (process.env.PW_VIDEO ? page.waitForTimeout(ms) : Promise.resolve())
-const columnOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
-const besideOf = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${BESIDE}"]`)
-const card = (page: Page) => page.getByTestId('voice-elsewhere')
-const bar = (page: Page) => columnOf(page).getByTestId('voice-bar')
-const voiceClose = (page: Page) => columnOf(page).getByTestId('voice-close')
 const menuKey = (page: Page) => page.getByRole('button', { name: 'Menu', exact: true })
-const go = (page: Page, where: 'home' | 'calendar' | 'settings' | 'notes') => page.getByTestId(`sidebar-core-app-${where}`).click()
-
-async function openSession(page: Page, { title = TITLE, beside = false, taskId = 'pw-task-mock-session' } = {}) {
-  if (beside) await seedColumnsOnce(page, [BESIDE])
-  const captured = await setup(page, { serverVoice: true })
-  const messages = [
-    { role: 'user', text: 'Does it keep the query string?', timestamp: '2026-01-01T00:00:00.000Z' },
-    { role: 'assistant', text: 'It is kept too. The user lands on the page they asked for, with its filters.', timestamp: '2026-01-01T00:00:05.000Z' },
-  ]
-  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, (route) => {
-    const since = new URL(route.request().url()).searchParams.get('since')
-    return route.fulfill({ json: { messages: since === null ? messages : messages.slice(Number(since)), cursor: messages.length, delta: since !== null } })
-  })
-  await page.route((url) => url.pathname === `/api/sessions/${MOCK_SESSION_ID}`, (route) => route.fulfill({
-    json: { session: { claudeSessionId: MOCK_SESSION_ID, taskId, project: 'Walnut', process_status: 'idle', mode: 'bypass', startedAt: '2026-01-01T00:00:00.000Z', lastActiveAt: new Date().toISOString(), messageCount: messages.length, title, cwd: process.cwd() } },
-  }))
-  // The one load; every move after it is a click.
-  await page.goto(`/sessions?id=${MOCK_SESSION_ID}`)
-  await expect(columnOf(page)).toBeVisible({ timeout: 30_000 })
-  if (beside) await expect(besideOf(page)).toBeVisible({ timeout: 30_000 })
-  await waitForWs(page)
-  await waitForStream(page)
-  return captured
-}
-
-async function openVoice(page: Page) {
-  await columnOf(page).getByTestId('voice-talk-entry').click()
-  await expect(bar(page)).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-}
 
 /** The transcription waits until `release`: the take stays "Sending". */
 async function holdTranscription(page: Page) {
@@ -78,109 +39,6 @@ async function holdTranscription(page: Page) {
     seen.answered++
   })
   return { release, seen }
-}
-
-async function expectOn(page: Page, word: string | RegExp, title = TITLE) {
-  await expect(card(page)).toHaveCount(1)
-  await expect(card(page)).toHaveAttribute('data-state', 'on')
-  await expect(card(page)).toContainText('Voice is on')
-  await expect(card(page)).toContainText(word)
-  await expect(card(page)).toContainText(`Microphone on \u00b7 ${title}`)
-  await expect(page.getByTestId('voice-elsewhere-back')).toHaveText('Back to session')
-  await expect(page.getByTestId('voice-elsewhere-off')).toHaveText('Turn off voice')
-  // No close key of any kind while voice is on: its two keys are all it has.
-  await expect(card(page).getByRole('button')).toHaveCount(2)
-}
-
-async function expectGreyed(page: Page, title = TITLE) {
-  await expect(card(page)).toHaveAttribute('data-state', 'off')
-  await expect(card(page)).toContainText('Voice is off')
-  await expect(card(page)).toContainText(`Microphone off \u00b7 ${title}`)
-  await expect(page.getByTestId('voice-elsewhere-off')).toHaveCount(0)
-  await expect(page.getByTestId('voice-elsewhere-back')).toBeVisible()
-  await expect(page.getByTestId('voice-elsewhere-dismiss')).toHaveAttribute('aria-label', 'Dismiss')
-  await expect(card(page).getByRole('button')).toHaveCount(2)
-}
-
-/** The card's box once its entrance has ended. */
-async function boxOf(l: Locator) {
-  await l.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))).then(() => {}))
-  return l.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } })
-}
-
-/** Nothing of the card is cut, by itself or by the window. */
-async function expectWhole(page: Page) {
-  await boxOf(card(page))
-  expect(await card(page).evaluate((el) => {
-    const bad: string[] = []
-    const r = el.getBoundingClientRect()
-    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push('the card leaves the window')
-    for (const c of el.querySelectorAll<HTMLElement>('*')) {
-      const at = c.getBoundingClientRect()
-      if (at.width && (at.right > r.right + 1 || at.bottom > r.bottom + 1)) bad.push(`${c.className} leaves the card`)
-      const s = getComputedStyle(c)
-      if (s.overflow !== 'visible' && (c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1)) bad.push(`${c.className} is cut`)
-    }
-    return bad
-  })).toEqual([])
-}
-
-/** The keys are what the person would press: the point in their middle is theirs. */
-const keysInFront = (page: Page) => page.evaluate((id) => {
-  const keys = document.querySelector(`.main-page-session-column .session-panel[data-session-id="${id}"] [data-testid="voice-bar"]`)
-  const r = keys?.getBoundingClientRect()
-  if (!keys || !r || !r.width || !r.height) return false
-  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-  return !!hit && keys.contains(hit)
-}, MOCK_SESSION_ID)
-const expectInFront = (page: Page) => expect.poll(() => keysInFront(page)).toBe(true)
-
-/** What a press in the middle of each of `scope`'s keys would land on, when that is the card. */
-const caughtByCard = (page: Page, scope: string) => page.evaluate((sel) => {
-  const own = document.querySelector('[data-testid="voice-elsewhere"]')
-  return [...document.querySelectorAll<HTMLElement>(sel)].flatMap((b) => {
-    const r = b.getBoundingClientRect()
-    if (!r.width || !r.height) return []
-    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
-    return hit && own?.contains(hit) ? [b.getAttribute('aria-label') ?? b.textContent ?? b.className] : []
-  })
-}, scope)
-
-/** The card is drawn and takes a press: nothing lies over its keys. */
-async function expectPressable(page: Page) {
-  await expect(card(page)).toBeVisible()
-  await page.getByTestId('voice-elsewhere-back').click({ trial: true, timeout: 5_000 })
-  await page.getByTestId('voice-elsewhere-off').click({ trial: true, timeout: 5_000 })
-}
-
-/**
- * Every frame from now on: whether the card is drawn and whether the keys are in front (by where a
- * press would land, not by the product's own answer). `ended` gives each change with its time.
- */
-async function watchCardAndKeys(page: Page) {
-  await page.evaluate((id) => {
-    const w = window as unknown as { __voiceSeen: { t: number; card: boolean; keys: boolean }[]; __voiceStop?: boolean }
-    w.__voiceSeen = []
-    const tick = () => {
-      if (w.__voiceStop) return
-      const own = document.querySelector('[data-testid="voice-elsewhere"]')
-      const keys = document.querySelector(`.main-page-session-column .session-panel[data-session-id="${id}"] [data-testid="voice-bar"]`)
-      const r = keys?.getBoundingClientRect()
-      const hit = r?.width && r.height ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null
-      const now = { t: Math.round(performance.now()), card: !!own && getComputedStyle(own).visibility === 'visible', keys: !!hit && !!keys?.contains(hit) }
-      const last = w.__voiceSeen.at(-1)
-      if (!last || last.card !== now.card || last.keys !== now.keys) w.__voiceSeen.push(now)
-      requestAnimationFrame(tick)
-    }
-    tick()
-  }, MOCK_SESSION_ID)
-  return {
-    ended: () => page.evaluate(() => {
-      const w = window as unknown as { __voiceSeen: { t: number; card: boolean; keys: boolean }[]; __voiceStop?: boolean }
-      w.__voiceStop = true
-      return [...w.__voiceSeen, { ...w.__voiceSeen.at(-1)!, t: Math.round(performance.now()) }]
-    }),
-  }
 }
 
 test.afterEach(async ({ page }) => { await dropFakes(page) })

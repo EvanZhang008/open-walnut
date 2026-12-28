@@ -146,6 +146,7 @@ const SMALL_BOX: Record<string, string> = {
 
 /** Writes on <html> or <body> that stay, and when each runs. */
 const ROOT_WRITES: Record<string, string> = {
+  'components/common/corner-stack.tsx x1': 'the phone layout only: the voice card\'s row coming, going or changing height',
   'components/layout/PhoneStatusRow.tsx x1': 'the phone layout only: its status row changing height',
   'hooks/useVisualViewportInset.ts x1': 'the phone layout only: the keyboard, once a frame at most',
   'utils/scrollbar-metrics.ts x1': 'once, when the app starts',

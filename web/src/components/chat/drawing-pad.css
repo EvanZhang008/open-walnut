@@ -80,13 +80,6 @@
   justify-content: center;
   padding: 20px;
 }
-/* Opened over a page (DrawingPad.tsx is-over-page: no other scrim was up), it is a sheet a person
-   draws in for long: under the card that says voice is on (corner-stack.css keeps-voice), which
-   lay blurred under it on the dialog layer and took no press (2026-12-27). Opened from a composer
-   inside a dialog (a session in Background tasks) it stays on the dialog layer, over that dialog. */
-html .drawing-app-overlay.wn-scrim.is-over-page {
-  z-index: var(--z-sheet-dialog);
-}
 .drawing-app-dialog {
   /* As wide and tall as a session window in full screen (globals.css --sheet-*), never past the
      overlay's padding on a small window. */

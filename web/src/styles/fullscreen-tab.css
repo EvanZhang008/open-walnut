@@ -146,12 +146,6 @@ html .open-walnut-fullscreen :is(.file-content-view.fv-fullscreen, .side-questio
 html .notes-popup-sheet-overlay {
   left: var(--fullscreen-left, 0px);
 }
-/* A sheet, not a dialog: its scrim class would put it on the dialog layer (--z-modal), over the
-   card that says voice is on (corner-stack.css keeps-voice), which then lay blurred under it and
-   took no press (2026-12-27). Menus and dialogs opened from it are still above. */
-html .notes-popup-sheet-overlay.wn-scrim {
-  z-index: var(--z-sheet-dialog);
-}
 html .notes-popup-sheet {
   --fullscreen-gutter: 12px;
   --fullscreen-area: calc(100vw - var(--fullscreen-left, 0px));

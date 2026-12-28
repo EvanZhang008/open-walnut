@@ -45,7 +45,7 @@ export function Lightbox({ src, alt, onClose }: LightboxProps) {
 
   return createPortal(
     // React bubbles a portal's click to the component that opened it: stopped here.
-    <div ref={overlay} className="lightbox-overlay" data-modal-focus="" role="dialog" aria-modal="true" aria-label="Image preview" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+    <div ref={overlay} className="lightbox-overlay wn-cover" data-modal-focus="" role="dialog" aria-modal="true" aria-label="Image preview" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <button className="lightbox-close" aria-label="Close image preview">{ICON_CROSS}</button>
       <img className="lightbox-image" src={src} alt={alt || 'Image preview'} />
     </div>,

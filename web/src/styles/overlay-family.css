@@ -26,13 +26,13 @@
   /* Layers, lowest first. Everything that floats takes one of these. */
   --z-page-overlay: 45;    /* Home's side bar column laid over the task panel */
   --z-sheet: 9000;         /* a full-height sheet (Org chart, notes popup) */
-  /* The notice stack while the card that says voice is on is up (corner-stack.css): over a file's
-     own full screen (9290) and a drawing's (9295), under what opens from them (9300 and up). */
-  --z-notice-over-sheets: 9298;
-  /* A sheet a person works in for long that is drawn as a dialog (the Scratchpad, the composer's
-     Draw opened over a page): over the page's sheets (a file's 9290, a drawing's 9295), under the
-     notice stack while the voice card is up and under what opens from it (9300, dialogs, menus). */
-  --z-sheet-dialog: 9296;
+  /* The notice stack while the card that says voice is on is up (corner-stack.css keeps-voice): a
+     microphone is open, so that card is never under a cover. Over every sheet (a session's 9001,
+     a file's own 9290, a drawing's 9295) and over the covers, which step down to the layer under
+     it for that while ("Covers under the card that says voice is on", below); under the menus,
+     pickers and tooltips, which open over it as over any notice. */
+  --z-notice-over-covers: 9999;
+  --z-cover-under-notice: 9998;
   /* Dialogs and menus share ONE layer, so the one opened last (portalled later into <body>) is on
      top: a menu opened in a dialog sits over it, and a dialog opened over a menu left open (Usage &
      Budget from the model picker, an approval that arrives) sits over that menu. */
@@ -329,6 +329,28 @@ html .wn-scrim {
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
   z-index: var(--z-modal);
+}
+
+/* ── Covers under the card that says voice is on ──
+   A cover lies over the whole window with a ground of its own: a dialog's scrim (wn-scrim), and a
+   viewer or a sheet that draws its own ground (wn-cover: a picture shown large, a mail attachment
+   opened in Walnut, the phone's confirm sheet). While the voice card is up (its slot is in the
+   notice stack, corner-stack.tsx keeps-voice) every cover, with the resize edges of its dialog,
+   stands one layer under the stack: the card says a microphone is open and holds the key that
+   turns it off, so no mask may dim it or take its presses (2026-12-27: a dialog dimmed it, the
+   picture viewer and a mail attachment painted over it). The covers keep their order among
+   themselves, the one opened last on top, and menus still open over the card and over them.
+   Not while the quick bar is open: it and a picture opened from it are over everything, as before.
+   One rule for the kind: a new cover takes wn-scrim or wn-cover, never a layer of its own
+   (tests/web/voice-card-over-covers.test.ts names every layer at or over the card's).
+   The weight is one class, as the scrim's own rule above: a scrim that names its layer with two
+   (a plugin's dialog, under the stack already) keeps it. */
+body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) :is(.wn-scrim, .wn-cover, .dialog-resize-layer) {
+  z-index: var(--z-cover-under-notice);
+}
+/* A menu left open under a cover that opened after it stays under that cover (the family's order). */
+body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) > .wn-overlay:where(:has(~ :is(.wn-scrim, .wn-cover))) {
+  z-index: var(--z-cover-under-notice) !important;
 }
 
 html .wn-dialog-head {

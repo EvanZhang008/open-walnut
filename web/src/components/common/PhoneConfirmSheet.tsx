@@ -58,7 +58,7 @@ export function PhoneConfirmSheet({
   const id = `phone-confirm-${name}`;
   return createPortal(
     <div
-      className="phone-confirm-sheet-root"
+      className="phone-confirm-sheet-root wn-cover"
       data-testid={testId}
       onPointerDown={(e) => e.stopPropagation()}
     >

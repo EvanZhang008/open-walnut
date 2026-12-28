@@ -79,12 +79,11 @@
 .corner-stack.is-tucked,
 .corner-stack.under-drawer { visibility: hidden; }
 /* While the card that says voice is on is up (corner-stack.tsx keeps-voice) the stack stands over
-   the full-screen sheets too (a session's 9001, a file's own 9290, a drawing's 9295, the
-   Scratchpad and the composer's Draw opened over a page, --z-sheet-dialog): that card
-   shows because something covers the voice keys, and under the cover it could be neither seen nor
-   pressed. Still under what opens from a sheet: the confirm dialog and the update notice (9300),
-   every dialog and menu above them. */
-.corner-stack.keeps-voice { z-index: var(--z-notice-over-sheets); }
+   every cover: the full-screen sheets (a session's 9001, a file's own 9290, a drawing's 9295), a
+   dialog's mask and a viewer (overlay-family.css steps those down under it for that while). That
+   card shows because something covers the voice keys, and under the cover it could be neither
+   read nor pressed. Menus, pickers and tooltips still open over it. */
+.corner-stack.keeps-voice { z-index: var(--z-notice-over-covers); }
 
 /* Except the card that says voice is on (corner-stack.tsx keeps-voice): a microphone is open, and
    no list elsewhere says so. It alone stays; the other kinds wait as before, taking no room. */

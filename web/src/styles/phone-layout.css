@@ -29,9 +29,10 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :root {
     /* The bar plus the status row under it when one shows (PhoneStatusRow sets
-       --phone-status-h): everything below starts under both. */
+       --phone-status-h) and the row of the card that says voice is on while it is up
+       (corner-stack.tsx sets --phone-voice-h): everything below starts under all three. */
     --phone-bar-h: calc(44px + var(--wn-safe-top));
-    --phone-topbar-h: calc(44px + var(--wn-safe-top) + var(--phone-status-h, 0px));
+    --phone-topbar-h: calc(44px + var(--wn-safe-top) + var(--phone-status-h, 0px) + var(--phone-voice-h, 0px));
   }
 
   /* The document never moves on a phone; only the panels inside it scroll. A
@@ -552,19 +553,19 @@
   }
 
   /* While the card that says voice is on is up (corner-stack.tsx keeps-voice) the stack hangs under
-     the top bar instead of over it: that card stays for as long as voice is on and has no close
-     key, so over the bar it kept Menu, the page's title and the notifications out of reach
-     (2026-12-27, a 390px window: a press on Menu landed on the card). The passing notices hang
-     under the bar with it for that while. */
+     the top bar (and its status row) instead of over it: that card stays for as long as voice is
+     on and has no close key, so over the bar it kept Menu, the page's title and the notifications
+     out of reach (2026-12-27, a 390px window: a press on Menu landed on the card). The card is the
+     first row there, in room of its own (--phone-voice-h in --phone-topbar-h, above): the page, the
+     notification center, the drawer and every layer start below it, so it covers none of them and
+     stands in one place whichever of them is open. The passing notices hang under it, over the
+     page, for that while. */
   html body .corner-stack.keeps-voice {
-    top: calc(var(--phone-topbar-h) + 6px);
+    top: calc(var(--phone-bar-h) + var(--phone-status-h, 0px) + 6px);
   }
-
-  /* Over the open drawer, which starts under the bar with its first links, the card stands at the
-     bottom of the screen instead (it alone is drawn there: corner-stack.css keeps-voice). */
-  html body .corner-stack.keeps-voice.under-drawer {
-    top: auto;
-    bottom: calc(var(--wn-safe-bottom) + 8px);
+  /* The first row: over the kind that is highest otherwise (!important: a slot's order is inline). */
+  html body .corner-stack.keeps-voice > .corner-slot-voice {
+    order: 99 !important;
   }
 
   /* It drops from the top edge it sits at (a swipe up sends it back, NotificationToaster). */

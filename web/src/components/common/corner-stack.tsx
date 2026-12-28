@@ -13,7 +13,8 @@
  * page's left edge: the sidebar rail's right edge (its left edge sits 16px past it) and, while
  * the notification center is open, that panel's right edge instead, so it never covers that
  * list. On the phone the stack spans the top of the screen under the safe area
- * (phone-layout.css), clear of the chat composer at the bottom.
+ * (phone-layout.css), clear of the chat composer at the bottom; the card that says voice is on
+ * is a row of its own there, under the top bar, and the page starts below it (publishPhoneRow).
  *
  * It overlaps the page like a system notification, and what it covers can still be scrolled out
  * from under it: it measures how much of the window's bottom it takes now (from its own box only,
@@ -190,6 +191,31 @@ let publishedRoom = 0;
 /** How far Home's taskbar lifts the stack now (sync). */
 let liftPx = 0;
 
+/** The stack's gap to the bar above it on the phone, and the air under the voice card there (phone-layout.css). */
+const PHONE_EDGE_PX = 6;
+/** The name the phone's top bar reads the voice card's row by (phone-layout.css --phone-topbar-h). */
+const PHONE_VOICE_ROW_VAR = '--phone-voice-h';
+let phoneRowPx = 0;
+
+/**
+ * On the phone the card that says voice is on stays for as long as voice is on, as the first row
+ * under the top bar. Its height joins the bar's, as the status row's does (PhoneStatusRow.tsx), so
+ * the page, the notification center and every layer start below it: lying over them it covered
+ * the center's sections and the first rows of the page (2026-12-27, a 390px window). Only that
+ * card takes room: a passing notice hangs under it over the page, and moves nothing. Read from the
+ * card's own slot, so the room goes the moment the card does. 0 anywhere but on the phone.
+ */
+function publishPhoneRow(): void {
+  if (!stack) return;
+  const slot = window.matchMedia(PHONE_LAYOUT_QUERY).matches ? stack.querySelector<HTMLElement>('.corner-slot-voice') : null;
+  const px = slot && slot.offsetHeight > 0 ? slot.offsetHeight + 2 * PHONE_EDGE_PX : 0;
+  if (px === phoneRowPx) return;
+  phoneRowPx = px;
+  const root = document.documentElement;
+  if (px > 0) root.style.setProperty(PHONE_VOICE_ROW_VAR, `${px}px`);
+  else root.style.removeProperty(PHONE_VOICE_ROW_VAR);
+}
+
 /**
  * How much of the window's bottom the stack covers now, given to the rules that ask for it
  * (corner-stack-room.ts) and shown on the stack as data-room for a test or a look in DevTools:
@@ -203,6 +229,7 @@ let liftPx = 0;
  */
 function publishRoom(): void {
   if (!stack) return;
+  publishPhoneRow();
   // Taller than the window holds (a notice opened to its whole text in a short window): it scrolls
   // itself (is-overfull), so every notice's x stays in reach. Judged by its content's height, which
   // the cap leaves alone, so it never flips back and forth.

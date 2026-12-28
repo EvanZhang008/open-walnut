@@ -3,7 +3,8 @@
  * the card that says voice is on whenever they are not (voice-elsewhere.ts).
  *
  * "Seen" is a hit test with no knowledge of what covers: a press at the middle of the keys would
- * land on them. Before (2026-12-27, review rounds 1 and 2) it was told from the page's class names
+ * land on them. Of the corner stack only the voice card itself is passed over: any other notice
+ * over the keys is a cover like any other. Before (2026-12-27, review rounds 1 and 2) it was told from the page's class names
  * after a press: a file's own full screen, the drawing editor's and the Scratchpad were missed, and a
  * cover that came with no press was not found until the next one.
  *
@@ -65,11 +66,28 @@ Object.assign(globalThis, {
 // Loaded while the file is collected, where no hook limit applies (before-all-cold-import-ratchet.test.ts).
 const { keysInFront, watchVoiceKeys, STEADY_MS } = await import('../../../web/src/voice/voice-keys-seen')
 
-interface Fake { name: string; inStack: boolean; closest: (sel: string) => unknown; contains: (other: unknown) => boolean }
-/** Anything on the page: `inStack` for an element of the corner stack (the card, a toast). */
-function thing(name: string, { inStack = false } = {}): Fake {
-  const el: Fake = { name, inStack, closest: (sel) => (sel === '.corner-stack' && inStack ? el : null), contains: (other) => other === el }
+interface Fake { name: string; closest: (sel: string) => unknown; matches: (sel: string) => boolean; contains: (other: unknown) => boolean }
+/** Anything on the page that is no part of the corner stack: a sheet, a mask, a menu. */
+function thing(name: string): Fake {
+  const el: Fake = { name, closest: () => null, matches: () => false, contains: (other) => other === el }
   return el
+}
+/** The corner stack's own box: it holds the slots and draws nothing. */
+const stackBox: Fake = { ...thing('the corner stack'), matches: (sel) => sel === '.corner-stack, .corner-slot' }
+/** One kind's slot in the stack (`voice`: the voice card's own), and whether it draws a notice now. */
+function slotOf(kind: 'voice' | 'toasts' | 'waiting', shows = true) {
+  const slot = {
+    ...thing(`the ${kind} slot`),
+    isConnected: true,
+    offsetHeight: shows ? 64 : 0,
+    matches: (sel: string) => sel === '.corner-stack, .corner-slot',
+    closest: (sel: string): unknown => (sel === '.corner-slot' || (sel === '.corner-slot-voice' && kind === 'voice') ? slot : null),
+  }
+  return slot
+}
+/** A notice in a slot: the voice card in the voice slot, a card that waits for an answer, a toast. */
+function notice(name: string, slot: ReturnType<typeof slotOf>): Fake {
+  return { ...thing(name), closest: (sel) => slot.closest(sel) }
 }
 
 /** The composer's voice keys: a box, a close key inside, and whether they are on the page. */
@@ -135,14 +153,31 @@ describe('the hit test', () => {
     expect(keysInFront(el)).toBe(false)
   })
 
-  it('an element of the corner stack over the keys is passed over: the card never keeps itself up', () => {
+  it('the voice card over the keys is passed over: the card never keeps itself up', () => {
     const { el } = voiceKeys()
-    const card = thing('the voice card', { inStack: true })
-    doc.at = [card, thing('its slot', { inStack: true }), el]
+    const voice = slotOf('voice')
+    const card = notice('the voice card', voice)
+    doc.at = [card, voice, stackBox, el]
     expect(keysInFront(el)).toBe(true)
     // What lies under the card still counts.
     doc.at = [card, thing('a sheet'), el]
     expect(keysInFront(el)).toBe(false)
+  })
+
+  it('any other notice of the stack over the keys is a cover: a card that waits for an answer, a toast', () => {
+    // 2026-12-27: every element of the stack was passed over, so a card waiting for an answer that
+    // lay over the keys brought no voice card, and nothing on the screen said the microphone was open.
+    const { el } = voiceKeys()
+    for (const kind of ['waiting', 'toasts'] as const) {
+      doc.at = [notice(`a notice of ${kind}`, slotOf(kind)), el]
+      expect(keysInFront(el), kind).toBe(false)
+      // With the voice card over it too.
+      doc.at = [notice('the voice card', slotOf('voice')), notice(`a notice of ${kind}`, slotOf(kind)), el]
+      expect(keysInFront(el), kind).toBe(false)
+    }
+    // The stack's and a slot's own boxes draw nothing: where the stack scrolls they take a press, and are passed over.
+    doc.at = [slotOf('toasts'), stackBox, el]
+    expect(keysInFront(el)).toBe(true)
   })
 
   it('off the window: the middle of the keys is outside it (a page that is away is moved far out), and nothing is hit-tested', () => {
@@ -220,6 +255,73 @@ describe('steady', () => {
     pass(600)
     expect(a.said).toEqual([true, false])
     doc.at = [el]
+    win.dispatchEvent(new Event('keyup'))
+    pass(16)
+    expect(a.said).toEqual([true, false, true])
+  })
+
+  it('a card that waits for an answer over the keys brings the voice card, which goes when that card does', () => {
+    const { el } = voiceKeys()
+    const waiting = slotOf('waiting')
+    doc.at = [el]
+    const a = watch(el)
+    pass(300)
+    doc.at = [notice('a card that waits', waiting), el]
+    pass(1_000 + STEADY_MS + 30)
+    expect(a.said).toEqual([true, false])
+    doc.at = [el]
+    waiting.offsetHeight = 0
+    pass(1_000)
+    expect(a.said).toEqual([true, false, true])
+  })
+
+  it('a toast over the keys: the card that comes lifts the toast off them, and stays for as long as a toast shows', () => {
+    const { el } = voiceKeys()
+    const toasts = slotOf('toasts')
+    doc.at = [el]
+    const a = watch(el)
+    pass(300)
+    doc.at = [notice('a toast', toasts), el]
+    pass(1_000 + STEADY_MS + 30)
+    expect(a.said).toEqual([true, false])
+    // The card took the toast's place at the corner and the toast rose: the card is passed over, so a
+    // press would land on the keys. Said seen, the card would go, the toast drop back, and so on.
+    const voice = slotOf('voice')
+    doc.at = [notice('the voice card', voice), voice, el]
+    pass(5_000)
+    expect(a.said, 'no flicker').toEqual([true, false])
+    // In the gap between the card and the toast above it, or over a crowded stack's short forms.
+    doc.at = [el]
+    pass(5_000)
+    expect(a.said).toEqual([true, false])
+    // The toast has gone: the card alone never keeps itself up.
+    toasts.offsetHeight = 0
+    doc.at = [notice('the voice card', voice), voice, el]
+    pass(1_000)
+    expect(a.said).toEqual([true, false, true])
+  })
+
+  it('the keys moved from under the notice (their session full screen, another column) are seen at once', () => {
+    const { el, keys } = voiceKeys({ left: 300, top: 840, width: 120, height: 32 })
+    const waiting = slotOf('waiting')
+    doc.at = [notice('a card that waits', waiting), el]
+    const a = watch(el)
+    pass(600)
+    expect(a.said).toEqual([true, false])
+    keys.box = { left: 1200, top: 840, width: 120, height: 32 }
+    doc.at = [el]
+    win.dispatchEvent(new Event('pointerup'))
+    pass(16)
+    expect(a.said).toEqual([true, false, true])
+  })
+
+  it('the card that came for a sheet goes with the sheet, though the card itself lies over the keys', () => {
+    const { el } = voiceKeys()
+    doc.at = [thing('a sheet'), el]
+    const a = watch(el)
+    pass(600)
+    expect(a.said).toEqual([true, false])
+    doc.at = [notice('the voice card', slotOf('voice')), el]
     win.dispatchEvent(new Event('keyup'))
     pass(16)
     expect(a.said).toEqual([true, false, true])
@@ -386,12 +488,18 @@ describe('the source', () => {
   const read = (rel: string) => fs.readFileSync(path.join(__dirname, '../../..', rel), 'utf8')
   const code = (rel: string) => read(rel).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
 
-  it('knows no cover by its class: the corner stack alone is named, to pass over the card', () => {
+  it('knows no cover by its class: the corner stack alone is named, to pass over the voice card and tell its other notices', () => {
     const src = code('web/src/voice/voice-keys-seen.ts')
     const named = quotedStrings(read('web/src/voice/voice-keys-seen.ts'), /^[.#[]/)
-    expect(named).toEqual(['.corner-stack', '[data-testid="voice-close"]'])
+    expect(named).toEqual(['.corner-stack, .corner-slot', '.corner-slot-voice', '.corner-slot', '[data-testid="voice-close"]'])
     expect(src).not.toMatch(/ResizeObserver|classList|querySelectorAll/)
-    expect(read('web/src/components/common/corner-stack.tsx')).toContain("const STACK_CLASS = 'corner-stack';")
+    // The names are the stack's own: its class, a slot's, and the one the voice card's slot is given.
+    const stack = read('web/src/components/common/corner-stack.tsx')
+    expect(stack).toContain("const STACK_CLASS = 'corner-stack';")
+    expect(stack).toContain("<div className={className ? `corner-slot ${className}` : 'corner-slot'} style={{ order }}>{children}</div>")
+    expect(read('web/src/components/sessions/VoiceElsewhereCard.tsx')).toContain('<CornerSlot order={CORNER_ORDER.voice} className="corner-slot-voice">')
+    // Only the voice card and the two boxes that draw nothing are passed over, never the whole stack.
+    expect(src).toContain('if (hit.closest(VOICE_SLOT) || hit.matches(STACK_BOXES)) continue;')
   })
 
   it('reads the layout once per look, and every timer of it waits for a press being served', () => {

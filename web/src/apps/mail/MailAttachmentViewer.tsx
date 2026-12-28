@@ -47,7 +47,7 @@ export function MailAttachmentViewer({ open, onClose }: { open: OpenAttachment; 
   return createPortal(
     <div
       ref={setRoot}
-      className="mail-attachment-viewer"
+      className="mail-attachment-viewer wn-cover"
       data-testid="mail-attachment-viewer"
       data-pdf-find-scope=""
       data-kind={kind}
