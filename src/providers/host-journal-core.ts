@@ -109,14 +109,22 @@ export function createHostJournal(deps: HostJournalDeps) {
 
   let sweepTimer: ReturnType<typeof setInterval> | null = null
 
+  /** The folder's names are read off the loop: one read of them held a busy Mac's loop 1.4 s waiting for the disk (2026-12-28). */
+  async function foldTick(): Promise<void> {
+    let names: string[]
+    try { names = await fs.promises.readdir(dir) } catch { return }
+    if (deps.fenced()) return
+    try {
+      if (store.foldAliased(names).moved > 0) deps.rearm()
+    } catch (err) { deps.log('warn', 'offline host: the sweep\'s home fold failed', { error: String(err) }) }
+  }
+
   /** One minute's sweep (replies whose deadline passed), none while a Demo stops. */
   function sweepTick(): void {
     if (deps.fenced()) return
     // A home fold a refusal or a failed write cut short (offline-journal-core.ts foldHome) is finished
     // here; after a failure it waits (doubling up to an hour) and logs each reason once (foldAliased).
-    try {
-      if (store.foldAliased().moved > 0) deps.rearm()
-    } catch (err) { deps.log('warn', 'offline host: the sweep\'s home fold failed', { error: String(err) }) }
+    void foldTick()
     host.sweep().catch((err: unknown) => deps.log('warn', 'offline host: the minute sweep failed', { error: String(err) }))
   }
 

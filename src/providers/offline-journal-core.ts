@@ -1779,11 +1779,11 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
    * contested (walnutScope.refusedCopy) is never folded: two diverged copies of one data dir never
    * take turns on one Walnut's state, so its journal stays where it is, told once.
    */
-  function foldAliased(): { files: number; moved: number } {
+  function foldAliased(listed?: string[]): { files: number; moved: number } {
     const out = { files: 0, moved: 0 }
     if (!deps.canonicalHome) return out
-    let names: string[] = []
-    try { names = fs.readdirSync(deps.dir) } catch { return out }
+    let names: string[] = listed ?? []
+    try { names = listed ?? fs.readdirSync(deps.dir) } catch { return out }
     const own = new Set<string>()
     for (const j of journals.values()) if (deps.keyOf(j.home) === j.key) own.add(j.key)
     const keys = new Set<string>()

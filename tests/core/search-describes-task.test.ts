@@ -5,11 +5,18 @@
  * notes held every word somewhere ranked above them. Through Walnut's own search(): the merge
  * ranks by coverage first, so this pins the whole path, not only the library component.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { termHitsInText } from '../../src/core/cjk.js';
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { getSearchV2Index, resetSearchV2IndexForTests } from '../../src/core/search/wiring.js';
 import { taskToDoc } from '../../src/core/search/serializers.js';
 import { search } from '../../src/core/search.js';
+
+// Counted, never changed: a snippet asks once where its words stand.
+vi.mock('../../src/core/cjk.js', async (real) => {
+  const cjk = await real<typeof import('../../src/core/cjk.js')>();
+  return { ...cjk, termHitsInText: vi.fn(cjk.termHitsInText) };
+});
 
 const FILLER = 'The crate rides the pallet and the dock crew stacks it before the round. ';
 const ids: Record<string, string> = {};
@@ -46,5 +53,19 @@ describe('a description of the deliverable finds the task', () => {
     const order = results.map((r) => r.taskId);
     expect(order).toContain(ids.about);
     expect(order.indexOf(ids.about)).toBeLessThan(order.indexOf(ids.mentions) < 0 ? Infinity : order.indexOf(ids.mentions));
+  });
+});
+
+describe('the snippets of a page', () => {
+  it('are cut for the rows the page shows, not for every document the index brought', async () => {
+    const read = vi.mocked(termHitsInText);
+    read.mockClear();
+    const all = await search('crate pallet crew', { types: ['task'], limit: 40 });
+    expect(all.length).toBeGreaterThan(15);
+    read.mockClear();
+    const page = await search('crate pallet crew ', { types: ['task'], limit: 3 });
+    expect(page.map((r) => r.taskId)).toEqual(all.slice(0, 3).map((r) => r.taskId));
+    expect(read.mock.calls.length).toBe(3);
+    for (const r of page) expect(JSON.parse(JSON.stringify(r)).snippet).toContain('crate rides the pallet');
   });
 });

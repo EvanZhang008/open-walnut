@@ -14,6 +14,7 @@ import type { SessionRecord, Task } from './types.js';
 import type { QuerySegments } from '../lib/hybrid-search/index.js';
 import { foldWidth } from '../lib/hybrid-search/tokenizer.js';
 import { refNamesId } from '../lib/id-ref.js';
+import { LOOP_BUDGET_MS } from '../providers/loop-budget.js';
 import { mergedSnippet, threadHitOf, threadScopePrefixes, type ThreadHit } from './search/thread-docs.js';
 import { mergedLanes } from './search/merged-lanes.js';
 import { numberChecker, singleDigits, singleDigitsIn } from './search/title-numbers.js';
@@ -74,6 +75,32 @@ function valuesAround(content: string, start: number, end: number): string[] {
   const nl = content.indexOf('\n', end);
   const to = Math.min(content.length, nl === -1 ? content.length : nl, end + 400);
   return credentialValuesIn(content.slice(from, to));
+}
+
+/**
+ * `row` with its snippet cut from the document `text` when it is first read. The index lanes bring up to 80 rows of
+ * each kind and the page keeps about 20, while a snippet reads the whole document, so the other 200 were most of
+ * the time a search held the server's loop (up to half a second, 2026-12-28).
+ */
+function withSnippet(row: Omit<SearchResult, 'snippet'>, text: string, query: string): SearchResult {
+  const settle = (value: string): string => {
+    Object.defineProperty(row, 'snippet', { value, writable: true, enumerable: true, configurable: true });
+    return value;
+  };
+  return Object.defineProperty(row, 'snippet', {
+    get: () => settle(extractSnippet(text, query)), set: settle, enumerable: true, configurable: true,
+  }) as SearchResult;
+}
+
+/** Cut the snippets the page shows, giving the loop back between documents. */
+async function cutSnippets(rows: readonly SearchResult[]): Promise<void> {
+  let from = performance.now();
+  for (const row of rows) {
+    void row.snippet;
+    if (performance.now() - from < LOOP_BUDGET_MS) continue;
+    await new Promise<void>((r) => setImmediate(r));
+    from = performance.now();
+  }
 }
 
 /** A search hit's snippet: the densest window of the query's terms, never a code or a password in it (credential-text.ts). */
@@ -1119,7 +1146,8 @@ async function searchInner(
     // Both lane scales are normalized to the same band (see titleMatchScore).
     if (dup.score > kept.score) kept.score = dup.score;
     // A title-lane snippet is the title itself; a document window says more.
-    if (kept.matchField === 'title' && dup.snippet) kept.snippet = dup.snippet;
+    const words = kept.matchField === 'title' ? dup.snippet : '';
+    if (words) kept.snippet = words;
   };
 
   // Tasks loaded lazily — only when needed for BM25 fallback or child expansion.
@@ -1300,15 +1328,14 @@ async function searchInner(
       }
     } else try {
       for (const hit of hybridLane('task')) {
-        const row = appendTaskResult({
+        const row = appendTaskResult(withSnippet({
           type: 'task',
           title: hit.title,
-          snippet: extractSnippet(hit.text, normalizedQuery),
           taskId: hit.ref,
           score: hit.score,
           matchField: 'task',
           coveredTermHits: v2CoveredHits(hit.components.coverage),
-        });
+        }, hit.text, normalizedQuery));
         fromIndex(row, hit);
         if (hit.components.coverageAnywhere > 1 - 1e-9) holdsEveryWord.add(row);
       }
@@ -1386,7 +1413,7 @@ async function searchInner(
           if (kept) {
             mergeDuplicate(kept, {
               coveredTermHits: v2CoveredHits(hit.components.coverage),
-              snippet: extractSnippet(hit.text, normalizedQuery),
+              get snippet() { return extractSnippet(hit.text, normalizedQuery); },
               score: hit.score,
             });
             fromIndex(kept, hit);
@@ -1394,16 +1421,15 @@ async function searchInner(
           continue;
         }
         const ownerTaskId = taskBySession.get(hit.ref);
-        const row: SearchResult = {
+        const row = withSnippet({
           type: 'session',
           title: hit.title || hit.ref,
-          snippet: extractSnippet(hit.text, normalizedQuery),
           sessionId: hit.ref,
           ...(ownerTaskId ? { taskId: ownerTaskId } : {}),
           score: hit.score,
           matchField: 'session',
           coveredTermHits: v2CoveredHits(hit.components.coverage),
-        };
+        }, hit.text, normalizedQuery);
         fromIndex(row, hit);
         results.push(row);
       }
@@ -1427,15 +1453,14 @@ async function searchInner(
   if (types.includes('memory') && searchEnabled) {
     try {
       for (const hit of hybridLane('memory')) {
-        const row: SearchResult = {
+        const row = withSnippet({
           type: 'memory',
           title: hit.title,
-          snippet: extractSnippet(hit.text, normalizedQuery),
           path: hit.ref,
           score: hit.score,
           matchField: hit.kind,
           coveredTermHits: v2CoveredHits(hit.components.coverage),
-        };
+        }, hit.text, normalizedQuery);
         fromIndex(row, hit);
         results.push(row);
       }
@@ -1476,16 +1501,16 @@ async function searchInner(
         for (const hit of lane) {
           const thread = threadHitOf(hit.ref, hit.meta);
           if (!thread) continue;
-          const row: SearchResult = {
+          const row = withSnippet({
             type: 'thread',
             title: hit.title,
-            snippet: thread.mergedId ? mergedSnippet(hit.text) : extractSnippet(hit.text, normalizedQuery),
             taskId: thread.node,
             thread,
             score: hit.score,
             matchField: 'thread',
             coveredTermHits: v2CoveredHits(hit.components.coverage),
-          };
+          }, hit.text, normalizedQuery);
+          if (thread.mergedId) row.snippet = mergedSnippet(hit.text);
           fromIndex(row, hit);
           results.push(row);
         }
@@ -1668,6 +1693,8 @@ async function searchInner(
       }
     }
   }
+
+  await cutSnippets(sliced);
 
   // Keep child task expansion for task results (lazy-loads tasks only if needed)
   if (types.includes('task')) {
