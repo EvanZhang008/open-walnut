@@ -124,7 +124,7 @@ export async function persistTurnEnd(sessionId: string, at: number, prev: number
  * turn (2026-12-28: every such end read as one turn, and two drafts of one letter stood in one message). `id`: its last chat
  * message, by which the same end read again is known, after a restart too (SessionRecord.openEnds). `since`: when the end before it was.
  */
-export interface OpenEnd { at: string; id?: string; since?: string }
+export type OpenEnd = NonNullable<SessionRecord['openEnds']>[number];
 const open = new Map<string, OpenEnd[]>();
 
 type EndsRecord = Pick<SessionRecord, 'turnEnds' | 'openEnds'> | null | undefined;

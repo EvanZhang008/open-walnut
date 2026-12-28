@@ -4636,7 +4636,7 @@ export interface SessionRecord {
    */
   turnEnds?: { last: string; prev?: string };
   /** Its latest ends that were read while background work was still open (sessions/turn-ends.ts OpenEnd): turns of their own for what a card line joins, after a restart too. Added 2026-12-28; a release from before keeps it unread. */
-  openEnds?: import('./sessions/turn-ends.js').OpenEnd[];
+  openEnds?: Array<{ at: string; id?: string; since?: string }>;
   /**
    * When his newest message that this session's last ended turn read was
    * filed (org/reply-turn-read.ts), so after a restart the next turn starts at what that turn read,
