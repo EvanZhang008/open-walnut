@@ -545,7 +545,7 @@ enum OrgAckStay {
     /// as they were then (web inPlace's PLACE_FIELDS, with the phone's own: the server's group,
     /// stands and shown, which its groups read, and the keys its orders read). Pure.
     static func inPlace(_ drawn: OrgThread, was: OrgThread) -> OrgThread {
-        var t = drawn
+        var t = OrgThreadItems.aside(drawn, as: was)
         t.state = was.state
         t.snoozed = was.snoozed
         t.group = was.group

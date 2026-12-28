@@ -207,6 +207,26 @@ final class OrgThreadItemsTests: XCTestCase {
         }
     }
 
+    /// The card's words and choices are those of the question it names (`askId`), put aside too: one that waits beside it is
+    /// drawn as its own words, never as the decision with those choices. Today's page and the lighter one.
+    func testTheDecisionIsTheQuestionTheCardNames() throws {
+        func ask(_ n: String, _ name: String, _ at: String, _ text: String, _ id: String) -> String {
+            #"{"id":"rp-0000000000\#(n)","name":"\#(name)","at":"2026-12-23T\#(at):00.000Z","text":"\#(text)","kind":"ask","from":"ask","askId":"\#(id)"}"#
+        }
+        func card(_ names: String, newer: String) throws -> OrgThread {
+            try thread("needs", "decide", served: ["rp-000000000081": "decide", "rp-000000000082": newer], opener: #","askId":"\#(names)""#,
+                       his("ffff01", "09:00", "Pick with me.", req: 1, ask("81", "A1", "09:05", "Which colour?", "ask-1"), ask("82", "A2", "09:10", "Which brush?", "ask-2")))
+        }
+        XCTAssertEqual(boxes(try card("ask-2", newer: "decide"), decision: true).decision?.text, "Which brush?")
+        XCTAssertEqual(boxes(try card("ask-1", newer: "decide"), decision: true).decision?.text, "Which colour?")
+        for aside in [false, true] {
+            let b = OrgThreadBoxes.of(try card("ask-2", newer: "wait"), shared: [], decision: true, now: Self.now, byReply: true, aside: aside)
+            XCTAssertNotEqual(b.decision?.text, "Which colour?")
+            XCTAssertEqual(b.open.map(\.text), ["Which colour?", "Which brush?"])
+            XCTAssertEqual(b.open.map(\.kind), [.update, .update])
+        }
+    }
+
     func testTheFirstPostIsReadByItsOwnName() throws {
         let post = #","opener":{"id":"rp-0000000000a0","text":"The bus route changes.","at":"2026-12-23T09:00:00.000Z","from":"task:x","by":"agent","req":1,"replies":[{"name":"A1","at":"2026-12-23T09:00:00.000Z","text":"The bus route changes.","kind":"update","from":"opener"},\#(reply("a1", "A2", "09:30", "It stops at the library now."))]}"#
         let t = try thread("answered", "read", served: ["rp-0000000000a0": "read", "rp-0000000000a1": "read"], opener: post)

@@ -97,7 +97,7 @@ final class OrgLightPage {
         if m.input == x { return m.card }
         m.input = x
         m.card = OrgLightCard.of(x)
-        for r in m.card.rows where r.state == .decides { visits[t.id, default: .init()].asked[r.box.key] = r.decision }
+        for r in m.card.rows where r.state == .decides { visits[t.id, default: .init()].asked[OrgLightCard.drawn(r.box, t)] = r.decision }
         return m.card
     }
 

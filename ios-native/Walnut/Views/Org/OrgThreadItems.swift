@@ -83,8 +83,7 @@ enum OrgThreadItems {
         }
         func add(_ replies: OrgThreadReplies?, under head: String, req: Int?, node: String?) -> Bool {
             for r in replies?.list ?? [] {
-                // The first post's copy among its replies is the first post: its id is on the post.
-                guard let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil), let name = nameOf(r, req, node) else { return false }
+                guard let id = idOf(r, first: t.opener?.id), let name = nameOf(r, req, node) else { return false }
                 out.append(Item(id: id, at: r.at, reply: r, head: head, req: req, reqNode: node, name: name,
                                 status: served[id] ?? (r.acted != nil || r.onlyTells ? "acknowledged" : "read")))
             }
@@ -180,7 +179,8 @@ enum OrgThreadItems {
         let newest = node.last?.id, newestWords = node.last { $0.reply?.onlyTells != true }?.id
         var out = OrgThreadBoxes.Boxes(byReply: true)
         var his: [OrgThreadMessage] = []
-        let put = aside ? items.last { $0.reply?.kind == "ask" }.flatMap { $0.status == "wait" ? $0.id : nil } : nil
+        let card = cards(items, t)
+        let put = aside && card?.status == "wait" ? card?.id : nil
         for x in items {
             if let m = x.message { his.append(m); continue }
             let working = x.reply?.onlyTells == true
@@ -199,12 +199,13 @@ enum OrgThreadItems {
             if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
             if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
             b.named = .init(re: x.head ?? "description", reply: x.reply?.name, copies: x.copies.map(ack))
+            b.named?.asksToo = aside && (x.id == put || besides(x, card))
             b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
             b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
             b.waits = !working || (x.id == newest && !closed)
             if decides, x.decision {
-                // Two that stand: the newest has the card's choices, the one before is its words.
-                if let before = out.decision { out.open.append(before.asUpdate) }
+                // Another that stands beside the card's own is its words: the card's choices are none of its.
+                guard x.id == card?.id else { out.open.append(b.asUpdate); continue }
                 b.kind = .decision
                 out.decision = b
                 continue
@@ -334,7 +335,7 @@ enum OrgThreadItems {
         func go(_ rs: inout OrgThreadReplies?, _ req: Int?, _ node: String?, first: String?) {
             for i in rs?.list.indices ?? 0..<0 {
                 guard let name = nameOf(rs!.list[i], req, node), change(name, &rs!.list[i]) else { continue }
-                if let id = rs!.list[i].id ?? (rs!.list[i].from == "opener" ? first : nil) { changed.append(id) }
+                if let id = idOf(rs!.list[i], first: first) { changed.append(id) }
             }
         }
         go(&t.opener.replies, t.opener?.req, t.opener?.reqNode, first: t.opener?.id)
@@ -351,31 +352,6 @@ enum OrgThreadItems {
             return true
         }
         for id in ids where lists(id, t) { t.status5?.unrecorded?[id] = "acknowledged" }
-        return t
-    }
-
-    /// Question `r` is the one the card of `t` waits on: its newest. Pure.
-    static func isCards(_ r: OrgThreadReply, _ t: OrgThread) -> Bool {
-        t.one_card == true && t.state == "needs" && of(t)?.last { $0.reply?.kind == "ask" }?.reply == r
-    }
-
-    /// `t` with the node's message `id` put aside until `until`, or (nil) his to read or decide again.
-    static func snoozing(_ t: OrgThread, id: String, until: String?, now: String) -> OrgThread {
-        var t = t
-        let put = until.map { OrgThread.Snoozed(until: $0, at: now) }
-        if t.opener?.id == id { t.opener?.snoozed = put }
-        // The status waits for the end: `t` cannot be written while its replies are lent to `go`.
-        var status: String?
-        func go(_ rs: inout OrgThreadReplies?, first: String?) {
-            for i in rs?.list.indices ?? 0..<0 where (rs!.list[i].id ?? (rs!.list[i].from == "opener" ? first : nil)) == id {
-                rs!.list[i].snoozed = put
-                status = put != nil ? "wait" : rs!.list[i].kind == "ask" ? "decide" : "read"
-            }
-        }
-        let first = t.opener?.id
-        go(&t.opener.replies, first: first)
-        for i in t.messages.indices { go(&t.messages[i].replies, first: nil) }
-        if let status { t.status5?.messages?[id] = status }
         return t
     }
 
@@ -463,14 +439,6 @@ enum OrgThreadItems {
     }
 }
 
-private extension Optional where Wrapped == OrgThread.Opener {
-    /// The first post's replies, written through; nothing without a first post.
-    var replies: OrgThreadReplies? {
-        get { self?.replies }
-        set { self?.replies = newValue }
-    }
-}
-
 extension OrgThreadBoxes.Box {
     /// What his words typed on it name: the message it is stored under, and the reply's name there.
     struct Named: Equatable {
@@ -478,6 +446,8 @@ extension OrgThreadBoxes.Box {
         let reply: String?
         /// The same reply where it is filed too: his words read it there as well.
         var copies: [OrgThreadAckSeen] = []
+        /// A question of its own beside the card's, or the card's put aside: never words that only say the card's again.
+        var asksToo = false
     }
 
     /// As it is drawn: without the option he picked, which its decision says.

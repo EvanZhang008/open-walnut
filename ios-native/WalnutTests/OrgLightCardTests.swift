@@ -28,11 +28,13 @@ final class OrgLightCardTests: XCTestCase {
     }
 
     /// The card's own question is the newer of two that wait; the older one is on a message before it.
-    private func questions() throws -> OrgThread {
-        try thread("needs", "decide", ["rp-1": "decide", "rp-2": "decide"],
-                   more: #","ask":"Which posts?","options":[{"id":"o1","label":"Oak"},{"id":"o2","label":"Chestnut","recommended":true}]"#, [
-            his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Morning or evening?", kind: "ask", more: #","ask":"Morning or evening?","options":["Morning","Evening"]"#)),
-            his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Oak lasts, chestnut is cheap.", kind: "ask", more: #","ask":"Which posts?","options":["Oak","Chestnut"]"#)),
+    /// `ids`: each names its decision, and the card the one it waits on, as the server has it since it numbers them.
+    private func questions(ids: Bool = false) throws -> OrgThread {
+        func id(_ name: String) -> String { ids ? #","askId":"ask-\#(name)""# : "" }
+        return try thread("needs", "decide", ["rp-1": "decide", "rp-2": "decide"],
+                   more: #"\#(id("posts")),"ask":"Which posts?","options":[{"id":"o1","label":"Oak"},{"id":"o2","label":"Chestnut","recommended":true}]"#, [
+            his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Morning or evening?", kind: "ask", more: #"\#(id("water")),"ask":"Morning or evening?","options":["Morning","Evening"]"#)),
+            his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Oak lasts, chestnut is cheap.", kind: "ask", more: #"\#(id("posts")),"ask":"Which posts?","options":["Oak","Chestnut"]"#)),
         ])
     }
 
@@ -255,14 +257,43 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.requests, 1)
     }
 
-    /// Put aside alone, the card's question keeps its place and its choices, and no second one takes its place.
+    /// Put aside alone, the card's question keeps its place and its choices, and none of them goes to the one that waits
+    /// beside it: his press there would answer the wrong question.
     func testAQuestionPutAsideKeepsItsRowAndItsChoices() throws {
-        let t = try questions(), aside = OrgThreadItems.snoozing(t, id: "rp-2", until: "2026-12-23T18:00:00.000Z", now: "2026-12-23T10:00:00.000Z")
-        let was = OrgLightCard.of(input(t)), now = OrgLightCard.of(input(aside))
-        XCTAssertEqual(now.rows.map(\.box.key), was.rows.map(\.box.key))
-        XCTAssertEqual(now.rows.map(\.decision), was.rows.map(\.decision))
-        XCTAssertEqual(now.rows[1].state.ended?.undo, .snooze)
-        XCTAssertEqual(now.replies(of: aside).map(\.waits), [true, false])
+        for ids in [false, true] {
+            let t = try questions(ids: ids), aside = OrgThreadItems.snoozing(t, id: "rp-2", until: "2026-12-23T18:00:00.000Z", now: "2026-12-23T10:00:00.000Z")
+            let was = OrgLightCard.of(input(t)), now = OrgLightCard.of(input(aside))
+            XCTAssertEqual(now.rows.map(\.box.key), was.rows.map(\.box.key))
+            XCTAssertEqual(now.rows.map(\.decision), was.rows.map(\.decision))
+            XCTAssertEqual(now.rows.map { $0.decision?.options.map(\.label) }, [["Morning", "Evening"], ["Chestnut", "Oak"]])
+            XCTAssertEqual(now.rows[0].decision?.answer("Evening"), "Answer to \"Morning or evening?\": Evening", "his press names its own question")
+            XCTAssertEqual(now.rows[1].state.ended?.undo, .snooze)
+            XCTAssertEqual(now.replies(of: aside).map(\.waits), [true, false])
+        }
+    }
+
+    /// The card can wait on the older of its questions (the newer one left open beside it): the server names it, and its
+    /// choices are that one's alone.
+    func testTheChoicesAreThoseOfTheQuestionTheCardNames() throws {
+        var t = try questions(ids: true)
+        t.ask = "Morning or evening?"
+        t.askId = "ask-water"
+        t.options = [.init(id: "a", label: "Morning"), .init(id: "b", label: "Evening")]
+        let c = OrgLightCard.of(input(t))
+        XCTAssertEqual(c.rows.map(\.box.key), ["tm-1", "tm-2"])
+        XCTAssertEqual(c.rows.map { $0.decision?.options.map(\.label) }, [["Morning", "Evening"], ["Oak", "Chestnut"]])
+        XCTAssertEqual(c.rows.map { $0.decision?.cards }, [true, false])
+    }
+
+    /// Put aside, a question that says what the card's title says is on the card still.
+    func testAQuestionInTheTitlesWordsIsPutAsideWhereItStands() throws {
+        let t = try thread("needs", "decide", ["rp-1": "decide", "rp-2": "decide"], more: #","askId":"ask-posts","options":[{"id":"o1","label":"Oak"}]"#, [
+            his("1", "09:00", "Help me plan it.", req: 1,
+                reply("1", "A1", "09:05", "Morning or evening?", kind: "ask", more: #","askId":"ask-water","options":["Morning","Evening"]"#),
+                reply("2", "A2", "09:15", "The kitchen garden", kind: "ask", more: #","askId":"ask-posts","options":["Oak"]"#)),
+        ])
+        let aside = OrgThreadItems.snoozing(t, id: "rp-2", until: "2026-12-23T18:00:00.000Z", now: "2026-12-23T10:00:00.000Z")
+        XCTAssertEqual(OrgLightCard.of(input(aside)).rows.map { $0.decision?.options.map(\.label) }, [["Morning", "Evening"], ["Oak"]])
     }
 
     /// He pressed on the card before: the list draws it as it stood then, and his Snooze of one reply shows on that too.
@@ -282,7 +313,7 @@ final class OrgLightCardTests: XCTestCase {
             his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Morning or evening?", kind: "ask",
                 more: #","ask":"Morning or evening?","options":["Morning","Evening"],"acted":{"at":"2026-12-23T09:20:00.000Z","how":"choice","pick":{"label":"Evening"}}"#)),
         ])
-        var x = input(t) { $0.visit.asked = ["tm-1": .init(options: [.init(id: "o1", label: "Morning"), .init(id: "o2", label: "Evening")])] }
+        var x = input(t) { $0.visit.asked = ["tm-1\nA1": .init(options: [.init(id: "o1", label: "Morning"), .init(id: "o2", label: "Evening")])] }
         x.place = .init(lines: [], shown: ["tm-1"])
         let c = OrgLightCard.of(x)
         XCTAssertEqual(c.rows.first?.state, .ended(.init(word: "Chose Evening", chosen: "o2")))

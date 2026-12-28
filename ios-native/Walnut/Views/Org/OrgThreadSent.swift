@@ -68,7 +68,7 @@ struct OrgThreadSent: Equatable {
     private static func target(_ ref: OrgThreadBoxes.Ref, in t: OrgThread) -> OrgThreadMessage.Target? {
         guard let name = ref.reply else { return nil }
         let kept = ref.re == "opener" ? t.opener?.replies : t.messages.first { $0.id == ref.re }?.replies
-        guard let r = kept?.list.first(where: { $0.name == name }), let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil) else { return nil }
+        guard let r = kept?.list.first(where: { $0.name == name }), let id = OrgThreadItems.idOf(r, first: t.opener?.id) else { return nil }
         return .init(id: id)
     }
 

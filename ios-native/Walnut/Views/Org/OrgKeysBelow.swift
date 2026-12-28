@@ -271,7 +271,7 @@ enum OrgKeysBelow {
         if b.messages.contains(where: { $0.id == id }) { return true }
         guard let name = named.reply else { return b.kind == .opener && id == t.opener?.id }
         let kept = named.re == "opener" ? t.opener?.replies : t.messages.first { $0.id == named.re }?.replies
-        return kept?.list.contains { $0.name == name && ($0.id ?? ($0.from == "opener" ? t.opener?.id : nil)) == id } == true
+        return kept?.list.contains { $0.name == name && OrgThreadItems.idOf($0, first: t.opener?.id) == id } == true
     }
 
     /// The first words of a message or a question as they read, for a line that names it: its Markdown marks go

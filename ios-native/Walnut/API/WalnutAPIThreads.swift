@@ -149,6 +149,8 @@ struct OrgThreadReply: Codable, Equatable {
     var acted: Acted? = nil
     /// A decision's question, where it has one beside its words, and its choices by their labels.
     var ask: String? = nil
+    /// The decision it asks: the card's own choices are those of the one its thread names (`OrgThread.askId`).
+    var askId: String? = nil
     var options: [String]? = nil
     /// The same choices as they were offered (server thread-ask-choices.ts AskChoice): what each comes with, and the one the
     /// agent recommends. Absent from an older server, and from a decision that was asked with none.
@@ -162,7 +164,7 @@ struct OrgThreadReply: Codable, Equatable {
     var told: Bool? = nil
     var onlyTells: Bool { told == true || kind == "working" }
 
-    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, options, choices, voidWhy, snoozed, told }
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted, ask, askId, options, choices, voidWhy, snoozed, told }
 
     /// Read leniently: choices of another shape are none, never a reply that cannot be read.
     struct Choices: Codable, Equatable {
@@ -255,6 +257,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
     let id: String
     let title: String
     var ask: String? = nil
+    /// Which decision `ask` and `options` are, by the id its message holds too (server OrgThread.askId). Absent from an older server.
+    var askId: String? = nil
     /// new | working | needs | answered | pending
     var state: String
     /// The node's summary, latest first (markdown, may hold `<task-ref>` tags).

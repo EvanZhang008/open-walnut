@@ -461,7 +461,7 @@ enum OrgThreadBoxes {
         let said = [title, question ?? ""].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let noted = b.earlier.contains { $0.key == noteKey && $0.unread }
         func again(_ x: Box) -> Bool {
-            guard x.messages.isEmpty, x.kind == .opener || (x.kind == .update && !noted), let text = x.text, !words(text).isEmpty else { return false }
+            guard x.messages.isEmpty, x.named?.asksToo != true, x.kind == .opener || (x.kind == .update && !noted), let text = x.text, !words(text).isEmpty else { return false }
             let same = said.filter { words($0) == words(text) }
             let tells = x.kind == .update && ".!\u{3002}\u{FF01}".contains(text.trimmingCharacters(in: .whitespacesAndNewlines).suffix(1))
             return !same.isEmpty && !(tells && same.contains { $0.hasSuffix("?") || $0.hasSuffix("\u{FF1F}") })

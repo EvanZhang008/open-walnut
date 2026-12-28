@@ -158,7 +158,8 @@ final class OrgLightPageTests: XCTestCase {
         page.scrolled(0...600)
         await told { page.look.key == .go(.acknowledge) }
         page.laid(at("a"), .box, nil, by: new)
-        await told { page.look.key == .none }
+        // No reply is in front of him now, and one waits: the key takes him to it.
+        await told { page.look.present == nil && page.look.key == .next }
     }
 
     // MARK: The writing sheet

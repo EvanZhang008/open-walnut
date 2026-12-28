@@ -240,7 +240,7 @@ extension OrgThreadsView {
     /// The id of the node's message a reply draws.
     private func lightReplyId(_ t: OrgThread, _ box: String) -> String? {
         guard let b = lightPage.row(box, on: t.id)?.box, let r = OrgLightCard.reply(b, t) else { return nil }
-        return r.id ?? (r.from == "opener" ? t.opener?.id : nil)
+        return OrgThreadItems.idOf(r, first: t.opener?.id)
     }
 
     /// His Snooze of the reply in `box` (`until` nil: taken back), on a card he pressed on before too.

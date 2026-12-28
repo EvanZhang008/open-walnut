@@ -145,7 +145,7 @@ struct OrgLightCard: Equatable {
 
     /// What the page itself remembers of one card for as long as he looks at it, by reply.
     struct Visit: Equatable {
-        /// The questions it drew: one he answered keeps its choices where they stood.
+        /// The questions it drew, each by the reply it is (`drawn`): one he answered keeps its choices where they stood.
         var asked: [String: Decision] = [:]
         /// This look at the page: what he did in it stands till he comes back.
         var id = UUID()
@@ -265,8 +265,8 @@ struct OrgLightCard: Equatable {
         if b.kind == .decision {
             return x.canReply ? cards(x.thread) : nil
         }
-        if let asked = older(b, x) ?? x.visit.asked[b.key] { return asked }
-        // One he put aside is a question still, with its choices as they stood.
+        if let asked = older(b, x) ?? x.visit.asked[drawn(b, x.thread)] { return asked }
+        // One he put aside is a question still, with its own choices.
         guard b.status == OrgKeysBelow.Status.wait.rawValue, let r = reply(b, x.thread), r.kind == "ask" else { return nil }
         return OrgThreadItems.isCards(r, x.thread) ? cards(x.thread) : question(b, x)
     }

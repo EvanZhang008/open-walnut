@@ -69,6 +69,27 @@ final class OrgDecisionStagesTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(OrgThreadItems.boxes(t, decides: true)?.decision).asks(on: t))
     }
 
+    /// Two questions wait on his card, which holds the words and choices of the one it names: that one put aside, the other
+    /// still stands as its own words, on today's page and the lighter one. 2026-12-27: it was drawn with the other's choices.
+    func testAQuestionPutAsideLeavesItsChoicesToNoOther() throws {
+        for (stage, aside) in [("asked", false), ("asked", true), ("after-the-first-pick", false), ("after-the-first-pick", true)] {
+            func questions(_ t: OrgThread) -> [OrgThreadReply] { (t.opener?.replies?.list ?? []).filter { $0.kind == "ask" } }
+            let t = try row("3", "asks", stage), asks = questions(t)
+            let own = try XCTUnwrap(asks.first { $0.askId == t.askId }, stage), other = try XCTUnwrap(asks.first { $0.askId != t.askId }, stage)
+            XCTAssertTrue(OrgThreadItems.isCards(own, t), stage)
+            XCTAssertFalse(OrgThreadItems.isCards(other, t), stage)
+            func boxes(_ t: OrgThread) -> OrgThreadBoxes.Boxes {
+                OrgThreadBoxes.of(t, shared: [], decision: true, now: Date(), byReply: true, aside: aside)
+            }
+            XCTAssertEqual(boxes(t).decision?.named?.reply, own.name, stage)
+            let put = OrgThreadItems.snoozing(t, id: try XCTUnwrap(own.id), until: "2099-01-01T00:00:00.000Z", now: "2026-12-27T15:00:00.000Z")
+            XCTAssertTrue(OrgThreadItems.isCards(try XCTUnwrap(questions(put).first { $0.id == own.id }), put), stage)
+            let b = boxes(put)
+            XCTAssertNotEqual(b.decision?.named?.reply, other.name, "\(stage): it is drawn with the choices of the one he put aside")
+            if stage == "asked" { XCTAssertEqual(b.open.first { $0.named?.reply == other.name }?.status, "decide") }
+        }
+    }
+
     /// He answered it on another card: this one says so, what he chose and where, asks nothing and has no key to press.
     func testAQuestionAnsweredOnAnotherCardSaysSoHere() throws {
         for (name, card, before, after, pick, question, line) in [
