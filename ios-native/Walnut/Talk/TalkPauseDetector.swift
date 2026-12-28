@@ -29,6 +29,14 @@ struct TalkPauseDetector {
     /// How long a quiet stretch after speech ends the take (with `sendsOnPause`).
     /// Long enough for a breath between two sentences, short enough to feel immediate.
     var pauseToSend: TimeInterval = 1.8
+    /// Outdoors a passer-by, a siren or steps stand over the room's floor and never let the pause come. Whoever
+    /// talks into the phone is louder than those: this long with nothing nearer than `underVoiceDB` to their
+    /// own voice ends the take too. Not in a room as quiet as `quietRoomDB`, where such a sound is them.
+    var farSoundsToSend: TimeInterval = 2
+    var underVoiceDB: Float = 8
+    /// No voice counts as louder: a truck before their first word would pass for it, and they for a far sound.
+    var loudestVoiceDB: Float = -25
+    var quietRoomDB: Float = -60
     var noSpeechTimeout: TimeInterval = 8
     var maxDuration: TimeInterval = 300
     /// Speech must stand this far above the noise floor.
@@ -56,6 +64,10 @@ struct TalkPauseDetector {
     private var lastTime: TimeInterval?
     private var quietSince: TimeInterval?
     private var stillSince: TimeInterval?
+    /// How loud their voice is on average, once 5 readings told it.
+    private var voiceDB: Float?
+    private var voiceReadings: Float = 0
+    private var onlyFarSince: TimeInterval?
 
     /// How long nothing at all was heard, not even a sound softer than speech; nil right after
     /// one, and after a gap in the readings that could hide one (`VoiceHearAhead`).
@@ -99,6 +111,7 @@ struct TalkPauseDetector {
         } else if quietSince == nil {
             quietSince = time
         }
+        noteVoice(reading, at: time)
         if reading >= stillLevelDB || step > 0.25 {
             stillSince = nil
         } else if stillSince == nil {
@@ -106,9 +119,23 @@ struct TalkPauseDetector {
         }
         if time >= maxDuration { return .tooLong }
         if sendsOnPause, hasSpeech, let quiet = quietSince, time - quiet >= pauseToSend { return .pauseAfterSpeech }
+        if sendsOnPause, hasSpeech, let far = onlyFarSince, time - far >= farSoundsToSend, (floorDB ?? -160) > quietRoomDB {
+            return .pauseAfterSpeech
+        }
         // Without a pause to end it, a take that heard something (soft speech the room
         // hid) listens on until the person sends it: only silence gives up.
         if !hasSpeech, time >= noSpeechTimeout, sendsOnPause || !heardSomething { return .noSpeech }
         return .keepListening
+    }
+
+    /// Far sounds teach little, or a long one would pass for the voice; not nothing, as they may turn away.
+    private mutating func noteVoice(_ reading: Float, at time: TimeInterval) {
+        let isLoud = reading >= thresholdDB
+        let isFar = voiceReadings >= 5 && voiceDB.map { reading < $0 - underVoiceDB } == true
+        if isFar { onlyFarSince = onlyFarSince ?? time } else if isLoud { onlyFarSince = nil }
+        guard isLoud else { return }
+        voiceReadings += 1
+        let voice = voiceDB ?? reading
+        voiceDB = min(loudestVoiceDB, voice + (reading - voice) * max(1 / voiceReadings, isFar ? 0.015 : 0.05))
     }
 }

@@ -1595,6 +1595,40 @@ final class TalkPauseDetectorTests: XCTestCase {
         XCTAssertEqual(decision, .pauseAfterSpeech)
     }
 
+    /// Someone passes by after he stopped: far louder than the street, far softer than he is.
+    private func passerBy(over street: Float) -> [(TimeInterval, Float)] {
+        [(0.5, street), (3, -25)] + (0..<10).flatMap { _ in [(1, -38), (0.5, street)] as [(TimeInterval, Float)] }
+    }
+
+    func testAPasserByDoesNotKeepTheTakeOpen() {
+        var detector = pausing()
+        let (decision, time) = run(&detector, passerBy(over: -54))
+        XCTAssertEqual(decision, .pauseAfterSpeech)
+        XCTAssertEqual(time, 3.5 + 0.1 + 2, accuracy: 0.15)
+    }
+
+    func testASofterVoiceInAQuietRoomKeepsTheTakeOpen() {
+        var detector = pausing()
+        XCTAssertEqual(run(&detector, passerBy(over: -65)).0, .keepListening)
+    }
+
+    func testAKnockBeforeTheirWordsDoesNotMakeTheirVoiceFar() {
+        var detector = pausing()
+        XCTAssertEqual(run(&detector, [(0.3, -50), (0.3, -8), (0.3, -50), (6, -26)]).0, .keepListening)
+    }
+
+    func testATruckBeforeTheirWordsDoesNotMakeTheirVoiceFar() {
+        var detector = pausing()
+        XCTAssertEqual(run(&detector, [(0.5, -54), (4, -12), (8, -27)]).0, .keepListening)
+    }
+
+    func testTurningAwayFromThePhoneOnTheStreetGoesOn() {
+        var detector = pausing()
+        // Softer from the middle of a sentence on, with a louder syllable each second.
+        let away = (0..<8).flatMap { _ in [(0.8, -36), (0.2, -31)] as [(TimeInterval, Float)] }
+        XCTAssertEqual(run(&detector, [(0.5, -54), (3, -25)] + away).0, .keepListening)
+    }
+
     func testNormalSpeechFromTheFirstInstantStillEndsOnAPause() {
         var detector = pausing()
         let (decision, _) = run(&detector, [(3, -28), (4, -55)])
