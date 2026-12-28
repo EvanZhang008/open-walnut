@@ -899,11 +899,12 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await ended(shed, above)
     await decidedThere(shed, above, D, D.picks[1]!, /^You answered this on/)
   })
-  // Which question of the task above it means, Walnut found by its words then: his answer below may be to another one.
-  it('a report that named only the task above, whose card then goes out of his sight: he answers on the card of its own, and the one above keeps asking', async () => {
+  // Which question of the task above it means, Walnut found by the card that lists it then: his answer below may be to another one.
+  it('a report that named only the task above, whose card that lists it then goes out of his sight: he answers on the card of its own, and the one above keeps asking', async () => {
     const D: Decision = { ask: 'Which hinge is replaced before the snow?', picks: ['The top hinge', 'The low hinge'] }
     const shed = await node('Shed'), hinge = await node('Hinge', shed.id)
     const above = await asking(shed, 'The hinges', D)
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { tasks: [hinge.id] }, shed.sid))
     const card = await ownCardBack(hinge, shed, above, D, async (w, d) => went(await reportAsks(w, d, { same_as: shed.id })))
     await says(hinge, card, D.picks[1]!)
     await ended(hinge, card)

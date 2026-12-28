@@ -1,6 +1,6 @@
 /**
- * A decision pointer that names a card: `same_as: th-...`, or the id of a task with one card that can be
- * meant (cardsFor). The card may be on any node's Threads (an Org node's too, which
+ * A decision pointer that names a card: `same_as: th-...`, or the id of a task with one card that lists the
+ * writer (cardsFor). The card may be on any node's Threads (an Org node's too, which
  * thread-held-decision.ts never reads). The pointer keeps the card's id, so whether it still asks,
  * whether he answered, and what the writer is told are all read from that one card. Pure.
  *
@@ -52,13 +52,13 @@ export function openCardsOf(owner: Task, rows: readonly OrgThread[]): OrgThread[
 }
 
 /**
- * The open card (openCardsOf) a pointer means that names their task alone: the only one, or of several the only
- * one whose `tasks` list `asker`. No words are compared; with several and no such one, `one` is absent and the
- * session names the card by its id. `naming`: the cards that list the asker.
+ * The open cards (openCardsOf) whose `tasks` list `asker`, and `one`: the card a pointer means that names their task
+ * alone, when a single one does. Nothing else picks a card: not its words, and not that it is the only open one, which
+ * may ask about something else. The session then names the card by its id.
  */
 export function cardsFor(cards: readonly OrgThread[], asker: string): { one?: OrgThread; naming: OrgThread[] } {
   const naming = cards.filter((c) => c.tasks?.includes(asker));
-  return { one: cards.length === 1 ? cards[0] : naming.length === 1 ? naming[0] : undefined, naming };
+  return { one: naming.length === 1 ? naming[0] : undefined, naming };
 }
 
 /** The card `threadId` names on this list now: itself, or the one a merge put it under (threads-model.ts threadIdNow). */

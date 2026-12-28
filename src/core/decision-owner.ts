@@ -76,8 +76,8 @@ function standingPointed(task: Task, owner: Task | undefined, ref: Ref, toldPlac
 
 /**
  * A pointer that names no decision yet (same_as with a task's id) means that task's own question, the one
- * its status shows; with none, its one card that can be meant (org/card-pointer.ts cardsFor). The asking
- * task's words choose nothing: with several cards that fit it is refused, and the session names one by its id.
+ * its status shows; with none, its one card that lists the asking task (org/card-pointer.ts cardsFor). Nothing
+ * else picks a card, one open or several: it is refused, and the session names the card by its id.
  *
  * A task that asks him under another id, or in other words with no id, is not known to ask the pointed
  * decision: the pointer holds nothing then, and the asking task's own ask is on him.
@@ -143,7 +143,7 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (s?.state === 'needs' && s.ask && !s.heldAsk && s.source && FOLDABLE_SOURCES.has(s.source)) {
       return { id: owner.id, title: owner.title, ask: s.ask, ...(s.decision ? { decision: s.decision } : {}) };
     }
-    // A pointer that names no decision, to a task that shows no question of its own: its one card that can be meant.
+    // A pointer that names no decision, to a task that shows no question of its own: its one card that lists the asking task.
     return one ? cardAsk(owner, one) : undefined;
   }
   return undefined;
@@ -275,7 +275,7 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
   const chain = ownerChain(report.same_as, tasksByIdOf(all));
   const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters(pointedLettersOf(chain))]);
   const bound = bindDecisionOwner(task, report, all, (id) => held.get(id), lettersOf);
-  // The one card that can be meant on the Threads of the task it named (cardsFor).
+  // The one card that lists it on the Threads of the task it named (cardsFor).
   const onCard = bound?.decision_owner?.thread;
   return (onCard && await bindSignInCard(task, report, onCard, all)) || bound;
 }

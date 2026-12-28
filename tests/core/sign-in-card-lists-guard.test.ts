@@ -111,14 +111,18 @@ describe.each(Object.entries(LETTERS))('a sign-in letter and its card are one pl
       return
     }
     for (const id of [signIn, letter]) expect(await by(id)).toMatchObject({ letter, taskId: letter })
-    // Named by the main agent's id: with other cards open none is meant, in the card's own words too; as the only open one, that card, so its letter.
+    // Named by the main agent's id: no card is meant, in the card's own words too, nor as the only open one; once it lists the task, that card, so its letter.
     const card = store.threads.find((t) => t.id === signIn)!
     const byMain = async () => (await bindDecisionOwnerNow(store.worker, report(store.main.id, card.title), store.all))?.decision_owner
     expect(await byMain()).toBeUndefined()
     const keep = (rows: readonly OrgThread[]) => writeThreadsFor(store.main.id, (cur) => ({ file: { ...cur, threads: [...rows] }, out: null }))
     const all = (await readThreads(store.main.id)).threads
-    await keep(all.filter((t) => !PLAIN.includes(t.id)))
-    try { expect(await byMain()).toMatchObject({ letter }) } finally { await keep(all) }
+    try {
+      await keep(all.filter((t) => !PLAIN.includes(t.id)))
+      expect(await byMain()).toBeUndefined()
+      await keep(all.map((t) => (t.id === signIn ? { ...t, tasks: [store.worker.id] } : t)))
+      expect(await byMain()).toMatchObject({ letter })
+    } finally { await keep(all) }
   })
 })
 

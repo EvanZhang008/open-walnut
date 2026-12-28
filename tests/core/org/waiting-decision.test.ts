@@ -113,10 +113,11 @@ describe('a card that keeps a decision under a later answer', () => {
 describe('the card a task id means', () => {
   const [pump, beds, hose] = ['th-0a0b0c01', 'th-0a0b0c02', 'th-0a0b0c03'].map((id) => ({ ...two(), id, tasks: undefined }) as unknown as OrgThread)
   const forPump = { ...pump!, tasks: ['pump-worker'] } as OrgThread
-  it('is the only open one', () => {
-    expect(cardsFor([pump!], 'pump-worker').one?.id).toBe(pump!.id)
+  it('is never one for being the only one open', () => {
+    expect(cardsFor([pump!], 'pump-worker')).toEqual({ one: undefined, naming: [] })
   })
-  it('is, of several, the only one that lists the asking task', () => {
+  it('is the only one that lists the asking task', () => {
+    expect(cardsFor([forPump], 'pump-worker').one?.id).toBe(pump!.id)
     expect(cardsFor([beds!, forPump, hose!], 'pump-worker').one?.id).toBe(pump!.id)
   })
   it('is none when several could be meant, whatever they ask', () => {

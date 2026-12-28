@@ -686,23 +686,23 @@ describe('only his answer to the pointed decision tells the subtask', () => {
     expect(notes(s)[2]!.text).toContain('Oak was close. / Order it on Friday."')
   })
 
-  it('the lead\'s id means its only open card; with several, none in the subtask\'s words either: refused with the card ids, and an id goes through', async () => {
+  it('the lead\'s only open card is not taken for being the only one, nor for its words: refused with the card ids, one card or several, and an id goes through', async () => {
     const solo = (await ensureProjectLead('Greenhouse')).id
     const pear = await subtask('Old pear', solo, 'Greenhouse')
-    await putCard(solo, card(solo, 'th-ca0d0034', 'ask-pear0009', 'Fell the old pear tree by the gate?'))
-    const only = await pointAt(pear, solo, 'Can the tree come down before winter?')
-    expect(only.status, only.text).toBe(200)
-    expect((await getTask(pear.id)).status_report?.decision_owner).toMatchObject({ taskId: solo, thread: 'th-ca0d0034' })
-
-    const vine = await subtask('Old vine', solo, 'Greenhouse')
-    await putCard(solo, card(solo, 'th-ca0d003a', 'ask-vine0009', 'Cut the old vine back to the wall?'))
-    const refused = await pointAt(vine, solo, 'Cut the old vine back to the wall?')
-    expect(refused.status, refused.text).toBe(409)
-    expect(refused.text).toMatch(/Open there: th-ca0d00(34|3a), th-ca0d00(34|3a)\./)
-    expect((await getTask(vine.id)).status_report?.decision_owner).toBeUndefined()
-    const named = await pointAt(vine, 'th-ca0d003a', 'Cut the old vine back to the wall?')
+    const SHED = 'Paint the tool shed before winter?'
+    await putCard(solo, card(solo, 'th-ca0d0034', 'ask-shed0009', SHED))
+    const refused = async (ask: string, ids: RegExp) => {
+      const r = await pointAt(pear, solo, ask)
+      expect(r.status, r.text).toBe(409)
+      expect(r.text).toMatch(ids)
+      expect((await getTask(pear.id)).status_report?.decision_owner).toBeUndefined()
+    }
+    for (const ask of ['Fell the old pear tree by the gate?', SHED]) await refused(ask, /Open there: th-ca0d0034\./)
+    await putCard(solo, card(solo, 'th-ca0d003a', 'ask-pear0009', 'Fell the old pear tree by the gate?'))
+    await refused('Fell the old pear tree by the gate?', /Open there: th-ca0d00(34|3a), th-ca0d00(34|3a)\./)
+    const named = await pointAt(pear, 'th-ca0d003a')
     expect(named.status, named.text).toBe(200)
-    expect((await getTask(vine.id)).status_report?.decision_owner).toMatchObject({ taskId: solo, thread: 'th-ca0d003a' })
+    expect((await getTask(pear.id)).status_report?.decision_owner).toMatchObject({ taskId: solo, thread: 'th-ca0d003a' })
   })
 
   it('a note that failed to send goes on the clock\'s next pass, once', async () => {
