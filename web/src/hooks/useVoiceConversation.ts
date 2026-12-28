@@ -55,6 +55,7 @@ import { unsentLines, type UnsentLine, type UnsentLineText } from '../voice/unse
 import { blobToBase64 } from '../utils/blob-base64';
 import { deadlineSignal } from '../utils/deadline-signal';
 import { dictationMicOpen, holdLiveTake, onDictationChange } from '../utils/dictation-live';
+import { watchMachineDictation } from '../voice/machine-dictation';
 import { log } from '../utils/log';
 import { newUserUuid } from '../utils/thread-tree';
 import { useEvent } from './useWebSocket';
@@ -1200,6 +1201,9 @@ export function useVoiceConversation(
     if (!on && was && now?.phase === 'transcribing' && !now.pauseIfEmpty) standBy(micRef.current);
   }, [dispatch]);
   useEffect(() => onDictationChange(dictationTold), [dictationTold]);
+  // A dictation elsewhere on this machine (the Mac's dictation key, another window) holds the same signal while the conversation is open.
+  const conversing = state !== null;
+  useEffect(() => (conversing ? watchMachineDictation() : undefined), [conversing]);
 
   // A take that picked up sound is never dropped by a tap (conversation-machine.ts).
   const tap = useLeanCallback(() => dispatch({ type: 'tap', sound: takeHoldsSound() }), [dispatch]);

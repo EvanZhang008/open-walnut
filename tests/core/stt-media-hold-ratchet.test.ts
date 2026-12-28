@@ -9,11 +9,17 @@
  *   - the server: every route file that calls startMicRecording().
  * Each must reach the media hold (acquireMediaHold / /api/stt/media-hold / mediaHold()).
  * A recorder that is NOT voice input (none today) goes in NOT_VOICE_INPUT with its reason.
+ *
+ * The hold's source also says what the microphone is for (src/core/stt/open-mics.ts): a voice
+ * conversation in a window stands aside for every source but a voice conversation's own. So each
+ * source a hold is asked under is named in SOURCES below, and a new one fails here until someone
+ * says which of the two it is.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { captureCalls } from '../web/capture-open-scan'
+import { VOICE_CONVERSATION_SOURCE } from '../../src/core/stt/open-mics.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 
@@ -64,5 +70,66 @@ describe('every voice input holds the music off', () => {
     const text = fs.readFileSync(path.join(ROOT, file), 'utf8')
     expect(text).not.toMatch(/mediaHold\(\)\.hold\(\s*['"`][^'"`$]*['"`]/)
     expect(text).not.toMatch(/acquireMediaHold\([^)]*\bid\s*:/)
+  })
+})
+
+/**
+ * What each source's microphone is for. `dictation`: words for a box, which a voice conversation
+ * open in a window must not also hear as said to it. `conversation`: the voice conversation's own.
+ */
+const SOURCES: Record<string, 'dictation' | 'conversation'> = {
+  mic: 'dictation',
+  camera: 'dictation',
+  'mac-dictation': 'dictation',
+  'server-mic': 'dictation',
+  'voice-conversation': 'conversation',
+}
+
+/** Every source a media hold is asked under, by the three ways the code asks for one. */
+function sourcesAsked(): Array<{ file: string; source: string }> {
+  const asks: Array<[dir: string, ext: RegExp, ask: RegExp]> = [
+    ['web/src', /\.tsx?$/, /acquireMediaHold\(\s*(['"`])([^'"`]*)\1/g],
+    ['plugin-store', /\.tsx?$/, /acquireMediaHold\(\s*(['"`])([^'"`]*)\1/g],
+    ['src', /\.ts$/, /mediaHold\(\)\.hold\([^,]+,\s*(['"`])([^'"`]*)\1/g],
+    ['desktop', /\.swift$/, /"source":\s*(")([^"]*)"/g],
+  ]
+  const out: Array<{ file: string; source: string }> = []
+  for (const [dir, ext, ask] of asks) {
+    for (const file of walk(path.join(ROOT, dir), ext)) {
+      const text = fs.readFileSync(file, 'utf8')
+      if (dir === 'desktop' && !text.includes('/api/stt/media-hold')) continue
+      for (const m of text.matchAll(ask)) out.push({ file: path.relative(ROOT, file), source: m[2] })
+    }
+  }
+  return out
+}
+
+describe('every media hold says what its microphone is for', () => {
+  const asked = sourcesAsked()
+
+  it('finds the known sources (the scan itself works)', () => {
+    expect([...new Set(asked.map((a) => a.source))].sort()).toEqual(Object.keys(SOURCES).sort())
+  })
+
+  it.each(asked)('$file asks under a source that is named: $source', ({ source }) => {
+    expect(Object.keys(SOURCES)).toContain(source)
+  })
+
+  it('no hold is asked under a source made up at run time', () => {
+    const made: string[] = []
+    for (const dir of ['web/src', 'plugin-store']) {
+      for (const file of walk(path.join(ROOT, dir), /\.tsx?$/)) {
+        if (file.endsWith(path.join('api', 'media-hold.ts'))) continue
+        for (const m of fs.readFileSync(file, 'utf8').matchAll(/acquireMediaHold\(\s*([^'"`\s)][^)]*)\)/g)) made.push(`${path.relative(ROOT, file)}: ${m[1]}`)
+      }
+    }
+    expect(made).toEqual([])
+  })
+
+  it("only a voice conversation's own microphone is left out of the dictations", () => {
+    const left = Object.entries(SOURCES).filter(([, use]) => use === 'conversation').map(([source]) => source)
+    expect(left).toEqual([VOICE_CONVERSATION_SOURCE])
+    // The page's side of it: the conversation's microphone is the one opener that asks under that source.
+    expect(asked.filter((a) => a.source === VOICE_CONVERSATION_SOURCE).map((a) => a.file)).toEqual(['web/src/voice/voice-mic.ts'])
   })
 })

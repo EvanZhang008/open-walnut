@@ -58,7 +58,8 @@ export const dictatingIn = (root: Pick<Element, 'contains'>): boolean => dictati
  * voice conversation open on it hears the same sound, so it stands aside while one of these runs
  * (useVoiceConversation.ts). 2026-12-28: a sentence dictated into the box with voice mode on went
  * to the session as a message of its own, a pause after it was said. Whatever else opens the
- * microphone for words holds this too (tests/web/voice/dictation-mic-guard.test.ts).
+ * microphone for words holds this too (tests/web/voice/dictation-mic-guard.test.ts), and so does a
+ * dictation elsewhere on this machine while a conversation is open (voice/machine-dictation.ts).
  */
 const mics = new Set<symbol>();
 

@@ -1,6 +1,8 @@
 /**
  * Voice input's media hold through a REAL server: the route, the setting in config.yaml,
- * and the `stt:media-hold` broadcast a page playing Walnut's own music listens to.
+ * and the `stt:media-hold` broadcast a page playing Walnut's own music listens to. Also who
+ * has a microphone open for dictation (src/core/stt/open-mics.ts): the `stt:dictation-mics`
+ * broadcast and the GET a voice conversation in a window stands aside by, whatever the setting says.
  * The player is a stub (no sound, no osascript): _setMediaControllerForTest.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
@@ -122,5 +124,48 @@ describe('POST /api/stt/media-hold', () => {
     expect(read.config.stt?.pause_media).toBe(false)
     expect((await post({ id: 'web-e2e00006', action: 'hold' })).data).toMatchObject({ enabled: false, active: false })
     expect(fake.calls).toEqual([])
+  })
+})
+
+/** The microphones the windows were last told are open for dictation, by id. */
+const toldMics = () => {
+  const last = [...frames].reverse().find((f) => f.name === 'stt:dictation-mics')
+  return last ? (last.data as { mics: Array<{ id: string; source: string }> }).mics : undefined
+}
+const get = async (headers: Record<string, string> = {}) => (await fetch(`http://localhost:${port}/api/stt/media-hold`, { headers })).json() as Promise<Record<string, unknown>>
+
+describe('who has a microphone open for dictation', () => {
+  it.each([['on', undefined], ['off', false]] as const)("the Mac's dictation key, the music setting %s: the windows are told when it goes down and when it is let go", async (_name, setting) => {
+    await updateConfig({ stt: { ...(await getConfig()).stt, pause_media: setting } })
+    const id = `mac-dictation-e2e${setting === false ? 'off' : 'on'}0001`
+    // What the Mac app's helper sends (desktop/GlobalDictation.swift postMediaHold).
+    await post({ id, action: 'hold', source: 'mac-dictation' })
+    await waitFor(() => (toldMics()?.length === 1 ? true : undefined))
+    expect(toldMics()).toEqual([{ id, source: 'mac-dictation' }])
+    expect(await get()).toMatchObject({ thisMachine: true, dictating: [{ id, source: 'mac-dictation' }] })
+
+    await post({ id, action: 'release', source: 'mac-dictation' })
+    await waitFor(() => (toldMics()?.length === 0 ? true : undefined))
+    expect(await get()).toMatchObject({ thisMachine: true, dictating: [] })
+  })
+
+  it("a voice conversation's own microphone is not a dictation: the windows are told nothing", async () => {
+    await post({ id: 'web-e2evoice001', action: 'hold', source: 'voice-conversation' })
+    expect(await get()).toMatchObject({ thisMachine: true, dictating: [] })
+    await post({ id: 'web-e2evoice001', action: 'release' })
+    await new Promise((r) => setTimeout(r, 200))
+    expect(frames.some((f) => f.name === 'stt:dictation-mics')).toBe(false)
+  })
+
+  it('another device is not told which microphones are open here', async () => {
+    await post({ id: 'web-e2eother001', action: 'hold', source: 'mic' })
+    const r = await fetch(`http://localhost:${port}/api/stt/media-hold`, { headers: { 'X-Forwarded-For': '203.0.113.9' } })
+    // A proxied request is not this machine: refused by auth, or answered without the list.
+    if (r.status === 200) {
+      const body = await r.json() as Record<string, unknown>
+      expect(body.thisMachine).toBe(false)
+      expect(body).not.toHaveProperty('dictating')
+    } else expect([401, 403]).toContain(r.status)
+    await post({ id: 'web-e2eother001', action: 'release' })
   })
 })

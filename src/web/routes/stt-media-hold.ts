@@ -6,6 +6,8 @@
  *   release ends it. A page that closes sends its release with navigator.sendBeacon,
  *   whose body may arrive as text/plain.
  * GET  /api/stt/media-hold → MediaHoldView (+ fakePlayer on an isolated test server)
+ *   + thisMachine, and for a caller on this machine `dictating`: the microphones open for
+ *   dictation here now (src/core/stt/open-mics.ts), which `stt:dictation-mics` tells on every change.
  *
  * Only voice input on this machine holds this machine's music: a phone or another
  * computer reaching the server through a tunnel or a key gets `otherDevice` and nothing changes.
@@ -19,10 +21,12 @@ export const sttMediaHoldRouter = Router()
 
 const OTHER_DEVICE = 'Voice input on another device leaves the music of this machine alone.'
 
-sttMediaHoldRouter.get('/', async (_req: Request, res: Response, next: NextFunction) => {
+sttMediaHoldRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const fake = fakeMediaPlayerHere()
-    res.json({ ...(await mediaHold().status()), ...(fake ? { fakePlayer: fake } : {}) })
+    const holds = mediaHold()
+    const here = fromThisMachine(req)
+    res.json({ ...(await holds.status()), thisMachine: here, ...(here ? { dictating: holds.dictationMics() } : {}), ...(fake ? { fakePlayer: fake } : {}) })
   } catch (err) {
     next(err)
   }

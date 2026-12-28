@@ -243,6 +243,10 @@ export const EventNames = {
   // Walnut's own music (Rhythm) pauses it, and plays it again on active: false.
   STT_MEDIA_HOLD: 'stt:media-hold',
 
+  // The microphones open for dictation on this machine changed (src/core/stt/open-mics.ts): a
+  // voice conversation in a window of this machine stands aside while there is one.
+  STT_DICTATION_MICS: 'stt:dictation-mics',
+
   // Presence for in-process subscribers (plugins), never broadcast to browsers:
   // human attention records banked, and throttled Mac-wide attention.
   TIME_BANKED: 'time:banked',

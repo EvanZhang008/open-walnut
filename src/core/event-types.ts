@@ -1538,6 +1538,11 @@ export interface SttMediaHoldEvent {
   active: boolean;
 }
 
+/** `stt:dictation-mics`: the microphones open for dictation on this machine now, a voice conversation's own left out. */
+export interface SttDictationMicsEvent {
+  mics: Array<{ id: string; source: string }>;
+}
+
 // ── Presence (time tracking → in-process subscribers) ──
 
 /**
@@ -1814,6 +1819,7 @@ export interface EventPayloadMap {
   'quiet:changed': QuietState;
   'focus-space:changed': { active: import('./focus-spaces/active.js').ActiveFocus | null };
   'stt:media-hold': SttMediaHoldEvent;
+  'stt:dictation-mics': SttDictationMicsEvent;
   'time:banked': TimeBankedEvent;
   'time:outside': TimeOutsideEvent;
   'health:ingested': HealthIngestedEvent;

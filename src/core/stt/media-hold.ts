@@ -8,6 +8,7 @@
  * is still paused: one that was not playing is never started, and one the person played
  * again meanwhile (or replaced by another) is left alone. `stt:media-hold` tells the
  * windows, so Walnut's own focus music (Rhythm) pauses and resumes in the page that plays it.
+ * Who has a microphone open is kept beside it whatever the setting says (open-mics.ts).
  *
  * A hold lives for HOLD_TTL_MS unless its owner renews it, so a window that crashed or a
  * hotkey app that quit never keeps the music off for long, and no hold outlives
@@ -24,6 +25,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
 import { log } from '../../logging/index.js'
 import type { MediaController, PausedPlayer } from './media-control.js'
+import { OpenMics, type OpenMic } from './open-mics.js'
 
 /** A hold not renewed for this long ends; owners renew every MEDIA_HOLD_RENEW_MS. */
 export const HOLD_TTL_MS = 90_000
@@ -63,6 +65,8 @@ export interface MediaHoldDeps {
   enabled: () => Promise<boolean>
   /** Told when the music goes off for voice input (true) and when it may play again (false). */
   emit?: (active: boolean) => void
+  /** Told the microphones open for dictation on this machine, whenever their list changes (open-mics.ts). */
+  emitMics?: (mics: OpenMic[]) => void
   /** Where what Walnut paused is kept across a restart; null keeps nothing. */
   file?: string | null
   now?: () => number
@@ -75,11 +79,10 @@ export function isMediaHoldId(id: unknown): id is string {
 export class MediaHold {
   private readonly holds = new Map<string, Hold>()
   /**
-   * Every voice input that holds or renews, with when its hold would end, kept
-   * even where the music is not touched (stt.pause_media off): `listening()`
-   * tells the background voice work (Voice Accuracy) that a microphone is open.
+   * Every voice input that holds or renews, until its hold would end, kept even where the
+   * music is not touched (stt.pause_media off): who has a microphone open (open-mics.ts).
    */
-  private readonly heard = new Map<string, number>()
+  private readonly mics: OpenMics
   /** Ids released lately: a renew that was on its way when its release landed starts nothing. */
   private readonly ended = new Map<string, number>()
   /** Call order, so a release that lands while a hold call still waits is seen by it. */
@@ -95,6 +98,7 @@ export class MediaHold {
 
   constructor(private readonly deps: MediaHoldDeps) {
     this.now = deps.now ?? Date.now
+    this.mics = new OpenMics({ now: this.now, emit: deps.emitMics })
   }
 
   /** Start a hold, or renew it (the same id again). */
@@ -105,7 +109,7 @@ export class MediaHold {
     const known = this.holds.get(id)
     const endedAt = this.ended.get(id)
     if (!known && endedAt !== undefined && this.now() - endedAt < HOLD_MAX_MS) return this.view(await this.deps.enabled())
-    this.heard.set(id, this.now() + ttlMs)
+    this.mics.note(id, source, this.now() + ttlMs)
     if (!known && !(await this.deps.enabled())) return this.view(false)
     // Its release landed while this call waited above: the hold is over before it began.
     if ((this.endedSeq.get(id) ?? -1) > asked) return this.view(true)
@@ -127,7 +131,7 @@ export class MediaHold {
 
   /** End a hold. The last one plays again what Walnut paused. Unknown ids are fine (a late end). */
   async release(id: string): Promise<MediaHoldView> {
-    this.heard.delete(id)
+    this.mics.close(id)
     const had = this.holds.delete(id)
     this.markEnded(id)
     if (had) await this.afterChange()
@@ -136,9 +140,12 @@ export class MediaHold {
 
   /** A voice input on this machine has its microphone open now (a hold live, whether or not it paused the music). */
   listening(): boolean {
-    const now = this.now()
-    for (const [id, until] of this.heard) if (until <= now) this.heard.delete(id)
-    return this.heard.size > 0 || this.holds.size > 0
+    return this.mics.any() || this.holds.size > 0
+  }
+
+  /** The microphones open for dictation on this machine now: every voice input but a voice conversation's own. */
+  dictationMics(): OpenMic[] {
+    return this.mics.dictating()
   }
 
   async status(): Promise<MediaHoldView> {
@@ -174,6 +181,7 @@ export class MediaHold {
   dispose(): void {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    this.mics.dispose()
   }
 
   /** Resolves once every queued player call and file write has landed (tests). */

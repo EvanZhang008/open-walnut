@@ -63,6 +63,7 @@ export function mediaHold(): MediaHold {
     controller: controllerHere,
     enabled: async () => pauseMediaEnabled(await getConfig()),
     emit: (active) => bus.emit(EventNames.STT_MEDIA_HOLD, { active }, ['web-ui'], { source: 'stt' }),
+    emitMics: (mics) => bus.emit(EventNames.STT_DICTATION_MICS, { mics }, ['web-ui'], { source: 'stt' }),
     // An isolated server keeps nothing across restarts: its data home is a copy.
     file: isolatedHere() === null ? mediaHoldFile() : null,
   })

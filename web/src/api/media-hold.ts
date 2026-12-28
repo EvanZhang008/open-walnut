@@ -5,8 +5,10 @@
  * acquireMediaHold() asks for the hold at once (the music stops while the mic still
  * opens, so it is not in the first words), renews it every RENEW_MS, and gives it back on
  * release() or when the page goes away (sendBeacon, which survives the unload). A server
- * that says the setting is off, or that this is another device, gets no renewals. A
- * release that never arrives costs only the server's TTL: the music comes back then.
+ * that says this is another device gets no renewals. One that says the setting is off still
+ * gets them: the hold also says that a microphone is open on this machine, which a voice
+ * conversation in another window stands aside for (voice/machine-dictation.ts). A release
+ * that never arrives costs only the server's TTL: the music comes back then.
  */
 import { log } from '@/utils/log'
 
@@ -18,7 +20,13 @@ export interface MediaHoldHandle {
   release(): void
 }
 
-interface HoldAnswer { enabled?: boolean; otherDevice?: boolean }
+interface HoldAnswer { otherDevice?: boolean }
+
+/** Every hold this page asked for, kept for the page's life: a late word of one already released is still its own. */
+const own = new Set<string>()
+
+/** The hold with this id is one of this page's own. */
+export const isOwnMediaHold = (id: string): boolean => own.has(id)
 
 function newId(): string {
   const random = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -40,6 +48,7 @@ function send(id: string, action: 'hold' | 'release', source: string): Promise<H
 /** Hold the music off for one voice input. release() is safe to call more than once. */
 export function acquireMediaHold(source: string): MediaHoldHandle {
   const id = newId()
+  own.add(id)
   let released = false
   let timer: ReturnType<typeof setInterval> | undefined
   const stopRenewing = () => {
@@ -57,8 +66,8 @@ export function acquireMediaHold(source: string): MediaHoldHandle {
   const renew = () => {
     if (released) return
     void send(id, 'hold', source).then((answer) => {
-      // Off, or another device: nothing to keep alive.
-      if (answer && (answer.enabled === false || answer.otherDevice)) stopRenewing()
+      // Another device: nothing to keep alive.
+      if (answer?.otherDevice) stopRenewing()
     })
   }
   // The release goes out only after the hold's answer: sent at once, it could overtake
@@ -66,7 +75,7 @@ export function acquireMediaHold(source: string): MediaHoldHandle {
   const started = send(id, 'hold', source)
   void started.then((answer) => {
     if (released) return
-    if (answer && (answer.enabled === false || answer.otherDevice)) return
+    if (answer?.otherDevice) return
     timer = setInterval(renew, RENEW_MS)
   })
   window.addEventListener('pagehide', onHide)

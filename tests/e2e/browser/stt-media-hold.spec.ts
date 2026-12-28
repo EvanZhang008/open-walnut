@@ -105,16 +105,18 @@ test.describe('the music while you dictate', () => {
     await expect.poll(async () => page.evaluate(async () => ((await (await fetch('/api/config')).json()) as { config: { stt?: { pause_media?: boolean } } }).config.stt?.pause_media)).toBe(false)
     await page.getByTestId('stt-while-dictating').screenshot({ path: '/tmp/voice-flaky/shots/chromium-media-hold-switch-off.png' })
 
-    // Off: a take asks once, hears "off", and the server holds nothing.
+    // Off: a take still asks, hears "off", and the server holds no music. That its microphone is
+    // open is kept all the same (a voice conversation in another window stands aside for it).
     const posts = watchHolds(page)
     const again = await openComposer(page)
     await again.mic.click()
     await expect(again.mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
     await expect.poll(() => posts.some((p) => p.action === 'hold')).toBe(true)
-    expect((await held(page))).toMatchObject({ active: false, enabled: false })
+    expect((await held(page))).toMatchObject({ active: false, enabled: false, thisMachine: true, dictating: [{ source: 'mic' }] })
     lane.phase = 'recovered'
     await again.mic.click()
     await expect(again.mic).not.toHaveClass(/mic-recording/, { timeout: 15_000 })
+    await expect.poll(async () => (await held(page) as { dictating?: unknown[] }).dictating, { timeout: 15_000 }).toEqual([])
 
     // Back on, from the same switch.
     await page.locator('.sidebar-nav a[href^="/settings"]').click()

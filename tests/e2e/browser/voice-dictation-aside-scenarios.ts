@@ -25,8 +25,8 @@ import { LONG_ANSWER, LOUD, QUIET, answer, lastReading, openVoice, restFromASent
 import { composerMic, stubSttStatus } from './voice-selection-helpers'
 
 /** The words the stand-in writes for a recording the conversation made, and for one the dictation made. */
-const VOICE = 'voice mode heard this'
-const DICTATED = 'dictated into the box'
+export const VOICE = 'voice mode heard this'
+export const DICTATED = 'dictated into the box'
 
 /** What was asked of the speech engine, by whose recording it was; `sizes`: the length of each whole recording it was given. */
 interface Engine {
@@ -42,7 +42,7 @@ interface Engine {
  * only it makes: a take heard in its pause (`final`), its live words (the recorder's own format,
  * where a dictation drafts WAV), and a whole take sent under its own surface.
  */
-async function namedEngine(page: Page): Promise<Engine> {
+export async function namedEngine(page: Page): Promise<Engine> {
   const engine: Engine = { voice: [], dictation: [], sizes: { voice: [], dictation: [] }, wait: null }
   /** A recording's bytes: sent as it is, or as base64 inside JSON. */
   const size = (route: Route) => {
@@ -79,11 +79,11 @@ async function namedEngine(page: Page): Promise<Engine> {
 type Mics = { __micGains?: GainNode[] }
 const streams = (page: Page) => page.evaluate(() => (window as unknown as Mics).__micGains?.length ?? 0)
 /** One microphone in the room: every stream the page opened of it carries the same sound. */
-const everyStream = (page: Page, level: number) => page.evaluate((v) => {
+export const everyStream = (page: Page, level: number) => page.evaluate((v) => {
   for (const gain of (window as unknown as Mics).__micGains ?? []) gain.gain.setValueAtTime(v, gain.context.currentTime)
 }, level)
 /** The page's own clock runs `ms` on: voice mode hears by its timers, so a slow runner only waits longer. */
-async function pageRuns(page: Page, ms: number): Promise<void> {
+export async function pageRuns(page: Page, ms: number): Promise<void> {
   const from = await page.evaluate(() => performance.now())
   await page.waitForFunction(([since, wait]) => performance.now() - since >= wait, [from, ms] as const, { polling: 100 })
 }
@@ -107,7 +107,7 @@ async function sayAndWait(page: Page, box: { textarea: ReturnType<Page['locator'
 }
 
 /** He talks to voice mode: one take, sent after its pause. */
-async function talkToVoice(page: Page) {
+export async function talkToVoice(page: Page) {
   await everyStream(page, LOUD)
   await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
   await everyStream(page, QUIET)
