@@ -969,7 +969,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: 'Which hoe is sharpened for the beds?', picks: ['The draw hoe', 'The push hoe'] }
     const shed = await node('Shed'), hoe = await node('Hoe', shed.id)
     const above = await asking(shed, 'The hoes', D)
-    went(await reportAsks(hoe, D))
+    went(await reportAsks(hoe, D, { same_as: above }))
     await behind(hoe, shed, above)
     await setAWhileAgo(hoe)
     await says(shed, above, D.picks[0]!)
@@ -1000,8 +1000,11 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: `Which rake clears the lawn, ${when} the close in ${closedIn}?`, picks: ['The wide rake', 'The leaf rake'] }
     const shed = await node('Shed'), rake = await node('Rake', shed.id)
     const above = await asking(shed, 'The rakes', D)
-    went(await reportAsks(rake, D))
+    went(await reportAsks(rake, D, { same_as: above }))
     await behind(rake, shed, above)
+    // A note line alone is for the lead above to settle (owed-note-lines.ts); beside a question about this task that is before him, it is his.
+    const twine = await asking(shed, 'The twine', { ask: `Which twine ties the rakes, ${when} the close in ${closedIn}?`, picks: ['The green twine', 'The jute twine'] })
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${twine}`, { add_tasks: [rake.id] }, shed.sid))
     const older = closedIn === 'a turn with no report'
     if (older) await setAWhileAgo(rake)
     const answers = async (): Promise<void> => {
@@ -1015,6 +1018,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const closed = await call('POST', `/api/v1/tasks/${rake.id}/complete`, {}, rake.sid)
     expect(closed.status, closed.text).toBe(409)
     expect(closed.text).toContain('owed_to_user')
+    expect((await getTask(rake.id)).result_report?.owed?.toCloser, 'what it left is his').toBeUndefined()
     const leftForHim = async (): Promise<void> => {
       await syncUserStatuses(new Set([rake.id]))
       const s = await statusOf(rake)
@@ -1036,7 +1040,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: 'Which shears trim the hedge?', picks: ['The long shears', 'The hand shears'] }
     const shed = await node('Shed'), hedge = await node('Hedge', shed.id)
     const above = await asking(shed, 'The shears', D)
-    went(await reportAsks(hedge, D))
+    went(await reportAsks(hedge, D, { same_as: above }))
     await behind(hedge, shed, above)
     await setAWhileAgo(hedge)
     await turnWithNoReport(hedge)
@@ -1058,7 +1062,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const NEXT: Decision = { ask: `When are the raspberries moved, ${how}?`, picks: ['Before the frost', 'In the spring'] }
     const shed = await node('Shed'), canes = await node('Canes', shed.id)
     const above = await asking(shed, 'The canes', D)
-    went(await reportAsks(canes, D))
+    went(await reportAsks(canes, D, { same_as: above }))
     await behind(canes, shed, above)
     await setAWhileAgo(canes)
     await says(shed, above, D.picks[0]!)
