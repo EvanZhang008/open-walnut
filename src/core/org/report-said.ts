@@ -9,8 +9,9 @@
  * No report makes news of its own: the question waits on him already. The words change in place, on the card and in the
  * message that asks, under the time each had; `at` is the report's time, which the card shows (choice-reads.ts saidUnderAt).
  *  - The words it replaces are kept behind Earlier, alone, once, read (keptBehind).
- *  - Any other write of the card's words is the agent's own and says the newer thing: the report's part leaves, behind
- *    Earlier too (settleReport, run by the one write layer, thread-requests-write.ts, so no door is missed).
+ *  - A question the agent puts in new words says the newer thing: the report's part leaves, behind Earlier too (settleReport,
+ *    run by the one write layer, thread-requests-write.ts, so no door is missed). A write that asks nothing takes nothing from a
+ *    question that waits: the part stays in its message until he answers or another question takes its place (2026-12-28).
  *  - Words of a report the agent wrote its card after are behind Earlier at once: never lost, never over the newer ones (keepBehindOwn).
  *  - Words behind Earlier that stand again leave it (standAgain), and words that came once he had answered are kept with the question he answered (keepWithAnswered).
  *  - The question he answers is filed with the words it was asked with (placeWords), so the next asking, whose words the place says from then on,
@@ -220,14 +221,25 @@ export function sayUnderQuestion(t: OrgThread, text: string, said: string, at: s
 function withoutReport(text: string, was: ReportSaid | undefined, ask = ''): string {
   if (!was) return text;
   if (norm(text) === norm(splitEarlier(withReport(was.own, was.text, ask)).head)) return splitEarlier(was.own).head || ask || text;
-  return text.endsWith(`\n\n${was.text}`) ? text.slice(0, -was.text.length).trimEnd() : text;
+  return endsWithPart(text, was.text) ? text.slice(0, -was.text.length).trimEnd() || ask || text : text;
 }
+/** `part`, a report's, stands at the end of a question's own words; or alone, in a question that has none of its own. */
+const endsWithPart = (text: string, part: string): boolean => text === part || text.endsWith(`\n\n${part}`);
 
-/** `t` with what the report says under the question `askId` it left open: one message, whose words and time are the last report's; `t` itself when he has it. The first one is his to read, the ones after it add nothing to read. */
+/** `t` with what the report says under the question `askId` it left open: in that question's message, in the place of what the report before said there; else one message of its own, whose words and time are the last report's; `t` itself when he has it. The first one is his to read, the ones after it add nothing to read. */
 export function sayUnderOpen(t: OrgThread, askId: string, text: string, said: string, at: string): OrgThread {
   const e = new Edit(t), head = headWith(e, isAsk(askId));
   if (!head) return t;
   const its = (r: ThreadReply): boolean => r.explains === askId;
+  const asks = head.replies().filter(isAsk(askId)).pop()!, part = asks.reported;
+  if (part && endsWithPart(asks.text, part.text)) {
+    if (part.at >= said || norm(part.text) === norm(text)) return t;
+    const own = asks.text.slice(0, -part.text.length).trimEnd();
+    replaceIn(head, (r) => r.name === asks.name, (r) => ({ ...saying(r, own ? wordsThenAsk(own, text) : text), reported: { text, at: said } }));
+    keptBehind(e, head, askId, part.text, part.at, at);
+    standAgain(e, askId, text);
+    return e.t;
+  }
   const host = headWith(e, its), was = host?.replies().find(its);
   if (host && was) {
     if (was.at >= said || norm(was.text) === norm(text)) return t;
@@ -244,14 +256,16 @@ export function sayUnderOpen(t: OrgThread, askId: string, text: string, said: st
 
 /**
  * The last word of every write on a card whose description held a report's part before it (`before`) and does not now: that
- * part goes behind Earlier, off the message that asked the question too while it waits: the agent wrote the card, and those
- * are its own words. Nothing when the part stands, or the new words say it themselves.
+ * part goes behind Earlier, off the message that asked the question too: the agent asks it in words of its own now. Nothing when
+ * the part stands, the new words say it themselves, or the write asks nothing while the question waits.
  */
 export function settleReport(e: Edit, before: OrgThread | undefined, at: string): void {
   const now = reportSaidOn(e.t), was = before && reportSaidOn(before);
   if (e.t.reportSaid && !now) e.setThread({ reportSaid: undefined });
   if (!was || now?.text === was.text) return;
   const words = descriptionOf(e.t) ?? '', askId = before.askId, asks = isAsk(askId), head = headWith(e, asks);
+  // The write asks nothing and the question still waits: its message says all he decides by, the report's part too (2026-12-28: 9 cards lost it to "working on it").
+  if (head && e.t.state !== 'needs') { replaceIn(head, asks, (r) => (endsWithPart(r.text, was.text) ? { ...r, reported: { text: was.text, at: was.at } } : r)); return; }
   // One made of the new parts already (sayUnderQuestion) stays as it is.
   if (head) replaceIn(head, asks, (r) => (now && norm(r.text) === norm(splitEarlier(words).head) ? r : saying(r, withoutReport(r.text, was, before.ask))));
   if (!standsIn(was.text, words)) keptBehind(e, head, askId, was.text, was.at, at);

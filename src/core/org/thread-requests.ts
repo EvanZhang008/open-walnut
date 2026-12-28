@@ -172,6 +172,8 @@ export interface ThreadReply extends ReplyItemFields {
   carried?: string;
   /** The one message that holds what the task's report says under this decision, left open while the card says other words (report-said.ts sayUnderOpen): the next report's words take its place. Added 2026-12-26. */
   explains?: string;
+  /** Of a question left open: the end of its words is what its task's report of that time put there, so the next report takes that part's place (report-said.ts). It says nothing once the words no longer end with it. */
+  reported?: { text: string; at: string };
   /** The decision these words of the task's report stood under till others took their place (report-said.ts keptBehind): behind Earlier, and a card he looks at does not draw them till it is drawn anew. Added 2026-12-27. */
   stoodUnder?: string;
 }
@@ -399,6 +401,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.othersWaited !== undefined && !isTime(x.othersWaited)) { const { othersWaited: _bad, ...rest } = out; out = rest; }
   if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.carried !== undefined && !isStr(x.carried)) { const { carried: _bad, ...rest } = out; out = rest; }
+  if (x.reported !== undefined && !(isStr((x.reported as { text?: unknown } | null)?.text) && isStr((x.reported as { at?: unknown }).at))) { const { reported: _bad, ...rest } = out; out = rest; }
   if (x.explains !== undefined && !isStr(x.explains)) { const { explains: _bad, ...rest } = out; out = rest; }
   if (x.stoodUnder !== undefined && !isStr(x.stoodUnder)) { const { stoodUnder: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }

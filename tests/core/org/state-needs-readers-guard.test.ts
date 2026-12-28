@@ -56,7 +56,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/reads-nothing.ts': [1, 'own'],
   'src/core/org/kept-served.ts': [2, 'own'],
   'src/core/org/reply-card-asks.ts': [2, 'own'],
-  'src/core/org/report-said.ts': [2, 'own'],
+  'src/core/org/report-said.ts': [3, 'own'],
   'src/core/org/reply-card-decision.ts': [7, 'own'],
   'src/core/org/reply-card-earlier.ts': [1, 'line'],
   'src/core/org/reply-card-merged.ts': [1, 'line'],

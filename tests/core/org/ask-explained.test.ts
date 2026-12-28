@@ -297,12 +297,20 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(replies(now).filter((r) => r.text.startsWith('Checked') && !r.acted)).toEqual([])
   })
 
-  it('left open with the agent\'s own words between the reports: still one message, and none said twice', async () => {
+  it('left open with the agent\'s own words between the reports: they take each other\'s place in the question, and none is said twice', async () => {
     await card(); await later(); await turnEnds(answer(ASK, N(0)))
     for (let n = 1; n < 4; n++) { await later(); await update({ state: 'working', reply: `Price list ${n} is in.` }); await derive(); await later(); await turnEnds(answer(ASK, N(n))) }
     const said = replies(await last()).filter((r) => r.text.includes('Checked'))
-    expect(said.filter((r) => !r.acted).map((r) => r.text)).toEqual([N(3)])
-    expect(said.map((r) => r.text).sort()).toEqual([N(0), N(1), N(2), N(3)].sort())
+    expect(said.filter((r) => !r.acted).map((r) => [r.kind, r.text])).toEqual([['ask', `${FIRST}\n\n${N(3)}`]])
+    expect(said.filter((r) => r.acted).map((r) => r.text).sort()).toEqual([N(0), N(1), N(2)].sort())
+  })
+
+  it.each(['working', 'pending', 'answered'])('a write that says %s and asks nothing takes nothing from the question that waits: the report\'s part stays in it, and nothing is put behind Earlier', async (state) => {
+    await card(); await later(); await turnEnds(answer(ASK, N(0)))
+    const asked = () => last().then((t) => replies(t).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)), before = await asked()
+    expect(before).toEqual([`${FIRST}\n\n${N(0)}`])
+    for (const words of ['The price list is in.', 'And the van is booked.']) { await later(); await update({ state, reply: words }); expect(await asked()).toEqual(before) }
+    expect(replies(await last()).filter((r) => r.acted && r.text.includes('Checked'))).toEqual([])
   })
 
   it('left open by a state alone, no words since: the reports still take each other\'s place in the question, nothing more to read', async () => {
@@ -312,6 +320,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const t = await last()
     expect(replies(t).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.text)).toEqual([`${FIRST}\n\n${N(3)}`])
     expect([t.reply, unreadOf(t)]).toEqual([`${FIRST}\n\n${N(3)}`, unread])
+  })
+
+  it('a question with no words of its own: the first report leaves it for the next ones too, each behind Earlier once', async () => {
+    await card(ASK); await later(); await turnEnds(answer(ASK, N(0)))
+    for (let n = 1; n < 4; n++) { await later(); await update({ state: 'working', reply: `Price list ${n} is in.` }); await derive(); await later(); await turnEnds(answer(ASK, N(n))) }
+    const said = replies(await last()).filter((r) => r.kind === 'ask' || r.text.includes('Checked'))
+    expect(said.filter((r) => !r.acted).map((r) => [r.kind, r.ask, r.text])).toEqual([['ask', ASK, N(3)]])
+    expect(said.filter((r) => r.acted).map((r) => r.text).sort()).toEqual([N(0), N(1), N(2)].sort())
   })
 
   it('no news of its own: nothing new to read, no newer time in the lists, and the card shows when it was said', async () => {
