@@ -62,12 +62,16 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
 const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
-/** The top of each card, and of each Request and decision in it, against the first. */
-const places = (pane: Locator) => pane.evaluate((root) => {
-  const shown = [...root.querySelectorAll('[data-testid="org-thread"], [data-testid="thread-time-item"], [data-testid="org-thread-entry"]')].filter((e) => e.getClientRects().length)
-  const top = shown[0]!.getBoundingClientRect().top
+/** Where each card, and each Request and decision in it, stands of what is in his sight: on the screen, or against the card `from`. One he answered folds once it has left his sight, so what is out of it is not counted. */
+const places = (pane: Locator, from?: string) => pane.evaluate((root, id) => {
+  const all = [...root.querySelectorAll('[data-testid="org-thread"], [data-testid="thread-time-item"], [data-testid="org-thread-entry"]')].filter((e) => e.getClientRects().length)
+  let view = all[0]!.parentElement!
+  while (view.parentElement && !(['auto', 'scroll'].includes(getComputedStyle(view).overflowY) && view.scrollHeight > view.clientHeight)) view = view.parentElement
+  const seen = view.getBoundingClientRect()
+  const top = id ? all.find((e) => e.getAttribute('data-thread-id') === id)!.getBoundingClientRect().top : 0
+  const shown = all.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > seen.top && r.top < seen.bottom && (!id || e.closest(`[data-thread-id="${id}"]`)) })
   return shown.map((e) => `${e.getAttribute('data-thread-id') ?? e.getAttribute('data-kind')} at ${Math.round(e.getBoundingClientRect().top - top)}, ${Math.round(e.getBoundingClientRect().height)} tall`)
-})
+}, from)
 /** What of `words` he can read in `el` as it stands: every line of them inside each box that cuts them. */
 const readable = (el: Locator, lines: string[]) => el.evaluate((root, all) => {
   const seen = (line: string): boolean => {
@@ -120,7 +124,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   const whole = async (c: Card, lines: string[], as: string = c) => {
     const all = cards(c).first().getByRole('button', { name: 'Show all', exact: true })
     await expect.soft(all, `${as}: the way to the rest`).toHaveCount(1, { timeout: 5000 })
-    const was = await places(pane)
+    const was = await places(pane, id(c))
     if (await all.count()) await all.click()
     await framesDrawn(page, 20)
     await shot(page, `${w}-${view}-${as}-3-whole`)
@@ -129,7 +133,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     const less = cards(c).first().getByRole('button', { name: 'Show less', exact: true })
     await less.click()
     await framesDrawn(page, 20)
-    expect.soft(await places(pane), `${as}: as it was before he opened it`).toEqual(was)
+    expect.soft(await places(pane, id(c)), `${as}: as it was before he opened it`).toEqual(was)
     await all.click()
     await framesDrawn(page, 20)
     await shot(page, `${w}-${view}-${as}-4-again`)
