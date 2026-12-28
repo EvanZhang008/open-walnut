@@ -66,7 +66,6 @@ describe('no reply-language reminder', () => {
       'src/lib/outward-language.ts': 'the other direction: words other people read, refused at the send step by the same hook (never a note)',
       'src/core/approvals/asker-context.ts': 'an approval reason in another language is not shown as his summary: Walnut writes one in his (display, never a note)',
       'src/core/human-inbox/walnut-letters/languages.ts': 'the language of Walnut\'s own letters (no judging)',
-      'src/core/org/reflection/language.ts': 'the daily reflection\'s wrong_language finding',
       'src/core/sessions/reply-language-stop.ts': 'a chat reply with no word in his language goes back at the turn end, its note hidden from every chat (never a visible correction)',
       'src/core/sessions/reply-language-count.ts': 'the turn-end check\'s count and share of a reply (pure, shared with the live hold)',
       'src/lib/reply-language-live.ts': 'views that cannot take a word back hold a streaming reply the turn-end check may send back (display, never a note)',

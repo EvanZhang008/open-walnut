@@ -27,7 +27,6 @@ const ALLOWED: Record<string, string> = {
   'core/sessions/own-readback.ts': 'Org nodes read their work back from threads; a task from its asks',
   'core/sessions/user-spoke.ts': 'a task with Threads on keeps his words as its asks too',
   // The reflection caps its corrections to an Org node's own chat (the user's), whatever it keeps.
-  'core/org/reflection/pipeline.ts': 'caps corrections to the Org nodes\' own chats',
 }
 
 /**

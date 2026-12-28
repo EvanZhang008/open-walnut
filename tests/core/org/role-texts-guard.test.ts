@@ -306,10 +306,7 @@ const YOURSELF_AND_FINE: ReadonlyArray<{ file: string; has: string; why: string 
   { file: 'src/core/health-monitor/brief.ts', has: 'Fix it yourself', why: 'the brief of a fix task, which does the work' },
   { file: 'src/core/routines/offline-run.ts', has: 'Do the work yourself', why: 'a deputy of a routine\'s run, which does the work' },
   { file: 'src/core/org/team-note.ts', has: 'what you cannot fix yourself', why: 'what goes to the user, not an order to fix' },
-  { file: 'src/core/org/reflection/guidance-tidy.ts', has: 'routine upkeep: do it yourself', why: 'its own guidance file, a few lines of text no task owns' },
-  { file: 'src/core/org/reflection/guidance-lost.ts', has: 'routine upkeep: do it yourself', why: 'its own guidance file, a few lines of text no task owns' },
-  { file: 'src/core/org/reflection/signals.ts', has: '', why: 'words of the user it looks for' },
-  { file: 'src/core/org/reflection/step-gate.ts', has: '', why: 'an example for the model that checks a lesson' },
+  { file: 'src/core/org/reflection/nightly.ts', has: '', why: 'only the node knows what its tasks were asked: reflecting and keeping its guidance is its own work' },
   { file: 'src/core/hosts/', has: 'with your own tools', why: 'the end of a refusal of the caller\'s own host, met only by a session already making that call' },
 ]
 

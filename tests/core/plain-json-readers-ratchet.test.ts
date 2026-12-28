@@ -56,7 +56,7 @@ const PLAIN_READS: Record<string, number> = {
   'core/observability/incidents.ts': 1,
   'core/org/held-threads.ts': 2,
   'core/org/morning-report.ts': 1,
-  'core/org/reflection/state.ts': 2,
+  'core/org/reflection/state.ts': 1,
   'core/org/thread-numbers.ts': 1,
   // The copies of a node kept before the one change of the store, and what was done to each node: read by that run alone.
   'core/org/thread-one-shape-back.ts': 1,

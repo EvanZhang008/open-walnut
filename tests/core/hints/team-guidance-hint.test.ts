@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import type { SessionHintState, Task } from '../../../src/core/types.js'
 import { effectiveHints, findHint } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, hintTargetOf, planHints } from '../../../src/core/hints/hint-send.js'
-import { guidanceRoomLeft, quotedLinesCut, quotedRoomLeft, teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../../../src/core/org/reflection/team-guidance-hint.js'
+import { guidanceRoomLeft, quotedLinesCut, teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../../../src/core/org/reflection/team-guidance-hint.js'
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, GUIDANCE_QUOTED_ROOM, GUIDANCE_TEXT_ROOM, quotesSomeone } from '../../../src/core/org/reflection/guidance-budget.js'
 import { managerOf } from '../../../src/core/org/reflection/team.js'
 
@@ -131,7 +131,6 @@ describe('the team-guidance hint', () => {
     // Before: the 1,800 characters held all eleven together, and they did not fit.
     expect(lines.reduce((n, l) => n + l.length + 3, 0)).toBeGreaterThan(guidanceRoomLeft('Marina VP', []))
     expect(guidanceRoomLeft('Marina VP', lines)).toBeGreaterThanOrEqual(0)
-    expect(quotedRoomLeft(lines)).toBeGreaterThanOrEqual(0)
     for (const sk of [undefined, [{ name: 'a-skill', description: 'what it covers' }]]) {
       const text = teamGuidanceText({ ...guidance(lines), ...(sk ? { skills: sk } : {}) })
       for (const l of lines) expect(text).toContain(`- ${l}`)

@@ -3,12 +3,13 @@
  *   - the registry is listed, a VP's switch turns on and off and the node carries it
  *   - an unknown duty, a task that is no org node, and a bad body are refused
  *   - a node with reflection on is one the reflection pass reads (nodesWithDuty); off, it is not
- *   - the reflection's correction reaches the worker's session queue framed as Walnut's note,
- *     never as the user's own words
+ *   - the node's nightly note reaches its session queue framed as Walnut's note, never as the
+ *     user's own words, and its file holds what he wrote to the team
  * Only the Claude CLI is mocked (no session is started here).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -20,7 +21,7 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { nodesWithDuty } from '../../src/core/org/duties/node-duties.js'
-import { defaultDeps } from '../../src/core/org/reflection/pipeline.js'
+import { reflectionPass } from '../../src/core/org/reflection/runner.js'
 
 let server: HttpServer
 let port: number
@@ -75,20 +76,26 @@ describe('org duties', () => {
     expect((await api('PUT', `/org/nodes/${plain.id}/duties/reflection`, { on: true })).status).toBe(404)
   })
 
-  it('delivers the reflection\'s correction into the worker\'s session as Walnut\'s note', async () => {
-    const { task } = await addTask({ title: 'Upgrade the autoscaler', project: 'Lagoon', source: 'local' })
-    const sid = 'sess-duty-correction'
-    await createSessionRecord(sid, task.id, 'Upgrade the autoscaler', WALNUT_HOME)
-    await updateTaskRaw(task.id, { session_id: sid, phase: 'IN_PROGRESS' })
-    const ok = await defaultDeps().send(await getTask(task.id), 'Open a clean 1.8 now and move every dependent.', 'Lagoon VP\'s reflection: open 1.8')
-    expect(ok).toBe(true)
-    const row = (await getQueue(sid)).find((m) => m.message.includes('Open a clean 1.8 now'))
-    expect(row, 'the correction is queued for the worker session').toBeTruthy()
+  it('sends a VP its team\'s day once, as Walnut\'s note, with his words read from their real stores', async () => {
+    const node = await addTask({ title: 'Pier VP', project: 'Pier', source: 'local' }).then((r) => r.task)
+    const { task } = await addTask({ title: 'Upgrade the pier page', project: 'Pier', source: 'local' })
+    const sid = 'sess-duty-day'
+    await createSessionRecord(sid, node.id, 'Pier VP', WALNUT_HOME)
+    await updateTaskRaw(node.id, { org_role: 'lead', session_id: sid, phase: 'IN_PROGRESS' })
+    await fs.mkdir(path.join(WALNUT_HOME, 'user-asks'), { recursive: true })
+    await fs.writeFile(path.join(WALNUT_HOME, 'user-asks', `${task.id}.json`), JSON.stringify({
+      version: 1, taskId: task.id, asks: [{ id: 'ua-1', at: new Date(Date.now() - 3600_000).toISOString(), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' }],
+    }))
+    await api('PUT', `/org/nodes/${node.id}/duties/reflection`, { on: true })
+    const evening = new Date(); evening.setHours(23, 50, 0, 0)
+    expect(await reflectionPass(evening.getTime())).toBe(1)
+    expect(await reflectionPass(evening.getTime() + 60_000)).toBe(0)
+    const rows = (await getQueue(sid)).filter((m) => m.message.includes('wrote to your team since the last note'))
+    expect(rows).toHaveLength(1)
     // Framed: the session reads it as a note from Walnut, never as the user's own words.
-    expect(row!.message).toMatch(/<walnut-message[^>]*kind="peer-note"/)
-    expect(row!.message).toContain('Walnut (org-reflection)')
-    // A finished task is never reopened by a correction.
-    await updateTaskRaw(task.id, { phase: 'COMPLETE' })
-    expect(await defaultDeps().send(await getTask(task.id), 'late', 't')).toBe(false)
+    expect(rows[0]!.message).toMatch(/<walnut-message[^>]*kind="peer-note"/)
+    expect(rows[0]!.message).toContain('Walnut (org-reflection)')
+    const file = /own words \(1 in 1 task\): (\S+)/.exec(rows[0]!.message)![1]!
+    expect(await fs.readFile(file, 'utf-8')).toContain('The list starts at the bottom, start it at the top')
   })
 })

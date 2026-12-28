@@ -4,7 +4,7 @@
  * them, silently, and repeated the mistakes the rules were for.
  */
 import { describe, it, expect } from 'vitest'
-import { isAnothersLine, keepGuarded, KEPT_HEADING, rewriteLeft, stillLeft, writerTag } from '../../../src/core/sessions/agent-memory-keep.js'
+import { isAnothersLine, keepGuarded, KEPT_HEADING, stillLeft, writerTag } from '../../../src/core/sessions/agent-memory-keep.js'
 
 const RULE = '  - Housekeeping alarms get agent-ack. So do reports that ask nothing of him: a subtask result I handled, an audit he already read.'
 const SO_DO = 'So do reports that ask nothing of him: a subtask result I handled, an audit he already read.'
@@ -38,26 +38,26 @@ function bigFile(extra: string[]): string {
 describe('a rewrite of MEMORY.md', () => {
   it('names a sentence it rewrote away, not one it kept in other words', () => {
     // The 11-27 shape: the line kept its first sentence and lost the second.
-    expect(rewriteLeft(RULE, '  - Housekeeping alarms (watches, status changes) get agent-ack.').dropped).toEqual([SO_DO])
-    expect(rewriteLeft(RULE, RULE.toUpperCase()).dropped).toEqual([])
+    expect(keepGuarded(RULE, '  - Housekeeping alarms (watches, status changes) get agent-ack.').dropped).toEqual([SO_DO])
+    expect(keepGuarded(RULE, RULE.toUpperCase()).dropped).toEqual([])
     // Two lines merged into one, said shorter: kept.
-    expect(rewriteLeft('- The supplier answers by Friday.\n- The supplier is Acme Corp in Ohio.', '- Supplier Acme Corp (Ohio) answers by Friday.').dropped).toEqual([])
+    expect(keepGuarded('- The supplier answers by Friday.\n- The supplier is Acme Corp in Ohio.', '- Supplier Acme Corp (Ohio) answers by Friday.').dropped).toEqual([])
     // A moderate rewording keeps it.
-    expect(rewriteLeft(AUDIT, '- One audit is one message: the final report, never a message per finding.').dropped).toEqual([])
+    expect(keepGuarded(AUDIT, '- One audit is one message: the final report, never a message per finding.').dropped).toEqual([])
     // Chinese text is read by character pairs: "one audit sends only one message, the final report".
-    expect(rewriteLeft('- \u4e00\u6b21\u5ba1\u8ba1\u53ea\u53d1\u4e00\u6761\u6d88\u606f\uff0c\u5c31\u662f\u6700\u540e\u7684\u62a5\u544a\u3002', '- \u522b\u7684\u4e8b\u60c5\u5df2\u7ecf\u5b8c\u6210').dropped).toHaveLength(1)
+    expect(keepGuarded('- \u4e00\u6b21\u5ba1\u8ba1\u53ea\u53d1\u4e00\u6761\u6d88\u606f\uff0c\u5c31\u662f\u6700\u540e\u7684\u62a5\u544a\u3002', '- \u522b\u7684\u4e8b\u60c5\u5df2\u7ecf\u5b8c\u6210').dropped).toHaveLength(1)
     // Headings, table rules and code are never listed.
-    expect(rewriteLeft('# A heading of many words here\n|---|---|\n```\nconst x = one two three\n```', '').dropped).toEqual([])
+    expect(keepGuarded('# A heading of many words here\n|---|---|\n```\nconst x = one two three\n```', '').dropped).toEqual([])
   })
 
   // 2026-11-29 review: shared filler pairs and clause tails let a dropped rule count as kept.
   it('a short rule beside a kept line on the same subject, or a clause after ";", is still named', () => {
-    expect(rewriteLeft('- Audit reports go to the thread as one message. Audit reports never go to the inbox.', '- Audit reports go to the thread as one message.').dropped)
+    expect(keepGuarded('- Audit reports go to the thread as one message. Audit reports never go to the inbox.', '- Audit reports go to the thread as one message.').dropped)
       .toEqual(['Audit reports never go to the inbox.'])
-    expect(rewriteLeft('- So do reports that ask nothing of him.', '- Reports go to the board; nothing that is routine goes to the user.').dropped).toHaveLength(1)
-    expect(rewriteLeft('- Housekeeping alarms get agent-ack; reports asking nothing get it too.', '- Housekeeping alarms get agent-ack.').dropped)
+    expect(keepGuarded('- So do reports that ask nothing of him.', '- Reports go to the board; nothing that is routine goes to the user.').dropped).toHaveLength(1)
+    expect(keepGuarded('- Housekeeping alarms get agent-ack; reports asking nothing get it too.', '- Housekeeping alarms get agent-ack.').dropped)
       .toEqual(['reports asking nothing get it too.'])
-    expect(rewriteLeft('- Send one digest for the whole team today. 2 audits on one day go in one message.', '- Send one digest for the whole team today.').dropped)
+    expect(keepGuarded('- Send one digest for the whole team today. 2 audits on one day go in one message.', '- Send one digest for the whole team today.').dropped)
       .toEqual(['2 audits on one day go in one message.'])
   })
 
@@ -65,7 +65,7 @@ describe('a rewrite of MEMORY.md', () => {
     expect(stillLeft(['One audit is one message: the final report.', 'The gate sticks in the rain.', '(and 3 more)'], '- 2026-11-29: One audit is one message, the final report.'))
       .toEqual(['The gate sticks in the rain.', '(and 3 more)'])
     const many = Array.from({ length: 20 }, (_, i) => `- Rule number ${i} about bed ${i} watering on day ${i}.`).join('\n')
-    const left = rewriteLeft(many, '# empty').dropped
+    const left = keepGuarded(many, '# empty').dropped
     expect(left).toHaveLength(12)
     expect(left[11]).toBe('(and 9 more)')
   })
@@ -76,7 +76,7 @@ describe('a rewrite of MEMORY.md', () => {
     // The compaction: drops the 20 compost notes for one line, keeps the first sentence of RULE, loses AUDIT.
     const after = bigFile(['  - Housekeeping alarms get agent-ack.'])
       .split('\n').filter((l) => !l.startsWith('- Note ')).concat('- Compost bins 0 to 19 were turned and logged; see the sheet.').join('\n')
-    const left = rewriteLeft(before, after).dropped
+    const left = keepGuarded(before, after).dropped
     expect(left).toContain(SO_DO)
     expect(left).toContain('One audit = one message: the final report, never one per finding.')
     // The notes it folded into one line are listed too (each is a sentence that left), capped.
@@ -95,29 +95,19 @@ describe('a rewrite of MEMORY.md', () => {
     // Only right after the date: "(by the way)" later in a line is no writer.
     expect(isAnothersLine('- 2026-11-29: the gate sticks (by the way) in the rain.')).toBe(false)
     expect(isAnothersLine('- The user said the fence can wait until spring.')).toBe(false)
-    expect(rewriteLeft(`${other}\n${RULE}\n- His words: "never water the roses at noon".`, '# empty').guarded).toEqual([other])
-  })
-
-  // The team guidance's reader (org/reflection/guidance-lost.ts) asks for `whole`: there a line quoting him is guarded too.
-  it('with `whole`, a line quoting him is kept only while each of its quotes stays word for word', () => {
-    const a = '- Paint (03-12): "keep the blue paint on the north gate fence"'
-    const b = '- Gate (03-14): "paint the north gate fence blue again in spring"'
-    expect(rewriteLeft(`${a}\n${b}`, b, true).guarded).toEqual([a])
-    expect(rewriteLeft(a, '- We will not keep the blue paint on the north gate fence shut.', true).guarded).toEqual([a])
-    expect(rewriteLeft('- The user said the fence waits.', '* The user said the fence waits', true).guarded).toEqual([])
-    expect(rewriteLeft('- Status: "waiting on review"', '', true).guarded).toEqual([])
+    expect(keepGuarded(`${other}\n${RULE}\n- His words: "never water the roses at noon".`, '# empty').kept).toEqual([other])
   })
 
   it('a line the user appended is kept word for word, its bullet and end mark aside', () => {
     const own = '- 2026-11-29 (by the user): Keep the blue paint on the gate.'
-    expect(rewriteLeft(own, '- 2026-11-29 (by the user): keep the blue paint, gate too.').guarded).toEqual([own])
-    expect(rewriteLeft(own, '* 2026-11-29 (by the user): Keep the blue paint on the gate').guarded).toEqual([])
+    expect(keepGuarded(own, '- 2026-11-29 (by the user): keep the blue paint, gate too.').kept).toEqual([own])
+    expect(keepGuarded(own, '* 2026-11-29 (by the user): Keep the blue paint on the gate').kept).toEqual([])
   })
 
   it('a guarded line rewritten without its mark is still guarded; one kept with its mark is not', () => {
     const other = '- 2026-11-29 (by the Walnut VP): One audit is one message: the final report.'
-    expect(rewriteLeft(other, '- One audit is one message: the final report.').guarded).toEqual([other])
-    expect(rewriteLeft(other, `# Rules\n${other}`).guarded).toEqual([])
+    expect(keepGuarded(other, '- One audit is one message: the final report.').kept).toEqual([other])
+    expect(keepGuarded(other, `# Rules\n${other}`).kept).toEqual([])
   })
 
   it('a rewrite nobody confirmed keeps its guarded lines under one heading, and names the rest', () => {

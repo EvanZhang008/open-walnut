@@ -9,7 +9,7 @@
  * sessions of the projects it leads, a Director's the tasks below it. At most ORG_RULES_MAX of each, each
  * at most ORG_RULE_CHARS_MAX characters, held by the server at
  * every write (org-rules-store.ts); never rewritten, merged or compacted by Walnut. Team guidance
- * (reflection/records.ts) is the other list a session reads: lessons the reflection writes itself.
+ * (reflection/guidance-file.ts) is the other list a session reads: lessons the node wrote in its reflection.
  *
  * The file is Markdown the user may read and edit as a note (`org-rules.md` in the node's artifacts
  * folder). Who wrote an item and when rides in an HTML comment after it, never shown to a session.

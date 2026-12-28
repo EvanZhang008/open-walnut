@@ -12,7 +12,7 @@ import ts from 'typescript'
 import { loadSources } from '../helpers/source-files.js'
 
 const HELPER = 'src/utils/remove-tree.ts'
-const COPIES = ['scripts/lib/rollback-data-check.mjs', 'scripts/reflection-replay.mjs']
+const COPIES = ['scripts/lib/rollback-data-check.mjs']
 
 const REMOVERS = new Set(['rm', 'rmSync', 'rmdir', 'rmdirSync'])
 const NODE_FS = /^(?:node:)?fs(?:\/promises)?$/

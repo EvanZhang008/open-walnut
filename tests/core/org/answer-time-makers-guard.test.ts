@@ -46,9 +46,6 @@ const MAKERS: Readonly<Record<string, Kind>> = {
   'thread-handed-on.ts handOffHold': KIND.kept,
   'thread-handed-result.ts withResultOf': KIND.kept,
   'thread-answer-ack.ts answerMark': KIND.kept,
-  'reflection/candidates.ts taskCandidates': KIND.kept,
-  'reflection/candidates.ts threadCandidates': KIND.kept,
-  'reflection/inputs.ts threadsFromRecords': KIND.kept,
 }
 
 /** A function that returns an answer, a literal typed as one, or a literal under an `answer` key (a type's `text: string;` is no literal). */

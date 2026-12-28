@@ -120,7 +120,6 @@ describe("a person's row holds only his words", () => {
   const NOT_AN_AGENT_READER: Record<string, string> = {
     'src/core/session-projection.ts': 'builds the rows (sentBy, personText): the route and every reader below read them',
     'src/core/sessions/turn-end-transcript.ts': 'the route\'s own read of the projection, answered through the ops above',
-    'src/core/org/reflection/context.ts': 'reads his part itself: personText of a person\'s row (context.ts)',
   }
 
   it('every server reader of the projection passes its rows through hisRowsOwn, or says why it needs not', () => {

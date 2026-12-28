@@ -441,7 +441,6 @@ const NOT_A_REPLY_ROW: Record<string, string> = {
   'src/model/micro-agent.ts': 'messages sent to a model, not rows for a person',
   'src/model/providers/adapter-ollama.ts': 'messages sent to a model, not rows for a person',
   'src/model/providers/adapter-openai.ts': 'messages sent to a model, not rows for a person',
-  'src/core/org/reflection/context.ts': 'a reflection\'s reading of thread answers, sent to a model',
   'src/providers/claude-code-session.ts': 'a type of the CLI\'s own stream lines',
 }
 

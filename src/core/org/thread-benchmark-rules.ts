@@ -25,7 +25,7 @@
  *              thread_create from "chat" (OrgThread.chatOpenedBy, thread-explicit-open.ts);
  *   chatJoins  his chat-only threads the node's session joined into another with no record left
  *              (thread-chat-first.ts joinTurn, `record: false`): read from the target's `wasBy`;
- *   upsetWords his messages of the day whose words may read upset (reflection/signals.ts: a word
+ *   upsetWords his messages of the day whose words may read upset (frustration-words.ts: a word
  *              list that picks candidates, false hits among them).
  * `open` is the node's open threads at the time of the count. The verdict (dayVerdict) says in one
  * word whether the day's threads were too many, too few, both or reasonable, from these numbers
@@ -38,7 +38,8 @@
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import type { ChatKept } from './thread-chat-kept.js';
 import { openedOf } from './thread-merged-record.js';
-import { isFrustrated, parseCardAnswer } from './reflection/signals.js';
+import { isFrustrated } from './frustration-words.js';
+import { parseCardAnswer } from '../user-status.js';
 import { wordsKey } from './thread-question.js';
 import { asksToClose, quotedSentences } from './thread-close-ask.js';
 

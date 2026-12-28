@@ -50,7 +50,7 @@ const QUESTION: Record<string, readonly string[]> = {
     'core/sessions/card-answered.ts', 'core/sessions/card-end.ts', 'web/routes/org-threads-v1.ts',
   ],
   'his screens: a task with a question open reads Needs you there': [
-    'core/action-needed.ts', 'core/board-status-facts.ts', 'core/human-inbox/item-status.ts', 'core/org/morning-report.ts', 'core/org/node-view-compute.ts', 'core/org/reflection/candidates.ts',
+    'core/action-needed.ts', 'core/board-status-facts.ts', 'core/human-inbox/item-status.ts', 'core/org/morning-report.ts', 'core/org/node-view-compute.ts',
     'core/org/team-news.ts', 'core/sessions/brief.ts', 'core/sessions/brief-fresh.ts', 'core/sessions/brief-source.ts', 'core/task-lines.ts', 'core/worker-status.ts', 'core/task-deliverable.ts',
     'core/sessions/related-open-tasks.ts', 'web/routes/quick-people.ts',
   ],

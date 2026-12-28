@@ -4,8 +4,8 @@
  * absurd"). One node's guidance.md had grown to 41 lines and 15.6 KB, lines up to 900 characters, of
  * which the sessions read only the first 3,600 characters (its first 6 lines), and every session start
  * and compaction carried about 4,500 tokens of it. The guidance is now a short list of GENERAL rules:
- * a line states the rule its cases share in one sentence, and the reflection generalizes and merges
- * lines (guidance-merge.ts, guidance-compact.ts) to stay inside this budget however many lessons arrive.
+ * a line states the rule its cases share in one sentence. The node writes it itself, and is told each night
+ * how much of it the sessions read (nightly.ts).
  *
  * The three numbers are tied (tests/core/hints/team-guidance-hint.test.ts holds the invariant):
  *   GUIDANCE_LINES_MAX lines of half GUIDANCE_LINE_MAX all show in the tightest hint (one that also names
@@ -17,21 +17,14 @@
 export const GUIDANCE_TEXT_ROOM = 1800;
 /** With org skills to name, the guidance leaves them at least this much of the room: lessons come first. */
 export const GUIDANCE_SKILLS_ROOM_MIN = 300;
-/** A line the reflection writes or rewrites is at most this long: one sentence of a general rule. */
+/** A usual line, one sentence of a general rule: what the rooms here are measured by. */
 export const GUIDANCE_LINE_MAX = 160;
 /**
- * The most characters a rewrite of `old` may take: GUIDANCE_LINE_MAX, or as many as the longest line it replaces when
- * that one is longer already. A node's own lines run to 270 characters and more, and none of them can take a lesson in
- * at 160 without losing a limit (2026-12-22: every merge of a full file failed so, and its lessons waited). A rewrite
- * still never grows such a line. Pure.
- */
-export const lineMaxFor = (old: readonly string[]): number => Math.max(GUIDANCE_LINE_MAX, ...old.map((t) => t.length));
-/**
- * Characters of the hint the newest lessons waiting for a place have to themselves (guidance-waiting.ts), only while
- * some wait: a lesson is read from the pass it was learned, not from the day a line can take it (2026-12-23).
+ * Characters of the hint the newest lessons waiting for a place have to themselves (guidance-file.ts
+ * parseWaiting), only while some wait.
  */
 export const GUIDANCE_WAITING_ROOM = 320;
-/** Lines guidance.md holds: past it a new lesson is merged into the closest line instead of added. */
+/** Lines of that length the hint shows. */
 export const GUIDANCE_LINES_MAX = 15;
 
 /**
@@ -39,8 +32,7 @@ export const GUIDANCE_LINES_MAX = 15;
  * (2026-12-19, Walnut VP: "引他原话的行不算进 1,800 字的上限", with a cap of their own so a node that keeps quoting
  * him does not grow the hint without end). His words are never said shorter by anyone but him, and on a lead's live
  * file three such lines, 891 characters, left the other eight 453 over: the last lesson, line 11, reached no session.
- * A quoted line past this room is cut from the hint and the node is told (guidance-tidy.ts tellQuotedOver), never
- * cut silently.
+ * A quoted line past this room is cut from the hint and the node is told (nightly.ts), never cut silently.
  */
 export const GUIDANCE_QUOTED_ROOM = 1200;
 

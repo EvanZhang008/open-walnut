@@ -78,7 +78,6 @@ const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-open-tags.ts cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back',
   'src/core/org/thread-requests-replies.ts placedUnder': 'the step `placed`, asked for by hand from a list: a reply filed under the wrong Request goes under the message it answers, and the copy of its words with it, only where that message has none',
   'src/core/org/thread-reworded-list.ts reworded': 'the step `reword`, asked for by hand from a list: a few named words of an answer already there, where its message is given the same (its time and mark of being filed go with it)',
-  'src/core/org/reflection/candidates.ts languageStep': 'a reflection signal quotes the answer; it is never stored on a message',
   'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored; it keeps the part mark',
 }
 /** The code that keeps threads and their messages. */
@@ -166,7 +165,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-open-tags.ts cleanMessage': 'takes a raw opening tag off the stored words as it reads them, never new words and nothing written back',
     'src/core/org/thread-requests-replies.ts placedUnder': 'moves the copy of a moved reply\'s words to the message it answers, never onto one that has an answer',
     'src/core/org/thread-reworded-list.ts reworded': 'puts a few named words of the stored answer otherwise, asked for by hand from a list, as in the message it is a copy of: never another answer',
-    'src/core/org/reflection/candidates.ts languageStep': 'quotes the answer in a signal, never stored',
     'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored',
   }
   const ASKS_REPLACE: Record<string, string> = {
@@ -286,7 +284,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/organize/close.action.ts closeStay': 'the options waitsOnHim reads (tasks by id): not a thread\'s list',
     'src/core/org/organize/guards.ts decisionHold': 'the options waitsOnHim reads (tasks by id): not a thread\'s list',
     'src/core/org/own-card-asks.ts ownCardsBeside': 'a card\'s own list, read for whether its words may be told (mayRead): stored nowhere',
-    'src/core/org/reflection/inputs.ts threadsFromRecords': 'a read copy for reflection, never stored',
     'src/core/org/thread-ack-outcome.ts ackOutcome': 'what an acknowledged card waits on: not a thread\'s list',
     'src/core/org/thread-ack.ts settleKnown': 'the steps a Known card takes: not a thread\'s list',
     'src/core/org/thread-ack.ts withAwaits': 'the waits a read shows: not a thread\'s list',

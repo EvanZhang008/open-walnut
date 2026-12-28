@@ -44,7 +44,7 @@ const SOURCES: Record<string, Entry> = {
   'pr-watch': { why: 'a watched pull request moved: news to act on, not a check of threads or report' },
   'change-watch': { why: 'a watched change moved: news to act on, not a check of threads or report' },
   ORG_START_SOURCE_NAME: { why: 'starts Main or a lead: its first turn, never a check' },
-  'org-reflection': { why: 'corrects a session for a bad decision: the session answers the correction' },
+  'org-reflection': { why: 'asks a lead to reflect on its team\'s day: work it does, never a check' },
 }
 
 /** The entries of a `new Set([...])` literal named `name` in `file`: quoted strings, or a constant's name. */

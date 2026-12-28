@@ -14,7 +14,7 @@ WALNUT_HOME/artifacts/
   nodes/<taskId>/notes/*.md               its memory folder (Walnut's moved prompt blocks, its own notes)
   nodes/<taskId>/MEMORY.md                its MEMORY.md (node-memory.ts)
   nodes/<taskId>/guidance.md              the team guidance its reflection writes
-  nodes/<taskId>/reflections/<date>.md    its reflection's day records
+  nodes/<taskId>/reflections/<date>-his-words.md  what he wrote to its team that day
   nodes/<taskId>/drawings/                its drawings (drawingsDirOf)
   shared/notes/*.md, shared/drawings/     what belongs to no one task
   .moved.json, .backup/<stamp>/           the move's record and the whole of what it started from

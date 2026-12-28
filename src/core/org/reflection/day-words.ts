@@ -1,0 +1,105 @@
+/**
+ * Everything the user wrote to the team of a node since its last nightly note, for the node itself to read: every
+ * message, in his words, by task. Nothing picks or judges them. No word list and no second model can tell which of
+ * them says something went wrong: only the node knows what it asked of its team (the user, 2026-12-28: "only you know
+ * what you want to do"), and a day of his is short enough to read whole (2 to 400 messages, all tasks together).
+ *
+ * His words are read where they are filed: on the task (user-asks.ts) and in its Threads (threads-store.ts). One
+ * message filed in both is listed once.
+ */
+import type { Task } from '../../types.js';
+import { log } from '../../../logging/index.js';
+import { maskSecrets } from '../../diagnostics/redact.js';
+import { parseCardAnswer } from '../../user-status.js';
+import { dutyOn } from '../duties/node-duties.js';
+import { managedTasks } from './team.js';
+
+/** One message longer than this is cut, naming its task: a pasted log is not his words. */
+export const MESSAGE_MAX = 2000;
+/** The same words on a task and in its Threads this close together are one message. */
+const SAME_MESSAGE_MS = 2 * 60_000;
+/** A letter's answer is filed in its thread without the send's id, and reaches the task when it is delivered. */
+const KEYLESS_COPY_MS = 24 * 3600_000;
+
+/** One message of his. `ids`: its record's id and the send's own, of every copy, so it is known again; `about`: the letter it answers. */
+export interface HisMessage { ids: string[]; at: string; text: string; key?: string; images?: string[]; thread?: string; about?: string }
+export interface TaskWords { task: Pick<Task, 'id' | 'title'>; own: boolean; messages: HisMessage[] }
+
+export interface WordsDeps {
+  readMessages: (taskId: string) => Promise<HisMessage[]>;
+  readThreads: (taskId: string) => Promise<Array<{ title: string; messages: HisMessage[] }>>;
+}
+
+const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+/** A stored message (UserAsk, ThreadMessage) as listed; a malformed one is left out. Pure. */
+export function messageOf(raw: unknown): HisMessage[] {
+  const m = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const images = Array.isArray(m.images) ? m.images.filter(str) : [];
+  // A picture alone is a message: he often complains with a screenshot.
+  if (!str(m.id) || !str(m.at) || (!str(m.text) && !images.length)) return [];
+  return [{
+    ids: [m.id, ...(str(m.key) ? [m.key] : [])], at: m.at, text: str(m.text) ? m.text : '',
+    ...(str(m.key) ? { key: m.key } : {}), ...(images.length ? { images } : {}), ...(str(m.about) ? { about: m.about } : {}),
+  }];
+}
+
+/** One task's messages after `since` that `listed` does not hold, oldest first, each once. Pure. */
+export function mergeMessages(onTask: readonly HisMessage[], threads: ReadonlyArray<{ title: string; messages: readonly HisMessage[] }>, since: string, listed: ReadonlySet<string> = new Set()): HisMessage[] {
+  // The thread's copy leads: it says which subject his words were about.
+  const all = [...threads.flatMap((t) => t.messages.map((m) => ({ ...m, thread: t.title }))), ...onTask].filter((m) => m.at > since);
+  const out: HisMessage[] = [];
+  for (const m of all) {
+    const same = out.find((o) => (m.key && o.key ? m.key === o.key
+      : o.text === m.text && String(o.images ?? '') === String(m.images ?? '') && Math.abs(Date.parse(o.at) - Date.parse(m.at)) < (m.key || o.key ? KEYLESS_COPY_MS : SAME_MESSAGE_MS)));
+    if (!same) out.push({ ...m, ids: [...m.ids] });
+    else { same.ids.push(...m.ids); if (m.about) same.about ??= m.about; }
+  }
+  return out.filter((m) => !m.ids.some((id) => listed.has(id))).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * What he wrote since `since`, and no note listed yet, to the node and to each task it manages, most messages first, the node's own chat last.
+ * A task under another node that reflects is left to that node, so one message is read by one lead.
+ */
+export async function wordsOfTeam(node: Task, all: readonly Task[], since: string, deps: WordsDeps, nowMs: number, listed: ReadonlySet<string> = new Set()): Promise<{ words: TaskWords[]; unread: Array<{ id: string; title: string }> }> {
+  const reflects = (t: Task) => t.id !== node.id && t.phase !== 'COMPLETE' && dutyOn(t, 'reflection');
+  const managed = managedTasks(node, all, nowMs);
+  const covered = new Set(managed.filter(reflects).flatMap((r) => [r.id, ...managedTasks(r, all, nowMs).map((t) => t.id)]));
+  const out: TaskWords[] = [];
+  const unread: Array<{ id: string; title: string }> = [];
+  for (const task of [...managed.filter((t) => !covered.has(t.id) && t.id !== node.id), node]) {
+    let messages: HisMessage[];
+    try { messages = mergeMessages(await deps.readMessages(task.id), await deps.readThreads(task.id), since, listed); } catch (err) {
+      // One broken file never holds back the rest: nothing of it counts as listed, so a later note has it.
+      log.task.warn('reflection: a task\'s messages could not be read', { nodeId: node.id, taskId: task.id, error: err instanceof Error ? err.message : String(err) });
+      unread.push({ id: task.id, title: task.title });
+      continue;
+    }
+    if (messages.length) out.push({ task: { id: task.id, title: task.title }, own: task.id === node.id, messages });
+  }
+  return { words: out.sort((a, b) => Number(a.own) - Number(b.own) || b.messages.length - a.messages.length), unread };
+}
+
+/** A time to the minute, still a full ISO time: the node copies it into what it files. */
+const minuteOf = (iso: string): string => `${iso.slice(0, 16)}Z`;
+
+const oneMessage = (m: HisMessage, taskId: string): string => {
+  const card = parseCardAnswer(m.text);
+  const words = maskSecrets(card?.words ?? m.text).trim();
+  const cut = words.length > MESSAGE_MAX ? `${words.slice(0, MESSAGE_MAX)} [cut: ${words.length - MESSAGE_MAX} more characters in task ${taskId}]` : words;
+  return [
+    `- ${minuteOf(m.at)}${m.thread ? ` in the thread "${m.thread}"` : ''}${m.about ? ` answering the letter "${m.about}"` : ''}: ${cut.replace(/\n/g, '\n  ') || '(a picture alone)'}`,
+    ...(card ? [`  (his answer to: ${maskSecrets(card.ask).replace(/\s+/g, ' ').slice(0, 300)})`] : []),
+    ...(m.images?.length ? [`  pictures: ${m.images.join(', ')}`] : []),
+  ].join('\n');
+};
+
+/** The file the node reads. Pure. */
+export function renderWords(nodeName: string, until: string, words: readonly TaskWords[]): string {
+  return [
+    `# What the user wrote to ${nodeName}'s team, up to ${minuteOf(until)}`,
+    '', 'Every message of his since the last note, by task, in his own words, times in UTC. Nobody picked or judged them.',
+    ...words.flatMap((w) => ['', `## ${w.task.title} (${w.task.id})${w.own ? ', your own chat' : ''}`, '', ...w.messages.map((m) => oneMessage(m, w.task.id))]),
+    '',
+  ].join('\n');
+}

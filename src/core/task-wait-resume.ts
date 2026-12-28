@@ -93,7 +93,7 @@ const INTERRUPTING_SEND_SOURCES: ReadonlySet<string> = new Set([
   'topic',         // topics/topic-delivery.ts: a group chat the task is in woke it
   'idle-compact',  // sessions/idle-compaction.ts: a quiet turn, which moves no phase anyway
   'context-compact', // sessions/context-full-recovery.ts: the same quiet /compact, for a full context
-  'org-reflection', // org/reflection: a correction, a held correction, a tidy or align note (2026-11-25: one ended a parked lead's wait)
+  'org-reflection', // org/reflection: the nightly note to a lead (2026-11-25: one ended a parked lead's wait)
   'direction-notice', // org/direction-notice.ts: another leader directed a worker of this leader; it asks nothing
 ]);
 

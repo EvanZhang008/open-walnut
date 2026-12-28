@@ -264,7 +264,6 @@ describe('every match of a thread message against a chat row goes through the on
   const PERSON_READERS: Record<string, string> = {
     'src/core/org/thread-row-words.ts hisWordsInRow': 'the one reading of his words in a row',
     'src/core/org/thread-row-words.ts peeled': 'the peel both sides of the match take',
-    'src/core/org/reflection/context.ts toTurns': 'the reflection\'s turns: his words for its judge, never matched to a thread message',
   }
   it('no other code of the threads reads a row\'s person fields or its text without context', () => {
     expect(sites(/\.(?:personText|textWithoutContext)\b/g).filter((s) => s.startsWith('src/core/org/'))).toEqual(Object.keys(PERSON_READERS).sort())
@@ -317,7 +316,6 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-answer-reach.ts': 'how far back a read reached: the oldest row\'s time only, never a row\'s words',
     'src/core/org/thread-answer-row-cache.ts': 'keeps the rows a read paged back through for the next read: their times and places, never a row\'s words',
     'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
-    'src/core/org/reflection/context.ts': 'the reflection\'s turns, for its judge: never matched to a thread message',
     'src/core/org/turn-lines-durable.ts': 'a late turn\'s own reply rows from the transcript, by the turn rule: never matched to a thread message',
   }
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
@@ -332,15 +330,6 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-answers.ts letterAnswers': [2, 'his letter message against the letter\'s own turns (the inbox store), not a chat row'],
     'src/core/org/reply-thread-index.ts readIndex': [1, 'the head of an answer kept on a message'],
     'src/core/org/reply-thread-index.ts resolveReplyThreads': [1, 'the node\'s reply row against the answer kept from it, never his words'],
-    'src/core/org/reflection/context.ts toTurns': [2, 'a row\'s words into a turn for the judge'],
-    'src/core/org/reflection/context.ts repliesOf': [1, 'a reply kept, or left out when it has no word for him'],
-    'src/core/org/reflection/context.ts shape': [2, 'turns clipped and counted'],
-    'src/core/org/reflection/context.ts clipped': [2, 'turns clipped'],
-    'src/core/org/reflection/context.ts lastAssistantBefore': [1, 'a turn\'s text returned'],
-    'src/core/org/reflection/context.ts renderTurns': [1, 'turns written out'],
-    'src/core/org/reflection/context.ts threadTurns': [2, 'thread messages into turns'],
-    'src/core/org/reflection/context.ts threadLater': [4, 'answers kept once each, answer against answer'],
-    'src/core/org/reflection/context.ts splitCardAnswers': [1, 'a card answer split into its ask and his words'],
     'src/core/org/turn-lines-durable.ts textOf': [1, 'a reply row\'s words as the session wrote them, its lines in place'],
   }
 

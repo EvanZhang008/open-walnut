@@ -6,6 +6,8 @@
  *                                          stale = guards to check and no run of them lately (the run missed it)
  *   GET   /org/nodes/:id/pains           → { file, markdown, entries, guardRun }   entries carry `shown`, the status as read
  *   POST  /org/nodes/:id/pains { entries } → { added, kept, refused }   pains written elsewhere added; an id already there is kept
+ *   POST  /org/nodes/:id/pains { complaint: { same_as?, title, kind?, scope?, quote: { at, text, taskId?, threadId?, images? }, rootCause?, rule?, owner?, habit? } }
+ *                                          → { id, isNew }   one complaint of the user's, as the node read it
  *   PATCH /org/nodes/:id/pains/:painId { title?, rootCause?, rule?, test?, owner?, guard?, status?, scope?, note? } → { entry }
  *                                          (409 registry_unreadable: pains.json does not parse; it is never written over)
  *                                          the task that fixes a pain writes its rule, its guard test and itself here;
@@ -70,9 +72,19 @@ orgPainsV1Router.post('/org/nodes/:id/pains', async (req: Request, res: Response
     primaryOnly('Pains are added')
     const node = await nodeOf(String(req.params.id))
     await nodeCaller(req)
-    const entries = (req.body ?? {}).entries
-    if (!Array.isArray(entries)) throw new OrgError('bad_input', 400, 'entries is a list of pains (pains.ts PainEntry).')
-    const { importPains } = await import('../../core/org/reflection/pain-record.js')
+    const { complaint, entries } = (req.body ?? {}) as { complaint?: unknown; entries?: unknown }
+    const { fileComplaint, importPains } = await import('../../core/org/reflection/pain-record.js')
+    if (complaint !== undefined) {
+      const { reportOf } = await import('../../core/org/reflection/pains.js')
+      const store = await import('../../core/org/reflection/pains-store.js')
+      const report = reportOf(complaint)
+      if (!report) throw new OrgError('bad_input', 400, 'complaint needs a title and quote { at, text }: his words and when he wrote them.')
+      const read = await store.readPainsFile(node.id)
+      if (report.sameAs && read.state === 'ok' && !read.entries.some((e) => e.id === report.sameAs)) throw new OrgError('not_found', 404, `No pain ${report.sameAs} in ${node.title}'s registry: leave same_as out for a new one.`)
+      res.json(await fileComplaint(node.id, node.title, report, Date.now()))
+      return
+    }
+    if (!Array.isArray(entries)) throw new OrgError('bad_input', 400, 'entries is a list of pains (pains.ts PainEntry), or send one complaint.')
     res.json(await importPains(node.id, node.title, entries, Date.now()))
   } catch (err) {
     fail(res, next, err)
@@ -115,7 +127,7 @@ orgPainsV1Router.patch('/org/nodes/:id/pains/:painId', async (req: Request, res:
       set('test', b.test, (o) => (textOr(o.file, 300) && textOr(o.name, 300) ? { file: textOr(o.file, 300)!, name: textOr(o.name, 300)! } : undefined))
       set('owner', b.owner, (o) => (textOr(o.taskId, 128) ? { taskId: textOr(o.taskId, 128)!, title: textOr(o.title, 200) ?? '' } : undefined))
       // Where a guard outside this repo lives, or that the daily audit guards a rule no code can (pains.ts PainGuard).
-      // Taking the guard away asks for a test: the evening's reading does not say otherwise (pain-coverage.ts).
+      // Taking the guard away asks for a test.
       if (b.guard === null) { delete next.guard; next.habit = false }
       else if (b.guard !== undefined) {
         const g = p.guardOf(b.guard)

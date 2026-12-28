@@ -39,7 +39,6 @@ vi.mock('../../src/core/host-model-catalog.js', () => ({
 import { sendMessage } from '../../src/model/model.js'
 import { askAgainOnRefusal, ModelRefusedError } from '../../src/model/refusal-fallback.js'
 import { buildArgs, refusalOfLine } from '../../src/model/providers/adapter-claude-cli.js'
-import { callModelDefault } from '../../src/core/org/reflection/judge.js'
 
 let dir = ''
 const models = () => fs.readFileSync(path.join(dir, 'models.log'), 'utf8').split('\n').filter(Boolean)
@@ -53,7 +52,6 @@ beforeAll(() => {
 const fs = require('node:fs'); const path = require('node:path'); const dir = ${JSON.stringify(dir)}
 const argv = process.argv.slice(2); const i = argv.indexOf('--model'); const model = i >= 0 ? argv[i + 1] : 'opus'
 fs.appendFileSync(path.join(dir, 'models.log'), model + '\\n')
-fs.appendFileSync(path.join(dir, 'bare.log'), [argv.includes('--strict-mcp-config'), process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS === '1', process.env.DISABLE_PROMPT_CACHING === '1'].join() + '\\n')
 const refused = fs.readFileSync(path.join(dir, 'refuse.txt'), 'utf8').split(',').filter(Boolean).some((m) => model.includes(m))
 const stopped = fs.existsSync(path.join(dir, 'stop.txt')) && fs.readFileSync(path.join(dir, 'stop.txt'), 'utf8').split(',').filter(Boolean).some((m) => model.includes(m))
 const broken = fs.existsSync(path.join(dir, 'broken.txt')) && fs.readFileSync(path.join(dir, 'broken.txt'), 'utf8').split(',').filter(Boolean).some((m) => model.includes(m))
@@ -118,14 +116,6 @@ describe('a refused one-shot call', () => {
     refuse('')
     expect(text(await sendMessage(ask))).toContain('answered on opus')
     expect(models()).toEqual(['opus'])
-  })
-
-  it("the reflection's model call answers through the fallback: the judge reads a verdict, not a failed call", async () => {
-    refuse('opus')
-    const raw = await callModelDefault()('Judge the turn.', 'TASK: x', 'task-1')
-    expect(JSON.parse(raw)).toEqual({ verdict: 'no_issue', why: 'answered on global.anthropic.claude-fable-5-2[1m]' })
-    // Both calls went out self-contained: no MCP servers, no memory files, no prompt cache write.
-    expect(fs.readFileSync(path.join(dir, 'bare.log'), 'utf8').trim().split('\n').slice(-2)).toEqual(['true,true,true', 'true,true,true'])
   })
 })
 

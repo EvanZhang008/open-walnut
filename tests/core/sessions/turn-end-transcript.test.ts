@@ -208,7 +208,6 @@ describe('turnEndTranscript', () => {
 const BUILDERS: Record<string, string> = {
   'src/core/session-projection.ts': 'the builder itself',
   'src/core/sessions/turn-end-transcript.ts': 'the one shared turn-end read, and the thread answers\' pages (answerPage: the same short tail, bounded older windows)',
-  'src/core/org/reflection/context.ts': 'the reflection duty reads a chat for its report, once per run',
   'src/core/routines/offline-run.ts': 'a routine run reads the whole conversation it ran (full)',
   'src/web/routes/api-v1.ts': 'answers a client that asked for the transcript',
   'src/web/routes/session-transcript-relay.ts': 'answers the companion\'s relay for a client',

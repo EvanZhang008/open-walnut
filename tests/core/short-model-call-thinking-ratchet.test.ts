@@ -79,6 +79,6 @@ describe('a short model call says whether its answer needs thinking', () => {
     const direct = tsFiles(join(SRC, 'core', 'org'))
       .filter((path) => /\bsendMessage\(/.test(readFileSync(path, 'utf8')))
       .map((path) => relative(ROOT, path)).sort()
-    expect(direct).toEqual(['src/core/org/avatars/avatar-store.ts', 'src/core/org/reflection/judge.ts'])
+    expect(direct).toEqual(['src/core/org/avatars/avatar-store.ts'])
   })
 })

@@ -15,7 +15,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-guidance-kept'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { GUIDANCE_TEXTS_KEPT, GUIDANCE_TEXT_KEPT_MAX_BYTES, _resetGuidanceTextsForTest, guidanceFileOf, readGuidance, readGuidanceKept } from '../../../src/core/org/reflection/records.js'
+import { GUIDANCE_TEXTS_KEPT, GUIDANCE_TEXT_KEPT_MAX_BYTES, _resetGuidanceTextsForTest, guidanceFileOf, readGuidance, readGuidanceKept } from '../../../src/core/org/reflection/guidance-file.js'
 import { _setStampSettledForTest } from '../../../src/core/file-stamp.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -151,7 +151,7 @@ describe('guard: only the hint a send shows reads the kept guidance', () => {
       }
     }
     for (const top of ['src', 'scripts', 'packages', 'web/src']) walk(top)
-    expect(found.sort()).toEqual(['src/core/org/reflection/records.ts', 'src/core/org/reflection/team-guidance-hint.ts'])
+    expect(found.sort()).toEqual(['src/core/org/reflection/guidance-file.ts', 'src/core/org/reflection/team-guidance-hint.ts'])
     const hint = fs.readFileSync(path.join(ROOT, 'src/core/org/reflection/team-guidance-hint.ts'), 'utf-8')
     expect(hint.match(/\breadGuidanceKept\(/g)).toHaveLength(1)
     expect(hint).not.toMatch(/\b(addGuidance|writeGuidance|withFileLock)\b|fsp?\.writeFile/)

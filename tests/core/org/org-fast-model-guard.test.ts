@@ -14,8 +14,6 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const ORG = path.join(ROOT, 'src/core/org')
 /** Files that call a model on their own path, and why. */
 const OWN_CALL: Record<string, string> = {
-  'reflection/judge.ts': 'the reflection judge uses the main model, not the fast one',
-  'reflection/pipeline.ts': 'wires the reflection judge (callModelDefault), the main model',
   'avatars/avatar-store.ts': 'an image model makes the avatar',
 }
 

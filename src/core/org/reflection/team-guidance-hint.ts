@@ -2,12 +2,12 @@
  * Team guidance reaches the sessions a node manages (2026-11-19, the user's lead, for the user:
  * "the sessions under a VP read it when they start and after every compaction"): the built-in
  * message hint `team-guidance` (hints/hint-registry.ts) carries the guidance lines of the task's
- * manager (team.ts managerOf), written by its reflection (records.ts). A session whose manager
+ * manager (team.ts managerOf), which the manager writes itself (nightly.ts). A session whose manager
  * has none hears nothing. Read on the hint's own triggers only, never every turn.
  *
  * The same hint names the org's skills to a session that is no org node (2026-11-19: the org skill
  * registry reached only Main and the VPs, which read its index in their own read-back; a worker had
- * no way to know a skill the reflection wrote for it): one line a skill, read whole with
+ * no way to know a skill written for it): one line a skill, read whole with
  * agent_skill_read.
  *
  * The hint's room is 1,800 characters (2026-11-30): at 3,600 a node's guidance had grown to 41 lines and
@@ -18,13 +18,13 @@
  * Lines quoting the user's own words have a room of their own beside it (GUIDANCE_QUOTED_ROOM, 2026-12-19, Walnut
  * VP: "引他原话的行不算进 1,800 字的上限"): nobody but him may say them shorter, and on a lead's live file three of
  * them left its other lines 453 over, so its last lesson reached no session. A quoted line past that room is left
- * out of the hint, counted in the pointer, and the node is told (guidance-tidy.ts tellQuotedOver).
+ * out of the hint, counted in the pointer, and the node is told (nightly.ts).
  */
 import type { Task } from '../../types.js';
 import { screenDocumentForPrompt } from '../../memory-safety.js';
 import { isPureLeader } from '../pure-leader.js';
 import { GUIDANCE_FOR_LEADS } from '../source-check.js';
-import { guidanceFileOf, readGuidanceKept, readWaitingKept } from './records.js';
+import { guidanceFileOf, readGuidanceKept, readWaitingKept } from './guidance-file.js';
 import { GUIDANCE_WAITING_ROOM as WAITING_ROOM, GUIDANCE_QUOTED_ROOM as QUOTED_ROOM, GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM, quotesSomeone } from './guidance-budget.js';
 
 export interface TeamGuidanceState {
@@ -32,7 +32,7 @@ export interface TeamGuidanceState {
   node?: string;
   lines: string[];
   file?: string;
-  /** Lessons that wait for a place in the lines, newest first (guidance-waiting.ts): the newest are read already. */
+  /** Lessons that wait for a place in the lines, newest first (guidance-file.ts): the newest are read already. */
   waiting?: string[];
   /** The session leads others: its lines are read as a lead reads them (org/source-check.ts GUIDANCE_FOR_LEADS). */
   leads?: true;
@@ -61,7 +61,7 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
     import('../org-store.js'), import('../org-tree.js'), import('./team.js'),
   ]);
   const manager = managerOf(task, await orgTasks());
-  // The file's text as last read while it is unchanged (records.ts readGuidanceKept): a send stats it.
+  // The file's text as last read while it is unchanged (guidance-file.ts readGuidanceKept): a send stats it.
   const lines = manager ? (await readGuidanceKept(manager.id)).map((l) => l.text) : [];
   const skills = isNode(task) || task.walnut_agent ? [] : await orgSkills(task.id);
   // Shown beside the lines only: a manager with none costs a send no second look at the disk.
@@ -121,22 +121,17 @@ const rowCost = (line: string): number => line.length + 3;
 /**
  * Characters still free for guidance lines so that every line shows in the hint of a session that is
  * also told the org's skills (the tightest case), or less than 0 when some line already falls out
- * (guidance-merge.ts: a merge never grows the lines past it). Lines quoting someone take none of it:
- * they have their own room (quotedRoomLeft). Pure.
+ * (nightly.ts tells the node). Lines quoting someone take none of it:
+ * they have their own room (quotedLinesCut). Pure.
  */
 export function guidanceRoomLeft(nodeName: string, lines: readonly string[]): number {
   const room = TEXT_ROOM - SKILLS_ROOM_MIN - guidanceHead(nodeName).length;
   return room - lines.reduce((n, l) => n + (quotesSomeone(l) ? 0 : rowCost(l)), 0);
 }
 
-/** Characters still free in the room of the lines quoting someone, less than 0 when one falls out. Pure. */
-export function quotedRoomLeft(lines: readonly string[]): number {
-  return QUOTED_ROOM - lines.reduce((n, l) => n + (quotesSomeone(l) ? rowCost(l) : 0), 0);
-}
-
 /**
  * The quoted lines the hint leaves out, by their place in the file (1-based): in file order, each that no longer
- * fits the room left in GUIDANCE_QUOTED_ROOM. Pure; the node is told of them (guidance-tidy.ts tellQuotedOver).
+ * fits the room left in GUIDANCE_QUOTED_ROOM. Pure; the node is told of them (nightly.ts).
  */
 export function quotedLinesCut(lines: readonly string[]): number[] {
   let left = QUOTED_ROOM;

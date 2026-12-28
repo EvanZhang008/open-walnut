@@ -17,7 +17,6 @@
   "src/core/org/news-ends-snooze.ts": {"summary_read":1,"answer_read":1},
   "src/core/org/one-reply.ts": {"answer_read":4},
   "src/core/org/organize/guards.ts": {"answer_read":1,"summary_read":2},
-  "src/core/org/reflection/inputs.ts": {"summary_written":1},
   "src/core/org/reply-card-decision.ts": {"summary_written":4,"summary_read":4},
   "src/core/org/reply-card-op.ts": {"summary_read":3},
   "src/core/org/reply-earlier-of.ts": {"summary_read":1},

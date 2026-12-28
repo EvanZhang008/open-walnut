@@ -97,7 +97,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/session-message-queue.ts': 2,          // the queue's own enqueue inside sendMessageToSession, and enqueueUntilStored's retry of it
   'src/core/sessions/adopt-notice.ts': 1,
   'src/core/org/follow-up-answer.ts': 2,             // a session told its decision was settled by words it already has, or left open by a picture send, as Walnut's quiet notes
-  'src/core/org/reflection/pipeline.ts': 1,          // a node's reflection corrects a session it manages, as Walnut's note
+  'src/core/org/reflection/nightly.ts': 1,           // a node's day, to the node itself, as Walnut's note
   'src/core/org/organize/stale.action.ts': 1,        // the Organize key asks the agent of stale cards to bring them up to date, as Walnut's note
   'src/core/org/direction-notice.ts': 1,             // a worker's leader is told another leader directed it, as Walnut's notice
   // A teammate's folded ask answered elsewhere: one Walnut note, source wait-until like needs-recheck.
@@ -206,7 +206,7 @@ const SOURCE_SENDER: Record<string, 'person' | 'agent'> = {
   'browser-automation': 'agent',
   // The same sent by a test run (sessions/stand-in-client.ts).
   'test-run': 'agent',
-  // A node's reflection correcting a session it manages (core/org/reflection/pipeline.ts).
+  // A node's day, sent to the node itself (core/org/reflection/nightly.ts).
   'org-reflection': 'agent',
   // A task's reply on a thread below (core/org/thread-reply.ts; his own goes as `ui`).
   agent: 'agent',

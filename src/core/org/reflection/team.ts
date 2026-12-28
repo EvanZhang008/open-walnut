@@ -4,8 +4,8 @@ import { isPluginOnlyTask, pickLead } from '../org-tree.js';
 import { briefTeam } from '../../user-status.js';
 import { sameAreaTasks, sameTaskArea } from '../../router/same-area.js';
 
-/** Done this long ago, a task is no longer looked at. */
-export const DONE_LOOKBACK_MS = 2 * 24 * 3600_000;
+/** Done this long ago, a task is no longer looked at: longer than a note reads back (nightly.ts LOOKBACK_MS). */
+export const DONE_LOOKBACK_MS = 8 * 24 * 3600_000;
 
 /**
  * The tasks a node manages, as its Brief counts them (brief-team.ts briefTeam: a VP's projects and

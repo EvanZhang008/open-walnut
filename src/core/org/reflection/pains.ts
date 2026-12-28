@@ -1,6 +1,6 @@
 /**
  * The pain registry of a reflecting node (2026-11-21, the user: "Make sure all the pain I have the
- * customer don't need experience again"): every complaint of his the reflection found, one entry a
+ * customer don't need experience again"): every complaint of his the node filed, one entry a
  * pain (one problem one fix would end), each with his words, the cause, the rule that now covers it,
  * the test that guards it, the task that owns it, its status, and whether every user would meet it.
  *
@@ -35,8 +35,6 @@ export type PainScope = 'all_users' | 'only_him';
 /** His words kept for one pain: the newest, each cut to QUOTE_MAX. */
 export const PAIN_QUOTES_MAX = 5;
 const QUOTE_MAX = 600;
-/** The pains the judge is shown to match a complaint against: the newest. */
-export const PAIN_TITLES_FOR_JUDGE = 80;
 /** A guard run older than this is reported as not run. */
 export const GUARD_RUN_STALE_MS = 36 * 3600_000;
 
@@ -58,9 +56,9 @@ export interface PainEntry {
   rootCause?: string;
   /** The rule that covers it: where it is written (a file, a guidance line, a skill) and its words. */
   rule?: { where: string; text: string };
-  /** The rule was matched to it by a model's reading (pain-coverage.ts): a complaint's own rule replaces it, and it goes when its words stand nowhere. */
+  /** An older release's model matched the rule to it: a complaint's own rule replaces it. */
   ruleFound?: true;
-  /** The lesson of the complaint that opened it, while that waits for a place in the guidance (pain-rule.ts). */
+  /** The lesson of the complaint that opened it, which no rule held yet. */
   lesson?: string;
   /** The test that fails when it comes back. */
   test?: { file: string; name: string };
@@ -68,9 +66,9 @@ export interface PainEntry {
   /** Where the guard lives when it is not a test of this repo (PainGuard). */
   guard?: PainGuard;
   /**
-   * Read by a model: only about how an agent went about it (what it told or asked him, how it checked or judged), which no test can check, so with a rule and
-   * neither test nor guard it reads rule only (statusOf). Nothing is written into `guard` for it: a test written later,
-   * or a complaint about the product, makes it an ordinary pain again. Left out: not read yet (pain-coverage.ts reads it once).
+   * Only about how an agent went about it (what it told or asked him, how it checked or judged), which no test can
+   * check: with a rule and neither test nor guard it reads rule only (statusOf). A complaint about the product makes
+   * it an ordinary pain again.
    */
   habit?: boolean;
   /** As written; statusOf gives the one shown (no rule or no test: unowned). */
@@ -198,7 +196,7 @@ export function renderPains(nodeName: string, entries: readonly PainEntry[], run
   const head = [
     `# Pain registry: ${nodeName}`,
     '',
-    `Every complaint of the user the reflection found, one entry a pain. ${entries.length} pain${entries.length === 1 ? '' : 's'}: `
+    `Every complaint of the user the node filed, one entry a pain. ${entries.length} pain${entries.length === 1 ? '' : 's'}: `
       + PAIN_STATUSES.map((s) => `${entries.filter((e) => statusOf(e) === s).length} ${s.replace('_', ' ')}`).join(', ') + '.',
     `Guard tests last run: ${run ? `${run.at}${run.commit ? ` on ${run.commit.slice(0, 12)}` : ''}: ${guardCountsLine(run)}` : 'never'}. pains.json holds the same entries for scripts; edits to it are kept.`,
     '',
@@ -238,9 +236,9 @@ export function guardRunOf(raw: unknown): GuardRun | null {
 
 
 
-/** A complaint the reflection found, as the registry takes it. */
+/** A complaint of his, as the registry takes it. */
 export interface PainReport {
-  /** The judge's match: an existing pain's id, or '' for a new one. */
+  /** The pain it repeats, or '' for a new one. */
   sameAs: string;
   title: string;
   scope: PainScope;
@@ -248,11 +246,24 @@ export interface PainReport {
   quote: PainQuote;
   rootCause: string;
   rule?: { where: string; text: string };
-  /** Whether it is only about how an agent went about it; left out when the judge did not say. */
+  /** Whether it is only about how an agent went about it; left out when not said. */
   habit?: boolean;
-  /** Its lesson, when no rule holds it yet. */
-  lesson?: string;
-  owner: { taskId: string; title: string };
+  owner?: { taskId: string; title: string };
+}
+
+/** One complaint as the route takes it, or null when it has no title or no words of his. Pure. */
+export function reportOf(raw: unknown): PainReport | null {
+  const c = obj(raw); const q = obj(c?.quote); const rule = obj(c?.rule); const owner = obj(c?.owner);
+  if (!c || !q || !str(c.title) || !str(q.at) || !str(q.text) || !Number.isFinite(Date.parse(q.at))) return null;
+  return {
+    sameAs: str(c.same_as) ? c.same_as : '', title: c.title.trim(), scope: c.scope === 'only_him' ? 'only_him' : 'all_users', kind: str(c.kind) ? c.kind.slice(0, 60) : 'other',
+    quote: {
+      at: new Date(q.at).toISOString(), text: q.text, ...(str(q.taskId) ? { taskId: q.taskId } : {}), ...(str(q.threadId) ? { threadId: q.threadId } : {}),
+      ...(Array.isArray(q.images) && q.images.some(str) ? { images: q.images.filter(str) } : {}),
+    },
+    rootCause: str(c.rootCause) ? c.rootCause.slice(0, 2000) : '', ...(rule && str(rule.where) ? { rule: { where: rule.where, text: str(rule.text) ? rule.text : '' } } : {}),
+    ...(typeof c.habit === 'boolean' ? { habit: c.habit } : {}), ...(owner && str(owner.taskId) ? { owner: { taskId: owner.taskId, title: str(owner.title) ? owner.title : '' } } : {}),
+  };
 }
 
 /** The registry with one complaint added: to its pain (same id), or as a new unowned pain. Pure. */
@@ -265,10 +276,9 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
     const next: PainEntry = {
       ...hit, count: hit.count + 1, lastAt: quote.at > hit.lastAt ? quote.at : hit.lastAt,
       quotes: [...hit.quotes, quote].sort((a, b) => a.at.localeCompare(b.at)).slice(-PAIN_QUOTES_MAX),
-      // Its own lesson waits for a place: this complaint's rule may be about another point (pain-rule.ts).
       ...((!hit.rule || (hit.ruleFound && !hit.changedBy)) && !hit.lesson && r.rule ? { rule: r.rule, ruleFound: undefined } : {}), ...(!hit.rootCause && r.rootCause ? { rootCause: r.rootCause } : {}),
       // One complaint about what the product did makes it more than a habit, whatever was read before. One about a habit
-      // says nothing of the complaints before it: the evening reads the pain itself (pain-coverage.ts).
+      // says nothing of the complaints before it.
       ...(r.habit === false ? { habit: false } : {}),
     };
     return { entries: entries.map((e) => (e.id === hit.id ? next : e)), id: hit.id, isNew: false };
@@ -277,7 +287,7 @@ export function addComplaint(entries: readonly PainEntry[], r: PainReport): { en
   while (entries.some((e) => e.id === id)) id = painId(`${id}|again`);
   const entry: PainEntry = {
     id, title: r.title.slice(0, 160), kind: r.kind, scope: r.scope, firstAt: quote.at, lastAt: quote.at, count: 1, quotes: [quote],
-    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : r.lesson ? { lesson: r.lesson } : {}), owner: r.owner, ...(r.habit === undefined ? {} : { habit: r.habit }), status: 'unowned',
+    ...(r.rootCause ? { rootCause: r.rootCause } : {}), ...(r.rule ? { rule: r.rule } : {}), ...(r.owner ? { owner: r.owner } : {}), ...(r.habit === undefined ? {} : { habit: r.habit }), status: 'unowned',
   };
   return { entries: [...entries, entry], id, isNew: true };
 }

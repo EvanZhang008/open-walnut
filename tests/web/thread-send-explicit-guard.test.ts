@@ -41,7 +41,6 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
 /** Files that build the `Answer to "<ask>": ...` text, and the control it answers. */
 const ANSWER_TEXT: Record<string, { n: number; why: string }> = {
   'src/core/user-status.ts': { n: 2, why: 'the one writer (askAnswerText) and its reader\'s head' },
-  'src/core/org/reflection/judge.ts': { n: 1, why: 'the judge\'s prompt says how to read a card answer' },
   'web/src/components/org/org-ask-form.ts': { n: 1, why: 'answerMessage: an ask\'s answer, its form\'s wording' },
   'web/src/components/org/OrgInlineAnswer.tsx': { n: 3, why: 'an ask\'s own controls: its box, an option, a multi-choice Send' },
   'ios-native/Walnut/Views/Org/OrgLightCard.swift': { n: 1, why: 'his pick on an older question of a card names the question, or it would answer the newest one' },

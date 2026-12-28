@@ -10,7 +10,6 @@
  *    by each session remembering; option A: only what a session sends, never its chat reply.
  *  - since 2026-11-30 (Walnut VP for the user) a chat reply with no word in his language, sent back at
  *    the turn end by a note no chat draws (core/sessions/reply-language-stop.ts, lib/hidden-from-chat.ts).
- *  - the daily reflection's wrong_language finding (core/org/reflection/language.ts).
  * Never a reminder or a note beside a send that went out, and never a correction in the chat: the
  * user removed those on 2026-11-20 ("remove this remidner, we don't need").
  *
@@ -74,19 +73,14 @@ export function gateScript(rule: string | null | undefined): Script | null {
 
 /**
  * The prose of a text: fenced, indented and inline code, quoted lines and quoted spans, list lines
- * that only name tasks, URLs, paths and identifiers taken out. HTML: `blocks: 'drop'` takes whole
- * widget blocks out (the reflection's reading of a chat answer); `'text'` keeps the words inside the
- * tags and drops only code, scripts, styles and pictures (a letter or a Board page is HTML through
- * and through).
+ * that only name tasks, URLs, paths and identifiers taken out. Of HTML the words inside the tags stay
+ * and only code, scripts, styles and pictures go (a letter or a Board page is HTML through and through).
  */
-export function proseOf(text: string, opts: { blocks?: 'drop' | 'text' } = {}): string {
-  let t = text
+function proseOf(text: string): string {
+  return text
     .replace(/```[\s\S]*?(?:```|$)/g, ' ')
     .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
-  t = opts.blocks === 'text'
-    ? t.replace(/<(svg|style|script|pre|code|textarea|blockquote|q)\b[\s\S]*?<\/\1>/gi, ' ')
-    : t.replace(/<(svg|table|style|script|pre|div|details)\b[\s\S]*?<\/\1>/gi, ' ')
-  return t
+    .replace(/<(svg|style|script|pre|code|textarea|blockquote|q)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<[^>\n]+>/g, ' ')
     .replace(/&[a-z]+;|&#\d+;/gi, ' ')
     // Indented code, quoted lines (his own words, a log), list lines that only name tasks.
@@ -133,7 +127,7 @@ const scriptWords: Record<Script, RegExp> = {
  * terms, not prose, and are left out.
  */
 export function measureScript(text: string, script: Script): ScriptMeasure {
-  const prose = unquoted(proseOf(text, { blocks: 'text' })).replace(/\b[A-Z]{2,6}s?\b/g, ' ')
+  const prose = unquoted(proseOf(text)).replace(/\b[A-Z]{2,6}s?\b/g, ' ')
   const count = (re: RegExp) => (prose.match(re) ?? []).length
   const cjk = count(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)
   const words = cjk + count(scriptWords.latin) + count(scriptWords.cyrillic)

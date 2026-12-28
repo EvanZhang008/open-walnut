@@ -54,7 +54,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/one-decision-answered.ts': [3, 'judge'],
   'src/core/org/organize/guards.ts': [1, 'judge'],
   'src/core/org/reads-nothing.ts': [1, 'own'],
-  'src/core/org/reflection/candidates.ts': [3, 'words'],
   'src/core/org/kept-served.ts': [2, 'own'],
   'src/core/org/reply-card-asks.ts': [2, 'own'],
   'src/core/org/report-said.ts': [2, 'own'],
