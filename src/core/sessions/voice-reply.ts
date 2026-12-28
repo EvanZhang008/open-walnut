@@ -46,7 +46,7 @@ const REST =
   + 'They hear only this part: never just say the answer is on screen or in a page. '
   + 'No markdown, HTML, code, tables, links, file paths or ids in it. '
   + 'Put everything else after it, below a line that holds only ---. '
-  + 'Asked to read faster or slower: voice_settings. '
+  + 'Another reading speed: voice_settings. '
   + 'When you hand work to another task, ask it for a reply so you can tell them when it is done. '
   + 'This overrides the output style for this reply.';
 
