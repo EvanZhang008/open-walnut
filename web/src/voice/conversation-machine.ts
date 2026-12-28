@@ -169,6 +169,9 @@ function resume(state: VoiceState): Step {
   };
 }
 
+/** The held answer is not resumed, nor is what came of it meanwhile read (it stays in what Replay reads). `reduceVoice` cuts it. */
+const letGo = (state: VoiceState): VoiceState => ({ ...state, hold: false, pending: null, lastSpoken: state.pending ? (state.lastSpoken ? joinSpoken(state.lastSpoken, state.pending) : state.pending) : state.lastSpoken });
+
 /** Listening with nothing heard, and not because the person asked to talk or talks to a box: an answer may start. */
 const quietListening = (state: VoiceState) => state.phase === 'listening' && !state.heard && !state.listenFirst && !state.dictating;
 
@@ -259,8 +262,8 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         // No speech was reported for this take, so its words are not sent on their own: they wait in the composer.
         return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
       }
-      // A noise cut the answer, and nobody spoke: a turn still working is waited for again.
-      if (!text && state.talkedOver && !state.heard && state.turn && !state.pending && !state.dictating) return { state: { ...state, phase: 'waiting', listenFirst: false, cut: false }, effects: [] };
+      // A noise while the session works, and nobody spoke: the turn is waited for again.
+      if (!text && state.talkedOver && !state.hold && state.turn && !state.pending && !state.dictating) return { state: { ...state, phase: 'waiting', listenFirst: false, cut: false }, effects: [] };
       // Noise, a cough: nothing to send; an answer the talk-over held goes on, one that came meanwhile is read, else keep listening.
       // (While a dictation records nothing is read: the answer waits on, and one the take held stays held.)
       if (!text) return state.dictating ? listen(state) : state.hold ? resume(state) : state.pending ? speakHeld(state) : listen(state);
@@ -338,9 +341,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'barge-in':
       // The voice stops at once; whether the answer is cut is for the take to say (words) or not (a noise).
-      // (A mic that hears the speaker gets here only by a long loud stretch, and a "stop" said there is over by then:
-      // the take would hold nothing of it, so the whole turn is muted, whatever the take holds.)
-      if (state.phase === 'speaking') return event.cut ? talkedOver(interrupt(state, true)) : hold(state);
+      // (A mic that hears the speaker gets here only by a long loud stretch. A slammed door is one too, so the answer
+      // is held there as well, 2026-12-28; what the take holds is judged by its sound first, see `talkedOver`.)
+      if (state.phase === 'speaking') return event.cut ? talkedOver(hold(state)) : hold(state);
       // Words while it works are a tap while it works: the turn goes on, and what they say queues behind it.
       if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true, talkedOver: event.cut });
       return same(state);
@@ -348,11 +351,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
     case 'stop-word':
       if (state.phase === 'speaking') return interrupt(state, true);
       // The answer is held (a sound stopped the voice, and the take is still deciding, open or being
-      // transcribed): it is not resumed, and what came of it meanwhile is not read either (it stays in
-      // what Replay reads). Letting go of it is the cut (reduceVoice); the take goes on as it was.
+      // transcribed): letting go of it is the cut (reduceVoice); the take goes on as it was.
       if ((state.phase === 'listening' || state.phase === 'transcribing') && state.hold) {
-        const lastSpoken = state.pending ? (state.lastSpoken ? joinSpoken(state.lastSpoken, state.pending) : state.pending) : state.lastSpoken;
-        return same({ ...state, hold: false, pending: null, lastSpoken });
+        return same(letGo(state));
       }
       // Between two pieces of an answer already partly read: the rest is not read.
       if (state.phase === 'waiting' && state.turn && state.streamed) return { state, effects: [{ type: 'mute-turn' }] };
@@ -388,7 +389,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         // with sound in it but no speech reported may still hold words: it is transcribed, and
         // its words are kept in the composer (never dropped by a tap, never sent unasked).
         case 'listening':
-          if (state.heard || state.talkedOver) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
+          // (A noise held the answer and they tap: that stops it, whatever the take holds. Its words, if any, still go out.)
+          if (state.talkedOver) return { state: { ...(state.hold ? letGo(state) : state), phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
+          if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
           // (A sound in a take that is a dictation's is the box's, not this take's.)
           if (event.sound && !state.dictating) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
           return { state: { ...state, phase: 'paused' }, effects: [{ type: 'leave-take' }] };

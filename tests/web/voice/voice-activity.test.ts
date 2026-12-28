@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { BARGE_IN_OPTIONS, CANCELLED_BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, CANCELLED_WAITING_OPTIONS, ECHO_LEARN_MS, floatRms, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity, WAITING_OPTIONS } from '../../../web/src/voice/voice-activity'
+import { BARGE_IN_OPTIONS, CANCELLED_BARGE_IN_OPTIONS, CANCELLED_ROOM_LEAK, CANCELLED_WAITING_OPTIONS, ECHO_LEARN_MS, floatRms, HELD_OFTEN_OPTIONS, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity, WAITING_OPTIONS } from '../../../web/src/voice/voice-activity'
 
 /** Feed `ms` of a constant loudness at 50 ms a sample; returns the events. */
 function feed(v: VoiceActivity, rms: number, ms: number, t0: number): { events: string[]; t: number } {
@@ -596,7 +596,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     expect(hook).toContain("activityRef.current.answerOver(event.type === 'speech-done' ? 'read' : event.type === 'barge-in' ? 'cut' : 'stopped')")
   })
 
-  it('only a mic the browser cancels the output from holds the answer; one that hears the speaker cuts it at once', () => {
+  it('a take a mic that hears the speaker opened is told apart: its sound says first whether anyone spoke', () => {
     expect(hook).toContain("dispatch({ type: 'barge-in', ...(micRef.current?.echoCancelled ? {} : { cut: true }) })")
   })
 
@@ -611,7 +611,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
   it('silence never pauses the conversation: a take that only waits is started afresh, and one they asked for gives way', () => {
     expect(hook).not.toContain('idle-timeout')
     // A take that holds an answer (a sound over it) gives way much sooner: a noise must not leave it silent for six seconds.
-    expect(hook).toContain("if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' })")
+    expect(hook).toContain("if (s.listenFirst && quietMs > (s.hold && !s.talkedOver ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' })")
     expect(hook).toContain('const HOLD_QUIET_MS = 1_500;')
     expect(hook).toContain('const LISTEN_FIRST_MS = 6_000;')
     // The minute that ends is not dropped unheard when something in it was over the room (take-sound.ts); the sound that
@@ -639,11 +639,16 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
     // A held answer going on is heard under the way a new one is. Two holds in a row in one answer that held no
     // words (someone typing) and the rest of it gets the stricter levels: a steady noise must not stall the answer.
     // (A hold for a dictation was no noise and is not counted: the answer that goes on after it is heard as a new one.)
-    expect(hook).toMatch(/if \(speaker\?\.resume\(\)\) \{\s*if \(byNoise\) noiseHoldsRef\.current\+\+;\s*activityRef\.current\.reset\(talkOverOptions\(noiseHoldsRef\.current < NOISE_HOLDS_MAX && !!micRef\.current\?\.echoCancelled\)\);/)
+    // (A mic that hears the speaker has those already: a sound has to last longer there, and after a few more the reading ends.)
+    expect(hook).toMatch(/if \(speaker\?\.resume\(\)\) \{\s*if \(byNoise\) noiseHoldsRef\.current\+\+;\s*wentOnAtRef\.current = performance\.now\(\);\s*const often = noiseHoldsRef\.current >= NOISE_HOLDS_MAX, cancelled = !!micRef\.current\?\.echoCancelled;\s*activityRef\.current\.reset\(often && !cancelled \? HELD_OFTEN_OPTIONS : talkOverOptions\(!often && cancelled\)\);/)
+    expect(hook).toMatch(/const nothingSaid = [^\n]*opened && stateRef\.current\?\.hold && noiseHoldsRef\.current >= NOISE_HOLDS_END \? \{ stop: true \}/)
     expect(hook).toContain('const byNoise = !heldForBoxRef.current;')
     expect(hook).toContain('const NOISE_HOLDS_MAX = 2;')
-    expect(hook.match(/noiseHoldsRef\.current/g)?.length).toBe(3)
-    expect(hook.match(/talkOverOptions\(/g)?.length).toBe(3)
+    expect(hook.match(/noiseHoldsRef\.current/g)?.length).toBe(6)
+    expect(hook.match(/talkOverOptions\(/g)?.length).toBe(4)
+    // Read on for a while, the noises are forgotten; and what was found in a take is no later take's of the same number.
+    expect(hook).toMatch(/now - wentOnAtRef\.current > NOISE_FORGOTTEN_MS && !activityRef\.current\.rising\) \{\s*noiseHoldsRef\.current = 0;\s*activityRef\.current\.reset\(talkOverOptions\(!!mic\.echoCancelled\)\);/)
+    expect(hook).toMatch(/event\.type === 'barge-in' && step\.state\.talkedOver\) \{ [^\n]*voiceInRef\.current = \{ take: 0, voice: null \}/)
     expect(hook).not.toMatch(/\b(CANCELLED_)?(BARGE_IN|WAITING)_OPTIONS\b/)
   })
 
@@ -658,7 +663,7 @@ describe('the voice mode hook tells the rules what they cannot hear', () => {
   })
 
   it('a take that holds an answer listens with the levels that stopped it; every other take with the ordinary ones', () => {
-    expect(hook).toContain('activityRef.current.reset(stateRef.current?.hold ? HELD_TAKE_OPTIONS : LISTEN_OPTIONS);')
+    expect(hook).toContain('activityRef.current.reset(stateRef.current?.hold && !stateRef.current.talkedOver ? HELD_TAKE_OPTIONS : LISTEN_OPTIONS);')
     expect(hook.match(/HELD_TAKE_OPTIONS/g)?.length).toBe(2)
   })
 
@@ -839,6 +844,19 @@ describe('the room is learned only while nothing plays', () => {
     for (let i = 0; i < 400; i++) { t += 50; v.push(0.05, t, null) }
     v.reset(LISTEN_OPTIONS)
     expect(v.threshold()).toBeCloseTo(room, 6)
+  })
+
+  it('once noises held it often, half a second of noise no longer stops the answer; a sentence still does', () => {
+    for (const [options, ms, stops] of [[BARGE_IN_OPTIONS, 500, true], [HELD_OFTEN_OPTIONS, 500, false], [HELD_OFTEN_OPTIONS, 900, true]] as const) {
+      const v = new VoiceActivity(options)
+      let t = 0
+      for (let i = 0; i < 40; i++) { t += 50; v.push(0.01, t, 0.05) }
+      expect(v.loudAt).toBeNull()
+      const events: string[] = []
+      for (let i = 0; i < ms / 50; i++) { t += 50; const e = v.push(0.2, t, 0.05); if (e) events.push(e) }
+      expect(v.loudAt).toBe(t)
+      expect(events.includes('speech-start'), String(ms)).toBe(stops)
+    }
   })
 
   it('under the answer its own steady level still stops counting as a voice', () => {

@@ -67,12 +67,12 @@ function silentL16(ms: number): Buffer {
 
 interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: number; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
 
-export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; hearsSpeaker?: boolean; stopWord?: boolean; beside?: boolean }): Promise<Captured> {
+export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; hearsSpeaker?: boolean; noVoice?: boolean; stopWord?: boolean; beside?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: 0, cuts: [] }
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
-  // cancelling, so a talk-over holds the answer; in WebKit it does not, so a talk-over cuts it at once.
+  // cancelling; in WebKit it does not, and there the sound that stopped the answer is asked for a voice (hence `voice`).
   // (`hearsSpeaker`: the track says nothing of it, as the Mac app's does: no browser cancels the answer from that mic.)
-  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: !opts.hearsSpeaker })
+  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: !opts.hearsSpeaker, voice: !opts.noVoice })
   // Every loudness a sound of the page is ramped up to (the waiting cue's notes are the only ramps voice mode makes).
   await page.addInitScript(() => {
     const ramp = AudioParam.prototype.linearRampToValueAtTime
@@ -378,7 +378,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect(column.getByTestId('voice-talk-entry')).toBeVisible()
   })
 
-  test('talking over the answer stops it and listens; the line shows how far it read, and the server is told what was heard', async ({ page }, testInfo) => {
+  test('talking over the answer stops it and listens; the line shows how far it read, and the server is told what was heard', async ({ page }) => {
     const captured = await setup(page, { serverVoice: true })
     await openVoice(page)
     await talkAndPause(page)
@@ -405,9 +405,8 @@ export function registerVoiceConversationScenarios(): void {
     expect(stoppedAt.length).toBeGreaterThan(0)
     expect('This is a long answer.'.startsWith(stoppedAt)).toBe(true)
     // The voice stopped, and the answer is only held: whether it is cut is for the take to say.
-    // (A mic that hears the speaker, WebKit's here, cuts it at once: the cut is told before the words.)
     const askedBefore = captured.speaks.length
-    if (testInfo.project.name !== 'webkit') expect(captured.cuts).toHaveLength(0)
+    expect(captured.cuts).toHaveLength(0)
     // Still talking: the take hears it, and its words go out after the pause.
     await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
     await micGain(page, QUIET)
@@ -515,6 +514,62 @@ export function registerVoiceConversationScenarios(): void {
     expect(restFromASentence(LONG_ANSWER, afterCough.join(' '))).toBe(true)
     // A noise is no cut and no message.
     expect(captured.cuts).toEqual([])
+    expect(await sends(page)).toHaveLength(1)
+  })
+
+  // 2026-12-28: through the Mac app's mic a slammed door or a cough ended the answer for good, and where the engine
+  // wrote words for it (9 of 81 recorded ones) they went out as the person's. Here a hum with no voice in it, long
+  // enough to be a speech start, and an engine that writes words for it.
+  test('through a mic that hears the speaker, a loud noise only holds the answer: it is read on soon after, and what the engine makes of the noise is not sent', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, hearsSpeaker: true, noVoice: true })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    const said = { text: 'Thanks for watching.', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    await page.route('**/api/stt/draft', (route) => route.fulfill({ json: { text: route.request().postDataJSON().final ? 'Thanks for watching.' : '', durationMs: 300 } }))
+    await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-aside', debugAudioPath: '' } }))
+    await trackReading(page)
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    await micGain(page, LOUD)
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 10_000 })
+    const askedBefore = captured.speaks.length
+    const interrupted = await lastReading(page)
+    await micGain(page, QUIET)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
+    await expect.poll(() => captured.speaks[askedBefore] ?? '', { timeout: 10_000 }).not.toBe('')
+    expect(restFromASentence(interrupted, captured.speaks[askedBefore]!)).toBe(true)
+    // What it was taken for is said over the box, and nothing went out.
+    await expect(page.getByTestId('voice-aside')).toContainText('Heard, not sent: "Thanks for watching."', { timeout: 20_000 })
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 30_000 })
+    expect(captured.cuts).toEqual([])
+    expect(await sends(page)).toHaveLength(1)
+  })
+
+  // 2026-12-28, two of six recorded "Stop."s: said low, a short one holds no more voice than a knock does.
+  test('through a mic that hears the speaker, a "Stop." with no voice to be found in it still stops the answer: it does not go on, and nothing is sent', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, hearsSpeaker: true, noVoice: true })
+    const said = { text: 'What is on today?', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    // (An engine that hears a take ahead of its pause, from the first one on.)
+    await page.route('**/api/stt/draft', (route) => route.fulfill({ json: { text: route.request().postDataJSON().final ? said.text : '', durationMs: 300, audioMs: 60_000 } }))
+    await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-stop', debugAudioPath: '' } }))
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    said.text = 'Stop.'
+    await answer(page, LONG_ANSWER)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 20_000 })
+    await expect.poll(async () => (await page.getByTestId('voice-reading-said').textContent())?.length ?? 0, { timeout: 5_000 }).toBeGreaterThan(0)
+    const asked = captured.speaks.length
+    await quietOnceListening(page)
+    await micGain(page, LOUD)
+    await expect.poll(() => captured.cuts.length, { timeout: 15_000 }).toBe(1)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
+    expect(captured.speaks.slice(asked)).toEqual([])
+    await expect(page.getByTestId('voice-aside')).toHaveCount(0)
     expect(await sends(page)).toHaveLength(1)
   })
 

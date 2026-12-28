@@ -30,6 +30,20 @@ describe('a voice in what cut the answer', () => {
     expect(await someoneSpoke(take(9_000), 10_000, decoded(join(voice(500), voice(500, 220), quiet(1200))))).toMatchObject({ spoke: true })
   })
 
+  // Review of 2026-12-28: one hit on the table was the loudest moment of the take, and the sentence it fell in was taken for quiet.
+  it('a noise far louder than the voice hides only what is next to it: someone talks after a slam, or hits the table while they talk', () => {
+    const soft = (ms: number) => voice(ms).map((x) => x * 0.5)
+    expect(voicedMs(join(noise(400, 0.6), quiet(200), soft(1500), quiet(600)), RATE)).toBeGreaterThan(700)
+    expect(voicedMs(join(soft(900), noise(60, 0.9), soft(900), quiet(600)), RATE)).toBeGreaterThan(700)
+    expect(voicedMs(join(noise(400, 0.6), quiet(900), noise(60, 0.9), quiet(600)), RATE)).toBeLessThan(50)
+  })
+
+  it('says how much of the take it heard, and leaves one that goes on long past the noise to the engine', async () => {
+    expect(await someoneSpoke(take(9_800), 10_000, decoded(join(noise(500), quiet(1500))))).toMatchObject({ spoke: false, heardMs: 2000 })
+    // Pans for eleven seconds, then someone talks: not judged by the pans.
+    expect(await someoneSpoke(take(9_800), 10_000, decoded(join(noise(11_000), voice(800), quiet(1200))))).toMatchObject({ spoke: true })
+  })
+
   it('a take that cannot be decoded has no voice to go by', async () => {
     expect(await someoneSpoke(take(), 0, async () => { throw new Error('no') })).toEqual({ spoke: false, voicedMs: null })
     expect(await someoneSpoke(take(), 0, null)).toEqual({ spoke: false, voicedMs: null })

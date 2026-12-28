@@ -28,10 +28,11 @@ export interface VoiceState {
    *  starts speaking into this take; an answer waits as `pending`. */
   listenFirst?: boolean;
   /**
-   * The take was opened by a voice over the speaker's own sound, loud for so long that it was a person
-   * (`barge-in` with `cut`). A short sentence is over by then, too little left for a `speech-start`: once
-   * it is quiet, or tapped, the take is transcribed all the same, and its words are sent. While `heard` stays
-   * false nothing else says a person spoke, so the host asks the sound itself (someone-spoke.ts, answer-echo.ts).
+   * The take was opened by a loud sound over the speaker's own (`barge-in` with `cut`): someone talking, or a
+   * slammed door. A short sentence is over by then, too little left for a `speech-start`: once it is quiet, or
+   * tapped, the take is finished all the same. The host asks the sound itself whether a voice is in it
+   * (someone-spoke.ts), whatever `heard` says, for a noise that lasts is a speech start too: with none the take
+   * has no words and the answer goes on. While `heard` stays false the words may be the answer's own (answer-echo.ts).
    */
   talkedOver?: boolean;
   /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
@@ -107,9 +108,7 @@ export type VoiceEvent =
   /**
    * The person talked while the answer was being read, or while the session worked on it.
    * `cut`: the mic hears the speaker (no browser cancels it), so it took a long, loud stretch
-   * to get here and a short word ("stop") is over by now with nothing of it in the take: the
-   * answer is cut at once, as it always was there. Without it the answer is held for the take
-   * to decide.
+   * to get here (`talkedOver`). The answer is held for the take to decide, with it and without.
    */
   | { type: 'barge-in'; cut?: boolean }
   /** A take the person asked for (talked over, tapped while it worked) heard nothing for a while. */

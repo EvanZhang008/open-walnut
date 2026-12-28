@@ -20,7 +20,7 @@
  * began to be counted 12 times, 9 of them for one sample: 3 recorders are made, not 12.
  *
  * Through any mic whose output can be measured. One that hears the speaker (the Mac app's: no
- * browser cancels the answer from it) cuts the answer the moment the talk-over is told, a third
+ * browser cancels the answer from it) stops the answer the moment the talk-over is told, a third
  * of a second and more into the person's words; a take begun only then lost their first words
  * (2026-12-26). Begun with the count, it holds them, under what the mic heard of the answer in
  * that third of a second: the person is the louder of the two there, or no talk-over was told.
@@ -31,9 +31,9 @@
  * 0.26 s and of 0.47 s said over an answer, the mic read 0 to 4 samples in a row over the
  * level for speech, where a talk-over takes 6 (voice-activity.ts, CANCELLED_BARGE_IN_OPTIONS),
  * so the answer was not stopped in 12 of 12 runs. And a take that holds an answer in which no
- * speech start follows is dropped, never transcribed: any noise can hold an answer, and a
+ * speech start follows is never sent through such a mic: any noise can hold an answer, and a
  * speech engine may write a made-up word for a noise, which would cut the answer and go to the
- * session as the person's message.
+ * session as the person's message. (A mic that hears the speaker: someone-spoke.ts.)
  */
 
 import { LATE_MS, type LateMic } from './late-mic';
@@ -242,7 +242,7 @@ export class TakeRecorder {
     const ms = this.now() - run.startedAt;
     return new Promise((resolve) => {
       // Heard after `ondataavailable`, so the part is in the list; a recorder that stops hands one over too.
-      run.recorder.addEventListener('dataavailable', () => { resolve(run.parts.length ? { blob: blobOf(run), format: recorderFormat().format, ms } : null); }, { once: true });
+      run.recorder.addEventListener('dataavailable', () => { resolve(run.parts.length ? { blob: blobOf(run), format: recorderFormat().format, ms, from: run.startedAt - run.lateMs } : null); }, { once: true });
       run.recorder.requestData();
     });
   }

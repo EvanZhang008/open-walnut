@@ -106,6 +106,11 @@ export const WAITING_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, cue:
  * short word is heard as before. Nothing is being read then, and the take holds the sound from where it began.
  */
 export const CANCELLED_WAITING_OPTIONS: VoiceActivityOptions = { ...CANCELLED_BARGE_IN_OPTIONS, cue: true, leastLeak: 1.6, startOverOutputMs: 400 };
+/**
+ * The rest of an answer that noises stopped a few times already, through a mic that hears the speaker (someone hammers,
+ * a dog barks, the speaker was turned up): a sound lasts longer before it stops the answer again. A sentence does.
+ */
+export const HELD_OFTEN_OPTIONS: VoiceActivityOptions = { ...BARGE_IN_OPTIONS, startMs: 600 };
 /** The levels for talking over an answer (`cue`: over the waiting cue), by whether the browser cancels the output from the mic. */
 export function talkOverOptions(cancelled: boolean, cue = false): VoiceActivityOptions {
   if (cancelled) return cue ? CANCELLED_WAITING_OPTIONS : CANCELLED_BARGE_IN_OPTIONS;
@@ -236,6 +241,7 @@ export class VoiceActivity {
   private stillSince: number | null = null;
   /** Loud time counted toward a speech start, less what quiet samples took off; null with no loud sample to count from. */
   private loudMs: number | null = null;
+  private lastLoudAt: number | null = null;
   /** When the count in `loudMs` began: the time of its first loud sample. */
   private loudFrom = 0;
   private lastAt: number | null = null;
@@ -274,6 +280,11 @@ export class VoiceActivity {
   /** Loud time is being counted toward a speech start right now: someone may be starting to talk. */
   get rising(): boolean {
     return this.loudMs !== null;
+  }
+
+  /** The time of the last sample loud enough for speech, before a speech start or in it; null with none since the last reset. */
+  get loudAt(): number | null {
+    return this.lastLoudAt;
   }
 
   /** The loud time counted toward a speech start now (ms, less what quiet samples took off); null with none being counted. */
@@ -347,6 +358,7 @@ export class VoiceActivity {
       this.heard.level = Math.max(this.heard.level, threshold);
     }
     const loud = rms > threshold;
+    if (loud) this.lastLoudAt = nowMs;
     // The half second returned above, so this is the answer's body. Only while the output is
     // measured: the device's voice taking over mid answer leaves the last level standing.
     if (typeof echo === 'number' && !dipped && !this.opts.cue && this.body.length < BODY_MAX_SAMPLES && this.echoEnv > Math.max(BODY_MIN_ECHO, (this.floor ?? 0) * BODY_OVER_ROOM)) {
@@ -490,6 +502,7 @@ export class VoiceActivity {
     this.echoEnv = 0;
     this.echoFloor = null;
     this.soundSamples = 0;
+    this.lastLoudAt = null;
     this.stillSince = null;
   }
 }

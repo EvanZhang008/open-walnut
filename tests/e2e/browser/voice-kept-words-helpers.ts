@@ -505,7 +505,7 @@ export function registerVoiceKeptWordsScenarios(): void {
     expect(await sends(page)).toHaveLength(0)
   })
 
-  // The Mac app's mic: no browser cancels the answer from it, so talking over the answer cuts it at once. The take
+  // The Mac app's mic: no browser cancels the answer from it, so a talk-over takes a third of a second and more. The take
   // of those words used to begin when the talk-over was reported, a third of a second and more into them.
   test('through a mic that hears the speaker, the take of someone who talks over the answer holds their first words', async ({ page }) => {
     test.skip(!hasFfmpeg(), 'the take is decoded with ffmpeg, which this machine has not')
@@ -521,7 +521,7 @@ export function registerVoiceKeptWordsScenarios(): void {
     await expect(page.getByTestId('voice-status')).toHaveAttribute('title', 'Hearing you, pause to send', { timeout: 5_000 })
     const to = await setMicAt(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    // That mic cuts the answer at once, and the words went out.
+    // The answer is cut, and the words went out.
     expect(await sends(page)).toHaveLength(2)
     await expect.poll(() => captured.cuts.length).toBe(1)
     const takes = await takesHeard()

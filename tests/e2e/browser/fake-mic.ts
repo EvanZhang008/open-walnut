@@ -71,6 +71,8 @@ export interface SyntheticMicOptions {
   gain?: number
   /** Speak and pause by turns, like sentences: the tone is on for `onMs`, then a faint hiss for `offMs`, from `leadMs`. Left out, it is steady. */
   speech?: { leadMs: number; onMs: number; offMs: number }
+  /** Its pitch wanders, as a voice's does. Left out, it hums on one note. */
+  voice?: boolean
   /** Wait this long before answering, as a slow device does (a refusal waits it too, as one made at a prompt does). */
   openDelayMs?: number
   /** Refuse instead, with this DOMException name (e.g. 'NotAllowedError'): one override in every engine. */
@@ -138,14 +140,17 @@ export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}
       const gain = ctx.createGain()
       const dst = ctx.createMediaStreamDestination()
       osc.connect(gain).connect(dst)
-      if (o.speech) {
-        // A pitch that wanders (4 Hz) and a level that speaks, then pauses over a hiss.
+      if (o.speech || o.voice) {
+        // A pitch that wanders (4 Hz), as a voice's does.
         const wobble = ctx.createOscillator()
         wobble.frequency.value = 4
         const depth = ctx.createGain()
         depth.gain.value = 40
         wobble.connect(depth).connect(osc.frequency)
         wobble.start()
+      }
+      if (o.speech) {
+        // A level that speaks, then pauses over a hiss.
         const quiet = 0.001
         gain.gain.value = quiet
         const t0 = ctx.currentTime + o.speech.leadMs / 1000
