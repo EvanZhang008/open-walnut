@@ -28,9 +28,8 @@
  * while the turn still works it goes back to `waiting` (the waiting cue plays), not
  * to listening. The turn's end (`reply` with `streamed`) adds the last line, if any,
  * and the voice then listens once it is done. Words said over it, "stop" or the bar's Stop
- * mute the rest of that turn (`mute-turn`). A tap, or a loud noise where the mic hears the speaker,
- * with nothing said after it ends only the message being read (`mute-begun`): the turn still works,
- * and what it says next is read.
+ * mute the rest of that turn (`mute-turn`). A tap with nothing said after it ends only the message
+ * being read (`mute-begun`): the turn still works, and what it says next is read.
  *
  * Every word said is the session's own: its first sentence is the first `piece`. Until it comes the
  * waiting cue plays (2026-12-28: a small model's "working on it" was fast and often wrong, since only
@@ -87,8 +86,9 @@ export interface VoiceState {
   /** The person talked over the answer and the speaker holds it: this take (`listening`, then
    *  `transcribing`) says whether it is cut (words) or goes on (none). Never set outside that take. */
   hold?: boolean;
-  /** The take that opened when the answer was cut: words in it mute the rest of the turn it was cut in. */
-  cutTake?: number;
+  /** The running turn's answer was cut and they have said nothing since: their next words mute the rest of it.
+   *  Over once they do, once a take stays quiet, and with the turn. */
+  cut?: boolean;
 }
 
 export type VoiceEffect =
@@ -102,7 +102,8 @@ export type VoiceEffect =
   | { type: 'speak'; text: string }
   /** Say a piece after what is being said (or now, when nothing is). */
   | { type: 'enqueue'; text: string }
-  | { type: 'stop-speaking' }
+  /** `goesOn`: the turn may still say more that is read (`mute-begun`), so it is no cut of its answer yet. */
+  | { type: 'stop-speaking'; goesOn?: true }
   /** The voice stops at once and the speaker keeps the answer: the piece being read and what is queued behind it. */
   | { type: 'hold-speaking' }
   /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. */
@@ -246,15 +247,17 @@ function enqueue(state: VoiceState, text: string, patch: Partial<VoiceState> = {
 /**
  * The answer is cut: the voice stops for good, and what a running turn has begun to say is not read afterwards.
  * `all`: nor is anything it says later (they said stop, or something new). Without it a message that begins later
- * is read: a tap or a loud cough over a first sentence ("I will look at the log first") with nothing said after it
- * left the whole answer, a minute later, unread (2026-12-28).
+ * is read: a tap on a first sentence ("I will look at the log first") with nothing said after it left the whole
+ * answer, a minute later, unread (2026-12-28).
  */
-const cut = (state: VoiceState, all: boolean): VoiceEffect[] =>
-  (state.turn ? [{ type: 'stop-speaking' }, { type: all ? 'mute-turn' : 'mute-begun' }] : [{ type: 'stop-speaking' }]);
+const cut = (state: VoiceState, all: boolean): VoiceEffect[] => {
+  if (!state.turn) return [{ type: 'stop-speaking' }];
+  return all ? [{ type: 'stop-speaking' }, { type: 'mute-turn' }] : [{ type: 'stop-speaking', goesOn: true }, { type: 'mute-begun' }];
+};
 
 /** The voice stops and listens. */
 function interrupt(state: VoiceState, all = false): Step {
-  return listen(state, cut(state, all), { listenFirst: true, cutTake: state.take + 1 });
+  return listen(state, cut(state, all), { listenFirst: true, cut: !!state.turn });
 }
 
 /** The person was heard over the answer: the voice stops and listens, and the answer is held until the take says what it was. */
@@ -279,7 +282,7 @@ const quietListening = (state: VoiceState) => state.phase === 'listening' && !st
 
 /** The turn ended with its answer already said as it streamed; `line` is added after it. */
 function streamedReply(state: VoiceState, line: string | null, continues: boolean): Step {
-  const ended: VoiceState = { ...state, turn: continues };
+  const ended: VoiceState = { ...state, turn: continues, cut: false };
   switch (state.phase) {
     case 'paused':
       return same(line ? { ...ended, lastSpoken: said(state, line), streamed: false } : { ...ended, streamed: false });
@@ -311,7 +314,7 @@ export function reduceVoice(state: VoiceState, event: VoiceEvent): Step {
   if (step.effects.some((e) => e.type === 'resume-speaking')) return { state: released, effects: step.effects };
   // Let go by what they said (a message, "stop") or the bar's Stop: the rest of that turn is not read. By anything else (a tap, a failure): what it says next is.
   const all = event.type === 'stop-word' || event.type === 'run-stopped' || (event.type === 'transcribed' && !!event.stop) || step.effects.some((e) => e.type === 'send');
-  return { state: released, effects: [...cut(state, all), ...step.effects] };
+  return { state: all ? released : { ...released, cut: !!released.turn }, effects: [...cut(state, all), ...step.effects] };
 }
 
 function reduce(state: VoiceState, event: VoiceEvent): Step {
@@ -335,7 +338,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       // and it listens again. (After a tap that meant to pause, below, the words wait in the composer as any do.)
       if (event.stop && !state.pauseIfEmpty) {
         const lastSpoken = state.pending ? (state.lastSpoken ? joinSpoken(state.lastSpoken, state.pending) : state.pending) : state.lastSpoken;
-        const begun = !!state.turn && (!!state.streamed || !!state.pending || state.cutTake === state.take);
+        const begun = !!state.turn && (!!state.streamed || !!state.pending || !!state.cut);
         return listen({ ...state, pending: null, lastSpoken }, begun && !state.hold ? [{ type: 'mute-turn' }] : []);
       }
       // The tap meant to pause and the take held no words after all: paused, as asked. An answer
@@ -349,8 +352,8 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       if (!text) return state.hold ? resume(state) : state.pending ? speakHeld(state) : listen(state);
       // They said something new: an answer that came while they talked is stale now, and so is the rest of a turn
       // they cut to say it (what the session writes after it got these words is read: the send opens the turn again).
-      const stale: VoiceEffect[] = state.turn && state.cutTake === state.take ? [{ type: 'mute-turn' }] : [];
-      return { state: { ...state, phase: 'waiting', lastHeard: text, error: null, pending: null, turn: true, streamed: false, listenFirst: false, pauseIfEmpty: false }, effects: [...stale, { type: 'send', text }] };
+      const stale: VoiceEffect[] = state.turn && state.cut ? [{ type: 'mute-turn' }] : [];
+      return { state: { ...state, phase: 'waiting', lastHeard: text, error: null, pending: null, turn: true, cut: false, streamed: false, listenFirst: false, pauseIfEmpty: false }, effects: [...stale, { type: 'send', text }] };
     }
 
     case 'transcribe-failed':
@@ -369,7 +372,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
     case 'reply': {
       const continues = !!event.continues;
       if (event.streamed) return streamedReply(state, event.spoken, continues);
-      state = { ...state, turn: continues, streamed: false };
+      state = { ...state, turn: continues, streamed: false, cut: false };
       // Paused means the mic and the voice are off until a tap: keep it for Replay only.
       if (state.phase === 'paused') return event.spoken ? same({ ...state, lastSpoken: event.spoken }) : same(state);
       // An answer arrives for a turn we were waiting on, or one the session started
@@ -416,7 +419,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'barge-in':
       // The voice stops at once; whether the answer is cut is for the take to say (words) or not (a noise).
-      if (state.phase === 'speaking') return event.cut ? interrupt(state) : hold(state);
+      // (A mic that hears the speaker gets here only by a long loud stretch, and a "stop" said there is over by then:
+      // the take would hold nothing of it, so the whole turn is muted, whatever the take holds.)
+      if (state.phase === 'speaking') return event.cut ? interrupt(state, true) : hold(state);
       // Words while it works are a tap while it works: the turn goes on, and what they say queues behind it.
       if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true });
       return same(state);
@@ -436,6 +441,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'take-quiet':
       if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
+      state = state.cut ? { ...state, cut: false } : state;
       // Nobody spoke after all. An answer the talk-over held goes on; one that waited is read; a turn still working
       // is waited for again, so the rest of its answer is read; otherwise it keeps listening, and an answer may start.
       if (state.hold) return resume(state);

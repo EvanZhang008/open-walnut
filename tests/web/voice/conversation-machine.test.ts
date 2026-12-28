@@ -515,15 +515,12 @@ describe('a tap never drops words, and never sends words nobody meant to send', 
   })
 })
 
-// 2026-12-28: the first sentence is the session's own now, so a tap or a loud cough over "I will look at the log
-// first" fell on the answer itself, and with nothing said after it the whole answer, a minute later, went unread.
+// 2026-12-28: the first sentence is the session's own now, so a tap on "I will look at the log first" fell on the
+// answer itself, and with nothing said after it the whole answer, a minute later, went unread.
 describe('the first sentence is cut while the session still works', () => {
   const first = run([{ type: 'piece', spoken: 'I will look at the log first.' }], sent()).state
-  it.each([
-    ['a tap', { type: 'tap' }],
-    ['a loud noise where the mic hears the speaker', { type: 'barge-in', cut: true }],
-  ] as Array<[string, VoiceEvent]>)('by %s with nothing said after it: what the session says next is read', (_what, event) => {
-    const cutNow = run([event], first)
+  it('by a tap with nothing said after it: what the session says next is read', () => {
+    const cutNow = run([{ type: 'tap' }], first)
     expect(cutNow.effects).toEqual(['stop-speaking', 'mute-begun', 'start-take'])
     // Quiet, then the answer.
     const quiet = run([{ type: 'take-quiet' }], cutNow.state)
@@ -542,6 +539,18 @@ describe('the first sentence is cut while the session still works', () => {
     const said = run([{ type: 'piece', spoken: 'It is the lock.' }, { type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: cutNow.take, text: 'the other log' }], cutNow)
     expect(said.effects).toEqual(['finish-take', 'mute-turn', 'send'])
     expect(run([{ type: 'piece', spoken: 'Then that one.' }], said.state).effects).toEqual(['enqueue'])
+  })
+
+  it('with words that took a second take to be heard: the rest of what was cut is dropped all the same', () => {
+    const cutNow = run([{ type: 'tap' }], first).state
+    const failed = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribe-failed', take: cutNow.take, error: 'no engine' }, { type: 'piece', spoken: 'It is the lock.' }, { type: 'tap' }], cutNow).state
+    const said = run([{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: failed.take, text: 'the other log' }], failed)
+    expect(said.effects).toEqual(['finish-take', 'mute-turn', 'send'])
+  })
+
+  it('and the turn ends, or nothing was said: later words mute nothing more', () => {
+    const cutNow = run([{ type: 'tap' }], first).state
+    for (const over of [{ type: 'take-quiet' }, { type: 'reply', spoken: null, streamed: true }] as VoiceEvent[]) expect(run([over], cutNow).state.cut, over.type).toBeFalsy()
   })
 
   it('with only "stop" after it: nothing more of the turn is read', () => {
@@ -705,9 +714,9 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
 
   // Review of 2026-12-21: a mic that hears the speaker needs a long loud stretch to get here, so a short "stop" was over
   // by then, the take held nothing of it, and the answer went on 1.5 s later. There the answer is cut at once, as before.
-  it('through a mic that hears the speaker the answer is cut at once: nothing is held, the message being read ends', () => {
+  it('through a mic that hears the speaker the answer is cut at once: nothing is held, the turn is muted', () => {
     const step = reduceVoice(speaking, { type: 'barge-in', cut: true })
-    expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-begun' }, { type: 'start-take', take: speaking.take + 1 }])
+    expect(step.effects).toEqual([{ type: 'stop-speaking' }, { type: 'mute-turn' }, { type: 'start-take', take: speaking.take + 1 }])
     expect(step.state).toMatchObject({ phase: 'listening', listenFirst: true, heard: false })
     expect(step.state.hold).toBeFalsy()
     // A take with no words after it leaves the answer cut: nothing goes on.
@@ -844,7 +853,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
       }
       if (cutIt) {
         // The cut comes first, so nothing said in the same step is stopped by it; a running turn is muted with it.
-        expect(step.effects[0], `the cut is not first after ${where}`).toEqual({ type: 'stop-speaking' })
+        expect(step.effects[0], `the cut is not first after ${where}`).toMatchObject({ type: 'stop-speaking' })
         expect(has('mute-turn') || has('mute-begun'), `a running turn was not muted after ${where}`).toBe(!!state.turn)
         // The whole rest of the turn only when they said something (a message, stop) or pressed Stop.
         if (state.turn) expect(has('mute-turn'), `how much is muted after ${where}`).toBe(has('send') || event.type === 'stop-word' || event.type === 'run-stopped')

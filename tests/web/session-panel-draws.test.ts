@@ -653,7 +653,8 @@ const BODY_STORES: Record<string, number> = {
 }
 
 const HISTORY_STORES: Record<string, number> = {
-  '(body)': 17,
+  // One of them the replies read aloud in voice mode (voice/read-aloud-rows.ts): its snapshot is this session's own set, so another session's words run nothing here.
+  '(body)': 18,
   'useCardRows': 2,
   'useChatCardsOn': 1,
   'useChatCardsOn>useChatCardsView>useView': 1,

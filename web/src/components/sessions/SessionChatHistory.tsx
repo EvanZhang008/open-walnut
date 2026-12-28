@@ -4633,13 +4633,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   for (const [i] of liveReplies) { const id = (blocks[i] as { msgId?: string }).msgId; if (id) { if (liveCards.has(i)) cardsStay.current.add(id); else cardsStay.current.delete(id); } }
   // Words read aloud stay on screen (voice/read-aloud-rows.ts): a live item's answer the newest message
   // of the person before it, in the stream or else in history.
+  // (Not across a turn's end, nor past another task's note: what follows those is read aloud only if this page did.)
   const spokenLastInHistory = (() => {
-    for (let i = messages.length - 1; i >= 0; i--) if (isHistoryUserTurn(messages[i])) return saidByVoice(messages[i]);
+    for (let i = messages.length - 1; i >= 0; i--) if (isHistorySentRow(messages[i])) return isHistoryUserTurn(messages[i]) && saidByVoice(messages[i]);
     return false;
   })();
-  const answersVoice = (at: number): boolean => {
-    for (let i = at - 1; i >= 0; i--) { const x = timeline[i]; if (x.kind === 'user' && !isAgentCard(x.msg)) return saidByVoice(x.msg); }
-    return spokenLastInHistory;
+  const answersVoice = (at: number, index: number): boolean => {
+    const turnOver = (from: number) => liveTurnEnds.some((end) => end > from && end <= index);
+    for (let i = at - 1; i >= 0; i--) { const x = timeline[i]; if (x.kind === 'user') return !isAgentCard(x.msg) && saidByVoice(x.msg) && !turnOver(x.at); }
+    return spokenLastInHistory && !turnOver(0);
   };
   const stepKinds: StepKind[] = settleWords(timeline.map((item, i): StepKind => {
     if (isSilentStreamItem(item)) return 'silent';
@@ -4663,7 +4665,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         if (!text.trim()) return 'silent';
         // A reply the turn had ended on is an answer he has read, however short (`stays`).
         return isNarration(text) && !item.block.stays && !liveCards.has(item.index)
-          && !(item.block.msgId && readAloud.has(item.block.msgId)) && !answersVoice(i) ? 'words' : 'other';
+          && !(item.block.msgId && readAloud.has(item.block.msgId)) && !answersVoice(i, item.index) ? 'words' : 'other';
       }
     }
     return 'other';
@@ -6378,17 +6380,16 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const personAt = new Map<TurnShape, number>();
   // The rows from a message the person said by voice to their next one, or the turn's end: read aloud.
   const answersSpoken = new Set<number>();
-  let spokenTurn: TurnShape | undefined;
+  const spokenTurns = new Set<TurnShape>();
   for (const part of visibleHistoryParts) {
     const g = headOf(part).globalIndex;
     const t = turnOfIndex.get(g);
-    if (t !== spokenTurn) spokenTurn = undefined;
     for (const m of rowsOf(part)) {
       if (m.role !== 'user' || !isHistoryUserTurn(m)) continue;
       if (t && !personAt.has(t)) personAt.set(t, g);
-      spokenTurn = saidByVoice(m) ? t : undefined;
+      if (t) { if (saidByVoice(m)) spokenTurns.add(t); else spokenTurns.delete(t); }
     }
-    if (spokenTurn) answersSpoken.add(g);
+    if (t && spokenTurns.has(t)) answersSpoken.add(g);
   }
   // The turn running now holds the newest row (questions' turns interleave, so it may
   // not be the last one listed).

@@ -299,6 +299,8 @@ export function useVoiceConversation(
   };
   /** The rule that turns the answer down when the mic hears something (answer-duck.ts); it does nothing with the experiment off. */
   const duckRef = useRef<AnswerDuck | null>(null);
+  /** The reading was stopped, but the turn may still say more that is read: a cut only once they say something or the turn ends with nothing more of it read. */
+  const heldCutRef = useRef<{ sessionId: string; heard: string } | null>(null);
   /** A cut report on its way to the server; null once it is there (or failed). */
   const cutReportRef = useRef<Promise<void> | null>(null);
   const answerRef = useRef<VoiceAnswer | null>(null);
@@ -406,9 +408,8 @@ export function useVoiceConversation(
     else if (event.type === 'transcribed') mark('transcribedMs');
     else if (event.type === 'piece' || event.type === 'reply') mark('answerMs');
     if (step.state.phase === 'paused' || step.state.phase === 'listening') roundRef.current = null;
-    // A tap to say more while the voice waits for the rest of an answer it read part of: the rest
-    // is never read (the turn's pieces are held back from now on), so that is a cut too.
-    if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut();
+    // A tap to say more while the voice waits for the rest of an answer it read part of: a cut too, once they do.
+    if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut(true);
     // The same for a stop word said while the voice waits for the rest of an answer it read part of.
     if (event.type === 'stop-word' && current.phase === 'waiting' && !!current.turn && !!current.streamed) reportCut();
     // The same word, heard by a take that opened there (`onlyAsksToStop`) instead of by the listener beside the mic.
@@ -416,6 +417,8 @@ export function useVoiceConversation(
     // A tap can end a take in the middle of a word: that take is heard whole.
     if (event.type === 'tap') ahead().drop();
     for (const effect of step.effects) runEffect(effect, mayHold);
+    // The turn ended with nothing more of it read, or left to read: it was cut there.
+    if (event.type === 'reply' && !step.state.turn && !step.state.pending) tellHeldCut();
     // After the effects: a take the pause leaves is taken from the mic before it goes off.
     if (step.state.phase === 'paused' && current.phase !== 'paused') { leaveStandby(micRef.current); closeMic(); }
     playCue();
@@ -811,6 +814,7 @@ export function useVoiceConversation(
         return;
       }
       case 'send': {
+        tellHeldCut();
         lastReadRef.current = null;
         speakerRef.current?.forget();
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
@@ -838,9 +842,11 @@ export function useVoiceConversation(
         return;
       }
       case 'speak':
+        heldCutRef.current = null;
         say('speak', effect.text, gen);
         return;
       case 'enqueue':
+        heldCutRef.current = null;
         say('enqueue', effect.text, gen);
         return;
       case 'hold-speaking': {
@@ -867,7 +873,7 @@ export function useVoiceConversation(
       }
       case 'stop-speaking': {
         const speaker = speakerRef.current;
-        if (speaker && !speaker.idle) reportCut();
+        if (speaker && !speaker.idle) reportCut(effect.goesOn);
         speaker?.stop();
         // Nothing is waited for any more.
         setEngineNote(withoutWaitingNote);
@@ -898,10 +904,15 @@ export function useVoiceConversation(
     watchDrain(type === 'speak' ? speaker.say(reply) : speaker.enqueue(reply), speaker, gen);
   };
 
-  /** The person cut the reading short: the session learns what they heard of it (with its next message). */
-  const reportCut = () => {
-    const sessionId = sessionRef.current;
-    const heard = speakerRef.current?.heard() ?? '';
+  /** The person cut the reading short: the session learns what they heard of it (with its next message). `goesOn`: not told yet (heldCutRef). */
+  const reportCut = (goesOn = false) => {
+    heldCutRef.current = { sessionId: sessionRef.current, heard: speakerRef.current?.heard() ?? '' };
+    if (!goesOn) tellHeldCut();
+  };
+  const tellHeldCut = () => {
+    if (!heldCutRef.current) return;
+    const { sessionId, heard } = heldCutRef.current;
+    heldCutRef.current = null;
     log.info('voice', 'the reading was cut short', { sessionId, heardChars: heard.length });
     const report = voiceCut(sessionId, heard).then(() => {}, (err) => log.warn('voice', 'the cut was not recorded', { sessionId, error: err instanceof Error ? err.message : String(err) }));
     cutReportRef.current = report;
@@ -931,6 +942,7 @@ export function useVoiceConversation(
     const speaker = speakerRef.current;
     // In the middle of the answer: the session learns what was heard of it, as after any other cut.
     if (s && speaker && !speaker.idle && (s.phase === 'speaking' || s.hold)) reportCut();
+    else tellHeldCut();
     // In the middle of a take: what was said is not dropped. One already being heard goes on to its words.
     if (s?.phase === 'listening') leaveTake(micRef.current, s.heard || takeHoldsSound() || bySoundRef.current === s.take, toKeyboard ? 'box' : 'elsewhere', s.heard);
     // (Only a conversation that was open ends a take here: the keeper is the page's one, and another panel's take may be going on.)

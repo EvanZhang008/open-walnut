@@ -155,8 +155,7 @@ export class VoiceAnswer {
   /** Nothing more of the running turn is read, nor of one still finishing. `begun`: of the running turn, only what it has begun to say. */
   mute(begun = false): void {
     // Held first words go with the answer they began: never said in front of the next one.
-    if (this.turn) this.turn.lead = null;
-    if (this.ending) this.ending.lead = null;
+    for (const t of [this.turn, this.ending]) if (t) { t.lead = null; t.from.clear(); }
     if (begun) this.turn?.reader.muteBegun(); else this.turn?.reader.mute();
     this.ending?.reader.mute();
   }
