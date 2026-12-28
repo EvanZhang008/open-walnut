@@ -45,6 +45,7 @@ import { effectivePrompt, OrganizePromptError, resetPrompt, savePrompt } from '.
 import { mergedPairs } from '../../core/org/organize/merge.action.js'
 import { askAgents, AskError, organizePreview, runIdOf } from '../../core/org/organize/ask.js'
 import { compactOn } from '../../core/org/thread-compact-run.js'
+import { stillAsksNote } from '../../core/org/asked-answer.js'
 import { OUTDATED_WITH_CLOSE, outdatedWhyOf } from '../../core/org/organize/outdated.js'
 import { organizeOffWhy, organizeOn } from '../../core/org/organize/switch.js'
 import type { OrganizeActionId } from '../../core/org/organize/types.js'
@@ -163,5 +164,6 @@ orgOrganizeV1Router.post('/org/organize/outdated', route(async (req, res) => {
   // The thread's own write, with the flag alone: nothing else of the card moves, nothing is marked read.
   const thread = await patchThread(task.id, id, { outdated: why }, by, source)
   log.task.info('organize: a card flagged outdated', { taskId: task.id, threadId: id, by, on: !!why })
-  res.json({ thread: await inItsTree(task.id, thread) })
+  const note = why ? stillAsksNote(thread) : undefined
+  res.json({ thread: await inItsTree(task.id, thread), ...(note ? { card_note: note } : {}) })
 }))

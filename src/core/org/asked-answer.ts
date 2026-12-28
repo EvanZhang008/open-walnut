@@ -17,6 +17,8 @@
  * choice (these two end by their own item alone). A message filed before this rule has no mark and reads as it did.
  * Every write that ends a question is listed in tests/core/org/question-enders-guard.test.ts. Pure but for the switch.
  */
+import { cutEnd } from '../text-cut.js';
+import { sameDecisionId } from './ask-id-words.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { itemQuestion, settledBy, withReplies } from './thread-picked.js';
@@ -54,6 +56,16 @@ export function waitingOnCard(t: OrgThread): Waiting[] {
   else if (t.state === 'needs' && !own.some((w) => !w.r!.undecided)) own.push({ kind: 'own', ...(t.askId ? { id: t.askId } : {}), at: t.needsAt ?? t.createdAt, ask: t.ask ?? t.title, labels: labels(t.options) });
   return report ? [...own, { kind: 'report', id: report.id, at: report.at, ask: report.ask ?? t.title, labels: report.options ?? [] }] : own;
 }
+
+/** What `t` still asks him once the agent called its words outdated, and what ends that; undefined: nothing. For the call's answer: he goes on being asked, and only the agent can know it. Pure. */
+export function stillAsksNote(t: OrgThread): string | undefined {
+  const on = waitingOnCard(t);
+  if (!on.length) return undefined;
+  const ends = (w: Waiting): string => (w.kind === 'letter' ? 'a letter, which ends by his answer there' : w.kind === 'choice' ? 'a Board choice, which ends by his answer there'
+    : w.kind === 'report' || sameDecisionId(w.id, t.reportAsk?.id) ? 'the task\'s own question, which ends when its status report asks it no more (task_report_set)' : 'close with close_why ends it');
+  return `The card still asks him: ${on.map((w) => `${JSON.stringify(w.ask.length > NOTE_ASK_MAX ? `${w.ask.slice(0, cutEnd(w.ask, NOTE_ASK_MAX - 1))}\u2026` : w.ask)} (${ends(w)})`).join('; ')}.`;
+}
+const NOTE_ASK_MAX = 80;
 
 /** He typed `m` on the card it is on, or to the letter that holds: about what it asks him (one a merge brought was typed elsewhere). */
 const typedThere = (m: Pick<ThreadMessage, 'via' | 'mergedFrom'>): boolean => (m.via === 'follow-up' || m.via === 'letter') && !m.mergedFrom;

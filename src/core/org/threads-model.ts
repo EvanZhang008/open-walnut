@@ -125,7 +125,7 @@ import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWo
 import { asideStale, carriedNote, descriptionOf, replyKeyOf, withoutCarriedNote } from './thread-reply-view.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal } from './thread-node-close.js';
-import { mayVoid, pickRefusal } from './thread-owed.js';
+import { mayVoid, outdatedEnds, pickRefusal } from './thread-owed.js';
 
 export { isPlainReaction };
 
@@ -1655,7 +1655,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   file = stampLegacyReplyAt(file);
   let cur = find(file, id);
   // The agent's word that the card's words no longer hold ends the question they ask (undecided.ts): the card stays, asking nothing.
-  if (isStr(patch.outdated) && patch.outdated.trim() && by !== 'human' && patch.state === undefined && !patch.close && !cur.closed && cur.state === 'needs' && mayVoid(cur)) patch = { ...patch, state: 'answered' };
+  if (isStr(patch.outdated) && patch.outdated.trim() && by !== 'human' && patch.state === undefined && !patch.close && !cur.closed && cur.state === 'needs' && outdatedEnds(cur)) patch = { ...patch, state: 'answered' };
   // His Undo sent twice, or of a snooze that is gone: it takes nothing back.
   if (by === 'human' && patch.snooze_undo !== undefined && !undoesSnooze(cur, patch.snooze_undo)) return { file, thread: cur };
   // The writer says its reply holds what the unread ones say (`covers`, checked by threads-store.ts

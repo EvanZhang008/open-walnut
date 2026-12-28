@@ -3030,7 +3030,9 @@ ends it: the write that brings those words drops the record (both stores put a c
 through `normalizeThread`), and a reader holding an older copy asks `outdatedOf`. An older build
 keeps the field unread. A `thread_update` that flags a card and closes it in the same call is
 refused whole before anything is written (the op's pre-check names the close: `closes`), with the
-model's own sentence (`OUTDATED_WITH_CLOSE`).
+model's own sentence (`OUTDATED_WITH_CLOSE`). It ends the question the card asks for itself, also where the
+card holds one of its task's report too (`outdatedEnds`, 2026-12-28); that one is the task's status and goes on, and so
+do a letter's and a Board choice's: the answer names each question the card still asks him and what ends it (`stillAsksNote`).
 
 A close by Organize (made until 2026-12-28; the agent closes in its own name now) reads as a close by rule, whoever pressed the key: `by: 'agent'` with
 `settled: 'organize'`, and who pressed in `closed.pressedBy`. It is never written `by: 'human'`:

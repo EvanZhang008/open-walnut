@@ -23,6 +23,7 @@
  *    end his question's wait, so unread they hold it as well: a close over "on it" would leave him no answer.
  * Pure.
  */
+import { holdsDecisionId } from './ask-id-words.js';
 import { holdsHeld, liveHeld } from './held-marks.js';
 import { isTold, requestOn } from './thread-requests.js';
 import { pickedOf, status5Of, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
@@ -80,6 +81,15 @@ const heldBy = (t: DecisionThread): string =>
 
 /** The agent may call the decision on `t` void, with its reason (undecided.ts): its own question, never a letter's, a Board choice's or a task's report's, which end by their item. */
 export const mayVoid = (t: Omit<DecisionThread, 'id'>): boolean => eachMessageRead() && !liveHeld(t, 'letter') && !liveHeld(t, 'choice') && !(t as { reportAsk?: unknown }).reportAsk;
+
+/**
+ * The agent's `outdated` ends the question the card asks in needs: its own, also beside one of its task's report (2026-12-28: with both on
+ * one card it ended neither, and the agent was not told). Not where the card asks the report's very question: that is the task's status.
+ */
+export const outdatedEnds = (t: Omit<DecisionThread, 'id'> & Pick<OrgThread, 'askId' | 'askIdByWords'>): boolean => {
+  const { reportAsk, ...own } = t as typeof t & { reportAsk?: { id: string } };
+  return mayVoid(reportAsk && !holdsDecisionId(t, reportAsk.id) ? own : t);
+};
 
 /** Why `what` ("closed") of thread `t` is refused for his decision, or null. Pure. */
 export function decisionRefusal(t: DecisionThread, what: string): OwedRefusal | null {

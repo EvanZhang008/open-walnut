@@ -430,8 +430,9 @@ defineOp({
       if (others && outdated !== undefined) await call('POST', '/org/organize/outdated', { node: id, thread: String(threadId), why: outdated, check: true, ...(rest.close || rest.place === 'closed' ? { closes: true } : {}) })
       body = others || (outdated === undefined && artifacts === undefined) ? await patchThreadCall(call, id, String(threadId), rest) : { thread: undefined as unknown as ThreadView }
       if (outdated !== undefined) {
-        const flagged = await call('POST', '/org/organize/outdated', { node: id, thread: body.thread?.id ?? String(threadId), why: outdated }) as { thread: ThreadView }
-        body = { ...body, thread: flagged.thread }
+        const flagged = await call('POST', '/org/organize/outdated', { node: id, thread: body.thread?.id ?? String(threadId), why: outdated }) as { thread: ThreadView } & CardRead
+        // What it still asks him, though its words are outdated (core/org/asked-answer.ts stillAsksNote).
+        body = { ...body, thread: flagged.thread, ...(flagged.card_note ? { card_note: [body.card_note, flagged.card_note].filter(Boolean).join(' ') } : {}) }
       }
       if (artifacts !== undefined) body = { ...body, thread: (await items(body.thread?.id ?? String(threadId))).thread }
     } catch (err) { withCorrectedCall('thread_update', args as Record<string, unknown>, keysOf(UPDATE_INPUT), err) }

@@ -65,9 +65,11 @@ export function certainAskId(t: Pick<OrgThread, 'askId' | 'askIdByWords'>): stri
  */
 export function holdsDecisionId(t: Pick<OrgThread, 'askId' | 'askIdByWords'>, id: string | null | undefined): boolean {
   const own = shownAskId(t);
-  if (!own || !id) return false;
-  return own === id || (/^ask-/i.test(own) && own.toLowerCase() === id.toLowerCase());
+  return sameDecisionId(own, id);
 }
+/** Two ids name one decision, by the ids alone: those of a report's kind (`ask-`) in any case, any other as written. Pure. */
+export const sameDecisionId = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a && !!b && (a === b || (/^ask-/i.test(a) && a.toLowerCase() === b.toLowerCase()));
 
 /** `t` holds `id` with no mark of either form: certain for a merge too, nothing left to upgrade. Pure. */
 export function holdsDecisionIdCertainly(t: Pick<OrgThread, 'askId' | 'askIdByWords'>, id: string | null | undefined): boolean {

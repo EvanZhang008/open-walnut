@@ -17,7 +17,7 @@
  *     field in the same call and Organize off, or with a close, the whole call is refused.
  * Invented garden data.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -349,6 +349,20 @@ describe('with the switch on', () => {
     // Neither write landed: the state is as it was, and no flag is on the card.
     expect(await stored(FLAG)).toEqual(before)
     await switches(true)
+  })
+
+  it('outdated on a card with its own question and the task\'s: its own ends, and the call\'s answer names what still asks him', async () => {
+    const made = await store.openNodeThread(lead, { title: 'Greenhouse', text: 'Order glass?', reply: 'Order glass?', from: 'node', state: 'needs', ask: 'Order glass?', options: [{ label: 'Yes' }, { label: 'No' }], user_kind: 'user_own', user_kind_why: 'It is his greenhouse.' } as never, `task:${lead}`)
+    await store.writeThreadsFor(lead, (cur) => ({ out: undefined, file: { ...cur, threads: cur.threads.map((t) => (t.id === made.id ? { ...t, reportAsk: { id: 'ask-paint00001', at: ago(1), ask: 'Paint the door?', options: ['Yes', 'No'] } } as OrgThread : t)) } }))
+    // As it is for everyone now: each message read by itself.
+    const requests = (on: boolean) => api('PUT', '/api/config', { experimental: { threads_request_response: on } })
+    expect((await requests(true)).status).toBe(200)
+    onTestFinished(async () => { await requests(false) })
+    const out = JSON.stringify(await executeOp('thread_update', { id: made.id, outdated: 'The greenhouse was sold.' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID }))
+    expect(out).toContain('The card still asks him')
+    expect(out).toContain('Paint the door?')
+    expect(out).toContain('task_report_set')
+    expect((await stored(made.id)).state).not.toBe('needs')
   })
 
   it('outdated: the agent flags a card with thread_update, the thread payload shows it, and a new answer clears it', async () => {
