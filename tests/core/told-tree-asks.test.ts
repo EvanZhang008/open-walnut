@@ -196,6 +196,18 @@ describe('an ask written for another task', () => {
     expect(await refusal(refuseSameAsk(answered, ASK, 'letter', null, [ASK], null, board))).toBe('')
     expect(await refusal(refuseSameAsk(answered, ASK, 'report', null, [], { id: 'ask-path02' }, board))).toBe('')
   })
+
+  it('a letter in the very words of an ask he withdrew for good is refused as the report is; other words go out', async () => {
+    const gone = { ask: ASK, askId: 'ask-path01', text: 'Do not ask me again', by: 'human', byTitle: 'The user', at: '2026-11-01T00:00:00.000Z', withdrawn: true }
+    const self = await task('Upper path', { asks_answered: [gone] })
+    const report = await refusal(refuseSameAsk(self, ASK, 'report', null, [], { id: 'ask-path01' }))
+    expect(report).toContain('Do not ask me again')
+    expect((await refusal(refuseSameAsk(self, ASK, 'letter'))).replace('Not sent', 'Not put on the user')).toBe(report)
+    for (const words of ['Lay slate or gravel on the lower terrace path before the frost, please?', 'Lay slate on the lower terrace path?']) {
+      expect(await refusal(refuseSameAsk(self, words, 'letter')), words).toBe('')
+    }
+    expect(await refusal(refuseSameAsk(self, ASK, 'letter', { same_ask_reason: 'The path was dug up since he said so.' }))).toBe('')
+  })
 })
 
 describe('when the projects cannot be read', () => {
