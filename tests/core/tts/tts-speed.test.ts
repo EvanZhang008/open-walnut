@@ -47,7 +47,7 @@ const stream = (...chunks: Uint8Array[]) => new ReadableStream<Uint8Array>({ sta
 const bytesOf = async (body: ReadableStream<Uint8Array>) => new Uint8Array(await new Response(body).arrayBuffer())
 
 describe('reading speed', () => {
-  it.each([0.5, 0.8, 1.25, 1.5, 2])('at %s the sound is that much shorter, at the same pitch and loudness', (speed) => {
+  it.each([0.5, 0.8, 1.25, 1.5])('at %s the sound is that much shorter, at the same pitch and loudness', (speed) => {
     const x = voiced(2)
     const y = run(x, speed)
     expect(y.length).toBe(Math.round(x.length / speed))
@@ -104,6 +104,6 @@ describe('reading speed', () => {
 
   it('takes the speed from the settings, within what stays clear', () => {
     const of = (speed: unknown) => voiceSpeed({ tts: { speed } } as unknown as Config)
-    expect([of(1.25), of(9), of(0.1), of(undefined), of('fast'), of(NaN), voiceSpeed({} as Config)]).toEqual([1.25, 2, 0.5, 1, 1, 1, 1])
+    expect([of(1.25), of(9), of(0.1), of(undefined), of('fast'), of(NaN), voiceSpeed({} as Config)]).toEqual([1.25, 1.5, 0.5, 1, 1, 1, 1])
   })
 })

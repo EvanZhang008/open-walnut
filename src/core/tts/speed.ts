@@ -4,7 +4,8 @@
  * The local voice has no speed of its own to ask for, so its samples are stretched here, on their
  * way out: every client hears it, the speech kept for Replay stays as it was made (another speed
  * needs no new speech), and what the page plays, which the stop word and talking over are measured
- * against, is already at the new speed. ElevenLabs makes its speech at a speed itself (`ownSpeed`).
+ * against, is already at the new speed. ElevenLabs answers
+ * MP3, which stays at its own speed.
  *
  * The stretch is WSOLA: windows of 40 ms, half over the next, taken from the speech `speed` times as
  * far apart as they are laid down, each moved by at most 10 ms to where its wave goes on from the
@@ -16,7 +17,8 @@ import { l16ToFloat, l16ToWav, parseL16, wavPcm, type L16Format } from './pcm.js
 import type { TtsAudio } from './types.js';
 
 export const SPEED_MIN = 0.5;
-export const SPEED_MAX = 2;
+/** The local voice is made at 0.3 to 0.7 of real time (engine-qwen.ts): any faster and it would run dry inside a sentence. */
+export const SPEED_MAX = 1.5;
 
 /** The speed the settings name, held to what stays clear; 1 for none, or for a value that is no number. */
 export function voiceSpeed(config: Config): number {
@@ -153,8 +155,8 @@ function toL16(channels: Float32Array[]): Uint8Array {
   return out;
 }
 
-/** A second of sound at a time, so a long piece never holds the server. */
-const SLICE_S = 1;
+/** This much sound at a time, so a long piece never holds the server. */
+const SLICE_S = 0.25;
 
 /**
  * `audio` at `speed`: raw PCM as it comes, WAV whole. Another type is passed on as it is (`speed` 1 in

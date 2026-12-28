@@ -259,10 +259,9 @@ async function speakWithin(engine: TtsEngine, req: TtsRequest, ms: number): Prom
     });
   };
   try {
-    const wanted = req.speed ?? 1;
-    const speed = engine.ownSpeed?.(wanted) ?? wanted;
-    const audio = await speak(engine, { ...req, speed, signal, deadlineMs: ms, queuedBehind });
-    return { cached: audio.cached, ...(engine.ownSpeed ? { ...audio, speed } : atSpeed(audio, speed)) };
+    const audio = await speak(engine, { ...req, signal, deadlineMs: ms, queuedBehind });
+    // After the cache: it keeps the speech as the voice made it.
+    return { cached: audio.cached, ...atSpeed(audio, req.speed ?? 1) };
   } catch (err) {
     if (deadline.signal.aborted && !req.signal?.aborted) {
       throw new TtsError(`The ${engine.id} voice did not answer within ${Math.round(ms / 1000)}s`, 503, 'tts_unavailable');
@@ -287,7 +286,7 @@ registerMemoryHolder({
 });
 
 function cacheKey(engine: TtsEngine, req: TtsRequest): string {
-  return [engine.id, engine.model, voiceUsed(engine, req.language), req.language ?? '', engine.ownSpeed ? req.speed ?? 1 : 1, req.text].join('\u0000');
+  return [engine.id, engine.model, voiceUsed(engine, req.language), req.language ?? '', req.text].join('\u0000');
 }
 
 function remember(key: string, mime: string, bytes: Uint8Array): void {

@@ -70,8 +70,6 @@ export interface TtsEngine {
    * plays while the rest is made).
    */
   streams?: boolean;
-  /** It makes its speech at `speed` itself, or as near as it can: the speed it then speaks at. Without it the sound is stretched (speed.ts). */
-  ownSpeed?(speed: number): number;
   synthesize(req: TtsRequest): Promise<TtsAudio>;
 }
 

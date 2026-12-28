@@ -189,6 +189,8 @@ interface Playing {
    * more than a second ahead of the voice: good enough for `reading()`, not for leaving words out.
    */
   exact: boolean;
+  /** The speed it is heard at. */
+  speed: number;
   /** Where the sound scheduled so far ends (context time); null while none is. */
   until: number | null;
   /** Silence inside it so far: a stream that fell behind starts its next run later. */
@@ -512,7 +514,7 @@ export class VoiceSpeaker {
       if (!item) break;
       if (this.voices.get(item.turn)?.ended) continue;
       this.current = item;
-      this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), exact: false, until: null, gap: 0, chars: null, marks: [], reached: Math.max(0, (item.reached ?? 0) - (item.before?.length ?? 0)) };
+      this.playing = { text: item.text, before: item.before ?? '', startedAt: null, seconds: estimatedSeconds(item.text), exact: false, speed: 1, until: null, gap: 0, chars: null, marks: [], reached: Math.max(0, (item.reached ?? 0) - (item.before?.length ?? 0)) };
       this.prefetchOpen = !this.served(item);
       if (this.served(item)) {
         const ownVoice = this.engine === 'device';
@@ -525,7 +527,7 @@ export class VoiceSpeaker {
         try {
           const { audio, readBy, speed = 1 } = await item.audio!.finally(() => clearInterval(waiting));
           if (run !== this.run) return;
-          if (this.playing) this.playing.seconds /= speed;
+          if (this.playing) { this.playing.seconds /= speed; this.playing.speed = speed; }
           // Before the next piece is fetched: it names this turn's voice.
           if (this.holds(item, readBy)) {
             // The next piece's audio comes while this one plays: after its stream ended, for a streamed one.
@@ -779,7 +781,7 @@ export class VoiceSpeaker {
     const whole = before + item.text;
     const agoS = (Number.isFinite(noiseMs) ? Math.max(0, noiseMs) / 1000 : 0) + this.outputLatency();
     // Never before where this sound began: that place is known, not estimated.
-    const from = Math.max(before.length, clauseStart(whole, before.length + this.place(p, agoS, RESUME_BEHIND_S)));
+    const from = Math.max(before.length, clauseStart(whole, before.length + this.place(p, agoS, RESUME_BEHIND_S / Math.min(1, p.speed))));
     if (from === before.length) return item;
     const said = whole.slice(0, from);
     // The words just before it are what the voice keeps its tone from.

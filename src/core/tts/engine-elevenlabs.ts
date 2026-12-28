@@ -66,8 +66,6 @@ export function createElevenLabsEngine(cfg: ElevenLabsConfig): TtsEngine {
     model,
     voice,
     voiceFor,
-    // Its API takes 0.7 to 1.2.
-    ownSpeed: (speed) => Math.min(1.2, Math.max(0.7, speed)),
     async synthesize(req: TtsRequest): Promise<TtsAudio> {
       if (!cloudVoiceChosen(cfg.config, req.language ?? null)) {
         throw new TtsError('ElevenLabs is not chosen as the voice in Settings: nothing is sent to it', 503, 'tts_unavailable');
@@ -75,7 +73,6 @@ export function createElevenLabsEngine(cfg: ElevenLabsConfig): TtsEngine {
       const body: Record<string, unknown> = { text: req.text, model_id: model };
       const code = languageCode(req.language);
       if (code) body.language_code = code;
-      if (req.speed && req.speed !== 1) body.voice_settings = { speed: req.speed };
       // The words around it may be in a language it was not chosen for.
       if (cloudVoiceChosen(cfg.config, null)) {
         if (req.previousText) body.previous_text = req.previousText;
