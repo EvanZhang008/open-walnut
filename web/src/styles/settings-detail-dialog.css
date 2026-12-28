@@ -60,7 +60,7 @@
 .app-modal.settings-detail-dialog[data-sheet='true'] {
   width: 100%;
   height: 100%;
-  max-height: none;
+  max-height: none; --cover-cap: initial;
 }
 
 /* A sheet has square corners: the override convention over the family (`html body`). */

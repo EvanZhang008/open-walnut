@@ -414,7 +414,7 @@ html .notes-slash-group.wn-menu-heading {
 }
 .notes-cmdk {
   width: min(640px, 92vw);
-  max-height: 70vh;
+  --cover-cap: 70vh; max-height: var(--cover-cap);
   display: flex;
   flex-direction: column;
   overflow: hidden;

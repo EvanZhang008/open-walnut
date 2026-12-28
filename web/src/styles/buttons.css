@@ -379,13 +379,18 @@
    row taller than 44 px); tests/web/phone-finger-targets.test.ts fails on a new one. A link key
    (.btn-link: Forgot master password?, Add field, a card's Show more) is a key like the rest, with
    its words drawn as before; only .btn-link-inline, a link inside a sentence, takes its 44 px a
-   different way, below (2026-12-01: the Passwords lock screen's link was 147x20 on a phone). ── */
+   different way, below (2026-12-01: the Passwords lock screen's link was 147x20 on a phone).
+   A notice's one row (NoticeCard `row`: the card that says voice is on) is the third scope: the
+   corner stack stands on <body>, outside the shell and every phone layer, and its Back and Turn off
+   took a 28 px tap (2026-12-28). ── */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* Zero specificity: a key its view places (absolute, sticky) keeps its place; it is still a box
      the ::before can stand in. */
   :where(.app-shell-navigation, .is-phone-layer) :where(.btn:not(.btn-link-inline)) { position: relative; }
-  :is(.app-shell-navigation, .is-phone-layer) .btn:not(.btn-link-inline, .btn-icon) { min-width: 44px; }
-  :is(.app-shell-navigation, .is-phone-layer) .btn:not(.btn-link-inline, [data-detail])::before {
+  /* The row's keys are placed by nothing: named by their class, so the rule is tried on keys only. */
+  :where(.wn-notice.is-row) .btn:not(.btn-link-inline) { position: relative; }
+  :is(.app-shell-navigation, .is-phone-layer, .wn-notice.is-row) .btn:not(.btn-link-inline, .btn-icon) { min-width: 44px; }
+  :is(.app-shell-navigation, .is-phone-layer, .wn-notice.is-row) .btn:not(.btn-link-inline, [data-detail])::before {
     content: '';
     position: absolute;
     left: 0;
@@ -397,7 +402,7 @@
   }
   /* An icon key keeps its square too (its on look and its press are a circle, never a capsule),
      and its target is 44 px wide as well as tall, centred on it. */
-  :is(.app-shell-navigation, .is-phone-layer) .btn-icon:not([data-detail])::before {
+  :is(.app-shell-navigation, .is-phone-layer, .wn-notice.is-row) .btn-icon:not([data-detail])::before {
     left: 50%;
     right: auto;
     width: max(100%, 44px);

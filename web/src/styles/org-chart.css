@@ -16,7 +16,7 @@
   align-self: center;
   min-width: 0;
   min-height: 0;
-  max-height: calc(100% - 48px);
+  --cover-cap: calc(100% - 48px); max-height: var(--cover-cap);
   margin: 24px;
   padding: 16px 20px;
   color: var(--fg);
@@ -288,7 +288,7 @@
 .oc-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 @media (max-width: 720px) {
-  .org-sheet { flex: 1; align-self: stretch; max-height: none; margin: 0; padding: 12px; }
+  .org-sheet { flex: 1; align-self: stretch; max-height: none; --cover-cap: initial; margin: 0; padding: 12px; }
   html body .org-sheet { border-radius: 0; }
   .oc-vps { grid-template-columns: minmax(0, 1fr); }
 }

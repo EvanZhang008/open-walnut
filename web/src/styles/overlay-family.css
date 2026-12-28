@@ -364,15 +364,30 @@ body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:h
    and a viewer's own bar began under the card (2026-12-28, a 390px window). While the card is up
    a cover still lies over the whole window and takes its presses, but what it holds starts below
    the card: the bar's and the row's height is a clear border at its top, which its ground is
-   drawn under, and nothing in it is taller than what is left (a dialog's own cap is a share of
-   the window, not of that). */
+   drawn under, and nothing in it is taller than what is left.
+   What is left is 100% of the cover. A panel's own cap is the window less a margin, more than what
+   is left, or a smaller one (a share of the window: the notes popup's 80vh), which the room must
+   never raise (2026-12-28: it did). CSS has no way to read a cap an element was given, so a panel
+   with a smaller cap says it as --cover-cap and takes its max-height from that; here it is the
+   lesser of that and the room. One rule, and it can only limit: a panel that says no cap gets the
+   room, as before. tests/web/voice-card-over-covers.test.ts fails on a panel under a cover whose
+   cap is neither the window less a margin nor said this way. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) {
     border-top: var(--phone-topbar-h) solid transparent;
     background-clip: border-box;
+    /* Only a cap its own panel says: never one of the panel this cover stands in. */
+    --cover-cap: initial;
   }
   html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) > * {
-    max-height: 100% !important;
+    max-height: min(var(--cover-cap, 100%), 100%) !important;
+  }
+  /* A sheet that dims by a child of its own (the phone's confirm and status sheets: a key that
+     closes the sheet, over the whole cover) is dimmed whole: the child reaches up over the border,
+     or the bar and the row stayed bright and a tap there closed nothing (2026-12-28). */
+  html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) > .phone-confirm-sheet-backdrop {
+    top: calc(-1 * var(--phone-topbar-h));
+    max-height: none !important;
   }
 }
 

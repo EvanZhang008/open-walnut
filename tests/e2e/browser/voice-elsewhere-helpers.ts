@@ -107,7 +107,7 @@ export async function expectOn(page: Page, word: string | RegExp, title = TITLE,
   await expect(card(page).getByRole('button')).toHaveCount(back ? 2 : 1)
 }
 
-/** The row's height: about 40px, a finger's key and its air at most. */
+/** The row's height: about 40px (44px on a phone, a finger's key), and its air at most. */
 const ROW_MAX_PX = 52
 
 /**
@@ -126,6 +126,31 @@ export async function expectOnRow(page: Page, word: string | RegExp) {
   await expect(page.getByTestId('voice-elsewhere-off')).toHaveAttribute('aria-label', 'Turn off voice')
   await expect(card(page).getByRole('button')).toHaveCount(2)
   expect((await boxOf(card(page))).h).toBeLessThanOrEqual(ROW_MAX_PX)
+}
+
+/**
+ * On a phone each key of the row takes a finger (44px each way, in hit testing: the family's own
+ * target, buttons.css): 21px over, under and beside its middle a press still lands on it, inside
+ * the row. 2026-12-28: Back and Turn off took a 28px tap.
+ */
+export async function expectFingerKeys(page: Page) {
+  await boxOf(card(page))
+  expect(await card(page).evaluate((el) => {
+    const bad: string[] = []
+    const row = el.getBoundingClientRect()
+    for (const key of el.querySelectorAll('button')) {
+      const r = key.getBoundingClientRect()
+      const name = key.getAttribute('aria-label') ?? key.textContent ?? key.className
+      for (const [dx, dy] of [[0, -21], [0, 0], [0, 21], [-21, 0], [21, 0]] as const) {
+        const x = r.x + r.width / 2 + dx
+        const y = r.y + r.height / 2 + dy
+        if (y < row.top || y > row.bottom) bad.push(`${name}: its target reaches past the row at ${dx},${dy}`)
+        const hit = document.elementFromPoint(x, y)
+        if (!hit || !key.contains(hit)) bad.push(`${name}: a press at ${dx},${dy} lands on ${hit ? `${hit.tagName.toLowerCase()}.${String(hit.className)}` : 'nothing'}`)
+      }
+    }
+    return bad
+  })).toEqual([])
 }
 
 /** The row once voice was turned off from it: greyed where it stood, with its way back and its close. */

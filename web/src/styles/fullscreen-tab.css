@@ -153,5 +153,5 @@ html .notes-popup-sheet {
   width: calc(var(--fullscreen-area) - 2 * var(--fullscreen-side));
   height: calc(100vh - 2 * var(--fullscreen-gutter));
   max-width: none;
-  max-height: none;
+  max-height: none; --cover-cap: initial;
 }

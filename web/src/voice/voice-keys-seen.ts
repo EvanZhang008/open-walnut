@@ -41,7 +41,7 @@
  * toast rises to make room under it, a crowded stack takes its short forms. The keys showing
  * through for that reason must not send the card away, or the notice would drop back over them
  * and bring it again, and so on. Once that kind has left, the keys have moved, or the person has
- * pressed inside that notice (put aside, it may cover them no longer), a look decides. What is
+ * pressed one of that notice's keys (put aside, it may cover them no longer), a look decides. What is
  * said with "not seen" is whether a notice alone covers them: the card then has nowhere to go
  * back to, and draws no key for it.
  *
@@ -210,11 +210,19 @@ function coversChanged(): void {
   lookSoon();
 }
 
-/** A press or a key inside the notice that lay over the keys: put aside or answered, it may cover them no longer. */
-function pressed(event: Event): void {
-  const at = event.target as Node | null;
+/** What a click can put a notice aside or answer it with: a key of its own, however it was pressed. */
+const NOTICE_KEY = 'button, a[href], summary, [role="button"]';
+
+/**
+ * A key of the notice that lay over the keys was pressed (a click: a pointer's, or Enter or Space
+ * on the key): put aside or answered, it may cover them no longer. Words typed into its field are
+ * no such press: each letter let the card go and come back (2026-12-28, a note typed in a toast).
+ */
+function noticeKeyPressed(event: Event): void {
+  const at = event.target as Element | null;
+  const key = typeof at?.closest === 'function' ? at.closest(NOTICE_KEY) : null;
   for (const watch of watching) {
-    if (at && watch.under?.slot?.contains(at)) watch.under = null;
+    if (key && watch.under?.slot?.contains(key)) watch.under = null;
   }
   lookSoon();
 }
@@ -241,8 +249,9 @@ function listen(): () => void {
   const offFullscreen = subscribeFullscreen(lookSoon);
   const offPhone = subscribePhoneOverlays(coversChanged);
   const offModals = subscribeModalOverlays(coversChanged);
-  window.addEventListener('pointerup', pressed, true);
-  window.addEventListener('keyup', pressed, true);
+  window.addEventListener('pointerup', lookSoon, true);
+  window.addEventListener('keyup', lookSoon, true);
+  window.addEventListener('click', noticeKeyPressed, true);
   window.addEventListener('resize', lookSoon);
   document.addEventListener('visibilitychange', lookSoon);
   // The look that needs no press: the page's one second clock (a frame of its own, asleep while the
@@ -252,8 +261,9 @@ function listen(): () => void {
     offFullscreen();
     offPhone();
     offModals();
-    window.removeEventListener('pointerup', pressed, true);
-    window.removeEventListener('keyup', pressed, true);
+    window.removeEventListener('pointerup', lookSoon, true);
+    window.removeEventListener('keyup', lookSoon, true);
+    window.removeEventListener('click', noticeKeyPressed, true);
     window.removeEventListener('resize', lookSoon);
     document.removeEventListener('visibilitychange', lookSoon);
     offSecond();

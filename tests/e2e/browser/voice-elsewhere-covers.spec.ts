@@ -4,7 +4,8 @@
  *
  *   1. a card that waits for an answer, lying over the voice keys, brings the voice card too (with
  *      no way back to draw: the session is in front);
- *   2. a dialog's mask does not dim it, and its keys take the press: Back closes the dialog;
+ *   2. a dialog's mask does not dim it, and its keys take the press: Back closes the dialog, and
+ *      a dialog that keeps itself open for unsaved words keeps them, with the page it stands on;
  *   3. the picture viewer and a mail attachment opened in Walnut do not paint over it;
  *   4. in a 390px window it is a row of its own under the top bar: the page and the notification
  *      center start below it.
@@ -92,6 +93,12 @@ test('a dialog open over the session: the voice card is one row over its mask, B
   // The dialog is still the dialog: over the page, and its own close key takes a press.
   await help.getByRole('button', { name: 'Close keyboard shortcuts' }).click({ trial: true, timeout: 5_000 })
   await page.screenshot({ path: `${SHOTS}/r2-desktop-dialog.png` })
+  // One mark between the row's words, the same before the status's word and before the task
+  // (it read "Listening Fix the login redirect").
+  const marks = await card(page).evaluate((el) => ['.wn-notice-row-word', '.wn-notice-line'].map((part) => getComputedStyle(el.querySelector(part)!, '::before').content))
+  expect(marks[0]).toMatch(/\u00b7/)
+  expect(marks[1]).toBe(marks[0])
+  await card(page).screenshot({ path: `${SHOTS}/r3-desktop-row-separator.png` })
   // Back, pressed for real: the dialog closes, and the session is in front with voice as it was.
   await page.getByTestId('voice-elsewhere-back').click()
   await expect(help).toHaveCount(0)
@@ -111,6 +118,74 @@ test('a dialog open over the session: the voice card is one row over its mask, B
   await page.keyboard.press('Escape')
   await expect(help).toHaveCount(0)
   await expect(card(page)).toHaveCount(0)
+})
+
+test('Back with a dialog that keeps itself open for unsaved words: the words, the dialog and its page stay, and Back again once it is closed goes to the session', async ({ page, request }) => {
+  // 2026-12-28: Back asked every dialog to close and then went to the session whatever they answered.
+  // A node's Memory & instructions keeps itself open while its words are not saved: the app went
+  // Home all the same, the Org page was taken down and the words with it, with no question.
+  test.setTimeout(180_000)
+  // The fixture is shared: an Org node of this test's own, removed at its end.
+  const stamp = `${Date.now().toString(36)}${process.pid.toString(36)}`
+  const name = `Heron ${stamp}`
+  const made = await request.post('/api/v1/org/vps', { data: { name } })
+  expect(made.ok(), await made.text()).toBe(true)
+  const nodeId = ((await made.json()) as { task: { id: string } }).task.id
+  try {
+    // What the Org page keeps of its view stays on this page: the shared server's UI prefs never see it.
+    await isolateUiPrefs(page)
+    await openSession(page)
+    await openVoice(page)
+    await page.getByTestId('sidebar-org').click()
+    await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
+    await expectOn(page, 'Listening')
+    await page.getByTestId('org-search').fill(stamp)
+    const channel = page.getByTestId('org-channel').filter({ hasText: stamp }).first()
+    await channel.click()
+    await expect(channel).toHaveAttribute('aria-selected', 'true')
+    await page.getByTestId('org-detail-chat-tools').locator('.task-kebab-btn').click()
+    await page.locator('.task-kebab-menu').getByTestId('kebab-memory-instructions').click()
+    const panel = page.getByTestId('agent-memory-panel')
+    await expect(panel).toBeVisible()
+    // Read from the server before it is typed into.
+    await expect(panel.getByTestId('am-instructions-source')).toBeVisible({ timeout: 30_000 })
+    const WORDS = 'Water the herbs before nine, and say which bed was dry.'
+    const box = panel.getByTestId('am-instructions')
+    await box.fill(WORDS)
+    await expect(panel.getByTestId('am-save')).toBeEnabled()
+    await expectOnRow(page, 'Listening')
+    await expectOverCovers(page)
+
+    // Back, pressed for real: the dialog keeps itself open, so nothing goes anywhere.
+    await page.getByTestId('voice-elsewhere-back').click()
+    await framesDrawn(page, 90)
+    await expect(panel).toBeVisible()
+    await expect(box).toHaveValue(WORDS)
+    await expect(page.getByTestId('org-page')).toBeVisible()
+    await expectOnRow(page, 'Listening')
+    await expectPressable(page)
+    await page.screenshot({ path: `${SHOTS}/r3-back-keeps-dirty-dialog.png` })
+
+    // The dialog's own Cancel drops the words, as it says. The Back pressed before does not go on
+    // by itself: the page stays, and the card is the card again.
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    await framesDrawn(page, 90)
+    await expect(page.getByTestId('org-page')).toBeVisible()
+    await expectOn(page, 'Listening')
+    // Back again, nothing in its way: the session, voice as it was.
+    await page.getByTestId('voice-elsewhere-back').click()
+    await expect(card(page)).toHaveCount(0)
+    await expectInFront(page)
+    await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
+  } finally {
+    for (let i = 0; i < 10; i++) {
+      const gone = await request.delete(`/api/tasks/${nodeId}?force=true`)
+      if (gone.ok() || gone.status() === 404) break
+      await framesDrawn(page, 30).catch(() => undefined)
+    }
+    await request.delete(`/api/v1/projects/${encodeURIComponent(name)}`).catch(() => undefined)
+  }
 })
 
 test('a picture shown large over the session: the voice card stands over the viewer, and Back closes it', async ({ page }) => {

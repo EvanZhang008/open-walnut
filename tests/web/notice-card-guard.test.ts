@@ -186,6 +186,9 @@ describe('one notification system', () => {
     expect(row).toMatch(/display: flex;/);
     expect(row).toMatch(/min-height: 40px;/);
     expect(row).toMatch(/width: fit-content;\s*max-width: 100%;/);
+    // One mark between its words, the same before the status's word and before what it is about
+    // (2026-12-28: a desktop's row read "Listening Fix the login redirect").
+    expect(css).toContain(".wn-notice.is-row :is(.wn-notice-row-word, .wn-notice-top + .wn-notice-line)::before { content: '\\00b7\\00a0'; }");
     // What it is about gives way first, then the status's word; the title and the keys never do.
     expect(css).toMatch(/\.wn-notice\.is-row \.wn-notice-who \{ flex: none; \}/);
     expect(card).toContain("className={cx('wn-notice-line', p.row && (p.wrapTitle ? 'is-wrap wn-title' : 'wn-meta'), p.parts?.line)}");
@@ -194,8 +197,9 @@ describe('one notification system', () => {
     expect(css).toMatch(/\.wn-notice\.is-row \.wn-notice-text \{[^}]*flex-wrap: wrap;/);
     expect(css).not.toMatch(/\.wn-notice\.is-row \.wn-notice-line(?:\.is-wrap)? \{[^}]*(?:nowrap|text-overflow|display: none)/);
     expect(css).toMatch(/\.wn-notice\.is-row > \.wn-notice-body \{[^}]*flex: none;/);
-    // On the phone it spans the stack under a light shadow, not the card's own.
-    expect(css).toMatch(/@media \(max-width: 768px\), \(pointer: coarse\) and \(max-height: 500px\) \{\s*html \.wn-notice\.wn-notice\.is-row \{ width: 100%; box-shadow: inset 0 1px 0 var\(--glass-frost-highlight\), var\(--shadow-md\); \}/);
+    // On the phone it spans the stack under a light shadow, not the card's own, and is a finger
+    // tall: its keys' 44px targets stand inside it (2026-12-28: Back and Turn off took a 28px tap).
+    expect(css).toMatch(/@media \(max-width: 768px\), \(pointer: coarse\) and \(max-height: 500px\) \{\s*html \.wn-notice\.wn-notice\.is-row \{ width: 100%; min-height: 44px; box-shadow: inset 0 1px 0 var\(--glass-frost-highlight\), var\(--shadow-md\); \}/);
     // The voice card takes both from the card, and draws its row on the phone and over a mask.
     const voice = read('web/src/components/sessions/VoiceElsewhereCard.tsx');
     expect(voice).toContain('const row = phone || overMask;');

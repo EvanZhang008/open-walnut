@@ -257,7 +257,7 @@
 .app-modal-overlay.project-scripts-overlay { align-items: flex-start; padding-top: min(10vh, 80px); }
 .app-modal.project-scripts-dialog {
   width: min(600px, calc(100vw - 48px));
-  max-height: calc(100vh - min(10vh, 80px) - 40px);
+  --cover-cap: calc(100vh - min(10vh, 80px) - 40px); max-height: var(--cover-cap);
   overflow: auto;
 }
 /* The title and its close stay in view while a long list scrolls under them. */

@@ -336,13 +336,27 @@ describe('plugin dialog host boundaries', () => {
 
   it('navigation closes underlying modal owners before pushing the new route', async () => {
     const taskClose = vi.fn()
-    function TaskModal() { useModalOverlay(taskClose); return null }
+    // Asked to close, the task's dialog goes, as a real one does: the route waits for that (modal-close-all.test.ts).
+    function TaskModalBody({ close }: { close(): void }) { useModalOverlay(close); return null }
+    function TaskModal() {
+      const [open, setOpen] = useState(true)
+      return open ? createElement(TaskModalBody, { close: () => { taskClose(); setOpen(false) } }) : null
+    }
     let navigate!: PluginDialogSlotProps['navigate']
     const Component = (props: PluginDialogSlotProps) => { navigate = props.navigate; return createElement('p', null, 'Record') }
     await act(async () => { root.render(createElement(Router, { location: '/', navigator }, createElement(TaskModal), createElement(PluginDialogHost))); slot('sample', 'record', Component as never); openPluginDialog('sample', 'record') })
     await act(async () => { navigate('/settings') })
     expect(getPluginDialog()).toBeNull(); expect(taskClose).toHaveBeenCalledTimes(1)
     expect(taskClose.mock.invocationCallOrder[0]).toBeLessThan(routeNavigate.mock.invocationCallOrder[0])
+  })
+
+  it('navigation waits for a modal owner that keeps itself open: the route is not pushed over it', async () => {
+    function TaskModal() { useModalOverlay(() => {}); return null }
+    let navigate!: PluginDialogSlotProps['navigate']
+    const Component = (props: PluginDialogSlotProps) => { navigate = props.navigate; return createElement('p', null, 'Record') }
+    await act(async () => { root.render(createElement(Router, { location: '/', navigator }, createElement(TaskModal), createElement(PluginDialogHost))); slot('sample', 'record', Component as never); openPluginDialog('sample', 'record') })
+    await act(async () => { navigate('/settings') })
+    expect(getPluginDialog()).toBeNull(); expect(routeNavigate).not.toHaveBeenCalled()
   })
 
   it('closes nested phone modals one back at a time and preserves the route beneath them', async () => {
@@ -383,9 +397,12 @@ describe('plugin dialog host boundaries', () => {
       await act(async () => { slot(); openPluginDialog('sample', 'record') })
       expect(phoneOverlayIds()).toHaveLength(2)
       const navigate = vi.fn()
-      await act(async () => {
-        closeModalOverlays(() => { navigate(); history.pushState({ key: 'settings' }) })
-        await vi.waitFor(() => expect(navigate).toHaveBeenCalledTimes(1))
+      await act(async () => { closeModalOverlays(() => { navigate(); history.pushState({ key: 'settings' }) }) })
+      // Each back lands in a task of its own, and a dialog is closed once its hook is gone: with
+      // the render after its back landed, which an `act` left open would hold.
+      await vi.waitFor(async () => {
+        await act(async () => { await new Promise((landed) => setTimeout(landed, 0)) })
+        expect(navigate).toHaveBeenCalledTimes(1)
       })
       expect(traversals).toEqual([-1, -1])
       expect(taskClose).toHaveBeenCalledTimes(1)

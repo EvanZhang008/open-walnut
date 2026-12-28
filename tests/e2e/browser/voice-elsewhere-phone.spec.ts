@@ -10,7 +10,9 @@
  *   2. a tall dialog's title and close key and a viewer's close key start below the row, and the
  *      dialog ends inside the window (they began under the card);
  *   3. on another page the drawer and the Memory page start below the row and nothing scrolls by
- *      its height; a passing toast hangs under the row.
+ *      its height; a passing toast hangs under the row;
+ *   4. the row's keys take a finger (44px, inside the row), and a sheet that dims by a child of
+ *      its own (a task's status sheet) is dimmed whole: a tap on the bar's strip closes it.
  *
  * A mail attachment's viewer at this width is in voice-elsewhere-covers.spec.ts (the mail fixture
  * server). The fakes are the voice card spec's own (voice-elsewhere-helpers.ts).
@@ -20,7 +22,7 @@ import { dropFakes } from './route-teardown'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import {
-  bar, boxOf, card, columnOf, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectStill, expectWhole, go,
+  bar, boxOf, card, columnOf, expectFingerKeys, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectStill, expectWhole, go,
   openSession, openVoice, overlapsCard, raiseToast, SHOTS, watchTop,
 } from './voice-elsewhere-helpers'
 
@@ -65,6 +67,7 @@ test.describe('from the session\'s own page', () => {
     expect(over[0]!.top).toBeGreaterThan(under)
     await expectWhole(page)
     await expectPressable(page)
+    await expectFingerKeys(page)
     await page.screenshot({ path: `${SHOTS}/r2-phone-layer.png` })
 
     // The bar's Back: the view closes, and the row goes in that frame, not one later.
@@ -101,6 +104,7 @@ test.describe('from the session\'s own page', () => {
     await expectWhole(page)
     await expectOverCovers(page)
     await expectPressable(page)
+    await expectFingerKeys(page)
     await page.screenshot({ path: `${SHOTS}/r2-phone-dialog.png` })
     // Its own close key takes the press: the dialog and the row go, and the keys are in front.
     await close.click()
@@ -138,6 +142,46 @@ test.describe('from the session\'s own page', () => {
     await expectInFront(page)
     await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
   })
+
+  test('a task\'s status sheet over its page is dimmed whole, the bar and the strip beside the row too, and a tap there closes it', async ({ page }) => {
+    test.setTimeout(120_000)
+    const TASK = 'pw-task-changes'
+    // What this page writes to the fixture's task (a read mark) is answered here, never applied.
+    await page.route(`**/api/tasks/${TASK}**`, (route) => {
+      const asked = route.request()
+      if (asked.method() === 'GET' || asked.method() === 'HEAD') return route.fallback()
+      return route.fulfill({ json: { task: { id: TASK, ...(JSON.parse(asked.postData() || '{}') as object) } } })
+    })
+    await sessionPage(page, { taskId: TASK })
+    await topBar(page).getByRole('button', { name: 'More actions' }).click()
+    await page.locator('.task-kebab-menu').getByText('Task details', { exact: true }).click()
+    const detail = page.locator('.task-detail-modal-overlay.is-phone-layer')
+    await expect(detail).toBeVisible({ timeout: 20_000 })
+    await expectOnRow(page, 'Listening')
+    await page.getByTestId('phone-phase-row').click()
+    const sheet = page.getByTestId('phone-phase-sheet')
+    await expect(sheet.getByRole('option').first()).toBeVisible()
+    const row = await boxOf(card(page))
+    // The sheet dims by a child of its own, a key that closes it: it covers the whole window, the
+    // bar and the row's strip too (it began below them: they stayed bright, and a tap there did nothing).
+    const dim = sheet.locator('.phone-confirm-sheet-backdrop')
+    expect(await boxOf(dim)).toEqual({ x: 0, y: 0, w: PHONE.width, h: PHONE.height })
+    const lands = (x: number, y: number) => page.evaluate(([px, py]) => String(document.elementFromPoint(px!, py!)?.className ?? ''), [x, y])
+    expect(await lands(PHONE.width / 2, 20), 'on the bar').toBe('phone-confirm-sheet-backdrop')
+    expect(await lands(PHONE.width / 2, row.y + row.h + 24), 'under the row').toBe('phone-confirm-sheet-backdrop')
+    // The row alone stays clear over it, and takes its presses.
+    await expectOnRow(page, 'Listening')
+    await expectOverCovers(page)
+    await expectPressable(page)
+    await expectFingerKeys(page)
+    await page.screenshot({ path: `${SHOTS}/r3-phone-sheet-dimmed.png` })
+    // A tap on the bar's strip closes the sheet, and only the sheet.
+    await page.mouse.click(PHONE.width / 2, 20)
+    await expect(sheet).toHaveCount(0)
+    await expect(detail).toBeVisible()
+    await expectOnRow(page, 'Listening')
+    await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
+  })
 })
 
 test.describe('on another page', () => {
@@ -155,6 +199,10 @@ test.describe('on another page', () => {
     await page.setViewportSize(PHONE)
     await expectOnRow(page, 'Listening')
     const row = await boxOf(card(page))
+    // A finger tall, its keys' 44px targets inside it (they took a 28px tap).
+    expect(row.h).toBeGreaterThanOrEqual(44)
+    await expectFingerKeys(page)
+    await page.screenshot({ path: `${SHOTS}/r3-phone-row-keys.png`, clip: { x: 0, y: 0, width: PHONE.width, height: 220 } })
 
     // The drawer, from its first frame.
     const HOME_ROW = '.app-shell-navigation .sidebar.open [data-testid="sidebar-core-app-home"]'
@@ -198,6 +246,8 @@ test.describe('on another page', () => {
 
     // Voice turned off and the row dismissed: the Memory page takes the row's room, and still nothing scrolls.
     await page.getByTestId('voice-elsewhere-off').click()
+    await expectGreyedRow(page)
+    await expectFingerKeys(page)
     await page.getByTestId('voice-elsewhere-dismiss').click()
     await expect(card(page)).toHaveCount(0)
     await framesDrawn(page, 12)

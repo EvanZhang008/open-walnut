@@ -6776,7 +6776,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 /* ── STT A/B diff popup ─────────────────────────────────────────────────── */
 .stt-diff-modal {
   width: min(680px, calc(100vw - 48px));
-  max-height: min(78vh, 720px);
+  --cover-cap: min(78vh, 720px); max-height: var(--cover-cap);
   display: flex;
   flex-direction: column;
 }
@@ -7266,7 +7266,7 @@ img[data-lightbox-src],
 
 .lightbox-image {
   max-width: 90vw;
-  max-height: 90vh;
+  --cover-cap: 90vh; max-height: var(--cover-cap);
   object-fit: contain;
   border-radius: var(--radius-sm);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
@@ -8001,7 +8001,7 @@ body.walnut-dragging {
 .plan-popup-container {
   width: 78vw;
   max-width: 1170px;
-  max-height: 85vh;
+  --cover-cap: 85vh; max-height: var(--cover-cap);
   overflow: hidden;
   color: var(--fg);
   display: flex;
@@ -11001,7 +11001,7 @@ body.walnut-dragging {
 .notes-popup-container {
   width: 60vw;
   max-width: 800px;
-  max-height: 80vh;
+  --cover-cap: 80vh; max-height: var(--cover-cap);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -22313,7 +22313,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .task-form-modal {
   box-sizing: border-box;
   width: min(560px, calc(100vw - 48px));
-  max-height: 90vh;
+  --cover-cap: 90vh; max-height: var(--cover-cap);
   overflow-y: auto;
   padding: 20px var(--dialog-inset);
 }

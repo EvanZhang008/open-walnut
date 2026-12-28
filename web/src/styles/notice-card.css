@@ -214,7 +214,8 @@ html .wn-notice.wn-notice.is-row {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wn-notice.is-row .wn-notice-row-word::before { content: '\00b7\00a0'; }
+/* One mark between the row's words: the title, the status's word, what it is about. */
+.wn-notice.is-row :is(.wn-notice-row-word, .wn-notice-top + .wn-notice-line)::before { content: '\00b7\00a0'; }
 .wn-notice.is-row .wn-notice-line { display: block; font-size: var(--font-size-sm); }
 /* What it is about is the row's metadata (`.wn-meta`, text-fit.css): one line, the first to give
    way, its whole text shown on hover (utils/truncation-peek.ts). Written here too, over a
@@ -232,9 +233,10 @@ html .wn-notice.wn-notice.is-row {
 .wn-notice.is-row .wn-notice-end { order: 2; margin: 0; }
 /* The phone: the row spans the stack (the page starts under it, phone-layout.css), under a light
    shadow (the card's own reads as a sheet lying over the page), and what it is about gives way
-   in a window too narrow for more than its first letters. */
+   in a window too narrow for more than its first letters. It is a finger tall: its keys keep
+   their drawn size and take the family's 44px target (buttons.css), which stands inside the row. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  html .wn-notice.wn-notice.is-row { width: 100%; box-shadow: inset 0 1px 0 var(--glass-frost-highlight), var(--shadow-md); }
+  html .wn-notice.wn-notice.is-row { width: 100%; min-height: 44px; box-shadow: inset 0 1px 0 var(--glass-frost-highlight), var(--shadow-md); }
   /* Its close is a finger wide and as tall as the row, inside it: the card's 44px square
      (notice-close.css) is made for the card's padding and reached past the row's edges. */
   html body .wn-notice.is-row .wn-notice-end { align-self: stretch; align-items: stretch; }

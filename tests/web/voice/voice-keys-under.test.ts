@@ -4,7 +4,7 @@
  *
  * A notice: the card's coming moves the other notices, so one that lay over the keys keeps them
  * out of sight while its kind still shows and the keys have not moved, until the person presses
- * inside it; and "not seen" says whether a notice alone covers them (the card then draws no way
+ * one of its keys; and "not seen" says whether a notice alone covers them (the card then draws no way
  * back). On the phone a layer or a dialog covers the whole screen for certain: said in the task
  * that opens or closes it, with no look (2026-12-28: the card's row came two looks after the
  * drawer and pushed it down under the finger).
@@ -12,7 +12,7 @@
  * The page is a fake (voice-keys-fakes.ts). Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { armed, doc, layout, loadWatcher, modals, notice, onFakePage, pass, phoneLayers, press, slotOf, thing, voiceKeys, win } from './voice-keys-fakes'
+import { armed, doc, layout, loadWatcher, modals, notice, onFakePage, partOf, pass, phoneLayers, press, slotOf, thing, voiceKeys, win } from './voice-keys-fakes'
 
 const { watchVoiceKeys, STEADY_MS } = await loadWatcher()
 const watch = (el: HTMLElement | null) => armed(watchVoiceKeys, el)
@@ -113,13 +113,12 @@ describe('a notice of the corner over the keys', () => {
     expect(b.under).toEqual([false, false])
   })
 
-  it('a press inside that notice (put aside, it may cover them no longer) is looked at afresh', () => {
+  it('a key of that notice pressed (put aside, it may cover them no longer) is looked at afresh', () => {
     // 2026-12-28: a waiting card put aside by its own key kept the voice card up until it was
     // answered, 29 minutes later: its slot still drew its one line, clear of the keys.
     const { el } = voiceKeys()
     const waiting = slotOf('waiting')
-    const card = notice('a card that waits', waiting)
-    doc.at = [card, el]
+    doc.at = [notice('a card that waits', waiting), el]
     const a = watch(el)
     pass(600)
     expect(a.said).toEqual([true, false])
@@ -127,24 +126,55 @@ describe('a notice of the corner over the keys', () => {
     doc.at = [el]
     pass(2_000)
     expect(a.said, 'held: its kind still shows').toEqual([true, false])
-    press(card)
+    press(partOf(waiting, 'key'), 'click')
     pass(16)
     expect(a.said).toEqual([true, false, true])
-    // A press inside one that still covers them changes nothing.
+    // A key of one that still covers them changes nothing.
     const { el: other } = voiceKeys()
     const toasts = slotOf('toasts')
-    const toast = notice('a toast', toasts)
-    doc.at = [toast, other]
+    doc.at = [notice('a toast', toasts), other]
     const b = watch(other)
     pass(600)
-    press(toast, 'keyup')
+    press(partOf(toasts, 'key'), 'click')
     pass(2_000)
     expect(b.said).toEqual([true, false])
-    // And a press anywhere else leaves the hold as it is.
+    // And a key anywhere else leaves the hold as it is.
     doc.at = [other]
-    press(thing('the page'))
+    press(partOf(slotOf('waiting'), 'key'), 'click')
+    press(thing('the page'), 'click')
     pass(2_000)
     expect(b.said).toEqual([true, false])
+  })
+
+  it('words typed into that notice, and a press that is on none of its keys, leave the card where it is', () => {
+    // 2026-12-28: each letter of a note typed in a toast over the keys let the voice card go, and
+    // the next look brought it back: the card left and returned several times in one sentence.
+    const { el } = voiceKeys()
+    const toasts = slotOf('toasts')
+    const toast = notice('a toast', toasts)
+    const field = partOf(toasts, 'field')
+    doc.at = [toast, el]
+    const a = watch(el)
+    pass(600)
+    expect(a.said).toEqual([true, false])
+    // The card came and lifted the toast off the keys: held by the toast from here on.
+    doc.at = [el]
+    for (let letter = 0; letter < 12; letter++) {
+      press(field, 'keyup')
+      pass(120)
+    }
+    press(field, 'pointerup')
+    press(field, 'click')
+    press(toast, 'pointerup')
+    press(toast, 'click')
+    press(partOf(toasts, 'key'), 'keyup')
+    press(partOf(toasts, 'key'), 'pointerup')
+    pass(2_000)
+    expect(a.said, 'never left').toEqual([true, false])
+    // The click its key makes of a press is what ends the hold.
+    press(partOf(toasts, 'key'), 'click')
+    pass(16)
+    expect(a.said).toEqual([true, false, true])
   })
 })
 

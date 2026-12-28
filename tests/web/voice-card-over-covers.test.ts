@@ -170,7 +170,7 @@ describe('the voice card over every cover', () => {
     expect([...writes].sort()).toEqual(Object.keys(SCRIPT_LAYERS).sort())
   })
 
-  it('on the phone a cover\'s content starts below the card\'s row, and is never taller than what is left', () => {
+  it('on the phone a cover\'s content starts below the card\'s row, is never taller than what is left, and a sheet is dimmed whole', () => {
     // 2026-12-28, a 390px window: a tall dialog's title and close key and a viewer's own bar lay
     // under the card. The cover still lies over the whole window; the bar's and the row's height
     // is a clear border at its top.
@@ -180,7 +180,16 @@ describe('the voice card over every cover', () => {
     const of = (selector: string, prop: string) => phone.find((d) => d.prop === prop && d.selectors.length === 1 && d.selectors[0] === selector)?.value
     expect(of(UP, 'border-top')).toBe('var(--phone-topbar-h) solid transparent')
     expect(of(UP, 'background-clip')).toBe('border-box')
-    expect(of(`${UP} > *`, 'max-height')).toBe('100% !important')
+    expect(of(`${UP} > *`, 'max-height')).toBe('min(var(--cover-cap, 100%), 100%) !important')
+    // A sheet's dimming child (a key that closes it) covers the whole cover, the border too: the
+    // bar and the row stayed bright over a confirm sheet, and a tap there closed nothing.
+    expect(read('web/src/styles/phone-layout.css')).toMatch(/\n\.phone-confirm-sheet-backdrop \{\s*position: absolute;\s*inset: 0;/)
+    expect(of(`${UP} > .phone-confirm-sheet-backdrop`, 'top')).toBe('calc(-1 * var(--phone-topbar-h))')
+    expect(of(`${UP} > .phone-confirm-sheet-backdrop`, 'max-height')).toBe('none !important')
+    for (const sheet of ['web/src/components/common/PhoneConfirmSheet.tsx', 'web/src/components/tasks/PhonePhaseSheet.tsx']) {
+      const root = elements(read(sheet)).find((el) => has(className(el.attrs), 'wn-cover'))
+      expect(root?.kids.map((kid) => className(kid.attrs)).filter((cls) => /backdrop/.test(cls)), sheet).toEqual(['"phone-confirm-sheet-backdrop"'])
+    }
     // A mask laid out under the bar by its own rule starts below the card already: it says so, or it would start twice as low.
     const underBar = walk(SRC, ['.css']).flatMap((file) => scanCss(path.relative(ROOT, file), fs.readFileSync(file, 'utf8')))
       .filter((d) => (d.prop === 'top' || d.prop === 'inset') && /--phone-(?:topbar|bar)-h/.test(d.value))
@@ -191,6 +200,51 @@ describe('the voice card over every cover', () => {
       const own = all.find((o) => o.file === d.file && o.prop === 'border-top' && o.selectors.join() === d.selectors.join())
       expect(own?.value, `${d.file}:${d.line} ${d.selectors.join(', ')}`).toBe('0')
     }
+  })
+
+  it('on the phone the room left under the row never raises a panel\'s own cap', () => {
+    // 2026-12-28: `max-height: 100% !important` on everything under a cover also raised the caps
+    // smaller than the room (the notes popup's 80vh, a plan's 85vh). CSS cannot read the cap an
+    // element was given, so a panel whose cap can be smaller than the room says it as --cover-cap
+    // and the one rule takes the lesser. Read here: every panel the sources put right under a
+    // cover, and each max-height of its own.
+    const PHONE = '@media (max-width: 768px), (pointer: coarse) and (max-height: 500px)'
+    const UP = 'html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover)'
+    const up = scanCss('overlay-family.css', family).filter((d) => d.atRules.includes(PHONE) && d.selectors.join() === UP)
+    // A cap said by the panel this cover stands in is not this cover's panel's.
+    expect(up.find((d) => d.prop === '--cover-cap')?.value).toBe('initial')
+
+    const panels = new Set(walk(SRC, ['.tsx']).map((file) => fs.readFileSync(file, 'utf8')).filter((src) => /wn-scrim|wn-cover/.test(src)).flatMap((src) =>
+      elements(src).filter((el) => has(className(el.attrs), 'wn-scrim') || has(className(el.attrs), 'wn-cover'))
+        .flatMap((el) => el.kids.flatMap((kid) => className(kid.attrs).match(/[a-z][\w]*(?:-[\w-]+)+/g) ?? []))))
+    for (const known of ['lightbox-image', 'notes-popup-container', 'plan-popup-container', 'shortcuts-help', 'am-modal']) expect([...panels], known).toContain(known)
+    const all = walk(SRC, ['.css']).flatMap((file) => scanCss(path.relative(ROOT, file), fs.readFileSync(file, 'utf8')))
+    const ofPanel = (d: { selectors: string[] }) => d.selectors.some((sel) => subjectClasses(sel).some((c) => panels.has(c)))
+    const sameRule = (d: { file: string; selectors: string[]; atRules: string[] }, prop: string) =>
+      all.find((o) => o.file === d.file && o.prop === prop && o.selectors.join() === d.selectors.join() && o.atRules.join() === d.atRules.join())?.value
+    // The room is the window less the bar (44px) and the row (40px and its 12px of air) at least:
+    // a cap of the window less up to that is never under the room, so the room cannot raise it.
+    const ROOM_MARGIN_PX = 96
+    const loose: string[] = []
+    for (const d of all.filter((d) => d.prop === 'max-height' && ofPanel(d) && !d.file.endsWith('overlay-family.css'))) {
+      const value = d.value.replace(/\s*!important$/, '')
+      const margin = /^calc\(100d?vh - (\d+)px\)$/.exec(value)
+      const own = sameRule(d, '--cover-cap')
+      const fine = value === 'var(--cover-cap)' ? own !== undefined && own !== 'initial'
+        : margin ? Number(margin[1]) <= ROOM_MARGIN_PX
+        // A rule that lifts the cap lifts the said one with it; the whole of the cover is the room itself.
+        : value === 'none' ? own === 'initial'
+        : value === '100%'
+      if (!fine) loose.push(`${d.file}:${d.line} ${d.selectors.join(', ')} { max-height: ${d.value} }`)
+    }
+    expect(loose, 'a panel under a cover says a cap that can be smaller than the room as --cover-cap (max-height: var(--cover-cap)), or the room would raise it while the voice row is up').toEqual([])
+    // Each cap said is the one its panel takes, and the ones that showed it are among them.
+    const said = all.filter((d) => d.prop === '--cover-cap' && d.value !== 'initial')
+    for (const d of said) {
+      expect(all.some((o) => o.file === d.file && o.prop === 'max-height' && o.value === 'var(--cover-cap)' && o.selectors.join() === d.selectors.join()), `${d.file}:${d.line}`).toBe(true)
+    }
+    const saying = new Set(said.flatMap((d) => d.selectors))
+    for (const selector of ['.notes-popup-container', '.plan-popup-container', '.lightbox-image']) expect([...saying], selector).toContain(selector)
   })
 
   it('the card keeps one ground over a page, a mask or a dark viewer: the glass\'s tint on the page\'s ground, nothing showing through', () => {

@@ -100,6 +100,15 @@ export function notice(name: string, slot: ReturnType<typeof slotOf>): Fake {
   slot.holds.add(el)
   return el
 }
+/** A part of a notice: one of its keys (a button: Later, Deny), or a field its words are typed into. */
+export function partOf(slot: ReturnType<typeof slotOf>, kind: 'key' | 'field'): Fake {
+  const el: Fake = {
+    ...thing(`a ${kind} of ${slot.name}`),
+    closest: (sel) => (kind === 'key' && sel.split(', ').includes('button') ? el : slot.closest(sel)),
+  }
+  slot.holds.add(el)
+  return el
+}
 
 /** The composer's voice keys: a box, a close key inside, and whether they are on the page. */
 export function voiceKeys(box = { left: 1200, top: 840, width: 120, height: 32 }) {
@@ -118,8 +127,8 @@ export function voiceKeys(box = { left: 1200, top: 840, width: 120, height: 32 }
   return { keys, el: keys as unknown as HTMLElement, close, orb }
 }
 
-/** A press that ends on `target` (the window hears it first, as on the page). */
-export function press(target: unknown = null, type: 'pointerup' | 'keyup' = 'pointerup'): void {
+/** A press that ends on `target` (the window hears it first, as on the page); `click` is what a key makes of one. */
+export function press(target: unknown = null, type: 'pointerup' | 'keyup' | 'click' = 'pointerup'): void {
   const event = new Event(type)
   Object.defineProperty(event, 'target', { value: target })
   win.dispatchEvent(event)

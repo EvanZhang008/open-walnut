@@ -354,7 +354,7 @@
     width: 100%;
     max-width: none;
     height: 100%;
-    max-height: none;
+    max-height: none; --cover-cap: initial;
     margin: 0;
     border: 0;
     border-radius: 0;

@@ -137,7 +137,7 @@
   width: 78vw;
   max-width: 1000px;
   /* Bounded by the viewport, never by content: an agent can write a 200KB body. */
-  max-height: 88vh;
+  --cover-cap: 88vh; max-height: var(--cover-cap);
   min-height: 0;
   color: var(--fg);
   overflow: hidden;
@@ -501,7 +501,7 @@
 .hib-view-embedded .hib-thread-scroll { padding: 10px 14px 12px; }
 
 @media (max-width: 720px) {
-  .hib-reader { width: 96vw; max-height: 92vh; }
+  .hib-reader { width: 96vw; --cover-cap: 92vh; }
   .hib-html-frame,
   .hib-html-frame-opening { height: 50vh; }
 }

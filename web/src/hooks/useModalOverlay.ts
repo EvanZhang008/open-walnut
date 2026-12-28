@@ -56,12 +56,17 @@ function tellModalOverlays(): void {
  * open would sit on top of it, as a slot's `onNavigate` closes its own (PluginSlots).
  * A dialog that holds `keep` stays open: what the caller is about to show stands in it (the
  * session of the card that says voice is on, in a dialog of its own: VoiceElsewhereCard.tsx).
+ *
+ * `afterClose` runs only once every dialog that was asked is closed (whenClosed). A close is a
+ * request: a dialog with words that are not saved may stay, or ask first (2026-12-28: the other
+ * page was shown anyway, the dialog's page went with its words, and nothing had asked).
  */
 export function closeModalOverlays(afterClose: () => void = () => {}, keep?: Element | null): void {
-  const closers = orderedModalClosers().reverse().filter((closer) => !(keep && closer.panel?.()?.contains(keep)));
+  const asked = orderedModalClosers().reverse().filter((closer) => !(keep && closer.panel?.()?.contains(keep)));
+  const closers = [...asked];
   const next = () => {
     const closer = closers.shift();
-    if (!closer) { afterClose(); return; }
+    if (!closer) { whenClosed(asked, afterClose); return; }
     if (openModalClosers.has(closer)) {
       try { closer.current(); } catch { /* one modal's close must not keep the rest open */ }
     }
@@ -69,6 +74,32 @@ export function closeModalOverlays(afterClose: () => void = () => {}, keep?: Ele
     afterPhoneOverlayBacks(next);
   };
   afterPhoneOverlayBacks(next);
+}
+
+/**
+ * Runs `then` once none of `asked` is open, by the one thing that says a dialog is open: its hook
+ * is mounted (openModalClosers). At once when they are all gone already; else when the last of
+ * them unmounts, however late (its next render, the end of its exit). One that stays (it declined,
+ * or it asks before it drops typed words) holds `then` back, and the person's next press or key
+ * ends the wait: what they answer the dialog with never sets off what was asked before it, so
+ * they ask again.
+ */
+function whenClosed(asked: readonly ModalCloser[], then: () => void): void {
+  const open = () => asked.some((closer) => openModalClosers.has(closer));
+  // After the last back has landed: a route pushed before it is undone by it.
+  if (!open()) { afterPhoneOverlayBacks(then); return; }
+  const end = () => {
+    stop();
+    document.removeEventListener('pointerdown', end, true);
+    document.removeEventListener('keydown', end, true);
+  };
+  const stop = subscribeModalOverlays(() => {
+    if (open()) return;
+    end();
+    afterPhoneOverlayBacks(then);
+  });
+  document.addEventListener('pointerdown', end, true);
+  document.addEventListener('keydown', end, true);
 }
 
 export function lockScroll() {
