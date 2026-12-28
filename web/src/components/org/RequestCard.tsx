@@ -376,7 +376,7 @@ function Responses({ menus = true, answer, b, at, pieces, t, now, tasks, words: 
   ) : (
     <EachResponse key={key} t={t} each={each} leave={leave} read={read({ key, b, p, own, each })} menu={menus} only={only({ key, b, p, own, each })} apart={apart}
       when={<><span title={p.at ? fullTime(p.at) : undefined}>{own ? <LiveWhen t={t} live={!!b.live}>{p.at ? clock(p.at, now) : ''}</LiveWhen> : clock(p.at, now)}</span></>}>
-      <div className="org-request-words">{words(p)}{p.asks && <EarlierVersions t={t} versions={earlierAsksOf(t, p.text)} now={now} />}{own && handed}</div>
+      <div className="org-request-words">{words(p)}{p.asks && <EarlierVersions versions={earlierAsksOf(t, p.text)} now={now} />}{own && handed}</div>
       {to && (p.asks || gave) && <AskedHere t={t} b={b} p={p} to={to} gave={gave} onGave={(q, on) => onGave?.({ t: q, p, key }, on)} />}
     </EachResponse>
   ));

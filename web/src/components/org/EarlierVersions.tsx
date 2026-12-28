@@ -6,15 +6,14 @@
  * opening it reads nothing, as Load earlier does.
  */
 import { useId, useState } from 'react';
-import type { OrgThread } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import type { EarlierAsk } from '../../../../src/core/org/ask-earlier';
-import { RowWords } from './card-live-words';
 import { CardHeadLine, CardTextFolds, clock } from './thread-card-text';
+import { ThreadReplyDescription } from './thread-reply-card';
 import { threadAnswerSource } from './thread-text-source';
 
-export function EarlierVersions({ t, versions, now }: { t: OrgThread; versions: readonly EarlierAsk[]; now: number }) {
+export function EarlierVersions({ versions, now }: { versions: readonly EarlierAsk[]; now: number }) {
   const [open, setOpen] = useState(false), id = useId();
   if (!versions.length) return null;
   return (
@@ -27,7 +26,7 @@ export function EarlierVersions({ t, versions, now }: { t: OrgThread; versions: 
       {open && <CardHeadLine.Provider value={null}><CardTextFolds.Provider value={false}><div id={id} className="org-thread-versions-words">{versions.map((v) => (
         <div key={`${v.at}\n${v.id ?? ''}`} data-testid="org-thread-version">
           <div className="org-thread-entry-by" title={fullTime(v.at)}>{clock(v.at, now)}</div>
-          <RowWords t={t} text={v.text} source={threadAnswerSource({ text: v.text, at: v.at, ...(v.sid ? { sid: v.sid } : {}), ...(v.host ? { host: v.host } : {}) })} whole />
+          <ThreadReplyDescription text={v.text} title={null} source={threadAnswerSource({ text: v.text, at: v.at, ...(v.sid ? { sid: v.sid } : {}), ...(v.host ? { host: v.host } : {}) })} />
         </div>
       ))}</div></CardTextFolds.Provider></CardHeadLine.Provider>}
     </div>

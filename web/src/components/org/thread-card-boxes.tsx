@@ -209,7 +209,7 @@ function DecisionRow({ b, words: drawWords, t: live, at, parts: partsNow, onShow
   const said = words || (own && b.live) ? <RowWords t={t} text={words ?? ''} source={source} live={own && !!b.live} /> : null;
   // What it said before it was put again, one press behind its words, with them wherever they are drawn.
   const versions = useMemo(() => earlierAsksOf(t), [t]);
-  const description = versions.length ? <>{said}<EarlierVersions t={t} versions={versions} now={now} /></> : said;
+  const description = versions.length ? <>{said}<EarlierVersions versions={versions} now={now} /></> : said;
   // On an old card (closed or acknowledged) a message of his that is only the title draws no bubble while the box says more (bubblesOf).
   const leads = bubblesOf(standingIn(b), t, !!parts.question || !!description);
   // The picture is of the decision: what was said on the way to it has the status it has now, or one he acknowledged since still said "Needs you"; so has his sentence.

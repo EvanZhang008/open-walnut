@@ -202,7 +202,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     // sentence that lets a thread keep one reply (org-threads-sweep-v1.ts keep-one) ask the same predicate, and so does
     // a report's question he answered before it was put up (threads-store.ts patchThread `reportOf`), and the reader of
     // the decisions he answered (his-answers.ts), and whose answer ends the same question on another card (answered-there.ts, answered-twins.ts), and the words an agent says answer a decision (thread-elsewhere.ts hisWordsOn), and the kept question whose own field he answered in (thread-picked.ts answeredInBox).
-    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/answered-there.ts', 'src/core/org/answered-twins.ts', 'src/core/org/ask-taken.ts', 'src/core/org/card-decision.ts', 'src/core/org/his-answers.ts', 'src/core/org/one-decision-answered.ts', 'src/core/org/thread-answer-facts.ts', 'src/core/org/thread-elsewhere.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-picked.ts', 'src/core/org/threads-store.ts', 'src/web/routes/org-threads-sweep-v1.ts'])
+    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/answered-there.ts', 'src/core/org/answered-twins.ts', 'src/core/org/ask-earlier.ts', 'src/core/org/ask-taken.ts', 'src/core/org/card-decision.ts', 'src/core/org/his-answers.ts', 'src/core/org/one-decision-answered.ts', 'src/core/org/thread-answer-facts.ts', 'src/core/org/thread-elsewhere.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-picked.ts', 'src/core/org/threads-store.ts', 'src/web/routes/org-threads-sweep-v1.ts'])
   })
 
   /**
