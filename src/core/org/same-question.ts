@@ -14,10 +14,8 @@
  * is its own head, and the stored field stays. Pure, browser-safe.
  */
 
-import { askMarkId } from './ask-thread-mark.js';
 import { NO_REPLY } from './box-ref.js';
 import type { OnQuestion } from './thread-message-types.js';
-import type { OrgThread } from './thread-types.js';
 
 /** What this reads of his message. */
 export interface AskedMessage { id: string; req?: number; reqNode?: string; reactsTo?: unknown; sameAs?: string }
@@ -92,13 +90,14 @@ export const isAnswerToAsk = (m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took
 /**
  * The questions his message `m` on card `t` speaks to, by their ids: the one it answers, whose pick it changes or his thanks were
  * typed on; none once he took it back; else, typed on that card, the card's own (none when it asks nothing). Undefined: it says
- * nothing of which (a line in the chat). Pure.
+ * nothing of which (a line in the chat). `mark`: the question the card was opened for (ask-thread-mark.ts askMarkId), given by
+ * the caller so that this file, which the page reads too, imports nothing more. Pure.
  */
-export function spokeOf(t: Pick<OrgThread, 'askThread'> & { askId?: string; reportAsk?: { id: string } }, m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { repick?: { askId?: string }; via?: string; delivery?: { withdrawn?: boolean } }): string[] | undefined {
+export function spokeOf(t: { askId?: string; reportAsk?: { id: string } }, m: Pick<WithAsks, 'answers' | 'onQuestion' | 'took'> & { repick?: { askId?: string }; via?: string; delivery?: { withdrawn?: boolean } }, mark: string | undefined): string[] | undefined {
   if (m.delivery?.withdrawn) return [];
   const named = m.answers?.ask_id ?? m.repick?.askId ?? answeredAsk(m) ?? (m.onQuestion ? m.took?.askId : undefined);
   if (named) return [named];
-  return m.via === 'follow-up' ? [t.reportAsk?.id, askMarkId(t), t.askId].filter((id): id is string => !!id) : undefined;
+  return m.via === 'follow-up' ? [t.reportAsk?.id, mark, t.askId].filter((id): id is string => !!id) : undefined;
 }
 /** The send of `m` named the question it answers, and that is another than `id`. Pure. */
 export const namesAnother = (m: Pick<WithAsks, 'onQuestion'>, id: string): boolean => !!m.onQuestion?.named && m.onQuestion.askId !== id;

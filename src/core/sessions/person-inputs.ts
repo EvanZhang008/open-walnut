@@ -15,6 +15,7 @@ import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { wordsItemId } from '../action-needed.js';
 import { hisOwnMessage, wentAs } from '../org/thread-answer-facts.js';
+import { askMarkId } from '../org/ask-thread-mark.js';
 import { spokeOf } from '../org/same-question.js';
 import type { OrgThread } from '../org/threads-model.js';
 import type { InputRecord } from './person-input-stamp.js';
@@ -28,7 +29,7 @@ const among = (to: readonly string[], ids: Ids): boolean => to.some((x) => ids.s
 
 /** His message `m` on card `t` speaks to the decision that goes by one of `ids`, or to every question. Pure. */
 export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Ids): boolean {
-  const to = spokeOf(t, m);
+  const to = spokeOf(t, m, askMarkId(t));
   return !to || among(to, ids);
 }
 
@@ -38,12 +39,12 @@ export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Id
  */
 export function spokeTimes(recs: readonly InputRecord[], threads: readonly OrgThread[], ids: Ids): string[] {
   // His words on that very question, where they are filed: they count however many inputs came since.
-  const out = threads.flatMap((t) => t.messages.filter((m) => hisOwnMessage(m) && among(spokeOf(t, m) ?? [], ids)).map((m) => m.at));
+  const out = threads.flatMap((t) => t.messages.filter((m) => hisOwnMessage(m) && among(spokeOf(t, m, askMarkId(t)) ?? [], ids)).map((m) => m.at));
   for (const rec of recs) {
     const kept = rec.personInputs ?? [], last = rec.chatInputAt;
     if (last && last > (kept.at(-1)?.at ?? '')) out.push(last);
     for (const { at, row, chat } of kept) {
-      const said = row ? threads.flatMap((t) => [...t.messages.filter((m) => wentAs(m, row)).map((m) => spokeOf(t, m)), ...(t.movedTo?.said ?? []).filter((s) => s.rows.includes(row)).map((s) => s.to)]) : [];
+      const said = row ? threads.flatMap((t) => [...t.messages.filter((m) => wentAs(m, row)).map((m) => spokeOf(t, m, askMarkId(t))), ...(t.movedTo?.said ?? []).filter((s) => s.rows.includes(row)).map((s) => s.to)]) : [];
       if (said.length ? said.some((to) => (to ? among(to, ids) : chat)) : chat) out.push(at);
     }
   }
