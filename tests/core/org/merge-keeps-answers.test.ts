@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest'
 import { mergeThreads, moveThreadIn, moveThreadOut, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { FIRST_MARKS, withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
 import { requestsOf, standingAsk } from '../../../src/core/org/thread-requests.js'
+import { withoutMergeSaid } from '../../../src/core/org/merge-message.js'
 
 const NODE = 'node-garden'
 const T0 = Date.parse('2026-12-08T18:00:00.000Z')
@@ -65,7 +66,7 @@ describe('a merge keeps every answer and reply of the messages it moves', () => 
     const was = get(f, OLD)
     const merged = mergeThreads(f, OLD, OPENED, by, at(120), by === 'human' ? {} : { userWords: 'Thanks, and the gladioli?' }).file
     const after = withRequests(f, merged, { node: NODE, marks, at: at(120), move: {} }).file
-    const into = get(after, OPENED)
+    const into = withoutMergeSaid(get(after, OPENED), OLD)
     expect(into.messages.map((m) => m.id)).toEqual(EIGHT.map((m) => m.id))
     expect(answersOf(into)).toEqual(answersOf(was))
     // Seven of the eight answered before; the same seven after.
@@ -75,7 +76,7 @@ describe('a merge keeps every answer and reply of the messages it moves', () => 
     expect(repliesOf(into)).toEqual(repliesOf(was))
     // A write after the merge (any door) files no reply twice and drops none.
     const again = withRequests(after, after, { node: NODE, marks, at: at(121) }).file
-    expect(repliesOf(get(again, OPENED))).toEqual(repliesOf(was))
+    expect(repliesOf(withoutMergeSaid(get(again, OPENED), OLD))).toEqual(repliesOf(was))
   })
 })
 
@@ -103,7 +104,8 @@ describe('the replies under a first post the merge ends', () => {
     const kept = get(merged(cur, marks, record), OPENED), now = all(kept)
     // As it was, but for the name and the number it has there; `was` says the number it had.
     for (const r of was) { const { name: _n, n, ...rest } = r; expect(now.find((x) => x.id === r.id), r.text).toMatchObject({ ...rest, was: { thread: OLD, n } }) }
-    expect(now.length).toBe(before + 1 + was.length)
+    // Its first post, its replies, and the merge's own message where the merge is one of two cards.
+    expect(now.length).toBe(before + 1 + was.length + (record ? 1 : 0))
     expect(new Set(now.map((r) => r.id)).size).toBe(now.length)
     expect(requestsOf(kept).flatMap((q) => q.replies).filter((r) => !r.acted && [POST, ONE, TWO].includes(r.text)).map((r) => r.text)).toEqual([POST, ONE, TWO])
   })

@@ -23,6 +23,7 @@
  *    reply its id (thread-message-numbers.ts), and what a door named by id (`items`) is set.
  * Pure: the caller hands the marks it holds and keeps the ones returned.
  */
+import { mergeWrote, saidUnder } from './merge-wrote.js';
 import { answeredAsk, joinsAfter, namesAnother, placeOf, typedAt } from './same-question.js';
 import { askInWords, summaryUnsaid } from './thread-status5.js';
 import { actMarked, movedAway, type OrgThread, type ThreadsFile } from './threads-model.js';
@@ -597,14 +598,14 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
     if (op && op.req === undefined) groups.push({ e, at: op.at, msgs: [], opener: true });
     // The requests that hold a reply, and whether an answer or a first post came before (a reaction needs one).
     const replied = new Set<string>();
-    if (op?.req !== undefined && op.replies?.length) replied.add(requestKey(op.req, op.reqNode));
-    for (const m of e.msgs) if (m.req !== undefined && m.replies?.length) replied.add(requestKey(m.req, m.reqNode));
+    if (op?.req !== undefined && saidUnder(op)) replied.add(requestKey(op.req, op.reqNode));
+    for (const m of e.msgs) if (m.req !== undefined && saidUnder(m)) replied.add(requestKey(m.req, m.reqNode));
     let spoke = !!op;
     let pending: NewGroup | null = null;
     let asks: OpenAsk[] | null = null;
     e.msgs.forEach((m, i) => {
       const earlierSpoke = spoke;
-      if (m.answer || m.replies?.length) spoke = true;
+      if (m.answer || saidUnder(m)) spoke = true;
       if (m.req !== undefined || m.reactsTo) { pending = null; return; }
       // His words that name a choice of an open decision are his choice, whichever door filed them,
       // before any reading as a plain reaction: a click on "Yes", "OK" or "Done" is a choice.
@@ -784,9 +785,9 @@ function placeReactions(reactions: readonly Reaction[], curMsgs: ReadonlySet<str
     const ids = new Map(list.map((r) => [r.id, r] as const));
     const op = e.opener;
     const replied = new Set<string>();
-    for (const m of e.msgs) if (m.req !== undefined && m.replies?.length) replied.add(requestKey(m.req, m.reqNode));
+    for (const m of e.msgs) if (m.req !== undefined && saidUnder(m)) replied.add(requestKey(m.req, m.reqNode));
     let newest: string | null = op?.req !== undefined ? requestKey(op.req, op.reqNode) : null;
-    let newestReplied: string | null = newest && op?.replies?.length ? newest : null;
+    let newestReplied: string | null = newest && saidUnder(op) ? newest : null;
     e.msgs.forEach((m, i) => {
       if (m.req !== undefined) {
         const key = requestKey(m.req, m.reqNode);
@@ -1084,7 +1085,7 @@ function actOnNamedKey(e: Edit, key: string, names: ReadonlySet<string>, at: str
   const next = replies.map((r) => {
     // Handled by an agent's close alone (thread-close-handled.ts): his own act on it is his.
     const byClose = how !== 'reaction' && r.acted?.how === 'done' && r.acted.at === e.t.closed?.at && !!e.t.closed.unread?.includes((isOpenerCopy(r) ? e.t.opener?.id : r.id) ?? '');
-    if (!names.has(r.name) || (actedOn(r) && !byClose && !(how === 'reply' && r.acted?.how === 'done')) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)) && !(carriesWords(r) && !askInWords(r, e.t)))) return r;
+    if (!names.has(r.name) || (actedOn(r) && !byClose && !(how === 'reply' && r.acted?.how === 'done' && !mergeWrote(r))) || (r.kind === 'ask' && !(asks.has(r.name) && askInWords(r, e.t)) && !(carriesWords(r) && !askInWords(r, e.t)))) return r;
     changed = true;
     return { ...r, acted: { at, how, ...(pressed ? { by: 'human' as const } : {}) } };
   });

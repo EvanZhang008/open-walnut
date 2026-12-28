@@ -81,8 +81,8 @@ async function inHisChat(taskId: string, words: string, since: string): Promise<
  * threads live). Null when the writer holds the thread itself (its own merge goes as before) or no
  * node holds it. `title`: the holder's name, for the answer's merged_on.
  */
-export async function mergeElsewhere(x: { writer: string; id: string; into: string; by: ThreadWriter; userWords?: string; sameDecision?: boolean }): Promise<{ node: string; title: string; thread: OrgThread } | null> {
-  const store = await import('./threads-store.js');
+export async function mergeElsewhere(x: { writer: string; id: string; into: string; by: ThreadWriter; userWords?: string; sameDecision?: boolean; leftToCome?: true }): Promise<{ node: string; title: string; thread: OrgThread } | null> {
+  const store = await import('./threads-store.js'), left = x.leftToCome ? { leftToCome: true as const } : {};
   // The record a merge left here by that id is no thread of the writer's: the card below by it is (thread-id-place.ts).
   if ((await store.readThreads(x.writer)).threads.some((t) => t.id === x.id && !t.movedTo && !mergedAway(t))) return null;
   const there = (await holdersOf(x.writer, [x.id])).get(x.id);
@@ -92,10 +92,10 @@ export async function mergeElsewhere(x: { writer: string; id: string; into: stri
   const hisWords = x.userWords ? await hisWordsOn(x.writer, x.userWords) : undefined;
   if (!file.threads.some((t) => t.id === intoId && !movedAway(t))) {
     const { mergeAcrossNodes } = await import('./thread-tree-merge.js');
-    const across = await mergeAcrossNodes({ from: there.node, threadId: there.thread.id, intoId: x.into, by: x.by, opts: { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) } });
+    const across = await mergeAcrossNodes({ from: there.node, threadId: there.thread.id, intoId: x.into, by: x.by, opts: { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}), ...left } });
     if (across) return { node: across.on.task, title: across.on.title, thread: across.thread };
   }
-  const thread = await store.mergeThread(there.node, there.thread.id, intoId, x.by, { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}) });
+  const thread = await store.mergeThread(there.node, there.thread.id, intoId, x.by, { ...(x.userWords ? { userWords: x.userWords } : {}), ...(hisWords ? { hisWords } : {}), ...(x.sameDecision ? { sameDecision: true } : {}), ...left });
   await (await import('./thread-holder-told.js')).tellHolder(there.node, x.writer, there.thread, undefined, intoId);
   const title = (await (await import('../task-manager.js')).listTasksByIds([there.node]).catch(() => []))[0]?.title ?? there.node;
   return { node: there.node, title, thread };

@@ -112,13 +112,14 @@ const nextMerge = (file: Pick<ThreadsFile, 'threads'>, record: OrgThread, intoId
 
 /**
  * `file` with the note the merge of `record` left on the kept thread off it (thread-merged-record.ts withMergeNote):
- * its replies gone, the fields it changed as they were, each while it still reads so. A later merge's summary that
+ * its replies and the merge's own message (ThreadReply.mergeOf) gone, the fields it changed as they were, each while it still reads so. A later merge's summary that
  * holds its words still says so on its record (MergeKept `notesOff`). `said`: the words of the notes that go. Pure.
  */
 function withoutMergeNote(file: ThreadsFile, record: OrgThread | undefined, intoId: string): { file: ThreadsFile; said: string[] } {
   const { note, notesOff = [] } = record?.mergeKept ?? {};
-  if (!record || (!note && !notesOff.length)) return { file, said: [] };
-  const gone = new Set(note?.replies ?? []), said = [...notesOff], changed = fieldsKept(note);
+  const own = record ? file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => h?.replies ?? []).flatMap((r) => (r.id && r.mergeOf === record.id ? [r.id] : [])) : [];
+  if (!record || (!note && !notesOff.length && !own.length)) return { file, said: [] };
+  const gone = new Set([...(note?.replies ?? []), ...own]), said = [...notesOff], changed = fieldsKept(note);
   for (const t of file.threads) for (const h of [t.opener, ...t.messages] as Array<WithReplies | undefined>) for (const r of h?.replies ?? []) if (r.id && r.text && (gone.has(r.id) || changed[`reply/${r.id}/text`])) said.push(r.text);
   const here = new Set(file.threads.flatMap((t) => [t.opener, ...t.messages] as Array<WithReplies | undefined>).flatMap((h) => (h?.replies ?? []).flatMap((r) => r.id ?? [])));
   const filed = [...gone].filter((id) => !here.has(id));

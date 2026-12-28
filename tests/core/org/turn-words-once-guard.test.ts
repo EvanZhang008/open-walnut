@@ -30,6 +30,7 @@ import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-swit
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
+import { withoutMergeSaid } from '../../../src/core/org/merge-message.js'
 
 const INTERIM = 'Looking into it now.'
 // It says what his pick starts, as a decision must (ask-choice.ts).
@@ -83,7 +84,7 @@ async function turn(first: (typeof FIRST)[string], state: string) {
   const out = await applyReplyCards({ task, sessionId: `sid-${node}`, reply: second, replies: [first.msg(h, x), second], endedAt: iso(0), turn: { after: iso(30), upTo: iso(0) } })
   const file = await store.readThreads(node)
   const t = file.threads.find((y) => y.id === h)!
-  const req = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === QUESTION) as { req?: number }).req)!
+  const req = requestsOf(withoutMergeSaid(t, x)).find((r) => r.no === (t.messages.find((m) => m.text === QUESTION) as { req?: number }).req)!
   return { t, req, out, all: file.threads.flatMap((y) => requestsOf(y).flatMap((r) => r.replies)) }
 }
 
@@ -171,7 +172,7 @@ async function run(shape: Shape, state: string) {
     const file = await store.readThreads(node)
     const t = file.threads.find((y) => y.id === h)!
     // Undefined while his question stays on its own thread.
-    const req = requestsOf(t).find((r) => r.no === (t.messages.find((m) => m.text === QUESTION) as { req?: number } | undefined)?.req)!
+    const req = requestsOf(withoutMergeSaid(t, x)).find((r) => r.no === (t.messages.find((m) => m.text === QUESTION) as { req?: number } | undefined)?.req)!
     return { t, req, all: file.threads.flatMap((y) => requestsOf(y).flatMap((r) => r.replies)) }
   }
   return { ...(await read()), out, end, read, node, h }

@@ -14,6 +14,7 @@
  * is its own head, and the stored field stays. Pure, browser-safe.
  */
 
+import { saidUnder } from './merge-wrote.js';
 import { NO_REPLY } from './box-ref.js';
 import type { OnQuestion } from './thread-message-types.js';
 
@@ -183,7 +184,7 @@ type OnThread = WithAsks & { answer?: unknown };
  */
 export function requestToBe(messages: readonly OnThread[], m: TypedIn): { req: number; reqNode?: string; joins?: true } {
   const prev = messages[messages.length - 1];
-  const waits = (r: OnThread) => !messages.some((x) => x.req === r.req && x.reqNode === r.reqNode && (!!x.answer || !!x.replies?.length));
+  const waits = (r: OnThread) => !messages.some((x) => x.req === r.req && x.reqNode === r.reqNode && (!!x.answer || saidUnder(x)));
   if (prev?.req !== undefined && !prev.reactsTo && joinsAfter(messages, prev, { id: '', ...m }) && waits(prev)) return { joins: true, req: prev.req, ...(prev.reqNode ? { reqNode: prev.reqNode } : {}) };
   return { req: Math.max(0, ...messages.map((x) => x.req ?? 0)) + 1 };
 }

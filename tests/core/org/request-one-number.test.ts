@@ -49,7 +49,7 @@ async function card(own: boolean, free = false): Promise<Card> {
   const writer = `writer-${++n}`, holder = own ? writer : `holder-${n}`
   const chat = async (text: string, at: string, into?: string) => {
     const { thread } = await store.fileThreadMessage(holder, { text, via: 'chat', at })
-    if (into) await store.mergeThread(holder, thread.id, into, `task:${holder}`)
+    if (into) await store.mergeThread(holder, thread.id, into, `task:${holder}`, { record: false })
     return into ?? thread.id
   }
   // Another card of the same task took the numbers #1 to #3.

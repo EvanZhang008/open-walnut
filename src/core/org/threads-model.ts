@@ -117,6 +117,7 @@ import { cardAsksHim, reopenSettled, settledByWalnut } from './thread-settle.js'
 import { endedInHisWords } from './his-ended-words.js';
 import { closedByHim, closedUpdate, closeGivesWay, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
+import { withMergeSaid } from './merge-message.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from './thread-layers.js';
 import { parentIds } from './thread-layers-view.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
@@ -2020,6 +2021,8 @@ export interface MergeOptions {
    * (their words are the node's own posts, never his).
    */
   carry?: boolean;
+  /** The session says what this merge leaves open and writes that on the kept thread next (thread-merge-left.ts noteLeft): its words are the merge's one message, so none is written here. */
+  leftToCome?: boolean;
   /** The node whose Threads it came from to be merged here (thread-tree-merge.ts), for its Undo. */
   home?: string;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
@@ -2105,12 +2108,14 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const turn = mergedState(from, into, opts.lineToCome ? undefined : opts.replyTurn);
   // The turns that wrote `from` wrote this thread from now on: their replies list it (turn-wrote.ts).
   const turnWrites = mergedTurnWrites(into.turnWrites, from.turnWrites);
+  // A thread of its own came in, not a chat message filed onto the card.
+  const named = !!from.titled || (opts.record !== false && !from.forNow && !from.chatOnly);
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow), and its title finds
     // it (OrgThread.wasBy); a chat message filed onto the card, with no title of its own, is no merge of two cards and is found by its words.
     was: wasIds,
-    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at, ...(from.titled || (opts.record !== false && !from.forNow && !from.chatOnly) ? { title: from.title } : {}) } }).filter(([id]) => wasIds.includes(id))),
+    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at, ...(named ? { title: from.title } : {}) } }).filter(([id]) => wasIds.includes(id))),
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),
@@ -2159,7 +2164,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     const mergeKept = mergeKeptOf(from, intoFound, kept, file.threads.filter((t) => t.branchOf?.id === fromId).map((t) => t.id), opts.home);
     threads = threads.map((t) => (t.id === fromId && t.mergedInto ? { ...t, mergeKept } : t));
   }
-  return { file: { ...file, threads }, thread: kept };
+  // The kept card says it in one message, like anything else said on it.
+  if (named && !opts.trial && !opts.leftToCome) threads = threads.map((t) => (t.id === intoId ? withMergeSaid(t, { id: fromId, title: from.title }, by, at) : t));
+  return { file: { ...file, threads }, thread: threads.find((t) => t.id === intoId) ?? kept };
 }
 
 /**

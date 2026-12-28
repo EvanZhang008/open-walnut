@@ -6,6 +6,7 @@
  * question as unanswered after the result to all four of his messages had come, and what the agent wrote about one
  * reminder made the next one.
  */
+import { saidUnder } from './merge-wrote.js';
 import { handOffOf } from './thread-answer-facts.js';
 import type { HandedWorkOf } from './handed-work-read.js';
 import { handedClock } from './thread-view.js';
@@ -45,7 +46,7 @@ export function waitsOnNode(t: OrgThread, handed?: HandedWorkOf): His[] {
  */
 export function hasWords(t: OrgThread, m: His): boolean {
   const s = t as unknown as Status5Thread, after = (at: string | undefined) => (at ?? '') > reachedAt(m);
-  return !!m.answer || !!m.replies?.length || after(summaryReplyAt(t)) || repliesUnderHis(s, requestsOf(t as unknown as RequestThread)).some(({ r, asked }) => asked >= m.at && after(r.at));
+  return !!m.answer || saidUnder(m) || after(summaryReplyAt(t)) || repliesUnderHis(s, requestsOf(t as unknown as RequestThread)).some(({ r, asked }) => asked >= m.at && after(r.at));
 }
 
 const toldOf = (t: OrgThread, m: His): boolean => !!t.recheck && !t.recheck.pending && t.recheck.at >= changedAt(m) && (!t.recheck.named || t.recheck.named.includes(m.id));

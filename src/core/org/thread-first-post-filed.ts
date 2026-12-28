@@ -7,7 +7,7 @@ import { sameEnd } from './one-reply.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 
 /** A reply as it hangs under a message or a first post. */
-export type FiledReply = { id?: string; name?: string; kind?: string; ask?: string; askId?: string; at?: string; text?: string; from?: string; acted?: unknown; replyTo?: { thread: string; id: string } };
+export type FiledReply = { id?: string; name?: string; kind?: string; ask?: string; askId?: string; at?: string; text?: string; from?: string; mergeOf?: string; acted?: unknown; replyTo?: { thread: string; id: string } };
 /** A thread's first post, as its merged record kept it. */
 export type FirstPost = { id?: string; round?: string; at: string; text: string; replies?: readonly FiledReply[] };
 

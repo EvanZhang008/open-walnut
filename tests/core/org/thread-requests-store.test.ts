@@ -218,7 +218,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await readNumberMarks(NODE)).toEqual({ req: 5, thread: 5 })
   })
 
-  it('a split, a merge and a move write no reply and mark nothing read (finding 10)', async () => {
+  it('a split and a move write no reply, a merge its own one alone, and none marks anything read (finding 10)', async () => {
     const q1 = await store.fileThreadMessage(NODE, { text: 'Where do the bulbs go?', via: 'chat', at: ago(30) })
     await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'Along the south fence.', at: ago(29) }]]))
     const q2 = await store.fileThreadMessage(NODE, { text: 'Can we order more crocus?', via: 'chat', at: ago(5), threadId: q1.thread.id })
@@ -226,7 +226,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.mergeThread(NODE, split.thread.id, q1.thread.id, 'human')
     const t = await read(q1.thread.id)
     const reqs = requestsOf(t)
-    expect(reqs.map((r) => [r.no, r.replies.map((x) => [x.name, x.acted?.how ?? null])])).toEqual([[1, [['A1', null]]], [2, []]])
+    expect(reqs.map((r) => [r.no, r.replies.map((x) => [x.name, x.acted?.how ?? null])])).toEqual([[1, [['A1', null], ['A2', 'done']]], [2, []]])
   })
 
   it.each([[false], [true]])('a move hands on the thread as it left, never the copy or pointer it leaves (round 2, N1; pop up %s)', async (popUp) => {

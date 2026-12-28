@@ -66,7 +66,7 @@ for (const [name, more] of [['two answered cards', {}], ['into one that waits on
     })
 
     it('refuses when any one message of the node is gone, says other words, stands only inside another, or reads otherwise', () => {
-      const all = replies(kept)
+      const all = replies(kept).filter((r) => !(r as { mergeOf?: string }).mergeOf)
       expect(all.length).toBeGreaterThanOrEqual(8)
       for (const r of all) {
         expect(loss(spoilt(kept, r.id, () => undefined)), `gone: ${r.text}`).toBe('gone')

@@ -1082,7 +1082,7 @@ going on) was known only to the session, and the title he would look for left hi
   merge he makes. Without it nothing is merged and the refusal names the call and why. A merge the
   model refuses for another reason gets that refusal only.
 - **Where it is written** (`leftWrite`): one ordinary message of that session on the kept card, what is
-  left first, `Merged in: [<old title>](thread:th-...)` last (`From "<old title>" (th-...)` before 2026-12-25; both are read). The card reads working (one that others have stays
+  left first, `Merged in: [<old title>](thread:th-...)` last. The card reads working (one that others have stays
   with them), never answered: an answered card closes once he read it. On a card that waits on his
   decision it goes under that decision's words, its question and buttons as they were. It is filed under
   his message that came with the merge, so it answers no other question on the card. It copies no result
@@ -1091,14 +1091,23 @@ going on) was known only to the session, and the title he would look for left hi
   place on top, and what joins is a message beside it (`thread-merge-carry.ts` `leftUnread`).
   It is a write after the merge, not part of it (a move files no reply); when it fails, the answer
   says so with the words. The task that holds the kept card, when another merged, is told.
-- **The card draws no line for a merge** (web, 2026-12-28, the user's words: a card holds only messages). Until then a
-  merge that left nothing open was a grey line of its own there. Its Undo is on the merged thread's own row among the closed
-  ones (`MergedThreadRow.tsx`), and the line under the card's title never names it. A link to a merged thread, clicked on the
-  card it went into, brings what came from it into view there and marks it (`thread-merged-show.ts`).
-- **"none"** writes nothing. The old title is still found (below), and Closed keeps the record that
-  says where it went for a week.
-- **Not covered**: a card line's `merge=` that quotes his words asking for it, Organize's merge and
-  Walnut's own joins of a chat message. Code: `src/core/org/thread-merge-left.ts`.
+- **Every merge writes one ordinary message on the kept thread** (`merge-message.ts`, 2026-12-28, the user: a thread
+  holds only messages, so a merge is no special thing on it). `mergeOf` on it names the thread that came in; nothing reads
+  that out of its words.
+
+  | The merge | Its message |
+  |---|---|
+  | a session's, with something in `left_open` | those words, then the old title as a link; unread |
+  | a session's with "none", or of his words that move whole and unanswered; a card line's `merge=`; his own; Organize's; one Walnut makes of two cards | `Merged in: [<old title>](thread:th-...)`, acknowledged from its own time (`acted` done), so it folds with what he is through with |
+  | a chat message Walnut filed onto the card, or one moved there | none: no thread of its own came in |
+
+  The second changes nothing else: status, line, title, latest words, a waiting decision and what is unread stay. The merge's
+  Undo takes the message off.
+- **The card draws no line of its own for a merge** (web, 2026-12-28): the Undo is on the merged thread's own row among the
+  closed ones (`MergedThreadRow.tsx`), and the line under the card's title never names a merge. A link to a merged thread,
+  clicked on the card it went into, brings what came from it into view there and marks it (`thread-merged-show.ts`).
+- **Asked of nobody**: `left_open` for a card line's `merge=` that quotes his words asking for it, Organize's own merge and
+  Walnut's joins of a chat message. Code: `src/core/org/thread-merge-left.ts`.
 
 ### A merge reads nothing for him (2026-12-24)
 

@@ -170,6 +170,8 @@ export interface ThreadReply extends ReplyItemFields {
    * them away (thread-requests-write.ts summariesSaid), so by no merge that can stand.
    */
   carried?: string;
+  /** The thread whose merge into this one this message tells of (merge-message.ts): what the merge left open, or only that it came in. Added 2026-12-28. */
+  mergeOf?: string;
   /** The one message that holds what the task's report says under this decision, left open while the card says other words (report-said.ts sayUnderOpen): the next report's words take its place. Added 2026-12-26. */
   explains?: string;
   /** Of a question left open: the end of its words is what its task's report of that time put there, so the next report takes that part's place (report-said.ts). It says nothing once the words no longer end with it. */

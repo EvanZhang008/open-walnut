@@ -23,6 +23,7 @@
  *    end his question's wait, so unread they hold it as well: a close over "on it" would leave him no answer.
  * Pure.
  */
+import { saidUnder } from './merge-wrote.js';
 import { holdsDecisionId } from './ask-id-words.js';
 import { holdsHeld, liveHeld } from './held-marks.js';
 import { isTold, requestOn } from './thread-requests.js';
@@ -34,7 +35,7 @@ import type { OrgThread } from './threads-model.js';
 import type { OnQuestion } from './thread-message-types.js';
 
 /** A thread as the rule reads it (threads-model.ts OrgThread, or a read of one). */
-export type OwedThread = { state?: string; messages: ReadonlyArray<{ id: string; at: string; text?: string; answer?: unknown; replies?: readonly unknown[]; quoted?: true; onQuestion?: OnQuestion }> };
+export type OwedThread = { state?: string; messages: ReadonlyArray<{ id: string; at: string; text?: string; answer?: unknown; replies?: ReadonlyArray<{ noAnswer?: unknown }>; quoted?: true; onQuestion?: OnQuestion }> };
 
 /** Why a question of his is owed: only holding words under it, or nothing at all. */
 export type OwedWhy = 'holding' | 'none';
@@ -43,7 +44,7 @@ export interface OwedQuestion { id: string; why: OwedWhy; text: string }
 /** His questions on `t` with no answer, oldest first: the status rule's list, with what stands under each. Pure. */
 export function owedQuestions(t: OwedThread): OwedQuestion[] {
   const owed = unansweredOf(t as unknown as Status5Thread);
-  return owed.length ? t.messages.filter((m) => owed.includes(m.id)).map((m) => ({ id: m.id, why: m.answer || m.replies?.length ? 'holding' : 'none', text: m.text ?? '' })) : [];
+  return owed.length ? t.messages.filter((m) => owed.includes(m.id)).map((m) => ({ id: m.id, why: m.answer || saidUnder(m) ? 'holding' : 'none', text: m.text ?? '' })) : [];
 }
 
 /** How many there are on a thread an op was served: what its own status says, else (threads_conversation_status off) the same rule here. Pure. */

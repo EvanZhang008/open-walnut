@@ -20,6 +20,7 @@ import { useEffect } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { ImageAttachment } from '@/api/chat';
 import { flat } from '../../../../src/core/org/thread-card-boxes';
+import { saidUnder } from '../../../../src/core/org/merge-wrote';
 import { optionAndWords } from './option-words';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords, localId } from './thread-drawn-now';
@@ -137,7 +138,7 @@ export const saidInPlace = (standing: readonly SentInPlace[] | undefined, m: Sai
   !!standing?.some((s) => s.from !== 'foot' && !s.pictures && filedAs(s, m));
 /** `s` has no answer among `messages` yet: not filed, or filed with nothing on it. */
 export const unansweredYet = (s: SentInPlace, messages: readonly OrgThreadMessage[]): boolean =>
-  !messages.some((m) => filedAs(s, m) && (m.answer || (m as { replies?: readonly unknown[] }).replies?.length));
+  !messages.some((m) => filedAs(s, m) && (m.answer || saidUnder(m)));
 
 /** The last sentence he sent from the card's foot that is a message of this Request. */
 export const footIn = (run: ReadonlyArray<{ b: Pick<CardBox<OrgThreadMessage>, 'messages'> }>, sent: readonly SentInPlace[]): SentInPlace | undefined =>

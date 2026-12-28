@@ -16,10 +16,11 @@
  *    with them). Not answered: Walnut closes an answered card once he read it (thread-settle.ts),
  *    and what is left would be gone again (but a card with a result he has not read, and no unread
  *    reply to keep it in his sight, stays answered: working would take that result away);
- *  - "none": no message. The old title still finds the thread (OrgThread.wasBy, search/thread-docs.ts).
+ *  - "none": the merge's own message, handled from the start (merge-message.ts), as every merge with nothing left to say has.
  */
 import { log } from '../../logging/index.js';
-import { mergedFromLine, type LeftFrom } from './merged-from-line.js';
+import { mergedFromLine, type MergeOf } from './merge-message.js';
+import { mergeWrote } from './merge-wrote.js';
 import { shownOnlyAnswered } from './thread-view.js';
 import { mergedAway, withMergeNote } from './thread-merged-record.js';
 import { validReplies } from './thread-requests.js';
@@ -39,7 +40,7 @@ export const leftSaid = (v: string | undefined): string | undefined => (v && /[\
  * One the node never answered moves whole, his words unanswered on the kept thread as he wrote them. Pure.
  */
 export function needsLeft(t: OrgThread): boolean {
-  const replied = (h: unknown) => validReplies((h as { replies?: unknown } | undefined)?.replies).length > 0;
+  const replied = (h: unknown) => validReplies((h as { replies?: unknown } | undefined)?.replies).some((r) => !mergeWrote(r));
   return !!cardSays(t)?.text.trim() || !t.messages.length || replied(t.opener) || t.messages.some(replied);
 }
 
@@ -64,7 +65,7 @@ export function leftUnsaidRefusal(file: ThreadsFile, id: string, into: string, b
  * Before a merge by `by`: the title of the thread that moves, and the refusal of one that says
  * nothing of what it leaves open. The thread is read where it lives (a card on a task below too).
  */
-export async function beforeMerge(x: { writer: string; id: string; into: string; by: ThreadWriter; left?: string | undefined; opts: MergeOptions }): Promise<{ from: LeftFrom; refusal?: ThreadError }> {
+export async function beforeMerge(x: { writer: string; id: string; into: string; by: ThreadWriter; left?: string | undefined; opts: MergeOptions }): Promise<{ from: MergeOf; refusal?: ThreadError }> {
   const { readThreads } = await import('./threads-store.js');
   let file = await readThreads(x.writer);
   let id = x.id;
@@ -90,7 +91,7 @@ export function leftOpenMissing(from: Pick<OrgThread, 'id' | 'title'>, intoId: s
  * It takes nothing off the card and copies nothing: the result it stands over is a message of its own there
  * (thread-requests-replies.ts replacedWords). A card with a result he has not read stays in his sight. Pure.
  */
-export function leftWrite(t: OrgThread, from: LeftFrom, left: string): { patch: ThreadPatch; said?: SaidLine[] } | null {
+export function leftWrite(t: OrgThread, from: MergeOf, left: string): { patch: ThreadPatch; said?: SaidLine[] } | null {
   const words = left.trim();
   if (!words || nothingLeft(words)) return null;
   const where = mergedFromLine(from);
@@ -112,7 +113,7 @@ export function leftWrite(t: OrgThread, from: LeftFrom, left: string): { patch: 
  * `turn`: the session's turn that said it, linked to the kept thread as any reply of it is (turn-wrote.ts);
  * none when Walnut makes a join that waited (threads-store.ts sayLeft): that turn is long over.
  */
-export async function noteLeft(x: { node: string; into: string; from: LeftFrom; left: string; by: ThreadWriter; source?: ThreadTextSource; turn?: TurnDoor | null }): Promise<{ thread?: OrgThread; unsaid?: string }> {
+export async function noteLeft(x: { node: string; into: string; from: MergeOf; left: string; by: ThreadWriter; source?: ThreadTextSource; turn?: TurnDoor | null }): Promise<{ thread?: OrgThread; unsaid?: string }> {
   try {
     const store = await import('./threads-store.js');
     const kept = (await store.readThreads(x.node)).threads.find((t) => t.id === x.into);

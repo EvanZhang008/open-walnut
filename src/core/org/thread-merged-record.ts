@@ -33,6 +33,7 @@
  * field, so the record still has no message and no opener of its own, and an older release reads it
  * as the same closed record, carrying the field along untouched. Pure; no store import.
  */
+import { markedMergeOf } from './merge-message.js';
 import { asStored, changedFields, changedReplies } from './thread-kept-fields.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import type { MergeKept, OrgThread, ThreadApart, ThreadsFile } from './thread-types.js';
@@ -58,7 +59,7 @@ export function mergeKeptOf(from: OrgThread, into: OrgThread, next: OrgThread, b
   };
 }
 
-type Replying = { replies?: Array<{ id?: string }> };
+type Replying = { replies?: Array<{ id?: string; at?: string }> };
 const replyIds = (t: OrgThread | undefined): string[] => (t ? [t.opener as Replying | undefined, ...t.messages as Replying[]].flatMap((h) => h?.replies ?? []).flatMap((r) => (r.id ? [r.id] : [])) : []);
 
 /**
@@ -73,7 +74,9 @@ export function withMergeNote(read: ThreadsFile, made: ThreadsFile, fromId: stri
   const had = new Set(replyIds(before));
   const note = { at: after.replyAt && after.replyAt > at ? after.replyAt : at, replies: replyIds(after).filter((id) => !had.has(id)), ...asStored({ ...changedFields(before, after), ...changedReplies(before, after) }) };
   const mergeKept: MergeKept = { ...record.mergeKept!, note };
-  return { ...made, threads: made.threads.map((t) => (t === record ? { ...t, mergeKept } : t)) };
+  // What it wrote last is the merge's message: what an older slot held may be filed beside it in the same write.
+  const said = [after.opener as Replying | undefined, ...after.messages as Replying[]].flatMap((h) => h?.replies ?? []).filter((r) => r.id && !had.has(r.id)).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')).pop()?.id;
+  return { ...made, threads: made.threads.map((t) => (t === record ? { ...t, mergeKept } : t === after && said ? markedMergeOf(t, said, fromId) : t)) };
 }
 
 /** `mergeKept` as read from disk on a record: kept only whole (the thread it is of, each field's signature), else dropped. Pure. */

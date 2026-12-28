@@ -34,7 +34,8 @@ let n = 0
 const by = () => `task:${NODE}` as const
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
 const replies = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((m) => (m as { replies?: ThreadReply[] } | undefined)?.replies ?? [])
-const texts = (t: OrgThread) => replies(t).map((r) => r.text)
+/** The node's own words: what a merge writes of itself is not one of them. */
+const texts = (t: OrgThread) => replies(t).filter((r) => !r.mergeOf).map((r) => r.text)
 const labels = Object.values(EARLIER_LABEL)
 
 /** His question with the node's result, written as the summary. */

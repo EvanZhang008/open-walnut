@@ -27,6 +27,8 @@ import { sweepUnseen } from '../thread-sweep.js';
 import { waitsOnHim } from '../thread-settle.js';
 import { holdsForHim, type Status5Thread } from '../thread-status5.js';
 import { summarySaysCarried } from '../thread-requests-replies.js';
+import type { ThreadReply } from '../thread-requests.js';
+import { mergeWrote } from '../merge-wrote.js';
 import { asStored, mergeLoss, type MergeLoss } from '../thread-merge-keeps.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { ackAsMarks } from '../thread-answer-ack.js';
@@ -150,8 +152,9 @@ export interface ReadMarks {
   unseen: Set<string>;
 }
 
-const acted = (replies: ReadonlyArray<{ name: string; acted?: unknown }> | undefined): unknown =>
-  (replies ?? []).map((r) => [r.name, r.acted ?? null]);
+/** The message a merge wrote handled is no read mark: it comes and goes with the merge. */
+const acted = (replies: readonly ThreadReply[] | undefined): unknown =>
+  (replies ?? []).filter((r) => !mergeWrote(r)).map((r) => [r.name, r.acted ?? null]);
 
 /** The read marks of `file`. Pure. */
 export function readMarks(file: File): ReadMarks {

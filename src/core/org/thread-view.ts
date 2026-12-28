@@ -747,7 +747,7 @@ export function plainLine(text: string): string {
     .replace(/<[^>]+>/g, ' ')
     .split('\n')
     .filter((l) => !/^\s*About\b/.test(l))
-    .map((l) => l.replace(/^\s*(?:#+|>+|[-*+]|\d+[.)])\s+/, '').replace(/[*_`~]+/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim())
+    .map((l) => l.replace(/^\s*(?:#+|>+|[-*+]|\d+[.)])\s+/, '').replace(/[*_`~]+/g, '').replace(/\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, (_, words: string) => words.replace(/\\([[\]\\])/g, '$1')).trim())
     .filter(Boolean)
     .join(' ')
     .replace(/\s+/g, ' ')

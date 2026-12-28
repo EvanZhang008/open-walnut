@@ -156,8 +156,8 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   }
 
   const into = await openCard(page, tid(w.key, '1'))
-  // No line of the card names a merge: each one's Undo is on the merged thread's own row (thread-merged-row.spec.ts).
-  await expect(into.getByText(/merged in/i)).toHaveCount(0)
+  // A merge is one message, handled from the start: it asks nothing, and no line under the title names it. Its Undo is on the merged thread's own row (thread-merged-row.spec.ts).
+  for (const x of await into.getByText(/^(Update )?Merged in:/).all()) await expect(x.locator('xpath=ancestor-or-self::*[@data-testid="org-thread-entry" or @data-testid="org-thread-box-line"][1]')).toContainText('Acknowledged')
   await expect(into.getByTestId('org-thread-undo-line')).toHaveCount(0)
   for (const k of ['2', '6']) await undoMerge(request, `/api/v1/tasks/${lead}/threads`, tid(w.key, k), tid(w.key, '1'))
   for (const k of ['2', '6']) expect((await row(request, tid(w.key, k)))?.closed).toBeUndefined()

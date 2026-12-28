@@ -48,7 +48,7 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       let id = ''
       for (const [i, text] of ['Is the pond pump running?', 'And is its seal good?', 'What about the filter?'].entries()) {
         const { thread } = await store.fileThreadMessage(holder, { text, via: 'chat', at: ago(60 - i * 10) })
-        if (id) await store.mergeThread(holder, thread.id, id, `task:${holder}`); else id = thread.id
+        if (id) await store.mergeThread(holder, thread.id, id, `task:${holder}`, { record: false }); else id = thread.id
       }
       return { writer, holder, id }
     }

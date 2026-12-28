@@ -79,6 +79,8 @@ async function op(name: string, args: Record<string, unknown>, callerSid?: strin
   return { result, answer: agentAnswer(o, args, result, false, 'mcp') as Record<string, unknown> }
 }
 
+/** The messages the merge of `from` wrote on `t`: words, and how each was read. */
+const saidOf = (t: OrgThread | undefined, from: string) => [t?.opener, ...(t?.messages ?? [])].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).filter((r) => r.mergeOf === from).map((r) => [r.text, r.acted?.how])
 const stored = async (taskId: string, id: string) => (await readThreads(taskId)).threads.find((t) => t.id === id)
 
 async function start(): Promise<void> {
@@ -208,17 +210,26 @@ describe('a session that merges says what is left open', () => {
   it('across tasks it is written on the kept card there', async () => {
     const r = await op('thread_update', { id: 'th-e00008', merge_into: 'th-e00006', left_open: 'The policy number is owed to the roofer.' }, parent.sid)
     expect(r.result.merged_on).toMatchObject({ task: child.id })
-    expect((await stored(child.id, 'th-e00006'))?.reply).toContain('The policy number is owed to the roofer.')
+    const kept = await stored(child.id, 'th-e00006')
+    expect(kept?.reply).toContain('The policy number is owed to the roofer.')
+    // One message for the merge, and it is his to read.
+    expect(saidOf(kept, 'th-e00008')).toEqual([['The policy number is owed to the roofer.\n\nMerged in: [is the barn insured](thread:th-e00008)', undefined]])
   })
 
-  it('"none" leaves the kept card as it was, and left_open without a merge is refused', async () => {
-    const before = (await stored(parent.id, 'th-e00001'))?.reply
+  it('"none" writes one message he has nothing to read in, and the card is as it was; its Undo takes it off; left_open without a merge is refused', async () => {
+    const was = await stored(parent.id, 'th-e00001'), before = was?.reply
     await op('thread_update', { id: 'th-e00009', merge_into: 'th-e00001', left_open: 'none' }, parent.sid)
     const kept = await stored(parent.id, 'th-e00001')
     expect(kept?.was).toContain('th-e00009')
     expect(before).toContain('He has not picked the roofer.')
     expect(kept?.reply).toContain('He has not picked the roofer.')
-    expect(kept?.reply).not.toContain('Merged in: [which paint is on the barn]')
+    expect([kept?.reply, kept?.replyAt, kept?.state, kept?.title, kept?.latest]).toEqual([was?.reply, was?.replyAt, was?.state, was?.title, was?.latest])
+    expect(saidOf(kept, 'th-e00009')).toEqual([['Merged in: [which paint is on the barn](thread:th-e00009)', 'done']])
+    const undo = kept?.undoable?.find((c) => c.thread === 'th-e00009') ?? { at: kept?.wasBy?.['th-e00009']?.at }
+    expect((await api('POST', `/tasks/${parent.id}/threads/th-e00001/undo`, { kind: 'merge', at: undo.at, thread: 'th-e00009' })).status).toBe(200)
+    const back = await stored(parent.id, 'th-e00001')
+    expect(back?.was ?? []).not.toContain('th-e00009')
+    expect(saidOf(back, 'th-e00009')).toEqual([])
     expect((await api('PATCH', `/tasks/${parent.id}/threads/th-e00001`, { left_open: 'x' }, parent.sid)).status).toBe(400)
   })
 })

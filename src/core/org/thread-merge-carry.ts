@@ -32,12 +32,13 @@
  * are left to the node's chat (review r1 of threads_line_words_current). Pure.
  */
 import { THREAD_REPLY_MAX, type OrgThread } from './threads-model.js';
-import { exchangesOf, hasUnreadReply, joinedNoteUnread, summaryUnread } from './thread-view.js';
+import { exchangesOf, hasUnreadReply, summaryUnread } from './thread-view.js';
 import { heldResult } from './thread-words-over.js';
 import { cardSummaryOf } from './thread-one-matter.js';
-import { descriptionOf, earlierNoteOf, noteSeen, splitEarlier } from './thread-reply-view.js';
+import { descriptionOf } from './thread-reply-view.js';
 import { replyHead } from './thread-latest-write.js';
-import { namesMerged } from './merged-from-line.js';
+import { saysSummary, type Status5Thread } from './thread-status5.js';
+import { validReplies, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { cardSays } from './thread-said.js';
 
 export interface MergeCarry {
@@ -76,28 +77,23 @@ function openerUnread(t: Card): boolean {
   return !!x && !x.known;
 }
 
-/** The earlier note the card's summary holds (beside it, or written into its end); none on a held result's card (its note is the result). Pure. */
-function noteOf(t: Card): string | undefined {
-  if (heldResult(t) !== undefined) return undefined;
-  return earlierNoteOf(t) ?? splitEarlier(cardSays(t)?.text ?? '').note;
-}
-
 /** The words a card keeps whole beside its summary's head (a reply's part, a long summary), when it keeps some; none on a held result's card. Pure. */
 function wholeOf(t: Card): string | undefined {
   const whole = heldResult(t) === undefined ? descriptionOf(t) : undefined;
   return whole !== undefined && whole !== (cardSays(t)?.text ?? '') ? whole : undefined;
 }
 
-const saysLeft = (t: Card, text: string | undefined): boolean => !!text && Object.keys(t.wasBy ?? {}).some((id) => namesMerged(text, id));
+/** The messages that say what an earlier merge left open and that he has not acted on (merge-message.ts: the message of any other merge is handled from the start). Pure. */
+const leftSaid = (t: Card): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => validReplies((h as RequestFields | undefined)?.replies)).filter((r) => !!r.mergeOf && !r.acted);
 
-/** The card's summary, or the note under it, says what an earlier merge left open, and he has not read it. Pure. */
+/** The card's summary is what an earlier merge left open, and he has not read it. Pure. */
 function leftUnread(t: Card): boolean {
-  return (saysLeft(t, wholeOf(t) ?? cardSummaryOf(t)) && summaryUnread(t)) || (saysLeft(t, noteOf(t)) && !noteSeen(t) && (summaryUnread(t) || joinedNoteUnread(t)));
+  return summaryUnread(t) && leftSaid(t).some((r) => saysSummary(t as unknown as Status5Thread, r.text));
 }
 
 /** What an earlier merge left open is a reply of its own on the card, and he has not acted on it: it keeps the card in his sight by itself (hasUnreadReply), whatever the state. Pure. */
 export function leftReplyStands(t: Card): boolean {
-  return hasUnreadReply({ ...t, state: 'working' }) && t.messages.some((m) => ((m as { replies?: ReadonlyArray<{ text: string; acted?: unknown }> }).replies ?? []).some((x) => !x.acted && saysLeft(t, x.text)));
+  return hasUnreadReply({ ...t, state: 'working' }) && leftSaid(t).length > 0;
 }
 
 /** `word` of `t` is a result he has not read: a card in his sight, and that word unread there; what a merge left open is one on any card. Pure. */

@@ -30,6 +30,7 @@ import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead } from '../.
 import { _forgetNumberMarks, readNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { splitBack } from '../../../src/core/org/thread-merge-back.js'
+import { withoutMergeSaid } from '../../../src/core/org/merge-message.js'
 
 const BY_ORGANIZE = 'node-split-back-organize'
 const BY_STORE = 'node-split-back-store'
@@ -61,7 +62,9 @@ async function seed(node: string): Promise<void> {
 const threads = async (node: string): Promise<OrgThread[]> => (await store.readThreads(node)).threads
 
 /** What the requests layer wrote on a thread, without its times: the thread's number, each message's request and each reply. */
-function requestsShape(t: OrgThread) {
+/** The merge's own message aside: Organize's split back takes it off, the split door leaves it. */
+function requestsShape(of: OrgThread) {
+  const t = withoutMergeSaid(of, FROM)
   type Reqs = { req?: number; round?: string; reqNode?: string; reactsTo?: unknown; replies?: Array<{ name: string; kind: string; from?: string; acted?: { how?: string } }> }
   return {
     tno: t.tno,

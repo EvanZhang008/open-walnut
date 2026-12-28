@@ -26,6 +26,7 @@
  * (statusLineWords), so a card never shows nothing.
  * Pure but for the switch.
  */
+import { mergeWrote } from './merge-wrote.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
@@ -37,7 +38,7 @@ import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js
 import type { StatusThreadLine } from '../sessions/status-thread-types.js';
 import { answerStands } from './request-groups.js';
 import { asItWaits, unnamedAnswer } from './unnamed-answer.js';
-import { isTold, type RequestThread } from './thread-requests.js';
+import { isTold, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
 export const REPLY_PART_MAX = THREAD_ANSWER_MAX;
@@ -143,8 +144,8 @@ export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'repl
  * read under it. With a newer message of his answered since, words that name no message are that newer one's, never
  * filed here too (2026-12-23, production: one reply stood under two of his questions). Pure.
  */
-function gaveNews(m: ThreadMessage & { replies?: ReadonlyArray<{ kind: string; told?: boolean }> }): boolean {
-  const last = m.replies?.[m.replies.length - 1];
+function gaveNews(m: ThreadMessage & { replies?: ReadonlyArray<Pick<ThreadReply, 'kind' | 'told' | 'mergeOf' | 'acted' | 'at'>> }): boolean {
+  const last = m.replies?.filter((r) => !mergeWrote(r)).pop();
   return last?.kind === 'update' && !isTold(last);
 }
 

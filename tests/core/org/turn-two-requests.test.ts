@@ -49,7 +49,7 @@ async function card(node: string, more: Record<string, unknown> = {}): Promise<s
   let id = ''
   for (const [i, text] of ['Is the pond pump running?', 'And is the filter clean?', 'Which seal does it take?'].entries()) {
     const m = await store.fileThreadMessage(node, { text, via: 'chat', at: ago(60 - i * 10) })
-    if (id) await store.mergeThread(node, m.thread.id, id, `task:${node}`)
+    if (id) await store.mergeThread(node, m.thread.id, id, `task:${node}`, { record: false })
     else id = m.thread.id
   }
   if (Object.keys(more).length) await store.writeThreadsFor(node, (cur) => ({ file: updateThread(cur, id, more as never, `task:${node}`, ago(20)).file, out: undefined }))

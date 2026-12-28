@@ -84,7 +84,7 @@ async function card(own: boolean): Promise<Card> {
   let id = ''
   for (const [i, text] of ['Is the pond pump running?', 'And is the filter clean?', 'Which seal does it take?'].entries()) {
     const m = await store.fileThreadMessage(holder, { text, via: 'chat', at: ago(60 - i * 10) })
-    if (id) await store.mergeThread(holder, m.thread.id, id, `task:${holder}`)
+    if (id) await store.mergeThread(holder, m.thread.id, id, `task:${holder}`, { record: false })
     else id = m.thread.id
   }
   return { writer, holder, id }

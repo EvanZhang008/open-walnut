@@ -3,8 +3,8 @@
  * withRequests), never on the bare merge. Each message of his and of the node on either card (a first post, a reply, a
  * summary no reply says) stands on the card that stays as a message of its own, by its id where it has one, with the
  * same words and the same status (thread-status5.ts): words inside another message do not count, and unread stays unread,
- * read stays read, a decision that waits still waits. And the merge writes no words of its own: a text that is on neither
- * card and says what a kept message says is a copy. Asked before a merge Walnut makes (organize/guards.ts). Pure.
+ * read stays read, a decision that waits still waits. And the merge writes no words of its own but its one message
+ * (merge-message.ts): any other text that is on neither card and says what a kept message says is a copy. Asked before a merge Walnut makes (organize/guards.ts). Pure.
  */
 import { messageStatus, saysSummary, statusItemsOf, type MessageStatus5, type Status5Thread } from './thread-status5.js';
 import { descriptionOf, earlierNoteOf, splitEarlier } from './thread-reply-view.js';
@@ -12,6 +12,7 @@ import { norm } from './thread-text-stands.js';
 import { FIRST_MARKS, withRequests } from './thread-requests-write.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { answerTo, cardSays } from './thread-said.js';
+import { withoutMergeSaid } from './merge-message.js';
 
 /** What a merge would do to a message: it is on the card no more, its status is another, or its words stand there twice. */
 export interface MergeLoss { what: 'gone' | 'status' | 'copy'; words: string }
@@ -41,8 +42,9 @@ function textsOf(t: OrgThread): string[] {
 export const asStored = <F extends Pick<ThreadsFile, 'taskId' | 'threads'>>(before: F, after: F, now: number): ThreadsFile =>
   withRequests(before as unknown as ThreadsFile, after as unknown as ThreadsFile, { node: before.taskId, marks: FIRST_MARKS, at: new Date(now).toISOString(), move: {} }).file;
 
-/** The first thing the merge of `from` into `into` loses, `kept` the card that stays as the store would write it; null when it keeps everything. */
-export function mergeLoss(from: OrgThread, into: OrgThread, kept: OrgThread, now: number): MergeLoss | null {
+/** The first thing the merge of `from` into `into` loses, `stays` the card that stays as the store would write it; null when it keeps everything. */
+export function mergeLoss(from: OrgThread, into: OrgThread, stays: OrgThread, now: number): MergeLoss | null {
+  const kept = withoutMergeSaid(stays, from.id);
   for (const m of [...into.messages, ...from.messages]) {
     if (!kept.messages.some((x) => x.id === m.id && x.text === m.text)) return { what: 'gone', words: m.text };
   }

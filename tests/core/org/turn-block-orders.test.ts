@@ -53,7 +53,7 @@ async function card(holder: string, writer: string, asksClose: boolean): Promise
   let id = ''
   for (const [i, text] of ['Is the pond pump running?', 'And is the filter clean?', 'Which seal does it take?', ...(asksClose ? ['Thanks, close it please'] : [])].entries()) {
     const m = await store.fileThreadMessage(holder, { text, via: 'chat', at: ago([60, 32, 31, 30][i]!) })
-    if (id) await store.mergeThread(holder, m.thread.id, id, `task:${holder}`)
+    if (id) await store.mergeThread(holder, m.thread.id, id, `task:${holder}`, { record: false })
     else id = m.thread.id
   }
   await turn(writer, textOf(id, { words: 'The pump runs since noon.', attrs: `state="done" continues="#1" ${LATEST}` }), 39, 35)

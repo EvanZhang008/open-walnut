@@ -77,7 +77,8 @@ describe('a merge', () => {
     const moved = was.map((x) => now.get(x.id)!)
     expect(moved.map((x) => x.n)).toEqual([2, 3, 4, 5, 6, 7, 8])
     expect(moved.map((x) => x.was)).toEqual(was.map((x) => ({ thread: OLD, n: x.n })))
-    expect(into.nextN).toBe(9)
+    // The merge's own message took 9.
+    expect(into.nextN).toBe(10)
     // Reply ids are kept (they name the same reply wherever it goes).
     expect(moved.map((x) => x.id)).toEqual(was.map((x) => x.id))
     // OTHER's reply-to names the same reply, in the thread it is in now.
