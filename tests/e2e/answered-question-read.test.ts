@@ -46,13 +46,17 @@ const rest = (ms = 60) => new Promise<void>((r) => { setTimeout(r, ms) })
 const OFF = ['threads_time_view', 'threads_cards_tree', 'threads_pop_up', 'threads_organize', 'threads_audit']
 let followUp: (threadId: string, text: string, images?: unknown, box?: { re?: string; at?: string; replies?: string[] }, took?: unknown, seen?: unknown, press?: { ask: string; pick?: string }) => Promise<boolean>
 let NODE = ''
+/** The page's switches, on the server too. */
+const switches = async () => {
+  const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: page.flags }) })
+  expect(res.status).toBe(200)
+}
 
 beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   page.flags = Object.fromEntries(EXPERIMENTAL_FEATURES.filter((f) => /^(threads|letters_as|chat)/.test(f.id)).map((f) => [f.id, !OFF.includes(f.id)]))
-  const res = await fetch(`${root}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: page.flags }) })
-  expect(res.status).toBe(200)
+  await switches()
   const real = globalThis.fetch
   installPanelDom()
   globalThis.fetch = (async (u: string, o?: RequestInit) => { const url = typeof u === 'string' && u.startsWith('/') ? `${root}${u}` : u; const { signal: _s, ...rest } = o ?? {}; return real(url, rest) }) as typeof fetch
@@ -108,7 +112,8 @@ const ANSWER = 'The first one grows faster.'
 const A = 'Larch', B = 'Oak'
 const QUESTION = 'Which tree for the corner? The larch is in stock and the oak comes in May.'
 
-describe('a question he answered at once', () => {
+describe.each([['the card', false], ['the lighter card', true]] as const)('%s: a question he answered at once', (_card, light) => {
+  beforeAll(async () => { page.flags = { ...page.flags, threads_light_card: light }; await switches() })
   it.each(['press', 'words'] as const)('answered by %s: it never asks him to read it again, the page read anew', async (how) => {
     const l = await lead()
     const id = (await l.op('thread_create', { title: 'Pick a tree', text: `${QUESTION} Once you pick, I order it and plant it.`, from: 'node', user_kind: 'user_own', user_kind_why: 'his garden', options: [{ label: A, description: 'In stock now', recommended: true }, { label: B, description: 'It comes in May' }] })).thread.id as string
@@ -121,6 +126,17 @@ describe('a question he answered at once', () => {
     await act(async () => { await rest(800) }); await changed()
     await l.ends(`${ANSWER}\n\n<walnut-card thread="${id}" state="answered" latest="Answered"/>`)
     await again(l, id)
+    if (light) {
+      // The answer alone says it needs him, with its key; the question and his answer to it are behind one line.
+      const needs = [...cardOf(id)!.querySelectorAll('[data-testid="org-request-response"][data-needs-him]')]
+      expect(needs.map((x) => [line(x.querySelector('[data-testid="org-thread-reply"]')), !!x.querySelector('[data-testid="org-response-ack"]')]), 'the answer alone asks him to read it').toEqual([[ANSWER, true]])
+      expect(cardOf(id)!.querySelectorAll('[data-testid="org-response-ack"]')).toHaveLength(1)
+      expect(line(cardOf(id)!)).not.toContain(QUESTION)
+      expect(cardOf(id)!.querySelectorAll('[data-testid="org-request-earlier"][aria-expanded="false"]')).toHaveLength(1)
+      expect(cardOf(id)!.querySelector('[data-testid="org-thread-decided-options"]')).toBeNull()
+      await unmount()
+      return
+    }
     const asks = [...cardOf(id)!.querySelectorAll('[data-testid="org-thread-entry"]')].filter((b) => b.querySelector('[data-testid="org-thread-entry-ack"]')).map(line)
     expect(asks.length, 'the answer alone asks him to read it').toBe(1)
     expect(asks[0]).toContain(ANSWER)
