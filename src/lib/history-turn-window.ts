@@ -50,6 +50,11 @@ export function isSaidAloudRow(message: Pick<HistoryTurnRow, 'role' | 'text'>): 
   return message.role === 'user' && sentKind(message.text) === SAID_ALOUD;
 }
 
+/** The words of such a row (`isSaidAloudRow`), without the note around them. */
+export function saidAloudWords(message: Pick<HistoryTurnRow, 'text'>): string {
+  return saidAloudOnly(parseSessionEnvelopes(typedUserText(message.text).trim())) ?? '';
+}
+
 export function historyTurnWindowLimit(
   messages: ReadonlyArray<HistoryTurnRow>,
   turns: number,

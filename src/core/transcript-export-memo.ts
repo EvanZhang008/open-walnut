@@ -197,7 +197,7 @@ export async function sourceUnchanged(sessionId: string, source: string, now = D
 }
 
 /** Bump when buildSessionTranscript or tailDigest changes what a tail holds: a restart then rebuilds every tail at once. */
-const TAIL_BUILDER_VERSION = 1
+const TAIL_BUILDER_VERSION = 2
 
 /** The projection row of an alive session, as far as a tail's source goes. */
 export interface TailSourceRow {

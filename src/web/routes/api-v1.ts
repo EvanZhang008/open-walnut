@@ -37,6 +37,7 @@ import { replicaNotesReads } from '../../replica/notes-routes.js'
 import { companionNoteWrites } from '../../replica/companion-note-writes.js'
 import type { MessageParam } from '../../model/model.js'
 import type { ProjectedTranscriptMessage } from '../../core/session-projection.js'
+import { ASIDE_ROLE } from '../../core/sessions/said-aloud-row.js'
 import { VALID_PRIORITIES, type ChatEntry, type TaskPhase, type TaskPriority } from '../../core/types.js'
 import { focusTierMatches } from '../../core/task-query.js'
 import { parseSearchPromptMessage } from '../../core/task-search-transcript.js'
@@ -383,7 +384,8 @@ async function conversationExists(agentId: string, conversationId: string): Prom
 
 export interface ApiV1Message {
   id: string
-  role: 'user' | 'assistant'
+  /** 'aside': what the session said aloud beside a running step (said-aloud-row.ts). */
+  role: 'user' | 'assistant' | 'aside'
   text: string
   createdAt?: string
   kind?: 'tool' | 'thinking' | 'notification'
@@ -964,7 +966,7 @@ function laneTranscriptToApiV1(rows: ProjectedTranscriptMessage[]): Array<Omit<A
   const untranslated = offLanguageStepTexts(rows, script).filter((t) => translatedStep(t) === undefined)
   if (untranslated.length) void translateSteps(untranslated, 0).catch(() => {})
   for (const row of withoutOffLanguageStepRows(rows, script, translatedStep)) {
-    const role: 'user' | 'assistant' = row.role === 'user' ? 'user' : 'assistant'
+    const role = row.role === 'user' || row.role === ASIDE_ROLE ? row.role : 'assistant'
     const createdAt = row.timestamp
     const raw = row.text ?? ''
     // kind rows carry a tool name / a thinking excerpt, not prose — pass through.

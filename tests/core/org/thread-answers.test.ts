@@ -53,6 +53,16 @@ describe('the answer to each message', () => {
     expect(got.get('tm-2')?.about).toEqual(['task-1'])
   })
 
+  // 2026-12-28: two voice messages in one step. What was said aloud to the first beside the step ends no turn.
+  it('what was said aloud beside a running step is nobody\'s answer: both wait for the reply, and get it', () => {
+    const aside: AnswerRow = { role: 'aside', text: 'Still on part two.', timestamp: at(30.6) }
+    const running = [person(30, 'run all parts'), tool(30.1), person(30.5, 'where are you?'), aside, person(30.7, 'and the last part?'), tool(31)]
+    const msgs = [m('tm-1', 30.5, 'where are you?'), m('tm-2', 30.7, 'and the last part?')]
+    expect(answersFromRows(msgs, running, { wholeUntil: END }).size).toBe(0)
+    const got = answersFromRows(msgs, [...running, says(32, 'All parts passed.')], { wholeUntil: END })
+    expect([got.get('tm-1')?.text, got.get('tm-2')?.text]).toEqual(['All parts passed.', 'All parts passed.'])
+  })
+
   it('a reply still being written is not kept: no finish time, a run past it, or a run ending on a tool call', () => {
     const msgs = [m('tm-2', 26, 'who asked you to do this?')]
     // The turn is still going (nothing after its last words yet): its words so far are not the answer.

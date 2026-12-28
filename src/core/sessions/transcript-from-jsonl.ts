@@ -60,6 +60,7 @@ import { sentBackReply, stopHookNote, asksWholeAgain } from '../../lib/hidden-fr
 import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
+import { saidAloudRow } from './said-aloud-row.js'
 import { endsInWords } from '../../lib/turn-end-marker.js'
 import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
 
@@ -454,6 +455,9 @@ function withMessageId(row: TranscriptRow, parsed: Record<string, unknown>): Tra
 
 function userRow(text: string, timestamp: string, agentOrigin = false): TranscriptRow {
   const { text: shown, hints } = projectUserText(text, timestamp)
+  // The session's own words, said aloud beside a running step: its row, as the primary's projection says it.
+  const said = saidAloudRow({ role: 'user', text: shown })
+  if (said) return { ...said, timestamp }
   // What Walnut added besides its notes in front, as the primary's projection says it.
   const { items, textWithoutContext } = walnutAddedOf(shown)
   const sentBy = transcriptSentBy({ role: 'user', text: shown, agentOrigin })

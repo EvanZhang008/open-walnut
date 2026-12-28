@@ -90,6 +90,7 @@ import { engineCaps, normalizeEngine } from './agents/engine-registry.js'
 // the cut is made where it cannot leave half a tag behind.
 import { clipTranscriptText } from './sessions/transcript-clip.js'
 import { transcriptSentBy, personTextOf, type TranscriptSentBy } from './sessions/transcript-sent-by.js'
+import { saidAloudRow } from './sessions/said-aloud-row.js'
 import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } from '../lib/walnut-added.js'
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
@@ -1050,7 +1051,11 @@ async function buildSessionTranscriptNow(
       }
     }
     const text = (m.text || '').trim()
-    if (text) {
+    // Words the session said aloud beside a running step are its own, and no reply of this turn (said-aloud-row.ts).
+    const said = saidAloudRow(m)
+    if (said) {
+      messages.push({ ...said, timestamp: m.timestamp, ...(m.walnutMessageId ? { walnutMessageId: m.walnutMessageId } : {}) })
+    } else if (text) {
       messages.push({
         role: m.role,
         text: opts?.full ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail'),

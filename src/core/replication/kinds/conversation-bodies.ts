@@ -29,6 +29,7 @@
 import { agentIdFromPathSegment } from '../../../constants.js'
 import { log } from '../../../logging/index.js'
 import { redactSensitiveText } from '../../../logging/redact.js'
+import { ASIDE_ROLE } from '../../sessions/said-aloud-row.js'
 import { sha12 } from '../kind.js'
 import { onStoreWrite } from '../store-writes.js'
 import type { CopyKind } from './copy-kind.js'
@@ -110,7 +111,9 @@ export function bodyRow(agent: string, id: string, all: Array<Record<string, unk
   // The summary's bytes come out of the row's budget.
   let bytes = kept.summary ? Buffer.byteLength(kept.summary) : 0
   for (let i = all.length - 1; i >= 0; i--) {
-    const m = redactMessage(all[i])
+    // (What it said aloud beside a step is its words here: nothing streams beside a copy, and a companion
+    // on an older version refuses a whole conversation over a role it does not know.)
+    const m = redactMessage(all[i].role === ASIDE_ROLE ? { ...all[i], role: 'assistant' } : all[i])
     if (!messageOk(m)) continue
     const size = Buffer.byteLength(JSON.stringify(m)) + 1
     if (bytes + size > CONVERSATION_BODY_MAX_BYTES) break

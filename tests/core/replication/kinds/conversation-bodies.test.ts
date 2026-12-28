@@ -97,6 +97,13 @@ describe('a row', () => {
     expect(Buffer.byteLength(JSON.stringify(row.messages))).toBeLessThanOrEqual(CONVERSATION_BODY_MAX_BYTES + 1024)
   })
 
+  it('what it said aloud beside a step is kept, as its words: no id is missing and the count holds', () => {
+    const roles = ['user', 'user', 'assistant', 'aside', 'assistant']
+    const row = bodyRow('general', 'conv-aside', roles.map((role, i) => ({ id: `m${i}`, role, text: `row ${i}`, createdAt: ago(1) })), [])
+    expect(row.messages.map((m) => [m.id, m.role])).toEqual([['m0', 'user'], ['m1', 'user'], ['m2', 'assistant'], ['m3', 'assistant'], ['m4', 'assistant']])
+    expect(row.total).toBe(5)
+  })
+
   it('runs every text through the redactor, keeps the plain fields, sorts the adopted ids', async () => {
     const row = bodyRow('general', 'conv-s', [
       { id: 'm0', role: 'user', text: 'set password=Zq8vT3mKp2 now', createdAt: ago(1), messageId: 'msg-1' },
