@@ -397,7 +397,9 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
   const until = Date.parse((await thread()).snoozed!.until), messages = (await thread()).messages.length
   await runThreadRecheck(until - 1)
   expect(await inSight()).toBe(false)
-  expect(await runThreadRecheck(until)).toContain(task)
+  // A pass asked for while the server's own timer runs one answers with nothing (thread-recheck.ts passRunning): asked again.
+  const passWakes = (at: number, node: string) => vi.waitFor(async () => expect(await runThreadRecheck(at)).toContain(node), { timeout: 5_000, interval: 100 })
+  await passWakes(until, task)
   expect(await inSight()).toBe(true)
   expect((await thread()).messages).toHaveLength(messages)
   expect((await wakesOf(sid))[0].message).toContain('It is in front of him again')
@@ -409,7 +411,7 @@ it('when his snooze ends the card is his to read again, once: its newest reply i
   const bare = await newTask(55)
   await patchThread(bare.task, bare.id, { snooze: '3d' }, 'human')
   const end = Date.parse((await bare.thread()).snoozed!.until)
-  expect(await runThreadRecheck(end)).toContain(bare.task)
+  await passWakes(end, bare.task)
   expect((await bare.thread()).messages).toHaveLength(1)
   expect(await wakesOf(bare.sid)).toHaveLength(1)
 })
