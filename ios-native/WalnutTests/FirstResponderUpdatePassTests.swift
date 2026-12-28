@@ -76,6 +76,51 @@ final class FirstResponderUpdatePassTests: XCTestCase {
         XCTAssertFalse(view.isFirstResponder)
     }
 
+    // MARK: - Asked before it stands in a window
+
+    /// A field built and asked for the keyboard in one update, put in the window a turn later: his
+    /// new question's box under the one he just sent from (2026-12-28, the box opened with no keyboard).
+    private func askedBeforeItsWindow(_ wanted: @escaping () -> Bool) -> (field: PictureTextView, enter: () -> Void) {
+        let host = textViewInWindow().superview
+        let field = PictureTextView(frame: CGRect(x: 0, y: 200, width: 300, height: 44))
+        field.followFocus(wanted)
+        turn()
+        turn()
+        XCTAssertFalse(field.isFirstResponder)
+        return (field, { host?.addSubview(field) })
+    }
+
+    func testAFieldAskedBeforeItsWindowTakesTheKeyboardOnceItIsIn() {
+        let (field, enter) = askedBeforeItsWindow { true }
+        enter()
+        XCTAssertFalse(field.isFirstResponder, "never inside the pass that puts it in")
+        spin { field.isFirstResponder }
+        XCTAssertTrue(field.isFirstResponder, "the wish was lost: the box is open with no keyboard")
+        field.resignFirstResponder()
+    }
+
+    func testAWishTakenBackBeforeTheWindowIsNotKept() {
+        var wanted = true
+        let (field, enter) = askedBeforeItsWindow { wanted }
+        wanted = false
+        enter()
+        turn()
+        turn()
+        XCTAssertFalse(field.isFirstResponder)
+    }
+
+    func testAWishIsAskedOnceNotAtEachReturnToTheWindow() {
+        let (field, enter) = askedBeforeItsWindow { true }
+        enter()
+        spin { field.isFirstResponder }
+        field.resignFirstResponder()
+        field.removeFromSuperview()
+        enter()
+        turn()
+        turn()
+        XCTAssertFalse(field.isFirstResponder, "he put the keyboard away: scrolling back brings none")
+    }
+
     // MARK: - The report's case
 
     /// `count` open threads, each with its Follow up box, as an org node's Threads page holds them.

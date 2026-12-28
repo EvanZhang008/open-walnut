@@ -178,7 +178,7 @@ struct LetterReplyField: UIViewRepresentable {
 /// Focused inside a page's scroll view (a thread card's Follow up box), it keeps its bottom above
 /// the keyboard (`KeyboardReveal`): when it takes the focus, when the keyboard comes up or moves,
 /// when it grows a line while the user types, and at each thing he types (he had scrolled it out of sight).
-final class PictureTextView: UITextView, KeyboardRevealing {
+final class PictureTextView: FocusFollowingTextView, KeyboardRevealing {
     private var onPasteImages: (([UIImage]) -> Void)? {
         (delegate as? LetterReplyField.Coordinator)?.parent.onPasteImages
     }
@@ -410,20 +410,43 @@ final class LetterReplyFieldController {
     }
 }
 
+/// A text view whose focus SwiftUI drives (`followFocus { isFocused }`). SwiftUI can build it and
+/// ask for the keyboard a turn before it puts it in the window, where no view can take it: the wish
+/// waits here, and is asked again once the view stands in its window. Lost, the box looked open
+/// (its keys shown) with no keyboard, until he tapped it.
+class FocusFollowingTextView: UITextView {
+    fileprivate var focusWish: (() -> Bool)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, let wish = focusWish else { return }
+        focusWish = nil
+        followFocus(wish)
+    }
+}
+
 extension UIView {
     /// Gives this view the keyboard focus, or takes it away, to match what SwiftUI wants, on the
     /// next turn of the main queue: never inside the `updateUIView` that asked. A first responder
     /// change there walks SwiftUI's focus bridge, which reads the view graph that is being
     /// updated: AttributeGraph found a cycle and printed it on every pass, and the main thread
     /// spent minutes writing it out (a Follow up box reopened on a VP's page; UI tests timed out
-    /// with "main thread busy for 30 s"). `wanted` is read again when the turn comes.
+    /// with "main thread busy for 30 s"). `wanted` is read again when the turn comes. A field that
+    /// is in no window yet by then keeps the wish until it is (`FocusFollowingTextView`).
     func followFocus(_ wanted: @escaping () -> Bool) {
         guard wanted() != isFirstResponder else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let want = wanted()
-            if want, !self.isFirstResponder, self.window != nil {
-                self.becomeFirstResponder()
+            if want, !self.isFirstResponder {
+                guard let window = self.window else {
+                    (self as? FocusFollowingTextView)?.focusWish = wanted
+                    return
+                }
+                if !self.becomeFirstResponder() {
+                    AppLog.warn("keyboard", "field refused the focus",
+                                ["field": self.accessibilityIdentifier ?? "", "keyWindow": "\(window.isKeyWindow)"])
+                }
             } else if !want, self.isFirstResponder {
                 self.resignFirstResponder()
             }

@@ -86,6 +86,14 @@ describe('iOS: no first responder change inside a representable update', () => {
     expect(offenders, 'use `view.followFocus { wanted }` instead of a first responder call in an update').toEqual([])
   })
 
+  it('a view asked to take the focus keeps the wish until it is in a window', () => {
+    // A plain UITextView asked before SwiftUI puts it in the window loses the wish: a box open with no keyboard.
+    const asks = files.filter((f) => /\.followFocus\s*\{\s*isFocused\s*\}/.test(f.src))
+    expect(asks.map((f) => f.file)).toContain('Walnut/Views/Inbox/LetterReplyField.swift')
+    const offenders = asks.filter((f) => /\bUITextView\s*\(/.test(f.src)).map((f) => f.file)
+    expect(offenders, 'build a FocusFollowingTextView (LetterReplyField.swift)').toEqual([])
+  })
+
   it('catches each kind of change in an update, and none in a closure that runs later', () => {
     const changes = [
       'view.becomeFirstResponder()',

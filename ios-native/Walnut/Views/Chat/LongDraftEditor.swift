@@ -43,7 +43,7 @@ struct LongDraftEditor: UIViewRepresentable {
     var visibleLines: Int = 6
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = FocusFollowingTextView()
         view.delegate = context.coordinator
         // The bound: a scrolling UITextView lays out its viewport, never the
         // whole document. Turning this off would reintroduce the exact

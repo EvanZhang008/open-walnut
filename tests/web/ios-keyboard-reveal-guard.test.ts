@@ -33,7 +33,7 @@ function swiftFiles(dir: string): string[] {
 
 /** Hosted text views that no keyboard can cover, by the class `makeUIView` returns. */
 const KNOWN: Record<string, string> = {
-  UITextView: 'LongDraftEditor: the chat composer in the bar that rides on the keyboard, never inside a page scroll',
+  FocusFollowingTextView: 'LongDraftEditor: the chat composer in the bar that rides on the keyboard, never inside a page scroll',
   WalnutTextView: "WysiwygEditor: the note page's own scroller, which keeps its caret in view itself",
 }
 
@@ -55,6 +55,16 @@ export function classes(src: string): Map<string, { supers: string[]; body: stri
     out.set(m[1], { supers: m[2].split(',').map((s) => s.trim()), body: src.slice(open, closing(src, open) + 1) })
   }
   return out
+}
+
+/** `root` and every class under it, however deep. */
+export function subclassesOf(root: string, all: Map<string, { supers: string[] }>): Set<string> {
+  const found = new Set([root])
+  for (let size = 0; size !== found.size; ) {
+    size = found.size
+    for (const [name, c] of all) if (found.has(c.supers[0])) found.add(name)
+  }
+  return found
 }
 
 /** The text view classes `makeUIView` returns in `src`, given every UITextView subclass name. */
@@ -92,11 +102,11 @@ describe('iOS: a hosted text view stays above the keyboard', () => {
   const files = swiftFiles(IOS).map((f) => ({ file: path.relative(IOS, f), src: code(fs.readFileSync(f, 'utf8')) }))
   const all = new Map<string, { supers: string[]; body: string }>()
   for (const f of files) for (const [k, v] of classes(f.src)) all.set(k, v)
-  const textViews = new Set(['UITextView', ...[...all].filter(([, c]) => c.supers[0] === 'UITextView').map(([k]) => k)])
+  const textViews = subclassesOf('UITextView', all)
   const hosted = files.flatMap((f) => hostedTextViews(f.src, textViews).map((cls) => ({ file: f.file, cls })))
 
   it('finds the hosted text views it guards', () => {
-    expect(hosted.map((h) => h.cls)).toEqual(expect.arrayContaining(['PictureTextView', 'WalnutTextView', 'UITextView']))
+    expect(hosted.map((h) => h.cls)).toEqual(expect.arrayContaining(['PictureTextView', 'WalnutTextView', 'FocusFollowingTextView']))
   })
 
   it('every hosted text view reveals itself or is known not to be covered', () => {
@@ -120,5 +130,8 @@ describe('iOS: a hosted text view stays above the keyboard', () => {
     ])
     const src = code(`struct R: UIViewRepresentable { func makeUIView(context: Context) -> UITextView { let v = T(); return v } }`)
     expect(hostedTextViews(src, new Set(['UITextView', 'T']))).toEqual(['T'])
+    // A subclass of a subclass is one too.
+    const deep = classes(code('final class B: A, P { } class A: UITextView { }'))
+    expect([...subclassesOf('UITextView', deep)].sort()).toEqual(['A', 'B', 'UITextView'])
   })
 })
