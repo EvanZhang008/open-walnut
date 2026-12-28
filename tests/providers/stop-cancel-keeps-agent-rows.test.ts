@@ -159,6 +159,31 @@ describe('a Stop that cancels a queued line', () => {
     expect(await sweepDeliveryRetries(Date.now() + 10 * 60_000)).toEqual(hisStop ? [] : [phone.id])
   })
 
+  // The order Claude Code 2.1.356 really prints when the interrupt lands after a running turn took the queued
+  // line: started, a receipt that names no cancelled line, cancelled, then the turn's error result. The words
+  // are in the conversation, so a copy sent again would run them twice.
+  it('words a running turn already took, then cancelled with it by Interrupt & send: they leave the queue and nothing sends them again', async () => {
+    await createSessionRecord(SID, 'stop-cancel-task', 'proj', os.tmpdir(), { initialProcessStatus: 'running' })
+    await enqueueMessage(SID, 'said on a walk', { id: 'qm-mobile-0a1b2c3d4e5d', sentBy: 'person', onceById: true })
+    const batch = await markProcessing(SID)
+    const uuid = batch[0].lineUuid!
+    const session = new ClaudeCodeSession('stop-cancel-task', 'proj', '/bin/true')
+    Object.assign(session, { claudeSessionId: SID, _transport: { interrupt: vi.fn(async () => {}), writeMessage: vi.fn(async () => true), stopTail: vi.fn(), fileSize: 0, hasPipe: true }, _processStatus: 'running', _sawCommandLifecycle: true })
+    const inner = session as unknown as Inner
+    vi.spyOn(sessionRunner, 'findSessionByClaudeId').mockImplementation((sid) => sid === SID ? session : undefined)
+    awaitLine(SID, uuid, batch)
+    inner._queuedLines.set(uuid, batch.map((r) => ({ message: r.message, messageId: r.id })))
+    const life = (state: string) => inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: uuid, state }))
+    life('queued')
+    life('started')
+    life('cancelled')
+    inner.handleStreamLine(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: SID, duration_ms: 1, num_turns: 1 }))
+    await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]))
+    await vi.waitFor(() => expect(inner._cancelReturnsInFlight.size).toBe(0))
+    expect(await sweepDeliveryRetries(Date.now() + 10 * 60_000)).toEqual([])
+    expect(await getQueue(SID)).toEqual([])
+  })
+
   it('Interrupt & send cancelled his earlier words, then he pressed Stop: they no longer go by themselves', async () => {
     await createSessionRecord(SID, 'stop-cancel-task', 'proj', os.tmpdir(), { initialProcessStatus: 'running' })
     const phone = await enqueueMessage(SID, 'said on a walk', { id: 'qm-mobile-0a1b2c3d4e5e', sentBy: 'person', onceById: true })
