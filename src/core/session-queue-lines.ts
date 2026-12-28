@@ -133,7 +133,7 @@ export async function repairCancelledTaken(sessionId: string, rows: QueuedMessag
       }
       // The copy this cancellation left parked (removeTaken keepParked), and not sent again since: the CLI
       // has the cancelled line after all, so the row is as it went out.
-      if (saved && current?.cancelledLine === requested.lineUuid && current.status !== 'processing' && !opts?.pending) {
+      if (saved && current && current.cancelledLine === requested.lineUuid && current.status !== 'processing' && !opts?.pending) {
         queue[queue.indexOf(current)] = current = { ...saved };
       }
       // A reused id with another line belongs to its new delivery, not this cancellation.

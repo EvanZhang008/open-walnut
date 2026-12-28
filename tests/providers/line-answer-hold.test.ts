@@ -463,7 +463,7 @@ describe('class guard: every server path that settles a taken line goes through 
 
   it('every actual composer return call is behind the durable cancellation barrier', () => {
     // Enumerate actual calls across the file, not a fixed list of the three callers.
-    expect(callsOf('this.returnToComposer')).toEqual(['this.returnToComposer(deleted.length ? deleted.filter((r) => owns.has(r.id)).map((r) => ({ message: r.message, messageId: r.id })) : markers.filter((m) => owns.has(m.messageId) && returned.has(m.messageId)))'])
+    expect(callsOf('this.returnToComposer')).toEqual(['this.returnToComposer(deleted.length ? deleted.filter((r) => owns.has(r.id) && !keepParked.ids.has(r.id)).map((r) => ({ message: r.message, messageId: r.id })) : markers.filter((m) => owns.has(m.messageId) && returned.has(m.messageId)))'])
     const barrier = src.slice(src.indexOf('private async returnCancelledRows('), src.indexOf('/** Hand messages back'))
     expect(barrier).toMatch(/const deleted = this\.claudeSessionId[\s\S]*?await removeTaken\([\s\S]*?ran: false, rows: queued, preserveParked: scope\?\.preserveParked, confirmedCancelled: why === 'cancelled'/)
     expect(barrier).toMatch(/let removed = false/)
@@ -496,7 +496,7 @@ describe('class guard: every server path that settles a taken line goes through 
     // Cancellation's atomic deletion returns the stored rows; the ordinary release only settles delivered rows.
     expect(callsOf('removeTaken')).toEqual([
       "removeTaken(sid, ids, { ran, rows })",
-      "removeTaken(this.claudeSessionId, queued.map((r) => r.id), { ran: false, rows: queued, preserveParked: scope?.preserveParked, confirmedCancelled: why === 'cancelled' })",
+      "removeTaken(this.claudeSessionId, queued.map((r) => r.id), { ran: false, rows: queued, preserveParked: scope?.preserveParked, confirmedCancelled: why === 'cancelled', keepParked })",
     ])
     // The ordinary release's `ran`: a cancel or a stop never ran its rows. Only rows that ran are
     // vouched as taken while their removal is under way (line-consumption.ts noteReleasing).
