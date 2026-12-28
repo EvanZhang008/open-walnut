@@ -1863,7 +1863,10 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
             imageResultIds.add(block.tool_use_id);
           }
         }
-        if (resultText) {
+        // An answer with no words (ToolSearch's tool references, an empty output) is an answer too: left
+        // out, the call reads as still running, and its finished turn says "Working" again each time the
+        // next one starts. A later copy with no words never takes the words of the one before it.
+        if (resultText || !toolResultMap.has(block.tool_use_id)) {
           toolResultMap.set(block.tool_use_id, resultText);
         }
       }
@@ -1994,7 +1997,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
             name: block.name,
             input: block.input ?? {},
             toolUseId,
-            ...(toolResult ? toolResultFields(toolResult, resultMaxFor(toolUseId)) : {}),
+            ...(toolResult !== undefined ? toolResultFields(toolResult, resultMaxFor(toolUseId)) : {}),
             ...(toolUseId && errorResultIds.has(toolUseId) ? { isError: true } : {}),
             ...(agentId ? { agentId } : {}),
             // Subagent-run-over proof, one per agent flavor (inc-1783746028392):
