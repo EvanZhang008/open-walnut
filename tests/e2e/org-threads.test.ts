@@ -345,7 +345,12 @@ describe('Org Threads', () => {
     const bare = await post({ reply: 'All twelve trays are washed and dry.' })
     expect(bare.status).toBe(201)
     expect(((await bare.json()) as { thread: OrgThread }).thread).toMatchObject({ latest: 'Trays washed, ready for sowing', description: 'He asked for clean trays before the sowing.', opener: { text: 'All twelve trays are washed and dry.' } })
-    expect((await post({})).status).toBe(400)
+    // No summary given: its TLDR is that message, else its Description (2026-12-28); with none of them there is nothing for him.
+    for (const [given, text] of [[{}, 'Trays washed, ready for sowing'], [{ tldr: '' }, 'He asked for clean trays before the sowing.']] as const) {
+      const filled = await post(given)
+      expect([filled.status, ((await filled.json()) as { thread: OrgThread }).thread.opener?.text]).toEqual([201, text])
+    }
+    expect((await post({ tldr: '', description: '' })).status).toBe(400)
     // Bad input is refused.
     const bad = await fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', text: 'y', from: 'fax' }) })
     expect(bad.status).toBe(400)
