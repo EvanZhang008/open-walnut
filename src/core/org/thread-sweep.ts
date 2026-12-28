@@ -235,6 +235,8 @@ export function sweepWords(needs: number): SweepWords {
 /** The words of the lighter bar's two keys, and what stands in their place once neither has any left. */
 export const sweepDecideWords = (n: number): string => `${n} to decide`;
 export const sweepReadWords = (n: number): string => `${n} to acknowledge`;
+/** The same while he is at one of them: "3 of 8 to acknowledge". `words`: the key's own. */
+export const sweepTurnWords = (at: number, words: string): string => `${at} of ${words}`;
 export const SWEEP_NOTHING = 'Nothing needs you';
 
 /** "18 older cards not marked" / "1 older card not marked". */

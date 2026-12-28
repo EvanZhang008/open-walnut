@@ -185,7 +185,7 @@ for (const w of WIDTHS) {
 
   test(`${w}: the bar goes to its opening; Enter reads what stands whole, and never the long one`, async ({ page }) => {
     const card = await open(page, w, 'enter'), sent = named(page), bar = at(page, 'thread-sweep-ack')
-    const count = async () => Number(/^\d+/.exec((await bar.getAttribute('aria-label'))!)![0]), before = await count()
+    const count = async () => Number(/(\d+) to /.exec((await bar.getAttribute('aria-label'))!)![1]), before = await count()
     // Round to the long answer of this card.
     const here = answer(card, SAYS)
     for (let i = 0; i < before && !(await here.getAttribute('data-light-here')) && (await here.getAttribute('data-light-here')) === null; i++) { await bar.click(); await framesDrawn(page, 6) }

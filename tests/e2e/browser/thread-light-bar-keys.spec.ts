@@ -78,6 +78,7 @@ for (const w of WIDTHS) {
     await open(page, w)
     await decide(page).click()
     await expect(marked(page)).toContainText(TREES[1]!)
+    await expect(decide(page)).toHaveAttribute('aria-label', /^1 of 1 to decide:/)
     await armed(page, 'hedge', w)
     await framesDrawn(page, 20)
     await expect(the(page, 'hedge', w).getByText(said(1)), 'an answer he has not seen, over the window').not.toBeInViewport()
@@ -110,7 +111,7 @@ for (const w of WIDTHS) {
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await read(page, 'hedge', w)).filter((x) => x!.startsWith('Bed'))).toEqual([said(1)])
     await expect(marked(page)).toContainText(said(2))
-    await expect(ack(page)).toHaveAttribute('aria-label', /^5 to acknowledge/)
+    await expect(ack(page)).toHaveAttribute('aria-label', /^1 of 5 to acknowledge/)
     await armed(page, 'hedge', w)
     await framesDrawn(page, 10)
     await shot(page, `${w}-next`)
@@ -120,3 +121,18 @@ for (const w of WIDTHS) {
     expect(await read(page, 'pond', w)).toEqual([])
   })
 }
+
+for (const w of WIDTHS) test(`${w}: the key says which one he is at while the mark stands, on one line, and nothing beside it moves`, async ({ page }) => {
+  await open(page, w)
+  const line = page.locator('[data-testid="org-rail"] .thread-light-keys-line'), boxes = () => line.evaluate((el) => [...el.querySelectorAll('.thread-light-key, .thread-light-clear')].map((k) => { const r = k.getBoundingClientRect(); return [r.left, r.width, r.height].map((x) => Math.round(x * 10) / 10) }))
+  const words = () => ack(page).locator('.thread-light-key-words').innerText(), was = await boxes(), total = Number((await words()).split(' ')[0])
+  expect(await words()).toBe(`${total} to acknowledge`)
+  for (let i = 1; i <= Math.min(3, total); i++) { await ack(page).click(); await expect.poll(words).toBe(`${i} of ${total} to acknowledge`) }
+  await framesDrawn(page, 10)
+  await shot(page, `${w}-turn`)
+  expect(await boxes(), '0 px').toEqual(was)
+  expect(await line.evaluate((el) => { const r = el.getBoundingClientRect(); return el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('.thread-light-key, .thread-light-clear')].every((k) => { const b = k.getBoundingClientRect(); return b.left >= r.left - 0.5 && b.right <= r.right + 10.5 }) }), 'all of it fits the line').toBe(true)
+  await scroller(page).hover()
+  await page.mouse.wheel(0, (await scroller(page).evaluate((e) => e.scrollTop)) > 400 ? -900 : 900)
+  await expect.poll(words, { message: 'the mark is gone' }).toBe(`${total} to acknowledge`)
+})

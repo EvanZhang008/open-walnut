@@ -60,7 +60,7 @@ export function asksIn(card: Element, kind: AskKind): HTMLElement[] {
 export interface Stop { card: string; el: HTMLElement | null; drawn: boolean }
 
 /** Every place of `kind` in the list `root`, down the page. `cards`: those that need him, as the page draws them; `frames`: theirs (sweepFramesOf), read once for both kinds; `have`: those counted to have some of this kind. */
-export function stopsOf(root: HTMLElement, cards: readonly string[], have: ReadonlySet<string>, kind: AskKind, frames: ReadonlyMap<string, HTMLElement> = sweepFramesOf(root)): Stop[] {
+export function stopsOf(root: HTMLElement, cards: readonly string[], have: Pick<ReadonlySet<string>, 'has'>, kind: AskKind, frames: ReadonlyMap<string, HTMLElement> = sweepFramesOf(root)): Stop[] {
   let lines: Map<string, HTMLElement> | undefined;
   // What stands for a card not drawn whole: its folded line, or its room.
   const lineOf = (id: string): HTMLElement | null => {
@@ -75,6 +75,16 @@ export function stopsOf(root: HTMLElement, cards: readonly string[], have: Reado
     if (frame && asksIn(frame, kind === 'read' ? 'decide' : 'read').length) return [];
     return [{ card, el: frame ?? lineOf(card), drawn: false }];
   });
+}
+
+/** The place of the answer `el` among those the key goes through, `stops`: 3 of 8. A card not drawn yet stands there with all it has (`many`), for each is counted. 0: it is none of them. Pure. */
+export function turnOf(stops: readonly Stop[], el: Element, many: ReadonlyMap<string, number>): number {
+  let before = 0;
+  for (const s of stops) {
+    if (s.el === el) return before + 1;
+    before += s.drawn ? 1 : many.get(s.card) ?? 1;
+  }
+  return 0;
 }
 
 /** The room the options of a question keep over them for the question itself (px). */

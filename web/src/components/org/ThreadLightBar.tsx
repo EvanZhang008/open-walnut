@@ -4,13 +4,15 @@
  * when that is over what he sees (useLightBar.ts); at the end "Clear all, handled only", which takes what he has dealt with off
  * the list (stay-clear-all.ts, the act the greyed cards and the Organize menu have) and is then its Undo, in the same seat.
  *
+ * After a press the key says which one he is at, "3 of 8 to acknowledge", for as long as the black mark stands on it.
+ *
  * Nothing here moves while he looks: a key with none left leaves its seat empty until he comes back, a count that gets shorter
  * keeps its room, and the room of Clear all is there from the start.
  */
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ICON_ARROW_DOWN } from '@/components/common/Icons';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { SWEEP_NOTHING, sweepDecideWords, sweepReadWords } from '../../../../src/core/org/thread-sweep';
+import { SWEEP_NOTHING, sweepDecideWords, sweepReadWords, sweepTurnWords } from '../../../../src/core/org/thread-sweep';
 import type { AskKind } from './light-bar-land';
 import { useListClear } from './stay-clear-all';
 import { UNDO_WORD } from './stay-words';
@@ -41,7 +43,7 @@ function useMost(n: number, visit: number): number {
 }
 
 export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: ReactNode }) {
-  const { count, up, next, land, look } = useLightBar(sweep.light), visit = useVisit();
+  const { count, up, turn, next, land, look } = useLightBar(sweep.light), visit = useVisit();
   // Escape on a card goes back to the key he came by (thread-sweep-frame.tsx sweepRunKeyOf).
   const [by, setBy] = useState<AskKind>('decide');
   const run: AskKind = count[by] ? by : by === 'read' ? 'decide' : 'read';
@@ -50,13 +52,14 @@ export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: React
   return (
     <div className="thread-sweep-top thread-light-keys-line">
       {KEYS.map(({ kind, words, testId, next: goes }) => {
-        const n = count[kind], live = n > 0;
+        const n = count[kind], live = n > 0, at = live && turn?.kind === kind ? Math.min(turn.n, n) : 0;
+        const says = at ? sweepTurnWords(at, words(n)) : words(n || most[kind]);
         if (!live && !most[kind]) return null;
         return (
-          <button key={kind} type="button" className={`btn btn-sm thread-light-key is-${kind}`} data-testid={testId} {...(run === kind && live ? { [SWEEP_RUN_KEY]: '' } : {})} aria-label={`${words(n)}: ${goes}`} title={`${words(n)}: ${goes}`}
+          <button key={kind} type="button" className={`btn btn-sm thread-light-key is-${kind}`} data-testid={testId} {...(run === kind && live ? { [SWEEP_RUN_KEY]: '' } : {})} aria-label={`${says}: ${goes}`} title={`${says}: ${goes}`}
             {...(live ? {} : { 'data-seat': '', disabled: true, 'aria-hidden': true })} data-up={up[kind] ? '' : undefined} onClick={() => { setBy(kind); next(kind); }}>
-            {/* As wide as at its most in this visit: a count of one digit less moves nothing beside it. */}
-            <span className="btn-reserve" data-r1={words(most[kind])}><span className="thread-light-key-words">{words(n || most[kind])}</span></span>
+            {/* As wide as at its most in this visit, its place said too: neither that nor one digit less moves anything beside it. */}
+            <span className="btn-reserve" data-r1={sweepTurnWords(most[kind], words(most[kind]))}><span className="thread-light-key-words">{says}</span></span>
             <span className="thread-sweep-go">{ICON_ARROW_DOWN}</span>
           </button>
         );

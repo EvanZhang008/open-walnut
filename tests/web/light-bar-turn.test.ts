@@ -1,0 +1,26 @@
+/** "3 of 8 to acknowledge": the place of the marked answer among those the key of the lighter bar goes through (light-bar-land.ts turnOf, by stopsOf). */
+import { describe, expect, it } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { stopsOf, turnOf } from '../../web/src/components/org/light-bar-land'
+import { sweepDecideWords, sweepReadWords, sweepTurnWords } from '../../src/core/org/thread-sweep'
+
+const read = (id: string) => `<div class="org-request-response" data-each="read" data-needs-him="" id="${id}"></div>`
+const decide = (id: string) => `<div class="org-request-response" data-each="decide" data-needs-him="" id="${id}"></div>`
+const card = (id: string, inner: string) => `<div class="org-thread thread-light" data-sweep-frame data-thread-id="${id}">${inner}</div>`
+const { document } = parseHTML(`<section>${card('a', read('a1') + decide('aq') + read('a2'))}<div class="org-thread-folded" data-thread-id="b"></div>${card('c', read('c1') + decide('cq'))}</section>`)
+const root = document.querySelector('section') as unknown as HTMLElement, el = (id: string) => document.getElementById(id) as unknown as HTMLElement
+/** Card b is drawn as one line yet: it holds three to acknowledge. */
+const reads = new Map([['a', 2], ['b', 3], ['c', 1]]), asks = new Map([['a', 1], ['c', 1]]), cards = ['a', 'b', 'c']
+
+describe('which one he is at', () => {
+  it('goes down the page by the list the walk uses, a card not drawn yet with all it holds', () => {
+    const stops = stopsOf(root, cards, reads, 'read')
+    expect(['a1', 'a2', 'c1'].map((id) => turnOf(stops, el(id), reads))).toEqual([1, 2, 6])
+  })
+  it('counts each kind by itself', () => {
+    const stops = stopsOf(root, cards, asks, 'decide')
+    expect(['aq', 'cq'].map((id) => turnOf(stops, el(id), asks))).toEqual([1, 2])
+    expect(turnOf(stops, el('a1'), asks), 'none of them').toBe(0)
+  })
+  it('says it before the count', () => expect([sweepTurnWords(3, sweepReadWords(8)), sweepTurnWords(2, sweepDecideWords(2))]).toEqual(['3 of 8 to acknowledge', '2 of 2 to decide']))
+})

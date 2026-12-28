@@ -13,19 +13,19 @@ import { frameLater } from '@/utils/frame-later';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import type { ServedStatus5 } from './conversation-status';
-import { GONE_ON, asksIn, isNews, nextStop, offOf, stopsOf, type AskKind, type Here, type LightSweep, type Stop } from './light-bar-land';
+import { GONE_ON, asksIn, isNews, nextStop, offOf, stopsOf, turnOf, type AskKind, type Here, type LightSweep, type Stop } from './light-bar-land';
 import { asksLeft } from './thread-pressed';
 import { NEWS_SHOWN } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
 import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf, sweepFramesOf } from './thread-sweep-frame';
 
-/** What the bar counts: over the whole list, its cards that need him as drawn, and which of them have some of each. */
-export interface LightCount extends SweepAsks { cards: readonly string[]; have: Record<AskKind, ReadonlySet<string>> }
+/** What the bar counts: over the whole list, its cards that need him as drawn, and how many of each those that have some hold. */
+export interface LightCount extends SweepAsks { cards: readonly string[]; have: Record<AskKind, ReadonlyMap<string, number>> }
 
 /** `s` counted by the message. A card that asks by its own status, or by an older server's none, with no message that says so is one thing for him, of the kind the count says; one the server says nothing is his on is none, so the bar never says more than the page has keys for (2026-12-28: "18 to acknowledge" over two). Pure. */
 export function lightCount({ sweep, rows, stays, now }: Pick<LightSweep, 'sweep' | 'rows' | 'stays' | 'now'>): LightCount {
   const held = heldBy(stays), decisions = new Set(sweep.count.decisions), choices = sweep.decides && new Set(sweep.decides);
-  const have = { decide: new Set<string>(), read: new Set<string>() };
+  const have = { decide: new Map<string, number>(), read: new Map<string, number>() };
   const out: LightCount = { decide: 0, read: 0, cards: sweep.count.needs, have };
   const met = new Map<string, SweepAsks>();
   for (const id of sweep.count.needs) {
@@ -41,20 +41,23 @@ export function lightCount({ sweep, rows, stays, now }: Pick<LightSweep, 'sweep'
       out.read += asks.read;
     }
     // Which of a thread's conversations has the question is the list's to say; one not drawn yet that has it is not gone to for an answer.
-    if (asks.decide && (!choices || choices.has(id))) have.decide.add(id);
-    if (asks.read && !(choices?.has(id) && sweep.count.needs.some((x) => x !== id && (sweep.of?.[x] ?? x) === thread))) have.read.add(id);
+    if (asks.decide && (!choices || choices.has(id))) have.decide.set(id, asks.decide);
+    if (asks.read && !(choices?.has(id) && sweep.count.needs.some((x) => x !== id && (sweep.of?.[x] ?? x) === thread))) have.read.set(id, asks.read);
   }
   return out;
 }
 
-const NO_CARDS: ReadonlySet<string> = new Set();
+const NO_CARDS: ReadonlyMap<string, number> = new Map();
 const NOTHING: LightCount = { decide: 0, read: 0, cards: [], have: { decide: NO_CARDS, read: NO_CARDS } };
 /** The card, or the item of By conversation, an answer stands in. */
 const frameOf = (el: Element): HTMLElement | null => el.closest<HTMLElement>('.org-thread:not(.thread-decision-only), .thread-time-item');
 /** On the card of the answer a press brought him to, which has HERE (thread-light-bar.css). */
 const HERE_CARD = 'data-light-landed';
 
-export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<AskKind, boolean>; next: (kind: AskKind) => void;
+export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<AskKind, boolean>;
+  /** Which one of its kind the mark stands on: "3 of 8 to acknowledge". Null while none is marked. */
+  turn: { kind: AskKind; n: number } | null;
+  next: (kind: AskKind) => void;
   /** To the answer `el` of `card`, as a press of its kind's key goes. */
   land: (card: HTMLElement, el: HTMLElement, kind: AskKind) => void;
   /** What else reads the list in the bar's one look a frame (ThreadLightWhere.tsx): told its root, and the card of the answer a press just brought him to. */
@@ -68,6 +71,7 @@ export function useLightBar(light: LightSweep | null): LightBar {
   const here = useRef<Here | null>(null);
   const [up, setUp] = useState<Record<AskKind, boolean>>({ decide: false, read: false });
   const said = useRef(up);
+  const [turn, setTurn] = useState<LightBar['turn']>(null), turned = useRef(turn);
   const look: LightBar['look'] = useRef(null);
   const drop = useLeanCallback(() => {
     const el = here.current?.el;
@@ -75,7 +79,7 @@ export function useLightBar(light: LightSweep | null): LightBar {
     el?.removeAttribute(HERE);
     el?.closest(`[${HERE_CARD}]`)?.removeAttribute(HERE_CARD);
   }, []);
-  // Where each key would go now: its arrow says up when that is over what he sees. Read a frame after something moved, never in a commit.
+  // Where each key would go now: its arrow says up when that is over what he sees; and which of its kind the marked one is. Read a frame after something moved, never in a commit.
   const read = useLeanCallback(() => {
     const { light: l, count: c } = at.current, root = l?.root.current;
     if (!root) return;
@@ -83,8 +87,10 @@ export function useLightBar(light: LightSweep | null): LightBar {
     look.current?.(root, h?.el.isConnected && Math.abs(offOf(root, h.el) - h.off) < 4 ? frameOf(h.el) : null);
     if (h && (!h.el.isConnected || Math.abs(offOf(root, h.el) - h.off) > GONE_ON)) drop();
     else if (h?.el.hasAttribute(HERE) && h.el.closest('.org-thread, .thread-time-item') !== h.el && !asksIn(h.el.parentElement!, h.kind).includes(h.el)) h.el.removeAttribute(HERE);
-    const frames = sweepFramesOf(root), of = (kind: AskKind) => !!nextStop(root, stopsOf(root, c.cards, c.have[kind], kind, frames), kind, here.current)?.up;
-    const is = { decide: of('decide'), read: of('read') };
+    const frames = sweepFramesOf(root), stops = (kind: AskKind) => stopsOf(root, c.cards, c.have[kind], kind, frames), all = { decide: stops('decide'), read: stops('read') };
+    const on = here.current?.el.hasAttribute(HERE) ? here.current : null, n = on ? turnOf(all[on.kind], on.el, c.have[on.kind]) : 0, now = on && n ? { kind: on.kind, n } : null;
+    if (now?.kind !== turned.current?.kind || now?.n !== turned.current?.n) { turned.current = now; setTurn(now); }
+    const of = (kind: AskKind) => !!nextStop(root, all[kind], kind, here.current)?.up, is = { decide: of('decide'), read: of('read') };
     if (is.decide === said.current.decide && is.read === said.current.read) return;
     said.current = is;
     setUp(is);
@@ -153,5 +159,5 @@ export function useLightBar(light: LightSweep | null): LightBar {
     const l = at.current.light, id = stopIdOf(card);
     if (l && id) land(l, { card: id, el, drawn: true }, kind);
   }, [land]);
-  return { count, up, next, land: landAt, look };
+  return { count, up, turn, next, land: landAt, look };
 }

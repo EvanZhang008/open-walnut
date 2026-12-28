@@ -808,7 +808,9 @@ one, a thread that By conversation draws as several items once, and his press at
 asksLeft). Their sum is every answer he has not acted on; the tab and the rail go on saying the number of cards
 (`tests/web/threads-one-number-guard.test.ts`). A press goes to the next answer of its kind and round again
 (`light-bar-land.ts`): its title and his words right under the bar where the answer is in sight with them, else the
-answer itself; the arrow turns up when the next one is above. A key with none left keeps its seat, empty, until he
+answer itself; the arrow turns up when the next one is above. While the black mark stands on the answer a press
+brought him to, that key says which one it is, "3 of 8 to acknowledge", by the same list the walk goes through (`turnOf`), and
+the plain count again once the mark goes; the key is as wide as its longest words from the start. A key with none left keeps its seat, empty, until he
 leaves the page and comes back. "Clear all, handled only" is the greyed cards' own Clear all, in a room kept from the
 start, then its Undo in the same seat. A row of 640 px or less has the keys of the views first (By thread / By
 conversation as one key with a menu, `TimeWayMenu.tsx`) and the counts last, and only the counts stay at the top.

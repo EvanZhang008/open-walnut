@@ -158,7 +158,7 @@ describe('the two keys of the bar over lighter cards: the answers of the same ca
     const rows = everyCard(), keys = keysOf(rows)
     expect(keys.cards).toEqual(needsHim(drawnOf(rows), NOW))
     for (const id of keys.cards) expect(keys.have.decide.has(id) || keys.have.read.has(id), id).toBe(true)
-    for (const id of [...keys.have.decide, ...keys.have.read]) expect(keys.cards).toContain(id)
+    for (const id of [...keys.have.decide.keys(), ...keys.have.read.keys()]) expect(keys.cards).toContain(id)
   })
 
   it('his Acknowledge takes one answer off at once; a card greyed whole takes all of its own', () => {
