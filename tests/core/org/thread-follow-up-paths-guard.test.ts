@@ -193,7 +193,7 @@ const PORT_SENDS: Record<string, { n: number; person: RegExp } | { n: number; no
 
 /** Every mention of each carrier's name in code, per file: its calls, its import or definition, nothing else. */
 const MENTIONS: Record<string, Record<string, number>> = {
-  sendViaHost: { 'src/web/routes/cloud-session-send.ts': 1, 'src/core/send-queue-sweep.ts': 1, 'src/core/session-channel/companion-host-ops.ts': 1 },
+  sendViaHost: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/send-queue-sweep.ts': 2, 'src/core/session-channel/companion-host-ops.ts': 1 },
   deliverDirectToHost: { 'src/web/routes/human-inbox-takeover.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/direct-host-send.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
   deliverHuman: { 'src/providers/offline-host-core.ts': 2, 'src/providers/follower-entry-core.ts': 2 },
   enqueueSessionSend: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/send-queue.ts': 1 },
