@@ -66,6 +66,8 @@ const PORT_A = Number(args.a ?? 9391)
 const PORT_B = Number(args.b ?? 9392)
 const ROOM = 'http://localhost:4391'
 const TTS = path.join(WORK, 'tts-cache')
+// TTS_SPEED: the files in tts-cache/ were made at this speed (the server's `tts.speed`), and the page is told so, as the server tells it.
+const TTS_SPEED = Number(process.env.TTS_SPEED) || 1
 const ONSET_FILE = path.join(WORK, 'out', 'onset.json')
 const MOCK_SESSION_ID = 'pw-mock-session'
 const APP_INIT = fs.readFileSync(path.join(HERE, 'app-init.js'), 'utf8')
@@ -121,6 +123,13 @@ const WORD_FILES = Object.fromEntries(WORDS.map((w) => [`${w}-near`, `person-rms
 const WORDS_WANTED = (args.scenarios ?? '').split(',').some((x) => x.startsWith('w-'))
 /** The person's voice as a room gives it, at three distances (a sentence, a lone "Stop.", a slow "Stop."). */
 const ROOM_STEMS = ['sentence', 'stop', 'stopslow'].flatMap((w) => ['near', '1m', '3m'].map((d) => `room-${w}-${d}`))
+/**
+ * A lone stop word in Chinese the same way (make-speech.sh makes these only where something speaks Chinese):
+ * what the speech engine stands in with for the take. Decoded only for a run that names such a scenario.
+ */
+const ZH_WORDS = { ting: { text: '\u505c\u3002', draft: '\u505c' }, dengyixia: { text: '\u7b49\u4e00\u4e0b\u3002', draft: '\u7b49\u4e00\u4e0b' } }
+const ZH_STEMS = Object.keys(ZH_WORDS).flatMap((w) => ['near', '1m', '3m'].map((d) => `room-${w}-${d}`))
+const ZH_WANTED = (args.scenarios ?? '').split(',').some((x) => ZH_STEMS.some((stem) => x.startsWith(`r-${stem}`)))
 /** The room's own noise under the whole take. */
 const BED = !!args.bed
 const BED_FILE = 'room-noise.wav'
@@ -155,7 +164,7 @@ const room = await B.page()
 await room.send('Page.addScriptToEvaluateOnNewDocument', { source: ROOM_SCRIPT })
 await room.goto(`${ROOM}/room.html`)
 // Every file decoded before the first take, so a call to play() starts the sound at once.
-for (const f of new Set([...Object.values(VOICE_FILES), ...(WORDS_WANTED ? Object.values(WORD_FILES) : []), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
+for (const f of new Set([...Object.values(VOICE_FILES), ...(WORDS_WANTED ? Object.values(WORD_FILES) : []), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(ZH_WANTED ? ZH_STEMS.map((x) => `${x}.wav`) : []), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
 /** Until when (Node's clock) something the room started still sounds. */
 let airBusyUntil = 0
 /** The person: a file into the loop device. `t` is the time of the call. */
@@ -337,8 +346,10 @@ const SCENARIOS = [
   { id: 'd-stopslow', leak: 0, voice: 'near', phrase: 'stopslow', what: 'answer', atMs: 3000 },
   // The person's voice as a room gives it (reverberation, weaker with distance), 3 s into the answer as `c`.
   // A lone "Stop." is transcribed as "Stop." (`stt`), a sentence as an ordinary one.
-  ...ROOM_STEMS.map((stem) => ({ id: `r-${stem}`, leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs: 3000,
-    ...(stem.split('-')[1] === 'sentence' ? {} : { stt: { text: 'Stop.', draft: 'Stop' } }) })),
+  // (`r-...6`, `r-...12`: the same 6 and 12 s into the answer, when the stop word's listener has had the answer for
+  // longer; `r-...-2nd`: 3 s into a second answer, which the listener meets with the room already learned.)
+  ...[...ROOM_STEMS, ...ZH_STEMS].flatMap((stem) => [['', 3000], ['1', 1000], ['2', 2000], ['6', 6000], ['12', 12000], ['-2nd', 3000]].map(([tail, atMs]) => ({ id: `r-${stem}${tail}`, ...(tail === '-2nd' ? { second: true } : {}), leak: 1, voice: stem.split('-')[2], phrase: stem.split('-')[1] === 'sentence' ? 'flow' : stem.split('-')[1], file: `${stem}.wav`, what: 'answer', atMs,
+    ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ZH_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
   // Nobody talks over a second answer (used with --collect to learn its texts).
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
 ]
@@ -371,7 +382,7 @@ async function setup(mic, noWords, duck, stt = null) {
   const paused = async ({ requestId, request }) => {
     const url = new URL(request.url)
     const at = url.pathname
-    const fulfill = (body, type) => s('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: type }], body: body.toString('base64') })
+    const fulfill = (body, type, more = []) => s('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: type }, ...more], body: body.toString('base64') })
     const json = (obj) => fulfill(Buffer.from(JSON.stringify(obj)), 'application/json')
     const pass = () => s('Fetch.continueRequest', { requestId })
     try {
@@ -408,7 +419,7 @@ async function setup(mic, noWords, duck, stt = null) {
         return await s('Fetch.fulfillRequest', { requestId, responseCode: 503, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ error: 'busy' })).toString('base64') })
       }
       if (at.startsWith('/api/stt/draft')) return await json({ text: run.say?.draft ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.draft : 'What is on'), durationMs: 300 })
-      if (at === '/api/v1/voice/status' || at === '/api/v1/voice/warmup') return await json({ engine: 'elevenlabs', engines: [] })
+      if (at === '/api/v1/voice/status' || at === '/api/v1/voice/warmup') return await json({ engine: 'elevenlabs', engines: [], ...(TTS_SPEED !== 1 ? { speed: TTS_SPEED } : {}) })
       if (at === '/api/v1/voice/speak') {
         const body = request.postData ?? (await s('Fetch.getRequestPostData', { requestId })).postData
         const asked = JSON.parse(body ?? '{}')
@@ -420,7 +431,7 @@ async function setup(mic, noWords, duck, stt = null) {
           run.errors.push(`/api/v1/voice/speak: ${String(e)}`)
           made = { wav: silence(), ms: 500, hash: null }
         }
-        await fulfill(made.wav, 'audio/mpeg')
+        await fulfill(made.wav, 'audio/mpeg', TTS_SPEED !== 1 ? [{ name: 'x-walnut-tts-speed', value: String(TTS_SPEED) }, { name: 'access-control-expose-headers', value: 'x-walnut-tts-speed' }] : [])
         run.speaks.push({ t: Date.now(), text: String(asked.text ?? ''), ms: made.ms, hash: made.hash })
         run.onSpeak?.(run.speaks.length - 1)
         return

@@ -62,6 +62,21 @@ for w in okay yes right start still; do
   level $w-raw.wav "$A/person-rms-$w.wav" max -9
 done
 
+# A lone stop word in Chinese (the `r-room-ting-*` and `r-room-dengyixia-*` scenarios). flite speaks no Chinese: the
+# words are spoken by the command in VOICE_ZH_SPEAK (the text on its input, the WAV named as its last argument;
+# a piper voice, say: VOICE_ZH_SPEAK="piper --model zh_CN-huayan-medium.onnx --output_file"), else by espeak-ng.
+# With neither, those files are not made and a take that asks for one ends with "no speech file".
+ZH_WORDS=""
+if [ -n "${VOICE_ZH_SPEAK:-}" ] || command -v espeak-ng > /dev/null; then
+  for pair in "ting:\xe5\x81\x9c\xe3\x80\x82" "dengyixia:\xe7\xad\x89\xe4\xb8\x80\xe4\xb8\x8b\xe3\x80\x82"; do
+    w="${pair%%:*}"; printf "${pair#*:}" > zh-$w.txt
+    if [ -n "${VOICE_ZH_SPEAK:-}" ]; then $VOICE_ZH_SPEAK "$PWD/zh-$w-raw.wav" < zh-$w.txt > /dev/null 2>&1; else espeak-ng -v cmn -f zh-$w.txt -w zh-$w-raw.wav; fi
+    [ -s zh-$w-raw.wav ] || refuse "the Chinese word $w was not spoken"
+    level zh-$w-raw.wav "$A/person-zh-$w.wav" max -9
+    ZH_WORDS="$ZH_WORDS $w:person-zh-$w"
+  done
+fi
+
 # Noises: two bursts of dull noise and the start of a third (a cough), and 13 clicks (keys).
 ff -f lavfi -i "anoisesrc=color=pink:sample_rate=48000:duration=1.9:seed=1" -af "lowpass=f=2500,volume='between(mod(t,0.7),0.3,0.6)':eval=frame" cough-raw.wav
 level cough-raw.wav "$A/noise-cough.wav" mean -25
@@ -85,7 +100,7 @@ w = wave.open(out, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(r
 w.writeframes(b''.join(struct.pack('<h', int(v * scale * 32767)) for v in h)); w.close()
 PY
   local pair word dry mean
-  for pair in sentence:person-rms-p2 stop:person-rms-stop stopslow:person-rms-stop-slow; do
+  for pair in sentence:person-rms-p2 stop:person-rms-stop stopslow:person-rms-stop-slow $ZH_WORDS; do
     word="${pair%%:*}"; dry="$A/${pair#*:}.wav"
     mean="$(ffmpeg -hide_banner -nostdin -i "$dry" -af volumedetect -f null - 2>&1 | sed -nE 's/.*mean_volume: (-?[0-9.]+) dB.*/\1/p')"
     # Float in between, so a loud moment is not clipped before its level is set.

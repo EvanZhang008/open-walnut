@@ -38,6 +38,9 @@ A run in which `app-init.js` had to refuse something ends there and writes no re
   its speech routes, and `run.sh` refuses an `--stt` address that is not on this machine. Not an
   opted-in isolated Walnut on the person's own Mac either: it takes over the engine already loaded
   there, which is the one the person talks through.
+  With `TTS_SPEED=<speed>` in the environment the files in `tts-cache` are taken as made at that speed (the
+  server's `tts.speed`), and the page is told so as the server tells it (`X-Walnut-Tts-Speed`, `speed` in
+  the voice status); the tool does not stretch them itself.
 
 Speech, profiles and results are kept in the work folder, `$TMPDIR/walnut-voice-real-page` unless
 `--work <folder>` names another. It is never inside the repo.
@@ -294,6 +297,9 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
 | `r-room-sentence-near`, `-1m`, `-3m` | the sentence as a made-up room gives it from that distance |
 | `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |
+| `r-room-...1`, `...2`, `...6`, `...12` (any of the room scenarios with that number after it) | the same 1, 2, 6 or 12 s into the answer instead of 3: how soon after an answer's first sound the stop word's listener hears a word |
+| `r-room-...-2nd` | the same 3 s into a second answer of the round |
+| `r-room-ting-*`, `r-room-dengyixia-*` | a lone Chinese stop word the same way (made by `make-speech.sh` when a Chinese voice is there: `VOICE_ZH_SPEAK`, else `espeak-ng -v cmn`); check first that the engine reads the clean file as that word |
 
 The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes: `a:5,b:3`.
 
