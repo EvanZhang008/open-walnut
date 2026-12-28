@@ -19,7 +19,7 @@ import Foundation
 ///
 /// Nothing throws words away: which takes are kept, and how the person is told, is in
 /// VoiceModeController+KeptTakes.swift. A take the person opened (a tap, talking over)
-/// never gives way.
+/// never gives way, but for a tap that stopped the voice and said nothing (`givesWayAfterTheTap`).
 extension VoiceModeController {
     static let monitorTick: Duration = .milliseconds(100)
 
@@ -58,14 +58,14 @@ extension VoiceModeController {
         closeIfPaused()
         // A card that came while an answer was read, or while they talked.
         if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon,
-           recorder.state == .idle, !startingTake, !isClosed {
+           recorder.state == .idle, !takeOpens, !isClosed {
             Task {
                 await sayWaitingCard()
                 if !speaker.isSpeaking, !speakingSoon { await startTake(fromTap: false) }
             }
             return
         }
-        guard mayListenOnItsOwn, recorder.state == .idle, !startingTake else { return }
+        guard mayListenOnItsOwn, recorder.state == .idle, !takeOpens else { return }
         Task { await startTake(fromTap: false) }
     }
 
@@ -114,7 +114,7 @@ extension VoiceModeController {
             forgetPausesOfLostTakes()
             listensOnItsOwn = true
             isQuiet = false
-            noteCut()
+            if noteCut(goesOn: true) || speaker.isSpeaking || speakingSoon { saidOver = "" }
             speakingFollow?.cancel()
             speakingSoon = false
             speaker.stop(handoff: true)
@@ -126,7 +126,7 @@ extension VoiceModeController {
     /// them from their first word, which may be longer ago than `bargeInPreRoll` when they
     /// talked before the voice began.
     func bargeIn() {
-        guard handsFree, recorder.state == .idle, !startingTake, speaker.isSpeaking,
+        guard handsFree, recorder.state == .idle, !takeOpens, speaker.isSpeaking,
               isPresent, !pausedForAway else { return }
         listensOnItsOwn = true
         forgetPausesOfLostTakes()
@@ -144,7 +144,7 @@ extension VoiceModeController {
     /// What a take that began over the voice turned out to hold. Nothing, or only the voice's own
     /// words: it stopped itself. Told to the detector, and to the log without a word of either.
     func noteHeard(_ heard: String, over said: String?) {
-        guard let said else { return }
+        guard let said, !said.isEmpty else { return }
         let itself = BargeIn.onlyItself(heard: heard, said: said)
         AppLog.info("voice-mode", "heard over the voice", ["what": itself ? "only itself" : "the person"])
         if itself { duplex?.stoppedItself() }
@@ -166,6 +166,8 @@ extension VoiceModeController {
         takeSaidOver = nil
         guard !retrying, fromTap ? handsFree && listensOnItsOwn && isPresent : mayListenOnItsOwn else {
             cutHeldAnswer()
+            // An answer that came as it was about to open waited for it.
+            if spokeBefore { evaluate(now: Date()) }
             return
         }
         leftForTake = nil
@@ -280,6 +282,7 @@ extension VoiceModeController {
                     }
                 }
                 self.hearTakeSoFar(elapsed: elapsed)
+                if elapsed >= self.listenFirstSeconds, level < self.detector.thresholdDB, self.givesWayAfterTheTap() { return }
                 switch decision {
                 case .keepListening:
                     continue
@@ -298,6 +301,17 @@ extension VoiceModeController {
                 return
             }
         }
+    }
+
+    /// A tap stopped the voice and nothing was said: the take is one they did not open from here on, and
+    /// what the session wrote meanwhile is read.
+    private func givesWayAfterTheTap() -> Bool {
+        guard takeSaidOver == "", takeFromTap, !detector.hasSpeech else { return false }
+        takeFromTap = false
+        guard leftForTake != nil || streamTurn?.heldForTake == true else { return false }
+        yieldTake(reason: "nothing said after the tap")
+        if !readWhatTheSoundStopped() { resumeIfQuiet() }
+        return true
     }
 
     /// The words so far: the whole take once it has gone still (`VoiceHearAhead`), a draft for

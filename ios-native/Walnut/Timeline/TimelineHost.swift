@@ -53,6 +53,8 @@ struct TimelineHost: UIViewControllerRepresentable {
     var showHiddenLines: Bool = false
     /// See `TimelineInput.listHidden`. No default: every chat that hosts a timeline says it.
     var listHidden: Bool
+    /// See `TimelineInput.readAloud`.
+    var readAloud: [String] = []
     /// Bumped by the store when a layout-shifting mutation should re-assert
     /// the pinned bottom (send, turn-end, streaming re-assert).
     var scrollToBottomSignal: Int
@@ -132,7 +134,8 @@ struct TimelineHost: UIViewControllerRepresentable {
             showWalnutAdditions: showWalnutAdditions,
             showMessageAbout: showMessageAbout,
             showHiddenLines: showHiddenLines,
-            listHidden: listHidden
+            listHidden: listHidden,
+            readAloud: readAloud
         )
         coordinator.resubmit()
         if scrollToBottomSignal != coordinator.lastScrollSignal {

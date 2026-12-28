@@ -118,7 +118,7 @@ extension VoiceModeController {
         retrying = true
         // The microphone may be opening for the next take: that one makes way too.
         let deadline = Date().addingTimeInterval(3)
-        while startingTake, Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+        while takeOpens, Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
         if recorder.state == .recording {
             takeFromTap = false
             yieldTake(reason: "gave way to Retry")

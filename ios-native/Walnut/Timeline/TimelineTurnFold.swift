@@ -128,9 +128,11 @@ enum TimelineTurnFold {
 
     /// `fromStart`: the list reaches back to the session's first row, so its opening
     /// message can be told (`openingRow`).
-    static func plan(_ messages: [ChatMessage], turns: [TimelineTurnShape.Turn],
-                     additions: Additions = Additions(), fromStart: Bool = false) -> [Part] {
-        Planner(messages: messages, additions: additions, fromStart: fromStart).run(turns, liveTail: false).parts
+    /// `readAloud`: how the lines voice mode read here open (`ReadAloudRows`); their rows never fold.
+    static func plan(_ messages: [ChatMessage], turns: [TimelineTurnShape.Turn], additions: Additions = Additions(),
+                     readAloud: [String] = [], fromStart: Bool = false) -> [Part] {
+        Planner(messages: messages, additions: additions, readAloud: readAloud, fromStart: fromStart)
+            .run(turns, liveTail: false).parts
     }
 
     /// The row that started the session, when it is a received message; nil when a person
@@ -162,9 +164,10 @@ enum TimelineTurnFold {
     /// `plan`, with the list's trailing received message(s) and finished runs held
     /// back as a `LiveTail` when there is one; the caller asks only while the live
     /// turn is making calls.
-    static func planLive(_ messages: [ChatMessage], turns: [TimelineTurnShape.Turn],
-                         additions: Additions = Additions(), fromStart: Bool = false) -> (parts: [Part], tail: LiveTail?) {
-        Planner(messages: messages, additions: additions, fromStart: fromStart).run(turns, liveTail: true)
+    static func planLive(_ messages: [ChatMessage], turns: [TimelineTurnShape.Turn], additions: Additions = Additions(),
+                         readAloud: [String] = [], fromStart: Bool = false) -> (parts: [Part], tail: LiveTail?) {
+        Planner(messages: messages, additions: additions, readAloud: readAloud, fromStart: fromStart)
+            .run(turns, liveTail: true)
     }
 
     /// A row's place, never its payload: a session row's id hashes its content,
@@ -266,6 +269,7 @@ private final class Planner {
     }
     let messages: [ChatMessage]
     let additions: TimelineTurnFold.Additions
+    let readAloud: [String]
     /// The row that started the session (`TimelineTurnFold.openingRow`), which never folds.
     private let opening: Int?
     /// The list's parts with the index of their first row.
@@ -281,9 +285,10 @@ private final class Planner {
     /// fold (the web's `carried`).
     private var carried: [ChatMessage] = []
 
-    init(messages: [ChatMessage], additions: TimelineTurnFold.Additions, fromStart: Bool) {
+    init(messages: [ChatMessage], additions: TimelineTurnFold.Additions, readAloud: [String], fromStart: Bool) {
         self.messages = messages
         self.additions = additions
+        self.readAloud = readAloud
         opening = fromStart ? TimelineTurnFold.openingRow(messages) : nil
         var at = 0
         for part in TimelineToolRunFold.fold(messages) {
@@ -420,7 +425,12 @@ private final class Planner {
             // fold-rows.ts; 2026-11-09, a whole answer folded under "Sent 1 · Ran 2 tools").
             let personAt = mine.firstIndex { if case .message(let m) = $0.part { return TimelineTurnShape.isPerson(m) }; return false }
             let foldTo = max(lead, min(personAt ?? ans, ans))
-            quiet += mine[lead..<foldTo].map { Item($0.start, $0.part) }
+            // Words the voice read aloud stay on screen (2026-12-28, the user: the first sentence
+            // was heard and nowhere to be seen).
+            for step in mine[lead..<foldTo] {
+                if case .message(let m) = step.part, ReadAloudRows.holds(m, readAloud) { person(Item(step.start, step.part)) }
+                else { quiet.append(Item(step.start, step.part)) }
+            }
             mine[foldTo..<ans].forEach { place(Item($0.start, $0.part)) }
             flushQuiet(next: Item(mine[ans].start, mine[ans].part))
             out += defaultParts(mine[ans...answerAt].map { Item($0.start, $0.part) })

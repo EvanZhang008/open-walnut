@@ -107,6 +107,9 @@ final class SessionConversationStore {
     /// session, so its Queued ends even with no read of the line (`SessionQueueModel.noteInTranscript`).
     @ObservationIgnored var onTranscriptShows: ((Set<String>) -> Void)?
     @ObservationIgnored private var transcriptMessageIDs: Set<String> = []
+    /// The live words up to a tool call (`closedLive`): what follows is a later part of the turn.
+    @ObservationIgnored var onPartClosed: ((String) -> Void)?
+    @ObservationIgnored private(set) var closedLive = ""
     /// A tool call came after the live words: the next words start a new paragraph.
     @ObservationIgnored private var liveTextBreaksBeforeNext = false
     /// The live turn read for the thread cards (threads_card_stream; with it off only where the turn stands is kept): OrgCardStreamLive.swift.
@@ -2709,7 +2712,11 @@ final class SessionConversationStore {
         }
         // A tool call between two stretches of words: the next words are a new paragraph, not a
         // continuation ("...shard-1-doneStep 2 complete" read as one sentence).
-        if event.event == "tool", !liveText.isEmpty || !pendingDelta.isEmpty { liveTextBreaksBeforeNext = true }
+        if event.event == "tool", !liveText.isEmpty || !pendingDelta.isEmpty {
+            liveTextBreaksBeforeNext = true
+            // As for the cards: a replayed call is in the snapshot already (`applySeedTracked`).
+            if !replayTwinOpen { closePart(liveText + pendingDelta) }
+        }
         // The three arms both live streams share. This store DOES honour
         // `impliesStreaming` (a CLI tool call is proof its own turn is running,
         // which is why the page has always flipped `streaming` here); the chat
@@ -2802,6 +2809,11 @@ final class SessionConversationStore {
         }
     }
 
+    private func closePart(_ live: String) {
+        closedLive = live.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !closedLive.isEmpty { onPartClosed?(closedLive) }
+    }
+
     private struct SentBackPayload: Codable { let text: String }
 
     /// Take the words of a reply the server sent back out of the live region. `words` is that reply
@@ -2847,6 +2859,8 @@ final class SessionConversationStore {
         let isStreaming: Bool
         let processStatus: String
         let hasBlocks: Bool
+        /// The words after the newest tool call; nil with no call.
+        let openPart: String?
         /// The live turn as the thread cards read it (threads_card_stream: OrgCardTurnFeed).
         var cardSeed = OrgCardTurnFeed.Seed()
     }
@@ -2887,6 +2901,10 @@ final class SessionConversationStore {
             isStreaming: snap.isStreaming,
             processStatus: snap.processStatus,
             hasBlocks: !snap.blocks.isEmpty,
+            openPart: live.lastIndex { $0.type == "tool_call" && $0.parentToolUseId == nil }.map { call in
+                live[(call + 1)...].filter { $0.type == "text" && $0.parentToolUseId == nil }.compactMap(\.content)
+                    .joined(separator: "\n\n")
+            },
             cardSeed: .of(texts, endsOnTool: lastMain?.type == "tool_call", from: snap.completedLen)
         )
     }
@@ -3017,6 +3035,9 @@ final class SessionConversationStore {
         setActivity(seed.activityName)
         FreezeContext.shared.setLiveText(chars: liveText.utf8.count, truncated: liveTextTruncated, on: freezeSurface)
         FreezeContext.shared.note("snapshot-seeded", liveText.utf8.count)
+        if streaming, !liveTextTruncated, let open = seed.openPart, liveText.hasSuffix(open) {
+            closePart(String(liveText.dropLast(open.count)))
+        }
     }
 
     /// Large-payload attach: JSON decode + block join run OFF the MainActor;

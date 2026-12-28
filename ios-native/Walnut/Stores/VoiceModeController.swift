@@ -83,6 +83,8 @@ final class VoiceModeController {
     @ObservationIgnored var duplex: VoiceDuplex?
     /// Listens on its own, sends on a pause, listens again after the answer.
     let handsFree: Bool
+    /// The session's timeline scope: where what was read aloud is noted (`ReadAloudRows`).
+    @ObservationIgnored let scope: String
     /// The words of the take being recorded, shown in the box (hands-free only).
     let liveWords: VoiceLiveWords
     /// Delivers one spoken message to the session (`voice: true`). Answers false
@@ -181,12 +183,16 @@ final class VoiceModeController {
     /// tests shorten them.
     @ObservationIgnored var pauseToSendSeconds: TimeInterval = 1.2
     @ObservationIgnored var quietPauseSeconds: TimeInterval = 60
+    /// How long a tap that stopped the voice waits for words before what the session says next is read.
+    @ObservationIgnored var listenFirstSeconds: TimeInterval = 6
     /// Seconds of sound before the take's start that it holds (a talk-over's pre-roll).
     @ObservationIgnored var takePreRoll: TimeInterval = 0
     /// The next take begins with words of theirs in its pre-roll.
     @ObservationIgnored var speechBeforeTake = false
+    /// A take opens, or will at once for a person who talks already (`bargeIn`): nothing is read over it.
+    var takeOpens: Bool { startingTake || speechBeforeTake }
     /// What the voice was saying as the next take, and this one, began over it; nil when it began
-    /// otherwise.
+    /// otherwise, and empty when a tap stopped the voice.
     @ObservationIgnored var saidOver: String?
     @ObservationIgnored var takeSaidOver: String?
     @ObservationIgnored var stopsOnAPhrase: () -> Bool = { ServerClientSettings.shared.isOn(StopPhrase.experiment) }
@@ -212,6 +218,8 @@ final class VoiceModeController {
     @ObservationIgnored var pendingCut: Task<Void, Never>?
     /// The answer a sound stopped, until its take says whether it was the person.
     @ObservationIgnored var heldAnswer: HeldAnswer?
+    /// Where a tap stopped the voice, by reading: told once they say something.
+    @ObservationIgnored var heldCut: (id: String, heard: String)?
     /// The answer that came during the take, not read for it.
     @ObservationIgnored var leftForTake: ChatMessage?
     /// Readings whose cut was reported: a later tap reports nothing again.
@@ -283,6 +291,7 @@ final class VoiceModeController {
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
         self.notifications = notifications
         self.awaitingAnswer = awaitingAnswer
+        self.scope = TimelineScope.sanitize(sessionID)
         self.recorder.surface = Self.surface(sessionID)
         // Listening for hours sends the server nothing until someone talks.
         self.recorder.uploadsOnceSpoken = handsFree
@@ -293,6 +302,7 @@ final class VoiceModeController {
             self?.liveWords.show($0)
             // Somebody spoke: the session is told where before the words go out.
             self?.cutHeldAnswer()
+            self?.tellHeldCut()
         }
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))
         lastAnswer = rows.last(where: Self.isAnswer)
@@ -309,7 +319,7 @@ final class VoiceModeController {
             }
         }
         self.recorder.leavesNoWordsToThem = true
-        self.recorder.mayDrain = { [weak self] in self.map { !$0.startingTake && !$0.retrying } ?? true }
+        self.recorder.mayDrain = { [weak self] in self.map { !$0.takeOpens && !$0.retrying } ?? true }
         self.recorder.isWaitedFor = { [weak self] id in self?.lostTakes.contains { $0.id == id } ?? false }
         self.recorder.onDrainEnded = { [weak self] in self?.resumeIfQuiet() }
         self.recorder.onDrainedText = show
@@ -425,6 +435,8 @@ final class VoiceModeController {
                     return
                 }
                 cutHeldAnswer()
+                // It may hold words: nothing of the turn they stopped is read before it is heard.
+                stopWholeTurn()
                 if handsFree, !isClosed, recorder.lastTakeLostTheLink, let takeID,
                    waitForTheLink(LostTake(id: takeID, ended: ended, paused: pausesIfEmpty, over: over)) { return }
                 // The recorder's own sentence says why.
@@ -448,6 +460,8 @@ final class VoiceModeController {
     /// "Stop." alone over an answer did its work as the voice stopped: no message for the session.
     func onlyAskedToStop(_ text: String, over: String?) -> Bool {
         guard over != nil, stopsOnAPhrase(), StopPhrase.matches(text) else { return false }
+        tellHeldCut()
+        stopWholeTurn()
         AppLog.info("voice-mode", "only asked the voice to stop", [:])
         return true
     }
@@ -461,7 +475,7 @@ final class VoiceModeController {
     /// An answer the person cut off while it is still written is awaited no more (words sent during it
     /// end that turn, `streamTurnSentDuring`).
     func awaitNoMoreOfTheCut() {
-        if let turn = streamTurn, turn.cut, !turn.over { awaitingAnswer = false }
+        if let turn = streamTurn, turn.cut || turn.cutAt != nil, !turn.over { awaitingAnswer = false }
     }
 
     /// A saved take the person retried from the notice rows.
@@ -482,6 +496,9 @@ final class VoiceModeController {
             notice = "No speech heard. Tap the mic and try again."
             return
         }
+        tellHeldCut()
+        // What they cut to say this is not read on.
+        stopWholeTurn()
         if savesSends { sending = trimmed }
         saveUnsent()
         awaitingAnswer = true
@@ -576,7 +593,7 @@ final class VoiceModeController {
         if !handsFree { announcedRequests.formUnion(waitingCards) }
         // Not while Walnut is away and nothing is read there. The card and
         // the status line are on the page when the person is back.
-        guard let first = fresh.first, isPresent, !speaker.isSpeaking, !startingTake else { return }
+        guard let first = fresh.first, isPresent, !speaker.isSpeaking, !takeOpens else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
         if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
         guard recorder.state == .idle else { return }
@@ -620,7 +637,7 @@ final class VoiceModeController {
     /// Read the newest answer again, or for the first time if it arrived while
     /// the person was recording.
     func replay() async {
-        guard let answer = lastAnswer, !startingTake else { return }
+        guard let answer = lastAnswer, !takeOpens else { return }
         await speak(answer)
     }
 
@@ -676,8 +693,6 @@ final class VoiceModeController {
     }
 
     func evaluate(now: Date) {
-        // The end of a part a sound kept from being read, before what came after it.
-        readClosedParts()
         // The rest of a turn that ended while Walnut was away or a take was opening.
         readPendingStreamEnd()
         // What a turn still being written showed while a take was opening or Walnut was
@@ -740,7 +755,7 @@ final class VoiceModeController {
             // a new answer in the background (App Store gate r9, LOW 2).
             guard isPresent else { return }
             // A take is opening: decided once it is open (`startTake` asks again).
-            guard !startingTake else { return }
+            guard !takeOpens else { return }
             provisionalSince = nil
             spokenIDs.insert(row.id)
             if Self.isProvisional(row) { provisionalTexts.insert(Self.textKey(row.text)) }
@@ -775,6 +790,8 @@ final class VoiceModeController {
         if handsFree, recorder.state == .recording { yieldTake(reason: "gave way to a reading") }
         restSaid = prepared.rest.map { (row.id, $0) }
         stoppedReading = nil
+        dropHeldCut()
+        ReadAloudRows.shared.note(prepared.text, in: scope)
         await speaker.speak(prepared.text, language: prepared.language, id: row.id)
         followSpeaking()
     }

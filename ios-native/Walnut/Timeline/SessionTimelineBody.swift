@@ -148,6 +148,7 @@ struct SessionTimelineBody: View {
                 showHiddenLines: ServerClientSettings.shared.showHiddenLines,
                 // Experiment threads_list_hidden: an agent's own thread list leaves every reply.
                 listHidden: ServerClientSettings.shared.listHidden,
+                readAloud: ReadAloudRows.shared.openings(in: TimelineScope.sanitize(previewSessionID)),
                 scrollToBottomSignal: store.scrollToBottomSignal + repinSignal,
                 show: store.show,
                 onShown: { store.shown() },

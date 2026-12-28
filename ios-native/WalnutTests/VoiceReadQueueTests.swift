@@ -92,6 +92,23 @@ final class VoiceReadQueueTests: XCTestCase {
         XCTAssertEqual(texts(q.next(shown + "New words. ", final: false)), ["New words."])
     }
 
+    /// It starts after a part that is over, and nothing follows that part yet: not one word of it is said
+    /// again, however often the same text is asked about.
+    func testItStartsAfterAPartWithNothingBehindItYet() {
+        for part in ["Look at the log.", "Look at the log. Then at the disk. Both take a while.", "Look at the log. Then at the disk"] {
+            let end = VoiceReadQueue.spokenLetters(part).count
+            var q = VoiceReadQueue(after: end, in: part, language: "en-US")
+            for _ in 0..<2 { XCTAssertEqual(texts(q.next(part, final: false)), [], part) }
+            XCTAssertEqual(texts(q.next(part + "\n\nThe disk", final: false)), [], part)
+            XCTAssertEqual(texts(q.next(part + "\n\nThe disk is full. It", final: false)), ["The disk is full."], part)
+            XCTAssertEqual(texts(q.next(part + "\n\nThe disk is full. It is old.", final: true)), ["It is old."], part)
+            // The turn ended on that part.
+            var last = VoiceReadQueue(after: end, in: part, language: "en-US")
+            XCTAssertEqual(texts(last.next(part, final: false)), [], part)
+            XCTAssertEqual(texts(last.next(part, final: true)), [], part)
+        }
+    }
+
     func testOneVoiceForTheWholeAnswer() {
         var q = VoiceReadQueue()
         let zh = "\u{6211}\u{5DF2}\u{7ECF}\u{770B}\u{8FC7}\u{65E5}\u{5FD7}\u{4E86}\u{3002}"

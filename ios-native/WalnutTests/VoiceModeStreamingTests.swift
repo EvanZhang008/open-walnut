@@ -213,13 +213,17 @@ final class VoiceModeStreamingTests: XCTestCase {
         await waitUntil("read") { r.speaker.said == ["First point here."] }
         r.speaker.reach(5)
         await r.voice.micTapped()
-        await waitUntil("the cut reported") { r.cuts == ["First"] }
         XCTAssertEqual(r.voice.phase, .listening, "the tap listens")
         // The session goes on writing: none of it is read over the person.
         r.voice.observe(rows: [asked], streaming: true, liveText: "First point here. Second point here. Third. ")
         r.voice.observe(rows: [asked, row("provisional-reply-1", "assistant", "First point here. Second point here. Third.")], streaming: false)
         try? await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(r.speaker.said, ["First point here."])
+        XCTAssertEqual(r.cuts, [], "the session was told before they said anything")
+        r.words = "And the third"
+        await say(r)
+        await waitUntil("sent") { r.sent.last == "And the third" }
+        XCTAssertEqual(r.cuts, ["First"])
     }
 
     func testStopOverTheReadingTellsTheSessionToo() async {
@@ -573,6 +577,37 @@ final class VoiceModeStreamingTests: XCTestCase {
         r.voice.observe(rows: [], streaming: true, liveText: "Shown before. Half")
         r.voice.observe(rows: [], streaming: true, liveText: "Shown before. Half done. ")
         await waitUntil("read") { r.speaker.said == ["Half done."] }
+    }
+
+    /// The chat knows a row it read by the row's opening, also when voice mode came on in its middle; the
+    /// lines after it take no place in what is kept.
+    func testARowReadAloudIsNotedOnceByItsOpening() async {
+        let r = rig(streamingNow: true)
+        defer { r.voice.shutDown() }
+        let shown = "Not heard at all.\n\nOpening of the row. Half"
+        r.voice.observe(rows: [], streaming: true, liveText: shown)
+        r.voice.partClosed("Not heard at all.")
+        r.voice.observe(rows: [], streaming: true, liveText: shown + " done.\n\nQuite another line. ")
+        await waitUntil("read") { r.speaker.said == ["Half done.", "Quite another line."] }
+        let noted = ReadAloudRows.shared.openings(in: "streaming")
+        func has(_ row: String) -> Bool { ReadAloudRows.holds(self.row("x", "assistant", row), noted) }
+        XCTAssertTrue(has("Opening of the row. Half done."))
+        for other in ["Not heard at all.", "Half done.", "Quite another line."] { XCTAssertFalse(has(other), other) }
+    }
+
+    /// Its last sentence goes to the voice with the next row's first one.
+    func testAShortRowIsNotedUpToItsEnd() async {
+        let r = rig()
+        defer { r.voice.shutDown() }
+        await sentOnce(r)
+        let short = "\u{6211}\u{5148}\u{770B}\u{65E5}\u{5FD7}\u{3002}", next = "\u{78C1}\u{76D8}\u{6EE1}\u{4E86}\u{3002}\u{8981}\u{6E05}\u{7406}\u{3002}"
+        r.voice.observe(rows: [asked], streaming: true, liveText: short)
+        r.voice.partClosed(short)
+        r.voice.observe(rows: [asked], streaming: true, liveText: short + "\n\n" + next + "\u{597D}")
+        await waitUntil("read") { r.speaker.said.count == 2 }
+        let noted = ReadAloudRows.shared.openings(in: "streaming")
+        XCTAssertTrue(ReadAloudRows.holds(row("x", "assistant", short), noted), "\(noted)")
+        XCTAssertTrue(ReadAloudRows.holds(row("x", "assistant", next), noted), "\(noted)")
     }
 
     func testVoiceModeOpenedAfterATurnEndedReadsTheNextTurnWhole() async {

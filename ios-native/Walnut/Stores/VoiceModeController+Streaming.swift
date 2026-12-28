@@ -9,6 +9,14 @@ import Foundation
 ///   turn ends ──▶ the rest     nothing more of this turn; the words heard go to
 ///                 is queued    the server (`reportCut`), for the session's next message
 ///
+/// A tap with nothing said after it cuts less, as on the web (web/src/voice/conversation-machine.ts
+/// `cut`): only the part being read. A part is the words between two tool calls, one row of the chat; the
+/// parts after it are read, written already or not, and the server is told only once the person says
+/// something.
+///
+/// The turn's words are one text, `earlier` and `seen`, and every place in it (what was handed to the voice,
+/// where a part ends) is a count of its spoken letters.
+///
 /// One `StreamTurn` holds a turn's state. A turn ends when the page counts a turn end
 /// (`SessionConversationStore.turnEnds`), never on the streaming flag alone: the page
 /// clears that flag when Walnut goes to the background or the stream reconnects, and
@@ -21,18 +29,25 @@ import Foundation
 /// they land (`streamTurnClaims`): the answer rows after the turn began whose words the
 /// turn showed.
 struct StreamTurn {
-    /// The speaker's id for this turn's reading.
-    let id: String
+    /// The speaker's id for this turn's reading; another after a cut, as the speaker says no more of one it stopped.
+    var id: String
     var queue: VoiceReadQueue
     /// The page's count of turn ends when this turn began; nil when the page gives none
     /// (then the streaming flag ends it).
     let endsAtStart: Int?
     /// The newest row when it began: its rows come after it.
     let anchorRowID: String?
-    /// The turn's text as it was written (the live text; an earlier live region kept
-    /// when the page started a new one), and the rows its end was read from.
+    /// The turn's text as it was written: the live text, before it what the page moved from there into
+    /// rows, and the text its end was read from.
     var seen = ""
-    var seenEarlier = ""
+    var earlier = ""
+    var finalText: String?
+    /// Where each part that is over ends.
+    var partEnds: [Int] = []
+    /// Where this reading (`id`) began.
+    var readFrom = 0
+    /// The newest part noted as read aloud, by its start (`ReadAloudRows`).
+    var notedFrom = -1
     /// Some of it was read.
     var read = false
     /// Not read as it is written (the person was talking when it began): its answer is
@@ -40,21 +55,27 @@ struct StreamTurn {
     var held = false
     /// Held for a take: read after all if that turns out to hold no words.
     var heldForTake = false
-    /// Its parts that moved into rows meanwhile.
-    var closedParts: [String] = []
     /// Nothing more of it is read: the person cut it short, or the text lost its head.
     var stopped = false
     /// The person cut it short.
     var cut = false
+    /// Where the voice was when a tap stopped it, with nothing said since and no later part read yet:
+    /// `stopped` until the part it was in is over. Their words, or a stop, end the whole turn.
+    var cutAt: Int?
     /// The turn is over.
     var over = false
     /// The person sent words while it was written: what the page writes below them, or a
     /// new turn, is the answer to them (`goesOn`).
     var endedBySend = false
-    /// Its final text is in `seenEarlier`.
-    var finalNoted = false
     /// Its end was read (or there was nothing more to read).
     var done = false
+}
+
+extension StreamTurn {
+    mutating func endPart(at end: Int) {
+        guard end > 0, !partEnds.contains(end) else { return }
+        partEnds = (partEnds + [end]).sorted()
+    }
 }
 
 extension VoiceModeController {
@@ -71,9 +92,10 @@ extension VoiceModeController {
             } else {
                 beginStreamTurn(skippingShown: skipShown)
             }
-            noteSeen()
+            noteSeen(latestLiveText)
             readStream(final: false)
         } else if let turn = streamTurn, !turn.over, turnIsOver(turn, wasStreaming: wasStreaming) {
+            noteSeen(latestLiveText, whole: true)
             streamTurn?.over = true
             readStream(final: true)
         }
@@ -94,7 +116,7 @@ extension VoiceModeController {
         guard now == start else { return false }
         if !turn.done { return true }
         // Taken as over while away: the same turn only if its text opens the same way.
-        let live = VoiceReadQueue.spokenLetters(turnText(final: false))
+        let live = VoiceReadQueue.spokenLetters(TimelineTurnMarker.stripLive(latestLiveText, listHidden: ServerClientSettings.shared.listHidden))
         let before = VoiceReadQueue.spokenLetters(turn.seen)
         return !live.isEmpty && live.prefix(24).elementsEqual(before.prefix(24))
     }
@@ -107,43 +129,111 @@ extension VoiceModeController {
     /// A turn started writing.
     func beginStreamTurn(skippingShown: Bool) {
         // Voice mode came on while this turn ran: what it had shown is not read.
-        let shown = skippingShown ? turnText(final: false) : ""
-        streamTurn = StreamTurn(
+        let shown = skippingShown ? TimelineTurnMarker.stripLive(latestLiveText, listHidden: ServerClientSettings.shared.listHidden) : ""
+        var turn = StreamTurn(
             id: "turn-\(UUID().uuidString)", queue: VoiceReadQueue(skipping: shown),
             endsAtStart: latestTurnEnds, anchorRowID: latestRows.last?.id
         )
+        turn.readFrom = turn.queue.spokenCount
+        streamTurn = turn
     }
 
-    /// Keep what the turn shows, for knowing its rows when they land. A live region that
-    /// started over keeps the one before it.
-    private func noteSeen() {
-        guard let turn = streamTurn, !latestLiveText.isEmpty else { return }
-        // Its first words, or a new part's (the session may just have changed the speed).
-        if turn.seen.isEmpty || !latestLiveText.hasPrefix(turn.seen.prefix(64)) { VoiceSpeed.learn(fresh: !turn.seen.isEmpty) }
-        if !turn.seen.isEmpty, !latestLiveText.hasPrefix(turn.seen.prefix(64)) {
-            streamTurn?.seenEarlier += "\n" + turn.seen
-            // The page moved the part it showed into a row (a tool call began): its last
-            // sentence may still wait for the character after it. Say the part's rest,
-            // then read the new part from its start. A copy of the same words written
-            // again (it opens the same way) is not a new part: the queue finds its place.
+    /// Keep what the turn shows. A live text that starts over (the page moved the part it showed into a row,
+    /// as a tool call began) goes on after the one before it. `whole`: `live` grows no more.
+    func noteSeen(_ live: String, whole: Bool = false) {
+        guard var turn = streamTurn, !live.isEmpty else { return }
+        let before = turn.seen
+        if !before.isEmpty, !live.hasPrefix(before.prefix(64)) {
             let hidden = ServerClientSettings.shared.listHidden
-            let before = TimelineTurnMarker.strip(turn.seen, listHidden: hidden)
-            let opening = { (text: String) in VoiceReadQueue.spokenLetters(text).prefix(32) }
-            if !opening(before).elementsEqual(opening(TimelineTurnMarker.stripLive(latestLiveText, listHidden: hidden))) {
-                if !keepClosedPart(before) { flushPart(before) }
+            let opening = { (text: String) in Array(VoiceReadQueue.spokenLetters(text).prefix(32)) }
+            let now = opening(TimelineTurnMarker.stripLive(live, listHidden: hidden))
+            let old = TimelineTurnMarker.strip(before, listHidden: hidden)
+            if opening(old) == now {
+                // The same words written again: the queue finds its place.
+            } else if !turn.earlier.isEmpty, opening(turn.earlier) == now {
+                turn.earlier = ""
+            } else {
+                var kept = before.range(of: String(live.prefix(64)))
+                if kept != nil, now.count < 32 {
+                    // "The" is in every part: wait for more of it.
+                    guard whole else { return }
+                    if !before.hasSuffix(live) { kept = nil }
+                }
+                // With its end still there, only the rows before it left the live text.
+                let moved = kept.map { TimelineTurnMarker.strip(String(before[..<$0.lowerBound]), listHidden: hidden) } ?? old
+                // What was on screen only (below `---`) is no part of what is read.
+                turn.earlier = Self.joined(turn.earlier, SpokenText.splitAtRule(moved).head)
+                if kept == nil {
+                    let end = VoiceReadQueue.spokenLetters(turn.earlier).count
+                    turn.endPart(at: end)
+                    // The part before said all it may: this one is read from its start.
+                    if turn.queue.ended { turn.queue = VoiceReadQueue(after: end, in: turn.earlier, language: turn.queue.language) }
+                }
             }
         }
-        streamTurn?.seen = latestLiveText
+        // Its first words, or after a tool call (the session may just have changed the speed).
+        if before.isEmpty || !live.hasPrefix(before.prefix(64)) { VoiceSpeed.learn(fresh: !before.isEmpty) }
+        turn.seen = live
+        streamTurn = turn
+        readPastTheCut()
     }
 
-    func flushPart(_ text: String) {
-        guard var turn = streamTurn, turn.read, !turn.stopped, !turn.held, !turn.done,
-              isPresent, !startingTake, recorder.state == .idle else { return }
-        var queue = turn.queue
-        let pieces = queue.next(text, final: true)
-        turn.queue = VoiceReadQueue(language: queue.language)
+    /// A tool call ended the words the page showed: `live`, the live text up to it. Observed before.
+    func partClosed(_ live: String) {
+        guard handsFree, let showing = streamTurn, !showing.over else { return }
+        if !showing.seen.hasPrefix(live) { noteSeen(live, whole: true) }
+        guard var turn = streamTurn else { return }
+        let closed = Self.joined(turn.earlier, TimelineTurnMarker.strip(live, listHidden: ServerClientSettings.shared.listHidden))
+        turn.endPart(at: VoiceReadQueue.spokenLetters(closed).count)
         streamTurn = turn
-        speak(pieces, turn: turn.id, language: queue.language)
+        // The next one may be written already (a snapshot).
+        if readPastTheCut() { evaluate(now: Date()) }
+    }
+
+    static func joined(_ a: String, _ b: String) -> String {
+        [a, b].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    /// Where the voice is in the turn: nothing of a reading that has not begun to sound was heard.
+    private func place(of reading: VoiceReading?, in turn: StreamTurn) -> Int {
+        guard let reading, reading.id == turn.id else { return turn.readFrom }
+        let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
+        return turn.readFrom + VoiceReadQueue.letters([reading.heard(leavingOut: rest)]).count
+    }
+
+    /// The part a tap stopped is over: the turn is read again from its end on.
+    @discardableResult
+    private func readPastTheCut() -> Bool {
+        guard var turn = streamTurn, let at = turn.cutAt, turn.stopped, !turn.endedBySend,
+              let next = turn.partEnds.first(where: { $0 >= at }) else { return false }
+        turn.id = "turn-\(UUID().uuidString)"
+        let shown = Self.joined(turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: ServerClientSettings.shared.listHidden))
+        turn.queue = VoiceReadQueue(after: next, in: shown, language: turn.queue.language)
+        turn.readFrom = next
+        turn.stopped = false
+        turn.cut = false
+        // A take they paused kept it from being read.
+        turn.held = false
+        turn.heldForTake = false
+        // Begun: its end is read too, and its rows are known when they land.
+        turn.read = true
+        turn.done = false
+        streamTurn = turn
+        return true
+    }
+
+    /// The letters `from` to `to` go to the voice: the chat keeps the rows they are in on screen, each known
+    /// by its opening, also when the voice came on in the middle of it.
+    private func noteReadAloud(_ turn: inout StreamTurn, from: Int, to: Int, in text: String) {
+        let starts = [0] + turn.partEnds
+        let new = starts.indices.filter { starts[$0] > turn.notedFrom && starts[$0] < to && ($0 + 1 == starts.count || starts[$0 + 1] > from) }
+        guard let last = new.last else { return }
+        let letters = VoiceReadQueue.spokenLetters(text).prefix(to)
+        for n in new {
+            let end = min(starts[n] + ReadAloudRows.opening, n + 1 < starts.count ? starts[n + 1] : to)
+            ReadAloudRows.shared.note(String(letters.prefix(end).dropFirst(starts[n])), in: scope)
+        }
+        turn.notedFrom = starts[last]
     }
 
     /// The person's words went out: a turn still being written is over for voice mode.
@@ -159,10 +249,7 @@ extension VoiceModeController {
     func readStream(final: Bool, fromRows: Bool = false) {
         guard var turn = streamTurn, !turn.done else { return }
         let text = turnText(final: final, fromRows: fromRows)
-        if final, !turn.finalNoted {
-            turn.seenEarlier += "\n" + text
-            turn.finalNoted = true
-        }
+        if final, turn.finalText == nil { turn.finalText = text }
         // Nothing of it was read while it was written (it came all at once, or Walnut
         // was away the whole time): its answer is read whole when it lands, as before.
         guard turn.read || !final else {
@@ -184,7 +271,7 @@ extension VoiceModeController {
         }
         // Away, or a take opening: nothing new starts speaking. The text waits; it is
         // read from where the voice was on return (`evaluate`).
-        guard isPresent, !startingTake else {
+        guard isPresent, !takeOpens else {
             streamTurn = turn
             return
         }
@@ -206,9 +293,12 @@ extension VoiceModeController {
             streamTurn = turn
             return
         }
+        if !pieces.isEmpty {
+            turn.read = true
+            noteReadAloud(&turn, from: turn.queue.spokenCount, to: queue.spokenCount, in: text)
+        }
         turn.queue = queue
         turn.done = final
-        if !pieces.isEmpty { turn.read = true }
         streamTurn = turn
         speak(pieces, turn: turn.id, language: queue.language)
     }
@@ -227,6 +317,8 @@ extension VoiceModeController {
                 guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped, !now.held else { return }
                 if piece.isRest { self.restSaid = (id, piece.text) }
                 self.stoppedReading = nil
+                self.dropHeldCut()
+                self.streamTurn?.cutAt = nil
                 await self.speaker.enqueue(piece.text, language: language ?? piece.language, id: id)
             }
         }
@@ -237,8 +329,10 @@ extension VoiceModeController {
     /// gone and the turn's rows (the provisional row, then the canonical ones) hold it.
     func turnText(final: Bool, fromRows: Bool = false) -> String {
         let hidden = ServerClientSettings.shared.listHidden
-        if !final { return TimelineTurnMarker.stripLive(latestLiveText, listHidden: hidden) }
-        if !fromRows, !latestLiveText.isEmpty { return TimelineTurnMarker.strip(latestLiveText, listHidden: hidden) }
+        if let turn = streamTurn, !final || (!fromRows && !latestLiveText.isEmpty) {
+            let seen = final ? TimelineTurnMarker.strip(turn.seen, listHidden: hidden) : TimelineTurnMarker.stripLive(turn.seen, listHidden: hidden)
+            return Self.joined(turn.earlier, seen)
+        }
         // The rows after the turn began (a woken agent's turn has no message of the
         // person's before it), and after the person's last message.
         let lastUser = latestRows.lastIndex { $0.role == "user" && $0.kind == nil } ?? -1
@@ -257,7 +351,8 @@ extension VoiceModeController {
         let hidden = ServerClientSettings.shared.listHidden
         let words = VoiceReadQueue.spokenLetters(TimelineTurnMarker.strip(row.text, listHidden: hidden))
         guard words.count >= 8 else { return false }
-        let seen = VoiceReadQueue.spokenLetters(turn.seenEarlier + "\n" + TimelineTurnMarker.strip(turn.seen, listHidden: hidden))
+        let seen = VoiceReadQueue.spokenLetters([turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: hidden),
+                                                 turn.finalText ?? ""].joined(separator: "\n"))
         let head = Array(words.prefix(32))
         let tail = Array(words.suffix(16))
         return !VoiceReadQueue.ends(of: head, in: seen).isEmpty && !VoiceReadQueue.ends(of: tail, in: seen).isEmpty
@@ -290,27 +385,39 @@ extension VoiceModeController {
     var streamTurnBeingRead: Bool {
         // A reconnect clears the streaming flag while the turn goes on: a turn being read
         // and not over still holds the mic.
-        streamTurn.map { !$0.over && !$0.stopped && !$0.held && ($0.read || latestStreaming) } ?? latestStreaming
+        // After a tap that stopped it, it listens until a later part is read.
+        streamTurn.map { !$0.over && !$0.stopped && !$0.held && $0.cutAt == nil && ($0.read || latestStreaming) } ?? latestStreaming
     }
 
     /// The person cut the reading short: say where, once, and read no more of this turn.
     /// A line of Walnut's own ("It needs your answer on the screen") is not an answer.
+    /// `goesOn`: a tap with nothing said yet. It ends the part being read, and nobody is told until they
+    /// say something (`tellHeldCut`); the parts after it are read. A turn stopped for good stays so.
     /// Returns whether a turn being written was cut.
     @discardableResult
-    func noteCut() -> Bool {
+    func noteCut(goesOn: Bool = false) -> Bool {
         guard handsFree else { return false }
+        if !goesOn { tellHeldCut() }
         let reading = speaker.reading
         let reads = speaker.isSpeaking || speakingSoon
         let turn = streamTurn
         let writing = latestStreaming && turn?.read == true && turn?.over == false
-        guard reads || writing else { return false }
+        // A later part of it waits since they paused: this tap resumes.
+        let waits = goesOn && !reads && turn?.cutAt != nil && turn?.heldForTake == true
+        guard reads || writing || waits else { return false }
         if let reading, Self.isOwnLine(reading.id) { return false }
         enqueueChain?.cancel()
         // This turn's reading, or the turn while it is written: nothing more of it is read.
-        let ofTurn = turn.map { reading?.id == $0.id || ($0.read && !$0.over) } ?? false
+        let ofTurn = waits || turn.map { reading?.id == $0.id || ($0.read && !$0.over) } ?? false
         if ofTurn {
+            if !goesOn {
+                streamTurn?.cutAt = nil
+            } else if let turn, !turn.stopped, turn.cutAt == nil {
+                streamTurn?.cutAt = place(of: reading, in: turn)
+            }
             streamTurn?.cut = true
             streamTurn?.stopped = true
+            readPastTheCut()
         }
         // Also a reading cut before and read again (Replay): the line is where it stopped now.
         if let reading, !reading.isDone || (ofTurn && writing), !(writing && reading.id != turn?.id) {
@@ -327,8 +434,30 @@ extension VoiceModeController {
             "heardChars": String(heard.count), "totalChars": String(reading.text.count),
             "stillWriting": String(latestStreaming),
         ])
-        sendCutReport(heard: heard)
+        if goesOn { heldCut = (reading.id, heard) } else { sendCutReport(heard: heard) }
         return ofTurn
+    }
+
+    /// They said something after the tap that stopped the voice: the session is told where it was.
+    func tellHeldCut() {
+        guard let held = heldCut else { return }
+        heldCut = nil
+        sendCutReport(heard: held.heard)
+    }
+
+    /// An answer is read after that tap: it cut nothing.
+    func dropHeldCut() {
+        guard let held = heldCut else { return }
+        heldCut = nil
+        reportedCuts.remove(held.id)
+    }
+
+    /// No more of the turn is read, whatever it says later.
+    func stopWholeTurn() {
+        guard streamTurn?.cutAt != nil else { return }
+        streamTurn?.cutAt = nil
+        streamTurn?.cut = true
+        streamTurn?.stopped = true
     }
 
     /// Said by Walnut itself, no answer of the session's.

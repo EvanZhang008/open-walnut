@@ -110,7 +110,7 @@ extension VoiceModeController {
 
     /// Nothing is read or being sent, nobody talks or is about to, and no other box is uploading.
     private var mayHearLostTakes: Bool {
-        guard !isClosed, !retrying, !startingTake, sendsOut == 0, !speaker.isSpeaking, !speakingSoon, !streamTurnBeingRead,
+        guard !isClosed, !retrying, !takeOpens, sendsOut == 0, !speaker.isSpeaking, !speakingSoon, !streamTurnBeingRead,
               !VoiceRecordingStore.isDraining else { return false }
         guard recorder.state == .recording else { return recorder.canStart }
         return !takeMayHoldWords && takeRan >= 1 && recorder.liveLevel().map { $0 < detector.thresholdDB } ?? true

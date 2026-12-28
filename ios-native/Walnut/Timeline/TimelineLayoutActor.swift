@@ -454,7 +454,7 @@ actor TimelineLayoutActor {
                 liveCalls.isEmpty ? nil
                 : TimelineTurnFold.planLive(head, turns: input.streaming ? turns : TimelineTurnShape.settle(
                     TimelineTurnShape.shape(head, streaming: false), in: head, streaming: true,
-                    settled: &settledTurnKinds), additions: additions, fromStart: input.fromStart)
+                    settled: &settledTurnKinds), additions: additions, readAloud: input.readAloud, fromStart: input.fromStart)
             if input.streaming || liveCalls.isEmpty { liveTailKey = input.streaming ? planned?.tail?.key : nil }
             if let planned, input.streaming || (planned.tail != nil && planned.tail?.key == liveTailKey) {
                 // The live turn a received message started: that message and the
@@ -472,11 +472,11 @@ actor TimelineLayoutActor {
                 }
                 if !later.isEmpty {
                     appendPlan(TimelineTurnFold.plan(later, turns: TimelineTurnShape.shape(later, streaming: false),
-                                                     additions: additions))
+                                                     additions: additions, readAloud: input.readAloud))
                 }
             } else {
                 let parts = TimelineTurnFold.plan(inline, turns: turns, additions: additions,
-                                                  fromStart: input.fromStart)
+                                                  readAloud: input.readAloud, fromStart: input.fromStart)
                 appendPlan(Array(parts.suffix(lastParts ?? parts.count)))
             }
         } else {

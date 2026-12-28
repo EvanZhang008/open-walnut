@@ -27,6 +27,12 @@ final class VoicePageLink {
 
     init(voice: VoiceModeController, store: SessionConversationStore, lifecycle: SessionLifecycleController) {
         store.staysAwakeFor = { [weak voice] in voice?.goesOnAway ?? false }
+        store.onPartClosed = { [weak voice, weak store] closed in
+            guard let voice, let store else { return }
+            // At once: the last words before the call may not be on the page yet.
+            Self.show(store, to: voice, live: closed.utf8.count > store.liveText.utf8.count ? closed : store.liveText)
+            voice.partClosed(closed)
+        }
         follows = [
             // At once too: a turn may run already, and its end is told from having seen it.
             VoiceFollow(atOnce: true) {
@@ -37,10 +43,7 @@ final class VoicePageLink {
                     liveBytes: store.liveText.utf8.count, turnEnds: store.turnEnds
                 )
             } changed: { _ in
-                voice.observe(rows: store.messages, streaming: store.streaming,
-                              turnRowsPending: store.turnRowsPending,
-                              liveText: store.liveText, liveTextTruncated: store.liveTextTruncated,
-                              turnEnds: store.turnEnds)
+                Self.show(store, to: voice, live: store.liveText)
             },
             VoiceFollow { lifecycle.pendingPermissions.map(\.requestId) } changed: { ids in
                 Task { await voice.announceWaitingOnYou(requestIDs: ids) }
@@ -49,6 +52,13 @@ final class VoicePageLink {
                 voice.status(working: store.streaming, needsAnswer: !lifecycle.pendingPermissions.isEmpty)
             } changed: { voice.card?.show($0) },
         ]
+        // A turn that runs already: where its newest part begins.
+        if store.streaming, !store.closedLive.isEmpty, store.liveText.hasPrefix(store.closedLive) { voice.partClosed(store.closedLive) }
+    }
+
+    private static func show(_ store: SessionConversationStore, to voice: VoiceModeController, live: String) {
+        voice.observe(rows: store.messages, streaming: store.streaming, turnRowsPending: store.turnRowsPending,
+                      liveText: live, liveTextTruncated: store.liveTextTruncated, turnEnds: store.turnEnds)
     }
 
     func stop() {

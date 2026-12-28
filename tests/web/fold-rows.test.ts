@@ -268,8 +268,11 @@ describe('words answering the person are never folded', () => {
 
   it('the phone folds before an answer only up to the person\'s message', () => {
     const swift = read('ios-native/Walnut/Timeline/TimelineTurnFold.swift')
-    const bulk = [...swift.matchAll(/quiet \+= mine\[([^\]]+)\]/g)].map((m) => m[1])
+    const bulk = [...swift.matchAll(/for step in mine\[([^\]]+)\]/g)].map((m) => m[1])
     expect(bulk).toEqual(['lead..<foldTo'])
+    expect(swift).not.toMatch(/quiet \+= mine\[/)
+    // Words voice mode read aloud stay on screen there (web: voice/read-aloud-rows.ts).
+    expect(swift).toMatch(/ReadAloudRows\.holds\(m, readAloud\) \{ person\(/)
     expect(swift).toMatch(/let foldTo = max\(lead, min\(personAt \?\? ans, ans\)\)/)
     expect(swift).toMatch(/mine\[foldTo\.\.<ans\]\.forEach \{ place\(Item\(\$0\.start, \$0\.part\)\) \}/)
   })

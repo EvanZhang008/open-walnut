@@ -49,6 +49,8 @@ struct VoiceReadQueue: Equatable {
     /// UTF-8 bytes of spoken lines this queue counted again to find its place (letters, for
     /// the words it searched when the text was a new copy).
     private var counted = VoiceReadProgress.Work()
+    /// Where `init(after:)` starts, until the text ready to be said reaches it.
+    private var startsAfter: Int?
     var budget: Double = SpokenText.budgetSeconds
 
     /// Characters looked at so far, cleaning and counting: about the reply's length times a
@@ -81,6 +83,15 @@ struct VoiceReadQueue: Equatable {
         lastSource = source
     }
 
+    /// Start after the first `count` letters and digits of `text`.
+    init(after count: Int, in text: String, language: String?) {
+        self.language = language
+        var whole = VoiceReadProgress()
+        spokenCount = count
+        startsAfter = count
+        spokenTail = whole.spoken(text).words.prefix { $0.end <= count }.suffix(Self.tailWords).map(\.word)
+    }
+
     /// The pieces of `text` ready to be said. `final`: the turn is over and the rest
     /// is said whatever its last sentence looks like.
     mutating func next(_ text: String, final: Bool) -> [Piece] {
@@ -91,6 +102,11 @@ struct VoiceReadQueue: Equatable {
         let spoken = progress.spoken(source, final: final)
         lastSource = source
         let words = spoken.words
+        if let from = startsAfter {
+            // The last sentence before it counts as ready only once something follows.
+            if !final, (words.last?.end ?? 0) < from { return [] }
+            startsAfter = nil
+        }
         place(in: words)
         var out: [Piece] = []
         // Lines said already are not looked at again: the first one looked at is the first

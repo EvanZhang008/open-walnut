@@ -219,6 +219,30 @@ final class TurnFoldTests: XCTestCase {
         ])
     }
 
+    /// 2026-12-28, the user: the first sentence was heard and nowhere on screen.
+    func testWordsReadAloudStayOnScreen() throws {
+        let suite = "read-aloud-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        ReadAloudRows(defaults: defaults).note("I will look at the build log first.", in: "s1")
+        // Another start of the app.
+        let read = ReadAloudRows(defaults: defaults)
+        let turn = [peer(), said("I will look at the **build log** first."), tool("Bash", "build"),
+                    said("Not read."), tool("Read", "a.md"), said("The answer.")]
+        func outlined(_ rows: [ChatMessage], _ readAloud: [String]) -> [String] {
+            outline(TimelineTurnFold.plan(rows, turns: TimelineTurnShape.shape(rows, streaming: false), readAloud: readAloud))
+        }
+        XCTAssertEqual(outlined(turn, read.openings(in: "s1")).filter { $0 == "text" }.count, 2)
+        XCTAssertEqual(outlined(turn, read.openings(in: "s2")).filter { $0 == "text" }.count, 1, "nobody heard it there")
+        // A turn the person's words began shows them with no record at all.
+        let asked = [person()] + turn.dropFirst()
+        XCTAssertEqual(outlined(asked, []).filter { $0 == "text" }.count, 3)
+        // An ack ends the turn: the words before it show too.
+        XCTAssertEqual(outlined([peer(), said("I will look first."), tool("Bash", "b"), line], []).filter { $0 == "text" }.count, 1)
+        for i in 0..<200 { read.note("Line number \(i) of a long answer", in: "s1") }
+        XCTAssertEqual(read.openings(in: "s1").count, ReadAloudRows.kept)
+    }
+
     func testTheWordsAnsweringThePersonNeverFoldBeforeALastShortLine() {
         // 2026-11-09: the answer, its send, then one short line: the answer stayed folded
         // under "Sent 1 · Ran 2 tools" as narration. Words after the person's message show.

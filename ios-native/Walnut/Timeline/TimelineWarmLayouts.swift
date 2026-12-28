@@ -150,7 +150,8 @@ final class TimelineWarmLayouts {
             activity: nil, showLoadEarlier: false, fromStart: !copy.olderExists,
             width: width, expandedRowIDs: [], scope: scope,
             showWalnutAdditions: settings.showAll, showMessageAbout: copy.showsAbout ?? false,
-            showHiddenLines: settings.showHiddenLines, listHidden: settings.listHidden)
+            showHiddenLines: settings.showHiddenLines, listHidden: settings.listHidden,
+            readAloud: ReadAloudRows.shared.openings(in: scope))
         // The size on screen now, never one remembered: a build sets the fonts every timeline
         // measures with (`TimelineTextStyler.adopt`), the page on screen included.
         input.sizeCategory = window?.traitCollection.preferredContentSizeCategory

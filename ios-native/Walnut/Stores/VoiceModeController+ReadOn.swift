@@ -81,29 +81,10 @@ extension VoiceModeController {
         return true
     }
 
-    /// A part of the turn moved into a row while the turn waits on what a sound was: its rest is read then.
-    func keepClosedPart(_ text: String) -> Bool {
-        guard let turn = streamTurn, turn.heldForTake || turn.stopped && heldAnswer?.turn?.id == turn.id else { return false }
-        streamTurn?.closedParts.append(text)
-        return true
-    }
-
-    /// The rest of those parts, once the turn may be read again (`evaluate`).
-    func readClosedParts() {
-        guard let turn = streamTurn, !turn.closedParts.isEmpty, !turn.stopped, !turn.held, !turn.done,
-              isPresent, !startingTake, recorder.state == .idle else { return }
-        streamTurn?.closedParts = []
-        // Over, and only its rows are left: they hold every part, and the turn's end is read from them.
-        if turn.over, latestLiveText.isEmpty { return }
-        streamTurn?.read = true
-        turn.closedParts.forEach(flushPart)
-    }
-
     /// The turn a take kept unread stays so: its row was read, or words were said.
     func forgetHeldTurn() {
         guard streamTurn?.heldForTake == true else { return }
         streamTurn?.heldForTake = false
-        streamTurn?.closedParts = []
     }
 }
 

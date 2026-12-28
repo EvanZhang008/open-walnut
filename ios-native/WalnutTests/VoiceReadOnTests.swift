@@ -118,6 +118,25 @@ final class VoiceReadOnTests: XCTestCase {
         XCTAssertEqual(p.cuts, [])
     }
 
+    /// The take opens a moment after the sound was noticed: an answer that lands in between waits for it.
+    func testAnAnswerThatLandsAsTheTakeOpensIsNotReadOverThem() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.hears = ["turn them off"]
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.answer(answer)
+        await waitUntil("reading") { p.voice.speaker.isSpeaking }
+        p.voice.bargeIn()
+        XCTAssertTrue(p.voice.takeOpens)
+        p.answer(answer, then: "The garden gate is open.")
+        XCTAssertFalse(p.voice.speakingSoon, "it began to read over them")
+        await waitUntil("recording") { p.recorder.state == .recording }
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("sent") { p.sent == ["turn them off"] }
+        XCTAssertEqual(p.room.said.count, 1, "\(p.room.said)")
+    }
+
     func testASecondSoundLetsTheNewerAnswerGoOnToo() async {
         let newer = "The garden gate is open. The hose is still running by the shed. The cat is in the kitchen again."
         let p = await soundOverTheAnswer(hears: "")
@@ -128,9 +147,10 @@ final class VoiceReadOnTests: XCTestCase {
         p.answer(answer, writingOn: true)
         p.writes("The garden gate is open. ", after: answer)
         XCTAssertEqual(p.voice.streamTurn?.heldForTake, true)
-        p.room.talksOver = (2, SilentRoom.words(seconds: 1))
         p.answer(answer, then: newer)
         await waitUntil("the newer answer") { p.room.said.last == newer }
+        // Not before: the tail of the first voice would spend it.
+        p.room.talksOver = (2, SilentRoom.words(seconds: 1))
         await waitUntil("stopped again") { p.voice.heldAnswer != nil }
         let before = p.room.said.count
         await waitUntil("reading on") { p.room.said.count > before }
@@ -143,8 +163,9 @@ final class VoiceReadOnTests: XCTestCase {
         let p = await soundOverTheAnswer(hears: "")
         defer { p.end() }
         p.duplex.onEarphonesGone?()
-        await waitUntil("heard") { p.takes.count == 1 && p.recorder.state == .idle }
-        await waitUntil("listening again") { p.voice.phase == .listening }
+        await waitUntil("heard, and listening again") {
+            p.takes.count == 1 && p.voice.heldAnswer == nil && p.voice.phase == .listening
+        }
         XCTAssertEqual(p.room.said.count, 1, "it went on out loud")
         XCTAssertEqual(p.cuts.count, 1)
     }

@@ -247,6 +247,12 @@ message on agent `general`).
 - A sound over the answer stops it at once. When its take holds no words (a cough, a car, wind) the
   answer goes on from the start of its sentence and the session is told of no cut
   (`VoiceModeController+ReadOn.swift`), in front as well.
+- A tap that stops the voice, with nothing said after it, stops only the part being read (the words
+  between two tool calls): the parts after it are read, written already or not, once 6 s of the tap's take
+  held no voice. New words, a lone "Stop." and the bar's stop end the whole turn. The session is told of
+  a tap's cut once something is said after it.
+- What was read aloud stays on screen: a turn the session began by itself folds the words before its
+  answer, except those voice mode read (`Stores/ReadAloudRows.swift`, kept for a reload).
 - With no link, hands-free listens on and says that what was said is sent when the link is back
   (`VoiceModeController+LostLink.swift`). Then each waiting take is heard once more and the words go out as
   one message, older first. Discard, Retry, Cancel, turning voice mode off and 10 minutes end the wait: the

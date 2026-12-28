@@ -604,6 +604,8 @@ struct TimelineInput: Equatable {
     /// leaves every reply. Read on the main actor where the chat reads its experiments, carried
     /// here so a flip lays the chat out again. No default: whoever builds the input says it.
     var listHidden: Bool
+    /// How the lines voice mode read aloud here open (`ReadAloudRows`): their rows never fold.
+    var readAloud: [String] = []
     /// Keys of the code blocks wrapped in this timeline (`TimelineCodeBlock.key`).
     /// A changed key moves its block's height, so the memo drops the messages
     /// that hold one.
