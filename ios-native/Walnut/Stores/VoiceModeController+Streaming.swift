@@ -38,6 +38,10 @@ struct StreamTurn {
     /// Not read as it is written (the person was talking when it began): its answer is
     /// read whole when it lands, or held for Replay.
     var held = false
+    /// Held for a take: read after all if that turns out to hold no words.
+    var heldForTake = false
+    /// Its parts that moved into rows meanwhile.
+    var closedParts: [String] = []
     /// Nothing more of it is read: the person cut it short, or the text lost its head.
     var stopped = false
     /// The person cut it short.
@@ -124,13 +128,13 @@ extension VoiceModeController {
             let before = TimelineTurnMarker.strip(turn.seen, listHidden: hidden)
             let opening = { (text: String) in VoiceReadQueue.spokenLetters(text).prefix(32) }
             if !opening(before).elementsEqual(opening(TimelineTurnMarker.stripLive(latestLiveText, listHidden: hidden))) {
-                flushPart(before)
+                if !keepClosedPart(before) { flushPart(before) }
             }
         }
         streamTurn?.seen = latestLiveText
     }
 
-    private func flushPart(_ text: String) {
+    func flushPart(_ text: String) {
         guard var turn = streamTurn, turn.read, !turn.stopped, !turn.held, !turn.done,
               isPresent, !startingTake, recorder.state == .idle else { return }
         var queue = turn.queue
@@ -189,6 +193,7 @@ extension VoiceModeController {
             if takeMayHoldWords {
                 // What is left of it is kept for Replay.
                 turn.held = true
+                turn.heldForTake = true
                 turn.done = final
                 streamTurn = turn
                 return
@@ -342,7 +347,12 @@ extension VoiceModeController {
         return ofTurn
     }
 
-    private func sendCutReport(heard: String) {
+    func sendCutReport(heard: String) {
+        // It may be no person at all: told once their words are heard (`cutHeldAnswer`).
+        if heldAnswer != nil {
+            heldAnswer?.report = heard
+            return
+        }
         let report = reportCut
         pendingCut?.cancel()
         pendingCut = Task { await report(heard) }

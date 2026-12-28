@@ -203,6 +203,10 @@ final class VoiceModeController {
     @ObservationIgnored var enqueueChain: Task<Void, Never>?
     /// The report of where the person cut in, still out: the next send waits for it.
     @ObservationIgnored var pendingCut: Task<Void, Never>?
+    /// The answer a sound stopped, until its take says whether it was the person.
+    @ObservationIgnored var heldAnswer: HeldAnswer?
+    /// The answer that came during the take, not read for it.
+    @ObservationIgnored var leftForTake: ChatMessage?
     /// Readings whose cut was reported: a later tap reports nothing again.
     @ObservationIgnored var reportedCuts: Set<String> = []
     /// The reading Walnut ended with its line that the rest is on screen, and that line:
@@ -298,7 +302,11 @@ final class VoiceModeController {
         // Retry sends at once here, so it takes only what was said to this conversation; a take of
         // another box (a letter's, another chat's) waits with Retry in that box and the chat's.
         self.recorder.restrictRecoveryToSurface = true
-        self.hearAhead.onWords = { [weak self] in self?.liveWords.show($0) }
+        self.hearAhead.onWords = { [weak self] in 
+            self?.liveWords.show($0)
+            // Somebody spoke: the session is told where before the words go out.
+            self?.cutHeldAnswer()
+        }
         self.readingAtStart = self.speaker.reading?.id
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))
         lastAnswer = rows.last(where: Self.isAnswer)
@@ -419,6 +427,8 @@ final class VoiceModeController {
                     // No words in it (a cough, a door, or a voice the engine missed): listen on,
                     // and say so beside it.
                     if recorder.lastTakeHadNoWords { noteNoWords(take: takeID, heldASound: heldASound) }
+                    if !pausesIfEmpty, recorder.lastTakeHadNoWords, readWhatTheSoundStopped() { return }
+                    cutHeldAnswer()
                     if pausesIfEmpty {
                         listensOnItsOwn = false
                         closeIfPaused()
@@ -427,6 +437,7 @@ final class VoiceModeController {
                     }
                     return
                 }
+                cutHeldAnswer()
                 // The recorder's own sentence says why.
                 keptNote = nil
                 if handsFree { waitForTheirTap() }
@@ -435,6 +446,7 @@ final class VoiceModeController {
             }
             liveWords.clear()
             noteHeard(text, over: over)
+            cutHeldAnswer()
             // "Stop." alone over an answer did its work as the voice stopped: no message for the session.
             if over != nil, stopsOnAPhrase(), StopPhrase.matches(text) {
                 AppLog.info("voice-mode", "only asked the voice to stop", [:])
@@ -643,6 +655,7 @@ final class VoiceModeController {
             self.resignObserver = nil
         }
         dropAck()
+        cutHeldAnswer()
         noteCut()
         enqueueChain?.cancel()
         speaker.stop(handoff: false)
@@ -667,6 +680,8 @@ final class VoiceModeController {
     }
 
     func evaluate(now: Date) {
+        // The end of a part a sound kept from being read, before what came after it.
+        readClosedParts()
         // The rest of a turn that ended while Walnut was away or a take was opening.
         readPendingStreamEnd()
         // What a turn still being written showed while a take was opening or Walnut was
@@ -710,6 +725,7 @@ final class VoiceModeController {
             spokenIDs.insert(row.id)
             provisionalTexts.remove(Self.textKey(row.text))
             lastAnswer = row
+            if let left = leftForTake, Self.textKey(left.text) == Self.textKey(row.text) { leftForTake = row }
         case .waitForCanonical(let id):
             if provisionalSince?.id != id {
                 provisionalSince = (id, now)
@@ -737,13 +753,16 @@ final class VoiceModeController {
             // A hands-free take nobody spoke into yet gives way to the answer.
             if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to an answer") }
             // Never over a take: the person is talking. Replay reads it later.
-            guard recorder.state == .idle else { return }
+            guard recorder.state == .idle else {
+                leftForTake = row
+                return
+            }
             speakingSoon = true
             Task { await self.speak(row) }
         }
     }
 
-    private func speak(_ row: ChatMessage) async {
+    func speak(_ row: ChatMessage) async {
         speakingSoon = true
         guard await waitForAck() else { return }
         // Left Walnut while the acknowledgement was said: read on return, as any new answer.

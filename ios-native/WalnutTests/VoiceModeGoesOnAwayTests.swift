@@ -24,86 +24,7 @@ final class VoiceModeGoesOnAwayTests: XCTestCase {
         try await super.tearDown()
     }
 
-    @MainActor
-    private final class Card: VoiceCard {
-        var isShowing = false
-        var isAllowed = true
-        var said: [VoicePanelStatus] = []
-        var onGone: (() -> Void)?
-        func show(_ status: VoicePanelStatus) {
-            guard isAllowed else { return }
-            isShowing = true
-            said.append(status)
-        }
-        func end() { isShowing = false }
-        func swipeAway() {
-            isShowing = false
-            onGone?()
-        }
-    }
-
-    @MainActor
-    private final class Phone {
-        let room = SilentRoom()
-        let duplex: VoiceDuplex
-        let card = Card()
-        let recorder: VoiceRecorder
-        let center = NotificationCenter()
-        var active = true
-        var delivers = true
-        var sent: [String] = []
-        var takes: [Data] = []
-        private(set) var voice: VoiceModeController!
-
-        init(store: VoiceRecordingStore) {
-            duplex = VoiceDuplex(standIn: room)
-            recorder = VoiceRecorder(store: store)
-            voice = VoiceModeController(
-                sessionID: "goes-on", rows: [], recorder: recorder, handsFree: true,
-                liveWords: VoiceLiveWords(draft: { _ in "" }), hearAhead: VoiceHearAhead { _ in nil },
-                isAppActive: { [weak self] in self?.active ?? false }, notifications: center, duplex: duplex
-            ) { [weak self] words in
-                guard let self else { return false }
-                if self.delivers { self.sent.append(words) }
-                return self.delivers
-            }
-            voice.card = card
-            recorder.uploadOverride = { [weak self] data in
-                self?.takes.append(data)
-                return "turn on the lights"
-            }
-        }
-
-        func leave() {
-            center.post(name: UIApplication.willResignActiveNotification, object: nil)
-            active = false
-        }
-
-        func comeBack() {
-            active = true
-            center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        }
-
-        func answer(_ text: String) {
-            voice.observe(rows: [
-                ChatMessage(id: "u1", role: "user", text: "turn on the lights", createdAt: "2026-12-28T10:00:00Z", kind: nil),
-                ChatMessage(id: "a1", role: "assistant", text: text, createdAt: "2026-12-28T10:00:05Z", kind: nil),
-            ], streaming: false)
-        }
-
-        /// As iOS says it; the recorder's own observers listen to the session only, and hear nothing.
-        func call(_ type: AVAudioSession.InterruptionType) {
-            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
-                                            userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
-        }
-
-        func end() {
-            voice.shutDown()
-            duplex.stop()
-        }
-    }
-
-    private func phone() -> Phone { Phone(store: VoiceRecordingStore(baseDir: tempDir)) }
+    private func phone() -> SilentPhone { SilentPhone(store: VoiceRecordingStore(baseDir: tempDir)) }
 
     private func waitUntil(_ what: String, seconds: Double = 15, _ condition: () -> Bool) async {
         let deadline = Date().addingTimeInterval(seconds)
@@ -114,7 +35,7 @@ final class VoiceModeGoesOnAwayTests: XCTestCase {
         XCTFail("timed out waiting for \(what)")
     }
 
-    private func listen(_ p: Phone) async {
+    private func listen(_ p: SilentPhone) async {
         p.voice.begin()
         XCTAssertTrue(p.card.isShowing, "the microphone opens before its card shows")
         await waitUntil("listening") { p.voice.phase == .listening }

@@ -256,8 +256,22 @@ final class DuplexSpeaker: VoiceSpeaker {
         guard held else { return }
         held = false
         guard let current = ownReading, speakingID == current.id else { return }
+        sayRest(of: current, from: current.spoken.location)
+    }
+
+    /// Read a reading that was stopped on from `place` (UTF-16). False: it is not the newest one, or the
+    /// engine is off.
+    func readOn(id: String, from place: Int) -> Bool {
+        guard speakingID == nil, let current = ownReading, current.id == id, engine?.isRunning == true else { return false }
+        stoppedID = nil
+        speakingID = id
+        sayRest(of: current, from: place)
+        return true
+    }
+
+    private func sayRest(of current: VoiceReading, from place: Int) {
         let text = current.text as NSString
-        let rest = text.substring(from: min(current.spoken.location, text.length))
+        let rest = text.substring(from: min(place, text.length))
         guard rest.contains(where: \.isLetter), standIn != nil || !AudioSilence.isOn else { return }
         pending = [(rest, SpokenText.language(of: rest), text.length - (rest as NSString).length)]
         player.play()

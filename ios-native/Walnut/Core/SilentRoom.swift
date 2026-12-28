@@ -42,6 +42,8 @@ final class SilentRoom: DuplexStandIn {
     private(set) var personUntil: Date?
     /// How many readings of the voice began (a silence of 0.3 s between them).
     private(set) var voices = 0
+    /// Each text the voice was given to say.
+    private(set) var said: [String] = []
     var personTalks: Bool { at < person.count }
 
     private var leaving: NSObjectProtocol?
@@ -102,6 +104,7 @@ final class SilentRoom: DuplexStandIn {
     }
 
     func synthesize(_ text: String, _ each: @escaping (AVAudioBuffer) -> Void) {
+        said.append(text)
         let delay = synthesisDelay
         Task { @MainActor in
             try? await Task.sleep(for: delay)

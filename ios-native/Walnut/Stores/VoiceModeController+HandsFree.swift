@@ -130,7 +130,7 @@ extension VoiceModeController {
         guard handsFree, recorder.state == .idle, !startingTake, speaker.isSpeaking,
               isPresent, !pausedForAway else { return }
         listensOnItsOwn = true
-        noteCut()
+        holdAnswer()
         speakingFollow?.cancel()
         speakingSoon = false
         let said = speaker.reading.map { BargeIn.said(of: $0.text, at: $0.spoken) } ?? ""
@@ -175,9 +175,14 @@ extension VoiceModeController {
         speechBeforeTake = false
         let over = saidOver
         saidOver = nil
-        guard recorder.state == .idle, !startingTake, !retrying else { return }
+        guard recorder.state == .idle, !startingTake else { return }
         takeSaidOver = nil
-        guard fromTap ? handsFree && listensOnItsOwn && isPresent : mayListenOnItsOwn else { return }
+        guard !retrying, fromTap ? handsFree && listensOnItsOwn && isPresent : mayListenOnItsOwn else {
+            cutHeldAnswer()
+            return
+        }
+        leftForTake = nil
+        forgetHeldTurn()
         startingTake = true
         defer { startingTake = false }
         speaker.stop(handoff: true)
@@ -188,6 +193,7 @@ extension VoiceModeController {
         takePreRoll = duplex != nil ? preRoll : 0
         if started { wasTaken = false }
         guard started else {
+            cutHeldAnswer()
             listensOnItsOwn = false
             notice = recorder.errorMessage ?? "Couldn't start the microphone."
             return
@@ -254,6 +260,7 @@ extension VoiceModeController {
                     // Stopped under the take (a call, Siri) and not by this loop: the
                     // recorder kept its audio. Listening waits for a tap.
                     self.listensOnItsOwn = false
+                    self.cutHeldAnswer()
                     return
                 }
                 // The open mic stopped under the take (a call, a headset change): its file

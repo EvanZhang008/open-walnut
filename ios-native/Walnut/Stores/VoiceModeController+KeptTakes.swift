@@ -75,6 +75,7 @@ extension VoiceModeController {
         logTakeEnd(keep ? "\(reason), kept" : reason, seconds: takeRan)
         stopMonitor()
         forgetTakeWords()
+        cutHeldAnswer()
         if keep {
             keptNote = Self.maybeWordsNote
             recorder.preserveAndStop(reason: "voice-mode: \(reason)")
@@ -89,6 +90,7 @@ extension VoiceModeController {
         if recorder.state == .recording { logTakeEnd(reason, seconds: takeRan) }
         stopMonitor()
         forgetTakeWords()
+        cutHeldAnswer()
         if recorder.state == .recording { recorder.cancel() }
     }
 

@@ -1,0 +1,100 @@
+import AVFoundation
+import UIKit
+@testable import Walnut
+
+/// A phone with hands-free voice mode on it and no audio hardware: the real engine, speaker, take and
+/// controller in a room made of numbers (`SilentRoom`), left and opened as the test says.
+@MainActor
+final class SilentCard: VoiceCard {
+    var isShowing = false
+    var isAllowed = true
+    var said: [VoicePanelStatus] = []
+    var onGone: (() -> Void)?
+    func show(_ status: VoicePanelStatus) {
+        guard isAllowed else { return }
+        isShowing = true
+        said.append(status)
+    }
+    func end() { isShowing = false }
+    func swipeAway() {
+        isShowing = false
+        onGone?()
+    }
+}
+
+@MainActor
+final class SilentPhone {
+    let room = SilentRoom()
+    let duplex: VoiceDuplex
+    let card = SilentCard()
+    let recorder: VoiceRecorder
+    let center = NotificationCenter()
+    var active = true
+    var delivers = true
+    var sent: [String] = []
+    var takes: [Data] = []
+    /// What the server hears in each take, in turn; then always the same.
+    var hears: [String] = []
+    var cuts: [String] = []
+    private(set) var voice: VoiceModeController!
+
+    init(store: VoiceRecordingStore) {
+        duplex = VoiceDuplex(standIn: room)
+        recorder = VoiceRecorder(store: store)
+        voice = VoiceModeController(
+            sessionID: "goes-on", rows: [], recorder: recorder, handsFree: true,
+            liveWords: VoiceLiveWords(draft: { _ in "" }), hearAhead: VoiceHearAhead { _ in nil },
+            isAppActive: { [weak self] in self?.active ?? false }, notifications: center, duplex: duplex,
+            reportCut: { [weak self] in self?.cuts.append($0) }
+        ) { [weak self] words in
+            guard let self else { return false }
+            if self.delivers { self.sent.append(words) }
+            return self.delivers
+        }
+        voice.card = card
+        recorder.uploadOverride = { [weak self] data in
+            self?.takes.append(data)
+            guard let self, !self.hears.isEmpty else { return "turn on the lights" }
+            return self.hears.removeFirst()
+        }
+    }
+
+    func leave() {
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        active = false
+    }
+
+    func comeBack() {
+        active = true
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    private let asked = ChatMessage(id: "u1", role: "user", text: "turn on the lights", createdAt: "2026-12-28T10:00:00Z", kind: nil)
+
+    /// `writingOn`: another turn began, with no words yet.
+    func answer(_ text: String, then next: String? = nil, writingOn: Bool = false) {
+        voice.observe(rows: rows([text] + (next.map { [$0] } ?? [])), streaming: writingOn)
+    }
+
+    /// The answer as far as the session has written it, below what it wrote `before`.
+    func writes(_ text: String, after before: String? = nil) {
+        voice.observe(rows: rows(before.map { [$0] } ?? []), streaming: true, liveText: text)
+    }
+
+    private func rows(_ answers: [String]) -> [ChatMessage] {
+        [asked] + answers.enumerated().map { i, text in
+            ChatMessage(id: "a\(i + 1)", role: "assistant", text: text, createdAt: "2026-12-28T10:00:0\(i + 5)Z", kind: nil)
+        }
+    }
+
+    /// As iOS says it; the recorder's own observers listen to the session only, and hear nothing.
+    func call(_ type: AVAudioSession.InterruptionType) {
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil,
+                                        userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue])
+    }
+
+    func end() {
+        voice.shutDown()
+        duplex.stop()
+    }
+}

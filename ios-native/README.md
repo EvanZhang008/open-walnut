@@ -244,6 +244,9 @@ message on agent `general`).
 - The screen stays on while voice mode listens, until a quiet minute and for 10 minutes at most. There
   is no switch for it: remove the `isIdleTimerDisabled` lines in
   `Walnut/Views/Sessions/VoiceModeBar.swift` to take it out.
+- A sound over the answer stops it at once. When its take holds no words (a cough, a car, wind) the
+  answer goes on from the start of its sentence and the session is told of no cut
+  (`VoiceModeController+ReadOn.swift`), in front as well.
 - No simulator shows iOS's own part: a locked phone's microphone, a call, real earphones.
 
 ## Voice mode under a panel

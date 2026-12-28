@@ -90,6 +90,8 @@ extension VoiceModeController {
         // Replay reads it.
         duplex.onEarphonesGone = { [weak self] in
             guard let self else { return }
+            // Stopped for a sound: it is not read on out loud either.
+            if self.heldAnswer != nil { return self.cutHeldAnswer() }
             // Also between two sentences of an answer still being written.
             guard self.speaker.isSpeaking || self.speakingSoon || self.streamTurn?.read == true && self.streamTurnBeingRead else { return }
             self.stopSpeaking()
