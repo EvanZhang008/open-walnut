@@ -68,6 +68,18 @@ export function takenByOpen(threads: readonly OrgThread[], sid: string, waiting:
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/**
+ * The rows of `sid` a create or an into takes nothing of: those not read yet, and, while the words of a turn that ended are
+ * still being filed, the lines that turn had read: its own write puts them where its lines say, and a create at the next
+ * turn's start took them first, so its answer had nowhere to go (2026-12-28). A message the session names by number (`named`) is its own word.
+ */
+async function notForThisOpen(sid: string | null, named: boolean): Promise<ReadonlySet<string> | 'all'> {
+  if (!sid) return 'all';
+  const [{ waitingRowIds }, { cardWriteRuns }, { takenBeforeLastEnd }] = await Promise.all([import('./reply-queued.js'), import('../sessions/status-thread-carded.js'), import('../../providers/lines-taken-since.js')]);
+  const waiting = await waitingRowIds(sid);
+  return waiting === 'all' || named || !cardWriteRuns(sid) ? waiting : new Set([...waiting, ...takenBeforeLastEnd(sid)]);
+}
+
 /** His message's own number on this node (#N), as a line's continues names it: none for another node's number. */
 const ownReq = (m: ThreadMessage): number | undefined => (m.reqNode ? undefined : m.req);
 
@@ -200,9 +212,9 @@ export function chatOpenedWords(o: ChatOpened, tldrAsked: string): string {
  * `replay`: a held call the drain replays after its turn takes none. Answers the thread and what it took.
  */
 export async function attachChat(taskId: string, intoId: string, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false, pick?: readonly number[]): Promise<ChatOpened> {
-  const [store, model, { waitingRowIds }] = await Promise.all([import('./threads-store.js'), import('./threads-model.js'), import('./reply-queued.js')]);
+  const [store, model] = await Promise.all([import('./threads-store.js'), import('./threads-model.js')]);
   const sid = source && !replay ? source.sid : null;
-  const waiting: ReadonlySet<string> | 'all' = sid ? await waitingRowIds(sid) : 'all';
+  const waiting = await notForThisOpen(sid, !!pick?.length);
   const file = await store.readThreads(taskId);
   const into = file.threads.find((t) => t.id === model.threadIdNow(file, intoId));
   if (!into || into.closed || into.movedTo) throw new model.ThreadError(into ? 'thread_closed' : 'no_thread', into ? 409 : 404, `${intoId} is no open thread of this node: name one of open_threads as "into", or give "separate_reason" to open a new one.`);
@@ -240,9 +252,9 @@ export async function attachChat(taskId: string, intoId: string, by: ThreadWrite
  * Throws the store's errors. One locked write, one change event.
  */
 export async function openChatThread(taskId: string, input: ChatOpenInput, by: ThreadWriter, source?: { sid: string; host?: string }, replay = false, pick?: readonly number[]): Promise<ChatOpened> {
-  const [store, model, { waitingRowIds }] = await Promise.all([import('./threads-store.js'), import('./threads-model.js'), import('./reply-queued.js')]);
+  const [store, model] = await Promise.all([import('./threads-store.js'), import('./threads-model.js')]);
   const sid = source && !replay ? source.sid : null;
-  const waiting: ReadonlySet<string> | 'all' = sid ? await waitingRowIds(sid) : 'all';
+  const waiting = await notForThisOpen(sid, !!pick?.length);
   const at = new Date().toISOString();
   // A thread holding no message of his: its first post is the description, opened by the session.
   const fresh = (): OrgThread => ({

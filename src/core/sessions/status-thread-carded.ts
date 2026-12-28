@@ -115,6 +115,9 @@ export function queueCardWrite(sessionId: string, write: () => Promise<unknown>,
   return run;
 }
 
+/** A card write of the session runs or waits its turn. */
+export const cardWriteRuns = (sessionId: string): boolean => !!unfinished.get(sessionId)?.size;
+
 /**
  * Wait for the session's card writes to end, at most `maxMs`. False when one still runs at the
  * bound (one past its hold bound too): the session's question goes on without it.

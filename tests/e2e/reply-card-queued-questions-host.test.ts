@@ -28,9 +28,9 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 vi.mock('../../src/providers/session-folder-prep.js', async (orig) => ({ ...(await orig<typeof import('../../src/providers/session-folder-prep.js')>()), prepareHostSessionFolder: async () => ({ ok: true }) }))
 
 import { bus, EventNames } from '../../src/core/event-bus.js'
-import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
+import { cardsWritten, queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cliTakes, flow, hostLineStarts, hostTurnEnds, runnerGen, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, hostLineStarts, hostTurnEnds, opensHisChat, runnerGen, say, setTag, startFlow, stopFlow } from '../helpers/reply-card-flow.js'
 import { removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { fencedWholeForTesting, forgetHostSession, heldOnHost, noteHeldOnHost, noteHostReportsLines, resetHostHeldForTesting, startHostHeldLines } from '../../src/core/org/host-held-lines.js'
 import { log } from '../../src/logging/index.js'
@@ -319,5 +319,41 @@ describe('a host-run session through the leader\'s own hand: each line kept as t
     await hostTurnEnds([q2], said(id, answers[1]!))
     await vi.waitFor(async () => { expect((await answersOf(id, asks))[1]).toBeDefined() }, { timeout: 15_000, interval: 100 })
     expect(await answersOf(id, asks)).toEqual(answers)
+  }, 120_000)
+
+  // 2026-12-28: lines typed in the chat, on no card, the host's CLI took right after the turn ended (tests/e2e/chat-lines-after-turn-end.test.ts, for a session the leader runs).
+  for (const before of [false, true]) it(`two chat lines taken right after the end: on no card of that turn, then filed by their own${before ? ', which ends before the first is filed' : ''}`, async () => {
+    noteHostJudged(SID, HOST)
+    const tag = before ? 'today' : 'tomorrow'
+    const [q1, a1, a2] = [`How long does the sourdough rest ${tag}?`, `It rests ten hours ${tag}.`, `The rye flour arrives at noon ${tag}.`]
+    const late = [`When does the rye flour come ${tag}?`, `And the spelt flour ${tag}?`]
+    const standing = async (text: string) => {
+      const t = (await readThreads(flow.taskId)).threads.find((x) => !x.closed && !x.mergedInto && x.messages.some((m) => m.text === text))
+      return { card: t && !t.chatOnly ? t.id : undefined, answer: t?.messages.find((m) => m.text === text)?.answer?.text }
+    }
+    const first = await sayToHost(q1)
+    hostWrites(first)
+    hostLineStarts([first])
+    const card = await opensHisChat(`Sourdough ${tag}`)
+    const rows: QueuedMessage[] = []
+    for (const q of late) { const row = await sayToHost(q); hostWrites(row); rows.push(row) }
+    let go = () => {}
+    const held = new Promise<void>((r) => { go = r })
+    void queueCardWrite(SID, () => held)
+    let was = applied()
+    await hostTurnEnds([first], said(card, a1), { next: () => hostLineStarts(rows) })
+    if (!before) {
+      go()
+      await carded(was)
+      for (const q of late) expect(await standing(q), q).toEqual({ card: undefined, answer: undefined })
+      was = applied()
+    }
+    const other = await opensHisChat(`Flour ${tag}`)
+    await hostTurnEnds(rows, said(other, a2))
+    go()
+    await vi.waitFor(async () => expect((await standing(late[1]!)).answer).toBe(a2), { timeout: 15_000, interval: 100 })
+    await carded(was)
+    expect(await standing(q1)).toEqual({ card, answer: a1 })
+    for (const q of late) expect((await standing(q)).card, q).toBe(other)
   }, 120_000)
 })

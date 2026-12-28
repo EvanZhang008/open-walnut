@@ -65,6 +65,7 @@ import { getDb, sessionTaskAndEngineInStore, transactionWhenFree } from '../sess
 import { isAcpEngine } from '../agents/engine-registry.js';
 import type { SessionRecord } from '../types.js';
 import { parseHinted } from '../hints/hint-format.js';
+import { noteLinesTaken } from '../../providers/lines-taken-since.js';
 import { HELD_CHAT, queueKeyOf } from './reply-thread.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import type { QueuedLine } from './reply-queued.js';
@@ -255,6 +256,7 @@ function takeByHost(sid: string, ids: readonly string[]): void {
   const now = Date.now();
   noteGone(ids, now);
   const gone = take(sid, ids);
+  noteLinesTaken(sid, gone.map((id) => ({ id, message: '', enqueuedAt: '' })));
   if (gone.length) writeNow((handle) => { noteHeldGoneIn(handle, sid, gone, now); });
 }
 

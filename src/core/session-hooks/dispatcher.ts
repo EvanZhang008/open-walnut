@@ -281,7 +281,7 @@ export class HookDispatcher {
     if (!sessionId) return;
 
     // Before anything is awaited: a line the CLI takes from here on was not read by the turn that ended.
-    if (hookPoints.some((h) => TURN_END_POINTS.has(h.hookPoint))) noteEndHeard(event.traceId, sessionId);
+    if (hookPoints.some((h) => TURN_END_POINTS.has(h.hookPoint))) noteEndHeard(event.traceId, sessionId, typeof data.turnGen === 'number' ? data.turnGen : undefined);
 
     // Track activity for turn-state bookkeeping.
     getOrCreateSessionState(this.sessionState, sessionId).lastActivityAt = Date.now();

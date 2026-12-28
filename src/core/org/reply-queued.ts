@@ -46,9 +46,10 @@ import { judgingHostOf } from '../sessions/judge-of.js';
  * `unsure`: read as waiting, though nothing says whether its CLI took it (a row a restart put back in
  * line while its line may be in a CLI, `lineInDoubt`; a held row of a CLI that reports its queue with
  * no word of the runner's): the fence counts it as waiting, the live card's list leaves it out
- * (surelyQueued).
+ * (surelyQueued). `later`: the CLI took it after the end this was read for (queuedLines `trace`): that turn
+ * never saw it, even once a later turn answered it (a host's copy says only that it waited).
  */
-export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true }
+export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true; later?: true }
 /** His queued lines by the thread their `threads` hint names, oldest first; those no thread took yet under HELD_CHAT (reply-thread.ts), placed by their row id alone. */
 export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
 
@@ -90,7 +91,7 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
       const lines = out.get(id) ?? [];
       const taken = !later.has(row.id) && row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
       const unsure = !taken && !later.has(row.id) && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
-      if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}), ...(unsure ? { unsure: true as const } : {}) });
+      if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}), ...(unsure ? { unsure: true as const } : {}), ...(later.has(row.id) ? { later: true as const } : {}) });
       out.set(id, lines);
     }
   } catch { /* unread: nothing is known to wait */ }
@@ -126,9 +127,9 @@ export async function waitingRowIds(sessionId: string): Promise<ReadonlySet<stri
 /**
  * Where a thread's lines are: the messages placed on a line still waiting, those placed only on lines
  * the CLI took, and the waiting lines placed on none of them (`lost`: any message of the thread with
- * no answer may be one of them).
+ * no answer may be one of them), and of the waiting those the CLI took after the end (`later`).
  */
-interface Placement { waiting: ReadonlySet<string>; taken: ReadonlySet<string>; lost: readonly QueuedLine[] }
+interface Placement { waiting: ReadonlySet<string>; taken: ReadonlySet<string>; later: ReadonlySet<string>; lost: readonly QueuedLine[] }
 
 /** Every line of `lines` by its row id, whatever thread its hint names. */
 function linesById(lines: QueuedLines): ReadonlyMap<string, QueuedLine> {
@@ -167,6 +168,7 @@ function placeOf(t: Pick<OrgThread, 'messages'>, own: readonly QueuedLine[] | un
   computed++;
   const waiting = new Set<string>();
   const taken = new Set<string>();
+  const later = new Set<string>();
   const claimed = new Set<string>();
   const placed = new Set<string>();
   const put = (m: ThreadMessage, line: QueuedLine): void => {
@@ -174,6 +176,7 @@ function placeOf(t: Pick<OrgThread, 'messages'>, own: readonly QueuedLine[] | un
     placed.add(line.id);
     if (line.taken) taken.add(m.id);
     else waiting.add(m.id);
+    if (line.later) later.add(m.id);
   };
   for (const m of t.messages) {
     const id = m.key && ids.has(m.key) ? m.key : m.delivery?.queued && ids.has(m.delivery.queued) ? m.delivery.queued : undefined;
@@ -188,7 +191,7 @@ function placeOf(t: Pick<OrgThread, 'messages'>, own: readonly QueuedLine[] | un
     else if (!line.taken) lost.push(line);
   }
   for (const id of waiting) taken.delete(id);
-  return { waiting, taken, lost };
+  return { waiting, taken, later, lost };
 }
 
 /** What the thread was when its answer was read: it is read again once it grew or a message got an answer. */
@@ -230,8 +233,8 @@ function lostMayBe(place: Placement, m: ThreadMessage): boolean {
 export function queuedUnread(t: Pick<OrgThread, 'id' | 'messages'>, queued: QueuedLines, m: ThreadMessage): boolean {
   if (!queued.size) return false;
   const place = placementIn(t, queued);
-  // A message with an answer was read, whichever line names it (a card-reply row answered meanwhile).
-  return !m.answer && (place.waiting.has(m.id) || lostMayBe(place, m));
+  // A message with an answer was read, whichever line names it (a card-reply row answered meanwhile), but never by a turn that ended before its CLI took it.
+  return place.later.has(m.id) || (!m.answer && (place.waiting.has(m.id) || lostMayBe(place, m)));
 }
 
 /**
@@ -255,8 +258,9 @@ export function surelyQueued(queued: QueuedLines): QueuedLines {
  * by its id or its words? Never a guess for a line placed on none. Pure but for the pass's own answer.
  */
 export function surelyWaiting(t: Pick<OrgThread, 'id' | 'messages'>, sure: QueuedLines, m: ThreadMessage): boolean {
-  if (!sure.size || m.answer) return false;
-  return placementIn(t, sure).waiting.has(m.id);
+  if (!sure.size) return false;
+  const place = placementIn(t, sure);
+  return place.later.has(m.id) || (!m.answer && place.waiting.has(m.id));
 }
 
 /** Whether nothing says which of his lines on `thread` the CLI took: it is fenced whole (host-held-lines.ts), or a line of it is `unsure`. Pure. */
@@ -317,7 +321,7 @@ export function fenceTurn(turn: ReplyTurn, file: Pick<ThreadsFile, 'threads'>, l
   const window: ReplyTurn = { sid: turn.sid, upTo: turn.upTo, ...(turn.after ? { after: turn.after } : {}) };
   const queued: string[] = [];
   for (const t of file.threads) {
-    for (const m of t.messages) if (!m.answer && inReplyTurn(m, window) && queuedUnread(t, lines, m)) queued.push(m.id);
+    for (const m of t.messages) if (inReplyTurn(m, window) && queuedUnread(t, lines, m)) queued.push(m.id);
   }
   if (queued.length > QUEUED_IDS_MAX) { const { queued: _q, ...rest } = turn; return { ...rest, queuedAll: true }; }
   return queued.length ? { ...turn, queued } : turn;

@@ -20,11 +20,11 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { awaitAnswer, awaitLine, forgetReleasing, noteReleasing, resetLineConsumption, takeLine } from '../../../src/providers/line-consumption.js'
-import { noteEndHeard, noteLinesTaken } from '../../../src/providers/lines-taken-since.js'
+import { noteEndHeard, noteLinesTaken, resetLinesTakenForTesting, takenBeforeLastEnd } from '../../../src/providers/lines-taken-since.js'
 import { parkMessages } from '../../../src/core/session-queue-park.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { fenceTurn, queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
+import { fenceTurn, notRead, queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
 import { seenUpTo } from '../../../src/core/org/reply-card.js'
 import { answeredHere } from '../../../src/core/org/reply-card-decision.js'
 
@@ -51,7 +51,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
 })
-afterEach(() => { resetLineConsumption(); resetCache() })
+afterEach(() => { resetLineConsumption(); resetLinesTakenForTesting(); resetCache() })
 
 describe('whether the CLI took his message\'s row: one rule, read by the fence and the live card alike', () => {
   it('still in line: waiting, unread', async () => {
@@ -200,6 +200,43 @@ describe('a line the CLI took after a turn\'s end was heard waits for that end, 
     const line = { thread: t.id, state: 'answered' as const, part: 'The tulip bulbs go in this week.' }
     expect(await answeredHere([t], SID, [line], await queuedLines(SID, { trace: 'end-1' }))).toEqual([])
     expect(await answeredHere([t], SID, [line], await queuedLines(SID, { trace: 'end-2' }))).toEqual([t.id])
+  })
+
+  it('answered since by its own turn: still unseen by the end before it, for the card line, the turn and the part alike', async () => {
+    const { t, rowId } = await oneQuestion()
+    const started = await take()
+    noteEndHeard('end-1', SID)
+    started()
+    const lines = await queuedLines(SID, { trace: 'end-1' })
+    const m = { ...t.messages[0]!, key: rowId, answer: { text: 'This week.', at: new Date().toISOString() } }
+    const now = { ...t, messages: [m] } as OrgThread
+    expect(queuedUnread(now, lines, m)).toBe(true)
+    expect(notRead(lines).unread(now, m)).toBe(true)
+    expect(seenUpTo(now, { queued: lines })).toBe('')
+    expect(fenceTurn({ sid: SID, upTo: new Date(Date.now() + 1000).toISOString() }, { threads: [now] }, lines).queued).toEqual([m.id])
+    // Read as now, its answer says it was read.
+    expect(seenUpTo(now, { queued: await queuedLines(SID) })).toBe(m.id)
+  })
+
+  it('the lines a turn that ended had read are those taken before the newest end', async () => {
+    const { rowId } = await oneQuestion()
+    const started = await take()
+    noteEndHeard('end-1', SID)
+    started()
+    expect(takenBeforeLastEnd(SID)).toEqual([])
+    noteEndHeard('end-2', SID)
+    expect(takenBeforeLastEnd(SID)).toEqual([rowId])
+  })
+
+  it('a turn\'s end said again after the next line was taken: that line is not the ended turn\'s', async () => {
+    const { rowId } = await oneQuestion()
+    const started = await take()
+    noteEndHeard('end-1', SID, 7)
+    started()
+    noteEndHeard('end-1-again', SID, 7)
+    expect(takenBeforeLastEnd(SID)).toEqual([])
+    noteEndHeard('end-2', SID, 8)
+    expect(takenBeforeLastEnd(SID)).toEqual([rowId])
   })
 
   it('another session\'s end, and an end nobody heard, say nothing', async () => {

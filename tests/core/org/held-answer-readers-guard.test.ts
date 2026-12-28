@@ -57,7 +57,7 @@ function readers(): Map<string, boolean> {
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
   'web/src/components/org/request-each.ts > eachOf': 'which message of his keeps the drawn words in its old place for an answer, holding words too, to ask the thread whether he read them (exchangesOf known); whether that message is over is the server\'s word (Status5.boxes)',
-  'src/core/org/reply-card-saw.ts > sawMessage': 'a message with any answer was seen by the node: holding words are proof it read it',
+  'src/core/org/reply-card-saw.ts > sawMessage': 'a message with any answer was seen by the node (holding words are proof it read it), unless its CLI took the line after that turn ended (queuedUnread)',
   'src/core/org/thread-merge-keeps.ts > textsOf': 'every text a card holds, before and after a merge, so a copied one is found; it decides nothing about his being owed one',
   'src/core/org/thread-take-back.ts > decisionBack': 'the same as wordsTakenBack: any answer under his words means they were read, so nothing is put back',
   'src/core/org/thread-take-back.ts > wordsTakenBack': 'whether anything was written under his words: any answer, holding or not, means they were read, so they are never marked taken back',
@@ -102,11 +102,11 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-one-shape.ts > countThread': 'counts the texts a thread stores before and after the change, holding words too, so that none is lost',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
-  'src/core/org/reply-queued.ts > fenceTurn': 'a reply turn names his messages still queued with no answer; one with any answer was read by the node, as sawMessage reads it',
   'src/core/org/reply-part.ts > owedBefore': 'his newest message is owed a full answer only while it has no answer at all: one under holding words keeps the held rule (mayFillHeld, review round 3 M1/S1), asked by partMessageIds beside it, so holding words are rightly "an answer is there" for this one',
   'src/core/org/reply-queued.ts > queuedOnCard': 'picks whose queues to read for a card another task holds; a message with any answer was read by the node, as sawMessage reads it',
   'src/core/org/reply-queued.ts > answerCount': 'counts the answers of a thread so a pass works it out again once one is filed; it decides nothing itself',
   'src/core/org/reply-queued.ts > queuedUnread': 'a line it cannot place leaves his messages with no answer unread; one with any answer was read by the node, as sawMessage reads it',
+  'src/core/org/reply-queued.ts > surelyWaiting': 'as queuedUnread, for the lines certainly waiting: one with any answer was read by the node, unless its CLI took the line after that turn ended',
   'src/core/org/thread-requests-said.ts > fileOldSlot': 'an old answer that stands only in its slot is filed as the reply it is, so a correction can name it; holding words are left where they are (isTold), and it decides nothing about his being owed one',
   'src/core/org/thread-requests-also.ts > asTurnRead': 'a message with any answer was read by the node: holding words are proof of it',
   'src/core/org/thread-answer-ack.ts > legacyReadMarks': 'an old known mark gives read times to the answers it covered; the held fact is asked when reading (ackAnswerOn)',
