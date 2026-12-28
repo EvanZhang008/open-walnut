@@ -86,16 +86,24 @@ export async function createCompactionCallbacks(options?: { trackUsage?: boolean
   const summarizer = async (instruction: string, history: MessageParam[]) => {
     const result = await sendMessage({
       system: 'You summarize conversations into a structured checkpoint. Follow the instruction exactly and answer with the summary only.',
-      messages: [...history, { role: 'user', content: instruction }],
+      messages: [...history.map(withoutPictures), { role: 'user', content: instruction }],
       config: { maxTokens: 20_000 },
     })
     if (options?.trackUsage && result.usage) {
       trackCompactionUsage({ ...result.usage, model: result.usage.model ?? usageModel })
     }
+    // A refusal or a summary cut short would replace the turns it does not tell of: they stay instead.
+    if (result.stopReason === 'refusal' || result.stopReason === 'max_tokens') throw new Error(`the summary did not finish (${result.stopReason})`)
     return answerText(result.content as Array<{ type: string; text?: string }>)
   }
 
   return { summarizer }
+}
+
+/** A stored picture is a path with no data, which a provider's API refuses: the summary is told one was there. */
+function withoutPictures(m: MessageParam): MessageParam {
+  if (!Array.isArray(m.content) || !m.content.some((b) => b.type === 'image')) return m
+  return { ...m, content: m.content.map((b) => (b.type === 'image' ? { type: 'text' as const, text: '[image]' } : b)) } as MessageParam
 }
 
 interface TaskContext {
@@ -255,7 +263,7 @@ function readSkillProjectContext(skillCategory: string, name: string): string | 
       // Recent history tail only — the curated body is the main signal.
       const raw = fs.readFileSync(logFile, 'utf-8');
       const tail = raw.length > 4000 ? `[older entries omitted]\n${raw.slice(-4000)}` : raw;
-      content += `\n\n## Recent progress (history/log.md)\n${tail}`;
+      content += `\n\n## Progress log (history/log.md, may be old: read its dates)\n${tail}`;
     }
     return content;
   } catch {

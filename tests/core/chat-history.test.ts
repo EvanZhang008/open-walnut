@@ -378,6 +378,20 @@ describe('compact', () => {
     expect(msgs).toHaveLength(2);
   });
 
+  it('keeps every turn and the summary it had when the summarizer answers nothing', async () => {
+    const turns = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => [
+      { role: 'user', content: `user message ${from + i}` }, { role: 'assistant', content: `assistant reply ${from + i}` },
+    ]).flat();
+    const shown = (msgs: Array<{ role: string; content: string }>) => msgs.map((m) => ({ ...m, timestamp: '2025-01-01T00:00:00Z' })) as DisplayMessage[];
+    await addTurn(turns(0, 20), shown(turns(0, 20)));
+    await compact(async () => 'The first summary');
+    await addTurn(turns(20, 40), shown(turns(20, 40)));
+    const before = await getApiMessages();
+    await expect(compact(async () => ' \n')).rejects.toThrow(/no summary/);
+    expect(await getApiMessages()).toEqual(before);
+    expect(await getCompactionSummary()).toBe('The first summary');
+  });
+
   it('compacts when there are enough messages', async () => {
     // Add 20 turns (40 messages) — well above the keep threshold
     const apiMsgs: Array<{ role: string; content: string }> = [];

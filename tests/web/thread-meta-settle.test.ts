@@ -82,6 +82,17 @@ describe('useSessionThreadMeta settles per entry and per session', () => {
     await m.unmount();
   });
 
+  it('a list from before his write that arrives while it is in flight never takes his edit back', async () => {
+    const m = mount({ sessionId: 's1', meta: [entry('h1', 'resolved', T1, { takeaway: 'Old words.' })] });
+    await m.render({ sessionId: 's1', meta: [entry('h1', 'resolved', T1, { takeaway: 'Old words.' })] });
+    let edit!: ReturnType<ThreadMetaStore['stage']>;
+    await act(() => { edit = m.box.store!.stage([{ headId: 'h1', takeaway: 'His words.' }]); });
+    await m.render({ sessionId: 's1', meta: [entry('h1', 'resolved', T2, { takeaway: 'Old words.' })] });
+    await act(() => { edit.confirm({ threadMeta: [entry('h1', 'resolved', T3, { takeaway: 'His words.' })] }); });
+    expect(m.box.store!.index.get('h1')?.takeaway).toBe('His words.');
+    await m.unmount();
+  });
+
   it('(a) a lazy-naming response that lands after the Done keeps the Done', async () => {
     const m = mount({ sessionId: 's1', meta: [entry('h1', 'open', T1)] });
     await m.render({ sessionId: 's1', meta: [entry('h1', 'open', T1)] });

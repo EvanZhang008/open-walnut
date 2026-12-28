@@ -2515,6 +2515,9 @@ export async function compact(
       : Promise.resolve(),
   ]);
 
+  // The old turns are deleted below and only the summary stands for them: with no summary, nothing is.
+  if (!summary.trim()) throw new Error('the summarizer gave no summary: the conversation stays as it is');
+
   // The summarizer only produces a summary for chat-history.json — no daily
   // log write needed here.
 
