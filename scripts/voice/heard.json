@@ -128,10 +128,13 @@
       "stop-word-reader:FAILS_BEFORE_OFF": "1534ccc1f756",
       "stop-word-reader:RETRY_FIRST_MS": "f0618ae2b74f",
       "stop-word-reader:RETRY_MOST_MS": "a95d9ac2c355",
-      "stop-word-reader:StopWordReader": "2c990a884344",
+      "stop-word-reader:AGAIN_LANGUAGE": "a5a1a863a81b",
+      "stop-word-reader:ENGLISH": "583cb61682ef",
+      "stop-word-reader:readAgainAsEnglish": "ddfd8bfdf0d1",
+      "stop-word-reader:StopWordReader": "726fae64b6e3",
       "stop-word-listener:added": "5cee52b9d955",
       "stop-word-listener:addTap": "436db7e1c0ce",
-      "stop-word-listener:StopWordListener": "803388c3737d",
+      "stop-word-listener:StopWordListener": "e9bfb3b80236",
       "stop-word.worker:TELL_EVERY_S": "9ac8a9a10415",
       "stop-word.worker:scope": "1d08f4fa75b2",
       "stop-word.worker:statement ebeadc149215": "ebeadc149215",
@@ -754,6 +757,99 @@
       "heard": 0,
       "date": "2026-12-28",
       "commit": "810685fab2"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 8,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
+    },
+    {
+      "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 14,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
+    },
+    {
+      "what": "the answer with nobody talking (89 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
+    },
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 6,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
+    },
+    {
+      "what": "the answer with nobody talking (55 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "55657d12aa"
     }
   ],
   "notTested": [
