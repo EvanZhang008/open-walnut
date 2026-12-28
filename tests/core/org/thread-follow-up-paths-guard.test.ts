@@ -167,7 +167,9 @@ const DIRECT_CALLS: Record<string, Skip> = {
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { n: 1, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: sent\.person === true/ },
+  'src/web/routes/cloud-session-send.ts': { n: 1, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: o\.person === true/ },
+  // A held row's, by the same rule: the sweep journals it as it does its direct one.
+  'src/core/send-queue-sweep.ts': { n: 1, input: SEND_DIRECT_INPUT, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
 }
 const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.
@@ -191,7 +193,7 @@ const PORT_SENDS: Record<string, { n: number; person: RegExp } | { n: number; no
 
 /** Every mention of each carrier's name in code, per file: its calls, its import or definition, nothing else. */
 const MENTIONS: Record<string, Record<string, number>> = {
-  sendViaHost: { 'src/web/routes/cloud-session-send.ts': 1, 'src/core/session-channel/companion-host-ops.ts': 1 },
+  sendViaHost: { 'src/web/routes/cloud-session-send.ts': 1, 'src/core/send-queue-sweep.ts': 1, 'src/core/session-channel/companion-host-ops.ts': 1 },
   deliverDirectToHost: { 'src/web/routes/human-inbox-takeover.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/direct-host-send.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
   deliverHuman: { 'src/providers/offline-host-core.ts': 2, 'src/providers/follower-entry-core.ts': 2 },
   enqueueSessionSend: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/send-queue.ts': 1 },

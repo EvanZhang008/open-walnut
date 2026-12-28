@@ -38,9 +38,6 @@ const KNOWN: Record<string, { count: number; why: string }> = {
   "sendError(res, 503, 'bridge_offline', relayFailureSentence(reason, host, hostName, projected.hostLabel))": {
     count: 1, why: 'an error the route did not expect: nothing is known about the send, so nothing is claimed',
   },
-  "if (order.behind) { sendError(res, 503, 'bridge_offline', 'An earlier message to this session is still on its way; retrying automatically'); return true }": {
-    count: 1, why: 'order: an earlier message of the session is still out, and this one may not pass it',
-  },
   "sendError(res, 503, outcome.offline ? 'bridge_offline' : 'send_state_unavailable', outcome.offline ? notConnectedSentence(host, ctx.hostName) : NOT_SAVED_SENTENCE)": {
     count: 1, why: 'the host took nothing, and the hold could not be stored',
   },
