@@ -118,6 +118,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/card-line-below.ts descriptionOf': [1, 'belowPatchOn: a line for another task\'s thread that says again what its summary says reopens nothing (a compare, never handed on)'],
   'src/core/org/organize/guards.ts descriptionOf': [1, 'keptAmong: the words a card split back out of a merge holds as its own, compared paragraph for paragraph with a box he has not seen (a compare, never handed on)'],
   'web/src/components/org/request-unread-in-view.ts descriptionOf': [1, 'which box says the summary no reply records, where the server says he has not read it (a compare, never handed on)'],
+  'src/core/org/thread-merges-said.ts descriptionOf': [1, 'which older merges the card\'s own words name (a line of them, at their end): the step writes those no second message (a compare, never handed on)'],
   'src/core/org/thread-covered.ts descriptionOf': [3, 'whether a plain reply says the waiting decision\'s own words again, whether the summary is one of the replies an answer covers: its head only (splitEarlier), a compare; and the notes under it, each filed as a message where none says it: never handed on'],
   'src/core/org/thread-status5.ts descriptionOf': [1, 'whether the summary says words none of the replies says (summaryUnsaid) and he has not read them (unreadUnrecorded): a compare, never handed on'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],

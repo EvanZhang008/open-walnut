@@ -11,6 +11,7 @@ import { copiesApart, copiesJoined, type CopiesJoined, type CopyApart } from './
 import { textsSaid, type TextsSaid } from './thread-text-said.js';
 import { askSaid, type AskSaid } from './thread-ask-said.js';
 import { marksNothingAsked, type NothingAsked } from './thread-asks-nothing.js';
+import { mergesSaid, type MergesSaid } from './thread-merges-said.js';
 import { settleList, type Settled, type SettleItem } from './thread-settled-list.js';
 import { answeredList, type Answered, type AnsweredItem } from './thread-answered-list.js';
 import { rewordList, type Reworded, type RewordItem } from './thread-reworded-list.js';
@@ -21,12 +22,12 @@ import { joinRequests, type JoinItem, type RequestsJoined } from './thread-one-r
 import { copiesStand, namedOn, saidOnce, type ReadBy, type WordsJoined } from './thread-one-shape-once.js';
 
 /** Every step ever made, the first made first: what each did can be taken back (thread-one-shape-back.ts). */
-export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled', 'questions', 'asked_time', 'answered_by', 'earlier_notes', 'summary_reply', 'reword', 'one_of_two', 'chat_answers', 'placed', 'one_request', 'old_texts', 'copies_joined', 'asks_filed', 'asks_nothing'] as const;
+export const SHAPE_STEPS = ['told', 'words_and_decision', 'said_once', 'merged_replies', 'settled', 'questions', 'asked_time', 'answered_by', 'earlier_notes', 'summary_reply', 'reword', 'one_of_two', 'chat_answers', 'placed', 'one_request', 'old_texts', 'copies_joined', 'asks_filed', 'asks_nothing', 'merges_said'] as const;
 export type ShapeStep = (typeof SHAPE_STEPS)[number];
 /** Whether a step is still made. `words_and_decision` (a turn's words and the decision it put, one message) was made once on every node, 2026-12-24, and is stored so by every write since. */
 export const stillMade = (step: string): boolean => step !== 'words_and_decision';
-/** Made only when it is named, alone, and again whenever there is more: what merges took from him, put back (thread-merged-back.ts), a list of replies he has nothing left to read in (thread-settled-list.ts), what is gone of the decisions he settled (thread-questions-back.ts), the time of a question put otherwise (askedTime), a list of his messages that were answered under another request or asked for nothing (thread-answered-list.ts), the chat's own answers to a list of his messages (thread-chat-answers.ts), a list of replies put under the message each answers (thread-placed-list.ts), a list of two Requests of his that are one question (thread-one-request.ts), a message for a text no message says (thread-summary-said.ts, thread-text-said.ts), a message kept in two copies stored as the one text its readers are given (thread-copies-joined.ts), and the copy of an older reply at the end of a newer one, cut (thread-notes-cut.ts). */
-export const isByName = (step: string | undefined): boolean => fromList(step) || step === 'asked_time' || step === 'earlier_notes' || step === 'summary_reply' || step === 'old_texts' || step === 'copies_joined' || step === 'asks_filed' || step === 'asks_nothing';
+/** Made only when it is named, alone, and again whenever there is more: what merges took from him, put back (thread-merged-back.ts), a list of replies he has nothing left to read in (thread-settled-list.ts), what is gone of the decisions he settled (thread-questions-back.ts), the time of a question put otherwise (askedTime), a list of his messages that were answered under another request or asked for nothing (thread-answered-list.ts), the chat's own answers to a list of his messages (thread-chat-answers.ts), a list of replies put under the message each answers (thread-placed-list.ts), a list of two Requests of his that are one question (thread-one-request.ts), a message for a text no message says (thread-summary-said.ts, thread-text-said.ts), a message kept in two copies stored as the one text its readers are given (thread-copies-joined.ts), the message of a merge made before each wrote one (thread-merges-said.ts), and the copy of an older reply at the end of a newer one, cut (thread-notes-cut.ts). */
+export const isByName = (step: string | undefined): boolean => fromList(step) || step === 'asked_time' || step === 'earlier_notes' || step === 'summary_reply' || step === 'old_texts' || step === 'copies_joined' || step === 'asks_filed' || step === 'asks_nothing' || step === 'merges_said';
 /** Of those, the ones whose dry run finds or is given what the write works from. */
 export const fromList = (step: string | undefined): boolean => step === 'merged_replies' || step === 'settled' || step === 'questions' || step === 'answered_by' || step === 'reword' || step === 'one_of_two' || step === 'chat_answers' || step === 'placed' || step === 'one_request';
 /** What a step needs to know of the thread's node. `named`: thread-one-shape-once.ts namedOn. `lost`: what each thread gets back, `there` the ids of every reply on the node. `settle`: what is settled of each. `questions`: what each gets back of its decisions. `answered`: which of his messages on each wait for no answer. */
@@ -37,7 +38,7 @@ export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
-  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; nothing?: NothingAsked; asked?: AskSaid; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
+  joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; merges?: MergesSaid; nothing?: NothingAsked; asked?: AskSaid; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
 }
 
 const unlike = (was: ShapeCounts, is: ShapeCounts, free: readonly string[] = []): ShapeFault[] =>
@@ -175,6 +176,10 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
   if (steps.includes('asks_nothing')) {
     const n = out.nothing = marksNothingAsked(out.made, read, now), was = out.after;
     if (n.marked.length) took('asks_nothing', n.made, (after) => unlike(was, after));
+  }
+  if (steps.includes('merges_said') && itself) {
+    const m = out.merges = mergesSaid(out.made, read, now), was = out.after;
+    if (m.put.length || m.marked.length) took('merges_said', m.made, (after) => unlike({ ...was, messages: was.messages + m.put.length, characters: was.characters + m.characters }, after));
   }
   return out;
 }

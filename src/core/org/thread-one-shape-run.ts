@@ -37,6 +37,7 @@
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - `asks_nothing` is named alone too: a message of his that only thanks or agrees holds that it asks for nothing (thread-asks-nothing.ts).
+ * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -69,6 +70,7 @@ import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
 import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
 import type { AskLeft, AskPut } from './thread-ask-said.js';
 import type { NothingAsked } from './thread-asks-nothing.js';
+import type { MergesSaid } from './thread-merges-said.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
@@ -175,6 +177,11 @@ export interface ShapeReport {
    * reader of the mark takes otherwise than a reader of the words, the threads that stay among them.
    */
   asks_nothing?: { marked: Listed<ThreadRef & { message: string }>; open: number; closed: number; threads: number; left: Listed<ThreadRef & { why: NonNullable<NothingAsked['left']> }>; otherwise: Listed<ThreadRef & { message: string }> };
+  /**
+   * Merges with a title `merges_said` found, the message each got (with the thread that came in; on open and on closed threads), and the messages that said
+   * what a merge left open and got its mark. `named`: only a card's own words name it; `left`: threads that stay as they are, with why.
+   */
+  merges?: { found: number; written: Listed<ThreadRef & { reply: string; merged: string }>; open: number; closed: number; threads: number; characters: number; marked: Listed<ThreadRef & { reply: string; merged: string }>; named: number; left: Listed<ThreadRef & { why: NonNullable<MergesSaid['left']> }> };
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -504,6 +511,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   if (asked.includes('copies_joined')) out.copies = copiesOf(threads);
   if (asked.includes('asks_filed')) out.asks = asksOf(threads);
   if (asked.includes('asks_nothing')) out.asks_nothing = nothingOf(threads);
+  if (asked.includes('merges_said')) out.merges = mergesOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
@@ -575,6 +583,17 @@ export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape
 function asksOf(threads: Worked['made']): NonNullable<ShapeReport['asks']> {
   const put = threads.flatMap(({ at, is }) => (is.asked?.put ? [{ ...at, ...is.asked.put }] : [])), left = threads.flatMap(({ at, is }) => (is.asked?.left ? [{ ...at, why: is.asked.left }] : []));
   return { put: listed(put), open: threads.filter(({ is }) => is.asked?.put && !isRaw(is.made.closed)).length, left: { ...listed(left), why: whyOf(left) } };
+}
+
+/** What `merges_said` wrote on these threads. */
+function mergesOf(threads: Worked['made']): NonNullable<ShapeReport['merges']> {
+  const its = threads.flatMap(({ at, is }) => (is.merges ? [{ at, m: is.merges, open: !isRaw(is.made.closed) }] : [])), sum = (xs: typeof its, f: (m: MergesSaid) => number): number => xs.reduce((n, x) => n + f(x.m), 0);
+  const list = (f: (m: MergesSaid) => MergesSaid['put']) => listed(its.flatMap(({ at, m }) => f(m).map((x) => ({ ...at, ...x }))));
+  return {
+    found: sum(its, (m) => m.found), written: list((m) => m.put), open: sum(its.filter((x) => x.open), (m) => m.put.length), closed: sum(its.filter((x) => !x.open), (m) => m.put.length),
+    threads: its.filter((x) => x.m.put.length).length, characters: sum(its, (m) => m.characters), marked: list((m) => m.marked), named: sum(its, (m) => m.named),
+    left: listed(its.flatMap(({ at, m }) => (m.left ? [{ ...at, why: m.left }] : []))),
+  };
 }
 
 /** What `asks_nothing` marked on these threads. */

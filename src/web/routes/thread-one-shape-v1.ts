@@ -51,6 +51,9 @@
  *     { step: "asks_nothing", dry_run: true }    his messages that only thank or agree, by id; then with dry_run_at each holds
  *                                                that it asks for nothing (ThreadMessage.asksNothing). By name alone, again when
  *                                                there are more; `asks_nothing.otherwise` is what the mark reads unlike the words
+ *     { step: "merges_said", dry_run: true }     merges made before each wrote a message on the thread that stays, by the message
+ *                                                each gets, at its own time and handled; then with dry_run_at; made only when
+ *                                                named, that step alone, again whenever there are more
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
