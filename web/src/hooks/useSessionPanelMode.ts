@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import { fetchConfig, updateConfigKeys } from '@/api/config';
 import { useEvent } from '@/hooks/useWebSocket';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 
 /**
  * 'auto' (breakpoint-driven) or an explicit column count as a decimal string.
@@ -73,9 +74,9 @@ const modeListeners = new Set<(m: SessionPanelMode) => void>();
 /**
  * Push `m` to the module cache and every mounted instance.
  *
- * No self-exclusion: the caller has already set its own state, and re-setting a
- * useState to the value it already holds is a no-op React bails out of — so telling
- * everyone is simpler and cheaper than tracking which listener belongs to the caller.
+ * No self-exclusion: the caller has already set its own state, and `useSetOnChange` does nothing
+ * when handed the value it holds, so telling everyone is simpler than tracking which listener
+ * belongs to the caller. (React's own setter would keep the equal call and run the page once more.)
  */
 function broadcastMode(m: SessionPanelMode) {
   cachedMode = m;
@@ -145,13 +146,13 @@ export function useLiveAutoPanelCount(): number | null {
  *   Used by auto mode to decide the panel count from available space (not viewport).
  */
 export function useSessionPanelMode(containerWidth = 0) {
-  const [mode, setModeState] = useState<SessionPanelMode>(() => cachedMode ?? FALLBACK_MODE);
+  const [mode, setModeState] = useSetOnChange<SessionPanelMode>(() => cachedMode ?? FALLBACK_MODE);
   // False until we have a real value. Until then `mode` is the '2' FALLBACK, which
   // is indistinguishable from a real '2' — so a caller that acts destructively on
   // it (the column-eviction effect) would trim a 3rd restored column to 2 before
   // the user's actual '3' arrives, then never bring it back. Callers must gate
   // irreversible work on this flag, not on `mode` alone.
-  const [loaded, setLoaded] = useState(cachedMode !== null);
+  const [loaded, setLoaded] = useSetOnChange<boolean>(cachedMode !== null);
   const lastSelfChangeRef = useRef(0);
 
   /**
