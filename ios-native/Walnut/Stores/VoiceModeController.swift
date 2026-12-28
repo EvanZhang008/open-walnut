@@ -249,6 +249,8 @@ final class VoiceModeController {
     @ObservationIgnored var besideSoon = false
     /// The microphone listens while the session works: its next words take the take's place.
     @ObservationIgnored var takeStandsBy = false
+    /// The session wrote on while that take was being heard.
+    @ObservationIgnored var wroteUnderTake = false
     /// When the session last wrote or the voice last read something.
     @ObservationIgnored var lastWord = Date.distantPast
     @ObservationIgnored var listenOnceQuiet: Task<Void, Never>?
@@ -508,7 +510,8 @@ final class VoiceModeController {
     /// A take held nothing to send: listen on.
     private func listenOnAfterTheCut() {
         awaitNoMoreOfTheCut()
-        // The end of an answer that came while the take was heard.
+        // The words beside the step first, then what came while the take was heard.
+        sayBeside()
         evaluate(now: Date())
         resumeIfQuiet()
     }

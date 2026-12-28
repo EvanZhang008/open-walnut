@@ -89,7 +89,7 @@ extension VoiceModeController {
     /// Words said into a take that stood by, while the session wrote what was then not read over them: it is told
     /// where they stopped hearing it, as a tap of the mic or talking over the voice does.
     func tellWhatWaitedUnheard() {
-        guard takeStandsBy, !notAloud, leftForTake != nil || streamTurn?.heldForTake == true else { return }
+        guard takeStandsBy, !notAloud, leftForTake != nil || streamTurn?.heldForTake == true || wroteUnderTake else { return }
         let turn = streamTurn
         let reading = speaker.reading.flatMap { leftForTake == nil && turn?.read == true && $0.id == turn?.id ? $0 : nil }
         let rest = restSaid.flatMap { $0.id == reading?.id ? $0.line : nil }
@@ -103,9 +103,9 @@ extension VoiceModeController {
 
     /// Only over the microphone that is open anyway: nothing is switched on and off between two sentences. Not
     /// while a card waits for them: it is answered on the screen, and the card says so.
-    var listensWhileItWorks: Bool {
-        duplex?.isOn == true && beside?.isOn() == true && sendsOut == 0 && waitingCards.isEmpty
-    }
+    var listensWhileItWorks: Bool { worksBeside && waitingCards.isEmpty }
+
+    var worksBeside: Bool { duplex?.isOn == true && beside?.isOn() == true && sendsOut == 0 }
 
     var workIsQuiet: Bool { Date().timeIntervalSince(lastWord) >= workQuietSeconds }
 

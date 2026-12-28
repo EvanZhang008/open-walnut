@@ -301,6 +301,7 @@ extension VoiceModeController {
         }
         if recorder.state == .recording, !pieces.isEmpty { yieldTake(reason: "gave way to an answer") }
         guard recorder.state == .idle else {
+            if !pieces.isEmpty { wroteUnderTake = true }
             streamTurn = turn
             return
         }

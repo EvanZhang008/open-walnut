@@ -157,7 +157,7 @@ extension VoiceModeController {
     /// Nothing is read or being sent, nobody talks or is about to, and no other box is uploading.
     private var mayHearLostTakes: Bool {
         guard !isClosed, !retrying, !takeOpens, sendsOut == 0, !speaker.isSpeaking, !speakingSoon,
-              !streamTurnBeingRead || listensWhileItWorks && workIsQuiet,
+              !streamTurnBeingRead || worksBeside && workIsQuiet,
               !VoiceRecordingStore.isDraining else { return false }
         guard recorder.state == .recording else { return recorder.canStart }
         return !takeMayHoldWords && takeRan >= 1 && recorder.liveLevel().map { $0 < detector.thresholdDB } ?? true
@@ -177,7 +177,8 @@ extension VoiceModeController {
         } else if heard.failed {
             waitForTheirTap()
         } else if !readWhatTheSoundStopped() {
-            // An answer that came while they were heard is read first.
+            // An answer that came while they were heard is read first, and the end of one that was being read.
+            evaluate(now: Date())
             resumeIfQuiet()
         }
     }

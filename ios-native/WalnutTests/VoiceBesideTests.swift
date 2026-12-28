@@ -143,13 +143,42 @@ final class VoiceBesideTests: XCTestCase {
         await waitUntil("asked for again and sent") { p.sent.count == 2 }
     }
 
+    private func quiet(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * SilentRoom.rate)) }
+
+    /// The session writes on while their words are being heard: it is told that too.
+    func testWhatWasWrittenWhileTheyWereHeardIsToldAsUnheard() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.hearsAfter = .milliseconds(600)
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("being heard") { p.voice.phase == .transcribing }
+        p.writes("I am building it now. Two tests failed. ")
+        await waitUntil("sent") { p.sent.count == 2 }
+        XCTAssertEqual(p.cuts.count, 1)
+        XCTAssertFalse(p.cuts.first?.contains("Two tests failed") ?? true, "\(p.cuts)")
+    }
+
+    /// The session writes under words the link then loses: the rest of the turn is still read.
+    func testTheTurnIsReadOnAfterATakeThatWaitsForTheLink() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        p.voice.linkRetryAfter = 30
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.loses = 1
+        p.room.talk(SilentRoom.words(seconds: 1.5))
+        await waitUntil("hearing them") { p.voice.takeHeardSpeech }
+        p.writes("I am building it now. Two tests failed. ")
+        await waitUntil("read after all") { p.room.said.last?.contains("Two tests failed") == true }
+    }
+
     /// Sounds of a street in a take that stood by leave no recording behind.
     func testAStreetLeavesNoRecordings() async {
         let p = await working(says: .some(nil))
         defer { p.end() }
         await waitUntil("listening while it works") { p.voice.phase == .listening }
-        p.room.talk(SilentRoom.words(seconds: 0.12, db: -45) + [Float](repeating: 0, count: Int(1.5 * SilentRoom.rate)))
-        try? await Task.sleep(for: .milliseconds(1600))
+        p.room.talk(SilentRoom.words(seconds: 0.12, db: -45) + quiet(0.5) + SilentRoom.words(seconds: 0.12, db: -45) + quiet(1.5))
+        try? await Task.sleep(for: .milliseconds(2300))
         p.writes("I am building it now. The build is done. ")
         await waitUntil("the next sentence") { p.room.said.last?.contains("The build is done") == true }
         XCTAssertNil(p.voice.keptNote)
