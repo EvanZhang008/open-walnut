@@ -20,11 +20,16 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../src/core/experimental'
 
+function frozen<T>(x: T): T {
+  if (x && typeof x === 'object' && !Object.isFrozen(x)) for (const v of Object.values(Object.freeze(x))) frozen(v)
+  return x
+}
 const flags: Record<string, boolean> = {}
 const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[], hold: null as Promise<void> | null }))
 vi.mock('@/api/org-threads', () => ({
   // Every read answers fresh objects, as a JSON body does (after `hold`, when a case keeps the first read out).
-  fetchOrgThreads: async () => { api.calls++; if (api.hold) await api.hold; return JSON.parse(JSON.stringify(api.list)) },
+  // Frozen: what the page works out of a row is kept with it (thread-kept.ts), so a write in place throws here.
+  fetchOrgThreads: async () => { api.calls++; if (api.hold) await api.hold; return frozen(JSON.parse(JSON.stringify(api.list))) },
   forgetHeldThreads: () => undefined,
   fetchOrgThread: async () => null,
   patchOrgThread: async (_n: string, id: string, patch: unknown) => {
@@ -68,6 +73,10 @@ const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/co
 const { CHAT_IN_VIEW, ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
 const { ThreadsFoundContext } = await import('../../web/src/components/org/threads-found')
 const { makeTaskRowsForTests, TaskRowsProviderForTests } = await import('../../web/src/contexts/TasksContext')
+
+const { exchangesWorkedOut } = await import('../../src/core/org/thread-view')
+const { setKeptFreeze } = await import('../../src/core/org/thread-kept')
+setKeptFreeze(frozen)
 
 const NODE = 'task-garden-node'
 const NOW = Date.now()
@@ -388,6 +397,25 @@ for (const [label, set] of SWITCHES) {
       const after = state!.threads!
       expect(after.filter((t) => t.id !== target).every((t) => before.includes(t))).toBe(true)
       expect(after.find((t) => t.id === target)).not.toBe(before.find((t) => t.id === target))
+    })
+
+    // 2026-12-28: one press drew the list 4 to 6 times, and each draw read every message of all its threads again
+    // for the groups, the counts and the sweep, though one thread had changed or none.
+    it('a draw of the list works out the threads that changed, no other', async () => {
+      flags.threads_light_card = false // the lighter bar's count (useLightBar.ts) reads a copy of every row: its own work
+      const first = await mountPane()
+      const target = first.find((id) => Number(id.slice(-4)) % 5 === 2)!
+      let was = exchangesWorkedOut()
+      replyOn(target, 'Now three litres a day.')
+      await emit('org-threads:changed', { taskId: NODE })
+      await settle()
+      expect(cardsDrawn(), 'the update came').toContain(target)
+      // Its row, and the few cuts of it its own card makes for its boxes.
+      expect(exchangesWorkedOut() - was, `threads read again, of ${first.length}`).toBeLessThan(10)
+      was = exchangesWorkedOut()
+      await act(async () => { root!.render(createElement(Pane)) })
+      await settle()
+      expect(exchangesWorkedOut() - was, 'a draw with nothing new').toBe(0)
     })
 
     // 2026-12-28, 42 cards of long answers: agents at work write their own tasks many times a minute, and

@@ -30,7 +30,7 @@ vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {} }))
 vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 const FLAGS = new Set(['threads_leave_at_once', 'threads_ack_stays', 'threads_ack_clear', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_card_boxes'])
-vi.mock('@/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => FLAGS.has(id), experimentalOn: (id: string) => FLAGS.has(id) }))
+vi.mock('@/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => FLAGS.has(id), experimentalOn: (id: string) => FLAGS.has(id), experimentOnAt: () => undefined }))
 
 // The page's own window and document are there before the modules that listen on them are read.
 const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')

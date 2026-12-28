@@ -33,6 +33,7 @@ import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { withRecord } from './thread-row-merge';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
+import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
 import { marksOnly } from '../../../../src/lib/threads-change';
 
 export type { LeaveSettle, LeftFailure, OrgThreadsState, WriteOpts } from './org-threads-state';
@@ -128,6 +129,9 @@ function redraw(taskId: string): OrgThread[] | null {
     ? n.read.map((t) => { const p = n.pending.get(t.id); return p ? optimistic(t, p, n.read!) : t; })
     : n.read;
   n.drawn = patched && drawLeft(waitsEnded(patched, now), n.left, now);
+  // Never written in place from here on (an update is a new row): what the list, its groups and its counts work out of
+  // a row is kept with it, so a draw works out the rows that changed and no other (thread-kept.ts).
+  if (n.drawn) markThreadsReadOnly(n.drawn);
   // The lists draw the marks now: the card he acted on is theirs again (a list of the ones in progress may show it).
   let handed = false;
   for (const m of n.left.values()) if (m.card) { delete m.card; handed = true; }

@@ -6,10 +6,12 @@
  *   threads-store.ts handedOut     the store's shared parse (readThreads), one object per version
  *   node-view.ts                   a kept view's threads
  *   thread-popup.ts poppedRow      a row a lead lists of a task below it
+ *   web useOrgThreads.ts redraw    the rows a node's lists draw: an update is a new row (2026-12-28: each press on a card
+ *                                  drew the list 4 to 6 times, and each draw read every message of every thread again)
  * A write's copy (threads-store.ts mutateThreads, thread-requests-edit.ts) is never marked, so what a
  * write changes in place is read again each time. In a test run what is kept is frozen (the server
  * hands its freezer in: threads-store.ts), so a reader that changes it throws there. Browser-safe: no
- * import; the web marks nothing, so it keeps nothing across reads.
+ * import.
  */
 const readOnly = new WeakSet<object>();
 const lists = new WeakSet<readonly object[]>();
