@@ -10,6 +10,7 @@
  */
 import { count } from '../observability/metrics.js'
 import { reportGauge } from '../health-monitor/gauges.js'
+import { answerCapOf } from './answer-cap.js'
 import { OWN_FAULT_CLASSES, addCall, emptyAgg, heldMax, mergeAgg, sessionCalls, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
 import type { BudgetReport } from './client-budgets.js'
 import { addClientFailures, addEvents, addHours, addPageUses, addSlept, addToolErrors, clientFailureKnown, markAlive, pruneStore, readHours, readToolErrors, type ToolErrorRow, type UsageEvent } from './store.js'
@@ -121,6 +122,8 @@ export interface OpCall {
   code?: string
   /** The answer's size in its client's unit (answerSize). */
   size: number
+  /** Its size without the note the executor adds after the op's cap (executor.ts withNote); absent when it has none. */
+  held?: number
   overLimit: boolean
   /** Saved to a file by Walnut's MCP server (answerSize). */
   spilled?: boolean
@@ -156,8 +159,9 @@ export function recordOpCall(call: OpCall): void {
   const c: OpCall = slept > 0 && slept * 2 >= call.ms ? { ...call, cls: 'unreachable', code: ASLEEP_CODE, ms: call.ms - slept } : call
   const agg = bucket('op', c.op, now)
   const overLimit = c.overLimit && !c.whole && !c.uncapped
-  addCall(agg, { cls: c.cls, ...(c.code ? { code: c.code } : {}), ...(c.whole && c.cls === 'ok' ? {} : { chars: c.size }), ...(c.uncapped && c.cls === 'ok' ? { uncapped: true } : {}), ...(c.noSession ? { noSession: true } : {}), ms: c.ms })
+  addCall(agg, { cls: c.cls, ...(c.code ? { code: c.code } : {}), ...(c.whole && c.cls === 'ok' ? {} : { chars: c.size, ...(c.held === undefined ? {} : { held: c.held }) }), ...(c.uncapped && c.cls === 'ok' ? { uncapped: true } : {}), ...(c.noSession ? { noSession: true } : {}), ms: c.ms })
   if (overLimit) agg.overLimit++
+  if (c.cls === 'ok' && !c.whole && !c.uncapped && (c.held ?? c.size) > answerCapOf(c.op)) agg.overOwn = (agg.overOwn ?? 0) + 1
   if (c.spilled) agg.spilled++
   const labels = { op: labelValue(c.op) }
   if (OWN_FAULT_CLASSES.includes(c.cls)) {

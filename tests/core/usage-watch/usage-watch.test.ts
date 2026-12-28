@@ -334,7 +334,7 @@ describe('a watch', () => {
 
   it('fails on a 22,000-character answer against a 20,000 check, though nothing was cut', () => {
     seed(25, 22_000)
-    const w = newWatch({ taskId: 't1', targets: ['op:thread_update'], checks: {}, who: 'this task', checkAt: T0 + 5 * H, createdAt: T0 })
+    const w = newWatch({ taskId: 't1', targets: ['op:thread_update'], checks: { max_answer_chars: 20_000 }, who: 'this task', checkAt: T0 + 5 * H, createdAt: T0 })
     const v = judgeWatch(w, T0 + 5 * H)
     expect(v.state).toBe('failed')
     expect(v.summary).toContain('largest answer 22,000 over 20,000')

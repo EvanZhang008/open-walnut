@@ -17,17 +17,19 @@ import { sleptBetween } from '../../lib/sleep-ledger.js'
 import { PAGE_ALIASES, pageOfPart, targetOfVisitKey, visitKeyOfTarget } from '../page-places.js'
 import { isCountedPlace, placeUseOf } from './page-uses.js'
 import { routeTargetCovers, toolsCallingRoute } from './route-target.js'
+import { answerCapOf } from './answer-cap.js'
 import { NONE_REPORTED, TakenOut, countedRows, reportedRows, rowKey, withoutReported, type CountedRow, type ReadRow, type ReportedRows } from './reported.js'
 
 const HOUR_MS = 3_600_000
 export const MIN_CHECK_AFTER_MS = HOUR_MS
 export const MAX_CHECK_AFTER_MS = 14 * 24 * HOUR_MS
-export const DEFAULT_CHECKS: Required<WatchChecks> = {
-  max_answer_chars: 20_000, max_fail_pct: 5, no_new_codes: true, max_p95_ms: 2_000, min_uses: 20,
+/** What a watch checks when it names none. An op's largest answer has no number here: its own cap is the limit (answer-cap.ts). */
+export const DEFAULT_CHECKS: Required<Omit<WatchChecks, 'max_answer_chars'>> = {
+  max_fail_pct: 5, no_new_codes: true, max_p95_ms: 2_000, min_uses: 20,
 }
 
 export interface WatchChecks {
-  /** An op's largest answer (characters or CLI bytes), and no answer Claude Code cut. */
+  /** An op's largest answer (characters or CLI bytes), and no answer Claude Code cut. Unset: the op's own cap (answer-cap.ts). */
   max_answer_chars?: number
   /** Errors, timeouts and bad arguments as a share of calls (designed refusals and unreachable hosts not counted). */
   max_fail_pct?: number
@@ -301,7 +303,7 @@ function judgePageTarget(target: string, since: number, until: number, inputs: J
 /** Judges one target over [since, until): its uses and each check. */
 export function judgeTarget(target: string, checks: WatchChecks, since: number, until: number, inputs: JudgeInputs = {}): TargetResult {
   if (target.startsWith('page:')) return judgePageTarget(target, since, until, inputs)
-  const c = { ...DEFAULT_CHECKS, ...checks }
+  const c: typeof DEFAULT_CHECKS & WatchChecks = { ...DEFAULT_CHECKS, ...checks }
   const taken = new TakenOut()
   const { agg, toolCalls, rows } = mergedWithTools(target, since, until, inputs.reported, taken)
   const notes: string[] = []
@@ -322,7 +324,12 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     out.largest = largest
     out.cut = agg.cut
     if (agg.cut > 0) notes.push(`${agg.cut} answer${agg.cut === 1 ? '' : 's'} cut by the agent's harness`)
-    if (largest > c.max_answer_chars) notes.push(`largest answer ${largest.toLocaleString('en-US')} over ${c.max_answer_chars.toLocaleString('en-US')}`)
+    const n = (v: number) => v.toLocaleString('en-US')
+    if (c.max_answer_chars !== undefined) {
+      if (largest > c.max_answer_chars) notes.push(`largest answer ${n(largest)} over ${n(c.max_answer_chars)}`)
+    } else if (agg.overOwn) {
+      notes.push(`${n(agg.overOwn)} answer${agg.overOwn === 1 ? '' : 's'} over the tool's own limit of ${n(answerCapOf(target.slice(3)))}, the largest ${n(largest)}`)
+    }
   } else {
     const p95 = msPercentile(agg, 95)
     if (p95 !== null) out.p95Ms = p95

@@ -48,7 +48,7 @@ export function parseSpan(v: unknown): number | null {
 
 function readChecks(v: unknown): WatchChecks {
   if (v === undefined || v === null) return {}
-  if (typeof v !== 'object' || Array.isArray(v)) throw new UsageWatchError(400, 'bad_checks', 'checks must be an object: {"max_answer_chars":20000,"max_fail_pct":5,"no_new_codes":true,"max_p95_ms":2000,"min_uses":20}')
+  if (typeof v !== 'object' || Array.isArray(v)) throw new UsageWatchError(400, 'bad_checks', 'checks must be an object: {"max_fail_pct":5,"no_new_codes":true,"max_p95_ms":2000,"min_uses":20}')
   const o = v as Record<string, unknown>
   const out: WatchChecks = {}
   const num = (k: keyof WatchChecks, lo: number, hi: number) => {

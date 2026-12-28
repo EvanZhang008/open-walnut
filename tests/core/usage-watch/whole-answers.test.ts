@@ -93,12 +93,12 @@ describe('the gateway names the answers no agent read shaped', () => {
     // Nor does a watch judge it against its largest-answer limit (2026-12-01: watch uw-38ff3cdd-5fa
     // failed op:browser on a 219,915-character answer, an inline screenshot the op answers whole).
     const judged = judgeTarget('op:whole_answers_hook', {}, 0, Date.now() + 60_000)
-    expect(judged.largest).toBeLessThan(20_000)
+    expect(judged.largest).toBeLessThanOrEqual(8_000)
     expect(judged.notes.filter((n) => /largest answer/.test(n))).toEqual([])
     // An answer held to the cap that still came out over the limit is named.
     recordOpCall({ op: 'whole_answers_hook', client: 'mcp', cls: 'ok', size: 30_000, overLimit: true, ms: 5 })
     flushUsage()
-    expect(judgeTarget('op:whole_answers_hook', {}, 0, Date.now() + 60_000).notes).toContain('largest answer 30,000 over 20,000')
+    expect(judgeTarget('op:whole_answers_hook', {}, 0, Date.now() + 60_000).notes).toContain('1 answer over the tool\'s own limit of 8,000, the largest 30,000')
     // A row written before heldMax was kept is judged by its charsMax, read back from the store.
     addHours([{ hour: 3_600_000, kind: 'op', name: 'whole_answers_old', agg: { ...emptyAgg(), calls: 1, charsMax: 50_000 } }])
     expect(judgeTarget('op:whole_answers_old', {}, 0, Date.now() + 60_000).largest).toBe(50_000)

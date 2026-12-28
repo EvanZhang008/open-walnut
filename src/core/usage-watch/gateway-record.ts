@@ -11,6 +11,7 @@ import { PROGRAM_CLIENT, answerSize, isToolClient } from '../../lib/tool-answer-
 import { failureClass } from './normalize.js'
 import { BAD_ARGS_CODE, NO_SESSION_SID, recordOpCall, recordToolError } from './record.js'
 import { SHORT_LIST_OP } from './counters.js'
+import { WALNUT_NOTE_FIELD } from '../outside-content.js'
 import { trackInFlight } from '../../utils/in-flight.js'
 
 /**
@@ -32,7 +33,11 @@ export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean;
       // The gateway wraps a non-object answer as { value } (handleToolsCall): measure what the client gets.
       const shown = typeof r.result === 'object' && r.result !== null && !Array.isArray(r.result) ? r.result : { value: r.result }
       const { size, overLimit, spilled } = answerSize(shown, c)
-      recordOpCall({ op, client: c, cls: 'ok', size, overLimit, ...(spilled ? { spilled } : {}), ...(whole || c === PROGRAM_CLIENT ? { whole: true } : {}), ...(uncapped ? { uncapped: true } : {}), ...from, ms })
+      // The executor's note goes on after the op's cap was held (executor.ts withNote): an answer at its
+      // cap that also says an argument was renamed is no answer over it.
+      const { [WALNUT_NOTE_FIELD]: note, ...bare } = shown as Record<string, unknown>
+      const held = note === undefined ? undefined : answerSize(bare, c).size
+      recordOpCall({ op, client: c, cls: 'ok', size, ...(held === undefined ? {} : { held }), overLimit, ...(spilled ? { spilled } : {}), ...(whole || c === PROGRAM_CLIENT ? { whole: true } : {}), ...(uncapped ? { uncapped: true } : {}), ...from, ms })
       return
     }
     const size = (r.message?.length ?? 0) + (r.result === undefined ? 0 : (JSON.stringify(r.result)?.length ?? 0))

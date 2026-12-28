@@ -165,7 +165,7 @@ describe("a page error's kind", () => {
 describe('watches', () => {
   it('keeps the default checks equal to the server\'s', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/core/usage-watch/watches.ts'), 'utf8')
-    const body = /DEFAULT_CHECKS: Required<WatchChecks> = \{([^}]*)\}/.exec(src)?.[1]
+    const body = /DEFAULT_CHECKS: Required<Omit<WatchChecks, 'max_answer_chars'>> = \{([^}]*)\}/.exec(src)?.[1]
     expect(body, 'DEFAULT_CHECKS in watches.ts').toBeTruthy()
     const server = Object.fromEntries(body!.split(',').map((p) => p.trim()).filter(Boolean).map((p) => {
       const [k, v] = p.split(':').map((x) => x.trim())
@@ -175,10 +175,11 @@ describe('watches', () => {
   })
 
   it('names the checks that apply to its targets, with the defaults', () => {
-    expect(checksText({ checks: {}, targets: ['op:task_history'] })).toBe('Largest answer ≤ 20,000 chars; failures ≤ 5%; no new error code')
+    expect(checksText({ checks: {}, targets: ['op:task_history'] })).toBe('Largest answer within the tool\'s own limit; failures ≤ 5%; no new error code')
+    expect(checksText({ checks: { max_answer_chars: 24_000 }, targets: ['op:browser'] })).toBe('Largest answer ≤ 24,000 chars; failures ≤ 5%; no new error code')
     expect(checksText({ checks: { max_p95_ms: 1_500 }, targets: ['route:POST /api/triage/rules'] })).toBe('Failures ≤ 5%; no new error code; p95 ≤ 1.5 s')
-    expect(checksText({ checks: {}, targets: ['op:thread_update', 'page:ThreadCard'] })).toBe('Largest answer ≤ 20,000 chars; failures ≤ 5%; no new error code; no page error')
-    expect(checksText({ checks: { min_uses: 5, no_new_codes: false }, targets: ['op:x'] })).toBe('Largest answer ≤ 20,000 chars; failures ≤ 5%; at least 5 uses each')
+    expect(checksText({ checks: {}, targets: ['op:thread_update', 'page:ThreadCard'] })).toBe('Largest answer within the tool\'s own limit; failures ≤ 5%; no new error code; no page error')
+    expect(checksText({ checks: { min_uses: 5, no_new_codes: false }, targets: ['op:x'] })).toBe('Largest answer within the tool\'s own limit; failures ≤ 5%; at least 5 uses each')
     expect(checksText({ checks: {}, targets: [], exempt: { kind: 'not_shipped', reason: 'only button labels changed' } })).toBe('Exempt: not shipped · only button labels changed')
     // A shipped task its lead closed with no watch: the gap shows, in its own words.
     expect(checksText({ checks: {}, targets: [], state: 'unwatched' })).toBe('Closed after it shipped, with nothing watching its real use')

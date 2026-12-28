@@ -7,7 +7,7 @@
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import { fmtTokenCount } from '@/components/sessions/session-cost-format';
 import { pointInTime } from '@/utils/time';
-import type { UsageKind, UsageNote, UsageRange, UsageRow, UsageRowAlarm, UsageTargetResult, UsageWatch, UsageWatchState } from '@/api/usage-watch';
+import type { UsageKind, UsageNote, UsageRange, UsageRow, UsageRowAlarm, UsageTargetResult, UsageWatch, UsageWatchChecks, UsageWatchState } from '@/api/usage-watch';
 
 /** Rows a table shows before its "Show all" (f1/f2 of the design). */
 export const ROWS_SHOWN = 15;
@@ -17,10 +17,11 @@ export const isToolSort = (v: unknown): v is ToolSort => v === 'problems' || v =
 export const isUsageRange = (v: unknown): v is UsageRange => v === '24h' || v === '7d';
 
 /**
- * The checks a watch runs when it names none (src/core/usage-watch/watches.ts DEFAULT_CHECKS; the
+ * The checks a watch runs when it names none (src/core/usage-watch/watches.ts DEFAULT_CHECKS: a
+ * tool's largest answer is held to the tool's own limit, so it has no number here; the
  * web build cannot import that file, and tests/web/real-use-model.test.ts keeps the two equal).
  */
-export const DEFAULT_WATCH_CHECKS = { max_answer_chars: 20_000, max_fail_pct: 5, no_new_codes: true, max_p95_ms: 2_000, min_uses: 20 } as const;
+export const DEFAULT_WATCH_CHECKS = { max_fail_pct: 5, no_new_codes: true, max_p95_ms: 2_000, min_uses: 20 } as const;
 
 export const rowKey = (r: Pick<UsageRow, 'kind' | 'name'>): string => `${r.kind}\t${r.name}`;
 /** Errors and timeouts: the failures that are Walnut's, not the caller's or a host's. */
@@ -172,11 +173,11 @@ const targetKind = (t: string): UsageKind => (t.startsWith('op:') ? 'op' : t.sta
 export function checksText(w: Pick<UsageWatch, 'checks' | 'targets' | 'exempt'> & { state?: UsageWatch['state'] }): string {
   if (w.state === 'unwatched') return 'Closed after it shipped, with nothing watching its real use';
   if (w.exempt) return `Exempt: ${w.exempt.kind.replace(/_/g, ' ')} · ${w.exempt.reason}`;
-  const c = { ...DEFAULT_WATCH_CHECKS, ...w.checks };
+  const c: Required<Omit<UsageWatchChecks, 'max_answer_chars'>> & UsageWatchChecks = { ...DEFAULT_WATCH_CHECKS, ...w.checks };
   const kinds = new Set(w.targets.map(targetKind));
   const calls = kinds.has('op') || kinds.has('http');
   const out: string[] = [];
-  if (kinds.has('op')) out.push(`largest answer ≤ ${num(c.max_answer_chars)} chars`);
+  if (kinds.has('op')) out.push(c.max_answer_chars === undefined ? 'largest answer within the tool\'s own limit' : `largest answer ≤ ${num(c.max_answer_chars)} chars`);
   if (calls) out.push(`failures ≤ ${c.max_fail_pct}%`);
   if (calls && c.no_new_codes) out.push('no new error code');
   if (kinds.has('http')) out.push(`p95 ≤ ${msText(c.max_p95_ms)}`);

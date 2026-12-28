@@ -94,6 +94,10 @@ route timing out, which was also a slow read).
 
 A task that ships (a land, deploy, push to main or publish its session ran, or `usage_watch`
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
+A tool's answers are held to the tool's own cap (`ops/answer.ts`), compared as each call is recorded
+(`answer-cap.ts`, `Agg.overOwn`) without a failure's words or the note added after the cap; the watch
+has no number of its own (2026-12-28: a fixed 20,000 failed `browser`, whose cap is 24,000, on a right
+answer). `max_answer_chars` sets a stricter or wider one for a watch.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
 goes to the task, or to its lead when it is complete. One that ends Too little use with no failure and
 no new code tells nobody (`runtime.ts` `nothingToTell`): there is nothing to do about it, and the Real
