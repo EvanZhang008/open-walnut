@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const kept = new Map<string, unknown>()
 vi.mock('@/utils/drafts', () => ({
+  draftKey: (field: string, id: string) => `${field}:${id}`,
   readDraftJson: (k: string) => kept.get(k),
   writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) },
   clearDraft: (k: string) => { kept.delete(k) },
