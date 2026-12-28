@@ -117,6 +117,10 @@ function replacedNow(t: { messages?: readonly object[]; opener?: object }, m: ob
   if (!own) return false;
   const msgs = (t.messages ?? []) as readonly RawSlot[];
   const w = norm(a.text);
+  // Its own line first, which mostly answers it: with no correction there, those words are current, and the
+  // whole thread is not walked for each of its answers (numbering a long thread took the square of its length).
+  const mine = rawReplies(slot);
+  if (!mine.some((r) => r.replaces) && mine.some((r) => r.kind !== 'ask' && holdsWords(norm(r.text), w)) && (slot === t.opener || msgs.includes(slot!))) return false;
   const holders: Holder[] = [];
   for (const head of [t.opener as RawSlot | undefined, ...msgs]) {
     const rs = rawReplies(head);
