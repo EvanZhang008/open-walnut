@@ -37,6 +37,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { cardSays, closedAsBefore, putUnread } from '../helpers/unread-on-held-card.js'
 import { syncAllChoiceThreads, syncBoardChoiceThreads } from '../../src/core/boards/choice-threads.js'
 import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
 import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
@@ -201,6 +202,26 @@ describe('the Brief off', () => {
     const t = (await threadOn('water-how'))!
     expect(t.closed).toBeUndefined()
     expect(t.reply).toMatch(/^Answered for you by .*: Drip$/)
+  }, 60_000)
+
+  it('he presses on the Board with an answer on the choice\'s card unread: the card stays Needs you for that answer', async () => {
+    const seed = `<walnut-choice id="seed-mix" title="Clover or rye between the beds?" options="clover:Clover,rye:Rye" task="${bedsId}"></walnut-choice>`, id = choiceThreadId(leadId, 'seed-mix')
+    await setBoardHtml(leadId, choiceHtml(plantWhen(), waterHow(), seed), { by: `task:${leadId}` })
+    await vi.waitFor(async () => expect((await threadOn('seed-mix'))?.state).toBe('needs'), { timeout: 20_000 })
+    await putUnread(leadId, id)
+    expect(await cardSays(leadId, id)).toMatchObject({ head: 'decide', answer: 'read', decide: 1, closed: false })
+    expect((await api('PUT', `/tasks/${leadId}/board/choices/seed-mix`, { option: 'clover' })).status).toBe(200)
+    const left = { head: 'read', answer: 'read', decide: 0, picks: ['Clover'], closed: false }
+    await vi.waitFor(async () => expect(await cardSays(leadId, id)).toMatchObject(left), { timeout: 20_000, interval: 200 })
+    // One closed so before is Done, and a plain reopen shows the answer again: nothing else on it moves, and its agent is told nothing.
+    await untilSessionSettled(leadSid)
+    await closedAsBefore(leadId, id)
+    expect(await cardSays(leadId, id)).toMatchObject({ head: 'done', closed: true })
+    const told = queued.get(leadSid)?.length ?? 0
+    await op('thread_update', { id, reopen: true }, leadSid)
+    expect(await cardSays(leadId, id)).toMatchObject(left)
+    await new Promise((r) => setTimeout(r, 1500))
+    expect((queued.get(leadSid) ?? []).slice(told)).toEqual([])
   }, 60_000)
 
   it('brief_write answers the off note and writes nothing; brief_read still reads; a person\'s client gets none', async () => {

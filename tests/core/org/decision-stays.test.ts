@@ -18,6 +18,8 @@ import { ENDED_ASK_WORDS, endedAskWords, endedQuestionWords, ENDED_QUESTION_WORD
 import { answerSaid } from '../../../src/core/org/answer-said.js'
 import { hisRepliesSince } from '../../../src/core/org/card-pointer.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
+import { BOARD_CHOICE_REF } from '../../../src/core/org/held-marks.js'
+import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
 import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { placeTurn } from '../../../src/core/org/thread-chat-first.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
@@ -364,9 +366,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const copies = async (text: string) => (await readThreads(N)).threads.flatMap((t) => t.messages).filter((m) => m.text === text).length
     const LETTER = { letter: { id: 'lt-0a1d', task: N, options: PICKS.map((label) => ({ id: label.toLowerCase(), label })) } }
     const BOARD = { choice: { board: 'b1', id: 'ch-0a1d', options: PICKS.map((label) => ({ value: label.toLowerCase(), label })) } }
-    const item = (mark: Raw): Raw => ({ id: ID, title: Q, titled: true, ask: Q, state: 'needs', by: BY, createdAt: ago(30), updatedAt: ago(30), opener: { text: Q, at: ago(30), from: mark.letter ? 'letter' : 'node', by: BY, round: 'A' }, messages: [], ...mark })
+    const item = (mark: Raw): Raw => ({ id: ID, title: Q, titled: true, ask: Q, state: 'needs', by: BY, createdAt: ago(30), updatedAt: ago(30), opener: { text: Q, at: ago(30), from: mark.letter ? 'letter' : 'node', ref: mark.letter ? mark.letter.id : BOARD_CHOICE_REF, by: BY, round: 'A' }, messages: [], ...mark })
     /** A letter's or a Board choice's card as Walnut opens it: through the write that files its question. */
-    const opens = async (mark: Raw) => { await put([]); await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [item(mark)] as never }, out: null })) }
+    const opens = async (mark: Raw, read?: boolean) => { await put([]); await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: [{ ...item(mark), ...(read === undefined ? {} : { messages: answered(read).messages }) }] as never }, out: null })) }
+    /** The card with his question and its answer, which he acknowledged or has not read. */
+    const answered = (read: boolean): Raw => { const c = card(ID, 1, 'Raised bed'); if (!read) delete c.messages[0].replies[0].acted; return c }
     const report = (): Raw => ({ ...card(ID, 1, 'Raised bed'), reportAsk: { id: 'ask-beans1', at: ago(40), ask: Q, options: PICKS } })
     const two = async (a = PICKS, b = ['Green', 'Blue']) => { await ask(Q, ID, a); await ask('Green or blue?', TWO, b); await mergeThread(N, TWO, ID, 'human', { sameDecision: true } as never) }
     /** Every kind of decision a card holds, how many wait on it, and what says so. */
@@ -536,6 +540,29 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect([(await waits()).requests, await open()]).toEqual([0, []])
       await node({ state: 'answered', done: true, reply: 'The path is swept.' })
       expect((await waits()).requests).toBe(0)
+    })
+
+    // 2026-12-28: the end of the letter or Board choice closed the card, so an answer he had not read was on a card that said Done.
+    const PRESSED = { kind: 'his', words: 'You answered: Oak', pick: { id: 'oak', label: 'Oak' } }, GONE = { kind: 'moot', words: 'It was withdrawn.', why: 'The bed is filled.' }
+    const endsItem = (kind: 'letter' | 'choice', end: Raw) => writeThreadsFor(N, (cur) => ({ file: settleHeldThread(cur, ID, kind, end as never, now())!.file, out: null }))
+    it.each<[string, (read: boolean) => Promise<unknown>, () => Promise<unknown>]>([
+      ['a letter, he pressed', (read) => opens(LETTER, read), () => endsItem('letter', PRESSED)],
+      ['a letter, withdrawn', (read) => opens(LETTER, read), () => endsItem('letter', GONE)],
+      ['a Board choice, he pressed', (read) => opens(BOARD, read), () => endsItem('choice', PRESSED)],
+      ['a Board choice, settled there', (read) => opens(BOARD, read), () => endsItem('choice', GONE)],
+      ['its own question, he pressed', async (read) => { await put([answered(read)]); await ask() }, () => pickOn(ID)],
+    ])('an answer he has not read outlives the end of the decision beside it: %s', async (_kind, asked, ends) => {
+      const says = async () => { const t = await thread(), s = status5Of(t as never, Date.now()); return { head: s.thread, answer: (s.messages as Raw)[rp(1)], decide: (await waits()).decide, closed: !!t.closed } }
+      await asked(false)
+      expect(await says()).toEqual({ head: 'decide', answer: 'read', decide: 1, closed: false })
+      await ends()
+      expect(await says()).toEqual({ head: 'read', answer: 'read', decide: 0, closed: false })
+      await reads()
+      expect(await says()).toMatchObject({ answer: 'acknowledged', decide: 0 })
+      expect((await waits()).head).not.toMatch(/decide|read/)
+      // Read before: nothing on the card is his once the decision is over.
+      await asked(true); await ends()
+      expect((await waits()).head).not.toMatch(/decide|read/)
     })
 
     it('a letter that is only gone was decided by nobody: its question is the card\'s own then, and his chat words the agent quotes end it', async () => {

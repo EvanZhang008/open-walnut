@@ -17,6 +17,7 @@ import { settleKnown } from '../../../src/core/org/thread-ack.js'
 import { closeEnded, type EndedTask } from '../../../src/core/org/thread-ended.js'
 import { completeCloseFile } from '../../../src/core/org/thread-complete-close.js'
 import { closeFile } from '../../../src/core/org/organize/close.action.js'
+import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
 import { doneDayFile, settleFile } from '../../../src/core/org/thread-settle.js'
 import { splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setStatusReads } from '../../../src/core/org/reads-nothing.js'
@@ -48,6 +49,9 @@ const afterAck = async (first?: object): Promise<OrgThread> => {
   return kept.threads[0]!
 }
 
+/** The card waits on him for a letter or a Board choice too. */
+const holding = (kind: 'letter' | 'choice', first?: object): OrgThread => card(first, { state: 'needs', ask: 'Rubber or cork for the seal?', [kind]: { id: 'x1', task: 'bed-a', board: 'bed-a', options: [{ id: 'r', value: 'r', label: 'Rubber' }] } })
+
 type Door = (first?: object) => OrgThread | Promise<OrgThread>
 /** Every function that stores a close which is not his own press, and its door here; or why no unread message is on what it closes. */
 const DOORS: Record<string, Record<string, Door> | string> = {
@@ -66,7 +70,10 @@ const DOORS: Record<string, Record<string, Door> | string> = {
   'src/core/org/thread-merged-record.ts mergedRecord': 'the record of a merged card: its messages are on the card it went into',
   'src/core/org/thread-merged-record.ts normalizeMergedRecord': 'the same record, read back',
   'src/core/org/thread-layers.ts groupThread': 'a heading of his tree, with no message on it',
-  'src/core/org/held-thread-model.ts settleHeldThread': 'a letter\'s or a Board choice\'s own thread, ended with that item',
+  'src/core/org/held-thread-model.ts settleHeldThread': {
+    'he answered its letter': (first) => settleHeldThread(file(holding('letter', first)), T, 'letter', { kind: 'his', words: 'You answered: Rubber' }, at(20))!.thread,
+    'its Board choice is gone': (first) => settleHeldThread(file(holding('choice', first)), T, 'choice', { kind: 'moot', words: 'It was settled.' }, at(20))!.thread,
+  },
   'src/core/human-inbox/sign-in-card.ts endedCard': 'Walnut\'s own sign-in card, once every machine is signed in',
 }
 

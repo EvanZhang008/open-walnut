@@ -38,6 +38,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads, threadTaskIds, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { cardSays, closedAsBefore, putUnread } from '../helpers/unread-on-held-card.js'
 import { getLetter } from '../../src/core/human-inbox/store.js'
 import { lettersAsThreadsNow, syncAllLetterThreads, syncLetterThread } from '../../src/core/human-inbox/letter-threads.js'
 import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
@@ -203,6 +204,25 @@ describe('decision letters wait on the thread', () => {
     expect(await syncLetterThread(stale!)).toBeNull()
     expect(await threadOf(fresh)).toMatchObject({ closed: { how: 'acked' }, letter: { done: true } })
   })
+
+  it('he presses in the letter with an answer on its card unread: the card stays Needs you for that answer', async () => {
+    const letter = await decide(trees, 'Stake the young trees or not?', ['Stake', 'Leave them']), id = letterThreadId(letter)
+    await vi.waitFor(async () => expect(await threadsOfLetter(letter)).toHaveLength(1), { timeout: 10_000, interval: 200 })
+    await putUnread(trees.taskId, id)
+    expect(await cardSays(trees.taskId, id)).toMatchObject({ head: 'decide', answer: 'read', decide: 1, closed: false })
+    expect((await api('POST', `/human-inbox/${letter}/answer`, { actionId: 'one' })).status).toBeLessThan(300)
+    const left = { head: 'read', answer: 'read', decide: 0, picks: ['Stake'], closed: false }
+    await vi.waitFor(async () => expect(await cardSays(trees.taskId, id)).toMatchObject(left), { timeout: 20_000, interval: 200 })
+    // One closed so before is Done, and a plain reopen shows the answer again: nothing else on it moves, and its agent is told nothing.
+    await untilSessionSettled(trees.sid)
+    await closedAsBefore(trees.taskId, id)
+    expect(await cardSays(trees.taskId, id)).toMatchObject({ head: 'done', closed: true })
+    const told = queued.get(trees.sid)?.length ?? 0
+    await op('thread_update', { id, reopen: true }, trees.sid)
+    expect(await cardSays(trees.taskId, id)).toMatchObject(left)
+    await new Promise((r) => setTimeout(r, 1500))
+    expect((queued.get(trees.sid) ?? []).slice(told)).toEqual([])
+  }, 60_000)
 
   it('an answer for him in the inbox answers the thread, as news for him', async () => {
     await op('human_inbox_answer', { id: early, action_id: 'two', user_words: 'Pears along the fence' }, vp.sid)

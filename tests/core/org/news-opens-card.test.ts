@@ -40,6 +40,7 @@ const node = (id: string, patch: object) => store.patchThread(N, id, patch as ne
 
 const CLOSERS: Record<string, { closed: Partial<ThreadClosed> & Pick<ThreadClosed, 'by'>; opens: boolean }> = {
   'the agent that owns it': { closed: { by: BY, why: 'Both rows are marked.' }, opens: true },
+  'the agent that owns it, as dropped': { closed: { by: BY, how: 'dropped', why: 'Nobody needs it.' }, opens: true },
   'another agent': { closed: { by: 'task:shed', how: 'dropped' }, opens: true },
   'Walnut': { closed: { by: 'agent', settled: 'chat' }, opens: true },
   'a reaction of his elsewhere': { closed: { by: 'human', reacted: true }, opens: true },

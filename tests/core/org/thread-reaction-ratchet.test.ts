@@ -188,7 +188,7 @@ describe('a reaction is durable news provenance, not a state', () => {
 
   it('a choice he answered closes its thread for him, and the node\'s result on it opens it again', () => {
     const asked = base();
-    asked.threads[0] = { ...asked.threads[0], state: 'needs', letter: {} } as model.OrgThread;
+    asked.threads[0] = { ...asked.threads[0], state: 'needs', letter: {}, messages: asked.threads[0].messages.map((m) => ({ ...m, readAt: at(3) })) } as unknown as model.OrgThread;
     const answered = settleHeldThread(asked, 'th-aaaaaa', 'letter', { kind: 'his', words: 'Take the early mix.' }, at(4))!;
     expect(answered.thread.closed).toMatchObject({ how: 'acked', by: 'human', reacted: true });
     const result = model.updateThread(answered.file, 'th-aaaaaa', { reply: 'The early mix is sown in both beds.' }, by, at(6));

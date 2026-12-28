@@ -15,6 +15,8 @@ const AT = '2026-12-01T08:00:00.000Z'
 /** Nine days after the card was closed: far past any window the old rule had. */
 const LATER = '2026-12-10T08:00:00.000Z'
 
+/** He read its one answer: an unread one keeps a card open (thread-status5.ts holdsForHim). */
+const seen = (t: OrgThread): OrgThread => ({ ...t, messages: t.messages.map((m) => ({ ...m, readAt: AT })) })
 function bed(id: string, closed?: ThreadClosed, more: Partial<OrgThread> = {}): OrgThread {
   return {
     id, title: `Bed ${id.slice(-2)}`, titled: true, state: 'answered', createdAt: AT, updatedAt: AT, by: 'task:garden',
@@ -93,7 +95,7 @@ describe('his reply on a closed card opens that card again', () => {
     ['a button pick with a note', { kind: 'his', words: 'You answered: Yes (Yes, and water them first.)' }],
   ] as const) {
     it(`${how}: the letter's thread is open and working, the letter settled first or his words filed first`, () => {
-      const waiting = bed('th-ab06', undefined, { state: 'needs', ask: 'Plant the beds now?', letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }] } } as Partial<OrgThread>)
+      const waiting = seen(bed('th-ab06', undefined, { state: 'needs', ask: 'Plant the beds now?', letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }] } } as Partial<OrgThread>))
       const settle = (f: ThreadsFile) => settleLetterThread(f, 'th-ab06', outcome, '2026-12-01T08:01:00.000Z')
       const words = (f: ThreadsFile) => fileMessage(f, { text: 'Yes, and water them first.', via: 'letter', threadId: 'th-ab06', at: '2026-12-01T08:01:00.000Z', newThreadId: 'th-0e0002' })
       const settled = settle(file(waiting))!
@@ -112,7 +114,7 @@ describe('his reply on a closed card opens that card again', () => {
   }
 
   it('a bare button pick settles the letter\'s thread, and files no words that would open it', () => {
-    const waiting = bed('th-ab06', undefined, { state: 'needs', ask: 'Plant the beds now?', letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }] } } as Partial<OrgThread>)
+    const waiting = seen(bed('th-ab06', undefined, { state: 'needs', ask: 'Plant the beds now?', letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }] } } as Partial<OrgThread>))
     expect(settleLetterThread(file(waiting), 'th-ab06', { kind: 'his', words: 'You answered: Yes' }, AT)!.thread).toMatchObject({ state: 'answered', closed: { how: 'acked', by: 'human' } })
     const pick = (note: string) => `[Letter reply] Your user answered a letter you sent them.\n---letter-answer-abc123---\nletter: lt-garden1\nsubject: Beds\nanswer: Yes${note}\n---letter-answer-abc123--- (end of letter answer)`
     expect(userWordsOf(pick(''), { inChat: false })).toBeNull()

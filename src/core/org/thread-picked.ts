@@ -102,6 +102,16 @@ export function itemOver(t: OrgThread, kind: HeldKind, over: (r: ThreadReply) =>
   return q?.undecided && askStands(q, t) ? withReplies(t, (r) => (r === q ? over(r) : r)) : t;
 }
 
+/**
+ * The letter or Board choice of `t` ended with nobody's answer: what Walnut wrote of it, the post and question it came with and the line that says how it ended
+ * (written at `at`), is told by that end. Any other message on the card stands as it did, unread too. Pure.
+ */
+export function itemTold(t: OrgThread, kind: HeldKind, at: string, why?: string): OrgThread {
+  const q = itemQuestion(t, kind), post = bringsItem(t, kind, t.opener) ? t.opener : undefined, acted = { at, how: 'legacy' as const };
+  const told = withReplies(t, (r) => (r.acted ? r : r === q ? { ...r, acted, ...(why ? { voidWhy: why } : {}) } : r.from === 'opener' && post?.replies?.includes(r) ? { ...r, acted } : r));
+  return { ...told, entriesRead: { ...t.entriesRead, ...(post ? { opener: post.at } : {}), description: at } };
+}
+
 /** The option of his that an item's end names; none when he wrote back, or it was not he who answered. */
 export const pickIn = (end: ItemEnd): Picked | undefined => (end.kind === 'his' ? end.pick : undefined);
 

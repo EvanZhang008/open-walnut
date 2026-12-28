@@ -16,7 +16,8 @@ import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
 import { wasAsked } from './thread-requests-replies.js';
-import { itemOver, itemPicked, itemPickMoved, type ItemEnd } from './thread-picked.js';
+import { itemOver, itemPicked, itemPickMoved, itemTold, type ItemEnd } from './thread-picked.js';
+import { holdsForHim, type Status5Thread } from './thread-status5.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -55,11 +56,11 @@ type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;
 
 /** How the item ended, as its thread says it. */
 export type HeldOutcome =
-  /** He answered it himself: nothing new for him, so the thread closes as known. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
+  /** He answered it himself: nothing new for him, so the thread closes as known, once no other message on it is his to read. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
   | { kind: 'his'; words: string; pick?: Picked } & BoardAsks
   /** Someone answered it for him (a lead, a VP, Main, another task): news for him, so it stays as answered. */
   | { kind: 'for_him'; words: string } & BoardAsks
-  /** Nobody needs to answer it any more (settled, withdrawn, archived, gone): the thread closes as dropped. `why`: the asker's own reason; none when the item is only gone. */
+  /** Nobody needs to answer it any more (settled, withdrawn, archived, gone): the thread closes as dropped, on the same terms. `why`: the asker's own reason; none when the item is only gone. */
   | { kind: 'moot'; words: string; byHim?: boolean; why?: string }
   /** The experiment went off: closed, and opened again when it comes back. */
   | { kind: 'off' };
@@ -96,31 +97,30 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     if (ended.latest_at === cur.createdAt) { delete ended.latest; delete ended.latest_at; delete ended.latestSaid; delete ended.latestCut; }
     return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);
   }
-  let next: OrgThread;
-  // He watches it: an item nobody needs any more leaves it open as answered, on his Watching list, for
-  // him to close (a node's close of it is refused the same way, threads-model.ts checkHisWatch). The
-  // experiment going off still closes it: it opens again, watch and all, when it comes back.
-  const his = cur.watched?.by === 'human';
+  // The experiment going off closes it, his watch and all: it opens again when it comes back.
   if (outcome.kind === 'off') {
-    next = { ...cur, [kind]: { ...mark, off: true }, closed: { how: 'dropped', at, by: 'agent', why: 'Cards of this kind are switched off.', told: true } } as OrgThread;
-  } else {
-    const reply = clip(outcome.words, REPLY_MAX);
-    // The closed card says how it ended, in the one field every close says it in (thread-node-close.ts).
-    const why = closeWhyOf(outcome.words) || 'It needs no answer any more.';
-    const by: ThreadWriter = outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim) ? 'human' : 'agent';
-    // Walnut wrote this summary from the item: no session's words, and nothing kept beside the ones before it (threads-model.ts setReply, which this file cannot import: a cycle).
-    // The line under the title said it waits on him: it goes with the question.
-    const { replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latest: _line, latest_at: _l, latestSaid: _said, latestCut: _cut, reply_sid: _sid, reply_host: _h, ...bare } = cur;
-    const { snoozed: _s, ...rest } = bare;
-    next = {
-      ...(outcome.kind === 'for_him' ? bare : rest), state: 'answered', reply, reply_by: by, replyAt: at, updatedAt: at, by,
-      // Ended: a later ask on this thread is the node's own, never this item's again.
-      [kind]: { ...mark, done: true, ...(outcome.kind === 'moot' ? { moot: true as const } : {}) },
-      ...(outcome.kind === 'his' ? { closed: { how: 'acked' as const, at, by, why, reacted: true, told: true }, reactedAt: at } : {}),
-      ...(outcome.kind === 'moot' && (!his || by === 'human') ? { closed: { how: 'dropped' as const, at, by, why, told: true } } : {}),
-    } as OrgThread;
+    return swap({ ...cur, [kind]: { ...mark, off: true }, closed: { how: 'dropped', at, by: 'agent', why: 'Cards of this kind are switched off.', told: true } } as OrgThread);
   }
+  const reply = clip(outcome.words, REPLY_MAX);
+  const by: ThreadWriter = outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim) ? 'human' : 'agent';
+  // Walnut wrote this summary from the item: no session's words, and nothing kept beside the ones before it (threads-model.ts setReply, which this file cannot import: a cycle).
+  // The line under the title said it waits on him: it goes with the question.
+  const { replyIs: _i, replyWhole: _w, replyEarlier: _e, replyKey: _k, latest: _line, latest_at: _l, latestSaid: _said, latestCut: _cut, reply_sid: _sid, reply_host: _h, ...bare } = cur;
+  const { snoozed: _s, ...rest } = bare;
+  let ended = {
+    ...(outcome.kind === 'for_him' ? bare : rest), state: 'answered', reply, reply_by: by, replyAt: at, updatedAt: at, by,
+    // Ended: a later ask on this thread is the node's own, never this item's again.
+    [kind]: { ...mark, done: true, ...(outcome.kind === 'moot' ? { moot: true as const } : {}) },
+  } as OrgThread;
   // Found on the thread as it asked: ended, it asks nothing.
-  if (outcome.kind === 'his') { const { opener, messages } = itemPicked(cur, kind, outcome, at, outcome.words); next = { ...next, ...(opener ? { opener } : {}), messages }; }
-  return swap(next);
+  if (outcome.kind === 'his') { const { opener, messages } = itemPicked(cur, kind, outcome, at, outcome.words); ended = { ...ended, ...(opener ? { opener } : {}), messages, reactedAt: at }; }
+  // News for him, or he watches one nobody needs any more: it stays on his list, for him to close (a node's close of it is refused the same way, threads-model.ts checkHisWatch).
+  if (outcome.kind === 'for_him' || (outcome.kind === 'moot' && cur.watched?.by === 'human' && by !== 'human')) return swap(ended);
+  // The end of its item settles that item alone. Closed over a message he has not read, the card said Done and nobody showed him the answer again (2026-12-28).
+  const told = outcome.kind === 'moot' ? itemTold(cur, kind, at, outcome.why?.trim()) : null;
+  const left = told ? { ...ended, ...(told.opener ? { opener: told.opener } : {}), messages: told.messages, entriesRead: told.entriesRead } : ended;
+  if (holdsForHim(left as unknown as Status5Thread, Date.parse(at))) return swap(left);
+  // The closed card says how it ended, in the one field every close says it in (thread-node-close.ts).
+  const why = closeWhyOf(outcome.words) || 'It needs no answer any more.';
+  return swap({ ...ended, ...(outcome.kind === 'his' ? { closed: { how: 'acked', at, by, why, reacted: true, told: true } } : { closed: { how: 'dropped', at, by, why, told: true } }) } as OrgThread);
 }

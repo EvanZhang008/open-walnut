@@ -125,7 +125,7 @@ describe('a watched thread', () => {
   it('a held item nobody needs any more leaves a thread he watches open as answered; one he did not watch closes', () => {
     const { f, a } = three()
     const held = updateThread(f, a, { state: 'needs', user_kind: 'user_own', user_kind_why: 'He asked to decide the routing himself.' }, 'human', at(9)).file
-    const withLetter = { ...held, threads: held.threads.map((t) => (t.id === a ? { ...t, letter: {} } as OrgThread : t)) }
+    const withLetter = { ...held, threads: held.threads.map((t) => (t.id === a ? { ...t, letter: {}, messages: t.messages.map((m) => ({ ...m, readAt: at(9) })) } as unknown as OrgThread : t)) }
     const plain = settleHeldThread(withLetter, a, 'letter', { kind: 'moot', words: 'Settled elsewhere.' }, at(20))!
     expect(plain.thread.closed?.how).toBe('dropped')
     const kept = settleHeldThread(watch(withLetter, a, true), a, 'letter', { kind: 'moot', words: 'Settled elsewhere.' }, at(20))!
