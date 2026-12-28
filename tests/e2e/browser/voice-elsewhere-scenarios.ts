@@ -34,6 +34,17 @@ async function holdTranscription(page: Page) {
   return { release, seen }
 }
 
+/**
+ * Back, pressed from the keyboard: the key holds the focus, so the focus has somewhere to go when the
+ * card leaves. The product moves it only from a key that had it (VoiceElsewhereCard.tsx), and a mouse
+ * press gives a button no focus in the Mac app's engine (WebKit on macOS), so a step that reads where
+ * the focus went presses this way in every engine. The other steps press with the pointer.
+ */
+async function backByKey(page: Page): Promise<void> {
+  await page.getByTestId('voice-elsewhere-back').focus()
+  await page.keyboard.press('Enter')
+}
+
 /** voice-elsewhere.spec.ts: voice left on and another page opened, the card's Back and Turn off, and what clears it. */
 export function registerLeftOnScenario(): void {
   test('voice left on shows its card on the other pages: back, off, off while a take is sent, cleared by its key or by going back, and under another session full screen', async ({ page }) => {
@@ -53,7 +64,7 @@ export function registerLeftOnScenario(): void {
     await page.screenshot({ path: `${SHOTS}/card-on.png` })
 
     // 3. Back: the session, voice as it was, no card.
-    await page.getByTestId('voice-elsewhere-back').click()
+    await backByKey(page)
     await expect(columnOf(page)).toBeVisible()
     await expect(columnOf(page)).toHaveCount(1)
     await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
@@ -134,7 +145,7 @@ export function registerLeftOnScenario(): void {
     await expectWhole(page)
     await beat(page, 2_000)
     await page.screenshot({ path: `${SHOTS}/fullscreen-cover.png` })
-    await page.getByTestId('voice-elsewhere-back').click()
+    await backByKey(page)
     await expect(card(page)).toHaveCount(0)
     await expectInFront(page)
     await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
