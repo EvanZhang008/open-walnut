@@ -111,6 +111,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-merge-keeps.ts descriptionOf': [3, 'what a merge must keep: the summary\'s own words as a message, and every text a card holds, whole (a compare, never handed on)'],
   'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card whose words are on top'],
   'web/src/components/org/thread-tldr.ts descriptionOf': [2, 'threads_conversation_status: a card head\'s line (tldrOf, headTldrOf\'s fallback), a sentence of the summary on one line (credential-free), drawn on the card only, never handed on'],
+  'src/core/org/ask-unfiled.ts descriptionOf': [1, 'the words over a decision that no message asks, filed whole as its message on the server and never handed on'],
   'src/core/org/card-line-below.ts descriptionOf': [1, 'belowPatchOn: a line for another task\'s thread that says again what its summary says reopens nothing (a compare, never handed on)'],
   'src/core/org/organize/guards.ts descriptionOf': [1, 'keptAmong: the words a card split back out of a merge holds as its own, compared paragraph for paragraph with a box he has not seen (a compare, never handed on)'],
   'web/src/components/org/request-unread-in-view.ts descriptionOf': [1, 'which box says the summary no reply records, where the server says he has not read it (a compare, never handed on)'],

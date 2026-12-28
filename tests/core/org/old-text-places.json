@@ -7,6 +7,7 @@
   "src/core/org/answered-since.ts": {"summary_read":1,"answer_read":2},
   "src/core/org/ask-on-reply.ts": {"answer_read":1},
   "src/core/org/ask-threads.ts": {"summary_read":2},
+  "src/core/org/ask-unfiled.ts": {"summary_read":1},
   "src/core/org/card-line-below.ts": {"summary_written":1,"summary_read":1},
   "src/core/org/choice-reads.ts": {"summary_read":1,"answer_read":1},
   "src/core/org/choice-thread-model.ts": {"answer_read":2},

@@ -894,7 +894,7 @@ export function wasAsked({ keptOpen: _open, undecided: _left, ...r }: ThreadRepl
 const takesWords = (r: ThreadReply, now: string | undefined): boolean => carriesWords(r) && !r.acted && !!now && standsIn(r.text, now);
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
-function holdsAsk(e: Edit): boolean {
+export function holdsAsk(e: Edit): boolean {
   const all = e.keys().flatMap((k) => e.head(k)?.replies() ?? []);
   return all.some((r) => r.kind === 'ask' && (e.t.askId ? r.askId === e.t.askId : !decisionSettled(r)));
 }
@@ -902,7 +902,8 @@ function holdsAsk(e: Edit): boolean {
 /** What he agrees to by a choice: its label and its detail. Which one is recommended is no part of it. */
 const choiceSig = (c: { label: string; detail?: string }): string => JSON.stringify([c.label, c.detail ?? '']);
 const optionsSig = (t: OrgThread) => choicesIn({ options: t.options }).map(choiceSig).join('\u0001');
-function askOf(t: OrgThread, kind: ReplyKind): Partial<ReplyEvent> {
+/** The question a card asks, as its message keeps it. */
+export function askOf(t: OrgThread, kind: ReplyKind): Partial<ReplyEvent> {
   if (kind !== 'ask') return {};
   return { ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((x) => x.label), choices: choicesIn({ options: t.options }) } : {}), ...(t.askId ? { askId: t.askId } : {}) };
 }

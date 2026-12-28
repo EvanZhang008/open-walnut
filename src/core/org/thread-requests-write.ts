@@ -50,6 +50,7 @@ import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
+import { fileAsks } from './ask-unfiled.js';
 import { placeWords, settlePlace, settleReport, standAgain } from './report-said.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { endDecided, askSameOnce, keepMoved, keepUndecided, type PointsThere } from './undecided-write.js';
@@ -138,6 +139,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   for (const t of next.threads) if (liveRecord(t)) for (const m of t.messages) nextThreadOf.set(m.id, t.id);
   const edits = next.threads.map((t) => new Edit(t));
   const live = edits.filter((e) => !isPointerThread(e.t));
+  const touched = live.filter((e) => curThreads.get(e.t.id) !== e.t);
   /**
    * The node a thread came from in this write, or null. Only a live thread moves in (a closed copy a
    * move left here never does: R3-3), and only one that is new here, came back over its pointer or
@@ -213,6 +215,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   // Before his pick is read below: the choice he picked is one of them, with its id.
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
+  // A decision only its card shows gets its message here, so all below treats it as any other; an Undo gives back what was.
+  if (!o.move?.back) { fileAsks(touched, curThreads); cur = { ...cur, threads: cur.threads.map((t) => curThreads.get(t.id) ?? t) }; }
   const again: AskedAgain = (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since);
   for (const e of live) if (acting(e)) { keepAnswered(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
   // His act on a card (a press, or words or a choice of his) reads what he acts on alone: words there with no reply of their own get one first.
