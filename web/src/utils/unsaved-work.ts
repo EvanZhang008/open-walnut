@@ -216,6 +216,26 @@ export function listUnsavedWork(doc: Document = document, active: Element | null
   return items;
 }
 
+/** Single-line boxes that hold no words of his to lose: a search, and a picker's query. */
+const QUERY_BOX = '[type="search"], [data-no-draft="search"], [data-no-draft="picker"]';
+
+/**
+ * Words, pictures or files in a box that were not sent, a draft kept in storage included.
+ * listUnsavedWork leaves such a draft out, since it comes back after the reload the reader asks for; a
+ * page that would move itself does not touch it at all (self-move-page.ts). So it is stricter too where
+ * that one asks only the field he is in: a login half filled in holds its words in the fields he left
+ * (ItemEditor.tsx keeps no draft of them by design), and a picture pasted into any reply box is in the
+ * page's memory alone. A wrong yes costs a wait, a wrong no his work.
+ */
+export function hasUnsentWords(doc: Document = document): boolean {
+  const typed = (el: HTMLInputElement | HTMLTextAreaElement) => !!(el.value ?? '').trim() && !el.closest(MODEL_MARKUP_HOSTS) && !el.matches(SAVED_BOX);
+  return Array.from(doc.querySelectorAll('textarea')).some(typed)
+    || Array.from(doc.querySelectorAll('input')).some((el) => TEXT_INPUT_TYPES.has((el.getAttribute('type') ?? '').toLowerCase())
+      && !el.hasAttribute('readonly') && !el.hasAttribute('disabled') && !el.matches(QUERY_BOX) && typed(el))
+    // Only a picture not sent yet has the key that takes it out; the conversation's own have none.
+    || !!doc.querySelector(`${COMPOSER} .chat-image-preview, ${COMPOSER} .file-card, .chat-image-remove`);
+}
+
 /** One line for the server log, so a blocked restart says what blocked it. */
 export function describeUnsavedWork(items: UnsavedItem[]): Array<{ kind: UnsavedKind; where: string; sessionId?: string }> {
   return items.map(({ kind, where, sessionId }) => ({ kind, where, ...(sessionId ? { sessionId } : {}) }));

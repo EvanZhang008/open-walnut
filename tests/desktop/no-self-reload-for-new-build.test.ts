@@ -1,14 +1,21 @@
 /**
- * A new version of Walnut going live never loads an open page again by itself. A reload loses the
- * reader's place in a long list, and with a deploy every quarter of an hour that happened at nearly
- * every switch to another app and back. The page says a newer build is there (StaleBuildPill) and
- * the reload is the reader's press.
+ * A new version of Walnut going live never loads a page again under someone who may be reading it. In
+ * view, the page says a newer build is there (StaleBuildPill) and the reload is the reader's press.
  *
- * Three places once held "a newer build: reload when nobody looks": the web page, the Mac app on
- * Chromium and the Mac app on WebKit. This fails when any of them does so again.
+ * Until 2026-12-28 the rule was "never by itself, hidden or not": a hidden page that reloaded after 20
+ * seconds did so 54 times a day and came back at the top of its list (2026-12-24). That left a window
+ * its reader keeps open on one old build all day, through 46 deploys, with none of the day's fixes. So
+ * the web page alone may now move itself, while hidden, on the conditions of web/src/utils/self-move.ts:
+ * ten minutes hidden without a break, nothing on it a reload would end, the server answering with
+ * another build right then, at most once in two hours; and it checks that it came back where it was,
+ * turning itself off in that browser for that build when it did not. Those last two are what the old reload lacked.
+ * This holds that there is one such place, that each condition is in it, and that none has an opt-out;
+ * what each condition does is held in tests/web/self-move.test.ts.
+ *
+ * The Mac app's two shells load nothing for a newer build, as before: their page moves itself.
  *
  * Not counted, because the page would be broken or frozen without it: a page whose own files are
- * gone from the server reloads to recover (initStaleAssetRecovery), a page whose process ended is
+ * gone from the server reloads to recover, hidden or as its start ends (initStaleAssetRecovery), a page whose process ended is
  * loaded again, and a page that holds too much memory gets a new process, which loads the page
  * again. Not covered here: the Mac app on WebKit loads the console again when a server it owns
  * restarts (desktop/main.swift loadWebUI).
@@ -37,16 +44,35 @@ const webCode = (): Array<[string, string]> => web ??= (fs.readdirSync(path.join
   .map((f) => [f, code(`web/src/${f}`)])
 const webFilesWith = (word: string): string[] => webCode().filter(([, source]) => source.includes(word)).map(([f]) => f).sort()
 
-describe('a newer build alone never loads an open page again', () => {
-  it('the web page: a hidden tab keeps its build, and the one reload for a newer build is the press on the notice', () => {
-    const source = read('web/src/utils/stale-assets.ts')
-    expect(source).toMatch(/^const RELOAD_HIDDEN_TAB = false;$/m)
-    expect(source).toContain('reloadWhenHidden: deps?.reloadWhenHidden ?? RELOAD_HIDDEN_TAB')
-    // Nobody turns the reload back on from outside, and nobody but the notice asks for it.
-    expect(webFilesWith('reloadWhenHidden')).toEqual([])
+describe('a newer build never loads a page again under its reader', () => {
+  it('the web page: in view the one reload for a newer build is the press on the notice; hidden, the one rule of self-move.ts', () => {
+    const stale = code('web/src/utils/stale-assets.ts')
+    // The one rule, wired once, over the page's real clock, visibility and storage: nothing hands it another.
+    expect(webFilesWith('createSelfMove(')).toEqual(['utils/self-move.ts'])
+    expect(count(stale, /createSelfMove\(/g)).toBe(1)
     expect(webFilesWith('initStaleBuildUpgrade')).toEqual(['main.tsx'])
     expect(code('web/src/main.tsx')).toMatch(/initStaleBuildUpgrade\(\s*\)/)
     expect(webFilesWith('reloadForUpgrade')).toEqual(['components/common/StaleBuildPill.tsx'])
+    expect(stale, 'the old reload, 20 seconds after a page is hidden').not.toMatch(/RELOAD_HIDDEN_TAB|reloadWhenHidden|HIDDEN_GRACE_MS/)
+
+    const rule = code('web/src/utils/self-move.ts')
+    expect(count(rule, /\breload\(\)/g), 'one reload, after every condition').toBe(1)
+    expect(rule).toMatch(/AWAY_MS = 10 \* 60_000/)
+    expect(rule).toMatch(/GAP_MS = 2 \* 60 \* 60_000/)
+    const whyNot = rule.slice(rule.indexOf('const whyNot'), rule.indexOf('const heldBy'))
+    // In view comes first, before anything a later rule may add.
+    expect(whyNot.indexOf("'in view'")).toBeGreaterThan(0)
+    for (const later of ["'hidden too short'", "'turned off'", "'moved lately'", 'd.page.holds()']) expect(whyNot.indexOf(later), later).toBeGreaterThan(whyNot.indexOf("'in view'"))
+    // Asked again after the server answered, and the note of what was on screen is kept before the page goes.
+    const attempt = rule.slice(rule.indexOf('const attempt'), rule.indexOf('const offVisibility'))
+    expect(count(attempt, /whyNot\(\)/g)).toBe(2)
+    expect(attempt.indexOf('d.served()')).toBeLessThan(attempt.lastIndexOf('whyNot()'))
+    expect(attempt.indexOf('SELF_MOVE_NOTE_KEY')).toBeLessThan(attempt.indexOf('d.reload()'))
+    // Nothing of it is a file asked for at the move: beside a restart that fetch fails, and the recovery takes over.
+    for (const f of ['stale-assets', 'self-move', 'self-move-page']) expect(code(`web/src/utils/${f}.ts`), f).not.toMatch(/import\(\s*['"][^'"]*self-move/)
+    expect(stale).toMatch(/import \{ selfMovePage \} from '\.\/self-move-page'/)
+    // What it moved is checked on the page it loaded.
+    expect(count(stale, /checkSelfMove\(/g)).toBe(1)
   })
 
   it('the Mac app on Chromium: under the size that gets a new process, the judge holds every page', () => {

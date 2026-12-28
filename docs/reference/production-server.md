@@ -25,7 +25,7 @@ either: the queue's runner builds it at once, outside the gap, and swaps it unde
 (`scripts/deploy-web.sh`, `scripts/web-swap.mjs`, 2026-11-27: 22% of the deploys that restarted).
 The swap copies the new build into the stage tree the server serves from, additively (an open window
 keeps its old chunks) and index.html last; the server names the new bundle within 60 s and pushes
-`web:bundle`, and each open window says a newer build is there and moves to it at the reader's press (`stale-assets.ts`). Such a commit counts as live
+`web:bundle`, and each open window says a newer build is there and moves to it at the reader's press, or by itself once it was hidden ten minutes (`stale-assets.ts`, `self-move.ts`). Such a commit counts as live
 while production serves that web app: its bundle and the mark the swap leaves (`.walnut-web-swap`, the
 web id, `dq_config_line`, `dq_runtime_same`); a tree unpacked again or a rollback serves the file's own; one that cannot be swapped (no stage tree, a
 bundle that does not match) restarts after the gap. The host servers' Linux files keep the web app
@@ -53,7 +53,15 @@ alarm). After a land, `walnut-cloud live <commit>` says whether production serve
 bundle served (`current`) and on another one (`older`); `webWindows.bundle` is the bundle SERVED.
 `windows` lists each one: `bundle` (its own), `older` (not the one served), `client` (`browser` or
 `mac-app`), `hidden`, and `behindMs`, how long ago it found a newer build (null for a page older than
-the report). Read it before telling the person a web fix is there: a window keeps the build it loaded.
+the report), and `selfMoveOff` (below). Read it before telling the person a web fix is there: a window keeps the build it loaded.
+
+**A hidden window moves itself to the build served** (`web/src/utils/self-move.ts`, 2026-12-28): after
+ten minutes hidden without a break, with nothing unsent, spoken, recorded or open on it and no page
+inside it (a plugin's, a Web view, an HTML file), the server answering with another build right then,
+and at most once in two hours. A window in view never does. Two seconds after it is looked at again it
+checks that each chat's row and each Threads list's card stand where they stood; a row put back
+elsewhere turns this off in that browser for that build, with one error line that names it, and the
+next build tries again. To turn it on by hand: `localStorage.removeItem('walnut.selfMove.off')`.
 
 **Which commit is live: `build.webCommit`, not `build.commit` alone.** `build.commit` is the
 running server's own build. A deploy that changes only the web app swaps the bundle under that

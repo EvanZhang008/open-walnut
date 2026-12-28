@@ -18,7 +18,7 @@ vi.mock('../../../src/web/server.js', () => ({ getSystemHealth: () => ({ claudeC
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ getDaemonPoolStatus: () => [], getConnectedDaemonConnection: () => null }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({}) }))
 vi.mock('../../../src/lib/build-info.js', () => ({ getBuildInfo: () => ({ version: '1.0.0', commit: 'e6a640e73', branch: 'main', builtAt: null, dirty: false }) }))
-const web = vi.hoisted(() => ({ report: null as null | { staticDir: string; bundle: string | null }, windows: [] as Array<{ bundle: string; client: 'browser' | 'mac-app'; hidden: boolean | null; behindMs: number | null }> }))
+const web = vi.hoisted(() => ({ report: null as null | { staticDir: string; bundle: string | null }, windows: [] as Array<{ bundle: string; client: 'browser' | 'mac-app'; hidden: boolean | null; behindMs: number | null; selfMoveOff: boolean | null }> }))
 vi.mock('../../../src/web/routes/config.js', () => ({ getWebAssetsReport: () => web.report }))
 vi.mock('../../../src/web/ws/handler.js', () => ({ webWindowList: () => web.windows }))
 
@@ -29,7 +29,7 @@ const app = express().use('/api/system', systemRouter).use('/api', livenessAlias
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); web.report = null; web.windows = [] })
 /** Windows on `bundle`, `n` of them, as pages that said nothing of themselves yet. */
-const on = (bundle: string, n = 1) => Array.from({ length: n }, () => ({ bundle, client: 'browser' as const, hidden: null, behindMs: null }))
+const on = (bundle: string, n = 1) => Array.from({ length: n }, () => ({ bundle, client: 'browser' as const, hidden: null, behindMs: null, selfMoveOff: null }))
 /** The same windows as the answer lists them. */
 const seen = (windows: Array<Record<string, unknown>>, older: boolean) => windows.map((w) => ({ ...w, older }))
 const staticDir = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'health-web-')); dirs.push(d); return d }
@@ -39,11 +39,11 @@ describe('/api/health names the web app served', () => {
     const d = staticDir()
     fs.writeFileSync(path.join(d, WEB_SWAP_MARKER), '3e17374bdb12\n')
     web.report = { staticDir: d, bundle: '-BsTX2oP' }
-    web.windows = [...on('-BsTX2oP', 2), { bundle: 'Old1abcd', client: 'mac-app', hidden: true, behindMs: 3_600_000 }]
+    web.windows = [...on('-BsTX2oP', 2), { bundle: 'Old1abcd', client: 'mac-app', hidden: true, behindMs: 3_600_000, selfMoveOff: true }]
     for (const p of ['/api/health', '/api/system/health', '/api/version']) {
       const res = await request(app).get(p).expect(200)
       expect(res.body.build, p).toMatchObject({ commit: 'e6a640e73', webCommit: '3e17374bdb12' })
-      expect(res.body.webWindows, p).toEqual({ bundle: '-BsTX2oP', current: 2, older: 1, windows: [...seen(on('-BsTX2oP', 2), false), ...seen([{ bundle: 'Old1abcd', client: 'mac-app', hidden: true, behindMs: 3_600_000 }], true)] })
+      expect(res.body.webWindows, p).toEqual({ bundle: '-BsTX2oP', current: 2, older: 1, windows: [...seen(on('-BsTX2oP', 2), false), ...seen([{ bundle: 'Old1abcd', client: 'mac-app', hidden: true, behindMs: 3_600_000, selfMoveOff: true }], true)] })
     }
   })
 

@@ -1,0 +1,168 @@
+/**
+ * What keeps a hidden page from moving itself, and what counts as having come back where it was
+ * (web/src/utils/self-move-page.ts). The rule around it (when, how often, what a failed check does) is
+ * tests/web/self-move.test.ts; the real page, moved for real, is hidden-page-moves-itself.spec.ts.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils/dictation-live'
+import { SAME_PX, holdsAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
+
+/** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-y stands there. */
+function pageOf(html: string): Document {
+  const { window, document } = parseHTML(`<!DOCTYPE html><html><body>${html}</body></html>`)
+  const proto = window.HTMLElement.prototype
+  const num = (el: Element, name: string) => Number(el.getAttribute(name) ?? 0)
+  Object.defineProperties(proto, {
+    getClientRects: { configurable: true, value(this: Element) { return this.closest('[data-gone]') ? [] : [{}] } },
+    getBoundingClientRect: { configurable: true, value(this: Element) { const top = num(this, 'data-y'), h = Number(this.getAttribute('data-h') ?? 100); return { top, bottom: top + h, height: h, left: 0, right: 100, width: 100 } } },
+    scrollTop: { configurable: true, get(this: Element) { return num(this, 'data-top') } },
+    scrollHeight: { configurable: true, get(this: Element) { return Number(this.getAttribute('data-full') ?? 5000) } },
+    clientHeight: { configurable: true, get() { return 500 } },
+    clientWidth: { configurable: true, get() { return 100 } },
+    paused: { configurable: true, get(this: Element) { return !this.hasAttribute('data-playing') } },
+  })
+  vi.stubGlobal('getComputedStyle', (el: Element) => ({ overflowY: el.hasAttribute('data-box') ? 'auto' : 'visible' }))
+  return document as unknown as Document
+}
+beforeEach(() => { vi.stubGlobal('CSS', { escape: (x: string) => x }); vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} }) })
+afterEach(() => { vi.unstubAllGlobals() })
+
+const QUIET = `
+  <div class="sidebar" data-top="40"></div>
+  <div id="home-task-navigation"><div class="home-navigation-scroll" data-top="300"></div></div>
+  <div class="session-panel" data-session-id="s1">
+    <div class="session-history" data-box data-top="900"><div data-message-id="m1" data-y="-20"><pre data-top="50"></pre></div></div>
+    <div class="chat-input-container"><textarea></textarea></div>
+    <div data-box data-top="700"><div data-testid="org-threads" data-threads-node="n1"><ul><li data-thread-id="t1"></li></ul></div></div>
+  </div>
+  <div role="dialog" data-gone></div>`
+
+describe('what keeps a hidden page from moving itself', () => {
+  it('nothing does on a quiet page: chats and lists read away from their ends come back by themselves', () => {
+    expect(holdsAt(pageOf(QUIET))).toBeNull()
+  })
+
+  it.each([
+    ['words in a composer, a kept draft included', '<div class="chat-input-container"><textarea>half a thought</textarea></div>', 'words not sent or not saved'],
+    ['words in a card\'s reply box', '<li data-thread-id="t1"><textarea data-draft-key="draft:thread-follow:t1">yes, but</textarea></li>', 'words not sent or not saved'],
+    ['an attached picture', '<div class="chat-input-container"><div class="chat-image-previews" data-kept="true"><div class="chat-image-preview"></div></div></div>', 'words not sent or not saved'],
+    ['a file with changes not saved', '<span class="fv-dirty-dot"></span>', 'words not sent or not saved'],
+    ['a note being saved', '<span class="notes-save-status saving"></span>', 'words not sent or not saved'],
+    ['a note that could not be saved', '<span class="notes-save-status error"></span>', 'words not sent or not saved'],
+    ['a picture with no words in a card\'s reply, a comment, an answer or the quick bar', '<li data-thread-id="t1"><textarea data-draft-key="draft:thread-reply:t1"></textarea><div class="chat-image-previews picture-strip"><div class="chat-image-preview"><button class="chat-image-remove"></button></div></div></li>', 'words not sent or not saved'],
+    ['a login half filled in, the empty password field next', '<form><input value="Garden shop"><input type="text" value="fern" data-no-draft="secret"><input type="password" value="" data-no-draft="secret"></form>', 'words not sent or not saved'],
+    ['a page of a plugin', '<iframe class="plugin-app-iframe" src="/x"></iframe>', 'a page inside this one'],
+    ['a session\'s Web view, kept behind another view', '<div data-gone><iframe class="session-web-iframe" src="/x"></iframe></div>', 'a page inside this one'],
+    ['an HTML file', '<iframe class="fv-html-preview" src="/x"></iframe>', 'a page inside this one'],
+    ['a sound or a video playing', '<audio data-playing></audio>', 'something is playing'],
+    ['a dialog', '<div role="dialog"></div>', 'a dialog or a menu is open'],
+    ['a menu', '<div role="menu"></div>', 'a dialog or a menu is open'],
+    ['a full screen with no place kept for it', '<div class="open-walnut-fullscreen"></div>', 'a full screen that does not come back'],
+    ['a file read half way', '<div class="file-content" data-top="400"></div>', 'a scrolled place that does not come back'],
+  ])('%s', (_name, html, why) => {
+    expect(holdsAt(pageOf(QUIET + html))).toBe(why)
+  })
+
+  it('a search, a picker\'s query, a saved field, a box that cannot be typed in and a picture already sent hold nothing', () => {
+    expect(holdsAt(pageOf(`${QUIET}<input type="search" value="beans"><input data-no-draft="search" value="beans"><input data-no-draft="picker" value="oak">
+      <input data-walnut-saved="" value="Garden"><input readonly value="copied"><input disabled value="off"><input type="checkbox" value="on">
+      <div class="chat-image-previews picture-strip"><div class="chat-image-preview"></div></div>`))).toBeNull()
+  })
+
+  it('words the page only shows are nobody\'s draft, and the phone\'s closed drawer is no dialog', () => {
+    expect(holdsAt(pageOf(`${QUIET}<textarea data-walnut-saved="">the title as it is saved</textarea><aside role="dialog" aria-modal="false"></aside>`))).toBeNull()
+  })
+
+  it.each([['voice mode open or the camera on', holdCapture], ['a dictation', holdDictationMic], ['a take still being heard', holdLiveTake]])('%s, until it ends', (_name, hold) => {
+    const release = hold()
+    expect(holdsAt(pageOf(QUIET))).toMatch(/voice or a recording|words not sent/)
+    release()
+    expect(holdsAt(pageOf(QUIET))).toBeNull()
+  })
+
+  it('voice mode says it is open for as long as it is, and the camera for as long as its panel is up', () => {
+    const read = (f: string) => readFileSync(join(__dirname, '../../web/src', f), 'utf8')
+    expect(read('hooks/useVoiceConversation.ts')).toMatch(/const voiceOpen = state !== null \|\| opening;\s+useEffect\(\(\) => \(voiceOpen \? holdCapture\(\) : undefined\), \[voiceOpen\]\)/)
+    expect(read('components/chat/camera/CameraDock.tsx')).toContain('useEffect(holdCapture, [])')
+  })
+})
+
+describe('what counts as having come back', () => {
+  interface Card { id: string; y: number; h?: number }
+  interface Shape { top?: number; full?: number; cards?: Card[]; view?: string; soon?: boolean; chat?: { top?: number; full?: number; rows: Card[] } | null; tools?: string; panel?: string; more?: string }
+  const row = (kind: 'card' | 'row') => (c: Card) => (kind === 'card'
+    ? `<li class="org-thread" data-thread-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}"></li>`
+    : `<p data-message-id="${c.id}" data-y="${c.y}" data-h="${c.h ?? 100}"></p>`)
+  const THREADS = '<button data-header-id="threads" aria-pressed="true"></button>'
+  /** Home with one session: its chat and its Threads list, both read away from their ends. t1 is cut by the list's top edge; t2 is the card he reads. */
+  const home = (x: Shape = {}): Document => pageOf(`<div class="session-panel" data-session-id="${x.panel ?? 's1'}">${x.tools ?? THREADS}
+    ${x.chat === null ? '' : `<div class="session-history" data-box data-h="500" data-top="${x.chat?.top ?? 900}" data-full="${x.chat?.full ?? 5000}">${(x.chat?.rows ?? [{ id: 'm4', y: -30 }, { id: 'm5', y: 120 }]).map(row('row')).join('')}</div>`}
+    <div data-box data-h="500" data-top="${x.top ?? 3000}" data-full="${x.full ?? 5000}"><div data-testid="org-threads" data-threads-node="n1"><button data-testid="${x.view ?? 'org-threads-view-list'}" aria-pressed="true"></button>
+      <ul>${(x.cards ?? [{ id: 't1', y: -60 }, { id: 't2', y: 48, h: 300 }]).map(row('card')).join('')}${x.soon ? '<li class="is-soon"></li>' : ''}</ul></div></div></div>${x.more ?? ''}`)
+  const judged = (was: PageLook, now: Shape) => movedFrom(was, home(now), '/')
+  const before = (x: Shape = {}): PageLook => lookAt(home(x), '/')
+
+  it('reads the card and the chat row he reads, not the card cut by the top edge', () => {
+    const look = before()
+    expect(look.lists['n1@s1']).toEqual({ view: 'org-threads-view-list', row: { id: 't2', offset: 48, from: 't1' } })
+    expect(look.chats['s1#0']!.rows.map((r) => [r.id, r.top])).toEqual([['m4', -30], ['m5', 120]])
+    expect(look.panels).toEqual({ s1: 'threads' })
+  })
+
+  it('everything where it stood, to a few pixels', () => {
+    expect(judged(before(), {})).toBeNull()
+    expect(judged(before(), { cards: [{ id: 't2', y: 48 + SAME_PX }] })).toBeNull()
+    expect(judged(before(), { chat: { rows: [{ id: 'm4', y: -30 + SAME_PX }] } })).toBeNull()
+  })
+
+  // 2026-12-28, a review: each of these read as lost, and one was enough to turn the move off for good.
+  it.each<[string, Shape, Shape?]>([
+    ['the cut card above it folded', { cards: [{ id: 't1', y: 8, h: 30 }, { id: 't2', y: 48 }] }],
+    ['the cut card above it grew by a reply', { cards: [{ id: 't1', y: -400, h: 440 }, { id: 't2', y: 48 }] }],
+    ['the card he reads grew or folded under its head', { cards: [{ id: 't1', y: -60 }, { id: 't2', y: 48, h: 40 }] }],
+    ['the order changed around the card he reads', { cards: [{ id: 't9', y: -60 }, { id: 't2', y: 48 }, { id: 't1', y: 400 }] }],
+    ['the task was watched from the phone', { tools: `${THREADS}<button data-header-id="watch" aria-pressed="true"></button>` }],
+    ['the task was unwatched by an agent', {}, { tools: `${THREADS}<button data-header-id="watch" aria-pressed="true"></button>` }],
+    ['a view opened beside what was open', { tools: `${THREADS}<button data-header-id="board" aria-pressed="true"></button>` }],
+    ['a chat at its end is at its end, new lines and all', { chat: { top: 4500, rows: [{ id: 'm12', y: 300 }] } }, { chat: { top: 4500, rows: [{ id: 'm9', y: 200 }] } }],
+    ['a list at its top is at its top, a new card and all', { top: 0, cards: [{ id: 't9', y: 0 }, { id: 't1', y: 110 }] }, { top: 0, cards: [{ id: 't1', y: 0 }] }],
+  ])('%s: nothing of his place moved', (_name, now, was = {}) => {
+    expect(judged(before(was), now)).toBeNull()
+  })
+
+  it.each<[string, string, Shape, Shape?]>([
+    ['his session was closed', 'session panel', { panel: 's2' }],
+    ['the chat is not drawn yet', 'chat', { chat: null }],
+    ['every row he read was folded away', 'chat row', { chat: { rows: [{ id: 'm40', y: 10 }] } }],
+    ['the card he read is gone, the list where it was', 'thread card', { cards: [{ id: 't1', y: -60 }, { id: 't3', y: 48 }] }],
+    ['cards still to be drawn', 'thread card', { cards: [{ id: 't2', y: 300 }], soon: true }],
+    ['the view was chosen in another window', 'threads view', { view: 'org-threads-view-time' }],
+    ['the header has no room for the tool now', 'panel view', { tools: '' }],
+  ])('%s: it says it does not know, and nothing is lost', (_name, part, now, was = {}) => {
+    expect(judged(before(was), now)).toEqual({ part, lost: false })
+  })
+
+  it.each<[string, Shape]>([
+    ['thread card', { cards: [{ id: 't1', y: -60 }, { id: 't2', y: 90 }] }],
+    ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }] }],
+    ['chat row', { chat: { rows: [{ id: 'm4', y: 90 }] } }],
+    ['chat row', { chat: { top: 4500, rows: [{ id: 'm4', y: -300 }, { id: 'm12', y: 300 }] } }],
+    ['panel view', { tools: '<button data-header-id="threads" aria-pressed="false"></button>' }],
+  ])('put back elsewhere, the %s is lost', (part, now) => {
+    expect(judged(before(), now)).toEqual({ part, lost: true })
+  })
+
+  it('a loss is said over what is not known beside it, and another page is lost', () => {
+    expect(judged(before(), { view: 'org-threads-view-time', chat: { rows: [{ id: 'm4', y: 90 }] } })).toEqual({ part: 'chat row', lost: true })
+    expect(movedFrom(before(), home(), '/org')).toEqual({ part: 'page', lost: true })
+  })
+
+  it('a full screen another window left is not lost; one still kept and not drawn is', () => {
+    const was: PageLook = { ...before(), full: 'home|s1' }
+    expect(movedFrom(was, home(), '/')).toEqual({ part: 'full screen', lost: false })
+    expect(movedFrom(was, home({ more: '<div class="open-walnut-fullscreen"></div>' }), '/')).toBeNull()
+  })
+})

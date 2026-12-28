@@ -74,6 +74,20 @@ export function holdDictationMic(): () => void {
 /** A dictation has the microphone now, somewhere on this page. */
 export const dictationMicOpen = (): boolean => mics.size > 0;
 
+/**
+ * What runs on this page and ends with it, with nothing of it to be lost: voice mode open (nobody
+ * speaking, or Walnut reading), a camera recording with no sound. A reload the reader asks for goes
+ * on; a page that would move itself waits (self-move-page.ts).
+ */
+const captures = new Set<symbol>();
+export function holdCapture(): () => void {
+  const id = Symbol('capture');
+  captures.add(id);
+  return () => { captures.delete(id); };
+}
+/** Voice mode, a dictation, a take still being heard or a recording: something of these runs on this page. */
+export const captureRunning = (): boolean => captures.size > 0 || mics.size > 0 || live.size > 0;
+
 /** Told when a dictation starts or ends anywhere on the page, and when one opens or closes its microphone. */
 export function onDictationChange(fn: () => void): () => void {
   listeners.add(fn);

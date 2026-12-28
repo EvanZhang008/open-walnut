@@ -52,10 +52,11 @@ import { isTimeWay, type TimeWay } from './thread-time-model';
 import { TimeWayMenu } from './TimeWayMenu';
 import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
-import { enteringNow, firstShown, inFamilies, parentsHere, restoredTop, rowCard, rowReadIn, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { enteringNow, inFamilies, parentsHere, restoredTop, rowCard, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
 import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
-import { CARD_HEAD, askThreadFocus, endThreadFocus, barEndOf, threadFocusAsk, whileSettling } from './thread-focus';
+import { READ_BY, ownerOfRow, rowRead } from './thread-row-read';
+import { CARD_HEAD, askThreadFocus, endThreadFocus, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
 // The Tree's hint, indent and named parents (org-requests.css).
@@ -136,43 +137,6 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
 
 /** How far the list's own top stands from the top of the box it scrolls in, in px (negative once it is scrolled): a view's place, as he sees it. */
 const listTopIn = (box: Element, list: Element | null): number => (list ? list.getBoundingClientRect().top - box.getBoundingClientRect().top : 0);
-
-/**
- * Every row of the list `root` that is a thread's card, title or folded line, in the order drawn:
- * never a Watching copy, a list drawn inside a card, or a merged record's line (it takes no place in
- * the staged drawing, cards-soon.tsx, so the list cannot come back at it).
- */
-const CARD_ROWS = 'li.org-thread[data-thread-id]:not([data-copy]):not(.is-merged), li.org-thread-folded[data-thread-id]:not([data-copy])';
-/** The task below a row's record is from (a thread moved down keeps a pointer here under the same id). */
-const ownerOfRow = (el: Element): string | undefined => el.getAttribute('data-owner') ?? undefined;
-const cardRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((el) => el.closest('[data-testid="org-threads"]') === root);
-
-/** The items of Time by conversation (ThreadTimeList.tsx), in the order drawn: each named by its own id. */
-const itemRowsOf = (root: Element): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>('.thread-time-item[data-group]'));
-/**
- * What he reads by in `view`: its cards (the Tree's rows are the cards' folded lines, so the same
- * rows), or its conversations. The Tree's place at rest is a row too, as the List's is a card: read
- * as the list's pixels only, a Tree whose rows above came back taller or shorter after a reload
- * stood 342 px from the row he read (2026-12-24, a list of 400 threads). A row he pressed is still
- * the row his leave is read by (readPlace).
- */
-const READ_BY: Record<PlacedView, { rows: (root: Element) => HTMLElement[]; id: string }> = {
-  list: { rows: cardRowsOf, id: 'data-thread-id' }, tree: { rows: cardRowsOf, id: 'data-thread-id' }, 'time-thread': { rows: cardRowsOf, id: 'data-thread-id' }, 'time-conversation': { rows: itemRowsOf, id: 'data-group' },
-};
-
-/** The row he reads in `view` of the list `root` (rowReadIn), below its bar row, with how far its top stands from `edge` (the box's top; `end`: its bottom). */
-function rowRead(view: PlacedView, root: Element, edge: number, end: number): ViewPlace['row'] | null {
-  const by = READ_BY[view];
-  const below = barEndOf(root) ?? edge;
-  const rows = by.rows(root).map((el) => { const r = el.getBoundingClientRect(); return { el, id: el.getAttribute(by.id)!, owner: ownerOfRow(el), top: r.top, bottom: r.bottom }; });
-  // One he is writing in, its top in view, is the one he reads: another in view may come back shorter, and its field would move. In the Time
-  // view its top may be above the view too (a decision taller than a phone's pane).
-  const inTime = view.startsWith('time-');
-  const writes = rows.find((r) => (inTime ? r.bottom > below : r.top >= below - 1) && r.top < end && [...r.el.querySelectorAll('textarea')].some((f) => f.value.trim()));
-  const row = writes ?? rowReadIn(rows, below, end);
-  const from = firstShown(rows, below);
-  return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}), ...(from && from !== row ? { from: from.id } : {}) } : null;
-}
 
 /** The Tree's row that took him away: its record, and the row pressed. */
 interface RowLeft { id: string; owner?: string; key: Element | null }

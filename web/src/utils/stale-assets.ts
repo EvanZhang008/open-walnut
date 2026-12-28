@@ -33,26 +33,29 @@
  * tab loads its own build's chunks instead of failing, and the reload is left
  * for a tab older than what the server keeps.
  *
- * A newer build alone never reloads the page: a reload loses the reader's place
- * in a long list, so the build is only told. `initStaleBuildUpgrade` compares
- * the bundle this tab runs with the one the server serves (after the start,
- * after a reconnect or the server's `web:bundle` push, and every ten minutes
- * while visible). When they still differ three minutes later,
- * `subscribeStaleBuild` publishes the drift, `StaleBuildPill` shows "Walnut
- * updated · Reload", and `reloadForUpgrade()` is the reload the reader asked
- * for. Saying nothing was a bug of its own: on 2026-09-09 a window ran a bundle
- * from six deploys earlier all evening and rendered new wire formats wrong. The
- * reload of a hidden tab this file once made is off (RELOAD_HIDDEN_TAB), and
- * the Mac app's shells load nothing for a newer build either
- * (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts). One
- * exception stands: the Mac app on WebKit loads the console again in its open
- * page when a server it owns restarts (desktop/main.swift loadWebUI).
+ * A newer build alone never reloads a page someone may be reading: a reload loses the reader's place,
+ * so the build is told. `initStaleBuildUpgrade` compares the bundle this tab runs with the one the
+ * server serves (after the start, after a reconnect or the server's `web:bundle` push, and every ten
+ * minutes while visible). When they still differ three minutes later, `subscribeStaleBuild` publishes
+ * the drift, `StaleBuildPill` shows "Walnut updated · Reload", and `reloadForUpgrade()` is the reload
+ * the reader asked for. Saying nothing was a bug of its own: on 2026-09-09 a window ran a bundle from
+ * six deploys earlier all evening and rendered new wire formats wrong.
+ *
+ * Telling was not enough either: on 2026-12-28 a window ran one build through 46 deploys. A page that
+ * has been hidden for ten minutes with nothing going on in it moves itself, at most once in two hours,
+ * and checks that it came back where it was: self-move.ts holds that rule, whole; this file only tells
+ * it what the server serves. The Mac app's shells load nothing for a newer build
+ * (desktop/WebContentPolicy.swift, desktop/electron/src/page-rules.ts). One exception stands: the Mac
+ * app on WebKit loads the console again in its open page when a server it owns restarts
+ * (desktop/main.swift loadWebUI).
  */
 import { runningBundleId } from './running-bundle';
 import { bootGuard } from './boot-guard';
 import { log } from '@/utils/log';
 import { beaconFlush } from '@/utils/browser-logger';
 import { listUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
+import { checkSelfMove, createSelfMove, type CheckDeps, type SelfMove, type SelfMoveDeps } from './self-move';
+import { selfMovePage } from './self-move-page';
 
 const RELOAD_LOG_KEY = 'open-walnut-stale-asset-reloads';
 /** Reloads allowed inside RELOAD_WINDOW_MS before we stop trying. */
@@ -66,21 +69,6 @@ const RETRY_MS = 10_000;
  * hammering it with its own boot fetches.
  */
 const RECONNECT_SETTLE_MS = 5_000;
-/**
- * A tab must stay hidden this long before a drift reload: a quick ⌘-tab away
- * and back is not "nobody is looking".
- */
-const HIDDEN_GRACE_MS = 20_000;
-/**
- * Whether a hidden tab moves itself onto a newer build. Off: a reload takes more than typed text
- * with it (where each list was scrolled, what was open, what a press greyed in place), and with a
- * deploy every quarter of an hour the page reloaded at nearly every switch to another app (54
- * reloads of one tab in a day), so the reader came back to a list at its top. The tab keeps its
- * build; `StaleBuildPill` says a newer one is there and the reload is the reader's own press. A
- * tab whose own files are gone still recovers (`initStaleAssetRecovery`). On again only once a
- * reload puts the page back as it was.
- */
-const RELOAD_HIDDEN_TAB = false;
 /**
  * How long drift must PERSIST before we tell the human about it: not in the
  * very seconds a deploy lands, and short enough that an evening on a stale
@@ -120,6 +108,12 @@ export interface StaleAssetDeps {
   reload: () => void;
   /** True while a reload would destroy unsaved text. */
   hasUnsaved: () => boolean;
+  /** True while the page is not on screen. */
+  hidden: () => boolean;
+  /** Why the page may not be loaded again by itself, hidden as it is (self-move-page.ts); null: nothing would be lost. */
+  holds: () => string | null;
+  /** The server answers right now: a page loaded again without it ends on the browser's error page. */
+  answers: () => Promise<boolean>;
   /** Where `vite:preloadError` is dispatched (window in the browser). */
   target: EventTargetLike;
   /** Schedule the re-check for a deferred reload; returns its canceller. */
@@ -162,6 +156,9 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
     now: deps?.now ?? Date.now,
     reload: deps?.reload ?? reloadWithLogs,
     hasUnsaved: deps?.hasUnsaved ?? (() => hasUnsavedWork()),
+    hidden: deps?.hidden ?? (() => document.visibilityState === 'hidden'),
+    holds: deps?.holds ?? (() => selfMovePage.holds()),
+    answers: deps?.answers ?? (() => fetchServedBundle().then((served) => served !== null)),
     target: deps?.target ?? window,
     refresh: deps?.refresh ?? (() => bootGuard().refreshFailed()),
     retry: deps?.retry ?? ((check) => {
@@ -207,39 +204,52 @@ export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' 
 /**
  * Wire the recovery. Returns a teardown so tests (and any host that unmounts
  * the app) can detach it.
+ *
+ * In view the page is never loaded again by itself: the part that did not come says so where it
+ * would stand (RegionErrorBoundary) and the notice has the reload. Hidden, it is, once nothing on it
+ * would be lost and the server answers. The one load again in view is the start's own, at the moment
+ * the start ends with a file missing (`starting`): the page has only just come up.
  */
 export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => void {
-  const { session, now, reload, hasUnsaved, target, retry, refresh } = resolveDeps(deps);
+  const { session, now, reload, hasUnsaved, hidden, holds, answers, target, retry, refresh } = resolveDeps(deps);
   let cancelRetry: (() => void) | null = null;
-  let refreshing = false;
+  let trying = false;
 
   const stopRetrying = () => { cancelRetry?.(); cancelRetry = null; };
 
-  const defer = () => {
-    // Deferred, not cancelled: poll for the moment the draft is gone.
-    if (!cancelRetry) cancelRetry = retry(attempt);
+  const later = () => {
+    // Deferred, not cancelled: poll for the moment nothing holds it.
+    if (!cancelRetry) cancelRetry = retry(() => attempt(false));
   };
-  const attempt = () => {
-    if (refreshing) return;
-    if (hasUnsaved()) { defer(); return; }
+  const load = () => {
+    const verdict = recordStaleReload({ session, now });
+    if (verdict === 'give-up') {
+      log.error('assets', 'stale build assets keep failing — not reloading again', { maxReloads: MAX_RELOADS });
+      return;
+    }
+    if (verdict === 'uncounted') {
+      log.error('assets', 'this tab cannot keep the count of its reloads (its storage refuses the write): not reloading');
+      return;
+    }
+    log.warn('assets', 'reloading to pick up the current build');
+    reload();
+  };
+  const attempt = (starting: boolean) => {
+    if (trying) return;
+    const held = () => (starting ? hasUnsaved() : !hidden() || holds() !== null);
+    if (held()) { later(); return; }
     stopRetrying();
-    // The files that failed are asked for first (they take a moment to come): the unsaved-text
-    // rule is checked again after, so nothing typed meanwhile is lost to the reload.
-    refreshing = true;
+    // The files that failed are asked for first (they take a moment to come): the rule is checked
+    // again after each wait, so nothing typed meanwhile is lost, and a reader back meanwhile reads on.
+    trying = true;
+    const end = (up: boolean) => {
+      trying = false;
+      if (!up || held()) { later(); return; }
+      load();
+    };
     void refresh().catch(() => undefined).then(() => {
-      refreshing = false;
-      if (hasUnsaved()) { defer(); return; }
-      const verdict = recordStaleReload({ session, now });
-      if (verdict === 'give-up') {
-        log.error('assets', 'stale build assets keep failing — not reloading again', { maxReloads: MAX_RELOADS });
-        return;
-      }
-      if (verdict === 'uncounted') {
-        log.error('assets', 'this tab cannot keep the count of its reloads (its storage refuses the write): not reloading');
-        return;
-      }
-      log.warn('assets', 'reloading to pick up the current build');
-      reload();
+      if (starting || held()) { end(true); return; }
+      void answers().catch(() => false).then(end);
     });
   };
 
@@ -253,9 +263,9 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     const payload = (e as Event & { payload?: unknown }).payload;
     log.warn('assets', 'chunk from a previous build failed to load (a deploy replaced it)', {
       error: String((payload as Error | undefined)?.message ?? payload ?? ''),
-      deferred: hasUnsaved(),
+      deferred: !hidden() || hasUnsaved(),
     });
-    attempt();
+    attempt(false);
   };
 
   // The start's guard hands over a file that never came: a stylesheet after its retries, or a chunk
@@ -265,9 +275,9 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     log.warn('assets', 'a file of the app did not load (a deploy may have replaced it)', {
       href: String(detail?.href ?? ''),
       during: detail?.during ?? 'use',
-      deferred: hasUnsaved(),
+      deferred: (detail?.during !== 'start' && !hidden()) || hasUnsaved(),
     });
-    attempt();
+    attempt(detail?.during === 'start');
   };
 
   target.addEventListener('vite:preloadError', onPreloadError);
@@ -352,23 +362,17 @@ export interface StaleBuildUpgradeDeps {
   running: () => string | null;
   /** Bundle the server serves now; null = unknown / request failed. */
   served: () => Promise<string | null>;
-  /** True while the tab is not on screen. */
+  /** True while the tab is not on screen: the ten minute check skips it. */
   hidden: () => boolean;
   /** Subscribe to reconnects and the server's web:bundle push; returns the unsubscribe. */
   onReconnect: (cb: () => void) => () => void;
-  /** Subscribe to visibility changes; returns the unsubscribe. */
-  onVisibility: (cb: () => void) => () => void;
   setTimeout: (fn: () => void, ms: number) => unknown;
   clearTimeout: (id: unknown) => void;
-  /** True while a reload would destroy unsaved text. */
-  hasUnsaved: () => boolean;
-  reload: () => void;
-  session: Storage;
   now: () => number;
   /** How long drift must persist before the human is told. */
   promptDelayMs: number;
-  /** Whether a hidden tab reloads itself onto the newer build (RELOAD_HIDDEN_TAB). */
-  reloadWhenHidden: boolean;
+  /** The one rule that may move a hidden page, told what the server serves (self-move.ts). */
+  move: SelfMove;
   /** Publish (or retract, with null) the drift. Defaults to the module store. */
   onPrompt: (state: StaleBuildState | null) => void;
   /** When the drift was first found (null: gone), at once and not after the prompt's wait. */
@@ -378,25 +382,52 @@ export interface StaleBuildUpgradeDeps {
 function resolveUpgradeDeps(deps?: Partial<StaleBuildUpgradeDeps>): StaleBuildUpgradeDeps {
   return {
     promptDelayMs: deps?.promptDelayMs ?? STALE_VISIBLE_PROMPT_MS,
-    reloadWhenHidden: deps?.reloadWhenHidden ?? RELOAD_HIDDEN_TAB,
     onPrompt: deps?.onPrompt ?? setStaleBuild,
     onBehind: deps?.onBehind ?? setBehindSince,
     running: deps?.running ?? (() => runningBundleId()),
     served: deps?.served ?? fetchServedBundle,
     hidden: deps?.hidden ?? (() => document.visibilityState === 'hidden'),
     onReconnect: deps?.onReconnect ?? subscribeReconnect,
-    onVisibility: deps?.onVisibility ?? ((cb) => {
-      document.addEventListener('visibilitychange', cb);
-      return () => document.removeEventListener('visibilitychange', cb);
-    }),
     setTimeout: deps?.setTimeout ?? ((fn, ms) => window.setTimeout(fn, ms)),
     clearTimeout: deps?.clearTimeout ?? ((id) => window.clearTimeout(id as number)),
-    hasUnsaved: deps?.hasUnsaved ?? (() => hasUnsavedWork()),
-    reload: deps?.reload ?? reloadWithLogs,
-    session: deps?.session ?? tabSession(),
     now: deps?.now ?? Date.now,
+    move: deps?.move ?? createSelfMove(pageMoveDeps()),
   };
 }
+
+/**
+ * The page as self-move.ts sees it. Its part of the DOM (self-move-page.ts) is in the entry, never a
+ * chunk asked for at the move: beside a restart that one fetch fails, and a failed chunk is what the
+ * recovery above loads the page again for (2026-12-28, a review).
+ */
+function pageMoveDeps(): SelfMoveDeps & CheckDeps {
+  return {
+    hidden: () => document.visibilityState === 'hidden',
+    onVisibility: (cb) => {
+      document.addEventListener('visibilitychange', cb);
+      return () => document.removeEventListener('visibilitychange', cb);
+    },
+    onInput: (cb) => {
+      const types = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+      for (const type of types) window.addEventListener(type, cb, { capture: true, passive: true });
+      return () => { for (const type of types) window.removeEventListener(type, cb, { capture: true }); };
+    },
+    now: Date.now,
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id as number),
+    session: () => window.sessionStorage,
+    local: () => window.localStorage,
+    served: fetchServedBundle,
+    page: selfMovePage as SelfMoveDeps['page'],
+    running: () => runningBundleId(),
+    count: () => recordStaleReload(),
+    reload: reloadWithLogs,
+    say: (level, line, data) => log[level]('assets', line, data),
+  };
+}
+
+/** On a page that moved itself: does it stand as it stood (self-move.ts)? */
+export const initSelfMoveCheck = (): (() => void) => checkSelfMove(pageMoveDeps());
 
 async function fetchServedBundle(): Promise<string | null> {
   // Lazy import: this module is loaded before React mounts, and the API client
@@ -428,28 +459,19 @@ function subscribeReconnect(cb: () => void): () => void {
  *   start, reconnect → settle ─┐
  *   every 10 min ──────────────┴→ bundles differ?
  *     no  → disarm everything, retract the prompt
- *     yes → if the drift is still there 3 min later, tell the human
- *           only with `reloadWhenHidden` (off, RELOAD_HIDDEN_TAB):
- *             hidden now? reload (unsaved-gated, rate-limited)
- *             visible?   wait for the tab to be hidden HIDDEN_GRACE_MS, then the same
+ *     yes → tell the rule that may move a hidden page, at once (self-move.ts)
+ *           if the drift is still there 3 min later, tell the human
  *
- * Any unknown (either bundle null) means "change nothing": a reload on a guess
- * is exactly the bug this file exists to prevent, and a transient fetch failure
- * must not cancel an upgrade that was already armed.
- *
- * The prompt is armed whatever the visibility. Where the hidden reload is on, it
- * takes the timer with it (the page goes away long before 3 min), and what
- * survives to fire the prompt is a tab that could not be healed silently:
- * visible for hours, or hidden with unsaved text, or past its reload budget.
+ * Any unknown (either bundle null) means "change nothing": a transient fetch failure
+ * must neither retract a notice nor end a wait under way. The prompt is armed whatever
+ * the visibility: a page that does not move itself has it when it is shown.
  */
 export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): () => void {
   const d = resolveUpgradeDeps(deps);
   let settleTimer: unknown = null;
-  let graceTimer: unknown = null;
   let promptTimer: unknown = null;
   let periodicTimer: unknown = null;
   let refetchTimer: unknown = null;
-  let offVisibility: (() => void) | null = null;
   let checking = false;
   /** Latest known drift, from the moment it appears until it is gone. */
   let drift: StaleBuildState | null = null;
@@ -458,9 +480,6 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
   let lastFetchAt = 0;
   /** The last read failed (its warning is said once, not every minute). */
   let unread = false;
-
-  const clearGrace = () => { if (graceTimer != null) { d.clearTimeout(graceTimer); graceTimer = null; } };
-  const disarm = () => { clearGrace(); offVisibility?.(); offVisibility = null; };
 
   const publish = (state: StaleBuildState | null) => {
     published = state != null;
@@ -487,38 +506,6 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
       promptTimer = null;
       if (drift) publish(drift);
     }, d.promptDelayMs);
-  };
-
-  const tryReload = (served: string, running: string) => {
-    if (!d.hidden()) return false;
-    if (d.hasUnsaved()) {
-      log.info('assets', 'newer build on the server; tab is hidden but has unsaved text — not reloading', { running, served });
-      return false;
-    }
-    const verdict = recordStaleReload({ session: d.session, now: d.now });
-    if (verdict !== 'reload') {
-      log.error('assets', verdict === 'give-up'
-        ? 'stale build keeps coming back after reload — not reloading again'
-        : 'this tab cannot keep the count of its reloads (its storage refuses the write): not reloading', { running, served });
-      return true; // stop trying either way
-    }
-    log.warn('assets', 'reloading hidden tab onto the current build', { running, served });
-    d.reload();
-    return true;
-  };
-
-  const armForHidden = (served: string, running: string) => {
-    disarm();
-    const onChange = () => {
-      clearGrace();
-      if (!d.hidden()) return;
-      graceTimer = d.setTimeout(() => {
-        graceTimer = null;
-        if (tryReload(served, running)) disarm();
-      }, HIDDEN_GRACE_MS);
-    };
-    offVisibility = d.onVisibility(onChange);
-    onChange();
   };
 
   /**
@@ -549,11 +536,9 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
       // cancel a pending upgrade, nor claim the tab is current.
       if (!served) { askAgainLater(); return; }
       unread = false;
-      if (served === running) { disarm(); clearPrompt(); return; }
+      if (served === running) { d.move.current(); clearPrompt(); return; }
       log.info('assets', 'server serves a newer build than this tab runs', { running, served, hidden: d.hidden() });
-      // A tab that is hidden right now gets the same grace as one that hides
-      // later: a reconnect can land mid ⌘-tab, seconds before the user is back.
-      if (d.reloadWhenHidden) armForHidden(served, running);
+      d.move.behind(running);
       armPrompt({ running, served });
     } catch (err) {
       // Said once per run of failed reads: the ask repeats every minute while the server is away.
@@ -590,7 +575,7 @@ export function initStaleBuildUpgrade(deps?: Partial<StaleBuildUpgradeDeps>): ()
     settleTimer = null;
     periodicTimer = null;
     refetchTimer = null;
-    disarm();
+    d.move.stop();
     clearPrompt();
   };
 }

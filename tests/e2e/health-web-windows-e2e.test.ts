@@ -68,15 +68,16 @@ describe('the web windows by bundle', () => {
     const s = await connect('?bundle=Behind12&client=mac')
     await until(() => !!mine())
     // A page older than the report: nothing is made up for it.
-    expect(mine()).toEqual({ bundle: 'Behind12', client: 'mac-app', hidden: null, behindMs: null })
-    s.send(JSON.stringify({ type: 'req', id: 'w1', method: 'window-state', payload: { hidden: true, behindMs: 60_000 } }))
+    expect(mine()).toEqual({ bundle: 'Behind12', client: 'mac-app', hidden: null, behindMs: null, selfMoveOff: null })
+    s.send(JSON.stringify({ type: 'req', id: 'w1', method: 'window-state', payload: { hidden: true, behindMs: 60_000, selfMoveOff: true } }))
     await until(() => mine()?.hidden === true)
     expect(mine()!.behindMs).toBeGreaterThanOrEqual(60_000)
     expect(mine()!.behindMs).toBeLessThan(120_000)
+    expect(mine()!.selfMoveOff).toBe(true)
     // Back on screen and on the build served; an age that is no age is none.
-    s.send(JSON.stringify({ type: 'req', id: 'w2', method: 'window-state', payload: { hidden: false, behindMs: -5 } }))
+    s.send(JSON.stringify({ type: 'req', id: 'w2', method: 'window-state', payload: { hidden: false, behindMs: -5, selfMoveOff: false } }))
     await until(() => mine()?.hidden === false)
-    expect(mine()).toEqual({ bundle: 'Behind12', client: 'mac-app', hidden: false, behindMs: null })
+    expect(mine()).toEqual({ bundle: 'Behind12', client: 'mac-app', hidden: false, behindMs: null, selfMoveOff: false })
   })
 
   it('/api/health names the web app served (build.webCommit) beside the server build', async () => {

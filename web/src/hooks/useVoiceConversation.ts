@@ -55,7 +55,7 @@ import { takeUpUnheard, unheardTakes, VOICE_SURFACE, type Unheard } from '../voi
 import { unsentLines, type UnsentLine, type UnsentLineText } from '../voice/unsent-lines';
 import { blobToBase64 } from '../utils/blob-base64';
 import { deadlineSignal } from '../utils/deadline-signal';
-import { dictationMicOpen, holdLiveTake, onDictationChange } from '../utils/dictation-live';
+import { dictationMicOpen, holdCapture, holdLiveTake, onDictationChange } from '../utils/dictation-live';
 import { watchMachineDictation } from '../voice/machine-dictation';
 import { log } from '../utils/log';
 import { newUserUuid } from '../utils/thread-tree';
@@ -1473,6 +1473,9 @@ export function useVoiceConversation(
   // A page with words in the air is not reloaded or recycled under the person (utils/unsaved-work.ts).
   const holdsWords = state?.phase === 'transcribing' || (state?.phase === 'listening' && state.heard);
   useEffect(() => (holdsWords ? holdLiveTake() : undefined), [holdsWords]);
+  // Open with nothing said, it loses nothing to a reload he asks for; a page never moves itself under it (utils/self-move.ts).
+  const voiceOpen = state !== null || opening;
+  useEffect(() => (voiceOpen ? holdCapture() : undefined), [voiceOpen]);
 
   // Another session, or the page going away: the conversation ends.
   useEffect(() => {

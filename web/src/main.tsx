@@ -53,7 +53,7 @@ import { installHighlightRules } from './utils/highlight-rules';
 import { installCodeBlockActions } from './utils/code-block-actions';
 import { installTruncationPeek } from './utils/truncation-peek';
 import { installGlassCapability } from './utils/glass-capability';
-import { hasUnsavedWork, initStaleAssetRecovery, initStaleBuildUpgrade } from './utils/stale-assets';
+import { hasUnsavedWork, initSelfMoveCheck, initStaleAssetRecovery, initStaleBuildUpgrade } from './utils/stale-assets';
 import { bootGuard } from './utils/boot-guard';
 import { installDesktopBridge } from './utils/desktop-bridge';
 import { installPluginHostRuntime } from './plugins/runtime';
@@ -308,10 +308,13 @@ function bootApp(start: BootStart): void {
   // their horizontal track up front and subtract it from their bottom padding.
   // A deploy replaces the build this tab runs. The server keeps the old build's
   // chunks servable so nothing breaks under a click; this pair tells the reader a
-  // newer build is there (the reload is the reader's press) and, as the backstop,
+  // newer build is there (the reload is the reader's press, or the page's own while
+  // nobody has looked at it for ten minutes: self-move.ts) and, as the backstop,
   // reloads if a chunk is genuinely gone, never on top of unsaved text.
   // (The backstop, initStaleAssetRecovery, starts with the module, next to the sign-in gate.)
   initStaleBuildUpgrade();
+  // This page was loaded by a self-move: once it is in view, it checks that it came back as it was.
+  initSelfMoveCheck();
   // The server is told whether this window is hidden and how long it has been behind (/api/version).
   initWindowReport();
   // The Mac app shell asks this before it swaps the page process for a fresh one

@@ -22,6 +22,7 @@ import { usePageView } from '@/utils/view-memory';
 import { addedLabel, captureBaseName, recordingLabel, sttFormatFor } from './camera-model';
 import { blobToBase64, grabStill, recorderAvailable } from './camera-frames';
 import { useCameraStream } from './useCameraStream';
+import { holdCapture } from '@/utils/dictation-live';
 import { useClipRecorder, type RecordedClip } from './useClipRecorder';
 import { SegmentedControl } from '@/components/controls';
 import './camera-dock.css';
@@ -82,6 +83,8 @@ export function CameraDock({ onClose, onPhoto, onClip, onClipWords, onPickFile, 
   const heldRef = useRef(held);
   heldRef.current = held;
   const nextId = useRef(0);
+  // The camera is on while this is open: a page never moves itself under it (utils/self-move.ts).
+  useEffect(holdCapture, []);
   const recorder = useClipRecorder(() => { void stopRecording(); });
   // The camera is off while a recorded video waits to go in (nothing to aim at then).
   const cam = useCameraStream(!held, {

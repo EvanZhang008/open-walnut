@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  recordStaleReload, initStaleAssetRecovery, initStaleBuildUpgrade, type StaleAssetDeps,
+  recordStaleReload, initStaleAssetRecovery, type StaleAssetDeps,
 } from '../../web/src/utils/stale-assets';
 
 class FakeStorage {
@@ -91,7 +91,7 @@ describe('stale-assets: reload rate limit', () => {
       const target = new FakeTarget();
       let reloads = 0;
       const stop = initStaleAssetRecovery({
-        session: refusing('the write throws'), now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false,
+        session: refusing('the write throws'), now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, hidden: () => true, holds: () => null, answers: () => Promise.resolve(true),
         target, retry: () => () => {}, refresh: () => Promise.resolve(),
       });
       for (let i = 0; i < 4; i++) {
@@ -104,7 +104,7 @@ describe('stale-assets: reload rate limit', () => {
 
     // Chrome with site data blocked: `window.sessionStorage` itself throws. The entry evaluates
     // this module's wiring, so a read left to throw there failed the whole start.
-    it('reading the storage itself throws: both recoveries are wired all the same, count nothing and reload for nothing', async () => {
+    it('reading the storage itself throws: the recovery is wired all the same, counts nothing and reloads for nothing', async () => {
       const g = globalThis as { window?: unknown };
       const saved = g.window;
       g.window = { get sessionStorage(): Storage { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
@@ -114,26 +114,12 @@ describe('stale-assets: reload rate limit', () => {
         let reloads = 0;
         let stop: () => void = () => {};
         expect(() => {
-          stop = initStaleAssetRecovery({ now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, target, retry: () => () => {}, refresh: () => Promise.resolve() });
+          stop = initStaleAssetRecovery({ now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, hidden: () => true, holds: () => null, answers: () => Promise.resolve(true), target, retry: () => () => {}, refresh: () => Promise.resolve() });
         }).not.toThrow();
         target.emit('walnut:file-gone', undefined);
         await new Promise((r) => setTimeout(r, 0));
         expect(reloads).toBe(0);
         stop();
-        // The upgrade of a hidden tab reads the same storage.
-        let hiddenFor: (() => void) | null = null;
-        let stopUpgrade: () => void = () => {};
-        expect(() => {
-          stopUpgrade = initStaleBuildUpgrade({
-            running: () => 'OLD', served: () => Promise.resolve('NEW'), hidden: () => true,
-            onReconnect: (cb) => { cb(); return () => {}; }, onVisibility: () => () => {},
-            setTimeout: (fn) => { hiddenFor = fn; return 1; }, clearTimeout: () => {},
-            hasUnsaved: () => false, reload: () => { reloads++; }, now: () => now, onPrompt: () => {}, reloadWhenHidden: true,
-          });
-        }).not.toThrow();
-        stopUpgrade();
-        expect(hiddenFor).not.toBeNull();
-        expect(reloads).toBe(0);
       } finally {
         g.window = saved;
       }
@@ -148,10 +134,15 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     return now as unknown as Promise<void>;
   };
 
-  function harness(opts: { unsaved?: boolean; refresh?: () => Promise<void> } = {}) {
+  /** Hidden, with nothing on it and a server that answers, unless said otherwise. */
+  function harness(opts: { unsaved?: boolean; hidden?: boolean; holds?: string; down?: boolean; refresh?: () => Promise<void> } = {}) {
     const target = new FakeTarget();
     const session = new FakeStorage();
     let unsaved = opts.unsaved ?? false;
+    let hidden = opts.hidden ?? true;
+    let holds: string | null = opts.holds ?? null;
+    let up = !opts.down;
+    const answer = () => { const now = { catch: () => now, then: (f: (up: boolean) => void) => { f(up); return now; } }; return now as unknown as Promise<boolean>; };
     let reloads = 0;
     let retryCheck: (() => void) | null = null;
     let retryCancelled = 0;
@@ -160,6 +151,9 @@ describe('stale-assets: initStaleAssetRecovery', () => {
       now: () => 1_000_000,
       reload: () => { reloads++; },
       hasUnsaved: () => unsaved,
+      hidden: () => hidden,
+      holds: () => (unsaved ? 'words not sent or not saved' : holds),
+      answers: answer,
       target,
       retry: (check) => { retryCheck = check; return () => { retryCancelled++; retryCheck = null; }; },
       refresh: opts.refresh ?? doneAtOnce,
@@ -168,8 +162,12 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     return {
       target, teardown,
       fire: (msg = 'Failed to fetch dynamically imported module') => target.emit('vite:preloadError', new Error(msg)),
+      lost: (detail: { during: string }) => { for (const l of target.listeners.get('walnut:file-gone') ?? []) l({ type: 'walnut:file-gone', detail } as unknown as Event); },
       reloads: () => reloads,
       setUnsaved: (v: boolean) => { unsaved = v; },
+      show: (v: boolean) => { hidden = !v; },
+      setHolds: (v: string | null) => { holds = v; },
+      setUp: (v: boolean) => { up = v; },
       runRetry: () => retryCheck?.(),
       hasRetry: () => retryCheck != null,
       retryCancelled: () => retryCancelled,
@@ -181,6 +179,65 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     h.fire();
     expect(h.reloads()).toBe(1);
     h.teardown();
+  });
+
+  // 2026-12-28, a review: a file asked for while the server restarted failed, and this loaded the page
+  // again: under its reader, or onto a server that was down.
+  it('in view it never loads the page again, however often a file fails or it looks again', () => {
+    const h = harness({ hidden: false });
+    for (let i = 0; i < 5; i++) { h.fire(); h.target.emit('walnut:file-gone', undefined); h.runRetry(); }
+    expect(h.reloads()).toBe(0);
+    h.show(false);
+    h.runRetry();
+    expect(h.reloads()).toBe(1);
+    h.teardown();
+  });
+
+  it('back in view while the failed files are asked for again: he reads on', async () => {
+    let come: () => void = () => {};
+    const h = harness({ refresh: () => new Promise<void>((r) => { come = r; }) });
+    h.fire();
+    h.show(true);
+    come();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.reloads()).toBe(0);
+    h.teardown();
+  });
+
+  it.each([['voice or a recording'], ['something is playing'], ['a page inside this one']])('hidden, with %s: it waits', (why) => {
+    const h = harness({ holds: why });
+    h.fire();
+    h.runRetry();
+    expect(h.reloads()).toBe(0);
+    h.setHolds(null);
+    h.runRetry();
+    expect(h.reloads()).toBe(1);
+    h.teardown();
+  });
+
+  it('hidden, and the server does not answer: it waits until it does', () => {
+    const h = harness({ down: true });
+    h.fire();
+    h.runRetry();
+    expect(h.reloads()).toBe(0);
+    h.setUp(true);
+    h.runRetry();
+    expect(h.reloads()).toBe(1);
+    h.teardown();
+  });
+
+  it('a file the start lost, told as the start ends: loaded again at once, or, put off, only once hidden', () => {
+    const start = { during: 'start' };
+    const h = harness({ hidden: false });
+    h.lost(start);
+    expect(h.reloads()).toBe(1);
+    h.teardown();
+    const typing = harness({ hidden: false, unsaved: true });
+    typing.lost(start);
+    typing.setUnsaved(false);
+    typing.runRetry();
+    expect(typing.reloads()).toBe(0);
+    typing.teardown();
   });
 
   it('does not cancel the event — the failed import must still reject', () => {

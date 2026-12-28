@@ -1,21 +1,11 @@
 /**
- * Moving a stale tab onto the current build WITHOUT reloading under a click.
+ * A page learns that the server serves another build than its own, says so, and hands it to the one
+ * rule that may move a hidden page (web/src/utils/self-move.ts, tests/web/self-move.test.ts).
  *
- * The reported bug (2026-09-03, Mac app): "I click a path, the page flashes,
- * nothing opens. After it settles I click again and the Files panel appears."
- * The reload was ours — `vite:preloadError` recovery firing the moment the click
- * asked for a chunk a deploy had deleted. The server now keeps old chunks
- * servable, so nothing breaks mid-click; this is the other half: pick a moment
- * NOBODY is looking and get onto the new build then.
- *
- * The rule under test, and every way it must refuse:
- *   reconnect → settle → compare bundles → reload only while HIDDEN, only with
- *   no unsaved text, only within the rate limit, and never on an unknown.
- *
- * The second half of the file is the case that refusal creates (2026-09-09): the
- * Mac app's window is never hidden, so "wait for a hidden moment" meant a whole
- * evening on a bundle six deploys old, silently. Staying silent is the bug — the
- * reload rules do not change, we just publish the drift and let the HUMAN click.
+ * 2026-09-03, Mac app: "I click a path, the page flashes, nothing opens": the page reloaded under the
+ * click. 2026-09-09: a window ran a bundle six deploys old all evening, silently. So nothing here
+ * reloads: it compares the builds (after the start, a reconnect, a push, every ten minutes in view),
+ * tells the mover at once and the reader after three minutes, and an unknown changes nothing.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -61,7 +51,6 @@ class FakeTimers {
 }
 
 const SETTLE_MS = 5_000;
-const HIDDEN_GRACE_MS = 20_000;
 /** STALE_VISIBLE_PROMPT_MS: drift must persist this long before the human is told. */
 const PROMPT_MS = 3 * 60_000;
 /** PERIODIC_CHECK_MS: the re-check for a deploy that never bounced the WS. */
@@ -79,11 +68,10 @@ async function flush(): Promise<void> {
 interface Harness {
   teardown: () => void;
   timers: FakeTimers;
-  reload: ReturnType<typeof vi.fn>;
   reconnect: () => void;
-  visibilityChanged: () => void;
-  state: { running: string | null; served: string | null; hidden: boolean; unsaved: boolean };
-  session: FakeStorage;
+  state: { running: string | null; served: string | null; hidden: boolean };
+  /** What the rule that may move a hidden page was told, in order. */
+  told: string[];
   /** Manual clock, so the fetch rate limit is a fact and not a race. */
   clock: { t: number };
   /** reconnect → settle → the served-bundle promise resolves. */
@@ -92,34 +80,26 @@ interface Harness {
 
 function harness(over?: Partial<StaleBuildUpgradeDeps>): Harness {
   const timers = new FakeTimers();
-  const reload = vi.fn();
-  const session = new FakeStorage();
   const clock = { t: 1_700_000_000_000 };
-  const state = { running: 'OLD' as string | null, served: 'NEW' as string | null, hidden: false, unsaved: false };
+  const told: string[] = [];
+  const state = { running: 'OLD' as string | null, served: 'NEW' as string | null, hidden: false };
   let onReconnect: (() => void) | null = null;
-  let onVisibility: (() => void) | null = null;
 
   const teardown = initStaleBuildUpgrade({
     running: () => state.running,
     served: () => Promise.resolve(state.served),
     hidden: () => state.hidden,
     onReconnect: (cb) => { onReconnect = cb; return () => { onReconnect = null; }; },
-    onVisibility: (cb) => { onVisibility = cb; return () => { onVisibility = null; }; },
     setTimeout: timers.set,
     clearTimeout: timers.clear,
-    hasUnsaved: () => state.unsaved,
-    reload,
-    session: session as unknown as Storage,
     now: () => clock.t,
-    // The reload of a hidden tab is off by default (RELOAD_HIDDEN_TAB); its rules are still held here.
-    reloadWhenHidden: true,
+    move: { behind: (running) => { told.push(`behind ${running}`); }, current: () => { told.push('current'); }, stop: () => { told.push('stop'); } },
     ...over,
   });
 
   const reconnect = () => onReconnect?.();
-  const visibilityChanged = () => onVisibility?.();
   return {
-    teardown, timers, reload, reconnect, visibilityChanged, state, session, clock,
+    teardown, timers, reconnect, state, clock, told,
     reconnectAndSettle: async () => {
       reconnect();
       timers.fire(SETTLE_MS);
@@ -134,197 +114,58 @@ beforeEach(() => { h = harness(); });
 // into the next one. Teardown retracts it; calling it twice is a no-op.
 afterEach(() => { h.teardown(); });
 
-describe('stale-build upgrade', () => {
-  it('does NOT reload while the tab is visible — the reported flash', async () => {
-    h.state.hidden = false;
-    await h.reconnectAndSettle();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
-    h.teardown();
-  });
-
-  it('by default a hidden tab never reloads itself: the drift is only told', async () => {
-    const onPrompt = vi.fn();
-    const t = harness({ reloadWhenHidden: undefined, onPrompt });
-    t.state.hidden = true;
-    await t.reconnectAndSettle();
-    t.timers.fire(HIDDEN_GRACE_MS);
-    t.state.hidden = false;
-    t.visibilityChanged();
-    t.state.hidden = true;
-    t.visibilityChanged();
-    t.timers.fire(HIDDEN_GRACE_MS);
-    expect(t.reload, 'no reload, however long the tab is hidden').not.toHaveBeenCalled();
-    t.timers.fire(PROMPT_MS);
-    expect(onPrompt).toHaveBeenCalledWith({ running: 'OLD', served: 'NEW' });
-    t.teardown();
-  });
-
-  it('reloads once the tab has been hidden for the grace period', async () => {
-    h.state.hidden = false;
-    await h.reconnectAndSettle();
-    // The user switches away.
-    h.state.hidden = true;
-    h.visibilityChanged();
-    expect(h.reload, 'hiding alone is not enough — the grace must elapse').not.toHaveBeenCalled();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).toHaveBeenCalledTimes(1);
-    h.teardown();
-  });
-
-  it('a tab already hidden at reconnect still waits out the grace', async () => {
-    h.state.hidden = true;
-    await h.reconnectAndSettle();
-    expect(h.reload).not.toHaveBeenCalled();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).toHaveBeenCalledTimes(1);
-    h.teardown();
-  });
-
-  it('cancels when the user comes back mid-grace', async () => {
-    h.state.hidden = true;
-    await h.reconnectAndSettle();
-    // Back before the grace elapses.
-    h.state.hidden = false;
-    h.visibilityChanged();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
-    // …and it re-arms for the next time they leave.
-    h.state.hidden = true;
-    h.visibilityChanged();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).toHaveBeenCalledTimes(1);
-    h.teardown();
-  });
-
-  it('never reloads on top of unsaved text, however long the tab is hidden', async () => {
-    h.state.hidden = true;
-    h.state.unsaved = true;
-    await h.reconnectAndSettle();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
-    h.teardown();
-  });
-
-  it('stays armed after holding back for unsaved text: once saved, the next hide reloads', async () => {
-    h.state.hidden = true;
-    h.state.unsaved = true;
-    await h.reconnectAndSettle();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
-    // The user comes back, saves, and leaves again.
-    h.state.hidden = false;
-    h.visibilityChanged();
-    h.state.unsaved = false;
-    h.state.hidden = true;
-    h.visibilityChanged();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).toHaveBeenCalledTimes(1);
-    h.teardown();
-  });
-
-  it('does nothing when the bundles match', async () => {
-    h.state.served = 'OLD';
-    h.state.hidden = true;
-    await h.reconnectAndSettle();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
-    h.teardown();
-  });
-
-  it('does nothing on an UNKNOWN — a reload on a guess is the bug, not the fix', async () => {
-    for (const unknown of [{ running: null }, { served: null }]) {
+describe('the rule that may move a hidden page is told what the server serves', () => {
+  it('another build: at once, in view or hidden, for the rule itself knows the difference', async () => {
+    for (const hidden of [false, true]) {
       const t = harness();
-      Object.assign(t.state, { hidden: true }, unknown);
+      t.state.hidden = hidden;
       await t.reconnectAndSettle();
-      t.timers.fire(HIDDEN_GRACE_MS);
-      expect(t.reload).not.toHaveBeenCalled();
+      expect(t.told).toEqual(['behind OLD']);
       t.teardown();
     }
   });
 
-  it('survives a failing bundle query without reloading', async () => {
-    const t = harness({ served: () => Promise.reject(new Error('offline')) });
-    t.state.hidden = true;
-    await t.reconnectAndSettle();
-    t.timers.fire(HIDDEN_GRACE_MS);
-    expect(t.reload).not.toHaveBeenCalled();
-    t.teardown();
+  it('the build it runs: current, so a wait under way ends', async () => {
+    await h.reconnectAndSettle();
+    h.state.served = 'OLD';
+    h.clock.t += MIN_FETCH_MS;
+    await h.reconnectAndSettle();
+    expect(h.told).toEqual(['behind OLD', 'current']);
   });
 
-  it('waits out the settle delay instead of hitting a seconds-old server', async () => {
-    h.state.hidden = true;
-    h.reconnect();
-    // No settle fire: the check has not run, so nothing is armed yet.
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
-    h.teardown();
-  });
-
-  it('stops after the rate limit rather than reload-looping', async () => {
-    // A server that keeps reporting a different bundle (a mismatched deploy, a
-    // proxy serving an old index) must not spin the tab. The reload count is
-    // asserted EXACTLY: "at most 3" also passes when nothing reloads at all,
-    // which would hide the rule failing open.
-    const reloads: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const t = harness({ session: h.session as unknown as Storage });
+  it('an UNKNOWN or a failed read tells it nothing: a reload on a guess is the bug, not the fix', async () => {
+    for (const over of [{ running: () => null }, { served: () => Promise.resolve(null) }, { served: () => Promise.reject(new Error('offline')) }]) {
+      const t = harness(over);
       t.state.hidden = true;
       await t.reconnectAndSettle();
-      t.timers.fire(HIDDEN_GRACE_MS);
-      reloads.push(t.reload.mock.calls.length);
+      expect(t.told).toEqual([]);
       t.teardown();
     }
-    // MAX_RELOADS is 3 within the window, shared through sessionStorage: the
-    // first three attempts reload, the last two are refused.
-    expect(reloads).toEqual([1, 1, 1, 0, 0]);
-    const history = JSON.parse(h.session.getItem('open-walnut-stale-asset-reloads') ?? '[]');
-    expect(history).toHaveLength(3);
-    h.teardown();
   });
 
-  it('a hidden tab whose storage does not keep the count of its reloads never reloads, and stops trying', async () => {
-    // A reload nobody can count would be made again by the next document, and the one after it.
-    const refusing = {
-      getItem: () => null,
-      setItem: () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); },
-    } as unknown as Storage;
-    const t = harness({ session: refusing });
-    t.state.hidden = true;
-    await t.reconnectAndSettle();
-    t.timers.fire(HIDDEN_GRACE_MS);
-    expect(t.reload).not.toHaveBeenCalled();
-    // It let go of the tab's visibility: hidden again, no new wait for a reload.
-    t.visibilityChanged();
-    expect(t.timers.countAt(HIDDEN_GRACE_MS)).toBe(0);
-    // The person is still told, since this tab cannot be moved quietly.
-    t.timers.fire(PROMPT_MS);
-    expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
-    t.teardown();
+  it('waits out the settle delay instead of hitting a seconds-old server', () => {
+    h.reconnect();
+    expect(h.told).toEqual([]);
   });
 
-  it('teardown drops every listener and timer', async () => {
-    h.state.hidden = true;
+  it('teardown stops it, and drops every listener and timer', async () => {
     await h.reconnectAndSettle();
     h.teardown();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).not.toHaveBeenCalled();
+    expect(h.told.at(-1)).toBe('stop');
     expect(h.timers.size).toBe(0);
   });
 });
 
-describe('telling the human when the tab cannot be healed quietly', () => {
+describe('telling the human', () => {
   it('publishes the drift after three minutes on a visible tab', async () => {
     const seen = vi.fn();
     const unsubscribe = subscribeStaleBuild(seen);
     h.state.hidden = false;
     await h.reconnectAndSettle();
-    expect(getStaleBuild(), 'silence first: a tab about to be hidden heals on its own').toBeNull();
+    expect(getStaleBuild(), 'silence first: not in the seconds a deploy lands').toBeNull();
     h.timers.fire(PROMPT_MS);
     expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
     expect(seen).toHaveBeenCalledTimes(1);
-    // The whole point: telling the human is NOT reloading under them.
-    expect(h.reload).not.toHaveBeenCalled();
     unsubscribe();
   });
 
@@ -361,26 +202,6 @@ describe('telling the human when the tab cannot be healed quietly', () => {
     expect(h.timers.countAt(PROMPT_MS), 'no second prompt armed on top of a live one').toBe(0);
   });
 
-  it('leaves the hidden tab healing silently — nothing to tell', async () => {
-    h.state.hidden = true;
-    await h.reconnectAndSettle();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload).toHaveBeenCalledTimes(1);
-    expect(getStaleBuild(), 'a reload nobody had to be asked about needs no pill').toBeNull();
-  });
-
-  it('escalates a hidden tab that could not be reloaded over a draft', async () => {
-    h.state.hidden = true;
-    h.state.unsaved = true;
-    await h.reconnectAndSettle();
-    h.timers.fire(HIDDEN_GRACE_MS);
-    expect(h.reload, 'the draft still wins over the reload').not.toHaveBeenCalled();
-    // Refusing forever in silence is how the incident happened: the user has to
-    // learn that saving their text is what unblocks the upgrade.
-    h.timers.fire(PROMPT_MS);
-    expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
-  });
-
   it('re-checks on a timer, so a deploy that never bounces the WS is noticed', async () => {
     const served = vi.fn(() => Promise.resolve('NEW' as string | null));
     const t = harness({ served });
@@ -410,8 +231,8 @@ describe('telling the human when the tab cannot be healed quietly', () => {
 
   it('a page that starts on an older build is told without a reconnect', async () => {
     const served = vi.fn(() => Promise.resolve('NEW' as string | null));
-    // As shipped (no reload of a hidden tab), and hidden: the start's check asks anyway.
-    const t = harness({ served, reloadWhenHidden: undefined });
+    // Hidden: the start's check asks anyway.
+    const t = harness({ served });
     try {
       t.state.hidden = true;
       expect(t.timers.countAt(SETTLE_MS), 'one check waits for the start to settle').toBe(1);
@@ -419,10 +240,8 @@ describe('telling the human when the tab cannot be healed quietly', () => {
       await flush();
       expect(served).toHaveBeenCalledTimes(1);
       expect(getStaleBuild(), 'the usual wait before the notice').toBeNull();
-      expect(t.timers.countAt(HIDDEN_GRACE_MS), 'nothing is armed to reload').toBe(0);
       t.timers.fire(PROMPT_MS);
       expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
-      expect(t.reload).not.toHaveBeenCalled();
     } finally {
       t.teardown();
     }
@@ -430,7 +249,7 @@ describe('telling the human when the tab cannot be healed quietly', () => {
 
   it('a reconnect while the start settles makes one check, and a page on the current build is told nothing', async () => {
     const served = vi.fn(() => Promise.resolve('OLD' as string | null));
-    const t = harness({ served, reloadWhenHidden: undefined });
+    const t = harness({ served });
     try {
       t.reconnect();
       expect(t.timers.countAt(SETTLE_MS)).toBe(1);
@@ -439,7 +258,6 @@ describe('telling the human when the tab cannot be healed quietly', () => {
       expect(served).toHaveBeenCalledTimes(1);
       expect(t.timers.countAt(PROMPT_MS)).toBe(0);
       expect(getStaleBuild()).toBeNull();
-      expect(t.reload).not.toHaveBeenCalled();
     } finally {
       t.teardown();
     }
@@ -453,7 +271,7 @@ describe('telling the human when the tab cannot be healed quietly', () => {
     ];
     const served = vi.fn(() => answers.shift()!());
     // The page's start with the server stalled, in a hidden window, and no reconnect at all.
-    const t = harness({ served, reloadWhenHidden: undefined });
+    const t = harness({ served });
     try {
       t.state.hidden = true;
       t.timers.fire(SETTLE_MS);
@@ -470,7 +288,6 @@ describe('telling the human when the tab cannot be healed quietly', () => {
       expect(t.timers.countAt(MIN_FETCH_MS), 'answered: nothing more to ask').toBe(0);
       t.timers.fire(PROMPT_MS);
       expect(getStaleBuild()).toEqual({ running: 'OLD', served: 'NEW' });
-      expect(t.reload).not.toHaveBeenCalled();
     } finally {
       t.teardown();
     }
