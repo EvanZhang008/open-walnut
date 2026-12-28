@@ -203,7 +203,7 @@ const { watchComposing } = await import('../../web/src/utils/until-composed');
 const { useNoteContent } = await import('../../web/src/hooks/useNoteContent');
 const { useGlobalNotes } = await import('../../web/src/hooks/useGlobalNotes');
 const { useChat } = await import('../../web/src/hooks/useChat');
-const { moveUnsavedText, saveDepartedNote } = await import('../../web/src/components/notes/departed-note-save');
+const { moveUnsavedText, saveDepartedNote, saveLeftText } = await import('../../web/src/components/notes/departed-note-save');
 const { MarkdownEditorPanel } = await import('../../web/src/components/notes/MarkdownEditorPanel');
 const { flushRawNote } = await import('../../web/src/components/notes/raw-note-flush');
 const { forgetHeld, heldDraft, holdDepartedText, setHeld } = await import('../../web/src/hooks/useNoteGone');
@@ -212,7 +212,7 @@ const { WriteSuperseded } = await import('../../web/src/api/write-retry');
 const { listUnsavedWork } = await import('../../web/src/utils/unsaved-work');
 const { copiesLeft, copiesSettled, newPageForTests, setCopiesAdapterForTests } = await import('../../web/src/components/notes/unsaved-copies');
 const { recoverUnsavedNotes, resetRecoverForTests } = await import('../../web/src/components/notes/recover-unsaved');
-const { clearNoteContentCache } = await import('../../web/src/stores/note-content-cache');
+const { clearNoteContentCache, putCachedNote } = await import('../../web/src/stores/note-content-cache');
 
 const RESTART_MS = 10_000;
 const doc = () => (globalThis as unknown as { document: Document }).document;
@@ -746,6 +746,86 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
       await page.close();
     });
   }
+
+  for (const view of ['raw', 'rendered'] as const) {
+    for (const what of ['the words an earlier page left', 'the note from the cache'] as const) {
+      it(`${view}: a note still being read shows ${what} and is typed in: the read that answers late takes no letter away`, async () => {
+        const p = `late-${view}-${what.length}.md`;
+        const base = '---\nid: n1\n---\none\n\ntwo\n\nthree\n';
+        const left = what === 'the words an earlier page left';
+        server.notes.set(p, base.replace('two', 'two, theirs'));
+        server.notes.set('other.md', 'other\n');
+        const page = await openPage('other.md', view);
+        server.readMs = 2_000;
+        await act(async () => { page.point(p); });
+        if (left) saveLeftText(p, { text: base.replace('one', 'one, mine'), base, hash: hashOf(base) }, []);
+        else putCachedNote(p, { content: base, updatedAt: '', contentHash: hashOf(base) });
+        await act(async () => { page.point(p); });
+        const at = left ? 'one, mine' : 'one';
+        expect(page.text()).toBe(`${at}\n\ntwo\n\nthree\n`);
+        await page.type(`${at}\n\ntwo\n\nthree ty\n`);
+        await wait(1_000); // its first save went out before the read answered
+        await page.type(`${at}\n\ntwo\n\nthree typed\n`);
+        await wait(10_000);
+        expect(page.text()).toBe(`${at}\n\ntwo, theirs\n\nthree typed\n`);
+        expect(server.notes.get(p)).toBe(`---\nid: n1\n---\n${at}\n\ntwo, theirs\n\nthree typed\n`);
+        expect([page.note().pendingExternal, [...server.created.keys()]]).toEqual([null, []]);
+        await page.close();
+      });
+    }
+  }
+
+  it('a note opened again after another writer changed it: its text of the visit before is not shown to type in', async () => {
+    server.notes.set('back.md', '---\nid: n1\n---\none\n\ntwo\n');
+    server.notes.set('slow.md', 'slow\n');
+    const page = await openPage('back.md', 'rendered');
+    server.readMs = 2_000;
+    await act(async () => { page.point('slow.md'); });
+    server.notes.set('back.md', '---\nid: n1\n---\none, theirs\n\ntwo\n');
+    clearNoteContentCache();
+    await act(async () => { page.point('back.md'); });
+    expect([page.note().content, page.note().loading]).toEqual([null, true]);
+    await wait(2_000);
+    await page.type(page.text().replace('two', 'two typed'));
+    await wait(5_000);
+    expect(server.notes.get('back.md')).toBe('---\nid: n1\n---\none, theirs\n\ntwo typed\n');
+    await page.close();
+  });
+
+  it('a note renamed while it is first read, with words an earlier page left: read at its new path, nothing goes over the other writer', async () => {
+    const base = '---\nid: n1\n---\none\n\ntwo\n\nthree\n';
+    const theirs = base.replace('two', 'two, theirs');
+    server.notes.set('before.md', theirs);
+    server.notes.set('other.md', 'other\n');
+    const page = await openPage('other.md', 'rendered');
+    server.readMs = 2_000;
+    await act(async () => { page.point('before.md'); });
+    saveLeftText('before.md', { text: base.replace('one', 'one, mine'), base, hash: hashOf(base) }, []);
+    await act(async () => {
+      await page.note().renameOpenNote('before.md', 'after.md', async () => { server.notes.delete('before.md'); server.notes.set('after.md', theirs); }, (to) => page.point(to), true);
+    });
+    await page.type(page.text().replace('three', 'three typed'));
+    await wait(15_000);
+    expect(page.text()).toBe('one, mine\n\ntwo, theirs\n\nthree typed\n');
+    expect([Object.fromEntries(server.notes), [...server.created.keys()]]).toEqual([{ 'other.md': 'other\n', 'after.md': '---\nid: n1\n---\none, mine\n\ntwo, theirs\n\nthree typed\n' }, []]);
+    await page.close();
+  });
+
+  it('words an earlier page left in a note deleted since: the read that finds no note does not take them away', async () => {
+    server.notes.set('other.md', 'other\n');
+    const page = await openPage('other.md', 'rendered');
+    server.readMs = 1_000;
+    await act(async () => { page.point('dead.md'); });
+    server.hang = new Promise((r) => { setTimeout(r, 3_000); });
+    saveLeftText('dead.md', { text: 'mine\n', base: 'old\n', hash: hashOf('old\n') }, []);
+    await act(async () => { page.point('dead.md'); });
+    await wait(2_000);
+    expect([page.text(), page.note().missing]).toEqual(['mine\n', false]);
+    await wait(5_000);
+    expect([page.text(), page.note().pendingExternal?.kind]).toEqual(['mine\n', 'deleted']);
+    forgetHeld('dead.md');
+    await page.close();
+  });
 
   it('left in a restart, opened again and typed in: the words of both visits land, once', async () => {
     server.notes.set('again.md', 'one\n\ntwo\n\nthree\n');

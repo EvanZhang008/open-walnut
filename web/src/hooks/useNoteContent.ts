@@ -308,6 +308,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
   const noteSent = (md: string): void => { if (sentRef.current.at(-1)?.landed !== md) sentRef.current.push({ text: md, landed: md }); };
   /** The save this editor has out (doSave, beforeDelete). */
   const outRef = useRef<EditorSave | null>(null);
+  /**
+   * Set while the open note waits for its first read: takes in what is at hand (a text an earlier visit or
+   * page left, or the cached note), true when there was some. Text shown before the note is known would be
+   * typed in and then lost to the read's answer (2026-12-28).
+   */
+  const takeAtHandRef = useRef<(() => boolean) | null>(null);
   /** Counts the saves of this editor that landed: a read that went out before one is not the note any more. */
   const landedRef = useRef(0);
   /** The words this editor holds that the server has not taken, in storage too: this page can go before they land. */
@@ -759,61 +765,64 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     // Text held for this note when it was deleted under it: shown again, with its banner.
     if (gone.restoreHeld(notePath)) return;
 
-    // Text of this note an earlier visit left, still on its way: shown, not the older note.
-    const left = leftText(notePath);
-    if (left) {
-      const { frontmatter, body } = splitFrontmatter(left.text);
-      frontmatterRef.current = frontmatter;
-      lastWrittenRef.current = left.base;
-      contentHashRef.current = left.hash;
-      showBody(body);
-      setUpdatedAt(null);
-      showLeft(left);
-      return;
-    }
-
-    // Cache hit: the render that followed the click already shows these bytes
-    // (see `doc`); adopt them as the baseline, then check the disk quietly.
-    const cached: CachedNote | undefined = getCachedNote(notePath);
-    if (cached) {
+    // Null once the note's text is known here.
+    takeAtHandRef.current = () => {
+      // Text of this note an earlier visit left, still on its way: shown, not the older note.
+      const left = leftText(notePath);
+      if (left) {
+        takeAtHandRef.current = null;
+        const { frontmatter, body } = splitFrontmatter(left.text);
+        frontmatterRef.current = frontmatter;
+        lastWrittenRef.current = left.base;
+        contentHashRef.current = left.hash;
+        showBody(body);
+        setUpdatedAt(null);
+        showLeft(left);
+        return true;
+      }
+      const cached: CachedNote | undefined = getCachedNote(notePath);
+      if (!cached) return false;
+      takeAtHandRef.current = null;
       adopt(cached.content, cached.updatedAt, cached.contentHash);
-      const landed = landedRef.current;
-      loadNoteIntoCache(notePath)
-        .then((r) => {
-          if (cancelled || currentPathRef.current !== notePath || r.contentHash === contentHashRef.current) return;
-          if (landedRef.current !== landed || untilComposed()) { reloadContent(notePath); return; } // read before our own save landed, or a word is being composed
-          // Changed on disk while it was closed. Typed in already: merged, or its save meets the change.
-          if (savingRef.current) showPending({ kind: 'external', path: notePath });
-          else takeIn(notePath, r);
-        })
-        .catch((err) => {
-          if (cancelled || currentPathRef.current !== notePath) return;
-          // Gone from disk while cached (moved or deleted elsewhere): the cached
-          // bytes must not stand in for a note that is not there.
-          if (err?.status === 404 && !dirtyRef.current) startEmpty();
-          // Dirty: the editor keeps the text, and its save is refused (410) instead of recreating it.
-          /* any other failure: the cached bytes stand; the next open re-checks */
-        });
-      return () => { cancelled = true; };
-    }
-
-    // Cache miss: `doc` keeps its old tag, so this render and the ones until the
-    // bytes land read as loading (spinner), not as an empty or failed note.
+      return true;
+    };
+    // Cache hit: the render that followed the click already shows these bytes (see `doc`); they are the
+    // baseline, and the disk is checked quietly. Else `doc` keeps its old tag, so this render and the ones
+    // until the bytes land read as loading (spinner), not as an empty or failed note.
+    if (takeAtHandRef.current()) {
+      if (leftRef.current) return () => { takeAtHandRef.current = null; };
+    } else setDoc((d) => (d.path === notePath ? { path: null, body: null } : d)); // its text of an earlier visit, older than the note
+    const landed = landedRef.current;
     loadNoteIntoCache(notePath)
-      .then(({ content: c, updatedAt: u, contentHash }) => {
-        if (cancelled) return;
-        adopt(c, u, contentHash);
+      .then((r) => {
+        if (cancelled || currentPathRef.current !== notePath) return;
+        if (takeAtHandRef.current) {
+          takeAtHandRef.current = null;
+          adopt(r.content, r.updatedAt, r.contentHash);
+          return;
+        }
+        if (r.contentHash === contentHashRef.current) return;
+        if (landedRef.current !== landed || untilComposed()) { reloadContent(notePath); return; } // read before our own save landed, or a word is being composed
+        // Changed on disk while it was closed. Typed in already: merged, or its save meets the change.
+        if (savingRef.current) showPending({ kind: 'external', path: notePath });
+        else takeIn(notePath, r);
       })
       .catch((err) => {
-        if (cancelled) return;
-        if (err.status === 404) {
-          startEmpty();
-        } else {
+        if (cancelled || currentPathRef.current !== notePath) return;
+        if (takeAtHandRef.current) {
+          takeAtHandRef.current = null;
+          if (err?.status === 404) { startEmpty(); return; }
           setContent(null);
           log.error('notes', 'Failed to load note', { path: notePath, error: err.message });
+          return;
         }
-      })
-    return () => { cancelled = true; };
+        // Gone from disk while cached (moved or deleted elsewhere): the cached
+        // bytes must not stand in for a note that is not there.
+        if (err?.status === 404 && !dirtyRef.current && !leftRef.current) startEmpty();
+        // Dirty: the editor keeps the text, and its save is refused (410) instead of recreating it.
+        /* any other failure: the cached bytes stand; the next open re-checks */
+      });
+    return () => { cancelled = true; takeAtHandRef.current = null; };
   }, [notePath]);
 
   // Save function
@@ -1161,7 +1170,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       if (open) {
         currentPathRef.current = to;
         propPathRef.current = to;
-        followedPathRef.current = to;
+        followedPathRef.current = takeAtHandRef.current ? null : to; // never read yet: read at its new path
         keptRemountKeyRef.current = { to, key: remountKeyRef.current.key };
         setDoc((d) => (d.path === from ? { ...d, path: to } : d));
         // A change from elsewhere that came in during the move belongs to the note, now at `to`.
@@ -1228,6 +1237,11 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       } else loading = true;
     }
   }
+  // Text that came up while the note was being read (the words a reload left, brought back by then) is
+  // this editor's from the draw that shows it.
+  useLayoutEffect(() => {
+    if (currentPathRef.current === notePath && content !== null) takeAtHandRef.current?.();
+  }, [notePath, content]);
 
   return {
     content,
