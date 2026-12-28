@@ -288,6 +288,7 @@ test('a list opened in a note stands beside the line; six pages with one open re
   const TALL = `See [[Elm gate]].\n\n${Array.from({ length: 10 }, (_, i) => `#growing${i}`).join(' ')}\n\n${Array.from({ length: 40 }, (_, i) => `Bed ${i}.`).join('\n\n')}`
   const MORE: Case[] = [{ title: 'Elm gate', rel: 'plants/eg-1.md', words: TALL }, { title: 'Rye field', rel: 'plants/rf-1.md' }]
   await writeFroms(request, [...TAKES, ...MORE])
+  for (const title of ['Dig', 'Sow', 'Water', 'Weed']) expect((await request.post(`http://127.0.0.1:${apiPort}/api/tasks`, { data: { title } })).ok()).toBe(true)
   const all = await Promise.all([...TAKES, ...MORE].map(async (c) => {
     const page = await context.newPage()
     await openFrom(page, c)
@@ -357,22 +358,31 @@ test('a list opened in a note stands beside the line; six pages with one open re
           expect(over.length, 'frames were seen').toBeGreaterThan(0)
           expect.soft(over.filter(Boolean).length, `${what}, ${where}: over the line, of ${over.length} frames`).toBe(0)
         }
-        if (typed === '/' && height < size.height) {
-          // The keys go to the last row, and then the note scrolls a little beside the list.
-          const inSight = () => page.locator(`${list} [data-active="true"]`).evaluate((row) => {
-            const [r, l] = [row.getBoundingClientRect(), row.closest('.wn-overlay')!.getBoundingClientRect()]
-            return r.top >= l.top && r.bottom <= l.bottom
+        if (height < size.height) {
+          // The keys go to the last row, and then the note scrolls beside the list, which is cut shorter or grows.
+          const inSight = () => page.locator(`${onShownPage(list)} [data-active="true"]`).evaluate((row) => {
+            const r = row.getBoundingClientRect()
+            for (let box = row.parentElement!; ; box = box.parentElement!) {
+              const b = box.getBoundingClientRect()
+              const clips = getComputedStyle(box).overflowY !== 'visible' || box.matches('.wn-overlay')
+              if (clips && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) return false
+              if (box.matches('.wn-overlay')) return true
+            }
           })
+          if (open) await expect(page.locator('.notes-task-search input')).toBeFocused()
           for (let i = await page.locator(rows).count(); i > 1; i--) await page.keyboard.press('ArrowDown')
           await expect(page.locator(rows).last()).toHaveAttribute('data-active', 'true')
-          await expect.poll(inSight, 'the last row is in sight').toBe(true)
-          await line(typed).evaluate((p) => new Promise<void>((resolve) => {
-            let box = p.parentElement!
-            while (box.scrollHeight <= box.clientHeight + 1 || getComputedStyle(box).overflowY === 'visible') box = box.parentElement!
-            box.scrollTop += 6
-            requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve)))
-          }))
-          expect.soft(await inSight(), 'and stays in sight').toBe(true)
+          // At once: a list read again meanwhile may have more rows.
+          expect.soft(await inSight(), `${what}: the last row is in sight`).toBe(true)
+          for (const by of [6, 80, -80]) {
+            await line(typed).evaluate((p, by) => new Promise<void>((resolve) => {
+              let box = p.parentElement!
+              while (box.scrollHeight <= box.clientHeight + 1 || getComputedStyle(box).overflowY === 'visible') box = box.parentElement!
+              box.scrollTop += by
+              requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve)))
+            }), by)
+            expect.soft(await inSight(), `${what}: and stays in sight, the note scrolled by ${by}`).toBe(true)
+          }
         }
         await page.keyboard.press('Escape')
         if (open) await page.keyboard.press('Escape')
@@ -383,6 +393,107 @@ test('a list opened in a note stands beside the line; six pages with one open re
       }
     }
     await page.setViewportSize(size)
+  })
+  const [page] = all.slice(TAKES.length)
+  const settled = () => page!.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))) }))
+  /** A line of its own at the end of the note, with `typed` in it and its list open; `enter` goes on to the panel of the command. */
+  const openAtEnd = async (typed: string, rows: string, enter?: boolean) => {
+    await endOfNote(page!)
+    await settled()
+    await page!.keyboard.press('Enter')
+    await openHere(typed, rows, enter)
+  }
+  const openHere = async (typed: string, rows: string, enter?: boolean) => {
+    await page!.keyboard.type(typed)
+    if (enter) {
+      await expect(page!.locator('.notes-slash-item').first()).toHaveAttribute('data-active', 'true')
+      await page!.keyboard.press('Enter')
+      await expect(page!.locator('.notes-task-search input')).toBeFocused()
+    }
+    await expect.poll(() => page!.locator(rows).count(), `${typed}: its rows`).toBeGreaterThanOrEqual(3)
+  }
+  const closeAndTakeBack = async (typed: string, rows: string, enter?: boolean) => {
+    await page!.keyboard.press('Escape')
+    if (enter) await page!.keyboard.press('Escape')
+    await expect(page!.locator(rows)).toHaveCount(0)
+    await expect(editorOf(page!)).toBeFocused()
+    for (let i = 0; i < typed.length; i++) await page!.keyboard.press('Backspace')
+  }
+  await test.step('a list that opens under a mouse at rest has its first row picked, and the mouse picks once it moves', async () => {
+    for (const { typed, rows, enter } of [
+      { typed: '/', rows: '.notes-slash-item' },
+      { typed: '/link', rows: '.notes-task-search-item', enter: true },
+      { typed: '/todo-ref', rows: '.notes-task-search-item', enter: true },
+      { typed: '[[From', rows: '.notes-wikilink-item' },
+      { typed: '#growing', rows: '.notes-tag-item' },
+    ]) {
+      const [first, third] = [page!.locator(rows).first(), page!.locator(rows).nth(2)]
+      await page!.mouse.move(2, 2)
+      await openAtEnd(typed, rows, enter)
+      const at = (await third.boundingBox())!
+      const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
+      await page!.mouse.move(x, y)
+      await expect.soft(third, `${typed}: the mouse picks`).toHaveAttribute('data-active', 'true')
+      await closeAndTakeBack(typed, rows, enter)
+      await openHere(typed, rows, enter)
+      await settled()
+      await expect.soft(first, `${typed}: opened under the mouse`).toHaveAttribute('data-active', 'true')
+      await page!.mouse.move(x + 4, y)
+      await expect.soft(third, `${typed}: the mouse picks again`).toHaveAttribute('data-active', 'true')
+      await closeAndTakeBack(typed, rows, enter)
+    }
+    await page!.mouse.move(2, 2)
+  })
+  await test.step('the row picked stays picked when the list is read again behind it', async () => {
+    for (const { typed, rows, enter, name } of [
+      { typed: '[[From', rows: '.notes-wikilink-item', name: '.notes-wikilink-name' },
+      { typed: '/link', rows: '.notes-task-search-item', enter: true, name: '.notes-task-search-title' },
+    ]) {
+      await openAtEnd(typed, rows, enter)
+      for (let i = 0; i < 2; i++) await page!.keyboard.press('ArrowDown')
+      const active = page!.locator(`${rows}[data-active="true"] ${name}`)
+      await expect(page!.locator(rows).nth(2)).toHaveAttribute('data-active', 'true')
+      const picked = (await active.textContent())!
+      // A note of the same words comes, before all others by its title.
+      const came = `Aa From ${typed.replace(/\W/g, '')}`
+      expect((await request.put(api(`/content/${encodeURIComponent(came)}.md`), { data: { content: `---\ntitle: ${came}\n---\nWords.\n` } })).ok()).toBe(true)
+      await expect(page!.locator(rows).filter({ hasText: came }), 'the list was read again').toHaveCount(1, { timeout: 30_000 })
+      await expect.soft(active, `${typed}: the row picked`).toHaveText(picked)
+      await page!.keyboard.press('Enter')
+      await expect(page!.locator(rows)).toHaveCount(0)
+      await expect.soft(editorOf(page!).locator('p').last(), `${typed}: Enter links it`).toContainText(`[[${picked}]]`)
+    }
+  })
+  await test.step('a list closed by Escape stays closed there, until a letter is typed', async () => {
+    const file = path.join(home, 'notes', `${fromOf(MORE[0]!)}.md`)
+    for (const { typed, more, rows, alone } of [
+      { typed: '[[Fro', more: 'm', rows: '.notes-wikilink-item' },
+      { typed: '/hea', more: 'd', rows: '.notes-slash-item' },
+      // Another writer's change makes a whole tag of the word: here the caret alone.
+      { typed: '#growin', more: 'g', rows: '.notes-tag-item', alone: true },
+    ]) {
+      await openAtEnd(typed, rows)
+      await page!.keyboard.press('Escape')
+      await expect(page!.locator(rows)).toHaveCount(0)
+      if (!alone) {
+        await expect.poll(() => fs.readFile(file, 'utf8'), { message: 'saved', timeout: 30_000 }).toContain(typed)
+        const line = `Someone else saw ${more}.`
+        const now = await fs.readFile(file, 'utf8')
+        expect((await request.put(api(`/content/${encodeURIComponent(path.basename(file))}`), { data: { content: now.replace('See [[Elm gate]].', `${line}\n\nSee [[Elm gate]].`) } })).ok()).toBe(true)
+        await expect(editorOf(page!).getByText(line, { exact: true }), 'the change is on the page').toBeVisible({ timeout: 30_000 })
+        await settled()
+        expect.soft(await page!.locator(rows).count(), `${typed}: another writer's change`).toBe(0)
+      }
+      await page!.keyboard.press('ArrowUp')
+      await settled()
+      await page!.keyboard.press('ArrowDown')
+      await page!.keyboard.press('End')
+      await settled()
+      expect.soft(await page!.locator(rows).count(), `${typed}: the caret away and back`).toBe(0)
+      await page!.keyboard.type(more)
+      await expect(page!.locator(rows).first(), `${typed}: a letter typed`).toBeVisible()
+      await closeAndTakeBack(`${typed}${more}`, rows)
+    }
   })
   for (const { what, typed, row, puts } of [
     { what: 'the [[ list', typed: `[[${fromOf(MORE[0]!)}`, row: '.notes-wikilink-item', puts: `[[${fromOf(MORE[0]!)}]]` },

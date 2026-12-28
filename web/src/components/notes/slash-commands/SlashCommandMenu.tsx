@@ -10,6 +10,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import type { NoteSlashCommand, SlashCommandGroup } from './types';
 import { NOTE_SLASH_COMMANDS, GROUP_LABELS } from './types';
 import { EmptyState } from '@/components/common/EmptyState';
+import { pickOnMove } from '../usePickedRow';
 import '@/styles/pick-and-nav.css';
 
 interface SlashCommandMenuProps {
@@ -144,7 +145,7 @@ export function SlashCommandMenu({ query, atBlockStart, onSelect, onClose }: Sla
             <div
               className="notes-slash-item wn-pick-row"
               data-active={i === selectedIdx ? 'true' : undefined}
-              onMouseEnter={() => setSelectedIdx(i)}
+              {...pickOnMove(() => setSelectedIdx(i))}
               onMouseDown={(e) => { e.preventDefault(); onSelect(cmd); }}
             >
               <span className="notes-slash-item-icon">{cmd.icon}</span>

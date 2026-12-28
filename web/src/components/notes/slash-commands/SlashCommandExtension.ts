@@ -12,8 +12,8 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
-import { tellOnChange } from '../extensions/tell-on-change';
+import { PluginKey, type EditorState } from '@tiptap/pm/state';
+import { triggerPlugin } from '../extensions/tell-on-change';
 import type { SlashCommandState, SlashRange } from './types';
 
 export interface SlashCommandOptions {
@@ -21,7 +21,7 @@ export interface SlashCommandOptions {
   onStateChange: (state: SlashCommandState & { atBlockStart?: boolean }) => void;
 }
 
-const SLASH_COMMAND_KEY = new PluginKey('slashCommand');
+export const SLASH_COMMAND_KEY = new PluginKey<number | null>('slashCommand');
 
 /**
  * Find a valid slash trigger position in textBefore.
@@ -74,20 +74,6 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
   },
 
   addProseMirrorPlugins() {
-    const tell = tellOnChange(this.options.onStateChange);
-
-    return [
-      new Plugin({
-        key: SLASH_COMMAND_KEY,
-
-        view() {
-          return {
-            update(view) { tell(slashAt(view.state) ?? { phase: 'closed' }); },
-
-            destroy() { tell({ phase: 'closed' }); },
-          };
-        },
-      }),
-    ];
+    return [triggerPlugin(SLASH_COMMAND_KEY, '/', slashAt, this.options.onStateChange)];
   },
 });

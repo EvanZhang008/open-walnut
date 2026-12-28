@@ -3,17 +3,24 @@
  * Positioned near the cursor, navigated via keyboard.
  */
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { EmptyState } from '@/components/common/EmptyState';
 import type { Editor } from '@tiptap/core';
 import type { WikiLinkState } from './WikiLinkExtension';
 import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
-import { listNoAnswer, mayOfferNew } from './resolve-wiki-link';
+import { listNoAnswer, mayOfferNew, resolveWikiLinkTarget } from './resolve-wiki-link';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useBesideCaret } from '../useBesideCaret';
+import { pickOnMove, usePickedRow } from '../usePickedRow';
+import { closedHere } from '../extensions/tell-on-change';
+import { WIKI_LINK_KEY } from './WikiLinkExtension';
 import '@/styles/pick-and-nav.css';
+
+/** The rows shown. */
+const MAX_ROWS = 10;
+const pathOf = (note: NoteListItem) => note.path;
 
 interface WikiLinkAutocompleteProps {
   editor: Editor;
@@ -32,26 +39,23 @@ export function WikiLinkAutocomplete({
   onSelect,
   onCreateNew,
 }: WikiLinkAutocompleteProps) {
-  const [selectedIdx, setSelectedIdx] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const rangeRef = useRef(state.range);
   rangeRef.current = state.range;
 
   // Filter notes by query
-  const filtered = useMemo(() => {
+  const found = useMemo(() => {
     const q = state.query.toLowerCase().trim();
-    if (!q) return list.notes.slice(0, 10);
-    return list.notes
-      .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q))
-      .slice(0, 10);
+    if (!q) return list.notes;
+    return list.notes.filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q));
   }, [list, state.query]);
   // Offered only for a name no note has, by its title or its file: never while the list has no titles.
   const noAnswer = listNoAnswer(list);
   const newName = state.query.trim();
   const showCreateOption = mayOfferNew(newName, list);
 
-  // Reset selection when results change
-  useEffect(() => { setSelectedIdx(0); }, [filtered]);
+  const isNew = (n: NoteListItem) => { const to = resolveWikiLinkTarget(newName, list); return to.kind === 'resolved' && to.note === n; };
+  const { rows: filtered, picked: selectedIdx, pick } = usePickedRow(state.query, { found, limit: MAX_ROWS, keyOf: pathOf, withNew: showCreateOption, isNew });
 
   const place = useBesideCaret(editor, state.range, panelRef, `${filtered.length} rows${showCreateOption ? ', create' : ''}`);
 
@@ -70,14 +74,14 @@ export function WikiLinkAutocomplete({
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
-        setSelectedIdx(i => Math.min(i + 1, Math.max(0, filtered.length - (showCreateOption ? 0 : 1))));
+        pick(selectedIdx + 1);
         return;
       }
 
       if (e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
-        setSelectedIdx(i => Math.max(i - 1, 0));
+        pick(selectedIdx - 1);
         return;
       }
 
@@ -96,11 +100,11 @@ export function WikiLinkAutocomplete({
     // editor is focused.
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [filtered, selectedIdx, handleSelect, showCreateOption]);
+  });
 
   // Escape and an outside press close. Focus stays in the editor (no Tab trap: Tab picks a row),
   // and the outside click goes through: a press on the toolbar or the text does what it says.
-  useOverlayLayer({ open: true, onClose, refs: [panelRef], trapFocus: false, passOutsideClick: true });
+  useOverlayLayer({ open: true, onClose: () => { closedHere(editor, WIKI_LINK_KEY); onClose(); }, refs: [panelRef], trapFocus: false, passOutsideClick: true });
 
   return createPortal(
     <div
@@ -118,7 +122,7 @@ export function WikiLinkAutocomplete({
               className="notes-wikilink-item wn-pick-row"
               data-active={i === selectedIdx ? 'true' : undefined}
               ref={i === selectedIdx ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
-              onMouseEnter={() => setSelectedIdx(i)}
+              {...pickOnMove(() => pick(i))}
               onClick={() => { onSelect(note); }}
             >
               <span className="notes-wikilink-name">{note.name}</span>
@@ -132,7 +136,7 @@ export function WikiLinkAutocomplete({
               className="notes-wikilink-item notes-wikilink-create wn-pick-row"
               data-active={filtered.length === selectedIdx ? 'true' : undefined}
               ref={filtered.length === selectedIdx ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
-              onMouseEnter={() => setSelectedIdx(filtered.length)}
+              {...pickOnMove(() => pick(filtered.length))}
               onClick={() => onCreateNew(newName)}
             >
               <span className="notes-wikilink-create-label">Create "{newName}"</span>

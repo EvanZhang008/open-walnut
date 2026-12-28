@@ -4,18 +4,20 @@
  * Currently focused task in TodoPanel appears first in the results.
  */
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
 import { taskStatusLabel } from '@/utils/session-status';
 import { projectDisplayName } from '@/utils/project-display';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { MicInput } from '@/components/common/BoxMic';
+import { pickOnMove, usePickedRow } from '../usePickedRow';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT, ICON_STAR_FILLED } from '@/components/common/Icons';
 import '@/styles/pick-and-nav.css';
 import { keyIsTheKeysOwn, pressActs } from '@/components/controls/press-acts';
 
 const MAX_RESULTS = 15;
+const idOf = (task: Task) => task.id;
 
 interface TaskSearchPanelProps {
   tasks: Task[];
@@ -26,7 +28,6 @@ interface TaskSearchPanelProps {
 
 export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: TaskSearchPanelProps) {
   const [query, setQuery] = useState('');
-  const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -37,7 +38,7 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
   }, []);
 
   // Fuzzy filter + sort with focused task pinned at top
-  const results = useMemo(() => {
+  const found = useMemo(() => {
     const q = query.trim().toLowerCase();
 
     let pool = tasks;
@@ -72,13 +73,10 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
       }
     }
 
-    return pool.slice(0, MAX_RESULTS);
+    return pool;
   }, [tasks, query, focusedTaskId]);
 
-  // Reset selection when query changes
-  useEffect(() => {
-    setSelectedIdx(0);
-  }, [query]);
+  const { rows: results, picked: selectedIdx, pick } = usePickedRow(query, { found, limit: MAX_RESULTS, keyOf: idOf });
 
   // Scroll selected item into view
   useEffect(() => {
@@ -88,16 +86,16 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
     item?.scrollIntoView({ block: 'nearest' });
   }, [selectedIdx]);
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     // The Back key's own Enter and Space go back: they do not pick the highlighted row.
     if (keyIsTheKeysOwn(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIdx(i => Math.min(i + 1, results.length - 1));
+      pick(selectedIdx + 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIdx(i => Math.max(i - 1, 0));
+      pick(selectedIdx - 1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (results[selectedIdx]) onSelect(results[selectedIdx]);
@@ -105,7 +103,7 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
       e.preventDefault();
       onBack();
     }
-  }, [results, selectedIdx, onSelect, onBack]);
+  };
 
   return (
     <div className="notes-slash-panel notes-task-search" onKeyDown={handleKeyDown}>
@@ -140,7 +138,7 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
                 key={task.id}
                 className="notes-task-search-item wn-pick-row"
                 data-active={i === selectedIdx ? 'true' : undefined}
-                onMouseEnter={() => setSelectedIdx(i)}
+                {...pickOnMove(() => pick(i))}
                 onMouseDown={(e) => { e.preventDefault(); onSelect(task); }}
               >
                 <div className="notes-task-search-title wn-title">

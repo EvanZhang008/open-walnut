@@ -4,8 +4,8 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
-import { tellOnChange } from '../extensions/tell-on-change';
+import { PluginKey, type EditorState } from '@tiptap/pm/state';
+import { triggerPlugin } from '../extensions/tell-on-change';
 
 export interface WikiLinkRange {
   from: number;
@@ -20,7 +20,7 @@ export interface WikiLinkOptions {
   onStateChange: (state: WikiLinkState) => void;
 }
 
-const WIKI_LINK_KEY = new PluginKey('wikiLink');
+export const WIKI_LINK_KEY = new PluginKey<number | null>('wikiLink');
 
 /**
  * Walk backwards from cursor position to find [[ trigger.
@@ -83,17 +83,6 @@ export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
   },
 
   addProseMirrorPlugins() {
-    const tell = tellOnChange(this.options.onStateChange);
-
-    return [
-      new Plugin({
-        key: WIKI_LINK_KEY,
-        view() {
-          return {
-            update(view) { tell(wikiLinkAt(view.state) ?? { phase: 'closed' }); },
-          };
-        },
-      }),
-    ];
+    return [triggerPlugin(WIKI_LINK_KEY, '[[', wikiLinkAt, this.options.onStateChange)];
   },
 });

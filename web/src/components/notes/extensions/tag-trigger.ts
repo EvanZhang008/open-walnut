@@ -10,8 +10,8 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
-import { tellOnChange } from './tell-on-change';
+import { PluginKey, type EditorState } from '@tiptap/pm/state';
+import { triggerPlugin } from './tell-on-change';
 
 export interface TagRange {
   from: number;
@@ -26,7 +26,7 @@ export interface TagTriggerOptions {
   onStateChange: (state: TagTriggerState) => void;
 }
 
-const TAG_TRIGGER_KEY = new PluginKey('tagTrigger');
+export const TAG_TRIGGER_KEY = new PluginKey<number | null>('tagTrigger');
 
 /** Find a `#tag` trigger ending at the cursor. Returns the `#` index or -1. */
 function findTagTrigger(textBefore: string): number {
@@ -67,17 +67,6 @@ export const TagTrigger = Extension.create<TagTriggerOptions>({
   },
 
   addProseMirrorPlugins() {
-    const tell = tellOnChange(this.options.onStateChange);
-
-    return [
-      new Plugin({
-        key: TAG_TRIGGER_KEY,
-        view() {
-          return {
-            update(view) { tell(tagAt(view.state) ?? { phase: 'closed' }); },
-          };
-        },
-      }),
-    ];
+    return [triggerPlugin(TAG_TRIGGER_KEY, '#', tagAt, this.options.onStateChange)];
   },
 });

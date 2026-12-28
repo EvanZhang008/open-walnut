@@ -64,6 +64,10 @@ export function useBesideCaret(editor: Editor, range: { from: number; to: number
     };
   }, [editor, from, to, shows, panelRef, setPlace]);
 
+  // Cut shorter, or grown again: the picked row stays in sight.
+  const maxHeight = place?.maxHeight;
+  useLayoutEffect(() => { panelRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' }); }, [maxHeight, panelRef]);
+
   if (!place) return { position: 'fixed', left: 0, top: 0, visibility: 'hidden' };
   return { position: 'fixed', left: place.left, top: place.top, ...(place.maxHeight !== undefined ? { maxHeight: place.maxHeight, overflowY: 'auto' } : {}) };
 }

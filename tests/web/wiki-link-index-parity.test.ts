@@ -34,9 +34,20 @@ function oneByOne(target: string, list: NotesList, moves: MoveMap | null): WikiL
   return found.kind === 'unresolved' && list.unfinished ? { kind: 'unknown' } : found
 }
 
-/** Numbers that look random and are the same at every run. */
+/**
+ * Numbers that look random and are the same at every run (mulberry32). Each seed goes its own way: with a plain
+ * product past 2^53 all of them ended in one short round, and the later seeds tried the names of the first.
+ */
+function numbers(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), seed | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
+  }
+}
 function random(seed: number) {
-  const next = () => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed / 2_147_483_648 }
+  const next = numbers(seed)
   return { chance: (p: number) => next() < p, pick: <T,>(of: readonly T[]): T => of[Math.floor(next() * of.length)]! }
 }
 
@@ -44,8 +55,15 @@ const WORDS = ['Rose', 'rose', 'Pond', 'C#', 'Bug #1', 'TCP/IP', 'a.md', '\u7b14
 const FOLDERS = ['', 'garden/', 'Garden/', 'old/', 'projects/Garden/notes/', 'a/b/']
 const MOVES: MoveMap = { exact: { 'old/Rose.md': 'projects/Garden/notes/Pond.md' }, rules: [{ from: 'garden/', to: 'projects/Garden/notes/' }, { from: '', to: 'notes/' }] }
 
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8]
+
 describe('a link looked up in the index of the list', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('answers as going through the notes one by one does (seed %i)', (seed) => {
+  it('has numbers of its own for each seed', () => {
+    const drawn = SEEDS.flatMap((seed) => { const next = numbers(seed); return Array.from({ length: 20_000 }, next) })
+    expect(new Set(drawn).size / drawn.length).toBeGreaterThan(0.99)
+  })
+
+  it.each(SEEDS)('answers as going through the notes one by one does (seed %i)', (seed) => {
     const { chance, pick } = random(seed)
     const words = () => (chance(0.4) ? `${pick(WORDS)} ${pick(WORDS)}` : pick(WORDS))
     const notes: NoteListItem[] = Array.from({ length: 120 }, () => {

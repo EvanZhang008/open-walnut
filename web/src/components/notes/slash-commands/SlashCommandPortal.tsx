@@ -21,6 +21,8 @@ import { taskReferenceLabel } from '@/utils/project-display';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useBesideCaret } from '../useBesideCaret';
+import { closedHere } from '../extensions/tell-on-change';
+import { SLASH_COMMAND_KEY } from './SlashCommandExtension';
 
 interface SlashCommandPortalProps {
   editor: Editor;
@@ -118,12 +120,15 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
     editor.commands.focus();
   }, [editor]);
 
+  // He closed it himself, with nothing picked.
+  const leave = () => { closedHere(editor, SLASH_COMMAND_KEY); onClose(); };
+
   // Escape and an outside press close (the layer takes Escape before the panels see it, so a
   // sub-panel's Escape goes back to the command list here). Focus stays in the editor or the
   // sub-panel's field (Tab picks a row: no trap), and the outside click goes through.
   useOverlayLayer({
     open: state.phase !== 'closed',
-    onClose,
+    onClose: leave,
     onEscape: () => {
       if (!subPanel) return false;
       handleBack();
@@ -160,7 +165,7 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
         query={state.query}
         atBlockStart={state.atBlockStart ?? true}
         onSelect={handleCommandSelect}
-        onClose={onClose}
+        onClose={leave}
       />
     );
   }

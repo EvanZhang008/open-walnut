@@ -6,9 +6,10 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import type { NotesList } from '@/api/notes-v2';
+import type { NoteListItem, NotesList } from '@/api/notes-v2';
 import { NotesNoAnswerRow } from '../NotesNoAnswerRow';
-import { listNoAnswer, mayOfferNew } from '../wiki-link/resolve-wiki-link';
+import { pickOnMove, usePickedRow } from '../usePickedRow';
+import { listNoAnswer, mayOfferNew, resolveWikiLinkTarget } from '../wiki-link/resolve-wiki-link';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
@@ -16,6 +17,7 @@ import '@/styles/pick-and-nav.css';
 import { keyIsTheKeysOwn, pressActs } from '@/components/controls/press-acts';
 
 const MAX_RESULTS = 15;
+const pathOf = (note: NoteListItem) => note.path;
 
 interface NoteLinkPanelProps {
   list: NotesList;
@@ -26,7 +28,6 @@ interface NoteLinkPanelProps {
 
 export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
   const [query, setQuery] = useState('');
-  const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -35,29 +36,27 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
     return () => clearTimeout(t);
   }, []);
 
-  const results = useMemo(() => {
+  const found = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return list.notes.slice(0, MAX_RESULTS);
-    return list.notes
-      .filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q))
-      .slice(0, MAX_RESULTS);
+    if (!q) return list.notes;
+    return list.notes.filter(n => n.name.toLowerCase().includes(q) || n.path.toLowerCase().includes(q) || n.title?.toLowerCase().includes(q));
   }, [list, query]);
 
   // Offered only for a name no note has, by its title or its file: never while the list has no titles.
   const noAnswer = listNoAnswer(list);
   const showCreate = mayOfferNew(query, list);
+  const isNew = (n: NoteListItem) => { const to = resolveWikiLinkTarget(query, list); return to.kind === 'resolved' && to.note === n; };
+  const { rows: results, picked: selectedIdx, pick } = usePickedRow(query, { found, limit: MAX_RESULTS, keyOf: pathOf, withNew: showCreate, isNew });
 
   // Total selectable rows = results + (create row?)
   const rowCount = results.length + (showCreate ? 1 : 0);
-
-  useEffect(() => { setSelectedIdx(0); }, [query]);
 
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
     const item = list.children[selectedIdx] as HTMLElement | undefined;
     item?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIdx]);
+  }, [selectedIdx, results]);
 
   const choose = useCallback((idx: number) => {
     if (idx < results.length) {
@@ -68,16 +67,16 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
     }
   }, [results, showCreate, query, onSelect]);
 
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     // The Back key's own Enter and Space go back: they do not pick the highlighted row.
     if (keyIsTheKeysOwn(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIdx(i => Math.min(i + 1, Math.max(0, rowCount - 1)));
+      pick(selectedIdx + 1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIdx(i => Math.max(i - 1, 0));
+      pick(selectedIdx - 1);
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       choose(selectedIdx);
@@ -85,7 +84,7 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
       e.preventDefault();
       onBack();
     }
-  }, [rowCount, selectedIdx, choose, onBack]);
+  };
 
   return (
     <div className="notes-slash-panel notes-task-search" onKeyDown={handleKeyDown}>
@@ -118,7 +117,7 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
                 key={note.path}
                 className="notes-task-search-item wn-pick-row"
                 data-active={i === selectedIdx ? 'true' : undefined}
-                onMouseEnter={() => setSelectedIdx(i)}
+                {...pickOnMove(() => pick(i))}
                 onMouseDown={(e) => { e.preventDefault(); onSelect(note.name); }}
               >
                 <div className="notes-task-search-title wn-title">{note.name}</div>
@@ -133,7 +132,7 @@ export function NoteLinkPanel({ list, onSelect, onBack }: NoteLinkPanelProps) {
               <div
                 className="notes-task-search-item wn-pick-row"
                 data-active={results.length === selectedIdx ? 'true' : undefined}
-                onMouseEnter={() => setSelectedIdx(results.length)}
+                {...pickOnMove(() => pick(results.length))}
                 onMouseDown={(e) => { e.preventDefault(); onSelect(query.trim()); }}
               >
                 <div className="notes-task-search-title wn-title">Link new note "{query.trim()}"</div>
