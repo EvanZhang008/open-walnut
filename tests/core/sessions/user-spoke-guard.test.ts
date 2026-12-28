@@ -207,8 +207,9 @@ describe('every path that settles an ask for the user reads his words first', ()
     // decision in needs (threads_reply_tag): nothing is settled for him, the decision still waits on
     // him there, so none of his words can go unread. Judged in the write against the report as it
     // is then, and stamped (the decision kept as last_ask), so the same ask asked again keeps its id.
+    // The report taken off is that very report, at most given the id the card holds for the question (asCard).
     'src/core/org/thread-report-ask.ts': (c) => {
-      expect(c).toMatch(/export async function askNowOnThread[\s\S]*?const on = decisionOn\([\s\S]*?held = on\?\.card;[\s\S]*?if \(!on \|\| !held\) return false[\s\S]*?updateTaskRaw\(taskId, \(cur\) => \{[\s\S]*?cur\.status_report\?\.ask !== was\.ask\) return null[\s\S]*?status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(cur\.status_report\), cur\.status_report\), cur\.status_report, held\.id, /)
+      expect(c).toMatch(/export async function askNowOnThread[\s\S]*?const on = decisionOn\([\s\S]*?held = on\?\.card;[\s\S]*?if \(!on \|\| !held\) return false[\s\S]*?updateTaskRaw\(taskId, \(cur\) => \{[\s\S]*?cur\.status_report\?\.ask !== was\.ask\) return null[\s\S]*?const asked = asCard\(cur\.status_report\);[\s\S]*?status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(asked\), asked\), asked, held\.id, /)
       // Only a thread that waits on him for a decision of the task's own (never closed, moved or a pointer);
       // which decision a card carries is read in card-decision.ts (split from this file, 2026-12-15).
       expect(c).toMatch(/import \{[^}]*\bdecisionOn\b[^}]*\} from '\.\/card-decision\.js'/)
