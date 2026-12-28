@@ -83,7 +83,9 @@ const bothCards = (lead: string, w: number): object[] => {
       ...(id === bothId(w, 'other') ? [[`ak-${id.slice(3)}2`, `ak-${bothId(w, 'there').slice(3)}2`] as [string, string]] : [])]
     return JSON.parse(swap.reduce((s, [a, b]) => s.split(a).join(b), JSON.stringify(changeCard(lead, w, 'list', k, i)))) as object
   }
-  return [as('two', bothId(w, 'here'), 'here', 6), as('two', bothId(w, 'there'), 'there', 7), as('alone', bothId(w, 'other'), 'there', 8)]
+  // The other card asks the same decision: one by its id, never by its words.
+  const sameId = (c: object): object => JSON.parse(JSON.stringify(c).split(`ak-${bothId(w, 'other').slice(3)}2`).join(`ak-${bothId(w, 'there').slice(3)}2`)) as object
+  return [as('two', bothId(w, 'here'), 'here', 6), as('two', bothId(w, 'there'), 'there', 7), sameId(as('alone', bothId(w, 'other'), 'there', 8))]
 }
 
 test.setTimeout(180_000)
