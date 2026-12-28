@@ -430,6 +430,7 @@ const NOT_A_REPLY_ROW: Record<string, string> = {
   'src/core/session-projection.ts': 'the leader\'s builder: text rows take `role` and `text` from the history parse\'s rows (history-parse.ts, checked below); its literal rows are thinking and tool rows',
   'src/web/routes/api-v1.ts': 'the Main chat\'s rows for the phone (conversation entries, not a session transcript), and the lane read\'s mapping of rows the leader\'s builder already made',
   'src/core/companion-conversation-rows.ts': 'turns transcript rows the leader\'s builder made into the Main chat\'s entries: no model text is read here',
+  'src/core/replication/kinds/conversation-bodies.ts': 'the companion\'s copy of a chat\'s finished messages: a row said aloud beside a step (role aside) becomes a message of the assistant\'s there; its words are the leader\'s row\'s, not read here',
   'src/web/routes/cloud-chat-fallback.ts': 'the Main chat\'s kept answers on the companion: conversation entries',
   'src/core/chat-history.ts': 'the Main chat\'s own stored entries',
   'src/web/routes/chat.ts': 'the Main chat\'s own stored entries',
