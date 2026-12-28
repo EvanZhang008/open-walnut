@@ -137,6 +137,9 @@ export function pointInTime(value: TimeInput, opts?: TimeWordsOptions): string {
   return /\d/.test(day) ? `${day}, ${clock}` : `${day} ${clock}`;
 }
 
+/** The same where today goes without saying: "9:40 PM", "tomorrow 9:40 PM". */
+export const pointInTimeBrief = (value: TimeInput, opts?: TimeWordsOptions): string => pointInTime(value, opts).replace(/^today /, '');
+
 /** "Fri, Nov 20, 2026, 9:40 PM": a hover or a reader's head, where the whole time is wanted. */
 export function fullTime(value: TimeInput): string {
   const d = toDate(value);

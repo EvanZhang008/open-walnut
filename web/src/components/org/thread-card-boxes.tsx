@@ -263,7 +263,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   const pickTo = useContext(ChangePickContext), picked = at?.decided?.pick, to = picked && pickTo ? pickPlaceOn(live, t) : null;
   // `when`: the time the decision was put to him (`at`), or its task's report said more under it since (`saidAt`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <>{over}<DecisionBox root={root} askedAgain={askedAgain} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu || toChat ? <CardBoxMenu label="More for this decision" onShow={toChat} snooze={snooze} off={snooze || toChat ? null : hadMenu} {...(toChat ? { live: true } : {})} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={!(b.saidAt ?? b.at) ? undefined : light ? <LightTime at={b.saidAt ?? b.at} now={now} /> : clock(b.saidAt ?? b.at, now)} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked)) } : {}) }} /></>;
+  return <>{over}<DecisionBox root={root} askedAgain={askedAgain} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu || toChat ? <CardBoxMenu label="More for this decision" onShow={toChat} snooze={snooze} off={snooze || toChat ? null : hadMenu} {...(toChat ? { live: true } : {})} /> : null} parts={stayInField && (gone || decided) ? open : parts} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={!(b.saidAt ?? b.at) || (light && !answered && snooze?.waits) ? undefined : light ? <LightTime at={b.saidAt ?? b.at} now={now} /> : clock(b.saidAt ?? b.at, now)} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked)) } : {}) }} /></>;
 }
 
 
@@ -545,7 +545,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const greys = did ? (k: { id: string; at: string }) => k.id === DECISION_BOX || !!stayGreys?.(k) : stayGreys;
     const s = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
-    if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD } : {})} />;
+    if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} brief={lighter} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD } : {})} />;
     return said ? <ConversationWord {...said} now={now} /> : null;
   };
   // threads_keys_below: what the menu of a message, or of a Request over all its Responses, puts aside or brings back: exactly what makes it say so.

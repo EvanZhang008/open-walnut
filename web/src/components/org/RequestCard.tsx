@@ -294,7 +294,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   ) : undefined;
   const lastRow = !light || (!served && (!!key || done));
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
         <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined}>
           {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again (2026-12-27: at 390 one word a row). */}
@@ -304,7 +304,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
-        {/* On the lighter card each answer is grey or not by its own status: a box's mark is of one of its answers alone (2026-12-28: one he had not read went grey as he replied to another). */}
+        {/* On the lighter card each answer is grey or not by its own status, and its Request's name and his words never are: a box's mark is of one of its answers alone (2026-12-28: one he had not read went grey as he replied to another). */}
         <StandReadyContext.Provider value={reply.standReady}>{placed.map((g) => ('node' in g ? <ol key={g.key} className="org-request-decision" data-follows={follows.has(g.key) ? '' : undefined}>{g.node}</ol> : empty(g) || (light && !g.items.some(inSight)) ? null : (
           <Asked key={g.key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={!light && (open || asking) && greyed(g.b)}>
             {g.items.map((x) => ('m' in x

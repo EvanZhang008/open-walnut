@@ -7,7 +7,7 @@ import { cloneElement, isValidElement, useMemo, useRef, useState, type ReactNode
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
-import { pointInTime } from '@/utils/time';
+import { pointInTime, pointInTimeBrief } from '@/utils/time';
 import { endedWord, type Ended } from './decision-ended';
 import { useLostMarked } from './undelivered-answers';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withGaveSaid, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
@@ -146,11 +146,12 @@ export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status
 }
 
 type BoxStatus = NonNullable<ReturnType<typeof boxStatusOf>>;
-export const boxWord = ({ status, until, ended }: BoxStatus, now: number): string => (ended && status === 'acknowledged' ? endedWord(ended) : until ? `${STATUS_LOOK[status].word} until ${pointInTime(until, { now })}` : STATUS_LOOK[status].word);
+/** `brief`: a time of today is its clock alone (the lighter card: "Snoozed until 2:33 PM"). */
+export const boxWord = ({ status, until, ended }: BoxStatus, now: number, brief = false): string => (ended && status === 'acknowledged' ? endedWord(ended) : until ? `${STATUS_LOOK[status].word} until ${(brief ? pointInTimeBrief : pointInTime)(until, { now })}` : STATUS_LOOK[status].word);
 
 /** A box's own status: its dot and word, a snoozed one with the time it comes back. The one element every card's box draws it with. `room`: the word whose room it takes. */
-export function ConversationWord({ now, room, ...s }: BoxStatus & { now: number; room?: string }) {
-  const word = boxWord(s, now);
+export function ConversationWord({ now, room, brief, ...s }: BoxStatus & { now: number; room?: string; brief?: boolean }) {
+  const word = boxWord(s, now, brief);
   // One that is history says nothing of itself (decision-ended.ts), and holds the room of the word it had.
   if (!word) return room ? <WordRoom s={s} word={room} /> : null;
   return (
@@ -169,8 +170,8 @@ export function withoutPick(word: ReactNode): ReactNode {
 }
 
 /** The room of a word in its row: of one that waits on him, that of the longest word his press leaves in its place, so nothing beside it moves then. */
-const wordRoom = (s: BoxStatus, now: number, after: string): string => {
-  const word = boxWord(s, now);
+const wordRoom = (s: BoxStatus, now: number, after: string, brief?: boolean): string => {
+  const word = boxWord(s, now, brief);
   return STATUS_LOOK[s.status].tone === 'error' && word.length < after.length ? after : word;
 };
 
@@ -180,13 +181,13 @@ const wordRoom = (s: BoxStatus, now: number, after: string): string => {
  * since put there (2026-12-26: he put a decision aside, then answered it, and the time went 81 px left as the server took the
  * Snooze's end away).
  */
-export function ConversationWordKept({ id, s, now, after = STATUS_LOOK.acknowledged.word }: { id: string; s: BoxStatus | null; now: number; /** The longest word his press leaves in its place. */ after?: string }) {
+export function ConversationWordKept({ id, s, now, brief, after = STATUS_LOOK.acknowledged.word }: { id: string; s: BoxStatus | null; now: number; /** As boxWord. */ brief?: boolean; /** The longest word his press leaves in its place. */ after?: string }) {
   const first = useStayHeld(id, s), stays = useAckStaysOf((m) => !!id && m.stays.has(id));
-  const said = s && { s, word: wordRoom(s, now, after) }, [most, setMost] = useState(said);
+  const said = s && { s, word: wordRoom(s, now, after, brief) }, [most, setMost] = useState(said);
   const room = stays && most && most.word.length >= (said?.word.length ?? 0) ? most : said;
   if (most?.word !== room?.word) setMost(() => room);
   // While the stay holds that room the option he picked is said beside it, by his answer's own label: the word here never grows.
-  if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} room={room!.word} />;
+  if (s) return <ConversationWord {...s} {...(s.ended && first !== s ? { ended: { how: s.ended.how } } : {})} now={now} {...(brief ? { brief } : {})} room={room!.word} />;
   return room && <WordRoom s={room.s} word={room.word} />;
 }
 

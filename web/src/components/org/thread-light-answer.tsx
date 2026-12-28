@@ -8,7 +8,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { fullTime } from '@/utils/time';
+import { fullTime, pointInTimeBrief } from '@/utils/time';
 import { useAckStaysOf } from './ack-stay-store';
 import { StandReadyContext } from './card-field-slot';
 import { LiveWhen } from './card-live-words';
@@ -18,7 +18,7 @@ import { eachWord, type Each } from './request-each';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import type { CardBox } from './thread-card-boxes-model';
-import { answerSnooze } from './thread-light-snooze';
+import { answerSnooze, keptReply } from './thread-light-snooze';
 import { LightTime } from './thread-light-words';
 import { answerDraftKey } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
@@ -77,17 +77,19 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
   const reply = useBoxReply(t, p, live || asks ? null : replies, [p], undefined, answerDraftKey(t.id, p, each.reply));
   // An older server says no status of an answer: his press alone does.
   const says = done && (each.status === 'read' || each.status === 'wait' || (!each.status && read)) ? 'acknowledged' : status;
+  // Put aside, it says until when in the place of its time, and is grey as one he is through with: it alone, never its Request.
+  const kept = says === 'wait' ? each.reply?.id ?? each.own?.id : undefined, until = kept && keptReply(t, kept)?.snoozed?.until;
   // One he put aside asks nothing of him, and has its key all the same, as on today's card: he may be through with it now.
   const acks = each.status === 'wait' && !each.acks.length && own ? [own] : each.acks;
   const ask = acks.length > 0 && !done ? () => void leave.patch(ackAnswersPatch(lone?.acks ?? acks), lone?.id ?? own!.id) : undefined;
   return (
     <StandReadyContext.Provider value={reply.standReady}>
-      <div className="org-request-response" data-testid="org-request-response" data-each={says} data-needs-him={needs && !done ? '' : undefined} data-reply={own?.id} data-follows={follows ? '' : undefined} {...(says === 'acknowledged' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
+      <div className="org-request-response" data-testid="org-request-response" data-each={says} data-needs-him={needs && !done ? '' : undefined} data-reply={own?.id} data-follows={follows ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
         {children}
         <div className="org-request-foot">
           <span className="org-request-when">
-            <span title={p.at ? fullTime(p.at) : undefined}><LiveWhen t={t} live={live}>{p.at ? <LightTime at={p.at} now={now} /> : ''}</LiveWhen></span>
-            {says && !each.untouched && <span className="org-request-says" aria-live="polite" data-needs={needs && !done ? '' : undefined}>{eachWord(says, each.ended, stay.followed || each.replied, each.later)}</span>}
+            {!until && <span title={p.at ? fullTime(p.at) : undefined}><LiveWhen t={t} live={live}>{p.at ? <LightTime at={p.at} now={now} /> : ''}</LiveWhen></span>}
+            {says && !each.untouched && <span className="org-request-says" aria-live="polite" data-needs={needs && !done ? '' : undefined} {...(until ? { title: `Said ${fullTime(p.at)}` } : {})}>{until ? `${eachWord('wait')} until ${pointInTimeBrief(until, { now })}` : eachWord(says, each.ended, stay.followed || each.replied, each.later)}</span>}
           </span>
           {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} snooze={each.reply ? answerSnooze(t, leave, each.reply.id, each.status, each.own?.id) : snooze} copy={p.text?.trim() ? p.text : null} />}
           {own && <CardWriteFailure failure={leave.failure} box={lone?.id ?? own.id} />}

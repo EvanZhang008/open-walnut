@@ -69,6 +69,8 @@ export interface LighterFoot {
   needs: boolean; says: ReactNode;
   /** What his press on it left ("Acknowledged"): it and what it said before stand in one room, as wide as the wider of the two, so the menu beside it stays where it is. */
   did: boolean;
+  /** He put it aside: it says until when, in the place of its time. */
+  aside?: true;
   /** How his words sent from it stand ("Waiting for an answer"), where the row has room beside what it says. */
   standing: ReactNode;
   failure: ReactNode; replyKey: ReactNode;
@@ -85,10 +87,10 @@ const HIS: ReadonlySet<Said['status']> = new Set(['read', 'decide']);
  * What the row says of the card, one thing: what he did on it, else that it is his to act on, else its quiet line (newer
  * words, whose thread it is). `greyed`: the word of a card he is through with. Pure but for the clock.
  */
-export function lighterSaysOf(c: { greyed: ReactNode; said: Said | null; line: string | null | undefined; asks: boolean; now: number }): Pick<LighterFoot, 'needs' | 'says' | 'did'> {
+export function lighterSaysOf(c: { greyed: ReactNode; said: Said | null; line: string | null | undefined; asks: boolean; now: number }): Pick<LighterFoot, 'needs' | 'says' | 'did' | 'aside'> {
   if (c.greyed) return { needs: false, says: c.greyed, did: typeof c.greyed === 'string' && c.greyed.length <= ACK_WORD.length };
   if (c.asks && (!c.said || HIS.has(c.said.status))) return { needs: true, says: STATUS_LOOK.read.word, did: false };
-  return { needs: false, says: (c.said?.until ? boxWord(c.said, c.now) : c.line) || (c.said && boxWord(c.said, c.now)), did: false };
+  return { needs: false, says: (c.said?.until ? boxWord(c.said, c.now, true) : c.line) || (c.said && boxWord(c.said, c.now)), did: false, ...(c.said?.until ? { aside: true as const } : {}) };
 }
 
 export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, writing, merged, body, decision, foot, field }: LighterCard) {
@@ -125,13 +127,13 @@ export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, 
 
 function Foot({ t, state, at, foot, answer: ref }: { t: OrgThread | undefined; state: OrgThreadsState | null; at: string; foot: LighterFoot; answer: ReplyRef | undefined }) {
   const now = useMinuteNow();
-  const { needs, says, did, standing, failure, replyKey, ask, mark, undo, waiting, alone } = foot;
+  const { needs, says, did, aside, standing, failure, replyKey, ask, mark, undo, waiting, alone } = foot;
   // Its keys come with its thread and the end of the reply: their room is there before, so the row wraps from the start as it will.
   const soon = !t || !at;
   return (
     <div className="org-request-foot chat-lighter-foot" data-testid="chat-thread-card-foot">
       <span className="org-request-when">
-        {at && <span className="chat-lighter-when" title={fullTime(at)}><When at={at} now={now} /></span>}
+        {at && !aside && <span className="chat-lighter-when" title={fullTime(at)}><When at={at} now={now} /></span>}
         {says && <span className="org-request-says chat-lighter-says" data-testid="chat-thread-card-says" aria-live="polite" data-needs={needs ? '' : undefined}>{needs || did ? <span className="chat-lighter-room" data-room={needs ? ACK_WORD : STATUS_LOOK.read.word}>{says}</span> : says}</span>}
       </span>
       {/* Its room from the start: the keys come with the end of the reply. */}
