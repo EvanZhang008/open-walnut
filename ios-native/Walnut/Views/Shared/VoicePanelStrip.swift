@@ -88,6 +88,15 @@ extension EnvironmentValues {
     @Entry var voicePanels: [UUID] = []
     /// How tall the strip of the panel a view stands in is now: 0 while it shows none.
     @Entry var voiceStripHeight: CGFloat = 0
+    /// What a view tells the panel it stands in.
+    @Entry fileprivate var panelFoot: PanelFoot?
+}
+
+@Observable
+@MainActor
+private final class PanelFoot {
+    /// The keyboard that is up belongs to a sheet over this panel.
+    var leavesTheKeyboard = false
 }
 
 extension View {
@@ -125,25 +134,30 @@ private struct VoicePanelStripModifier: ViewModifier {
     /// Turned off here: the strip stays, greyed, until the panel closes, so nothing in it jumps.
     @State private var wentOff = false
     @State private var height: CGFloat = 0
+    @State private var foot = PanelFoot()
     @Environment(\.voicePanels) private var panels
 
     func body(content: Content) -> some View {
         let live = isOpen ? VoiceOnAir.shared.covered(by: id) : nil
         let shown = isOpen && (live != nil || wentOff && !VoiceOnAir.shared.isOn)
-        content
-            .environment(\.voicePanels, panels + [id])
-            .environment(\.voiceStripHeight, shown ? max(height, 1) : 0)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if shown {
-                    VoicePanelStrip(status: live?.status) {
-                        wentOff = true
-                        live?.turnOff()
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        // Under the panel, not over its foot: a list inside a NavigationStack is not told of a
+        // `safeAreaInset` put outside it, and its last rows came to rest behind the strip (walk of 2026-12-28).
+        VStack(spacing: 0) {
+            content
+                .environment(\.voicePanels, panels + [id])
+                .environment(\.voiceStripHeight, shown ? max(height, 1) : 0)
+                .environment(\.panelFoot, foot)
+            if shown {
+                VoicePanelStrip(status: live?.status) {
+                    wentOff = true
+                    live?.turnOff()
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .onChange(of: VoiceOnAir.shared.isOn) { _, on in if on { wentOff = false } }
-            .onChange(of: isOpen) { _, open in if !open { wentOff = false } }
+        }
+        .ignoresSafeArea(foot.leavesTheKeyboard ? .keyboard : [], edges: .bottom)
+        .onChange(of: VoiceOnAir.shared.isOn) { _, on in if on { wentOff = false } }
+        .onChange(of: isOpen) { _, open in if !open { wentOff = false } }
     }
 }
 
@@ -156,8 +170,23 @@ extension View {
     /// Edge to edge, but above the strip: for a system page (the camera) with its own keys at its foot.
     func fillsPanelAboveVoiceStrip() -> some View { modifier(FillsPanel()) }
 
+    /// The keyboard is a sheet's over this page: the page, and the panel it is in, stay as tall as they were.
+    func leavesTheKeyboard(_ leaves: Bool) -> some View { modifier(LeavesTheKeyboard(leaves: leaves)) }
+
     /// A panel as tall as what is in it, and the strip under that.
     func panelHeight(_ height: CGFloat) -> some View { modifier(PanelHeight(height: height)) }
+}
+
+private struct LeavesTheKeyboard: ViewModifier {
+    let leaves: Bool
+    @Environment(\.panelFoot) private var foot
+
+    func body(content: Content) -> some View {
+        content
+            .ignoresSafeArea(leaves ? .keyboard : [], edges: .bottom)
+            .onChange(of: leaves, initial: true) { _, now in foot?.leavesTheKeyboard = now }
+            .onDisappear { foot?.leavesTheKeyboard = false }
+    }
 }
 
 private struct PanelHeight: ViewModifier {

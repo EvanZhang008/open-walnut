@@ -369,6 +369,13 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         search.typeWhole(words)
         let hit = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
         XCTAssertTrue(hit.waitForExistence(timeout: 20), "no hit for \(words)")
+        // Large type: the keyboard and the voice row over it leave half of the hit in sight.
+        let searchKey = app.keyboards.buttons["Search"].firstMatch
+        if searchKey.waitForExistence(timeout: 3) {
+            searchKey.tap()
+            XCTAssertTrue(searchKey.waitForNonExistence(timeout: 10), "the keyboard stayed")
+        }
+        XCTAssertTrue(waitStill(hit), "the hit did not hold still")
         hit.tap()
         XCTAssertTrue(element(app, "tasks.drawer.scrim").waitForNonExistence(timeout: 20), "the drawer stayed open")
         XCTAssertTrue(app.buttons["session.menu"].waitForExistence(timeout: 20), "the hit opened no session")

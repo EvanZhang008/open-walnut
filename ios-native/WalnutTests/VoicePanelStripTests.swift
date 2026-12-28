@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Walnut
 
@@ -44,5 +45,51 @@ final class VoicePanelStripTests: XCTestCase {
         air.off(voice)
         XCTAssertNil(air.covered(by: over))
         XCTAssertFalse(air.isOn)
+    }
+
+    /// A list in a panel ends at the strip, so its last row comes up whole; with voice off it runs to the
+    /// foot of the screen as it always did (2026-12-28: a task's last row came to rest behind the strip).
+    func testAListInAPanelEndsAtTheStrip() throws {
+        let off = try listInAPanel()
+        XCTAssertEqual(off.strip, 0)
+        XCTAssertEqual(off.listFrame.maxY, off.screen.maxY, accuracy: 1, "no strip: the list fills the panel")
+
+        let voice = VoiceModeController(sessionID: "s", rows: []) { _ in true }
+        defer { voice.shutDown() }
+        VoiceOnAir.shared.on(.init(voice: voice, inside: [], working: false, needsAnswer: false) {})
+        defer { VoiceOnAir.shared.off(voice) }
+        let on = try listInAPanel()
+        XCTAssertGreaterThanOrEqual(on.strip, 44)
+        XCTAssertLessThanOrEqual(on.lastRowFoot, on.screen.maxY - on.safeFoot - on.strip + 1, "the last row rests behind the strip")
+    }
+
+    private struct Panel: View {
+        let strip: (CGFloat) -> Void
+        @Environment(\.voiceStripHeight) private var height
+
+        var body: some View {
+            NavigationStack {
+                ScrollView { VStack { ForEach(0..<60, id: \.self) { Text("Row \($0)").frame(height: 44) } } }
+            }
+            .onChange(of: height, initial: true) { _, now in strip(now) }
+        }
+    }
+
+    /// A panel on the screen, and where its list's last row rests once scrolled to the end.
+    private func listInAPanel() throws -> (screen: CGRect, safeFoot: CGFloat, listFrame: CGRect, lastRowFoot: CGFloat, strip: CGFloat) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        var strip: CGFloat = 0
+        window.rootViewController = UIHostingController(rootView: Panel { strip = $0 }.voicePanelStrip())
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<10 {
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        func lists(_ view: UIView) -> [UIScrollView] { (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(lists) }
+        let list = try XCTUnwrap(lists(window).first { $0.contentSize.height > 1000 }, "no list on the screen")
+        let frame = list.convert(list.bounds, to: window)
+        return (window.bounds, window.safeAreaInsets.bottom, frame, frame.maxY - list.adjustedContentInset.bottom, strip)
     }
 }
