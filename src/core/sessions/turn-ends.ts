@@ -118,7 +118,66 @@ export async function persistTurnEnd(sessionId: string, at: number, prev: number
   } catch { /* a session with no record keeps none: the op stands for its first turn after a restart */ }
 }
 
+/**
+ * An end said while background work is still open (session-hooks/builtins.ts, a withheld end): it is no recorded end of the
+ * session, for the turn's own end comes with that work, yet its card lines are read, so what is written after it is of the next
+ * turn (2026-12-28: every such end read as one turn, and two drafts of one letter stood in one message). `id`: its last chat
+ * message, by which the same end read again is known, after a restart too (SessionRecord.openEnds). `since`: when the end before it was.
+ */
+export interface OpenEnd { at: string; id?: string; since?: string }
+const open = new Map<string, OpenEnd[]>();
+
+type EndsRecord = Pick<SessionRecord, 'turnEnds' | 'openEnds'> | null | undefined;
+const isoOf = (ms: number | undefined): string | undefined => (ms === undefined ? undefined : new Date(ms).toISOString());
+const latestOf = (...at: Array<string | undefined>): string | undefined => at.filter((x): x is string => !!x).sort().at(-1);
+
+/** The session's ends with work still open, oldest first: this server's memory and its record's. Pure but for the memory. */
+function openEndsOf(sessionId: string, rec: EndsRecord): OpenEnd[] {
+  const all = new Map([...(rec?.openEnds ?? []), ...(open.get(sessionId) ?? [])].map((e) => [e.at, e]));
+  return [...all.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-KEPT);
+}
+
+/** When the session's latest end before `before` was, of either kind: where the turn that runs then began, for what its lines join (org/reply-card-op.ts). `rec` none: this server's memory alone. */
+export function lastEndRead(sessionId: string, rec: EndsRecord, before: string): string | undefined {
+  return latestOf(isoOf(endsOf(sessionId, rec).filter((e) => e < Date.parse(before)).at(-1)), openEndsOf(sessionId, rec).filter((e) => e.at < before).at(-1)?.at);
+}
+
+/** One end whose words are read now: when it was, when the end before it was, and whether a later one was read already. */
+export interface ReadEnd { at: string; since?: string; older?: true }
+
+/**
+ * The end at `at` is read now. `id`: its last chat message. `prev`: when the session's recorded end before it was, where the
+ * caller knows. `reread`: other words of the turn the end before it read, so it began where that one did. One with work still
+ * open (`open`) is kept, and read again it is the end it was. Pure but for the memory and the record.
+ */
+export function noteEndRead(sessionId: string, end: { at: string; id?: string; prev?: string; open?: boolean; reread?: boolean }, rec: EndsRecord): ReadEnd {
+  const known = openEndsOf(sessionId, rec), was = end.id ? known.find((e) => e.id === end.id) : undefined;
+  if (was) {
+    // The session's own end can say the last of these over: it is that turn, and it stays an end of its own time.
+    const older = known.some((e) => e.at > was.at) || (!!end.open && (latestEnd(sessionId, rec) ?? 0) > Date.parse(was.at));
+    return { at: end.open ? was.at : end.at, ...(was.since ? { since: was.since } : {}), ...(older ? { older: true } : {}) };
+  }
+  const last = known.filter((e) => e.at < end.at).at(-1), goesOn = !!end.reread && !!last && !(end.prev && end.prev > last.at);
+  const since = goesOn ? last!.since : end.prev || !end.open ? latestOf(end.prev, last?.at) : lastEndRead(sessionId, rec, end.at);
+  if (end.open) {
+    const kept = [...known, { at: end.at, ...(end.id ? { id: end.id } : {}), ...(since ? { since } : {}) }].slice(-KEPT);
+    open.delete(sessionId);
+    open.set(sessionId, kept);
+    while (open.size > MAX) open.delete(open.keys().next().value!);
+    void persistOpenEnds(sessionId, kept);
+  }
+  return { at: end.at, ...(since ? { since } : {}) };
+}
+
+async function persistOpenEnds(sessionId: string, openEnds: OpenEnd[]): Promise<void> {
+  try {
+    const { updateSessionRecord } = await import('../session-tracker.js');
+    await updateSessionRecord(sessionId, { openEnds });
+  } catch { /* a session with no record keeps none: its next end reads as its first after a restart */ }
+}
+
 /** Tests only (and the triage reset): forget every turn end, as a restart does. */
 export function resetTurnEnds(): void {
   ended.clear();
+  open.clear();
 }

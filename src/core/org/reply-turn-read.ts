@@ -24,7 +24,7 @@ const readUpTo = new Map<string, string>();
 const READ_MAX = 500;
 
 /** The session record's mark as the turn start reads it: an ISO time, or nothing. */
-export type ReadMarkRecord = Pick<SessionRecord, 'threadsReadAt'>;
+export type ReadMarkRecord = Pick<SessionRecord, 'threadsReadAt' | 'turnEnds' | 'openEnds'>;
 const ISO_MAX = 40;
 const storedMark = (rec: ReadMarkRecord | null | undefined): string | undefined => {
   const v = rec?.threadsReadAt;

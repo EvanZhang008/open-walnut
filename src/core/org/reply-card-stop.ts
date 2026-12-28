@@ -40,7 +40,7 @@ import { namedLinesNow } from './reply-card-named.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { cardReadNow } from './card-read-now.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
-import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
+import { lastEndRead, lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -163,7 +163,7 @@ export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: R
 async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: boolean }): Promise<CardStop | null> {
   // When the turn before this one ended, read before any await: a check that outlives the hook's
   // wait runs on after this turn's end is noted (session-hooks/builtins.ts noteTurnEnd).
-  const prevMem = lastTurnEnd(sid);
+  const prevMem = lastTurnEnd(sid), began = new Date(nowMs).toISOString(), readMem = lastEndRead(sid, null, began);
   const win = windowNow(sid);
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
@@ -173,6 +173,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   if (!taskId) return null;
   // After a restart: the record's turn ends from before this check began (only a turn's end writes them).
   const prevEnd = endOf(prevMem ?? recordedEndBefore(rec, nowMs));
+  // What a decision stored now joins is of this turn alone, an end with work still open being an end too.
+  const since = readMem ?? lastEndRead(sid, rec, began);
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([taskId]).catch(() => []))[0];
   if (!task || task.phase === 'COMPLETE' || !keepsThreads(task)) return null;
@@ -227,7 +229,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // a thread not open here, one named above, and any of a reply that splits a card first (apart), whose lines may name the new card.
   const waiting = now.some((c) => c.apart) ? [] : now.filter((c) => c.state === 'needs' && !c.merge && !c.rides && c.decision !== 'new'
     && !notOpenReason(file, c.thread) && !things.some((x) => x.thread === c.thread));
-  return { reason: due.length ? cardStopReason(due.map((x) => x.line)) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(prevEnd ? { prevEndedAt: prevEnd } : {}) } } : {}) };
+  return { reason: due.length ? cardStopReason(due.map((x) => x.line)) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(since ? { prevEndedAt: since } : {}) } } : {}) };
 }
 
 /**

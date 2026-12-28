@@ -71,6 +71,7 @@ export const SESSION_FIELD_OWNER = {
   overviewAt: L,
   // The turn ends the leader's turn-complete hook notes (sessions/turn-ends.ts persistTurnEnd).
   turnEnds: L,
+  openEnds: L,
   // What the last ended turn read of his messages (org/reply-turn-read.ts keepReadMark).
   threadsReadAt: L,
   // Noted by the leader, which answers a session's MCP calls (sessions/loaded-tools.ts); the host reads it.

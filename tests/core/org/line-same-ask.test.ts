@@ -10,7 +10,7 @@
  * stay behind it as the earlier asking (two drafts of one letter stood in one message: he read the old and approved the new).
  * Garden data.
  */
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -21,7 +21,10 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { applyReplyCards, resetHeldCards, turnEndedWith } from '../../../src/core/org/reply-card.js'
+import { queueCardWrite } from '../../../src/core/sessions/status-thread-carded.js'
+import { resetTurnEnds } from '../../../src/core/sessions/turn-ends.js'
+import { createSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import { resetLineWrote } from '../../../src/core/org/reply-card-op.js'
 import { _setTranscriptReadForTesting } from '../../../src/core/org/turn-lines-durable.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
@@ -206,6 +209,72 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await ends(`${NEWS}\n\n${same()}`, { prev: 6 })
       const rows = (await all(id)).filter((r) => r.kind === 'ask')
       expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([[OLD, 'legacy'], [`${NEW}\n\n${NEWS}`, null]])
+    })
+    describe('in turns that end with background work still open, whose end is no recorded end of the session', () => {
+      /** The end of a turn with work still open (session-hooks/builtins.ts), its write waited for. `ids`: the turn's own chat messages. */
+      const held = async (reply: string, min: number, ids: string[], more: { replies?: string[]; withheld?: true } = { withheld: true }) => {
+        vi.setSystemTime(NOW - min * 60_000)
+        const record = await getSessionByClaudeId(SID)
+        void turnEndedWith({ task: { id: NODE, title: 'Garden', threads_on: true } as never, sessionId: SID, reply, replies: more.replies ?? [reply], replyIds: ids, settledBy: 'withheld-result', ...(more.withheld ? { withheld: true } : {}), ...(record ? { record } : {}) })
+        await queueCardWrite(SID, async () => {})
+        await vi.waitFor(async () => { await queueCardWrite(SID, async () => {}) })
+      }
+      /** All this server held in memory of the session's turns goes, as at a restart; its record stays. */
+      const restart = () => { resetHeldCards(); resetTurnEnds() }
+      const drafts = async () => (await asks(id)).map((r) => [r.text, r.acted])
+      beforeEach(async () => { resetTurnEnds(); await createSessionRecord(SID, NODE, 'Garden', WALNUT_HOME, {}); _setTranscriptReadForTesting({ read: async () => null }) })
+      afterEach(() => { _setTranscriptReadForTesting(null) })
+
+      it.each([['', false], [', the server restarted between them', true]])('a draft on one such end, another on the next%s: the new one alone', async (_n, again) => {
+        await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
+        if (again) restart()
+        await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
+        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+      })
+      it.each([['', false], [', the server restarted between them', true]])('a draft by a thread_update in one such turn, another on the end of the next%s: the new one alone', async (_n, again) => {
+        await put({ reply: OLD }, 8)
+        await held('The bed is measured.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 6, ['msg-1'])
+        if (again) restart()
+        await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
+        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+      })
+      it('a draft on such an end, another at the end of the last turn: the new one alone', async () => {
+        await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
+        await held(`${NEW}\n\n${same()}`, 3, ['msg-2'], {})
+        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+      })
+      it('a thread_update and the line of one such turn join, and that end read again changes nothing, a restart between or not', async () => {
+        await held('The bed is measured.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 9, ['msg-0'])
+        await put({ reply: OLD }, 7)
+        await held(`${NEWS}\n\n${same()}`, 6, ['msg-1'])
+        const joined = [[`${OLD}\n\n${NEWS}`, null]]
+        expect(await drafts()).toEqual(joined)
+        await held(`${NEWS}\n\n${same()}`, 5, ['msg-1'])
+        expect(await drafts()).toEqual(joined)
+        restart()
+        await held(`${NEWS}\n\n${same()}`, 4, ['msg-1'])
+        expect(await drafts()).toEqual(joined)
+      })
+      it('an older such end read again after a restart never puts its draft over the newer one', async () => {
+        await held(`${OLD}\n\n${same()}`, 6, ['msg-1'])
+        await held(`${NEW}\n\n${same()}`, 3, ['msg-2'])
+        restart()
+        await held(`${OLD}\n\n${same()}`, 2, ['msg-1'])
+        expect(await drafts()).toEqual([[OLD, 'legacy'], [NEW, null]])
+      })
+      it('the question of another such turn under the same two choices is never read as the one that waits', async () => {
+        const YES = ['Yes', 'No'], SHED = 'Shall I paint the shed green?', COMPOST = 'Shall I also order the compost? It costs 90 euros and cannot go back.'
+        await put({ ask: SHED, reply: SHED, options: YES.map((label) => ({ label })) }, 8)
+        await held('The shed is dry.\n\n' + `<walnut-card thread="th-ffffffffffff" state="working"/>`, 6, ['msg-1'])
+        await held(`${COMPOST}\n\n${line(id, '', YES)}`, 3, ['msg-2'])
+        const t = await read(id)
+        expect([t.reply, t.ask]).toEqual([COMPOST, 'Clay: how to break it up'])
+      })
+      it('words before and after a tool call in one such turn, each with its line: both are the decision\'s', async () => {
+        const first = `${OLD}\n\n${same()}`, then = `${NEWS}\n\n${same()}`
+        await held(then, 3, ['msg-1', 'msg-2'], { withheld: true, replies: [first, then] })
+        expect(await drafts()).toEqual([[`${OLD}\n\n${NEWS}`, null]])
+      })
     })
     it.each([[' ask="' + ASK + '"', ''], [' decision="same"', ''], ['', `\n\n**${ASK}**`]])('he asks for a shorter one, and the line names the decision (%s%s): the new draft alone', async (more, asked) => {
       await put({ reply: OLD })
