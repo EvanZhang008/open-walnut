@@ -14,7 +14,8 @@ import type { StatusReport } from '../user-status.js';
 import { log } from '../../logging/index.js';
 import { reportAskOf, markThreadDecision, taskAskWords } from './thread-report-ask.js';
 import { byOp } from './ask-beside-reply.js';
-import { needsThreadOf } from './card-decision.js';
+import { mintAskId } from '../ask-decision.js';
+import { hadByAnother, needsThreadOf } from './card-decision.js';
 import type { AskScope } from './ask-threads.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { Edit } from './thread-requests-edit.js';
@@ -79,17 +80,19 @@ export async function askOnTurnReply(x: { taskId: string; sid: string; report: S
       state: 'needs', ask: ask.ask, user_kind: own.kind, user_kind_why: own.why,
       ...(report.ask_options?.length ? { options: report.ask_options.map((o) => ({ label: o.label, ...(o.detail ? { detail: o.detail } : {}), ...(o.recommended ? { recommended: true } : {}) })) } : {}),
     }, `task:${taskId}`, undefined, { author: true, openOnly: true, reportOf: turn.endedMs });
-    await markThreadDecision(taskId, t.id, ask.id, 'certain');
+    // The report keeps the id of a question it asked before in these words: one another card had is that card's, unless the session named it.
+    const decision = !report.ask_said && hadByAnother(file.threads, ask.id, t.id) ? mintAskId() : ask.id;
+    await markThreadDecision(taskId, t.id, decision, 'certain');
     const more = report.ask_more?.trim();
     if (more) {
       await store.writeThreadsFor(taskId, (cur) => {
-        const next = withExplanation(cur, t.id, ask.id, more, new Date().toISOString());
+        const next = withExplanation(cur, t.id, decision, more, new Date().toISOString());
         return { file: next, out: undefined, ...(next === cur ? {} : { changed: { kind: 'swept' as const } }) };
       });
     }
     const told = await import('./reply-card-told.js');
-    await told.tellRefusals({ taskId, sessionId: x.sid, refusals: [told.refusal.asksOn(t.id, ask.id, ask.ask)], turnEnd: new Date(turn.endedMs).toISOString(), via: 'status answer' });
-    log.session.info('status question: the ask stands on the reply of its turn', { taskId, threadId: t.id, askId: ask.id });
+    await told.tellRefusals({ taskId, sessionId: x.sid, refusals: [told.refusal.asksOn(t.id, decision, ask.ask)], turnEnd: new Date(turn.endedMs).toISOString(), via: 'status answer' });
+    log.session.info('status question: the ask stands on the reply of its turn', { taskId, threadId: t.id, askId: decision });
     return t.id;
   } catch (err) {
     log.session.info('status question: the ask is placed beside the reply of its turn', { taskId, error: err instanceof Error ? err.message : String(err) });

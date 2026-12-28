@@ -131,8 +131,8 @@ describe('his word is judged per decision', () => {
     expect(inputAnswers(takenAsksOf(oneTaken)[0]!, T(50), oneTaken.at)).toBe(true)
   })
 
-  it('a card whose words only look like A\'s is another decision: his word there leaves A; one holding A\'s id or its words exactly settles it', () => {
-    // The one-decision rule (card-decision.ts needsThreadOf, 2026-12-15): ids by likeness and alike words join nothing.
+  it('a card that asks in A\'s words, or in words like them, is another decision: his word there leaves A; one holding A\'s id settles it', () => {
+    // By the id a card holds for certain alone (ask-taken.ts cardsOf, 2026-12-28): ids by likeness and words, equal ones too, join nothing.
     const REWORDED = 'In which bed should the leeks go, the south bed or the east bed?'
     const BEDS = [{ id: 'o1', label: 'South bed' }, { id: 'o2', label: 'East bed' }]
     expect(sameTaskDecision({ ask: REWORDED, options: ['South bed', 'East bed'] }, takenWords(A))).toBe(true)
@@ -140,7 +140,8 @@ describe('his word is judged per decision', () => {
     expect(takenAskHeld(taskOf(two), alike({}), A)).toBeNull()
     expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5', askIdByWords: 'apart:ask-1eek5' }), A)).toBeNull()
     expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5' }), A)).toBe('his_word')
-    expect(takenAskHeld(taskOf(two), alike({ ask: LEEKS }), A)).toBe('his_word')
+    expect(takenAskHeld(taskOf(two), alike({ ask: LEEKS }), A)).toBeNull()
+    expect(takenAskHeld(taskOf(two), alike({ ask: LEEKS, askId: 'ask-0wn1d1' }), A)).toBeNull()
   })
 
   it('a card still asking carries its own decision only', () => {

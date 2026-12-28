@@ -59,11 +59,6 @@ export function asksItsOwnAgain(t: OrgThread, c: DecisionLine): boolean {
   return inNeeds(t) && sameOwnDecision(lineWords(c), threadWords(t));
 }
 
-/** The line asks `mem` in words alike it, with the same choices when both have them (ask-decision.ts sameOwnDecision). */
-export function lineAlike(mem: Pick<AskMemory, 'ask' | 'options'>, c: DecisionLine): boolean {
-  return sameOwnDecision(lineWords(c), memWords(mem));
-}
-
 /** The line is `mem` word for word (sameDecisionExactly). */
 export function lineExactly(mem: Pick<AskMemory, 'ask' | 'options'>, c: DecisionLine): boolean {
   return sameDecisionExactly(lineWords(c), memWords(mem));

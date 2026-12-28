@@ -1354,8 +1354,10 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
 - **One decision, shown once.** A task with Threads asks him in two ways: a card line that puts a
   thread in needs, and its status answer's `FOR_USER_ASK`, which Walnut places on a thread
   (`thread-report-ask.ts`). The thread stores the id of the decision it carries (`askId`, a
-  report's `ask-...` id): a card line's write gives it the task's own decision id when the line asks
-  that decision, else a new one (`cardDecision`, `markThreadDecision`). Every write of a threads
+  report's `ask-...` id): a card line's write gives it the task's own decision id when the line names
+  that id, or asks that question word for word and no other card of the task has it or ever had it
+  (`hadByAnother`: one question of the report and one card may be one decision by their words, never two
+  cards; 2026-12-28), else a new one (`cardDecision`, `markThreadDecision`). Every write of a threads
   file (`mutateThreads`, `keepThreadDecisions`) keeps the id only while the thread asks that
   decision: a new stretch of needs leaves it behind, and a write that leaves the thread in needs
   asking another question (its `ask`, judged by one task's words rule) gives it a new id, whoever
@@ -1367,7 +1369,7 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   (`needsThreadOf`, `src/core/org/card-decision.ts`): by that id held for certain (`holdsDecisionId`),
   or by the same question with the same choices word for word (`sameDecisionExactly`, case and spaces
   aside); a card whose words are only alike joins nothing; when `askNowOnThread` takes the report's ask off for it, the
-  thread takes the report's id. A card is judged against the decision as the report asks it, its whole
+  thread takes the report's id, unless another card had that one. A card is judged against the decision as the report asks it, its whole
   question and its choices (`reportWords`, or `taskAskWords` of an ask holding `asked`), never the
   status's shown words: a standing ask shows no choices and a current one's summary is cut at 120
   characters (2026-12-16, QA: one decision asked on the card and on his request card, even with the

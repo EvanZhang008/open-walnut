@@ -15,11 +15,11 @@
  * through the thread (user-status.ts taskThreadNeeds).
  *
  * Which decision a thread carries is stored on it, as the report's decision id (OrgThread.askId,
- * review 2026-11-25): a card line's write names the task's own decision when the line asks it, else a
- * new one (cardDecision). A report and a thread of the task are one decision only by an id the thread
+ * review 2026-11-25): a card line's write names the task's own decision when the line names it, or asks it
+ * word for word and no other card had it (hadByAnother), else a new one (cardDecision). A report and a thread of the task are one decision only by an id the thread
  * holds for certain (ask-id-words.ts holdsDecisionId, the rule a merge keys by), or the same question
- * with the same choices word for word (ask-alike.ts sameDecisionExactly): an id the line got because
- * its words look like the report's is marked and agrees with nothing, and words alone never make two
+ * with the same choices word for word (ask-alike.ts sameDecisionExactly): an id an older build gave because
+ * the words look like the report's is marked and agrees with nothing, and words alone never make two
  * decisions one (2026-12-15: "Which day should the apple trees be pruned?" asked by the task and
  * "Which day should the hedge be trimmed?" by a card line, both Monday or Tuesday, read as one and
  * Needs you counted one). A session that asks again a decision a card holds names the card's id (the
@@ -30,16 +30,17 @@ import { threadsOnNow } from './keeps-threads.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
-import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, oneDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineAlike, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, type AskMemory, type DecisionWords } from '../ask-decision.js';
+import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { snoozedNow } from './thread-view.js';
 import { threadAskText } from './thread-task-ask.js';
-import { hisOwnMessage } from './thread-answer-facts.js';
+import { decisionNamedIn, hisOwnMessage } from './thread-answer-facts.js';
+import { validReplies } from './thread-requests.js';
 import { endedUnanswered } from './thread-return.js';
 import type { ThreadDecision } from './thread-held-decision.js';
-import { askIdByWords, askIdHow, holdsDecisionId, shownAskId, type AskIdHow } from './ask-id-words.js';
+import { askIdHow, holdsDecisionId, replyAsksDecision, shownAskId, type AskIdHow } from './ask-id-words.js';
 
 export { asksHim, inNeeds } from './ask-alike.js';
 
@@ -72,33 +73,50 @@ export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | n
   const own = asked.find(({ card, as }) => holdsDecisionId(as, ask.id) && (as === card || !offersMore(ask, threadWords(as)))) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
   if (own) return own;
   const card = threads
-    // His reply there ended this decision and has no answer yet: the task's own question never puts it back first (its choices left with it, so the question alone is compared).
-    .find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || oneDecision({ ask: threadAskText(t) }, { ask: ask.ask })));
+    // His reply there ended this decision and has no answer yet: the task's own question never puts it back first. By its id alone: a question that only reads like it is another one, and he sees it.
+    .find((t) => endedUnanswered(t, true) && holdsDecisionId(t, ask.id));
   return card ? { card, as: card } : null;
 }
 
 /**
+ * `t` asks him the decision `id`, or did once: it holds that id, asked under it in a message, or has words of his that answered it.
+ * A card that shows the report's question for it (its place, or the card Walnut opened for it) keeps that question as a message too:
+ * this alone is the report asking, not the card.
+ */
+function hadDecision(t: OrgThread, id: string): boolean {
+  const its = (other: string | undefined): boolean => other?.toLowerCase() === id.toLowerCase();
+  if ([t, ...decisionsAsked(t)].some((as) => holdsDecisionId(as, id))) return true;
+  if (t.messages.some((m) => its(decisionNamedIn(m)) || (!!m.took && holdsDecisionId(m.took, id)))) return true;
+  return !its(t.reportAsk?.id) && !its(t.askThread?.id) && [t.opener, ...t.messages].some((h) => validReplies(h?.replies).some((r) => replyAsksDecision(r, id)));
+}
+
+/**
+ * A card of `threads` other than `than` has the decision `id`, or had it once: waiting, answered, closed or moved away. Walnut
+ * then never gives that id to `than` because its words are equal (2026-12-27: a report's "Go ahead?" was asked on the shed's card
+ * and on the hedge's, both got its id, and his Yes to the shed ended the hedge). Asked by every place that gives an id by
+ * equal words: cardDecision, thread-report-ask.ts (askNowOnThread, askOnNeedsThread), ask-on-reply.ts. A card that only shows the
+ * report's question, unanswered, has none: the question goes from it to the card that asks it. Pure.
+ */
+export const hadByAnother = (threads: readonly OrgThread[], id: string, than?: string): boolean => threads.some((t) => t.id !== than && hadDecision(t, id));
+
+/**
  * The decision id a card line's needs write gives its thread (reply-card-decision.ts applyNeedsCard) and
  * how it was given (ask-id-words.ts): the task's id for certain when the line names
- * it (decision="ask-...", ask-alike.ts declaresTaskDecision) or asks it word
- * for word (sameDecisionExactly); the card's own id for certain when it asks its own decision again;
- * the task's id by likeness of words (no certain match anywhere: two show); the card's own as it was
- * given; or minted. decision="same" alone is thread-return.ts's (this card's own decision again) and
- * gives nothing here. Pure but for the new id.
+ * it (decision="ask-...", ask-alike.ts declaresTaskDecision), or asks it word for word (sameDecisionExactly)
+ * and no other card of the task had it (hadByAnother; `others`: the task's cards but this one), so one question of
+ * its report and one card are one decision, never two cards; the card's own id, as it was given, when it asks its own
+ * decision again; or minted. Words only alike give nothing: that line is a decision of its own. decision="same" alone is
+ * thread-return.ts's (this card's own decision again) and gives nothing here. Pure but for the new id.
  */
 export function cardDecision(
-  before: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, nowMs = Date.now(),
+  before: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, others: readonly OrgThread[], nowMs = Date.now(),
 ): { id: string; how: AskIdHow } {
   const own = openTaskAsk(report);
   const last = !own && report?.last_ask && nowMs - Date.parse(report.last_ask.at) <= ASK_MEMORY_MS ? report.last_ask : null;
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
-  if (mem && isDecisionId(mem.id) && lineExactly(mem, card)) return { id: mem.id, how: 'certain' };
-  const again = before && isDecisionId(before.askId) && asksItsOwnAgain(before, card) ? before.askId : undefined;
-  // A card asking its own decision again keeps it when it holds it for certain: likeness never takes it away.
-  if (again && before && !askIdByWords(before)) return { id: again, how: 'certain' };
-  if (mem && isDecisionId(mem.id) && lineAlike(mem, card)) return { id: mem.id, how: 'words' };
-  if (again && before) return { id: again, how: askIdHow(before) };
+  if (mem && isDecisionId(mem.id) && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };
+  if (before && isDecisionId(before.askId) && asksItsOwnAgain(before, card)) return { id: before.askId, how: askIdHow(before) };
   return { id: mintAskId(), how: 'certain' };
 }
 

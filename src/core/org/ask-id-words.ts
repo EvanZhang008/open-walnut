@@ -1,7 +1,8 @@
 /**
- * A card's decision id that rests on likeness of words (2026-12-15). A
- * card line asking a decision can be given the decision id of the question its task asks when their
- * words look alike (card-decision.ts cardDecision; until 2026-12-15 askNowOnThread too):
+ * A card's decision id that rests on likeness of words (2026-12-15). Until 2026-12-28 a
+ * card line asking a decision was given the decision id of the question its task asks when their
+ * words looked alike (card-decision.ts cardDecision; until 2026-12-15 askNowOnThread too). Nothing gives one so any more;
+ * cards written before keep the mark, and are read by it as they were:
  * "Which day should the hedge be trimmed?" got the id of "Which day should the apple trees be
  * pruned?" (both Monday or Tuesday). A merge then read the shared id as certain and one of the two
  * decisions was gone. The rule of the merge (thread-merge-way.ts): two cards are one decision only by
@@ -89,7 +90,7 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
  * `askOwner` names), and how it decides; tests/core/org/ask-id-words-guard.test.ts enumerates the
  * writes from the source against this list, so a writer added later with no row fails it, and a
  * row of `words` must set the mark. Keyed `<file under src/core/org>#<enclosing function>`.
- *  - words: gives an id because words look alike; sets the mark (withAskId 'words', or passes 'words').
+ *  - words: gives an id because words look alike; sets the mark (withAskId 'words', or passes 'words'). None does since 2026-12-28.
  *  - certain: mints a new id for this card, or the caller named it; likeness at most decides to keep
  *    the card's own id, never to give it another's.
  *  - carries: moves an id with its mark from one card or value to another, deciding nothing.
@@ -115,11 +116,11 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-report-ask.ts#askOnNeedsThread': { how: 'certain', why: 'the session named this card (same_as) as the one that asks its report\'s question: a card with no id of its own takes that question\'s' },
   'thread-report-ask.ts#markThreadDecision': { how: 'carries', why: 'stores the id with the how its caller decided (cardDecision, declareTaskDecision)' },
   'thread-report-ask.ts#declareTaskDecision': { how: 'certain', why: 'the session named it: a line already up, given again with decision="ask-..."' },
-  'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said' },
-  'ask-on-reply.ts#askOnTurnReply': { how: 'certain', why: 'the card asks the report\'s own question, put there word for word in the same step: the same decision' },
+  'thread-report-ask.ts#askNowOnThread': { how: 'certain', why: 'the card asks the report\'s question with its choices word for word (ask-alike.ts sameDecisionExactly): the same decision; a card found only by the id it holds (needsThreadOf) is upgraded by that test alone, never by the report\'s ask_said; nor an id another card had (card-decision.ts hadByAnother)' },
+  'ask-on-reply.ts#askOnTurnReply': { how: 'certain', why: 'the card asks the report\'s own question, put there word for word in the same step: the same decision; a new id when another card had that one (card-decision.ts hadByAnother)' },
   'node-view-compute.ts#pointersOf': { how: 'view', why: 'a question left open on a card, put to the pointer rule (thread-task-ask.ts threadAskedIn) as the ask it is; never stored' },
   'held-ask-view.ts#heldOn': { how: 'view', why: 'the task\'s own question read on the card that holds its place; never stored' },
-  'reply-card-decision.ts#applyNeedsCard': { how: 'carries', why: 'stores what cardDecision decided, with its how' },
+  'reply-card-decision.ts#applyNeedsCard': { how: 'carries', why: 'stores what cardDecision decided, with its how: the task\'s id by equal words only while no other card had it (hadByAnother)' },
   'thread-merge-way.ts#carriedDecision': { how: 'carries', why: 'the moving card\'s id and mark go onto the card that stays' },
   'thread-unmerge.ts#withoutAsk': { how: 'clears', why: 'a thread back from a merge whose decision is settled waits on none: the owner of it goes with the choices' },
   'thread-message-numbers.ts#carryFirstPosts': { how: 'view', why: 'the task\'s own question standing on the kept card by its place, read as the ask it is; and a merged first post, a reply, keeps its question\'s id' },

@@ -16,7 +16,7 @@
  * unless (takenAskHeld):
  *   - the report asks its own ask, or the task ended;
  *   - an open card of the task still carries the decision in needs (needsThreadOf: by its id or the
- *     one task's words rule; a card he snoozed carries it, one an agent snoozed does not), the card a
+ *     same words exactly; a card he snoozed carries it, one an agent snoozed does not), the card a
  *     merge kept included, or the card now points to another task's ask (askOwner);
  *   - the card was replaced by the task's own new card (`supersedes`, thread-supersede.ts: its question
  *     is marked with that card, thread-ended.ts askedNowOn) and that card asks him, or he closed it:
@@ -60,7 +60,6 @@ import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-ta
 import { asideNotByHim, asksHim, asksOwn, needsThreadOf } from './card-decision.js';
 import { isDecisionId } from '../ask-decision.js';
 import { holdsDecisionId } from './ask-id-words.js';
-import { sameDecisionExactly, threadWords } from './ask-alike.js';
 
 export { takenWords };
 
@@ -130,17 +129,15 @@ function hisWordOn(taken: AskTaken, all: readonly AskTaken[], threads: readonly 
 
 /**
  * The cards of a taken decision: the one that took it, the one it was merged into, the one that
- * replaced it, and any that is that decision by the one rule (card-decision.ts needsThreadOf): it
- * holds its id (holdsDecisionId), or asks its question with its choices word for word. A card whose
- * words only look alike is another decision, so his word there settles nothing here. Pure.
+ * replaced it, and any that holds its id (holdsDecisionId). A card that asks in the same words, or in
+ * words alike, under an id of its own is another decision: his word there settles nothing here. Pure.
  */
 function cardsOf(taken: AskTaken, threads: readonly OrgThread[], card: OrgThread | undefined): Set<string> {
   const out = new Set<string>([taken.thread]);
   if (card?.mergedInto && !card.mergedInto.task) out.add(card.mergedInto.id);
   const by = replacedBy(card, threads);
   if (by) out.add(by.id);
-  const words = takenWords(taken);
-  for (const t of threads) if (holdsDecisionId(t, words.id) || sameDecisionExactly(threadWords(t), words)) out.add(t.id);
+  for (const t of threads) if (holdsDecisionId(t, taken.ask.ask_id)) out.add(t.id);
   return out;
 }
 

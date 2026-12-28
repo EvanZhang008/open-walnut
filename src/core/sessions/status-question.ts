@@ -163,6 +163,9 @@ async function turnEndReport(
   const { needsSinceOf } = await import('./user-spoke.js');
   const needsSince = needsSinceOf(report, prev);
   if (needsSince) report = { ...report, needs_since: needsSince };
+  // The decision id its answer said, read before the stamp: one that is not its own last question's gets a new id there.
+  const { readDeclared } = await import('../ask-decision.js');
+  const saidId = readDeclared(report.ask_id, undefined).id;
   // The decision it asks keeps its id across rewordings (ask-decision.ts).
   report = askStamped(report, prev, open);
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
@@ -176,7 +179,7 @@ async function turnEndReport(
   // Kept as it was, with the place it was left to: this answer named none, so there is none to bind or to tell it of.
   if (open.kept && leftElsewhere(admitted) && !settled.same_as) { o.stays = true; return admitted; }
   // Left to the place it named another way (a place it follows): used all the same.
-  return boundReport(current, sessionId, unused && admitted.same_as !== settled.same_as ? notUsed(admitted, prev, settled.same_as!, unused, o) : admitted, prev, o);
+  return boundReport(current, sessionId, unused && admitted.same_as !== settled.same_as ? notUsed(admitted, prev, settled.same_as!, unused, o) : admitted, prev, o, admitted === report ? saidId : undefined);
 }
 
 /** The place a report named that is not where its ask waits, with that ask: kept on it, so the same two are told once. */
@@ -189,11 +192,11 @@ function notUsed(report: StatusReport, prev: StatusReport | undefined, named: st
   return { ...report, same_as_unbound };
 }
 
-/** `report` bound to the place its same_as names; one that is no pointer leaves the ask on him, with `o.unbound` the line that says why. */
-async function boundReport(current: Task, sessionId: string, report: StatusReport, prev: StatusReport | undefined, o: { unbound?: string }): Promise<StatusReport> {
+/** `report` bound to the place its same_as names, or to the card that asks the decision whose id its answer said (`saidId`); one that is no pointer leaves the ask on him, with `o.unbound` the line that says why. */
+async function boundReport(current: Task, sessionId: string, report: StatusReport, prev: StatusReport | undefined, o: { unbound?: string }, saidId?: string): Promise<StatusReport> {
   const { taskStoreSnapshot } = await import('../task-manager.js');
   // A decision it names by its id, which a card of a task above or below asks him already, waits behind that card (decision-twins.ts).
-  if (!report.same_as) return (await import('./decision-twins.js')).pointedAtTwin(current, report, report.ask_said ? report.ask_id : undefined, await taskStoreSnapshot());
+  if (!report.same_as) return (await import('./decision-twins.js')).pointedAtTwin(current, report, saidId, await taskStoreSnapshot());
   const { bindDecisionOwnerNow, ownCardAsks, unboundReason } = await import('../decision-owner.js');
   const all = await taskStoreSnapshot();
   const bound = await bindDecisionOwnerNow(current, report, all);

@@ -799,6 +799,22 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await applyStatusAnswer(orchard.id, orchard.sid, { state: 'needs', same_as: above, ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
     await behind(orchard, shed, above)
   })
+  it('said at a turn\'s end by that decision\'s id, in other words: the same, and equal words with no id are asked beside it', async () => {
+    const D: Decision = { ask: 'Which hose waters the lower beds?', picks: ['The green hose', 'The long hose'] }
+    const shed = await node('Shed'), beds = await node('Beds', shed.id), pots = await node('Pots', shed.id)
+    const above = await asking(shed, 'The hoses', D)
+    const atTheEnd = async (w: Node, ask: string, more: object = {}): Promise<unknown> => {
+      const now = new Date().toISOString()
+      return applyStatusAnswer(w.id, w.sid, { state: 'needs', ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now, ...more } as never, Date.now())
+    }
+    await atTheEnd(beds, 'The green or the long hose for the beds below?', { ask_id: await decisionOf(shed, above) })
+    await behind(beds, shed, above)
+    await atTheEnd(pots, D.ask)
+    await reportCard(pots, D)
+    expect((await getTask(pots.id)).status_report?.decision_owner).toBeUndefined()
+    await says(shed, above, D.picks[0]!)
+    await vi.waitFor(async () => expect(await notesOn(beds, above)).toHaveLength(1), SOON)
+  })
   it('a yes or no whose report names the decision of a card with the choices Yes and No waits behind that card', async () => {
     const D: Decision = { ask: 'Is the greenhouse aired today?', picks: ['Yes', 'No'] }
     const shed = await node('Shed'), glass = await node('Glass', shed.id)

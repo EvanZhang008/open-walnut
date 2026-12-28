@@ -43,10 +43,12 @@ const NOT_CARD: Readonly<Record<string, string>> = {
 
 /**
  * Words that decide by likeness: a function using one of them and writing an id is judged here. Kept
- * current (review 2026-12-15): lineAlike, asksItsOwnAgain and
- * cardDecision (its words branch) are likeness; needsThreadOf is not since it matches only an id or the same words exactly.
+ * current (review 2026-12-15): asksItsOwnAgain and cardDecision, which keeps a card's own id by it,
+ * are likeness; needsThreadOf is not since it matches only an id or the same words exactly.
  */
-const LIKENESS = /\b(sameOwnDecision|sameTaskDecision|sameAsThread|sameDecisionWords|sameAskText|oneDecision|sameThreadDecision|lineAlike|asksItsOwnAgain|cardDecision)\(/
+const LIKENESS = /\b(sameOwnDecision|sameTaskDecision|sameAsThread|sameDecisionWords|sameAskText|oneDecision|sameThreadDecision|asksItsOwnAgain|cardDecision)\(/
+/** Words that decide by equal words: a function using one of them and storing an id for certain asks hadByAnother, so the id reaches one card only (2026-12-28). */
+const EQUAL_WORDS = /\b(sameDecisionExactly|lineExactly|needsThreadOf|decisionOn|stampSaidDecision)\(/
 const WRITE = /[{,(]\s*(askId|askIdByWords|askOwner)\s*:(?!\s*(string|ThreadAskOwner)\b)|\.(askId|askIdByWords|askOwner)\s*=(?!=)|\b(markThreadDecision|withAskId)\(/
 /** The writes of a card's decision id in one file's source, each with its enclosing declaration. Pure. */
 export function writersIn(rel: string, source: string): Site[] {
@@ -70,6 +72,7 @@ export function problems(sites: readonly Site[], registry: typeof ASK_ID_WRITERS
     if (row.how === 'words' && !/'words'|askIdByWords/.test(s.body)) out.push(`${s.key} gives an id by words and never sets the mark: ${s.text}`)
     // A call that names how in a function deciding by likeness never says certain by itself.
     if (/markThreadDecision\(|withAskId\(/.test(s.text) && /'certain'/.test(s.text) && LIKENESS.test(s.body)) out.push(`${s.key}:${s.line} decides by likeness and stores the id as certain: ${s.text}`)
+    if (/markThreadDecision\(|withAskId\(/.test(s.text) && /'certain'/.test(s.text) && EQUAL_WORDS.test(s.body) && !/\bhadByAnother\(/.test(s.body)) out.push(`${s.key}:${s.line} gives an id by equal words and never asks whether another card had it (card-decision.ts hadByAnother): ${s.text}`)
   }
   const found = new Set(sites.map((s) => s.key))
   for (const k of Object.keys(registry)) if (!found.has(k)) out.push(`ASK_ID_WRITERS lists ${k}, which writes no card's decision id now`)
@@ -109,14 +112,16 @@ describe('the scanner, on planted writers', () => {
 
   it('a call deciding by likeness that stores the id as certain fails, and the same call with words passes', () => {
     const registry = { ...ASK_ID_WRITERS, 'planted.ts#plantedGive': { how: 'carries' as const, why: 'planted' } }
-    for (const how of ['lineAlike(mem, c)', 'asksItsOwnAgain(t, c)', 'sameOwnDecision(a, b)', 'cardDecision(before, c, report).id']) {
+    for (const how of ['asksItsOwnAgain(t, c)', 'sameOwnDecision(a, b)', 'cardDecision(before, c, report).id']) {
       const bad = planted(`  if (${how}) await markThreadDecision(task, t.id, id, 'certain');`)
       expect(problems(bad, registry, NOT_CARD).join('\n'), how).toMatch(/decides by likeness and stores the id as certain/)
       const good = planted(`  if (${how}) await markThreadDecision(task, t.id, id, 'words');`)
       expect(problems(good, registry, NOT_CARD).filter((p) => p.includes('planted'))).toEqual([])
     }
-    // needsThreadOf matches an id or the same words exactly: no likeness (it was until 2026-12-15).
-    const exact = planted("  if (needsThreadOf(threads, ask)) await markThreadDecision(task, t.id, id, 'certain');")
+    // needsThreadOf matches an id or the same words exactly: no likeness (it was until 2026-12-15), but one card only may get the id.
+    const twice = planted("  if (needsThreadOf(threads, ask)) await markThreadDecision(task, t.id, id, 'certain');")
+    expect(problems(twice, registry, NOT_CARD).join('\n')).toMatch(/plantedGive:\d+ gives an id by equal words and never asks whether another card had it/)
+    const exact = planted("  if (needsThreadOf(threads, ask) && !hadByAnother(threads, id, t.id)) await markThreadDecision(task, t.id, id, 'certain');")
     expect(problems(exact, registry, NOT_CARD).filter((p) => p.includes('planted'))).toEqual([])
   })
 })

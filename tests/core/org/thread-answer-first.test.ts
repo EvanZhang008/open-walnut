@@ -141,13 +141,17 @@ describe('the same decision in another place, while his reply has no answer', ()
     return mine ? file : { ...file, threads: file.threads.map(({ opener: _o, ...t }) => t as typeof file.threads[number]) }
   }
 
-  it('the task\'s own question of it is not put to him, by its words or its id; answered, it may be', () => {
-    const report = { ask: ASK, options: OPTIONS.map((o) => o.label) }
-    const open = card(false).threads
+  it('the task\'s own question of it is not put to him, by its id; answered, it may be; one in the same words under another id is put to him', () => {
+    const D = 'ask-draft5', report = { id: D, ask: ASK, options: OPTIONS.map((o) => o.label) }
+    const holding = (answered: boolean) => card(answered).threads.map((t) => ({ ...t, askId: D }))
+    const open = holding(false)
     expect(endedUnanswered(open[0]!)).toBe(true)
     expect(needsThreadOf(open, report)?.id).toBe(open[0]!.id)
-    expect(needsThreadOf(open, { ask: 'Which day is the hedge cut?' })).toBeNull()
-    expect(needsThreadOf(card(true).threads, report)).toBeNull()
+    expect(needsThreadOf(open, { ...report, ask: 'Which of the drafts goes to the neighbour?' })?.id, 'in other words, by the id').toBe(open[0]!.id)
+    // Only words say these are that decision: he sees them (2026-12-28).
+    expect(needsThreadOf(open, { ask: ASK, options: report.options })).toBeNull()
+    expect(needsThreadOf(open, { ...report, id: 'ask-0ther5' })).toBeNull()
+    expect(needsThreadOf(holding(true), report)).toBeNull()
     expect(endedPart(endedOnThreads({ threads_on: true }, open))).toContain(`"${ASK}"`)
     expect(endedPart(endedOnThreads({ threads_on: true }, card(true).threads))).toBe('')
   })

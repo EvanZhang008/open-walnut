@@ -1,8 +1,8 @@
 /**
  * How a card's decision id was given is stored beside it (src/core/org/ask-id-words.ts,
  * OrgThread.askIdByWords), on both stores (JSON files and threads_sqlite):
- *  - a card line given the task's decision id because its words look alike (cardDecision) is marked;
- *    its own id asked again keeps how it was given; a minted one is certain;
+ *  - a card line whose words only look like the task's question gets an id of its own (cardDecision; until
+ *    2026-12-28 it got the task's, marked); its own id asked again keeps how it was given; a minted one is certain;
  *  - markThreadDecision stores the mark with `words` and takes it off when the same id is given for
  *    certain; an id already held for certain stays certain;
  *  - a mark the card's id no longer equals (a new id minted, or an older release that rewrote the
@@ -45,13 +45,14 @@ const set = (node: string, id: string, patch: Partial<OrgThread>) => store.write
 const read = async (node: string, id: string) => (await store.readThreads(node)).threads.find((t) => t.id === id)!
 
 describe('cardDecision says how the id was given', () => {
-  it('the hedge line gets the apple question\'s id by its words: marked words', () => {
-    // The likeness the rule forbids a merge to rest on: two decisions, one id.
-    expect(cardDecision(undefined, { ask: HEDGE, options: DAYS }, report)).toEqual({ id: D, how: 'words' })
+  it('the hedge line, in words like the apple question\'s, gets an id of its own', () => {
+    const got = cardDecision(undefined, { ask: HEDGE, options: DAYS }, report, [])
+    expect(got).toEqual({ id: expect.stringMatching(/^ask-/), how: 'certain' })
+    expect(got.id).not.toBe(D)
   })
 
   it('a line asking something else gets a new id, for certain', () => {
-    const got = cardDecision(undefined, { ask: 'Should the pond be fenced?', options: ['Yes', 'No'] }, report)
+    const got = cardDecision(undefined, { ask: 'Should the pond be fenced?', options: ['Yes', 'No'] }, report, [])
     expect(got.how).toBe('certain')
     expect(got.id).not.toBe(D)
   })
@@ -59,8 +60,8 @@ describe('cardDecision says how the id was given', () => {
   it('a card asking its own question again keeps its id as it was given', () => {
     const mine = 'ask-hedge01'
     const asked = thread('th-a1000001', { state: 'needs', ask: HEDGE, options: DAYS.map((label, i) => ({ id: `o${i}`, label })) as OrgThread['options'], askId: mine })
-    expect(cardDecision(asked, { ask: HEDGE, options: DAYS }, null)).toEqual({ id: mine, how: 'certain' })
-    expect(cardDecision({ ...asked, askIdByWords: mine }, { ask: HEDGE, options: DAYS }, null)).toEqual({ id: mine, how: 'words' })
+    expect(cardDecision(asked, { ask: HEDGE, options: DAYS }, null, [])).toEqual({ id: mine, how: 'certain' })
+    expect(cardDecision({ ...asked, askIdByWords: mine }, { ask: HEDGE, options: DAYS }, null, [])).toEqual({ id: mine, how: 'words' })
   })
 })
 

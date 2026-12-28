@@ -210,7 +210,7 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
         let tasks = await foldedFirst(name, { ask: first, onThread: first, other: second })
         tasks = swap(tasks, (t) => moved(t, first))
         // The card line's id for it: a new decision, never the report's (cardDecision).
-        const id = cardDecision(undefined, { ask: second }, of(tasks, 'holder').status_report).id
+        const id = cardDecision(undefined, { ask: second }, of(tasks, 'holder').status_report, []).id
         expect(id).not.toBe(D)
         for (const askId of [id, undefined]) {
           holderThreads(thread(TH, { state: 'needs', ask: second, ...(askId ? { askId } : {}) }))
