@@ -20,6 +20,11 @@
  *   owner   the node's task, replaced on every status write of it (its thread counts move with every
  *           reply): by its fields, its status by the actions a held ask reads; a card holding its
  *           task's ask, by identity
+ *   tasks   the tasks the list's threads name, a new array at every write of one of them: by the ones
+ *           this card's own thread names (2026-12-28: agents write their tasks' status lines all the
+ *           time, and each drew every card and the reply field in it, half a second of the page); the
+ *           node's own, which every thread names, by the owner's rule
+ *   working the tasks of its own at work now: by their ids
  * `state` is the list's one cards' state (cards-state.ts), the same object across updates.
  */
 import type { Task } from '@open-walnut/core';
@@ -27,6 +32,8 @@ import type { OrgThread } from '@/api/org-threads';
 import { approvalsSnapshot } from '@/components/approvals/approvals-store';
 import { experimentalOn } from '@/hooks/useExperimental';
 import { sameJson } from '@/utils/same-json';
+import { threadTaskIds } from '@open-walnut/thread-groups';
+import { taskNamed, threadTaskWords } from './thread-tasks';
 import { linesOf } from './ThreadParentLine';
 import type { ThreadItem } from './OrgThreads';
 
@@ -60,12 +67,12 @@ function sameReads(a: readonly OrgThread[], b: readonly OrgThread[], prev: ItemP
   return sameJson(linesOf(a).get(id), linesOf(b).get(id));
 }
 
-/** The node's task as the card reads it: every field, its status only by its actions (heldItem). */
+/** The node's task as the card reads it: every field but the times its session's turns move, its status only by its actions (heldItem). */
 const ownerKeys = new WeakMap<Task, string>();
 function ownerKey(t: Task): string {
   let k = ownerKeys.get(t);
   if (k === undefined) {
-    const { user_status: status, updated_at: _at, ...rest } = t as Task & { updated_at?: unknown };
+    const { user_status: status, updated_at: _at, last_session_update: _turn, session_status: _session, ...rest } = t as Task & { updated_at?: unknown; last_session_update?: unknown; session_status?: unknown };
     k = JSON.stringify([rest, status?.actions ?? null]);
     ownerKeys.set(t, k);
   }
@@ -75,6 +82,32 @@ function sameOwner(a: Task | undefined, b: Task | undefined, _prev: ItemProps, n
   if (a === b) return true;
   if (!a || !b || next.t.heldAsk) return false;
   return ownerKey(a) === ownerKey(b);
+}
+
+/** The tasks that differ between two lists the store handed the list, old and new, by id: worked out once for all its cards. */
+type Moved = ReadonlyArray<readonly [Task | undefined, Task | undefined]>;
+let lastMoved: { a: readonly Task[]; b: readonly Task[]; moved: Moved } | null = null;
+function movedTasks(a: readonly Task[], b: readonly Task[]): Moved {
+  if (lastMoved?.a === a && lastMoved.b === b) return lastMoved.moved;
+  const was = new Map(a.map((t) => [t.id, t])), is = new Map(b.map((t) => [t.id, t]));
+  const moved = [...new Set([...was.keys(), ...is.keys()])].filter((id) => was.get(id) !== is.get(id)).map((id) => [was.get(id), is.get(id)] as const);
+  lastMoved = { a, b, moved };
+  return moved;
+}
+const wordSets = new WeakMap<OrgThread, ReadonlySet<string>>();
+function namesTask(t: OrgThread, task: Task | undefined): boolean {
+  if (!task) return false;
+  let words = wordSets.get(t);
+  if (!words) wordSets.set(t, (words = threadTaskWords([t])));
+  return taskNamed(task, words);
+}
+function sameTasks(a: readonly Task[], b: readonly Task[], prev: ItemProps, next: ItemProps): boolean {
+  if (a === b) return true;
+  return movedTasks(a, b).every(([was, is]) => {
+    // The node itself is named by every thread (who wrote it); one it is with reads its status as any other task's.
+    const own = was && is && next.owner?.id === is.id && !threadTaskIds(next.t).includes(is.id);
+    return own ? sameOwner(was, is, prev, next) : !namesTask(next.t, was) && !namesTask(next.t, is);
+  });
 }
 
 const sameFold = (a: ItemProps['foldPlace'], b: ItemProps['foldPlace']): boolean =>
@@ -89,7 +122,7 @@ function sameRow(a: OrgThread, b: OrgThread): boolean {
 
 /** Each prop's rule: a prop added to ThreadItem without one fails to compile here. */
 export const ITEM_PROPS: { [K in keyof Required<ItemProps>]: Same<K> } = {
-  t: sameRow, all: sameReads, shared: sameSet, tasks: same, state: same, onFollowUp: same, name: same, now: sameMinute,
+  t: sameRow, all: sameReads, shared: sameSet, tasks: sameTasks, working: (a, b) => a === b || (!!a && !!b && sameSet(a, b)), state: same, onFollowUp: same, name: same, now: sameMinute,
   snoozed: same, owner: sameOwner, focused: same, listed: same, onReadWhole: same, copy: same, foldable: same,
   askSlot: same, compact: same, foldPlace: sameFold, inList: same,
 };

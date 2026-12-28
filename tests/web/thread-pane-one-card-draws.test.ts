@@ -67,6 +67,7 @@ const { OrgThreads } = await import('../../web/src/components/org/OrgThreads')
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
 const { CHAT_IN_VIEW, ChatBeside } = await import('../../web/src/components/org/thread-chat-beside')
 const { ThreadsFoundContext } = await import('../../web/src/components/org/threads-found')
+const { makeTaskRowsForTests, TaskRowsProviderForTests } = await import('../../web/src/contexts/TasksContext')
 
 const NODE = 'task-garden-node'
 const NOW = Date.now()
@@ -102,10 +103,13 @@ let state: ReturnType<typeof useOrgThreads> | null = null
 const followUp = async () => true
 /** The search's layer over the list (threads-found.tsx), when a case shows it: its slot and its hits. */
 let found: { slot: HTMLElement; rows: Array<{ node: string; threadId: string; title: string; closed: boolean }>; query: string } | null = null
+/** The page's task store, for the cases where a task is written and no thread is. */
+let store: ReturnType<typeof makeTaskRowsForTests> | null = null
 function Pane() {
   state = useOrgThreads(NODE, true)
   const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane' }))
-  return createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
+  const page = createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
+  return store ? createElement(TaskRowsProviderForTests, { value: store }, page) : page
 }
 const settle = async (ms = 40, rounds = 8) => { for (let i = 0; i < rounds; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
 const emit = async (name: string, data: unknown) => { await act(async () => { for (const h of bus.get(name) ?? []) h(data) }) }
@@ -154,6 +158,7 @@ afterEach(async () => {
   root = undefined
   state = null
   found = null
+  store = null
   document.body.innerHTML = ''
   for (const k of Object.keys(flags)) delete flags[k]
 })
@@ -380,6 +385,37 @@ for (const [label, set] of SWITCHES) {
       const after = state!.threads!
       expect(after.filter((t) => t.id !== target).every((t) => before.includes(t))).toBe(true)
       expect(after.find((t) => t.id === target)).not.toBe(before.find((t) => t.id === target))
+    })
+
+    // 2026-12-28, 42 cards of long answers: agents at work write their own tasks many times a minute, and
+    // each such write drew every card and the reply field in it, about half a second of the page each time.
+    describe('a task is written and no thread is', () => {
+      const row = (id: string, over: Record<string, unknown> = {}) => ({ id, title: `Bed work ${id.slice(-4)}`, status: 'in_progress', phase: 'IN_PROGRESS', session_ids: [], user_status: { state: 'waiting', at: at(30) }, ...over })
+      const write = async (id: string, over: Record<string, unknown>) => {
+        await act(async () => { store!.latest = store!.latest.map((t) => (t.id === id ? { ...t, ...over } as never : t)); for (const l of [...store!.listeners]) l() })
+        await settle()
+      }
+      beforeEach(async () => {
+        // The task each thread is with, the node's own, and one no thread is with; every reply says which task wrote it.
+        api.list = (api.list as OrgThread[]).map((t) => ({ ...t, reply_by: NODE }) as OrgThread)
+        store = makeTaskRowsForTests([row(NODE, OWNER), row('task-elsewhere-1'), ...(api.list as OrgThread[]).map((t) => row(taskOf(t.id)))] as never, false, null)
+      })
+
+      const TASK_WRITES: Record<string, { write: () => Promise<void>; of: (first: string[]) => string[] }> = {
+        'a status line of the task one thread is with': { write: () => write('task-bed-0003', { updated_at: at(0), user_status: { state: 'waiting', now: 'Measuring the bed', at: at(0) } }), of: () => ['th-garden0003'] },
+        'the task one thread is with starts to work': { write: () => write('task-bed-0003', { user_status: { state: 'working', now: 'Digging', at: at(0) } }), of: () => ['th-garden0003'] },
+        'a task no thread is with starts to work': { write: () => write('task-elsewhere-1', { user_status: { state: 'working', now: 'Elsewhere', at: at(0) } }), of: () => [] },
+        'a status line of the node\'s own task': { write: () => write(NODE, { updated_at: at(0), last_session_update: at(0), user_status: { state: 'waiting', now: 'Reading', at: at(0), threads: { needs: 3, answered: 9 } } }), of: () => [] },
+      }
+      for (const [what, { write: go, of }] of Object.entries(TASK_WRITES)) {
+        it(`${what}: no card but its own draws`, async () => {
+          const first = await mountPane()
+          expect(first.length).toBeGreaterThan(20)
+          await go()
+          const own = of(first)
+          expect(cardsDrawn().filter((id) => !own.includes(id)), 'other cards drawn').toEqual([])
+        })
+      }
     })
   })
 }

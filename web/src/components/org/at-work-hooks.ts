@@ -5,7 +5,7 @@
  * switch off there is no lookup, and every thread reads as before.
  */
 import { createContext, useContext, useMemo, type Provider } from 'react';
-import { workingTaskIds, type WorkingTasks } from '@open-walnut/thread-groups';
+import { threadTaskIds, workingTaskIds, type WorkingTasks } from '@open-walnut/thread-groups';
 import type { Task } from '@open-walnut/core';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useTaskListSelect } from '@/contexts/TasksContext';
@@ -16,13 +16,28 @@ function useLookup(key: string | null, on: boolean): WorkingTasks | undefined {
   return useMemo(() => (on ? new Set(key ? key.split(',') : []) : undefined), [key, on]);
 }
 
-const keyOf = (tasks: Iterable<Task>): string => [...workingTaskIds(tasks)].sort().join(',');
+const keyOf = (tasks: Iterable<Task>, among?: ReadonlySet<string>): string => [...workingTaskIds(tasks)].filter((id) => !among || among.has(id)).sort().join(',');
 
-/** The tasks he reads as Working now, from the task store (the top of a chat, the Threads list): a new answer only when the set changes. `skip`: a lookup is given above, so the tasks are not scanned. */
-export function useWorkingTasks(skip = false): WorkingTasks | undefined {
+/**
+ * The tasks he reads as Working now, from the task store (the top of a chat, the Threads list): a new answer only when the set changes. `skip`: a lookup is given above, so the tasks are not scanned.
+ * `among`: the only tasks the caller reads (tasksOfThreads), so another task that starts or stops draws nothing of it.
+ */
+export function useWorkingTasks(skip = false, among?: ReadonlySet<string>): WorkingTasks | undefined {
   const on = useExperimental('threads_working_by_task');
-  const key = useTaskListSelect(({ tasks }) => (on && !skip ? keyOf(tasks) : null), [on, skip]);
+  const key = useTaskListSelect(({ tasks }) => (on && !skip ? keyOf(tasks, among) : null), [on, skip, among]);
   return useLookup(key, on && !skip);
+}
+
+/** The tasks whose work moves `threads`: those each is with (threadTaskIds), and the node that may back them (`node`: backingNode). Pure. */
+export function tasksOfThreads(threads: Iterable<Parameters<typeof threadTaskIds>[0]>, node: string | undefined): ReadonlySet<string> {
+  const out = new Set<string>(node ? [node] : []);
+  for (const t of threads) for (const id of threadTaskIds(t)) out.add(id);
+  return out;
+}
+
+/** `working` as one card reads it: of its own tasks alone, so a task of another card that starts or stops leaves it as it was. Pure. */
+export function workingOf(working: WorkingTasks | undefined, threads: Iterable<Parameters<typeof threadTaskIds>[0]>, node: string | undefined): WorkingTasks | undefined {
+  return working && new Set([...tasksOfThreads(threads, node)].filter((id) => working.has(id)));
 }
 
 /** No list above a card hands it a lookup (nothing was provided, which is not the same as the switch being off). */

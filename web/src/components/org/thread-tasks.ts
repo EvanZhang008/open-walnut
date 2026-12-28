@@ -53,7 +53,8 @@ export function threadTaskWords(threads: readonly OrgThread[] | null | undefined
   return out;
 }
 
-const names = (t: Task, words: ReadonlySet<string>): boolean =>
+/** The words name the task: by its id, or by one of its sessions. */
+export const taskNamed = (t: Task, words: ReadonlySet<string>): boolean =>
   words.has(t.id) || (!!t.session_id && words.has(t.session_id)) || (t.session_ids ?? []).some((s) => words.has(s));
 
 /**
@@ -76,13 +77,13 @@ export function tasksNamed(tasks: readonly Task[], words: ReadonlySet<string>, p
       for (let id: string | undefined = a; id && !seen.has(id); id = byId.get(id)?.parent_task_id ?? undefined) {
         seen.add(id);
         const t = byId.get(id);
-        if (t && names(t, words)) upTo = path.length;
+        if (t && taskNamed(t, words)) upTo = path.length;
         path.push(id);
       }
       for (let i = 0; i < upTo; i++) chain.add(path[i]!);
     }
   }
-  const next = tasks.filter((t) => chain?.has(t.id) || names(t, words));
+  const next = tasks.filter((t) => chain?.has(t.id) || taskNamed(t, words));
   return prev && prev.length === next.length && prev.every((t, i) => t === next[i]) ? prev : next;
 }
 

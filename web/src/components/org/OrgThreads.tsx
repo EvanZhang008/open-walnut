@@ -70,7 +70,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
-import { AtWorkProvider, useAtWork, useWorkingTasks } from './at-work-hooks';
+import { AtWorkProvider, tasksOfThreads, useAtWork, useWorkingTasks, workingOf } from './at-work-hooks';
 import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, SeenElsewhere, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
@@ -135,7 +135,7 @@ import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
+import { backingNode, type WorkingTasks, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine, useParentLine } from './ThreadParentLine';
 import './done-kind-switch';
 import { changeOnLine, ThreadUndoLine } from './ThreadUndoLine'; import { mergeIds } from './drawn-open';
@@ -769,7 +769,7 @@ function ThreadSoon({ t, listed, now, owner, shared }: { t: OrgThread; listed: b
 /** One thread of his list as every surface draws it: a thread of a task below is the ask card
  *  (PoppedThreadCard), the node's own the thread card. The Threads view and the top of the chat
  *  (TopThread) both draw through this, so one thread reads the same in both. */
-export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact, foldPlace, inList = false }: {
+export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact, foldPlace, inList = false, working }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined; state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number; snoozed: boolean;
   /** A chat message's thread line just opened it (thread-focus.ts). */
@@ -788,6 +788,8 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   compact?: CompactCard;
   /** Where the list draws it (Pending triage, an approval waiting on it): its fold's start (thread-fold-default.ts). */
   foldPlace?: FoldPlace;
+  /** The tasks of its own at work now, from the list that draws it (at-work-hooks.ts workingOf); null: the list reads none. Left out, what stands above it says. */
+  working?: WorkingTasks | null;
   /** Drawn in this view's Threads list (OrgThreads' root): only there is a latest line held past a turn (thread-fold.tsx). */
   inList?: boolean;
 }) {
@@ -801,8 +803,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   const inTreeRow = !!useTreeRow();
   const drawn = useDrawnSoon(cardKey(t.id), !!copy || !!(t.closed && t.mergedInto) || inTreeRow, focused);
   if (useLeftNow(state, t.id, cardId)) return null;
-  if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
-  return (
+  const item = !drawn ? <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} /> : (
     <NewsLaterOf.Provider value={news}><CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={!compact || !!compact.keysBelow}>
       {t.owner && owner
@@ -810,6 +811,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
     </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf></NewsLaterOf.Provider>
   );
+  return working === undefined ? item : <AtWorkProvider value={working ?? undefined}>{item}</AtWorkProvider>;
 }
 /** A list's card: drawn again only for a change of its own (thread-item-same.ts). */
 const ListThreadItem = memo(ThreadItem, sameItemProps);
@@ -854,10 +856,14 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const folds = useThreadListFolds(foldNode, foldMemory, Children.count(pending));
   const { shown, openFold, openList } = folds;
   // The tasks he reads as Working now: a thread of one of them is drawn In progress, not Waiting (threads_working_by_task).
-  // From the whole store, not the list's tasks: the node itself backs its own threads and is in no thread's words.
-  const working = useWorkingTasks();
+  // From the whole store, not the list's tasks: the node itself backs its own threads and is in no thread's words. Only of the
+  // tasks these threads are with: any other that starts or stops, all day long with agents at work, draws nothing here.
   // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
   const backing = backingNode(owner);
+  const working = useWorkingTasks(false, useMemo(() => tasksOfThreads([...(given.threads ?? []), ...(state.threads ?? [])], backing), [given.threads, state.threads, backing]));
+  // Each card is handed its own of them, and no lookup stands over the cards: React draws every reader below a context that changed, a card with its own under it too. By the row it draws, and by the one the server has now (a card held as at his press says where that one went).
+  const rowsNow = useMemo(() => new Map((given.threads ?? []).map((t) => [`${t.owner?.task_id ?? ''}/${t.id}`, t])), [given.threads]);
+  const workingFor = (t: OrgThread) => workingOf(working, [t, rowsNow.get(`${t.owner?.task_id ?? ''}/${t.id}`) ?? t], backing) ?? null;
   // A card whose title or Description he is writing stays as and where it is, in every list below (thread-words-held.ts).
   const edited = useHeldRows();
   // So does the place of one he is replying on, its news drawn (thread-reply-held.ts).
@@ -1017,7 +1023,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // the card reads its press from the store its data-ack-stay reads, never from this list's `greyed`).
   const cardsState = useCardsState(state);
   // `found`: drawn again over the list by its search (threads-found.tsx), outside the list: never focused, not `inList`.
-  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found && (jumped.current?.id !== t.id || jumped.current.owner === t.owner?.task_id)} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id), stay: true }} inList={!found} {...(copy ? { copy } : {})} />;
+  const card = (t: OrgThread, copy?: WatchingCopy, found = false) => <ListThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} working={workingFor(t)} state={cardsState} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy && !found && (jumped.current?.id !== t.id || jumped.current.owner === t.owner?.task_id)} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id), stay: true }} inList={!found} {...(copy ? { copy } : {})} />;
   // A folded group's dot: only a card the server shows him counts (thread-group-folds.ts serverShows).
   // A card greyed whole is filed on the server already: no news; one drawn live in its stay is (ack-stay.ts newsShows).
   // The sweep (threads_sweep, useThreadSweep.ts): the count of the cards he has not seen, the jump to the next and the keys on it; its count is the left of the list's bar row (ThreadListBar.tsx).
@@ -1044,7 +1050,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
   return provide(
     <>
-    <AtWorkProvider value={working}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
@@ -1069,7 +1074,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       </ByTimeContext.Provider></InTimeContext.Provider>
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
-    </AtWorkProvider>
     </>
   );
 }
