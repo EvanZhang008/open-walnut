@@ -193,8 +193,26 @@ describe('an ask written for another task', () => {
     expect(again.includes(answered)).toBe(!told)
     // Its words alone, with no id or under another, are a decision of their own.
     expect(await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, board))).toBe('')
-    expect(await refusal(refuseSameAsk(answered, ASK, 'letter', null, [ASK], null, board))).toBe('')
     expect(await refusal(refuseSameAsk(answered, ASK, 'report', null, [], { id: 'ask-path02' }, board))).toBe('')
+    // A letter of that same task carries no id, so its very words say it.
+    expect((await refusal(refuseSameAsk(answered, ASK, 'letter', null, [], null, board))).replace('Not sent', 'Not put on the user')).toBe(again)
+  })
+
+  it('a letter in the words of an ask answered for him is refused as the report is; from another task, or in other words, it goes out', async () => {
+    const lead = await task('Terrace lead')
+    const given = { ask: ASK, askId: 'ask-path01', text: 'Gravel, it drains', by: lead, byTitle: 'Terrace lead', at: now() }
+    const self = await task('Upper path', { asks_answered: [given] })
+    const report = await refusal(refuseSameAsk(self, ASK, 'report', null, [], { id: 'ask-path01' }))
+    expect(report).toContain('Gravel, it drains')
+    const letter = async (id: string, words: string) => (await refusal(refuseSameAsk(id, words, 'letter'))).replace('Not sent', 'Not put on the user')
+    for (const words of [ASK, ASK.replace('?', ''), ASK.replace('?', '!')]) {
+      expect(await letter(self, words), words).toBe(report)
+      expect(await refusal(refuseSameAsk(self, words, 'report', null, [], { id: 'ask-path01' })), words).toBe(report)
+    }
+    for (const words of [`Please ${ASK}`, 'Lay gravel or slate on the lower terrace path before the frost?']) expect(await letter(self, words), words).toBe('')
+    expect(await letter(await task('Lower path', { parent_task_id: self }), ASK)).toBe('')
+    // A week on it is a new decision, as in a report.
+    expect(await letter(await task('Side path', { asks_answered: [{ ...given, at: '2026-11-01T00:00:00.000Z' }] }), ASK)).toBe('')
   })
 
   it('a letter in the very words of an ask he withdrew for good is refused as the report is; other words go out', async () => {

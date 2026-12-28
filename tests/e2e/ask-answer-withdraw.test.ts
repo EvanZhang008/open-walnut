@@ -224,6 +224,41 @@ describe('taking back an answer given in the user\'s place', () => {
     expect(await queued(t.sid)).toContain('No, leave it.')
   })
 
+  it('asked again in the same words, a report and a letter are held alike whatever the punctuation; one word more is asked', async () => {
+    const { id: above, sid: SID } = await idleTask('Pond works')
+    const ask = 'Dig the pond before the frost?'
+    const t = await asking('Garden pond', ask)
+    await updateTaskRaw(t.id, { parent_task_id: above } as never, { source: 'test' })
+    const id = (await getTask(t.id)).status_report!.ask_id!
+    const own = { user_kind: 'user_own', user_kind_why: 'It is his own garden' }
+    const report = (words: string) => post(`/tasks/${t.id}/report`, 'PUT', { state: 'needs', ask: words, ...own }, t.sid)
+    const letter = (subject: string, sid = t.sid) => executeOp('human_inbox_send', {
+      subject, type: 'action_required', markdown: 'Dig now while the ground is soft, or wait for spring. I recommend now.', actions: [{ id: 'dig', label: 'Dig it now' }, { id: 'wait', label: 'Wait for spring' }], ...own,
+    }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: sid })
+    const refused = async (words: string) => {
+      const r = await report(words)
+      expect(r.status, `${words}: ${JSON.stringify(r.json)}`).toBe(409)
+      expect(JSON.stringify(r.json), words).toContain('same_ask')
+      const l = await letter(words)
+      expect(l.ok, `${words}: ${JSON.stringify(l)}`).toBe(false)
+      expect(JSON.stringify(l), words).toContain('already answered')
+    }
+    expect((await answer({ to: t.id, text: 'Yes, dig it.' }, SID)).status).toBe(202)
+    await asksAgain(t.id, t.sid, ask)
+    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { ask } })
+    for (const words of [ask, 'Dig the pond before the frost', 'Dig the pond before the frost!']) await refused(words)
+    expect((await getTask(t.id)).status_report!.ask_id).toBe(id)
+    // In a report at its turn's end nothing is refused: it reads answered.
+    await asksAgain(t.id, t.sid, 'Dig the pond before the frost')
+    expect((await getTask(t.id)).user_status).toMatchObject({ state: 'waiting', answeredFor: { by: above, ask } })
+    // Another task's letter in those words, and this one's with a word more, reach him.
+    const other = await idleTask('Lower pond')
+    for (const [words, sid] of [[ask, other.sid], [`Please ${ask.toLowerCase()}`, t.sid]]) {
+      const l = await letter(words!, sid)
+      expect(l.ok, `${words}: ${JSON.stringify(l)}`).toBe(true)
+    }
+  })
+
   it('only an answer to that same question given after it was taken back keeps the note from the task', async () => {
     const ask = 'Paint the shed door green?', other = 'Fit a lock on the shed door?'
     const t = await asking('Shed door', ask)
