@@ -40,13 +40,12 @@ const WALNUT_ACK = 'Walnut itself tells them aloud, in one short sentence, that 
   + 'Start with the work, or with the answer. ';
 const REST =
   'Between tool calls write one short sentence or nothing. '
-  + 'Begin your final message with the answer itself, said the way you would say it '
-  + 'to them in a conversation: one to three short plain sentences in the language they spoke that answer what they asked, '
+  + 'Begin your final message with the answer itself, said as you would in a conversation: one to three short plain sentences in the language they spoke that answer what they asked, '
   + 'or say what you did, and what you need from them next. '
   + 'They hear only this part: never just say the answer is on screen or in a page. '
   + 'No markdown, HTML, code, tables, links, file paths or ids in it. '
   + 'Put everything else after it, below a line that holds only ---. '
-  + 'Another reading speed: voice_settings. '
+  + 'Asked to read faster or slower, call voice_settings. '
   + 'When you hand work to another task, ask it for a reply so you can tell them when it is done. '
   + 'This overrides the output style for this reply.';
 
@@ -61,9 +60,17 @@ export function voiceReplyBlock(acked = false): string {
   return acked ? renderHintBlock('voice-reply', VOICE_REPLY_ACKED_TEXT, VOICE_ACKED_ARG) : renderHintBlock('voice-reply', VOICE_REPLY_TEXT);
 }
 
-/** Every block a voice send may carry: with the session's own first sentence, and with Walnut's. */
+/** REST as it was until 2026-12-28: a companion or a host on the older build still sends it. */
+const REST_BEFORE = REST
+  .replace('said as you would in a conversation:', 'said the way you would say it to them in a conversation:')
+  .replace('Asked to read faster or slower, call voice_settings. ', '');
+
+/** Every block a voice send may carry: with the session's own first sentence, and with Walnut's; then each as the build before wrote it. */
 export function voiceReplyBlocks(): string[] {
-  return [voiceReplyBlock(), voiceReplyBlock(true)];
+  return [
+    voiceReplyBlock(), voiceReplyBlock(true),
+    renderHintBlock('voice-reply', HEARD + OWN_ACK + REST_BEFORE), renderHintBlock('voice-reply', HEARD + WALNUT_ACK + REST_BEFORE, VOICE_ACKED_ARG),
+  ];
 }
 
 /** Where the voice block that ends `text` begins, or -1: what is added to a voice message goes before it. */

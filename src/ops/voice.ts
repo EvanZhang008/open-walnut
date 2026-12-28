@@ -12,7 +12,7 @@ defineOp({
   name: 'voice_settings',
   title: 'Set how fast answers are read aloud',
   description:
-    'How fast voice mode reads answers aloud, on every device: set it when the user asks for faster, slower or back to how it was; '
+    'How fast voice mode reads answers aloud on the web and the Mac (the iPhone app reads at its own speed so far: say so to a user who talks from it): set it when the user asks for faster, slower or back to how it was; '
     + 'with no argument it only reads. The next sentence is read at the new speed, so your answer itself lets them hear it: '
     + 'keep that to one short sentence and ask nothing. The answer\'s `was` is the speed before, for when they want it back.',
   input: {
@@ -21,10 +21,12 @@ defineOp({
   },
   bind: { method: 'PUT', path: '/voice/settings' },
   mapResult: ({ body }) => {
-    const b = body as { speed: number; was?: { speed: number } }
+    const b = body as { speed: number; min: number; max: number; follows: boolean; was?: { speed: number } }
+    const end = b.speed >= b.max ? ' That is the fastest.' : b.speed <= b.min ? ' That is the slowest.' : ''
     return withOutcome({ ...b },
-      b.was ? `Answers are now read at ${b.speed} (was ${b.was.speed}).` : `Answers are read at ${b.speed}; nothing changed.`,
-      b.was ? 'Say so in one short sentence: it is read at the new speed.' : 'Nothing else is required.')
+      (b.was ? `Answers are now read at ${b.speed} (was ${b.was.speed}).` : `Answers are read at ${b.speed}.`) + end,
+      !b.follows ? 'The voice in use is ElevenLabs, which keeps its own speed: tell the user the speed is saved but they will not hear it with this voice.'
+        : b.was ? 'Say so in one short sentence: it is read at the new speed.' : 'Tell the user only what they asked.')
   },
-  tags: { readonly: false, remote: 'allow' },
+  tags: { readonly: false, remote: 'allow', primaryOnly: true },
 })

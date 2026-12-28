@@ -363,6 +363,17 @@ export class VoiceSpeaker {
     for (const [lang, id] of Object.entries(status.byLanguage ?? {})) if (id === 'qwen') this.byLanguage[lang] = id;
   }
 
+  /** The settings' speed changed: the next sentence is read at it, so one the local voice already made at the old speed is asked for again. */
+  setSpeed(speed: number): void {
+    if (speed === this.speed) return;
+    this.speed = speed;
+    const next = this.queue[0];
+    if (!next?.audio || next.broke || !this.abort || !this.local(next)) return;
+    void next.audio.then(({ audio }) => { if (audio instanceof PcmFeed) audio.cancel(); }, () => {});
+    delete next.audio;
+    this.prefetch(this.abort.signal);
+  }
+
   /** The language key `byLanguage` is read with ('zh' for 'zh-CN'). */
   private static lang(language: string): string {
     return language.toLowerCase().split('-')[0] ?? '';

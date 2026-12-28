@@ -1317,6 +1317,10 @@ export function useVoiceConversation(
     if (ev.sessionId === sessionRef.current && ev.delta && !ev.parentToolUseId) ackRef.current?.textBegan();
     answer().onDelta(data);
   });
+  useEvent('config:changed', (data) => {
+    const tts = (data as { config?: { tts?: { speed?: unknown } } } | null)?.config?.tts;
+    if (tts) speakerRef.current?.setSpeed(typeof tts.speed === 'number' ? tts.speed : 1);
+  });
   useEvent('session:messages-delivered', (data) => ackRef.current?.onDelivered(data));
   useEvent('session:tool-use', (data) => answer().onToolUse(data));
   useEvent('session:result', (data) => {

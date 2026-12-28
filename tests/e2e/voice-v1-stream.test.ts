@@ -168,6 +168,8 @@ describe('/api/v1/voice/speak stream: true', () => {
     expect(await set({ speed: 1.4 })).toMatchObject({ speed: 1.4, was: { speed: 1 } })
     expect(await speedRead()).toBe('1.4')
     expect(await set({ speed: 1 })).toMatchObject({ speed: 1, was: { speed: 1.4 } })
+    expect(await set({ speed: 1.5 })).toMatchObject({ follows: true, outcome: expect.stringContaining('the fastest') })
+    await set({ speed: 1 })
     expect(await speedRead()).toBe('1')
     const bad = await fetch(`http://localhost:${port}/api/v1/voice/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ speed: 'fast' }) })
     expect(bad.status).toBe(400)

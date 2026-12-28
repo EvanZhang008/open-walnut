@@ -350,7 +350,8 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   // ── plugins, MCP, hints ──
   plugin_settings: read('the config copy (plugins themselves run on the leader)'),
   plugin_settings_set: macWrite('Plugin settings', C_MAC_STORE),
-  voice_settings: macWrite('How answers are read aloud', C_MAC_STORE),
+  // Asked for to be heard in the next sentence: applied hours later it would only surprise.
+  voice_settings: { ...macWrite('How answers are read aloud', C_MAC_STORE), cannotHold: 'answer_needed' },
   mcp_servers: read('this replica\'s view of the MCP servers (the route default); not checked against the leader\'s'),
   mcp_tools: read('this replica\'s view of the MCP servers (the route default); not checked against the leader\'s'),
   mcp_read: macWrite('An MCP resource read (a POST)', C_MAC_ONLY),

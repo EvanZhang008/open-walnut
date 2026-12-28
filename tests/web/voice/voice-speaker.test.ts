@@ -263,6 +263,29 @@ describe('a language with a voice of its own', () => {
   }
   const unavailable = () => new SpeakError('The voice is not there now', 503, true, 'tts_unavailable')
 
+  it('the speed changes while a sentence is read: the next one, made already at the old speed, is asked for again; the same speed asks nothing', async () => {
+    zhSpeaker('qwen')
+    void speaker.enqueue(zh('\u4e00\u3002', '\u4e8c\u3002'))
+    fetches[0]!.resolveWith(new ArrayBuffer(8))
+    await settle()
+    expect(fetches.map((f) => f.text)).toEqual(['\u4e00\u3002', '\u4e8c\u3002'])
+    speaker.setSpeed(1)
+    expect(fetches).toHaveLength(2)
+    speaker.setSpeed(1.25)
+    expect(fetches.map((f) => f.text)).toEqual(['\u4e00\u3002', '\u4e8c\u3002', '\u4e8c\u3002'])
+    // What was made at the old speed is let go when it comes; the sentence being read goes on.
+    const feed = new PcmFeed(pcmStream().body, { rate: 1000, channels: 1 })
+    const cancel = vi.spyOn(feed, 'cancel')
+    fetches[1]!.resolveWith(feed)
+    await settle()
+    expect(cancel).toHaveBeenCalled()
+    expect(ctx.sources).toHaveLength(1)
+    fetches[2]!.resolveWith(new ArrayBuffer(8))
+    ctx.sources[0]!.onended?.()
+    await settle()
+    expect(ctx.sources).toHaveLength(2)
+  })
+
   it('the local voice still loads at the first piece: the answer waits for it, says so, and is read by it alone', async () => {
     const waiting: boolean[] = []
     const spoken = zhSpeaker('qwen', { waits: { awayMs: 5_000, everyMs: 1 }, onWaiting: (loading) => waiting.push(loading) })

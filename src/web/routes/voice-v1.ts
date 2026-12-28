@@ -5,7 +5,7 @@
  *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, speed, ack, ackHold }
  *                                     (`?warm=ack` also readies the acknowledgement's model, never the local voice)
  *   POST /voice/warmup              → the same status, at once; loads the local voice in the background
- *   GET  /voice/settings            → { speed, usual, min, max }: how fast answers are read, for every client
+ *   GET  /voice/settings            → { speed, usual, min, max, follows }: how fast answers are read, and whether the voice in use keeps to it (`follows`)
  *   PUT  /voice/settings { speed? } → the same, with `was` when it changed; heard from the next sentence on
  *   POST /voice/ack    { text, before?, said?, busy?, sessionId?, messageId? }
  *                                   → { kind: 'work' | 'answer' | 'none', say: { text, language, truncated, chunks } | null, failed?, reachedMsAgo?, unreached? }
@@ -102,6 +102,7 @@ import { voiceAckAvailable, warmVoiceAck, writeVoiceAck } from '../../core/sessi
 import { whenSessionHasIt } from '../../core/sessions/voice-ack-hold.js'
 import type { Config } from '../../core/types.js'
 import { isFollower } from '../../core/server-role.js'
+import { emitConfigChanged } from '../../core/config-broadcast.js'
 
 export const voiceV1Router = Router()
 
@@ -149,7 +150,11 @@ voiceV1Router.post('/voice/warmup', async (_req: Request, res: Response, next: N
   } catch (err) { next(err) }
 })
 
-const settingsBody = (config: Config) => ({ speed: voiceSpeed(config), usual: 1, min: SPEED_MIN, max: SPEED_MAX })
+/** `follows`: what reads answers here keeps to the speed (ElevenLabs does not). */
+function settingsBody(config: Config) {
+  const { engine, byLanguage } = ttsStatus(config)
+  return { speed: voiceSpeed(config), usual: 1, min: SPEED_MIN, max: SPEED_MAX, follows: ![engine, ...Object.values(byLanguage ?? {})].includes('elevenlabs') }
+}
 
 voiceV1Router.get('/voice/settings', async (_req: Request, res: Response, next: NextFunction) => {
   try {
@@ -161,6 +166,11 @@ voiceV1Router.get('/voice/settings', async (_req: Request, res: Response, next: 
 /** How answers are read. Every piece reads the settings anew (`speak`), so nothing else is to be told. */
 voiceV1Router.put('/voice/settings', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // The config is the leader's; one kept here would never reach it.
+    if (isFollower()) {
+      sendError(res, 503, 'needs_leader', 'How answers are read is kept on the primary Walnut: it cannot be changed here')
+      return
+    }
     const { speed } = (req.body ?? {}) as { speed?: unknown }
     if (speed !== undefined && !(typeof speed === 'number' && speed >= SPEED_MIN && speed <= SPEED_MAX)) {
       sendError(res, 400, 'bad_request', `speed must be a number from ${SPEED_MIN} to ${SPEED_MAX} (1 is the voice's own)`)
@@ -174,7 +184,10 @@ voiceV1Router.put('/voice/settings', async (req: Request, res: Response, next: N
     }
     await updateConfig({ tts: { speed } })
     log.web.info('voice settings changed', { speed, was })
-    res.json({ ...settingsBody(await getConfig()), was: { speed: was } })
+    const config = await getConfig()
+    // An open page's own voice (the browser's) follows at once; the server's voice reads the settings at every piece.
+    emitConfigChanged(config, ['web-ui'], { source: 'api' })
+    res.json({ ...settingsBody(config), was: { speed: was } })
   } catch (err) { next(err) }
 })
 
