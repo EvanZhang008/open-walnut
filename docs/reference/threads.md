@@ -691,46 +691,21 @@ leader his words in batches instead, and listed every open thread below on its T
 (`threads_below`, 2026-12-08), was removed on 2026-12-18; a choice of it left in config.yaml, and
 its `org.below_notice_*` keys, are ignored, and a notice it held still goes out with the held notes.
 
-## A readable version of his request (`threads_request_readable`, 2026-12-08)
+## A readable version of his request (`threads_request_readable`, removed 2026-12-28)
 
-The user types fast, by voice, and in English while his reply language is another one. A request of
-his that is long (160 characters or more), or in another script than his reply language (20
-characters or more), gets a title and a summary of one to three sentences in his reply language,
-in his own voice, kept on the request's head as `readable` (`{title, summary, lang, at, of}`). His
-words stay as typed: every agent reads them as typed, and nothing but a screen reads `readable`
-(no screen shows it now: the screen that did, `threads_request_view`, was retired on 2026-12-20).
+A small model rewrote his long or other-language requests as a title and a summary in his own voice. It had not seen the
+work, and no screen showed the result any more. The agent titles each Request itself (`request-titles.ts`). A version an
+older Walnut stored (`readable` on a request) stays on the thread unread; the switch is a retired key
+(`RETIRED_THREADS_EXPERIMENTS`) and its usage source keeps its name for older rows.
 
-- **When.** The one write funnel (`threads-store.ts mutateThreads`) hands his new words with their
-  request number (`thread-below-heard.ts hisNewWords`) to `thread-readable-write.ts noteNewWords`
-  after the write; it waits 20 seconds for his next line on the same request (lines in a row are
-  one request), then makes it once. A reply to an agent's card, an agent's words, a move, an act
-  ("ok, thanks", a choice) and words filed over an hour after he wrote them start nothing. A
-  request that holds an agent's post (lines in a row with no reply between join one request,
-  whoever wrote them) gets none: an agent's words are never rewritten in his voice.
-- **Faithful or nothing.** The rewrite keeps every negation, number, condition and strength of a
-  wish and adds nothing (design review, note 27). Two guards, each storing nothing when it fails:
-  the digit groups of his words and of the version are the same, none lost and none added
-  (`numbersKept`; a number written as a word is left to the check), and a second read of the small
-  model must answer exactly FAITHFUL (`checkPassed`; unsure counts as CHANGED). Stored only while the
-  request's words are still the ones it was made from (`of`, `wordsMark`); a remake that stores
-  nothing takes the earlier version off, so no version stands for words it never read.
-- **Codes and passwords.** The model reads his words with every credential masked
-  (`credential-text.ts withoutCredentials`), and the title and summary it writes are masked again
-  before the store; words that are only a credential get none
-  (`tests/core/credential-text-writers-ratchet.test.ts`).
-- **Cost.** Two small-model calls per request (usage source `thread-readable`), at most 200 a day,
-  counted when asked (a refusal spends its calls too). A trial on 30 invented samples (2026-12-09,
-  Haiku 5.5): about 670 tokens in and
-  660 out per request, well under a tenth of a cent; his data copy of 12-08 had at most 105
-  qualifying requests a day. The trial stored 24; the check refused 4 (one had made "don't reset
-  it" weaker, one left English words in), the number guard 1 ("2" written as a word), the model
-  skipped 1. Of the 24 stored, none changed a negation, number, condition or wish; one took a
-  garden "bed" for a bed to sleep in. Every refusal is logged with its reason (ids only).
-- **For the screen.** A screen shows `readable` only while its `of` is the mark of the request's
-  words as they are (`wordsMark` of `requestWords`): between his new line and the remake, and after
-  a restart dropped the wait, the stored one is for his earlier words. Show it beside his words,
-  never the title alone (a title keeps fewer of his conditions than the summary).
-- **Not done.** A restart drops what waited (his next line on it starts it again).
+## No small model speaks or judges for an agent on Threads (2026-12-28)
+
+Walnut asked a fast model to place threads under a parent (`threads_layers_auto`), to rewrite his requests, to describe a
+card and count unfinished ones, and to close, merge and combine cards for the Organize key. That model never saw the
+session, so what it wrote read as the agent's own word and was often wrong. All of it is gone. The agent that keeps the
+Threads does it in its own turn, where it knows what is over and what belongs together; code still decides from records
+alone (ids, states, counts, times). Guard: `tests/core/org/org-fast-model-guard.test.ts` (no file under `src/core/org`
+calls the fast model).
 
 ## Requests by status: what the server keeps (the screen `threads_request_view` was retired 2026-12-20)
 
@@ -977,11 +952,6 @@ message joined with no record and no title of its own keeps none), and the searc
 such title (`thread-docs.ts` `mergedTitleDoc`): the hit reads the old title, says "Merged into" and
 opens the thread it is in now. Merges made before take the title from their record at the next start
 (`thread-merged-ids.ts`), as long as that record is still there.
-
-How many threads were merged or closed while something in them was not finished is counted by
-`POST /api/v1/org/threads-unfinished`, read with `GET` (`thread-unfinished.ts`; `rows=1` lists them, 100 at a time): the fast model reads
-each on the server, no thread changes, and a copy of each unfinished one is kept in
-`org/threads-backup/unfinished/`. A thread he closed himself is his decision and is not judged.
 
 ## A reply is linked to the threads its turn wrote (`reply_turn_threads`, 2026-12-09)
 
@@ -1783,21 +1753,16 @@ task's report is ignored, and goes with its next report.
 A small model read each card a node opened against the open cards of its matter, and refused one it read as the same
 (`same_subject`). A second card costs him a look, a card turned away can cost him the question, so every open goes through:
 its answer lists the node's other open threads and asks, and the node merges or replaces them itself. The pairs it judged
-stay readable in the pair store (nominated `made`, outcome `kept_apart`).
+are read by nothing since 2026-12-28.
 
 A `forNow` mark already on a thread stays until that session's next turn
 end, which takes every mark off (`thread-for-now.ts` `settleForNow`); the line under his message
 waits for it at most `FOR_NOW_MAX_MS` (30 minutes, `hidden-card-lines-model.ts`), which also bounds a
 mark a daemon that died with no turn end left on.
 
-**Going back to the build before.** The build production ran before (its `thread-audit-store.ts`
-`normalizeJudged`) keeps a judged pair's verdict, reason, signature and second read, and drops what
-its lists do not know: the nominator `made` and the whole outcome whose code is `kept_apart`; the
-`apart` record stays in the file but that build reads it nowhere. The last npm release passes every judged entry through as written and
-reads none of the new fields. No card is lost or changed: an earlier result kept under a summary
-(`**Earlier on this card:**`, a merge's carried summary) is the summary's own text, read
-word for word. Pinned by `tests/core/org/thread-one-matter-rollback.test.ts` (with
-`tests/helpers/release-threads-reader.ts` `releaseModule`).
+**Going back to the build before.** No card is lost or changed: an earlier result kept under a summary
+(`**Earlier on this card:**`, a merge's carried summary) is the summary's own text, read word for word. Pinned by
+`tests/core/org/thread-one-matter-rollback.test.ts`.
 
 ### threads_audit (removed)
 
@@ -1808,9 +1773,9 @@ second read, and `threads_dup_record` listed the judged pairs under Threads. All
 2026-12-18 with their routes (`/api/v1/thread-audit`, `/api/v1/tasks/:id/threads/duplicates`) and
 the op `thread_audit`: a node's agent keeps its own cards, and a merge happens only when it or he
 makes one. The carry of `threads_merge_lossless` stays for everyone: every merge but his own carries
-the moving card's summary; his own carries it only when the caller asks (`MergeOptions.carry`). What the check wrote in
-`org/thread-audit.json` is dropped with the file's next write; the same file keeps the card check's
-judged pairs, the Organize key's records and older days' counts.
+the moving card's summary; his own carries it only when the caller asks (`MergeOptions.carry`). The file
+`org/thread-audit.json` keeps its name and holds only what the Organize key asked (`organize/ask-record.ts`), in the
+shape the release before reads.
 
 ### threads_each_question (removed)
 
@@ -2067,11 +2032,10 @@ not his own carries the moving card's summary (below).
 |---|---|---|
 | The card line | `under="th-..."` beside the line's state (never with merge or apart). Read only with the switch on: off, it is no attribute, refused in the words it had before (`readCardTags` `{ under }`). The turn end writes it through thread_update's own write (`patchThread`), and a refusal is told as every other line's | `lib/card-tag.ts`, `reply-card-stop.ts`, `reply-card.ts` `writeCards`, `reply-card-told.ts` |
 | The Stop hold | Gone since 2026-12-19 (it named the three ways, with the threads it could join or go under, for each thread his message opened that the turn had not placed). A line's `under` places the thread, as a merge or an apart does | `reply-card-stop.ts` (a refused `under` holds the turn with the store's words) |
-| The turn end | A thread put under a parent loses its `forNow` mark in that write (`patchThread`). A thread whose mark goes with no reason of the session's is read for a parent by Walnut's own grouping only then (`noteTurnPlaced`: the unanimous read of `threads_layers_auto`, a placement as Walnut's, undoable, never again once he or the node took it out); a later line of the node's keeping it apart (`apart=`, any turn) takes that placement off and keeps the reason (`thread-for-now.ts` `apartOverWalnut`), and with `threads_followup_joins` on Walnut's read never turns into a join: only the session's own `under=` or `branch_of` joins (`thread-followup-joins.ts`, guard `tests/core/org/thread-followup-joins-doors-guard.test.ts`, which also lists every merge Walnut writes as its own writer). The turn end's model judge, whose BRANCH answer sent a thread to that grouping, is gone since 2026-12-19 | `thread-for-now.ts` `settleForNow`, `thread-layers-auto.ts` `noteTurnPlaced` |
-| Refusal words | A merge into his decision (`joinRefusal`), the note on his message, the create answer, a refused merge line and a Done line with nothing new: each names the branch beside the merge | `thread-one-matter.ts`, `thread-dup-words.ts`, `thread-capture.ts`, `threads-held.ts`, `reply-card-stop.ts` |
+| The turn end | A thread put under a parent loses its `forNow` mark in that write (`patchThread`). A thread whose mark goes with no reason of the session's stays its own card. A line of the node's keeping it apart (`apart=`, any turn) takes off a placement an older Walnut made and keeps the reason (`thread-for-now.ts` `apartOverWalnut`); only the session's own `under=` or `branch_of` joins (`thread-followup-joins.ts`, guard `tests/core/org/thread-followup-joins-doors-guard.test.ts`, which also lists every merge Walnut writes as its own writer). The turn end's model judge is gone since 2026-12-19, Walnut's own grouping since 2026-12-28 | `thread-for-now.ts` `settleForNow` |
+| Refusal words | A merge into his decision (`joinRefusal`), the note on his message, the create answer, a refused merge line and a Done line with nothing new: each names the branch beside the merge | `thread-one-matter.ts`, `thread-capture.ts`, `threads-held.ts`, `reply-card-stop.ts` |
 | The always-loaded rule | Says nothing of a parent: his message is chat until a line takes it (`AGENT_OPENS_TAG_RULE`), and the per-turn hints name the three ways | `thread-rules.ts` |
-| The pair rules | Never pair a parent with its branch or two branches of one parent (`oneLayer`): they were placed as two questions of one matter, and the judge reads one subject, not one question, so every such pair would read as a repeat. Two branches that are the same question twice are therefore never proposed: they sit as two rows of one card, where he or the node merges them (thread_update `merge_into`). The Organize key's merge refuses such a pair (`one_layer`) when it formed between the read and the write | `thread-audit-rules.ts` `repeatCandidates`, `organize/merge.action.ts` `mergeRefusal` |
-| Walnut's own grouping | Unchanged: a thread the node kept apart is never placed (decided 2026-12-02 and measured the same day: the pairwise rule placed threads the node called their own); with the branch at every door, apart now says another matter | `thread-layers-auto-rules.ts` `mayAutoPlace` |
+| Walnut's own grouping | Gone since 2026-12-28 (`threads_layers_auto`): a thread hangs under a parent by the agent's word or his hand alone. The placements it made stay, each with its Take out, and a thread taken out of one is never put back by Walnut. An installed app still reads the switch to draw them, so it is told on as Threads are (`GRADUATED_THREADS_EXPERIMENTS`) |
 
 What a card shows of its parent (2026-12-03): nothing is nested. Every thread is its own card in the
 list or group its own state gives it, as with the switch off; a thread under another carries one quiet
@@ -2249,8 +2213,7 @@ card this rule composed by its result, never by the line's words above it (`thre
 `heldResult`, through `thread-one-matter.ts` `cardSummaryOf`, `earlierResultOf`, `withEarlierOf`): the
 node's thread_update over a result he has not read keeps that result as the
 note, whole when it fits; Walnut's merge carrying a summary (`thread-merge-carry.ts`) carries
-it, and Walnut's lossless merge (`thread-audit-merge.ts` `losesNothing`) asks its
-second read for a composed card, since the line's words do not travel. A valid mark is
+it. A valid mark is
 read whatever the switch says: only a line composing a card needs the switch, so a card composed while
 it was on keeps its result after it goes off. With no valid mark (a user who never turned it on has
 none), each is as before, byte for byte (`tests/core/org/thread-words-over-keep.test.ts`).
@@ -2743,17 +2706,18 @@ its words. `apart`, on a record that stands: the replies he undid before it (bel
 
 | Rule | What it means | Where |
 |---|---|---|
-| Combining is not seeing | A compact marks nothing read and changes no other field of the thread: no read mark, no state, no time a list sorts by. The combined reply is unread; only his own Acknowledge reads its parts (`ack_answers` of exactly those parts) | `thread-compact-run.ts` `compactOne` |
+| Combining is not seeing | A compact marks nothing read and changes no other field of the thread: no read mark, no state, no time a list sorts by. The combined reply is unread; only his own Acknowledge reads its parts (`ack_answers` of exactly those parts) | `thread-compact-run.ts` `compactThread` |
 | Only what he has not read | A part is an open box of the card that carries an Acknowledge, by the page's own rule (`thread-card-boxes.ts`, the file the page draws from). A reply he read stays where it is | `compactParts` |
 | Nothing is rewritten | The originals stay as they are. Undo takes the combined reply off: the replies are separate again, and the thread differs from what it was in one field only, `compact`, kept as the memory of the Undo (below) | `undoCompact`, `undoneRecord` |
 | Only the parts named | A reply that comes later is a new unread reply of its own, outside the combined one | `liveParts` |
 | Only while the words say what stands | The combined words lead with the newest reply. The record is drawn only while its newest part is still an unread reply, with the same time and the same words, and two or more of its parts are unread; else the card is drawn exactly as without a record, and the unread replies may be combined anew. Reading an older part only shrinks the fold. The words are told by the mark `h`, because an answer can be written anew at the same time (the same turn end heard again with fuller words, `thread-answer-write.ts` `replacesAnswer`) | `compactDrawnOf`, `compactDrawn`, `compactHolds`, `partMark` |
-| A compact he undid stays undone | Undo leaves `compact: { text: "", parts, at, by, undone: true }` on the thread. It is never drawn and never counts as a record, and the replies it names stay a box each, also after a restart. Only his own ask for that one thread combines them again (the new record takes the memory's place). Every other run (Organize's Compact and its preview count, a session's, any run of the whole node) counts only the unread replies OUTSIDE the ones he undid: it combines those when they alone reach its threshold, and the record it writes names only them and keeps the undone ones beside it (`apart`), so the next run leaves them out too; with too few others the thread is skipped (`undone`). One new reply never voids his Undo (2026-12-15 review: the old rule combined all again as soon as one reply came). Undo of a later record keeps both sets. The memory goes once none of its replies is unread any more | `undoneRecord`, `undoneRefs`, `compactPlanOf`, `compactWithoutSpentUndo` |
+| A compact he undid stays undone | Undo leaves `compact: { text: "", parts, at, by, undone: true }` on the thread. It is never drawn and never counts as a record, and the replies it names stay a box each, also after a restart. Only his own ask for that one thread lets them be combined again: his press takes the memory off (`forgetUndo`) before its agent is asked. Every other write and count (the agent's, Organize's) counts only the unread replies OUTSIDE the ones he undid: it combines those when they alone reach its threshold, and the record it writes names only them and keeps the undone ones beside it (`apart`), so the next run leaves them out too; with too few others the thread is skipped (`undone`). One new reply never voids his Undo (2026-12-15 review: the old rule combined all again as soon as one reply came). Undo of a later record keeps both sets. The memory goes once none of its replies is unread any more | `undoneRecord`, `undoneRefs`, `compactPlanOf`, `compactWithoutSpentUndo` |
 | A decision is never folded | The reply that asks his decision (the card's decision box) is never a part. A card that holds its task's own ask is not combined at all | `pageBoxes` |
 | Only when asked | From 2 unread replies on one thread. A record that holds counts as one reply he sees, so one new reply beside it can be combined with it | `compactRefusal`, `COMPACT_ASKED_MIN` |
-| The words are checked | A small model writes them from a prompt (`COMPACT_PROMPT_DEFAULT`, which a caller can replace; it asks for the language of the replies and for no times). They are used only when they are not empty, at most 4,000 characters, hold every file path, link and number of the NEWEST reply, and hold none that no reply gave; else the newest reply's own words stand in. A number is matched whole (never inside a longer one), with its unit when it has one (a sign, letters written onto it in any script, a known unit after a space: "40 minutes" is "40 min", or a word of a script other than Latin after one space); a number after `#`, a number of two or more digits and a dotted version are facts of the newest reply that must be kept, an ordinary Latin word after a number is not its unit. The other way is stricter: EVERY number the combined words write must be in some reply, a single digit too ("3 tests failed" never becomes "2 tests failed"); only a list marker at the start of a line ("1.", "2)") is let through. A path is compared with its line ("src/pump.ts:42" and "src/pump.ts:87" are two facts; the words may write the path without its line). With no model (a test run, background AI off) the newest reply stands in too. The fold shows every part either way. The check reads each token once and skips one over 512 characters | `thread-compact-facts.ts` `compactWords`, `factsOf` |
+| The words are the agent's | The agent that keeps the thread writes them; no model of Walnut's does (one did until 2026-12-28). They are taken only when they are not empty, at most 4,000 characters, hold every file path, link and number of the NEWEST reply, and hold none that no reply gave; else they are refused with those facts and nothing is written. A number is matched whole (never inside a longer one), with its unit when it has one (a sign, letters written onto it in any script, a known unit after a space: "40 minutes" is "40 min", or a word of a script other than Latin after one space); a number after `#`, a number of two or more digits and a dotted version are facts of the newest reply that must be kept, an ordinary Latin word after a number is not its unit. The other way is stricter: EVERY number the combined words write must be in some reply, a single digit too ("3 tests failed" never becomes "2 tests failed"); only a list marker at the start of a line ("1.", "2)") is let through. A path is compared with its line ("src/pump.ts:42" and "src/pump.ts:87" are two facts; the words may write the path without its line). With no model (a test run, background AI off) the newest reply stands in too. The fold shows every part either way. The check reads each token once and skips one over 512 characters | `thread-compact-facts.ts` `compactWords`, `factsOf` |
 
-When it runs: when he presses Compact (`POST /api/v1/org/threads-compact/run`), or when the agent calls the
+When he presses Compact (`POST /api/v1/org/threads-compact/run`), the agent that keeps the thread is asked once
+(`organize/ask.ts`), the card says so, and until it writes, the replies stay as they are. The agent writes with the
 op `thread_compact { thread, keep, text? }` (the same route with `keep`): `latest` (the newest reply's own
 words), `combined` with `text` (the agent's words, checked against the replies; words that leave out a fact
 of the newest reply, or name one no reply gave, are refused with those facts and nothing is written) or
@@ -2770,12 +2734,10 @@ it made the next one. Both are gone; a stored `unseenTold` is dropped on read, a
 wrote (`auto`) is drawn as before.
 
 The write re-checks under the node's lock that the parts are still the same unread replies with the
-same words; a thread that changed meanwhile is skipped (`changed`). A run whose caller stops
-waiting before the model could answer writes nothing for that thread (`later`): it is left for the
-next run, never given the stand-in words for good. A thread whose newest unread reply has no words
-is not combined (`few`). A compact he undid is made again on those replies only by his own ask for
-that thread (above); every other run answers `undone` for a thread with nothing else to combine. A
-run also takes off an undone memory none of whose replies is unread any more (one write per node,
+same words; a thread that changed meanwhile is skipped (`changed`). A thread whose newest unread reply has no words
+is not combined (`few`). A compact he undid is made again on those replies only after his own ask for
+that thread (above); any other write answers `undone` for a thread with nothing else to combine. A
+write also takes off an undone memory none of whose replies is unread any more (one write per node,
 no event).
 
 The page computes a card's boxes once per draw and hands them in: `partsOfBoxes(t, open)`, then
@@ -2795,31 +2757,41 @@ On the page a reply inside the combined box has no menu of its own (no Show in c
 
 Tests: `tests/core/org/thread-compact.test.ts` (the rules), `tests/core/org/thread-compact-words.test.ts`
 (each write path of an answer that changes its words; the undone memory),
-`tests/core/org/thread-compact-facts.test.ts` (the check of the model's words),
-`tests/core/org/thread-compact-run.test.ts` (the write: undo kept on the thread, a caller's
-deadline, the switches named), `tests/web/thread-compact-parts-guard.test.ts` (over generated
+`tests/core/org/thread-compact-facts.test.ts` (the check of the words),
+`tests/core/org/thread-compact-run.test.ts` (the write: undo kept on the thread,
+the switches named), `tests/web/thread-compact-parts-guard.test.ts` (over generated
 threads the parts are exactly the open boxes with an Acknowledge), `tests/e2e/thread-compact.test.ts`.
 
 ### threads_organize: Organize, one key and four actions
 
 2026-12-14, the approved design (sections 5b and 5c). A key at the top of a node's Threads opens
-four actions he runs one by one, or all four in order. The key is the last key of the Threads list's one bar row; the panel of a run is
-drawn under that row. Its own switch only ("Every experiment on" does
-not turn it on). Off: every route answers `409 organize_off` and nothing runs.
+four actions, one by one or all at once. The key is the last key of the Threads list's one bar row; the panel of a press
+is drawn under that row. Its own switch only ("Every experiment on" does not turn it on). Off: every route answers
+`409 organize_off` and nothing runs.
 
-Each action is one manifest file in `src/core/org/organize/` (`<id>.action.ts`), listed in
-`registry.ts` in the order "Run all four" runs them:
+**A press asks the agents; Walnut changes no card** (2026-12-28). Until then a model that had not seen the work read
+titles and last words and closed, merged and combined cards on them. Now a press sends one message to each agent that keeps
+cards the action asks about (`organize/ask.ts`), and "Run all four" is one message too, with all four in it: why he asks,
+once, then for each action its prompt, the call to make, and the cards by id and title. The agent does what it judges in its own
+turn, through its own ops, whose rules and Undo hold it. The confirm says who is asked, by name, and that a message
+sent cannot be taken back.
 
-| Action | What the server does | Taken back |
+Each action is one manifest file in `src/core/org/organize/` (`<id>.action.ts`: its words, its default prompt, its call, and which
+cards it asks about), listed in `registry.ts`. The cards are chosen from records alone, never by comparing words:
+
+| Action | Which cards | What the agent does, and the way back |
 |---|---|---|
-| `compact`, Compact replies | `compactNode` from two replies he has not seen, with the prompt in force. With Compact not in force it answers `{ off: 'threads_compact' }` | each, by the Compact undo |
-| `close`, Close threads you have seen | Closes the threads that are open, not watched, not snoozed, hold nothing he has not seen, wait on no one (`waitsOnHim`, with what the node's view adds), owe him no answer and stand answered. A reachable model reads them (20 cards a read, at most 3 reads), each card with its title, its ask and the node's latest words on it with their day (`closeCardText`: the description in force, the start and the end of long words, never the text of his messages beyond the title an untitled thread takes from his first one, as its card shows it; a reply shared with another thread is not read as this card's), told today's day, and may keep some open with a one-line reason; it can never close more than the rule allows, and only a card it read and called CLOSE closes: the rest are left for the next press (`left`, and `unreadable` among them, counted on the file as the press wrote it: never a thread that closed or changed while the model read, so of two presses at once the one that closes nothing says nothing is left). An answer with no CLOSE or KEEP line for any card of its read is no reading: the read is asked once more, and still unreadable its cards are counted (`unreadable`); with no reading at all nothing closes (what the model said may have been "keep them") and the page says the model's answer could not be read. Only when no answer came back at all (no model reachable, every call failed) does the rule alone close them, and the result says so (`model: false`, `unreadable: 0`). The page says "Nothing to close" only when no thread was closed, kept or left (2026-12-17: a CLI that answered with other words was counted as a model that read the cards, so three eligible threads were left at every press under "Nothing to close"; guards `tests/core/org/organize-close-read-guard.test.ts`, `tests/core/org/organize-store-runs.test.ts`). The write sets only the close, as a close by rule (`by: 'agent'`, `settled: 'organize'`, `why`; who pressed the key in `pressedBy`) | each, by `POST /api/v1/org/organize/reopen { node, thread, at }` with the `at` the close row carries: the check and the reopen are one write under the node's lock (`reopen.ts`), so it reopens only while that close still stands. A thread he closed himself since, one a later run closed, one open, merged or moved by now is refused (`409 not_organize_close`, with a sentence and `now`) and nothing is written (an Outdated flag the close took off stays off: `outdatedDropped`) |
-| `merge`, Merge threads on one subject | Merges pairs of the node's own threads that tell one subject twice (the thread check's finders and direction), only the ones every one of three reads is SURE of (`thread-audit-call.ts` `unanimousRead`, the rule Walnut's own grouping goes by), as Walnut. A pair it is not sure of stays apart, stored with why for a session to judge (`GET merges`, `merges/apply`, `merges/skip`); the page lists none of those | each, its Undo, the card's own (`.../threads/:thread/undo`; a session: `merges/split-back`) |
-| `stale`, Bring stale cards up to date | One request to each agent that owns cards nothing moved on for 3 days (`thread-tidy-stale.ts` `staleAnswered`, with no floor of three and no cap of eight; never a card already flagged Outdated): bring the words up to date, or flag the card Outdated. Never a close. The preview names who a send would reach and whose cards it would leave out (`who`, at most 5 names of each kind, each a title on one line of at most 60 characters, from the read its counts come from), and the confirm says them before he sends: "Agents with stale cards now: …" with each agent's cards (as the menu read them: the send goes to whoever is stale when it runs), "Not asked: …" with why (no session, or a session a person stopped). Such a task gets no Retry: nothing here starts a session or wakes one he stopped, and the Retry of a press asks again only the agents a hand-over failed for; the result names them with why (never a task whose cards were all asked within the hour) and says to start or resume their sessions and run the step again | none |
+| `compact`, Compact replies | Two or more replies he has not seen on one thread, by the Compact's own rule. With Compact switched off it asks nobody and answers `{ off: 'threads_compact' }` | `thread_compact` keep "combined", with its own words; the Compact's Undo |
+| `close`, Close threads you have seen | Open, not watched, not snoozed, every reply seen, nothing waiting on him or on his decision (`waitsOnHim`), no answer owed, and answered (`closeStay`) | `thread_update` close with its why, on the ones it knows are over; he reopens the card |
+| `merge`, Merge threads on one subject | The node's open threads that wait on no decision, are not snoozed and were not split apart, when there are two or more | `thread_update` merge_into with left_open, on the ones it knows are one subject; the card's Undo |
+| `stale`, Bring stale cards up to date | Nothing moved for 3 days (`staleAnswered`), not flagged Outdated already; with "Run all four", none that is also asked to be closed | Brings the words up to date or flags the card Outdated; never a close |
 
-**The three rules are code, not prompt** (`guards.ts`, called inside each action's own locked write;
-`tests/core/org/organize-guards.test.ts` walks every action of the registry with a model that
-answers the worst thing):
+A card's own Compact (its menu) is the same request to its agent, about that card alone (`askAgents` with `card`).
+
+**The three rules** (`guards.ts`) decide which cards are named, and hold the split back's own locked write
+(`tests/core/org/organize-guards.test.ts`). An agent's own close, merge and combined reply are held by its ops
+(`thread-owed.ts`, `threads-model.ts` `mergeThreads`, `thread-compact-run.ts`), which are looser in one place: an agent may
+close a card over a line of progress he has not read, never over an answer to his question or a decision:
 
 1. Nothing is marked seen. Every read mark of the file is the same after the write: each message's
    `readAt` and the acted marks of its replies, each thread's `known`, `entriesRead`, `ackedAt`,
@@ -2838,18 +2810,13 @@ answers the worst thing):
 A write that breaks one throws and nothing is written (`409 organize_refused`). The refusal's
 sentence names a thread by its title, never by its id; the id is in the error body (`thread`).
 
-**The prompt** of each action is only the model's instruction. Its default is code, in the action's
+**The prompt** of each action is what its message asks the agent. Its default is code, in the action's
 file; his own version is kept in the config as `org.organize_prompts.<action>` (`prompts.ts`), the
 way a message hint keeps its override. An empty save, or one equal to the default, restores the
-default; at most 4,000 characters. What the server adds after the prompt (the cards are data, the
-shape of the answer) is not his to change, so an edited prompt cannot break the read.
+default; at most 4,000 characters. What the server adds after the prompt (the call
+to make, the cards) is not his to change.
 
-**Merge**: the run applies each sure pair, and the pairs it was not sure of are kept in the pair store
-(`thread-audit-store.ts`, the node's `organize` record). Apply (the run's, or a session's) runs the store's merge with the moving card's summary carried, after the
-pair is checked again and the merge is run dry under the node's lock. Apply takes any pair of the
-node's threads the same check and the three rules allow, a stored proposal or not (a session may
-ask for a merge by itself). A proposal one of whose threads closed since is left out of the list and
-refused in words by Apply. What the list answers as `merged` is read
+**The merges** of a node are listed for an Undo (the menu's "Merges" row). What the list answers as `merged` is read
 from the merged threads' own records, by the rule every Undo goes by (`undoableChanges`); a list of them an
 earlier release kept (`applied`) goes at the next write. Split back is one write
 under the node's lock, held to rule 1 on the file as it is then; a failure in the middle writes
@@ -2857,7 +2824,7 @@ nothing. It puts the merged thread back under its own id (`thread-unmerge.ts`; u
 messages went out into a new thread with another id and no summary, and the merged thread's closed
 record stayed in Closed, two cards of one title):
 
-- Apply's merge keeps on the merged thread's closed record what taking it back needs (`mergeKept`,
+- A merge keeps on the merged thread's closed record what taking it back needs (`mergeKept`,
   `thread-merged-record.ts`): the merged thread as it stood without its messages (its summary and
   latest line, its first post, its state, its read marks, its numbers), the marks the merge wrote
   over on its messages, and for each field of the kept thread the merge changed its value before
@@ -2878,7 +2845,7 @@ record stayed in Closed, two cards of one title):
   filed on the kept thread as replies of their own (a merge loses no message), come off it, with his
   act on each: they are that thread's first post and its replies again, once.
 - The thread that came back is marked split out (`splitOut`), as every thread someone took out is,
-  so the pair is not proposed, applied or joined again by a check.
+  so Organize never asks about it as one subject with another again.
 - `mergeKept` is the store's: no read serves it (`node-view.ts`, the list's `fieldsOf`).
 - A list the merge added to (the kept thread's tasks, its turn marks) and that grew since gives
   back only the items the merge added. A merged thread that held only its first post comes back
@@ -2913,19 +2880,15 @@ record stayed in Closed, two cards of one title):
   box cut at its limit (`UnseenWords.cutAt`, with a mark or with none) is the beginning of the
   words it was cut from; a cut's mark standing alone is no words.
 
-Only pairs on the node's
-own threads are proposed: a pair across two nodes moves a thread before the merge, under two locks.
-
-**The stale request** is the only thing Organize sends, and only `action: 'stale'` sends it: one
-Walnut notification per agent (source `organize-stale`, outcome `threads-stale`), after the turn in
-progress. It goes out once. What was sent is kept with the node's Organize record
-(`organize/stale-record.ts`, in the pair store) and written to disk before the first
-request leaves, so a restart in the middle sends nothing again: per card (the task that owns it, its
-thread), a card asked within the hour is not asked again, whichever node the press was on (a press
+**The message** is one Walnut notification per agent and press (source `organize-stale`, outcome `threads-stale`: their first
+names, kept so older rows read), after the turn in progress. It goes out once. What was sent is kept with the node's Organize record
+(`organize/ask-record.ts`, in `org/thread-audit.json`) and written to disk before the first
+request leaves, so a restart in the middle sends nothing again: per action and card (the task that owns it, its
+thread), a card asked within the hour is not asked the same again, whichever node the press was on (a press
 on a node, then on a node below it); per run id of the node, the same id again answers that press's
 result (`already: true`). A request that could not be handed to its session is not kept as asked:
 the result names it (`failed`), and the same run id again tries only those rows
-(`tests/core/org/organize-stale-once.test.ts`). The record says what is known and no more: before
+(`tests/core/org/organize-ask-once.test.ts`). The record says what is known and no more: before
 the send every row of the run is kept as `unsure` (asked, hand-over not recorded), and a row moves
 to `sent` only when its request was handed over, so a replay after a server that stopped in the
 middle never calls a request sent that may not have left. The write before the send must have
@@ -2935,8 +2898,7 @@ true`, `askedBefore`, and `askedBy`: which node's Organize asked them), never an
 
 **The preview** reads the node once for all four counts and answers by one deadline (8 s, less when
 its caller stops waiting sooner): a count not done by then is zero and the answer says
-`partial: true`. Counting merge pairs runs each merge dry, so it lets the event loop go on every
-24 candidates.
+`partial: true`. It counts agents and cards, for each action and for all four.
 
 **Outdated**: an agent flags a card with `thread_update {"id":"th-...","outdated":"<one line why>"}`
 (`""` takes it off; a person may too). It is stored as `outdated: { why, at, by }`
@@ -2948,7 +2910,7 @@ keeps the field unread. A `thread_update` that flags a card and closes it in the
 refused whole before anything is written (the op's pre-check names the close: `closes`), with the
 model's own sentence (`OUTDATED_WITH_CLOSE`).
 
-A close by Organize is a close by rule, whoever pressed the key: `by: 'agent'` with
+A close by Organize (made until 2026-12-28; the agent closes in its own name now) reads as a close by rule, whoever pressed the key: `by: 'agent'` with
 `settled: 'organize'`, and who pressed in `closed.pressedBy`. It is never written `by: 'human'`:
 every reader of a close takes that as his Acknowledge (each answer on the card reads known, the
 chat's reply boxes say Acknowledged), and he acknowledged nothing. So it reads as a close Walnut
@@ -2960,10 +2922,10 @@ the source: a new one fails it until it is counted there.
 
 Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-actions.test.ts`,
 `tests/core/org/organize-close-readers-guard.test.ts`, `tests/core/org/organize-unseen-words.test.ts`,
-`tests/core/org/organize-store-runs.test.ts`, `tests/core/org/organize-stale-once.test.ts`,
+`tests/core/org/organize-store-runs.test.ts`, `tests/core/org/organize-ask-once.test.ts`,
 `tests/core/org/organize-reopen.test.ts` (a close taken back only while it is still that close),
 `tests/core/org/organize-split-back-requests.test.ts` (split back and the store's own split door
-leave the same requests), `tests/core/org/organize-split-back-generated.test.ts` (generated pairs through Apply and Split
+leave the same requests), `tests/core/org/organize-split-back-generated.test.ts` (generated pairs through a merge and Split
 back: never refused, nothing lost or made seen), `tests/core/org/thread-unmerge.test.ts` (a merge taken back: the thread
 under its own id, the kept thread as it was, two merges in either order, the build before reads the
 record), `tests/e2e/thread-organize.test.ts`.
