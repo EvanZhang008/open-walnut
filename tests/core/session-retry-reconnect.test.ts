@@ -348,6 +348,9 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     returnCancelledLines(uuids: unknown[]): Promise<boolean>
   }
 
+  /** The write that takes cancelled rows out of the line: gone, or (a phone's) left as a parked copy. */
+  const cancelledRowsOut = (queue?: Array<{ status: string }>): boolean => !queue?.some((r) => r.status !== 'parked')
+
   async function stoppedWithFailedDelete(withMarkers: boolean, phoneIds = false) {
     await createSessionRecord(SID, 'retry-stop-task', 'proj', CWD, { initialProcessStatus: 'running' })
     await enqueueMessage(SID, 'cancelled first', phoneIds ? { id: 'qm-mobile-cancel-first' } : {})
@@ -371,7 +374,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const rename = fsp.rename.bind(fsp)
     let failures = 0
     const fault = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to) === SESSION_QUEUE_FILE && !JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID]?.length) {
+      if (String(to) === SESSION_QUEUE_FILE && cancelledRowsOut(JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID])) {
         failures++
         throw new Error('injected cancelled queue deletion failure')
       }
@@ -420,7 +423,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const started = new Promise<void>((r) => { entered = r })
     const rename = fsp.rename.bind(fsp)
     const gate = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to) === SESSION_QUEUE_FILE && !JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID]?.length) {
+      if (String(to) === SESSION_QUEUE_FILE && cancelledRowsOut(JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID])) {
         entered()
         await held
       }
@@ -508,7 +511,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const started = new Promise<void>((r) => { entered = r })
     const rename = fsp.rename.bind(fsp)
     const gate = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to) === SESSION_QUEUE_FILE && !JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID]?.length) { entered(); await held }
+      if (String(to) === SESSION_QUEUE_FILE && cancelledRowsOut(JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID])) { entered(); await held }
       return rename(from, to)
     })
     try {
@@ -707,7 +710,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const enteredDelete = new Promise<void>((r) => { entered = r })
     const rename = fsp.rename.bind(fsp)
     const gate = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to) === SESSION_QUEUE_FILE && !JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID]?.length) { entered(); await held }
+      if (String(to) === SESSION_QUEUE_FILE && cancelledRowsOut(JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID])) { entered(); await held }
       return rename(from, to)
     })
     try {
@@ -775,7 +778,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const gate = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
       if (String(to) === SESSION_QUEUE_FILE) {
         const state = JSON.parse(await fsp.readFile(from, 'utf8'))
-        if (!state.queues[SID]?.length) { entered(); await held }
+        if (cancelledRowsOut(state.queues[SID])) { entered(); await held }
         else if (failRepair) { failures++; throw new Error('injected taken repair replacement failure') }
       }
       return rename(from, to)
@@ -849,7 +852,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const rename = fsp.rename.bind(fsp)
     let faults = 0
     const fault = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to) === SESSION_QUEUE_FILE && !JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID]?.length) { faults++; throw new Error('injected soft Stop cancellation failure') }
+      if (String(to) === SESSION_QUEUE_FILE && cancelledRowsOut(JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID])) { faults++; throw new Error('injected soft Stop cancellation failure') }
       return rename(from, to)
     })
     const cancelled: unknown[] = []
@@ -886,7 +889,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const rename = fsp.rename.bind(fsp)
     let failures = 0
     const fault = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      if (String(to) === SESSION_QUEUE_FILE && !JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID]?.length) { failures++; throw new Error('injected lifecycle-only cancellation failure') }
+      if (String(to) === SESSION_QUEUE_FILE && cancelledRowsOut(JSON.parse(await fsp.readFile(from, 'utf8')).queues[SID])) { failures++; throw new Error('injected lifecycle-only cancellation failure') }
       return rename(from, to)
     })
     const cancelled: unknown[] = []
@@ -1660,7 +1663,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
     it.each([false, true])('a Stop while the cold resume prepares sends nothing and returns that exact batch once (delete fails first=%s)', async (failFirst) => {
       await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
       await poolDaemon({ ok: false })
-      const row = await enqueueMessage(SID, 'stopped before its resume was sent', { id: 'qm-mobile-stop-window' })
+      const row = await enqueueMessage(SID, 'stopped before its resume was sent', { id: 'qm-web-stop-window' })
       const cancelled: string[][] = []
       bus.subscribe('stop-window-observer', (event) => {
         if (event.name === EventNames.SESSION_QUEUED_CANCELLED) cancelled.push([...((event.data as { messageIds?: string[] }).messageIds ?? [])])
@@ -1800,7 +1803,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       await poolDaemon({ ok: false })
       const wrapper = ClaudeCodeSession.forResume((await getSessionByClaudeId(SID))!, '/bin/true')
       runnerSessions().set(KEY, wrapper)
-      const row = await enqueueMessage(SID, 'stopped before the existing wrapper resumed', { id: 'qm-mobile-existing-stop' })
+      const row = await enqueueMessage(SID, 'stopped before the existing wrapper resumed', { id: 'qm-web-existing-stop' })
       const seen = observeBatch()
       const cold = await coldResumeHeldAtPrompt()
       try {
@@ -1822,7 +1825,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
     it.each([false, true])('the runner Stop while a new wrapper prepares settles the batch only once its cancellation is durable (delete fails=%s)', async (fails) => {
       await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
       await poolDaemon({ ok: false })
-      const row = await enqueueMessage(SID, 'stopped through the runner', { id: 'qm-mobile-runner-stop' })
+      const row = await enqueueMessage(SID, 'stopped through the runner', { id: 'qm-web-runner-stop' })
       const seen = observeBatch()
       const cold = await coldResumeHeldAtPrompt()
       const writes = queueWrites()
@@ -1976,7 +1979,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
       await poolDaemon({ ok: false })
       const stale = await staleWrapper(shape)
-      const row = await enqueueMessage(SID, `stopped before the write (${shape})`, { id: `qm-mobile-stale-stop-${shape.replace(' ', '-')}` })
+      const row = await enqueueMessage(SID, `stopped before the write (${shape})`, { id: `qm-web-stale-stop-${shape.replace(' ', '-')}` })
       const seen = observeBatch()
       const cold = await coldResumeHeldAtPrompt()
       const hold = holdBeforeWrite()
@@ -2142,7 +2145,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       async function replacedSetup() {
         await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
         const wrapper = ClaudeCodeSession.forResume((await getSessionByClaudeId(SID))!, '/bin/true')
-        const row = await enqueueMessage(SID, 'original text', { id: 'qm-mobile-replaced' })
+        const row = await enqueueMessage(SID, 'original text', { id: 'qm-web-replaced' })
         const batch = await markProcessing(SID)
         const replace = () => mutateStore((s) => {
           Object.assign(s.queues[SID]!.find((q) => q.id === row.id)!, { lineUuid: 'replacement-line', message: 'replacement text', status: 'pending' })

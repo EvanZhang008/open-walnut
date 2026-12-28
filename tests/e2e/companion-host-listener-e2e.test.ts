@@ -16,6 +16,7 @@
  *   P3b reads   then the phone's fresh transcript holds the answer (over the host's bridge, not the
  *               Mac's older copy), and its queue and controls answer from the host (2026-12-08)
  *   P4 stop     an interrupt from the phone stops a running turn on the host
+ *   P4b behind  what the phone sent behind that turn stays in its queue, and runs only on his Send now
  *   P5 prompt   a permission prompt the host's session raises shows in the phone's detail, and the
  *               phone's answer reaches the host, which runs the tool
  *   P5b pictures  a send with 1 and with 3 pictures (land 8): each saved on the host byte for byte by
@@ -213,6 +214,30 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect(fs.existsSync(gate)).toBe(false)
   }, 300_000)
 
+  it('P4b: words the phone sent behind a turn it then stopped stay in its queue: they do not run by themselves, and Send now runs them once', async () => {
+    const gate = path.join(h.c.base, 'never-released-either')
+    const held = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: `please hold until ${gate}`, messageId: mid() })
+    expect(held.status, JSON.stringify(held.json)).toBe(202)
+    await waitFor(async () => { const r = await h.phone('GET', `/api/v1/sessions/${sid}`); return r.json.session?.process_status === 'running' }, 60_000, 'the held turn to run').catch(fail)
+    const behind = mid()
+    expect((await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'BEHIND the stopped turn', messageId: behind })).status).toBe(202)
+    const row = async () => ((await h.host(`/queue?sid=${sid}`)) as Array<{ id: string; status: string }>).find((r) => r.id === behind)?.status
+    await waitFor(async () => await row() === 'processing', 60_000, 'the words behind the turn to reach the CLI').catch(fail)
+    expect((await h.phone('POST', `/api/v1/sessions/${sid}/interrupt`, {})).status).toBe(200)
+    await waitFor(async () => await row() === 'parked', 60_000, 'the cancelled words to be set aside').catch(fail)
+    const listed = await h.phone('GET', `/api/v1/sessions/${sid}/queue`)
+    expect((listed.json.messages as Array<{ id: string; status: string }>).filter((m) => m.id === behind).map((m) => m.status), JSON.stringify(listed.json)).toEqual(['parked'])
+    // A later message runs, and the set-aside one still waits for him.
+    expect((await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'AFTER the stop', messageId: mid() })).status).toBe(202)
+    await waitFor(async () => resultsOf((await hostFacts()).recs, sid, 'echo: AFTER the stop').length === 1, 60_000, 'the later message to run').catch(fail)
+    expect(await row()).toBe('parked')
+    expect(resultsOf((await hostFacts()).recs, sid, 'BEHIND the stopped turn')).toHaveLength(0)
+    const now = await h.phone('POST', `/api/v1/messages/${behind}/send-now`, {})
+    expect(now.status, JSON.stringify(now.json)).toBe(200)
+    await waitFor(async () => resultsOf((await hostFacts()).recs, sid, 'BEHIND the stopped turn').length === 1, 120_000, 'his words to run on Send now').catch(fail)
+    expect(await row()).toBeUndefined()
+  }, 300_000)
+
   it('P5: a prompt the host\'s session raises shows on the phone, and the phone\'s answer reaches the host', async () => {
     const sent = await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'please run make check', messageId: mid() })
     expect(sent.status, JSON.stringify(sent.json)).toBe(202)
@@ -335,9 +360,12 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect(f.started.map((e) => e.source), JSON.stringify(f.started)).toHaveLength(1)
     expect(f.seen, `host: ${f.host.join(' ')}\nmac:  ${f.seen.join(' ')}`).toEqual(f.host)
     const mac = f.mac
-    for (const text of ['echo: ROUND phone', 'echo: interrupted', 'echo: ran make check', ...pictureSends.map((p) => p.words)]) {
-      expect(mac.filter((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes(text)), text).toHaveLength(1)
+    const macResults = (text: string) => mac.filter((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes(text))
+    for (const text of ['echo: ROUND phone', 'BEHIND the stopped turn', 'echo: ran make check', ...pictureSends.map((p) => p.words)]) {
+      expect(macResults(text), text).toHaveLength(1)
     }
+    // The two turns he stopped (P4, P4b).
+    expect(macResults('echo: interrupted')).toHaveLength(2)
     // The transcript is the truth: the Mac's history shows each picture send as a legacy send's, its
     // words under the images header that names the host's files (the UI draws the pictures from it).
     expect(pictureSends.map((p) => p.files.length)).toEqual([1, 3])

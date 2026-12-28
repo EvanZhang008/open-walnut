@@ -121,7 +121,7 @@ export function fateOf(s: FateStore, id: string, now = Date.now()): RelayFate | 
 }
 
 /** A person gave up this message before it ran: no later copy of it, whichever way it comes, may run. */
-export function discardedByPerson(s: FateStore, id: string, now = Date.now()): boolean {
+export function givenUpByPerson(s: FateStore, id: string, now = Date.now()): boolean {
   return fateOf(s, id, now) === 'removed' && s.relay?.[id]?.[2] === 'discarded';
 }
 

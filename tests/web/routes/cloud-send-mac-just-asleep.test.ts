@@ -53,13 +53,14 @@ vi.mock('../../../src/core/leader/backup-leader.js', async (orig) => ({
 
 import express from 'express'
 import request from 'supertest'
-import { WALNUT_HOME } from '../../../src/constants.js'
+import { SEND_QUEUE_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js'
 import { sessionExtrasV1Router } from '../../../src/web/routes/session-extras-v1.js'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
 import { hostRoute, macAway } from '../../../src/core/session-channel/companion-host-ops.js'
 import { _resetMacHeardForTesting } from '../../../src/core/leader/mac-heard.js'
+import { macSaysOfSend } from '../../../src/core/send-direct-gate.js'
 import { flushOnce } from '../../../src/core/send-queue-sweep.js'
 import { enqueueSessionSend, flushSendQueue, listBankedSends, markSendOutcome, readSendOutcome } from '../../../src/core/send-queue.js'
 
@@ -226,6 +227,41 @@ describe('what he gave up on the Mac', () => {
     } finally { vi.restoreAllMocks() }
     expect(queue).toEqual([])
     expect(await listBankedSends()).toEqual([])
+  }, 20_000)
+
+  it('the Mac gave it back while its host was unlinked: the Mac asleep later is not waited for again', async () => {
+    await enqueueSessionSend(SID, 'devbox', 'first', 'qm-mobile-g2', null, { acceptedAt: Date.now() - 60_000 })
+    await markSendOutcome(SID, 'qm-mobile-g2', 'maybe-relayed')
+    expect(await macSaysOfSend({ sessionId: SID, messageId: 'qm-mobile-g2' })).toBe('free')
+    expect((await readSendOutcome(SID, 'qm-mobile-g2'))?.state).toBe('withdrawn')
+    k.awake = false
+    k.heardAt = Date.now() - 10_000
+    await flushOnce()
+    expect(queue).toEqual(['qm-mobile-g2'])
+  }, 20_000)
+
+  it('his removal on the Mac cannot be written down here: 503, and the words do not go on to the host', async () => {
+    await markSendOutcome(SID, 'qm-mobile-g3', 'maybe-relayed')
+    k.relay = { ok: false, error: 'session.message: no primary server connected' }
+    k.withdraw = 'removed'
+    // No held send can be stored; what became of earlier ones (a folder of its own) still can.
+    await fs.chmod(SEND_QUEUE_DIR, 0o555)
+    const r = await send('hello', 'qm-mobile-g3')
+    await fs.chmod(SEND_QUEUE_DIR, 0o755)
+    expect(r.status, JSON.stringify(r.body)).toBe(503)
+    expect(r.body.error.code).toBe('send_state_unavailable')
+    expect(queue).toEqual([])
+  }, 20_000)
+
+  it('a host that does not run the session (404) gives no final no: the words stay held and go when it does', async () => {
+    k.awake = false
+    await enqueueSessionSend(SID, 'devbox', 'first', 'qm-mobile-g4', null, { acceptedAt: Date.now() - 5_000, provablyUnsent: true })
+    hostSays = { status: 404, body: { error: 'not_run_here' } }
+    await flushOnce()
+    expect((await listBankedSends()).map((op) => op.messageId)).toEqual(['qm-mobile-g4'])
+    hostSays = null
+    await flushOnce()
+    expect(queue).toEqual(['qm-mobile-g4'])
   }, 20_000)
 
   it('a final no from its host is told, and the next message goes on', async () => {

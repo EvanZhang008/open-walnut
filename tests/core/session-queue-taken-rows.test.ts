@@ -19,14 +19,14 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-queue-taken-rows'));
 
 import {
-  enqueueMessage, getQueue, loadQueue, markProcessing, parkIfQueued, removeProcessed, removeTaken, resetCache,
+  deleteMessage, enqueueMessage, getQueue, loadQueue, markProcessing, parkIfQueued, removeProcessed, removeTaken, resetCache,
   revertIfQueued, revertToPending, settledLineUuid, unparkMessage, editMessage,
 } from '../../src/core/session-message-queue.js';
 import { lineUuidFor, resetLineCarriesForTesting, rowsCarriedBy } from '../../src/providers/batch-uuid.js';
 import { SESSION_QUEUE_FILE, WALNUT_HOME } from '../../src/constants.js';
 import { readQueueFileFresh, mutateStore, removeCancelledSnapshots } from '../../src/core/session-queue-store.js';
 import { cancelledRows, repairCancelledTaken, requeueUnanswered } from '../../src/core/session-queue-lines.js';
-import { fateOf } from '../../src/core/relay-fates.js';
+import { fateOf, STOP_PARKED_REASON } from '../../src/core/relay-fates.js';
 
 const SID = 'queue-taken-session';
 
@@ -360,6 +360,25 @@ describe('rows whose line may be in a CLI', () => {
     expect((await readQueueFileFresh()).queues[SID]).toEqual([parked, replacement]);
     // The reused id's backup stays for its own late word; the parked one was restored.
     expect((await cancelledRows(SID)).map((r) => r.id)).toEqual([batch[1].id]);
+  });
+
+  it.each(['still waits', 'was withdrawn', 'ran on Send now'] as const)('a cancelled line the CLI never answered brings no second row back when its parked copy %s', async (ending) => {
+    const id = 'qm-mobile-0a1b2c3d4e5f';
+    await enqueueMessage(SID, 'said on a walk', { id, sentBy: 'person' });
+    const batch = await markProcessing(SID);
+    await removeTaken(SID, [id], { ran: false, rows: batch, keepParked: { ids: new Set([id]), reason: STOP_PARKED_REASON } });
+    const [copy] = await getQueue(SID);
+    expect(copy).toMatchObject({ id, status: 'parked', cancelledLine: batch[0].lineUuid });
+    if (ending === 'was withdrawn') await deleteMessage(SID, id);
+    if (ending === 'ran on Send now') {
+      await unparkMessage(SID, id);
+      const sent = await markProcessing(SID);
+      expect(sent[0].lineUuid).not.toBe(batch[0].lineUuid);
+      await removeTaken(SID, [id], { ran: true, rows: sent });
+    }
+    await repairCancelledTaken(SID, await cancelledRows(SID), false, true, { pending: true });
+    expect((await getQueue(SID)).map((r) => [r.id, r.status])).toEqual(ending === 'still waits' ? [[id, 'parked']] : []);
+    expect(await cancelledRows(SID)).toEqual([]);
   });
 
   it('RAM cancellation claims cannot insert a missing row without a durable cancelled snapshot', async () => {

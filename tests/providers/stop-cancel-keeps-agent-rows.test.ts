@@ -20,7 +20,10 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../src/core/session-tracker.js'
 import { closeDb } from '../../src/core/session-db.js'
 import { enqueueMessage, getQueue, markProcessing, resetCache, type QueuedMessage } from '../../src/core/session-message-queue.js'
+import { parkIfQueued, setAsideHeld } from '../../src/core/session-queue-park.js'
 import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
+import { sweepDeliveryRetries } from '../../src/core/sessions/delivery-retry.js'
+import { endPersonStop, markPersonStop } from '../../src/core/sessions/person-stop.js'
 import { ClaudeCodeSession, sessionRunner } from '../../src/providers/claude-code-session.js'
 import { awaitLine, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
@@ -118,5 +121,50 @@ describe('a Stop that cancels a queued line', () => {
     const queue = await getQueue(SID)
     expect(parkedIds(queue)).toEqual([h.agent.id, h.unknown.id])
     expect(queue).toHaveLength(2)
+  })
+
+  // The phone's app takes nothing back into its composer: removed here, his words were in no queue at all.
+  it.each([
+    ['cancelled by the CLI at his Stop', true, true, STOP_PARKED_REASON],
+    ['not written yet at his Stop', false, true, STOP_PARKED_REASON],
+    ['cancelled by the CLI with no Stop of his (Interrupt & send)', true, false, CANCELLED_UNRUN_REASON],
+  ] as const)('words sent from the phone, %s: they stay queued, and a later copy of them is not a second row', async (_what, written, hisStop, reason) => {
+    await createSessionRecord(SID, 'stop-cancel-task', 'proj', os.tmpdir(), { initialProcessStatus: 'running' })
+    const phone = await enqueueMessage(SID, 'said on a walk', { id: 'qm-mobile-0a1b2c3d4e5f', sentBy: 'person', onceById: true })
+    const batch = await markProcessing(SID)
+    const uuid = batch[0].lineUuid!
+    const session = new ClaudeCodeSession('stop-cancel-task', 'proj', '/bin/true')
+    Object.assign(session, { claudeSessionId: SID, _transport: { interrupt: vi.fn(async () => {}), writeMessage: vi.fn(async () => true), stopTail: vi.fn(), fileSize: 0, hasPipe: true }, _processStatus: 'running', _sawCommandLifecycle: true })
+    const inner = session as unknown as Inner
+    vi.spyOn(sessionRunner, 'findSessionByClaudeId').mockImplementation((sid) => sid === SID ? session : undefined)
+    if (hisStop) await markPersonStop(SID, 'person', 'turn')
+    const returned: unknown[] = []
+    bus.subscribe('web-ui', (e) => { if (e.name === EventNames.SESSION_QUEUED_CANCELLED) returned.push(e.data) })
+    if (written) {
+      awaitLine(SID, uuid, batch)
+      inner._queuedLines.set(uuid, batch.map((r) => ({ message: r.message, messageId: r.id })))
+      inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: uuid, state: 'cancelled' }))
+    } else {
+      expect(await session.cancelUnwrittenBatch(batch)).toBe(true)
+    }
+    await vi.waitFor(async () => expect(parkedIds(await getQueue(SID), reason)).toEqual([phone.id]))
+    await vi.waitFor(() => expect(inner._cancelReturnsInFlight.size).toBe(0))
+    expect((await getQueue(SID))[0].message).toBe('said on a walk')
+    expect(returned).toEqual([])
+    // The Mac wakes and hands over the copy it was relayed.
+    await enqueueMessage(SID, 'said on a walk', { id: phone.id, sentBy: 'person', onceById: true })
+    expect((await getQueue(SID)).map((r) => [r.id, r.status])).toEqual([[phone.id, 'parked']])
+    // He speaks again, and the resend clock comes round: words he stopped wait for his Send now.
+    await endPersonStop(SID, 'test')
+    expect(await sweepDeliveryRetries(Date.now() + 10 * 60_000)).toEqual(hisStop ? [] : [phone.id])
+  })
+
+  it('Interrupt & send cancelled his earlier words, then he pressed Stop: they no longer go by themselves', async () => {
+    await createSessionRecord(SID, 'stop-cancel-task', 'proj', os.tmpdir(), { initialProcessStatus: 'running' })
+    const phone = await enqueueMessage(SID, 'said on a walk', { id: 'qm-mobile-0a1b2c3d4e5e', sentBy: 'person', onceById: true })
+    await parkIfQueued([phone], CANCELLED_UNRUN_REASON)
+    expect(await setAsideHeld(SID, undefined, true)).toBe(1)
+    expect(parkedIds(await getQueue(SID), STOP_PARKED_REASON)).toEqual([phone.id])
+    expect(await sweepDeliveryRetries(Date.now() + 10 * 60_000)).toEqual([])
   })
 })

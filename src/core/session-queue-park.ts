@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { noteQueueExit } from './session-queue-exits.js';
 import { log } from '../logging/index.js';
 import { compareEnqueueOrder, mutateStore, readQueueFileFresh, type QueuedMessage } from './session-queue-store.js';
-import { AFTER_TURN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
+import { AFTER_TURN_REASON, CANCELLED_UNRUN_REASON, COLD_HOLD_REASON, PERSON_STOP_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
 import { leaveParked, parkRow } from './queue-held-spans.js';
 import { folderParkReason, waitsForFolder } from './sessions/folder-wait.js';
 import { FOLDER_COMING_REASON } from './sessions/folder-gone-words.js';
@@ -481,7 +481,9 @@ export async function setAsideHeld(sessionId: string, keepFence?: string | null,
     let count = 0;
     for (const row of s.queues[sessionId] ?? []) {
       // Rows held for a cold session's next wake (sessions/cold-hold.ts) are held the same way.
-      if (row.status !== 'parked' || (row.parkedReason !== AFTER_TURN_REASON && row.parkedReason !== COLD_HOLD_REASON)) continue;
+      // His words an earlier interrupt cancelled would go again by themselves: not after his Stop.
+      const his = byPerson && row.sentBy === 'person' && row.parkedReason === CANCELLED_UNRUN_REASON;
+      if (row.status !== 'parked' || (row.parkedReason !== AFTER_TURN_REASON && row.parkedReason !== COLD_HOLD_REASON && !his)) continue;
       if (keepFence !== undefined && (row.stopFence ?? null) === keepFence) continue;
       if (byPerson && row.sentBy !== 'person') holdForPersonStop(row, parkedAt);
       else parkRow(row, STOP_PARKED_REASON, parkedAt);

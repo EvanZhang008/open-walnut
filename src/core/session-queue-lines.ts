@@ -16,14 +16,18 @@ const setAsideByCancel = (reason: string | undefined): boolean => reason === STO
 import { compareEnqueueOrder, getStore, mutateStore, type QueuedMessage, type QueueStore } from './session-queue-store.js';
 import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { noteQueueExit } from './session-queue-exits.js';
+import { parkRow } from './queue-held-spans.js';
 
 /**
  * Remove rows the CLI itself reported taking (or a Stop cancelling), whatever
  * their state: a row put back to pending while its delivery was unconfirmed
  * must not be delivered again once the CLI says it has it. `ran: false` (a
  * cancelled line): a resend of the row is a new line, not this one again.
+ * `keepParked`: cancelled rows with no composer to go back to. In the same write each leaves a parked
+ * copy in its place, a line of its own; if the CLI takes the cancelled line after all, that copy is
+ * its row again (repairCancelledTaken, by `cancelledLine`).
  */
-export async function removeTaken(sessionId: string, ids: string[], opts?: { ran?: boolean; rows?: QueuedMessage[]; preserveParked?: boolean; confirmedCancelled?: boolean }): Promise<QueuedMessage[]> {
+export async function removeTaken(sessionId: string, ids: string[], opts?: { ran?: boolean; rows?: QueuedMessage[]; preserveParked?: boolean; confirmedCancelled?: boolean; keepParked?: { ids: ReadonlySet<string>; reason: string } }): Promise<QueuedMessage[]> {
   if (ids.length === 0) return [];
   const idSet = new Set(ids);
   const ran = opts?.ran !== false;
@@ -46,7 +50,18 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
       }
     }
     const gone = queue.filter(matches);
-    s.queues[sessionId] = queue.filter((m) => !matches(m));
+    const keep = !ran ? opts?.keepParked : undefined;
+    const parkedAt = new Date().toISOString();
+    s.queues[sessionId] = queue.flatMap((m) => {
+      if (!matches(m)) return [m];
+      if (!keep?.ids.has(m.id)) return [];
+      const copy: QueuedMessage = { ...m, ...(m.lineUuid ? { cancelledLine: m.lineUuid } : {}), lineUuid: randomUUID(), lineTries: 0 };
+      delete copy.lineTracked;
+      delete copy.lineInDoubt;
+      delete copy.lineAt;
+      parkRow(copy, keep.reason, parkedAt);
+      return [copy];
+    });
     for (const m of gone) {
       // A row the CLI took that was no longer in its hands (put back while its line's fate was
       // unknown): its read is this (session-queue-exits.ts), never "left the queue unsent".
@@ -60,9 +75,10 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
           const lines = sessions[sessionId] ??= {};
           const snapshot = lines[m.lineUuid] ??= { rows: [] };
           if (!snapshot.rows.some((r) => r.id === m.id)) snapshot.rows.push({ ...m });
+          if (keep?.ids.has(m.id)) (snapshot.copied ??= []).push(m.id);
         }
         // A person's words go back to their composer: this copy is given up, as by a Discard.
-        if (fateOf(s, m.id) || isPhoneMessageId(m.id)) setFate(s, m.id, 'removed', Date.now(), m.sentBy === 'person' ? 'discarded' : undefined);
+        if (!keep?.ids.has(m.id) && (fateOf(s, m.id) || isPhoneMessageId(m.id))) setFate(s, m.id, 'removed', Date.now(), m.sentBy === 'person' ? 'discarded' : undefined);
       }
     }
     if (ran) noteDelivered(s, gone);
@@ -107,7 +123,19 @@ export async function repairCancelledTaken(sessionId: string, rows: QueuedMessag
     for (const requested of rows) {
       const snapshot = requested.lineUuid ? lines?.[requested.lineUuid] : undefined;
       const saved = snapshot?.rows.find((r) => r.id === requested.id && r.lineUuid === requested.lineUuid);
-      const current = queue.find((m) => m.id === requested.id);
+      let current = queue.find((m) => m.id === requested.id);
+      // The line never ran, and its words are the parked copy's: he sends or withdraws that one (or has).
+      // Restored here they would run beside it, or after he gave them up.
+      if (opts?.pending && snapshot?.copied?.includes(requested.id)) {
+        snapshot.rows = snapshot.rows.filter((r) => r.id !== requested.id);
+        if (!snapshot.rows.length) delete lines![requested.lineUuid!];
+        continue;
+      }
+      // The copy this cancellation left parked (removeTaken keepParked), and not sent again since: the CLI
+      // has the cancelled line after all, so the row is as it went out.
+      if (saved && current?.cancelledLine === requested.lineUuid && current.status !== 'processing' && !opts?.pending) {
+        queue[queue.indexOf(current)] = current = { ...saved };
+      }
       // A reused id with another line belongs to its new delivery, not this cancellation.
       if (current && current.lineUuid !== requested.lineUuid) continue;
       const captured = saved ?? current;

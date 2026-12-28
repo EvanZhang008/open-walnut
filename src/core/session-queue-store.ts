@@ -111,6 +111,12 @@ export interface QueuedMessage {
    */
   lineInDoubt?: true;
   /**
+   * The line this row went out in and a Stop cancelled, while the row waits parked under a fresh
+   * `lineUuid` (session-queue-lines.ts removeTaken keepParked). The CLI taking that line after all
+   * makes it this row's line again, so the words never run twice.
+   */
+  cancelledLine?: string;
+  /**
    * This row's place in its line, when the line's rows went out in another order than the queue's
    * (sessions/person-words-first.ts: a person's rows first). A resend of the line sorts by it, so
    * the line goes out again byte for byte. Absent on a line in queue order and on older versions'.
@@ -170,8 +176,9 @@ export interface QueueStore {
   relay?: RelayFates;
   /** Row id → uuid of the line it went out in, for rows that left the queue (session-queue-lines.ts). */
   settled?: Record<string, string>;
-  /** Original rows cancelled in the same durable transaction as their removal, retained for a later taken word. */
-  cancelled?: Record<string, Record<string, { rows: QueuedMessage[] }>>;
+  /** Original rows cancelled in the same durable transaction as their removal, retained for a later taken word.
+   * `copied`: ids of rows that stayed queued as a parked copy (QueuedMessage.cancelledLine). */
+  cancelled?: Record<string, Record<string, { rows: QueuedMessage[]; copied?: string[] }>>;
   /**
    * Rows on their way from one queue to another (session-queue-transit.ts): an engine switch or a
    * move between taking them off the old session and putting them on the new one, a host hand

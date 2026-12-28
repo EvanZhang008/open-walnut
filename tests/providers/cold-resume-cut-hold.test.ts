@@ -727,10 +727,9 @@ describe('every cancellation return waits for durable deletion', () => {
     Object.assign(fresh, { claudeSessionId: SID, _transport: { judgesAnswers: true, writeMessage: writes, stopTail: vi.fn(), hasPipe: true, fileSize: 0 } })
     const inner = fresh as unknown as CancelInternals & { handleStreamLine(line: string): void }
     inner.settleLineFate(stopped.uuid, stopped.batch, stopped.markers, { fate: 'cancelled' })
-    await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]))
+    // Sent from the phone, whose app takes nothing back: set aside in the queue, never handed to a composer.
+    await vi.waitFor(async () => expect((await getQueue(SID)).map((r) => [r.id, r.status])).toEqual(stopped.batch.map((r) => [r.id, 'parked'])))
     await vi.waitFor(() => expect(inner._cancelReturnsInFlight.size).toBe(0))
-    // The composer event follows the durable deletion on a timer turn of its own.
-    await vi.waitFor(() => expect(stopped.cancelled).toEqual([stopped.batch.map((r) => r.id)]))
     inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: stopped.uuid, state: 'started' }))
     if (duplicate) await inner.returnCancelledLines([stopped.uuid])
     await vi.waitFor(async () => expect((await getQueue(SID)).map((r) => [r.id, r.status, r.lineUuid])).toEqual(stopped.batch.map((r) => [r.id, 'processing', stopped.uuid])))
@@ -739,9 +738,13 @@ describe('every cancellation return waits for durable deletion', () => {
     expect((await readQueueFileFresh()).relay?.[stopped.batch[0].id]?.[0]).toBe('taken')
     inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: stopped.uuid, state: 'completed' }))
     await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]))
+    // A resend of it asks the host about the line that ran, not the fresh one a Retry would have used.
     const { settledLineUuid } = await import('../../src/core/session-message-queue.js')
     expect(await settledLineUuid(stopped.batch[0].id)).toBe(stopped.uuid)
-    expect(stopped.cancelled).toEqual([stopped.batch.map((r) => r.id)])
+    // It ran: a copy of it that comes by another road is not queued again.
+    for (const r of stopped.batch) await enqueueMessage(SID, r.message, { id: r.id, sentBy: 'person', onceById: true })
+    expect(await getQueue(SID)).toEqual([])
+    expect(stopped.cancelled).toEqual([])
     expect(writes).not.toHaveBeenCalled()
   })
 

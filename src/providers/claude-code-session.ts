@@ -140,7 +140,7 @@ import type { QueuedMessage } from '../core/session-message-queue.js'
 import { RedeliveryGuard, REDELIVERY_LOOP_REASON } from '../core/sessions/redelivery-guard.js'
 import { settleStrandedAcpRows } from './acp-stranded-rows.js'
 import { cancelledRows, cancelledSessionIds, repairCancelledTaken } from '../core/session-queue-lines.js'
-import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON } from '../core/relay-fates.js'
+import { CANCELLED_UNRUN_REASON, STOP_PARKED_REASON, isPhoneMessageId } from '../core/relay-fates.js'
 
 interface CancellationScope {
   uuid: string
@@ -7747,6 +7747,8 @@ export class ClaudeCodeSession {
     for (const id of claimed) this._cancelReturnsInFlight.set(id, pending)
     if (scope) this._activeCancellations.add(scope)
     const owns = new Set(claimed)
+    // Read now: the Stop may be over before the rows below are.
+    const stoppedByHim = !!this._interruptPromise && this._staysStopped
     let removed = false
     try {
       // A late fate may carry rows already cancelled by a lifecycle frame. Marker-only
@@ -7764,13 +7766,19 @@ export class ClaudeCodeSession {
       // note, a trigger, a reply, a Walnut notice) would be lost there with no panel
       // open, or become the person's draft with one: it stays queued, parked with its
       // Retry (2026-11-23). A cancel that was no Stop (an engine switch, a lane drain, a
-      // send-now interrupt) is sent again by itself; a person's Stop moved the fence, so
-      // what it cancelled waits for their Retry either way (delivery-retry.ts).
+      // send-now interrupt) is sent again by itself (delivery-retry.ts).
+      const cancelled = why === 'cancelled' ? CANCELLED_UNRUN_REASON : STOP_PARKED_REASON
       const setAside = this.claudeSessionId
-        ? new Set((await parkIfQueued(queued.filter((r) => r.sentBy !== 'person'), why === 'cancelled' ? CANCELLED_UNRUN_REASON : STOP_PARKED_REASON)).map((r) => r.id))
+        ? new Set((await parkIfQueued(queued.filter((r) => r.sentBy !== 'person'), cancelled)).map((r) => r.id))
         : new Set<string>()
+      // His words from the phone stay in the queue too, as not sent: its app takes nothing back into its
+      // composer, so they were in no queue at all, under a bubble that read Delivered. After his own
+      // Stop only his Send now sends them.
+      const fromPhone = queued.filter((r) => r.sentBy === 'person' && isPhoneMessageId(r.id)).map((r) => r.id)
+      const hisStop = fromPhone.length > 0 && (stoppedByHim || !!(await personStopNow(this.claudeSessionId!)))
+      const keepParked = { ids: new Set(fromPhone), reason: hisStop ? STOP_PARKED_REASON : cancelled }
       const deleted = this.claudeSessionId
-        ? await removeTaken(this.claudeSessionId, queued.map((r) => r.id), { ran: false, rows: queued, preserveParked: scope?.preserveParked, confirmedCancelled: why === 'cancelled' })
+        ? await removeTaken(this.claudeSessionId, queued.map((r) => r.id), { ran: false, rows: queued, preserveParked: scope?.preserveParked, confirmedCancelled: why === 'cancelled', keepParked })
         : []
       // A confirmed cancellation gives a row it set aside a new line uuid: it is kept by id.
       const kept = (why === 'stopped' || setAside.size > 0) && this.claudeSessionId
@@ -7798,7 +7806,7 @@ export class ClaudeCodeSession {
       if (clear() && (deleted.length > 0 || captured.length === 0 && rows.length === 0 && queued.length === 0)) {
         const returned = deleted.length ? new Set(deleted.map((r) => r.id)) : owns
         this.returnToComposer(deleted.length
-          ? deleted.filter((r) => owns.has(r.id)).map((r) => ({ message: r.message, messageId: r.id }))
+          ? deleted.filter((r) => owns.has(r.id) && !keepParked.ids.has(r.id)).map((r) => ({ message: r.message, messageId: r.id }))
           : markers.filter((m) => owns.has(m.messageId) && returned.has(m.messageId)))
       }
     } catch (err) {

@@ -35,7 +35,7 @@ import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
-  discardedByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, PERSON_STOP_REASON, STOP_PARKED_REASON,
+  givenUpByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
 } from './relay-fates.js';
 import { parkRow } from './queue-held-spans.js';
@@ -227,7 +227,7 @@ export async function enqueueMessage(
     // a Stop that put the words back in their composer): a replay of it is not queued again. Words reach a
     // host's queue by two roads (the companion, and the Mac once it wakes): the later copy must not bring them
     // back. A row that waits for a Retry is parked, not removed.
-    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : discardedByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
+    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : givenUpByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
     // A phone message the companion relayed, a row taken once: its fate is written with its row.
