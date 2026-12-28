@@ -24,8 +24,9 @@ defineOp({
     const b = body as { speed: number; min: number; max: number; follows: boolean; was?: { speed: number } }
     const end = b.speed >= b.max ? ' That is the fastest.' : b.speed <= b.min ? ' That is the slowest.' : ''
     return withOutcome({ ...b },
-      (b.was ? `Answers are now read at ${b.speed} (was ${b.was.speed}).` : `Answers are read at ${b.speed}.`) + end,
-      !b.follows ? 'The voice in use is ElevenLabs, which keeps its own speed: tell the user the speed is saved but they will not hear it with this voice.'
+      !b.follows ? `The speed is saved as ${b.speed}${b.was ? ` (was ${b.was.speed})` : ''}; what ElevenLabs reads keeps its own speed.`
+        : (b.was ? `Answers are now read at ${b.speed} (was ${b.was.speed}).` : `Answers are read at ${b.speed}.`) + end,
+      !b.follows ? 'Tell the user that: with ElevenLabs reading, they will not hear a difference.'
         : b.was ? 'Say so in one short sentence: it is read at the new speed.' : 'Tell the user only what they asked.')
   },
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
