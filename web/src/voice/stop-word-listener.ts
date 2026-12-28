@@ -12,11 +12,12 @@
  *
  * The transcription is the user's own engine only (api/stt.ts ownEngineTranscribe: the route
  * refuses a hosted engine, which would bill for every noise, and keeps nothing). Where no such
- * engine answers, the word is off after three refusals (`onReads`), a clip is tried again now and
- * then, and when none of those is answered either the listener ends itself and says so through `onOff`.
+ * engine answers, the word is off after three refusals and the person is told (`onReads`); the
+ * engine is tried again now and then for as long as the microphone is open, and one answer from
+ * it puts the word back on.
  *
  * This file is the wiring only (the audio graph, the worker, the route); the rules are in
- * stop-word.ts and echo-subtract.ts, where tests run them without a browser.
+ * stop-word.ts, stop-word-reader.ts and echo-subtract.ts, where tests run them without a browser.
  */
 
 import { ownEngineTranscribe, SttDraftError } from '@/api/stt';
@@ -24,7 +25,8 @@ import { blobToBase64 } from '@/utils/blob-base64';
 import { deadlineSignal } from '@/utils/deadline-signal';
 import { log } from '@/utils/log';
 import { SUBTRACT_RATE } from './echo-subtract';
-import { answerNearText, clipToWav, READ_DEADLINE_MS, StopWordReader } from './stop-word';
+import { answerNearText, clipToWav } from './stop-word';
+import { READ_DEADLINE_MS, StopWordReader } from './stop-word-reader';
 import workletUrl from './stop-word.worklet.ts?worker&url';
 
 export interface StopWordListening {
@@ -36,14 +38,14 @@ export interface StopWordListening {
   answerText: () => { said: string; coming: string };
   /** The person said a stop phrase over the answer. */
   onStop: () => void;
-  /** The listener ended itself: the speech engine read none of the clips it was tried with, or the worker failed. */
+  /** The listener ended itself: its worker failed. */
   onOff: () => void;
   /**
    * `false`: the speech engine refuses the clips, so saying the word stops nothing now (the listener goes on and
-   * tries a clip again after a pause); `true`: it read one, and the word is heard again.
+   * tries the engine again after a pause); `true`: it read one, and the word is heard again.
    */
   onReads?: (reads: boolean) => void;
-  /** A sound under the answer was not read in time, and that answer is still being read: the person is told they were not heard. */
+  /** A sound under the answer was not read (the engine refused it or was too slow), and that answer is still being read: the person is told they were not heard. */
   onUnread?: () => void;
   sessionId: () => string;
 }
@@ -79,6 +81,8 @@ export class StopWordListener {
      * Numbers only: real use is read by them (a delay that moves is a speaker and a microphone on two clocks).
      */
     private readonly did: { lagLeastMs: number | null; lagMostMs: number | null; answerLeft: number | null },
+    /** The refusal that put the word off last, in the server's words (null: the engine never refused three in a row). */
+    private readonly refused: { status: number | null; error: string | null },
   ) {}
 
   /**
@@ -114,6 +118,7 @@ export class StopWordListener {
     let behindMs = 0;
     const fell = { times: 0, mostMs: 0 };
     const did: { lagLeastMs: number | null; lagMostMs: number | null; answerLeft: number | null } = { lagLeastMs: null, lagMostMs: null, answerLeft: null };
+    const refused: { status: number | null; error: string | null } = { status: null, error: null };
     let listener: StopWordListener | null = null;
     const off = (why: string, detail: Record<string, unknown>) => {
       if (!listener || listener.closed) return;
@@ -148,23 +153,24 @@ export class StopWordListener {
         log.info('voice', 'a stop word was heard over the answer', { sessionId: listening.sessionId(), ...heard, lagMs, behindMs });
         listening.onStop();
       },
-      // The engine refused three clips in a row: the word stops nothing until a clip tried after a pause is answered.
-      onOff: () => {
-        log.warn('voice', 'the stop word is off: the speech engine refused three clips in a row, and a clip is tried again after a pause', { sessionId: listening.sessionId(), ...reader.counts });
+      // The engine refused three clips in a row: the word stops nothing until the engine answers a try. Why it
+      // refused (the status and the server's words) is in the warning, and stays for the closing line.
+      onOff: (refusal) => {
+        refused.status = refusal instanceof SttDraftError ? refusal.status : null;
+        refused.error = refusal instanceof Error ? refusal.message : String(refusal);
+        log.warn('voice', 'the stop word is off: the speech engine refused three clips in a row, and it is tried again after a pause', { sessionId: listening.sessionId(), refusedStatus: refused.status, refusedError: refused.error, ...reader.counts });
         listening.onReads?.(false);
       },
       onBack: () => {
         log.info('voice', 'the stop word is back on: the speech engine read a clip', { sessionId: listening.sessionId(), ...reader.counts });
         listening.onReads?.(true);
       },
-      // It answered none of the tries either: nothing more is asked of it, so nothing more is listened for.
-      onGaveUp: () => off('the stop word is not listened for any more: the speech engine does not read its clips', { ...reader.counts }),
       onUnread: () => {
-        log.info('voice', 'a sound under the answer was not read in time', { sessionId: listening.sessionId(), lagMs, behindMs });
+        log.info('voice', 'a sound under the answer was not read', { sessionId: listening.sessionId(), lagMs, behindMs });
         listening.onUnread?.();
       },
     });
-    listener = new StopWordListener(source, played, tap, worker, reader, listening.sessionId, fell, did);
+    listener = new StopWordListener(source, played, tap, worker, reader, listening.sessionId, fell, did, refused);
     worker.onmessage = (event: MessageEvent<{ clip?: Float32Array; fell?: true; lagMs: number | null; behindMs: number; answerLeft?: number | null }>) => {
       lagMs = event.data.lagMs;
       behindMs = event.data.behindMs;
@@ -174,8 +180,9 @@ export class StopWordListener {
       }
       if (event.data.answerLeft != null) did.answerLeft = Math.round(event.data.answerLeft * 1000) / 1000;
       if (event.data.clip) { reader.onClip(event.data.clip); return; }
-      // Its numbers alone (every two seconds of sound): kept above for the closing line.
-      if (!event.data.fell) return;
+      // Its numbers alone (every two seconds of sound with no clip): kept above for the closing line. They are
+      // also the reader's clock while the engine refuses the clips: it tries the engine again when a try is due.
+      if (!event.data.fell) { reader.tick(); return; }
       // A fall (told once per fall). Only the number is kept, for the log real
       // use is read by: it says whether this machine's audio falls behind when it is busy (then the
       // answer is no longer taken out of the mic cleanly, and a lone stop word is heard less often).
@@ -192,7 +199,7 @@ export class StopWordListener {
     this.closed = true;
     this.reader.close();
     // How much it cost and did, for the log line real use is read by.
-    if (this.reader.counts.clips || this.fell.times || this.did.lagLeastMs !== null) log.info('voice', 'stop word listening ended', { sessionId: this.sessionId(), ...this.reader.counts, off: this.reader.off, audioFell: this.fell.times, audioFellMostMs: this.fell.mostMs, ...this.did });
+    if (this.reader.counts.clips || this.fell.times || this.did.lagLeastMs !== null) log.info('voice', 'stop word listening ended', { sessionId: this.sessionId(), ...this.reader.counts, off: this.reader.off, refusedStatus: this.refused.status, refusedError: this.refused.error, audioFell: this.fell.times, audioFellMostMs: this.fell.mostMs, ...this.did });
     this.worker.onmessage = null;
     this.worker.onerror = null;
     this.worker.terminate();

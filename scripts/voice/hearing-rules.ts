@@ -16,7 +16,7 @@ export const HEARING_FILES = {
   'voice-activity': ['voice-activity'],
   'answer-duck': ['answer-duck'],
   'echo-subtract': ['echo-subtract'],
-  'stop-word': ['stop-word', 'stop-word-listener', 'stop-word.worker', 'stop-word.worklet'],
+  'stop-word': ['stop-word', 'stop-word-reader', 'stop-word-listener', 'stop-word.worker', 'stop-word.worklet'],
 } as const;
 export type HearingModule = keyof typeof HEARING_FILES;
 export const HEARING_MODULES = Object.keys(HEARING_FILES) as HearingModule[];

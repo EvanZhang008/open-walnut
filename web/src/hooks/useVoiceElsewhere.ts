@@ -30,7 +30,7 @@ export interface VoiceElsewhereAbout {
 }
 
 export function useVoiceElsewhere(
-  voice: Pick<VoiceConversation, 'open' | 'stop'> & VoiceStatusOf,
+  voice: Pick<VoiceConversation, 'open' | 'stop'> & Omit<VoiceStatusOf, 'unheard'>,
   /** The panel's page: Home's signal, or null for a panel that is not in Home. */
   pageShown: RouteShownSignal | null,
   about: VoiceElsewhereAbout,

@@ -419,30 +419,40 @@ function conversation(phase: VoicePhase | null, over: { reading?: boolean; heari
 const PHASES: VoicePhase[] = ['listening', 'transcribing', 'waiting', 'speaking', 'paused']
 
 describe('the word for where the conversation is', () => {
-  it('is the word the composer\'s keys show, in every state they have', () => {
-    // The markup writes a quote mark in the word as its entity.
-    const shown = (voice: VoiceConversation) => /data-testid="voice-status"[^>]*>([^<]*)</.exec(renderToStaticMarkup(h(VoiceKeys, { voice })))?.[1]?.replaceAll('&quot;', '"')
+  /** What the keys draw: their status word and its hint (the markup writes the quote marks in them as entities). */
+  const plain = (text: string | undefined) => text?.replaceAll('&quot;', '"').replaceAll('&#x27;', "'")
+  const shown = (voice: VoiceConversation) => plain(/data-testid="voice-status"[^>]*>([^<]*)</.exec(renderToStaticMarkup(h(VoiceKeys, { voice })))?.[1])
+  const hint = (voice: VoiceConversation) => plain(/data-testid="voice-status"[^>]*title="([^"]*)"/.exec(renderToStaticMarkup(h(VoiceKeys, { voice })))?.[1])
+
+  it('is the word the composer\'s keys show, in every state they have, but for a sound that passed unread', () => {
     const either = [false, true]
     const cases = [null, ...PHASES].flatMap((phase) => either.flatMap((reading) => either.flatMap((hearingMore) => either.flatMap((unheard) => either.map((stopWordOff) => conversation(phase, { reading, hearingMore, unheard, stopWordOff }))))))
     expect(cases).toHaveLength(96)
     for (const voice of cases) {
-      expect(voiceStatusWord(voice), `${voice.state?.phase ?? 'opening'}, reading ${!!voice.reading}, hearing more ${voice.hearingMore}, unheard ${voice.unheard}, stop word off ${voice.stopWordOff}`).toBe(shown(voice))
+      // "Did not catch that" passes in a few seconds and asks for a tap on the keys: the card, which has no such key, says what the keys say without it.
+      expect(voiceStatusWord(voice), `${voice.state?.phase ?? 'opening'}, reading ${!!voice.reading}, hearing more ${voice.hearingMore}, unheard ${voice.unheard}, stop word off ${voice.stopWordOff}`).toBe(shown({ ...voice, unheard: false }))
     }
   })
 
-  it('says that saying "stop" does nothing while the stop word is off, over an answer that sounds and nowhere else', () => {
-    const hint = (voice: VoiceConversation) => /data-testid="voice-status"[^>]*title="([^"]*)"/.exec(renderToStaticMarkup(h(VoiceKeys, { voice })))?.[1]
+  it('the keys say that "stop" cannot be heard while that is so, over an answer that sounds and nowhere else, and the card says it with them', () => {
     const off = conversation('speaking', { reading: true, stopWordOff: true })
-    expect(voiceStatusWord(off)).toBe('Saying "stop" is off')
-    expect(hint(off)).toBe('Tap to interrupt')
+    expect(shown(off)).toBe('No "stop"')
+    expect(hint(off)).toBe('Can\'t hear "stop": tap, or say a whole sentence, to interrupt')
+    expect(voiceStatusWord(off)).toBe('No "stop"')
     // It stands before the word for one sound that was not read: this is about every one.
-    expect(voiceStatusWord(conversation('speaking', { reading: true, stopWordOff: true, unheard: true }))).toBe('Saying "stop" is off')
-    expect(voiceStatusWord(conversation('speaking', { reading: true, unheard: true }))).toBe('Did not catch that')
-    // The engine reads a clip again: the bar says where the conversation is.
-    expect(voiceStatusWord(conversation('speaking', { reading: true }))).toBe('Speaking')
+    expect(shown(conversation('speaking', { reading: true, stopWordOff: true, unheard: true }))).toBe('No "stop"')
+    // The engine reads a clip again: the keys say where the conversation is.
+    expect(shown(conversation('speaking', { reading: true }))).toBe('Speaking')
     // Not while nothing of the answer sounds yet, and not in a phase where the word would stop nothing anyway.
-    expect(voiceStatusWord(conversation('speaking', { stopWordOff: true }))).toBe('Working on it')
-    for (const phase of PHASES.filter((p) => p !== 'speaking')) expect(voiceStatusWord(conversation(phase, { reading: true, stopWordOff: true })), phase).toBe(voiceStatusWord(conversation(phase, { reading: true })))
+    expect(shown(conversation('speaking', { stopWordOff: true }))).toBe('Working on it')
+    for (const phase of PHASES.filter((p) => p !== 'speaking')) expect(shown(conversation(phase, { reading: true, stopWordOff: true })), phase).toBe(shown(conversation(phase, { reading: true })))
+  })
+
+  it('a sound that was not read: the keys say so and what works instead; the card goes on saying "Speaking"', () => {
+    const unheard = conversation('speaking', { reading: true, unheard: true })
+    expect(shown(unheard)).toBe('Did not catch that')
+    expect(hint(unheard)).toBe('Tap to interrupt')
+    expect(voiceStatusWord(unheard)).toBe('Speaking')
   })
 
   it('names each phase as the design does', () => {

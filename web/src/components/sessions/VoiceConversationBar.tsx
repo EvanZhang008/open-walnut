@@ -23,12 +23,16 @@ const HEARING_HINT = 'Hearing you, pause to send';
 // While the engine reads the words before: what they add is recorded, and is sent only if they are still talking
 // when it is done (else it is kept and shown as not sent), so this line promises no send.
 const HEARING_MORE_HINT = 'Hearing you';
-// A short sound under the answer that the speech engine did not read in time (a slow engine): if it was "stop",
+// A short sound under the answer that the speech engine did not read (a slow engine, or one that refused it): if it was "stop",
 // the answer goes on, so for a few seconds the bar says it was not caught and what works instead.
 const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };
-// The stop word's listener cannot hear the word (the speech engine refuses its clips): the microphone is open and
-// saying "stop" does nothing, so for as long as that is so the bar says it over every answer, and what works instead.
-const STOP_WORD_OFF = { title: 'Saying "stop" is off', hint: 'Tap to interrupt' };
+// The stop word cannot be heard (voice/stop-word-off.ts: the speech engine refuses its clips, no listener came up,
+// the device's own voice reads the answer): the microphone is open and saying "stop" does nothing, so for as long
+// as that is so the bar says it over every answer, and what works instead. Not "off": nobody turned it off.
+// The title is as short as "Speaking", which it stands in for: the status word gives way in a narrow row
+// (voice-conversation.css), and 'Can\'t hear "stop"' was cut in every window under 470 px where this one is
+// whole from 420 px on (measured in Chromium on Linux). The hint has the long form.
+const STOP_WORD_OFF = { title: 'No "stop"', hint: 'Can\'t hear "stop": tap, or say a whole sentence, to interrupt' };
 
 function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   if (busy || phase === 'transcribing' || phase === 'waiting') {
@@ -96,9 +100,12 @@ function voiceStatus(voice: VoiceStatusOf) {
  * The word the keys show for where the conversation is (VoiceKeys' `title`), for the card that says it
  * on the other pages (VoiceElsewhereCard.tsx): one word in both places, from the one reading above.
  * tests/web/voice/voice-elsewhere.test.ts draws the keys in every state and fails when the two differ.
+ *
+ * But for one: a sound that was not read ("Did not catch that") passes in a few seconds and asks for a tap
+ * on the keys. The card has no such key, so it goes on saying where the conversation is.
  */
-export function voiceStatusWord(voice: VoiceStatusOf): string {
-  return voiceStatus(voice).title;
+export function voiceStatusWord(voice: Omit<VoiceStatusOf, 'unheard'>): string {
+  return voiceStatus({ ...voice, unheard: false }).title;
 }
 
 /**

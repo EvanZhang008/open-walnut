@@ -37,6 +37,7 @@ import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId,
 import { answerUnderWay, beginsAnswer, canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
+import { StopWordOff } from '../voice/stop-word-off';
 import { LiveWords } from '../voice/live-words';
 import { HearAhead, type Heard } from '../voice/hear-ahead';
 import type { Take } from '../voice/take-recorder';
@@ -140,9 +141,12 @@ export interface VoiceConversation {
   level: number;
   /** Someone talks on while the take before is being sent or worked on: the recording that stands by holds their voice. */
   hearingMore: boolean;
-  /** A short sound under the answer was not read in time just now (the stop word's listener): if it was "stop", nothing came of it. */
+  /** A short sound under the answer was not read just now (the stop word's listener: the engine refused it or was too slow): if it was "stop", nothing came of it. */
   unheard: boolean;
-  /** The stop word's listener is on but cannot hear the word now (the speech engine refuses its clips, or the listener ended itself): saying "stop" does nothing. */
+  /**
+   * The stop word is asked for but cannot be heard now (stop-word-off.ts: the speech engine refuses its clips, no
+   * listener came up or it ended itself, or the device's own voice reads the answer): saying "stop" does nothing.
+   */
   stopWordOff: boolean;
   /** The voice answers are read with. */
   engine: TtsEngineId | null;
@@ -232,6 +236,10 @@ export function useVoiceConversation(
   const [unheard, setUnheard] = useSetOnChange(false);
   const unheardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [stopWordOff, setStopWordOff] = useSetOnChange(false);
+  /** What says that the stop word cannot be heard now; `stopWordOff` is what it says, for the bar. */
+  const stopOffRef = useRef(new StopWordOff());
+  /** The microphone the stop word is asked for beside (the experiment on, a mic the browser cancels); null when it is not. */
+  const stopMicRef = useRef<VoiceMic | null>(null);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -456,19 +464,30 @@ export function useVoiceConversation(
 
   /**
    * With the experiment `voice_stop_word`: a short "stop" said over the answer is listened for beside the mic
-   * (stop-word-listener.ts) and cuts the answer (the machine's `stop-word`). It ends when the mic closes. Not asked for
-   * when the answers are read by the device's own voice: that is not in what the page plays, so it cannot be
-   * taken out of the mic.
+   * (stop-word-listener.ts) and cuts the answer (the machine's `stop-word`). It ends when the mic closes. Not listened
+   * for when the answers are read by the device's own voice: that is not in what the page plays, so it cannot be
+   * taken out of the mic. From the first line on the person may say "stop" and expect it heard, so whatever keeps
+   * it from being heard is told to the bar (stop-word-off.ts).
    */
   const listenForStop = (mic: VoiceMic, gen: number) => {
     const ctx = ctxRef.current;
     const speaker = speakerRef.current;
-    if (!ctx || !speaker || !speaker.throughPage || !mic.echoCancelled || !experimentalOn('voice_stop_word')) return;
+    if (!ctx || !speaker || !mic.echoCancelled || !experimentalOn('voice_stop_word')) return;
+    stopMicRef.current = mic;
+    // The device's own voice reads every answer: the sampling below tells the bar while it does.
+    if (!speaker.throughPage) return;
     const current = () => genRef.current === gen && micRef.current === mic;
+    /** The listener hears the word, or cannot: told while this is still the conversation's microphone. */
+    const hears = (word: boolean) => {
+      if (!current()) return;
+      stopOffRef.current.listener(!word);
+      setStopWordOff(stopOffRef.current.off);
+    };
     // Loaded only here: with the experiment off, none of the listener (its worker, its audio worklet) is fetched.
     void (async () => {
       const unprocessed = await mic.openUnprocessed(current);
-      if (!unprocessed || !current()) return;
+      // No unprocessed stream of this microphone (the device gives only a processed one): the word is not heard.
+      if (!unprocessed || !current()) { hears(false); return; }
       const { StopWordListener } = await import('../voice/stop-word-listener');
       const listener = await StopWordListener.open(ctx, unprocessed, speaker.output, {
         // Under an answer: being read through the page (the device's voice, taken as a fallback, is not subtracted),
@@ -489,16 +508,15 @@ export function useVoiceConversation(
           return { said: now?.heard() ?? '', coming: at ? at.text.slice(at.at) : '' };
         },
         onStop: () => dispatch({ type: 'stop-word' }),
-        // The listener ended itself (no engine of the user's own read a clip, or its worker failed): the second
-        // stream goes off again, and the bar goes on saying that the word is off.
+        // The listener ended itself (its worker failed): the second stream goes off again, and the word is not heard.
         onOff: () => {
           mic.closeUnprocessed();
-          if (current()) setStopWordOff(true);
+          hears(false);
         },
         // The engine refuses the clips, or reads them again: the bar says that saying "stop" does nothing for as
-        // long as that is so. Kept across answers: the listener tries again by itself and tells when it hears.
-        onReads: (reads) => { if (current()) setStopWordOff(!reads); },
-        // The engine did not read a sound under the answer in time: the bar says so for a few seconds, so someone who
+        // long as that is so. Kept across answers: the listener tries the engine again by itself and tells when it hears.
+        onReads: hears,
+        // The engine did not read a sound under the answer (too slow, or it refused): the bar says so for a few seconds, so someone who
         // said "stop" and sees the answer go on knows to tap instead.
         onUnread: () => {
           if (!current()) return;
@@ -508,11 +526,12 @@ export function useVoiceConversation(
         },
         sessionId: () => sessionRef.current,
       });
-      // No listener (a browser that cannot run one): the second stream has nothing to feed.
+      // No listener (a browser that cannot run one): the second stream has nothing to feed, and the word is not heard.
       if (listener) mic.closesWith(listener);
-      else mic.closeUnprocessed();
+      else { mic.closeUnprocessed(); hears(false); }
     })().catch((err) => {
       mic.closeUnprocessed();
+      hears(false);
       log.warn('voice', 'the stop word is not listened for', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) });
     });
   };
@@ -526,6 +545,8 @@ export function useVoiceConversation(
     if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
     unheardTimerRef.current = null;
     // The listener ended with the mic: the next mic's listener asks the engine afresh.
+    stopMicRef.current = null;
+    stopOffRef.current.clear();
     setStopWordOff(false);
   };
 
@@ -996,6 +1017,8 @@ export function useVoiceConversation(
     setUnheard(false);
     if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
     unheardTimerRef.current = null;
+    stopMicRef.current = null;
+    stopOffRef.current.clear();
     setStopWordOff(false);
     setMicWarning(null);
     setReading(null);
@@ -1248,6 +1271,12 @@ export function useVoiceConversation(
       } else if (s.phase === 'speaking' || s.phase === 'waiting') {
         // Talking over the answer, or while the session works on it, is heard the same way.
         const echo = speakerRef.current ? speakerRef.current.outputLevel() : 0;
+        // With the stop word asked for: under the device's own voice (the server's failed, or there is none) it
+        // cannot be heard, and the bar says so for as long as that voice reads.
+        if (s.phase === 'speaking' && stopMicRef.current === mic) {
+          stopOffRef.current.voice(echo);
+          setStopWordOff(stopOffRef.current.off);
+        }
         // Only a mic the browser cancels the output from holds the answer for the take to decide: there a
         // soft, short sound sets it off. A mic that hears the speaker needs a long loud stretch, so a short
         // "stop" is over when it does and would be taken for a noise: there the answer is cut at once.

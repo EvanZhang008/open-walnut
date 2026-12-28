@@ -609,7 +609,7 @@ export function registerVoiceConversationScenarios(): void {
 
   // 2026-12-27: where the speech engine refused the clips, the listener beside the mic went off after the third
   // and nothing on screen said so: the microphone was open, "Stop." did nothing, and the bar went on saying "Speaking".
-  test('with the stop word on and the speech engine refusing its clips, the bar says that saying "stop" is off over the answer, and says "Speaking" again once the engine reads a clip', async ({ page }, testInfo) => {
+  test('with the stop word on and the speech engine refusing its clips, the keys say of each sound that it was not caught, then that "stop" cannot be heard, and "Speaking" again once the engine answers, with no new sound', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'webkit', 'the stop word is listened for only beside a mic the browser cancels the output from; WebKit is not asked to')
     test.setTimeout(150_000)
     await setup(page, { serverVoice: true, stopWord: true })
@@ -627,21 +627,23 @@ export function registerVoiceConversationScenarios(): void {
     // Two streams of the made-up microphone: the conversation's, and beside it the listener's own unprocessed one.
     type Mics = { __micGains?: GainNode[] }
     await expect.poll(() => page.evaluate(() => (window as unknown as Mics).__micGains?.length ?? 0), { timeout: 20_000 }).toBe(2)
-    /** A sound of `seconds` in one of the two streams, timed by the audio clock of that stream. */
-    const sound = (stream: number, seconds: number) => page.evaluate(([at, s, loud, quiet]) => {
+    /** A sound of `seconds` in one of the two streams, begun `ahead` seconds from now, all timed by the audio clock of that stream. */
+    const sound = (stream: number, seconds: number, ahead = 0) => page.evaluate(([at, s, from, loud, quiet]) => {
       const gain = (window as unknown as Mics).__micGains![at]!
-      const now = gain.context.currentTime
-      gain.gain.cancelScheduledValues(now)
-      gain.gain.setValueAtTime(loud, now)
-      gain.gain.setValueAtTime(quiet, now + s)
-    }, [stream, seconds, LOUD, QUIET] as const)
-    /** A sound as short as a lone word, in the listener's stream only: the conversation's own mic stays quiet, so nothing talks over the answer. */
-    const shortSound = () => sound(1, 0.2)
-    /** Sounds until the route has had `n` clips of them (`of`): one before the listener is ready, or before a pause is over, makes no clip. A clip is with the route well inside the wait, so each sound makes one at most. */
-    const soundsUntil = (of: 'refused' | 'read', n: number, timeout: number) => expect(async () => {
-      await shortSound()
-      await expect.poll(() => clips[of], { timeout: 4_000 }).toBeGreaterThanOrEqual(n)
-    }).toPass({ timeout })
+      const begins = gain.context.currentTime + from
+      gain.gain.cancelScheduledValues(begins)
+      gain.gain.setValueAtTime(loud, begins)
+      gain.gain.setValueAtTime(quiet, begins + s)
+    }, [stream, seconds, ahead, LOUD, QUIET] as const)
+    /**
+     * A sound as short as a lone word, in the listener's stream only (the conversation's own mic stays quiet, so
+     * nothing talks over the answer), and its clip at the route, refused: the `n`th. The next sound is made only
+     * once this one's request is there, so no two are ever on their way and a slow machine counts no more of them.
+     */
+    const refusedSound = async (n: number, ahead = 0) => {
+      await sound(1, 0.2, ahead)
+      await expect.poll(() => clips.refused, { timeout: 40_000 }).toBe(n)
+    }
 
     // They ask something in the conversation's mic, and the answer is read.
     await sound(0, 0.9)
@@ -650,28 +652,46 @@ export function registerVoiceConversationScenarios(): void {
     const status = page.getByTestId('voice-status')
     await expect(status).toHaveText('Speaking', { timeout: 20_000 })
 
-    // Two clips refused: the bar still says where the conversation is.
-    await soundsUntil('refused', 1, 40_000)
-    await soundsUntil('refused', 2, 40_000)
-    expect(clips.refused).toBe(2)
-    await expect(status).toHaveText('Speaking')
-    // The third: saying "stop" does nothing now, and the bar says so, with what works instead.
-    await soundsUntil('refused', 3, 40_000)
-    await expect(status).toHaveText('Saying "stop" is off', { timeout: 10_000 })
+    // The listener cuts clips once it has looked at about two seconds of what is played. It takes the sound in
+    // order, so the first sound is set four seconds ahead in the stream, however fast the machine is; from then
+    // on every sound makes one clip. Each refused one is told at once: if it was "stop", nothing came of it.
+    await refusedSound(1, 4)
+    await expect(status).toHaveText('Did not catch that', { timeout: 10_000 })
     await expect(status).toHaveAttribute('title', 'Tap to interrupt')
+    await refusedSound(2)
+    await expect(status).toHaveText('Did not catch that')
+    // The third: saying "stop" does nothing now, and the keys say so, with what works instead.
+    await refusedSound(3)
+    await expect(status).toHaveText('No "stop"', { timeout: 10_000 })
+    await expect(status).toHaveAttribute('title', 'Can\'t hear "stop": tap, or say a whole sentence, to interrupt')
+    const whole = () => status.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)
+    await expect.poll(whole).toBe(true)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking')
-    const bar = (await page.getByTestId('voice-bar').boundingBox())!
-    const shot = testInfo.outputPath('saying-stop-is-off.png')
-    await page.screenshot({ path: shot, clip: { x: Math.max(0, bar.x - 520), y: Math.max(0, bar.y - 100), width: bar.width + 540, height: bar.height + 130 } })
-    await testInfo.attach('the voice keys while saying stop is off', { path: shot, contentType: 'image/png' })
+    const shoot = async (name: string, what: string) => {
+      const bar = (await page.getByTestId('voice-bar').boundingBox())!
+      const file = testInfo.outputPath(name)
+      const x = Math.max(0, bar.x - 520)
+      await page.screenshot({ path: file, clip: { x, y: Math.max(0, bar.y - 100), width: bar.x + bar.width + 60 - x, height: bar.height + 130 } })
+      await testInfo.attach(what, { path: file, contentType: 'image/png' })
+    }
+    await shoot('cannot-hear-stop.png', 'the voice keys while "stop" cannot be heard')
+    // A narrow window. When the row is short of room the status word gives way to the keys and is cut with an
+    // ellipsis. These words are as short as "Speaking", which they stand in for, so they are whole at 430 px as
+    // that one is ('Can\'t hear "stop"' was cut under 470 px). Under about 420 px every word of the bar is cut,
+    // and the key's own title says it.
+    const wide = page.viewportSize()!
+    await page.setViewportSize({ width: 430, height: 844 })
+    await expect(status).toHaveText('No "stop"')
+    await expect.poll(whole).toBe(true)
+    await expect(page.getByTestId('voice-orb')).toHaveAttribute('title', /^No "stop" \u00b7 Can't hear "stop": tap, or say a whole sentence, to interrupt/)
+    await shoot('cannot-hear-stop-narrow.png', 'the voice keys while "stop" cannot be heard, in a narrow window')
+    await page.setViewportSize(wide)
 
-    // The engine answers again. The sounds that come before the pause is over are not sent to it; the first one
-    // after it is, the engine reads it (as no word), and the bar says "Speaking" again.
+    // The engine answers again. No sound is made from here on: when the pause is over the listener asks the
+    // engine by itself (with the clip it refused last), the engine reads it, and the keys say "Speaking" again.
     clips.refuse = false
-    const refused = clips.refused
-    await soundsUntil('read', 1, 60_000)
+    await expect.poll(() => clips.read, { timeout: 60_000 }).toBeGreaterThan(0)
     await expect(status).toHaveText('Speaking', { timeout: 10_000 })
-    expect(clips.refused).toBe(refused)
   })
 
   test('a tap on soft words the voice activity did not call speech keeps them in the box, unsent; a tap on silence pauses', async ({ page }) => {

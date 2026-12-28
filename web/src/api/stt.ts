@@ -305,15 +305,17 @@ export async function draftTranscribe(
     body: JSON.stringify({ audio: audioBase64, format, language, ...(final ? { final } : {}) }),
     signal: signal ?? deadlineSignal(20_000),
   });
-  if (!res.ok) {
-    let detail = '';
-    try {
-      const data = await res.json();
-      if (data?.error) detail = `: ${data.error}`;
-    } catch { /* no JSON body — the status is enough */ }
-    throw new SttDraftError(res.status, `draft transcription failed: ${res.status}${detail}`);
-  }
+  if (!res.ok) throw new SttDraftError(res.status, `draft transcription failed: ${res.status}${await refusalWords(res)}`);
   return res.json();
+}
+
+/** The server's own words for a refusal, as `: words` (`error` is text, or `{ message }` on the v1 routes); empty when it sent none: the status is enough. */
+async function refusalWords(res: Response): Promise<string> {
+  try {
+    const error: unknown = (await res.json())?.error;
+    const words = typeof error === 'string' ? error : (error as { message?: unknown } | null)?.message;
+    return typeof words === 'string' && words ? `: ${words}` : '';
+  } catch { return ''; }
 }
 
 /**
@@ -330,7 +332,7 @@ export async function ownEngineTranscribe(audioBase64: string, format: string, s
     body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true }),
     signal,
   });
-  if (!res.ok) throw new SttDraftError(res.status, `the clip was not read: ${res.status}`);
+  if (!res.ok) throw new SttDraftError(res.status, `the clip was not read: ${res.status}${await refusalWords(res)}`);
   const data = await res.json() as { text?: string };
   return data.text ?? '';
 }
