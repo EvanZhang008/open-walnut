@@ -26,7 +26,7 @@ import { deadlineSignal } from '@/utils/deadline-signal';
 import { log } from '@/utils/log';
 import { SUBTRACT_RATE } from './echo-subtract';
 import { answerNearText, clipToWav } from './stop-word';
-import { READ_DEADLINE_MS, StopWordReader } from './stop-word-reader';
+import { READ_DEADLINE_MS, StopWordReader, type Held } from './stop-word-reader';
 import workletUrl from './stop-word.worklet.ts?worker&url';
 
 export interface StopWordListening {
@@ -34,8 +34,12 @@ export interface StopWordListening {
   armed: () => boolean;
   /** Which answer that is (any value that differs between two answers). */
   answer: () => unknown;
-  /** While that answer is held by a sound that stopped the voice: which hold that is (a value that differs between two holds); null otherwise. Only the first clip of a hold is read. */
-  hold: () => unknown;
+  /**
+   * While that answer is held by a sound that stopped the voice: which hold that is (`id`, a value that differs
+   * between two holds) and whether the take that holds it heard speech; null otherwise. Once it has, no more
+   * clips of that hold are read after its first.
+   */
+  hold: () => Held | null;
   /** The answer's own words now: all that was said of it so far, and what comes next in the piece being read. */
   answerText: () => { said: string; coming: string };
   /** The person said a stop phrase over the answer. */

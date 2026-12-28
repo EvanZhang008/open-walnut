@@ -79,10 +79,10 @@ export interface StopWordHooks {
   answer?: () => unknown;
   /**
    * While the answer is held (a sound stopped the voice, and the take that follows says whether it goes on):
-   * which hold that is (any value that differs between two holds); null while the answer sounds or none is
-   * held. Of the clips cut in one hold only the first is read (see `onClip`).
+   * that hold; null while the answer sounds or none is held. Once the take heard speech, no more clips of
+   * the hold are read after its first (see `StopWordReader`).
    */
-  hold?: () => unknown;
+  hold?: () => Held | null;
   /** The person said a stop phrase over the answer. */
   onStop: (heard: { clipMs: number; readMs: number; view: number }) => void;
   /**
@@ -100,6 +100,9 @@ export interface StopWordHooks {
   onUnread?: () => void;
   now?: () => number;
 }
+
+/** A hold of the answer. `id`: any value that differs between two holds; `speech`: the take that holds it heard someone begin to speak. */
+export interface Held { id: unknown; speech: boolean }
 
 /** While the reader is off: the pause before the next try, when that try is due, the answer the last one came under, and the clip the engine refused last. */
 interface Off { pauseMs: number; retryAt: number; answer: unknown; clip: Float32Array }
@@ -120,12 +123,13 @@ interface Off { pauseMs: number; retryAt: number; answer: unknown; clip: Float32
  * stops nothing. One answer from the engine puts the reader back on. No timer of its own: a try is a clip,
  * or a `tick` of its owner, that came when one was due.
  *
- * While the answer is held, only the first clip cut in that hold is read. A lone stop word there can only be
- * the first thing said after the voice stopped (often the very sound that stopped it); whatever follows is the
- * person's sentence, which the take itself judges (a take whose words only ask to stop cuts the held answer).
- * Reading on cost the take its engine: in ten minutes of real use (2026-12-28) 93 of 202 reads were asked in
- * holds, about 15 a hold, and the drafts of the person's own words that ran beside one took a median 1084 ms
- * against 651 ms for the others.
+ * While the answer is held and the take that holds it has heard speech, no clip is read but the hold's first
+ * (the first one read or put to wait in it). The person is saying a sentence then, which the take itself judges
+ * (a take whose words only ask to stop cuts the held answer), and reading its short sounds cost the take its
+ * engine: in ten minutes of real use (2026-12-28) 93 of 202 reads were asked in holds, about 15 a hold, and the
+ * drafts of the person's own words that ran beside one took a median 1084 ms against 651 ms for the others.
+ * Until the take hears speech every clip of the hold is read as under a sounding answer: a cough may have
+ * held the answer, and a short "Stop." after it is too short for the take to hear (the answer would go on).
  */
 export class StopWordReader {
   /**
@@ -133,7 +137,8 @@ export class StopWordReader {
    * for each read again as English, and one per `tick` that tried it); `wentOff`, `cameBack`: how often the
    * engine's refusals put it off and an answer put it back on; `retries`: tries made while it was off, with a
    * new clip or with the last refused one; `reread`: reads asked again as English; `rereadStops`: how many of
-   * those stopped an answer; `heldSkipped`: clips not read because an earlier clip of the same hold was.
+   * those stopped an answer; `heldSkipped`: clips that would have been read and were not, because the answer
+   * was held, its take had heard speech, and an earlier clip of that hold was read or waited to be.
    */
   readonly counts = { clips: 0, read: 0, asked: 0, stops: 0, failed: 0, own: 0, letGo: 0, wentOff: 0, cameBack: 0, retries: 0, reread: 0, rereadStops: 0, heldSkipped: 0 };
   private inFlight = false;
@@ -141,8 +146,8 @@ export class StopWordReader {
   private waiting: { clip: Float32Array; answer: unknown; near: string }[] = [];
   private failedInARow = 0;
   private offNow: Off | null = null;
-  /** The hold whose first clip came (null: no clip came in a hold yet). Another hold is another value, so nothing sets it back. */
-  private holdHeard: unknown = null;
+  /** The hold a clip of which was read or put to wait last (null: none yet). Another hold is another value, so nothing sets it back. */
+  private holdRead: unknown = null;
   private closed = false;
 
   constructor(private readonly hooks: StopWordHooks) {}
@@ -181,19 +186,16 @@ export class StopWordReader {
     if (this.closed) return;
     this.counts.clips++;
     if (!this.hooks.armed()) return;
-    // Held: the first clip of this hold is the only one read, whatever becomes of it.
-    const hold = this.hooks.hold?.() ?? null;
-    if (hold !== null) {
-      if (hold === this.holdHeard) { this.counts.heldSkipped++; return; }
-      this.holdHeard = hold;
-    }
     const answer = this.hooks.answer?.();
     const off = this.offNow;
-    if (off) {
-      // Off: this clip is read only when a try is due. It is a clip like any other: a stop phrase the engine reads in it stops the answer.
-      if (!this.tryDue(off, answer)) return;
-      this.counts.retries++;
-    }
+    // Off: this clip is read only when a try is due. It is a clip like any other: a stop phrase the engine reads in it stops the answer.
+    if (off && !this.tryDue(off, answer)) return;
+    // Held, the person is talking, and a clip of this hold was taken already: the rest is their sentence.
+    const hold = this.hooks.hold?.() ?? null;
+    if (hold && hold.speech && hold.id === this.holdRead) { this.counts.heldSkipped++; return; }
+    if (off) this.counts.retries++;
+    // From here the clip is read or waits to be: only then has the hold had its clip.
+    if (hold) this.holdRead = hold.id;
     const near = this.hooks.answerNear?.() ?? '';
     if (!this.inFlight) { this.read(clip, answer, near); return; }
     this.waiting.push({ clip, answer, near });
@@ -245,11 +247,19 @@ export class StopWordReader {
         wasRead = true;
         this.answered();
         if (isStopPhrase(first.text) || !stillThatAnswer()) return first.text;
-        if (readAgainAsEnglish(first)) {
+        // Not for words the answer itself was saying: read as English they come back translated ("Wait." for a
+        // Chinese word of the answer), which `answerSaid` below could no longer find in the answer's text.
+        if (readAgainAsEnglish(first) && !answerSaid(near, first.text)) {
           this.counts.asked++;
           this.counts.reread++;
-          const second = await this.hooks.read(sound, AGAIN_LANGUAGE);
-          if (isStopPhrase(second.text)) { again = true; return second.text; }
+          // One the engine refuses, or does not finish, ends that read only: the clip was read, and its other
+          // cut is still tried. A refusal counts as one in a row, as a refused second cut does.
+          const second = await this.hooks.read(sound, AGAIN_LANGUAGE).catch((err: unknown) => {
+            this.counts.failed++;
+            if (!(err as { late?: boolean } | null)?.late) this.failedInARow++;
+            return null;
+          });
+          if (second && isStopPhrase(second.text)) { again = true; return second.text; }
           if (!stillThatAnswer()) return first.text;
         }
         if (view + 1 >= SOUND_VIEWS.length || this.waiting.length) return first.text;

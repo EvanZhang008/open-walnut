@@ -76,7 +76,7 @@ const playedNode = () => {
   return node
 }
 const listening = () => {
-  const seen = { stops: 0, offs: 0, unread: 0, answer: 1, hold: null as number | null, reads: [] as boolean[], text: { said: '', coming: '' } }
+  const seen = { stops: 0, offs: 0, unread: 0, answer: 1, hold: null as { id: number; speech: boolean } | null, reads: [] as boolean[], text: { said: '', coming: '' } }
   return { seen, hooks: { armed: () => true, answer: () => seen.answer, hold: () => seen.hold, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, onReads: (reads: boolean) => { seen.reads.push(reads) }, onUnread: () => { seen.unread++ }, sessionId: () => 'session-1' } }
 }
 const stream = {} as MediaStream
@@ -195,7 +195,7 @@ describe('the stop word\'s listener', () => {
     expect(logged.find(([what]) => what === 'a stop word was heard over the answer')).toBeDefined()
   })
 
-  it('while the answer is held only the first clip of the hold goes to the engine; the answer sounding again, or held again, is heard afresh, and the closing line counts the clips left out', async () => {
+  it('while the answer is held and the person talks only the first clip of the hold goes to the engine; the answer sounding again, or held again, is heard afresh, and the closing line counts the clips left out', async () => {
     const { ctx } = context()
     const { seen, hooks } = listening()
     const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
@@ -203,9 +203,10 @@ describe('the stop word\'s listener', () => {
     const cut = async () => { worker!.onmessage!(clip()); await settle(); await settle() }
     // The person talks over the answer: the first short sound of it is read (both ways it is cut down), the others are not sent.
     engine.answer = async () => ({ text: 'Actually', language: 'English' })
-    seen.hold = 4
+    seen.hold = { id: 4, speech: false }
     await cut()
     expect(engine.calls).toBe(2)
+    seen.hold = { id: 4, speech: true }
     for (let n = 0; n < 5; n++) await cut()
     expect(engine.calls).toBe(2)
     // The answer goes on: a clip under it is read.
@@ -213,7 +214,7 @@ describe('the stop word\'s listener', () => {
     await cut()
     expect(engine.calls).toBe(4)
     // Held again: the first clip is read, and "Stop." in it stops the answer.
-    seen.hold = 5
+    seen.hold = { id: 5, speech: true }
     engine.answer = async () => ({ text: 'Stop.', language: 'English' })
     await cut()
     await cut()

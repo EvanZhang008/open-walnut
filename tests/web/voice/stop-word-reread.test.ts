@@ -172,6 +172,29 @@ describe('a second read never does more than a first read may', () => {
     }
   });
 
+  it('words the answer itself was saying are not read again: as English they would come back translated, and no longer be found in the answer', async () => {
+    // The answer says a Chinese word that alone is no stop phrase; the mic hears it and the engine reads it right.
+    // Read again as English it came back as "Wait.", which is in no Chinese sentence: the answer stopped itself.
+    const { state, reader, reads, say } = setup();
+    state.near = '\u6211\u4eec\u7b49\u7ed3\u679c\u51fa\u6765\u518d\u8bf4';
+    reader.onClip(clip);
+    await say('\u7b49', 'Chinese');
+    await say('\u7b49\u3002', 'Chinese');
+    // Its two cuts, each read once as the engine picks: no request names a language.
+    expect(asked(reads)).toEqual([undefined, undefined]);
+    expect(state.stops).toEqual([]);
+    expect(reader.counts).toMatchObject({ asked: 2, reread: 0, stops: 0, own: 0 });
+
+    // The same word when the answer says nothing of the kind is the person's: read again, and "Wait." stops the answer.
+    const other = setup();
+    other.state.near = '\u4eca\u5929\u6709\u4e24\u4e2a\u4f1a';
+    other.reader.onClip(clip);
+    await other.say('\u7b49', 'Chinese');
+    expect(asked(other.reads)).toEqual([undefined, 'en']);
+    await other.say('Wait.', 'English');
+    expect(other.state.stops).toHaveLength(1);
+  });
+
   it('a stop phrase the answer itself was saying when the clip came is the speaker\'s in the second read too', async () => {
     const { state, reader, say } = setup();
     state.near = 'Press the button and then stop. After that';
@@ -224,6 +247,36 @@ describe('a second read never does more than a first read may', () => {
 });
 
 describe('a second read the engine refuses', () => {
+  it('ends that read only: the clip\'s other cut is still read, and a stop phrase in it stops the answer', async () => {
+    for (const failure of [new Error('no engine of your own'), Object.assign(new Error('the clip was not read in time'), { late: true })]) {
+      const { state, reader, reads } = setup();
+      reader.onClip(clip);
+      reads[0]!.say('Stadt', 'German');
+      await settle();
+      reads[1]!.refuse(failure);
+      await settle();
+      expect(asked(reads)).toEqual([undefined, 'en', undefined]);
+      expect(reads[2]!.clip).toEqual(soundOnly(clip, SOUND_VIEWS[1]!));
+      reads[2]!.say('Stop.', 'English');
+      await settle();
+      expect(state.stops).toEqual([{ view: 1 }]);
+      expect([reader.off, state.unread]).toEqual([false, 0]);
+      expect(reader.counts).toMatchObject({ clips: 1, read: 1, asked: 3, failed: 1, reread: 1, rereadStops: 0, stops: 1 });
+    }
+  });
+
+  it('is not asked for the other cut once the answer is over when it fails', async () => {
+    const { state, reader, reads } = setup();
+    reader.onClip(clip);
+    reads[0]!.say('Stadt', 'German');
+    await settle();
+    state.armed = false;
+    reads[1]!.refuse(new Error('no engine of your own'));
+    await settle();
+    expect(reads).toHaveLength(2);
+    expect(state.unread).toBe(0);
+  });
+
   it('is a failed read of a clip that was read: nobody is told it went unread, it is no refusal in a row, and the next clip is read', async () => {
     const { state, reader, reads } = setup();
     for (let n = 0; n < 4; n++) {
@@ -234,11 +287,14 @@ describe('a second read the engine refuses', () => {
       expect(reads.at(-1)!.language).toBe('en');
       reads.at(-1)!.refuse(new Error('no engine of your own'));
       await settle();
+      // The second cut, read as other words in English.
+      reads.at(-1)!.say('Hm.', 'English');
+      await settle();
     }
     // Each clip's first read was answered, so four refused second reads never put the word off.
-    expect(reads).toHaveLength(8);
+    expect(reads).toHaveLength(12);
     expect([reader.off, state.offs, state.unread, state.stops.length]).toEqual([false, 0, 0, 0]);
-    expect(reader.counts).toMatchObject({ clips: 4, read: 4, asked: 8, failed: 4, reread: 4, rereadStops: 0, wentOff: 0 });
+    expect(reader.counts).toMatchObject({ clips: 4, read: 4, asked: 12, failed: 4, reread: 4, rereadStops: 0, wentOff: 0 });
     // And the word still works.
     reader.onClip(clip);
     reads.at(-1)!.say('Stop.', 'English');
@@ -268,8 +324,12 @@ describe('a second read the engine refuses', () => {
       await settle();
     }
     reader.onClip(clip);
+    reads.at(-1)!.say('Hm.', 'English');
+    await settle();
+    // Its second cut the engine took for German, and the read of that as English is refused: the clip's last read.
     reads.at(-1)!.say('Stadt', 'German');
     await settle();
+    expect(reads.at(-1)!.language).toBe('en');
     reads.at(-1)!.refuse(new Error('no engine of your own'));
     await settle();
     expect([reader.off, state.offs, state.unread]).toEqual([false, 0, 2]);
