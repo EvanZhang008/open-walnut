@@ -198,8 +198,9 @@ html .wn-notice.wn-notice.is-row {
   min-height: 40px;
   padding: 4px 6px 4px 12px;
 }
-/* The head's parts stand in the row itself: the words, then the keys (the body), then the close. */
-.wn-notice.is-row > .wn-notice-head { display: contents; }
+/* The row has no head box (NoticeCard.tsx renders the head's parts as the card's own children, never
+   a head that draws no box in this form and one in the card's): the words, then the keys (the
+   body), then the close. */
 .wn-notice.is-row .wn-notice-open { flex: 0 1 auto; align-items: center; }
 .wn-notice.is-row .wn-notice-text { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 .wn-notice.is-row .wn-notice-top { flex: 0 1 auto; gap: 6px; }

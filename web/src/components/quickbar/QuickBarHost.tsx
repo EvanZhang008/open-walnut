@@ -5,7 +5,7 @@
  * state, so the app registers the same key for every app (its floating panel,
  * QuickBarPanelPage.tsx); while the app holds the key this listener never hears it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { taskPath } from '@/utils/task-path';
@@ -19,6 +19,9 @@ import { isQuickBarKey, isQuickBarSearchKey, isQuickBarVoiceKey, OPEN_QUICK_BAR_
 import type { OpenOptions } from './QuickBar';
 import type { QuickImage } from '@/api/quick';
 
+/** On <body> while the bar is open. */
+const QUICK_BAR_OPEN_CLASS = 'quick-bar-open';
+
 export function QuickBarHost() {
   const on = useExperimental('quick_bar');
   // The app keeps the key only while the switch is on, and drops it the moment it goes off.
@@ -31,6 +34,12 @@ function QuickBarOverlay() {
   const barRef = useRef<QuickBarHandle | null>(null);
   const navigate = useNavigate();
   const { receipts, send, resend, dismiss, withdraw, toggleOpen, pin } = useQuickReceipts();
+  // Open, the bar says so on <body>, in the commit that shows it: the covers keep their own layer
+  // under it then, the voice card up or not (overlay-family.css reads the class, not a `:has()`).
+  useLayoutEffect(() => {
+    document.body.classList.toggle(QUICK_BAR_OPEN_CLASS, open);
+    return () => { document.body.classList.remove(QUICK_BAR_OPEN_CLASS); };
+  }, [open]);
 
   const show = useLeanCallback((opts?: OpenOptions) => {
     // Shown and focused before the next key: words typed right after the key go into the bar,

@@ -70,7 +70,7 @@ export function PhoneConfirmSheet({
         onClick={() => { if (!busy) close(); }}
       />
       <div
-        className="phone-confirm-sheet"
+        className="phone-confirm-sheet wn-cover-part"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}

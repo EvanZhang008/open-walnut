@@ -68,13 +68,6 @@ const EXEMPT: Record<string, Record<string, { times: number; why: string }>> = {
   'styles/code-block.css': {
     '.session-panel-body .session-history > *': { times: 1, why: 'the code head\'s cover is pinned on the same rows of a chat: every direct child, whatever its name' },
   },
-  // On a phone, while the card that says voice is on is up, nothing right under a cover (a dialog's scrim, a viewer) is
-  // taller than the room left under the card's row: a panel that was would put its title and its close key under the
-  // card, where a microphone is open (styles/overlay-family.css says why on the rule). A list of names leaves that to
-  // whoever adds a dialog; the rule stands in the phone's media query, under a `:has()` that holds only while the card is up.
-  'styles/overlay-family.css': {
-    'html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) > *': { times: 1, why: 'the room left under the voice card\'s row caps what stands right under a cover: every direct child, whatever its name' },
-  },
 }
 
 /**

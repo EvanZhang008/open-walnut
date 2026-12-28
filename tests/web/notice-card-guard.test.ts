@@ -197,6 +197,13 @@ describe('one notification system', () => {
     expect(css).toMatch(/\.wn-notice\.is-row \.wn-notice-text \{[^}]*flex-wrap: wrap;/);
     expect(css).not.toMatch(/\.wn-notice\.is-row \.wn-notice-line(?:\.is-wrap)? \{[^}]*(?:nowrap|text-overflow|display: none)/);
     expect(css).toMatch(/\.wn-notice\.is-row > \.wn-notice-body \{[^}]*flex: none;/);
+    // The row has no head box: its words and its close are the card's own children, beside its
+    // keys. Never a head that is `display: contents` in this form and a box in the card's
+    // (display-contents-ratchet.test.ts says what that shape did, 2026-12-19).
+    expect(card).toContain('{hasHead && (p.row ? headParts : <div className="wn-notice-head">{headParts}</div>)}');
+    expect(css).not.toMatch(/display:\s*contents/);
+    expect(css).toMatch(/\n\.wn-notice\.is-row \.wn-notice-open \{ flex: 0 1 auto; align-items: center; \}/);
+    expect(css).toMatch(/\n\.wn-notice\.is-row \.wn-notice-end \{ order: 2; margin: 0; \}/);
     // On the phone it spans the stack under a light shadow, not the card's own, and is a finger
     // tall: its keys' 44px targets stand inside it (2026-12-28: Back and Turn off took a 28px tap).
     expect(css).toMatch(/@media \(max-width: 768px\), \(pointer: coarse\) and \(max-height: 500px\) \{\s*html \.wn-notice\.wn-notice\.is-row \{ width: 100%; min-height: 44px; box-shadow: inset 0 1px 0 var\(--glass-frost-highlight\), var\(--shadow-md\); \}/);

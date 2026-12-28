@@ -164,6 +164,18 @@ export function NoticeCard(p: NoticeCardProps) {
   );
   const hasHead = !!(p.avatar || p.who !== undefined || p.status || p.meta || p.line || p.end || p.onClose);
   const close = p.onClose && <NoticeClose onClose={p.onClose} label={p.closeLabel} testId={p.closeTestId} />;
+  const headParts = (
+    <>
+      {p.onOpen ? (
+        <button type="button" className={cx('wn-notice-open', p.parts?.open)} onClick={p.onOpen} title={p.openTitle} aria-expanded={p.expanded}>
+          {words}
+        </button>
+      ) : (
+        <span className={cx('wn-notice-open', p.parts?.open)}>{words}</span>
+      )}
+      {(p.end || close) && <span className="wn-notice-end">{p.end}{close}</span>}
+    </>
+  );
   return (
     <div
       ref={p.cardRef}
@@ -181,18 +193,9 @@ export function NoticeCard(p: NoticeCardProps) {
       {...p.handlers}
       {...dataAttrs}
     >
-      {hasHead && (
-        <div className="wn-notice-head">
-          {p.onOpen ? (
-            <button type="button" className={cx('wn-notice-open', p.parts?.open)} onClick={p.onOpen} title={p.openTitle} aria-expanded={p.expanded}>
-              {words}
-            </button>
-          ) : (
-            <span className={cx('wn-notice-open', p.parts?.open)}>{words}</span>
-          )}
-          {(p.end || close) && <span className="wn-notice-end">{p.end}{close}</span>}
-        </div>
-      )}
+      {/* The row has no head box: its words and its close stand in the card's own row, beside the
+          notice's keys (the body), in the order notice-card.css gives them. */}
+      {hasHead && (p.row ? headParts : <div className="wn-notice-head">{headParts}</div>)}
       {/* With a head, the notice's own content sits under its words; with none (a form that lays
           itself out, as an approval card does), it is the card's whole content. */}
       {hasHead ? (p.children !== undefined && p.children !== null && p.children !== false && (

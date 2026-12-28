@@ -59,7 +59,7 @@ export function MailAttachmentViewer({ open, onClose }: { open: OpenAttachment; 
       // A portal still bubbles React events to the reader behind it; nothing there may see these.
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="mail-attachment-viewer-bar" ref={barRef} data-fit-header="" onClick={(event) => event.stopPropagation()}>
+      <div className="mail-attachment-viewer-bar wn-cover-part" ref={barRef} data-fit-header="" onClick={(event) => event.stopPropagation()}>
         <span className="mail-attachment-viewer-name" data-fit-title="">{name}</span>
         {attachment.bytes ? <span className="mail-attachment-viewer-size" data-fit-sub="">{formatSize(attachment.bytes)}</span> : null}
         {status && (
@@ -97,7 +97,7 @@ export function MailAttachmentViewer({ open, onClose }: { open: OpenAttachment; 
         <HeaderFitMore testId="mail-attachment-more" />
         <FitButton icon={ICON_CLOSE} label="Close" keep className="mail-attachment-viewer-btn" data-testid="mail-attachment-close" onClick={onClose} />
       </div>
-      <div className="mail-attachment-viewer-body" onClick={(event) => { if (kind === 'pdf') event.stopPropagation(); }}>
+      <div className="mail-attachment-viewer-body wn-cover-part" onClick={(event) => { if (kind === 'pdf') event.stopPropagation(); }}>
         {kind === 'pdf' ? (
           <div className="mail-attachment-viewer-pdf" data-testid="mail-attachment-pdf">
             <PdfPreview url={url} label={`mail attachment ${attachment.id}`} />

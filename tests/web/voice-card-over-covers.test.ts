@@ -45,7 +45,7 @@ function layerOf(value: string): number | null {
 const subjectClasses = (selector: string) => (selector.trim().split(/[\s>+~]+/).at(-1)!.match(/\.[\w-]+/g) ?? []).map((c) => c.slice(1))
 
 /** The rule that steps the covers down, as written. */
-const WHILE_CARD_UP = "body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true'])))"
+const WHILE_CARD_UP = 'body:where(.voice-card-up):where(:not(.quick-bar-open))'
 const STEPS_DOWN = `${WHILE_CARD_UP} :is(.wn-scrim, .wn-cover, .dialog-resize-layer) {\n  z-index: var(--z-cover-under-notice);\n}`
 
 /** Heavier than the rule that steps the covers down: `a` wins over it whatever the order of the sheets. */
@@ -67,6 +67,19 @@ const marked = (mark: string) => new Set(walk(SRC, ['.tsx']).map((file) => fs.re
   elements(src).map((el) => className(el.attrs)).filter((cls) => has(cls, mark)).flatMap((cls) => cls.match(/[a-z][\w]*(?:-[\w-]+)+/g) ?? [])))
 const scrimClasses = marked('wn-scrim')
 const coverClasses = marked('wn-cover')
+
+/**
+ * What the room under the phone's row caps, as the rule names it: a family dialog, or a part that
+ * says so. At no weight, as the `> *` it was until 2026-12-28 (css-whole-subtree-names-ratchet.test.ts:
+ * with `> *` a change of wn-scrim or wn-cover on an element styled everything under it again).
+ */
+const PARTS = ':where(.wn-dialog, .wn-cover-part)'
+/** An element right under a cover that the room does not cap, and why. */
+const NOT_CAPPED: Record<string, string> = {
+  'phone-confirm-sheet-backdrop': 'a sheet\'s dimming key: it covers the whole cover, the border too, by the rule of its own (read below)',
+}
+/** A component right under a cover that draws nothing: it only closes the cover on Escape. */
+const DRAWS_NOTHING = ['PlanModalEscape', 'TerminalModalEscape', 'PaletteModal']
 
 /** A layer at or over the card's that is neither a menu, a tooltip nor a cover, and why it may stand there. */
 const OVER_THE_CARD: Record<string, string> = {
@@ -105,9 +118,29 @@ describe('the voice card over every cover', () => {
     // they stood over the card): they step down by a heavier rule of the same kind.
     expect(read('web/src/components/drawing/drawing-workspace.css')).toContain('\n.excalidraw-modal-container { z-index: 10040 !important; }')
     expect(family).toContain(`${WHILE_CARD_UP} > .excalidraw-modal-container {\n  z-index: var(--z-cover-under-notice) !important;\n}`)
-    // Told by the card's own slot, so the step ends the moment the card goes, whatever the stack's class says.
+  })
+
+  it('both states are a class on <body> that the app sets, never a :has() over the page', () => {
+    // 2026-12-28: `body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice))` before a
+    // cover anywhere below made WebKit walk the document for each cover that came or went
+    // (css-has-invalidation-ratchet.test.ts, shape 4). The block's one :has() left stands on the
+    // element it styles (a menu before a cover, among <body>'s children).
+    const block = family.slice(family.indexOf(STEPS_DOWN), family.indexOf('\nhtml .wn-dialog-head {'))
+    const selectors = scanCss('overlay-family.css', block).flatMap((d) => d.selectors)
+    expect(selectors.length).toBeGreaterThan(5)
+    expect([...new Set(selectors.filter((sel) => sel.includes(':has(')))]).toEqual([`${WHILE_CARD_UP} > .wn-overlay:where(:has(~ :is(.wn-scrim, .wn-cover)))`])
+    // Told by the card's own slot, in the stack's one look at the page: on with the card, and off
+    // in the task its slot leaves in, so no cover stays a layer down after it.
+    const stack = read('web/src/components/common/corner-stack.tsx')
     expect(read('web/src/components/sessions/VoiceElsewhereCard.tsx')).toContain('<CornerSlot order={CORNER_ORDER.voice} className="corner-slot-voice">')
-    expect(read('web/src/components/quickbar/QuickBarHost.tsx')).toContain("<div className=\"qb-layer\" data-open={open ? 'true' : 'false'}>")
+    expect(stack).toContain("const VOICE_CARD_UP_CLASS = 'voice-card-up';")
+    expect(stack).toMatch(/const voiceUp = !!stack\.querySelector\('\.corner-slot-voice > \*'\);\n[^\n]*\n(?: *\/\/[^\n]*\n)* *document\.body\.classList\.toggle\(VOICE_CARD_UP_CLASS, voiceUp\);/)
+    expect(stack).toContain('useLayoutEffect(() => () => { queueMicrotask(sync); }, []);')
+    // The quick bar says it is open in the commit that shows it, and takes it back when it goes.
+    const bar = read('web/src/components/quickbar/QuickBarHost.tsx')
+    expect(bar).toContain("<div className=\"qb-layer\" data-open={open ? 'true' : 'false'}>")
+    expect(bar).toContain("const QUICK_BAR_OPEN_CLASS = 'quick-bar-open';")
+    expect(bar).toMatch(/useLayoutEffect\(\(\) => \{\n *document\.body\.classList\.toggle\(QUICK_BAR_OPEN_CLASS, open\);\n *return \(\) => \{ document\.body\.classList\.remove\(QUICK_BAR_OPEN_CLASS\); \};\n *\}, \[open\]\);/)
   })
 
   it('the viewers and sheets with a ground of their own are marked as covers', () => {
@@ -175,12 +208,12 @@ describe('the voice card over every cover', () => {
     // under the card. The cover still lies over the whole window; the bar's and the row's height
     // is a clear border at its top.
     const PHONE = '@media (max-width: 768px), (pointer: coarse) and (max-height: 500px)'
-    const UP = 'html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover)'
+    const UP = 'html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover)'
     const phone = scanCss('overlay-family.css', family).filter((d) => d.atRules.includes(PHONE))
     const of = (selector: string, prop: string) => phone.find((d) => d.prop === prop && d.selectors.length === 1 && d.selectors[0] === selector)?.value
     expect(of(UP, 'border-top')).toBe('var(--phone-topbar-h) solid transparent')
     expect(of(UP, 'background-clip')).toBe('border-box')
-    expect(of(`${UP} > *`, 'max-height')).toBe('min(var(--cover-cap, 100%), 100%) !important')
+    expect(of(`${UP} > ${PARTS}`, 'max-height')).toBe('min(var(--cover-cap, 100%), 100%) !important')
     // A sheet's dimming child (a key that closes it) covers the whole cover, the border too: the
     // bar and the row stayed bright over a confirm sheet, and a tap there closed nothing.
     expect(read('web/src/styles/phone-layout.css')).toMatch(/\n\.phone-confirm-sheet-backdrop \{\s*position: absolute;\s*inset: 0;/)
@@ -209,7 +242,7 @@ describe('the voice card over every cover', () => {
     // and the one rule takes the lesser. Read here: every panel the sources put right under a
     // cover, and each max-height of its own.
     const PHONE = '@media (max-width: 768px), (pointer: coarse) and (max-height: 500px)'
-    const UP = 'html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover)'
+    const UP = 'html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover)'
     const up = scanCss('overlay-family.css', family).filter((d) => d.atRules.includes(PHONE) && d.selectors.join() === UP)
     // A cap said by the panel this cover stands in is not this cover's panel's.
     expect(up.find((d) => d.prop === '--cover-cap')?.value).toBe('initial')
@@ -245,6 +278,45 @@ describe('the voice card over every cover', () => {
     }
     const saying = new Set(said.flatMap((d) => d.selectors))
     for (const selector of ['.notes-popup-container', '.plan-popup-container', '.lightbox-image']) expect([...saying], selector).toContain(selector)
+  })
+
+  it('everything the sources put right under a cover is a family dialog or says wn-cover-part: the room caps it', () => {
+    // The rule names what it caps, so a panel with neither class would keep its own height and put
+    // its title and close key under the row again. Read: every element written right under an
+    // element marked wn-scrim or wn-cover.
+    const loose: string[] = []
+    const seen = { notCapped: new Set<string>(), nothing: new Set<string>() }
+    let covers = 0
+    for (const file of walk(SRC, ['.tsx'])) {
+      const src = fs.readFileSync(file, 'utf8')
+      if (/\.test\.tsx$/.test(file) || !/wn-scrim|wn-cover/.test(src)) continue
+      for (const el of elements(src).filter((e) => has(className(e.attrs), 'wn-scrim') || has(className(e.attrs), 'wn-cover'))) {
+        covers++
+        for (const kid of el.kids) {
+          const cls = className(kid.attrs)
+          if (/^[A-Z]/.test(kid.name)) {
+            if (DRAWS_NOTHING.includes(kid.name)) seen.nothing.add(kid.name)
+            else loose.push(`${path.relative(ROOT, file)}:${kid.line} <${kid.name}>`)
+            continue
+          }
+          const named = Object.keys(NOT_CAPPED).find((name) => has(cls, name))
+          if (named) seen.notCapped.add(named)
+          else if (!has(cls, 'wn-dialog') && !has(cls, 'wn-cover-part')) loose.push(`${path.relative(ROOT, file)}:${kid.line} <${kid.name} className=${cls}>`)
+        }
+      }
+    }
+    expect(covers).toBeGreaterThan(40)
+    expect(loose, 'what stands right under a cover is a family dialog (wn-dialog) or carries wn-cover-part; a component there that draws a box puts the class on that box and is checked here by name').toEqual([])
+    // No stale entry.
+    expect([...seen.notCapped].sort()).toEqual(Object.keys(NOT_CAPPED).sort())
+    expect([...seen.nothing].sort()).toEqual([...DRAWS_NOTHING].sort())
+    for (const name of DRAWS_NOTHING) {
+      const owner = walk(SRC, ['.tsx']).map((file) => fs.readFileSync(file, 'utf8')).find((src) => src.includes(`function ${name}(`))
+      expect(owner, name).toMatch(new RegExp(`function ${name}\\([^\\n]*\\n[^\\n]*\\n {2}return null;\\n\\}`))
+    }
+    // The two parts written as a value, which the scan above does not see under their cover.
+    expect(read('web/src/components/notes/NoteZoom.tsx')).toContain('className={`lightbox-image wn-cover-part${')
+    expect(read('web/src/components/sessions/SessionTerminal.tsx')).toContain("className={`session-terminal-panel${embedded ? ' session-terminal-panel-embedded' : ' wn-dialog'}")
   })
 
   it('the card keeps one ground over a page, a mask or a dark viewer: the glass\'s tint on the page\'s ground, nothing showing through', () => {

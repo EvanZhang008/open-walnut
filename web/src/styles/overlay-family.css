@@ -334,9 +334,8 @@ html .wn-scrim {
 /* ── Covers under the card that says voice is on ──
    A cover lies over the whole window with a ground of its own: a dialog's scrim (wn-scrim), and a
    viewer or a sheet that draws its own ground (wn-cover: a picture shown large, a mail attachment
-   opened in Walnut, the phone's confirm sheet). While the voice card is up (its slot is in the
-   notice stack, corner-stack.tsx keeps-voice) every cover, with the resize edges of its dialog,
-   stands one layer under the stack: the card says a microphone is open and holds the key that
+   opened in Walnut, the phone's confirm sheet). While the voice card is up every cover, with the
+   resize edges of its dialog, stands one layer under the stack: the card says a microphone is open and holds the key that
    turns it off, so no mask may dim it or take its presses (2026-12-27: a dialog dimmed it, the
    picture viewer and a mail attachment painted over it). The covers keep their order among
    themselves, the one opened last on top, and menus still open over the card and over them.
@@ -344,18 +343,22 @@ html .wn-scrim {
    One rule for the kind: a new cover takes wn-scrim or wn-cover, never a layer of its own
    (tests/web/voice-card-over-covers.test.ts names every layer at or over the card's).
    The weight is one class, as the scrim's own rule above: a scrim that names its layer with two
-   (a plugin's dialog, under the stack already) keeps it. */
-body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) :is(.wn-scrim, .wn-cover, .dialog-resize-layer) {
+   (a plugin's dialog, under the stack already) keeps it.
+   Both states are a class on <body>, never a `:has()` over the page, which WebKit answers by
+   walking the document each time a cover comes or goes: voice-card-up, which the stack puts there
+   with its own keeps-voice and takes off in the task the card leaves in (corner-stack.tsx sync),
+   and quick-bar-open (QuickBarHost.tsx). */
+body:where(.voice-card-up):where(:not(.quick-bar-open)) :is(.wn-scrim, .wn-cover, .dialog-resize-layer) {
   z-index: var(--z-cover-under-notice);
 }
 /* A menu left open under a cover that opened after it stays under that cover (the family's order). */
-body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) > .wn-overlay:where(:has(~ :is(.wn-scrim, .wn-cover))) {
+body:where(.voice-card-up):where(:not(.quick-bar-open)) > .wn-overlay:where(:has(~ :is(.wn-scrim, .wn-cover))) {
   z-index: var(--z-cover-under-notice) !important;
 }
 /* The drawing editor's own dialogs (Help, Clear canvas: the library appends them to <body> and
    drawing-workspace.css names their layer with !important) are covers too: under the card, and
    still over the dialog the editor stands in, which stepped down with them and comes first in <body>. */
-body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) > .excalidraw-modal-container {
+body:where(.voice-card-up):where(:not(.quick-bar-open)) > .excalidraw-modal-container {
   z-index: var(--z-cover-under-notice) !important;
 }
 
@@ -371,21 +374,25 @@ body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:h
    with a smaller cap says it as --cover-cap and takes its max-height from that; here it is the
    lesser of that and the room. One rule, and it can only limit: a panel that says no cap gets the
    room, as before. tests/web/voice-card-over-covers.test.ts fails on a panel under a cover whose
-   cap is neither the window less a margin nor said this way. */
+   cap is neither the window less a margin nor said this way.
+   The rule names what it caps, at the weight of the `> *` it was: a change of wn-scrim or wn-cover
+   on an element then looks for these two classes under it, where `> *` left Chromium nothing to
+   look for and it styled the whole subtree again. What stands right under a cover is a family
+   dialog (wn-dialog) or says wn-cover-part; the same test fails on one that is neither. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) {
+  html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) {
     border-top: var(--phone-topbar-h) solid transparent;
     background-clip: border-box;
     /* Only a cap its own panel says: never one of the panel this cover stands in. */
     --cover-cap: initial;
   }
-  html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) > * {
+  html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) > :where(.wn-dialog, .wn-cover-part) {
     max-height: min(var(--cover-cap, 100%), 100%) !important;
   }
   /* A sheet that dims by a child of its own (the phone's confirm and status sheets: a key that
      closes the sheet, over the whole cover) is dimmed whole: the child reaches up over the border,
      or the bar and the row stayed bright and a tap there closed nothing (2026-12-28). */
-  html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) > .phone-confirm-sheet-backdrop {
+  html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) > .phone-confirm-sheet-backdrop {
     top: calc(-1 * var(--phone-topbar-h));
     max-height: none !important;
   }

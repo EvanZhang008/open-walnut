@@ -59,6 +59,8 @@ export const CORNER_ORDER = {
 } as const;
 
 const STACK_CLASS = 'corner-stack';
+/** On <body> while the card that says voice is on is up (sync). */
+const VOICE_CARD_UP_CLASS = 'voice-card-up';
 
 /** What the stack knows that its notices draw by: crowded (short forms), whether the open
  *  notification center lists the approvals (the approval card steps aside for it), whether a
@@ -147,6 +149,10 @@ function sync(): void {
   // (corner-stack.css keeps-voice), at the rail when there is no room beside the center.
   const voiceUp = !!stack.querySelector('.corner-slot-voice > *');
   stack.classList.toggle('keeps-voice', voiceUp);
+  // Said on <body> too: the rules that put every cover under the card read this class
+  // (overlay-family.css), not a `:has()` over the page. Off in the task the card leaves in
+  // (CornerSlot's last effect), so no cover stays a layer down after it.
+  document.body.classList.toggle(VOICE_CARD_UP_CLASS, voiceUp);
   const from = centerOpen && noRoom && voiceUp ? railRight : beside;
   if (from > 0) stack.style.setProperty('--corner-stack-rail', `${from}px`);
   else stack.style.removeProperty('--corner-stack-rail');

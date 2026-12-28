@@ -101,7 +101,7 @@ export function NoteZoom({ src, alt, caption, onClose }: NoteZoomProps) {
 
   const picture = (
     <img
-      className={`lightbox-image${size.fill ? (filled ? ' lightbox-image--filled' : ' lightbox-image--fillable') : ''}`}
+      className={`lightbox-image wn-cover-part${size.fill ? (filled ? ' lightbox-image--filled' : ' lightbox-image--fillable') : ''}`}
       src={src}
       alt={alt || 'Image preview'}
       title={size.fill ? (filled ? 'Show the whole picture' : 'Fill the width') : undefined}
@@ -113,9 +113,9 @@ export function NoteZoom({ src, alt, caption, onClose }: NoteZoomProps) {
 
   return createPortal(
     <div ref={overlayRef} className={filled ? 'lightbox-overlay lightbox-overlay--scroll wn-cover' : 'lightbox-overlay wn-cover'} role="dialog" aria-modal="true" aria-label="Image preview" onClick={close}>
-      <button ref={closeRef} className="lightbox-close" onClick={close} aria-label="Close image preview">{ICON_CROSS}</button>
-      {filled ? <div className="lightbox-scroll">{picture}</div> : picture}
-      {caption && <div className="lightbox-caption" onClick={(e) => e.stopPropagation()}>{caption}</div>}
+      <button ref={closeRef} className="lightbox-close wn-cover-part" onClick={close} aria-label="Close image preview">{ICON_CROSS}</button>
+      {filled ? <div className="lightbox-scroll wn-cover-part">{picture}</div> : picture}
+      {caption && <div className="lightbox-caption wn-cover-part" onClick={(e) => e.stopPropagation()}>{caption}</div>}
     </div>,
     document.body,
   );
