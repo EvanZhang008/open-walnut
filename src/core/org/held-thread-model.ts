@@ -95,6 +95,8 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     const ended = { ...(over ? itemOver(cur, kind, (r) => ({ ...wasAsked(r, at), ...(why ? { voidWhy: why } : {}) })) : cur), [kind]: { ...mark, done: true } } as OrgThread;
     // The line Walnut opened it with said it waits for his pick (its time is the card's own): it goes; one its node wrote since stays.
     if (ended.latest_at === cur.createdAt) { delete ended.latest; delete ended.latest_at; delete ended.latestSaid; delete ended.latestCut; }
+    // His own act on it ends his Snooze, wherever the card stood: a line that said wip kept it asleep over an answer he had not read (2026-12-28).
+    if (outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim)) delete ended.snoozed;
     return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);
   }
   // The experiment going off closes it, his watch and all: it opens again when it comes back.

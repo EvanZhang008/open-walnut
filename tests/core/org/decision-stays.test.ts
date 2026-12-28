@@ -596,6 +596,19 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect([(await waits()).head, (await thread()).snoozed]).toEqual(['read', undefined])
     })
 
+    it.each<[string, () => Promise<unknown>, () => Promise<unknown>, boolean]>([
+      ['the letter', () => opens(LETTER, false), () => endsItem('letter', PRESSED), true],
+      ['the Board', () => opens(BOARD, false), () => endsItem('choice', PRESSED), true],
+      ['the card', async () => { await put([answered(false)]); await ask() }, () => pickOn(ID), true],
+      ['the letter, withdrawn by its task', () => opens(LETTER, false), () => endsItem('letter', GONE), false],
+    ])('put aside after a line that said wip, his press wakes the card, and only his: %s', async (_where, asked, ends, wakes) => {
+      await asked(); await node({ state: 'working', reply: 'I am filling the bed.' })
+      await patchThread(N, ID, { snooze: '2d' } as never, 'human')
+      expect((await waits()).head).toBe('wait')
+      await ends()
+      expect([(await waits()).head, !!(await thread()).snoozed]).toEqual(wakes ? ['read', false] : ['wait', true])
+    })
+
     it('a letter that is only gone was decided by nobody: its question is the card\'s own then, and his chat words the agent quotes end it', async () => {
       await opens(LETTER); await node({ state: 'working', reply: 'I am filling the bed.' })
       await writeThreadsFor(N, (cur) => ({ file: settleLetterThread(cur, ID, { kind: 'moot', words: 'It was withdrawn.' } as never, new Date().toISOString())!.file, out: null }))
