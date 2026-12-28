@@ -276,4 +276,19 @@ final class VoiceBesideTests: XCTestCase {
         let both = [row("u1", "user", "qm-1"), row("u2", "user", "qm-2"), row("s1", "aside"), row("s2", "aside")]
         XCTAssertEqual(ids(both), ["u1", "u2", "s1", "s2"])
     }
+
+    /// Both went into the session as one line: the page shows them as two, and no "System" card.
+    func testHisMessageAndTheWordsBesideItInOneLineAreTwoRows() {
+        let note = #"<walnut-message kind="notification" from="Walnut" outcome="said-aloud" note="your own words, as your answer to &quot;How far&quot;">"#
+        var line = row("u1", "user", "qm-1")
+        line.text = "How far is it\n\n\(note)\nAbout two minutes more.\n</walnut-message>"
+        let shown = SaidBeside.placed([], in: [row("a", "assistant"), line, row("b", "assistant")])
+        XCTAssertEqual(shown.map(\.id), ["a", "u1", "u1-aside", "b"])
+        XCTAssertEqual(shown.map(\.role), ["assistant", "user", "aside", "assistant"])
+        XCTAssertEqual(shown[1].text, "How far is it")
+        XCTAssertEqual(shown[2].text, "About two minutes more.")
+        let said = [SaidBeside(words: "About two minutes more.", bubbleID: "pending-1", messageID: "qm-1", createdAt: "2026-12-28T10:00:01Z")]
+        XCTAssertEqual(SaidBeside.placed(said, in: [line]).map(\.id), ["u1", "u1-aside"])
+        XCTAssertEqual(SaidBeside.notIn([line], said), [])
+    }
 }
