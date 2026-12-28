@@ -90,7 +90,8 @@ const EXITS: Record<string, { threads: () => OrgThread[]; held: TakenHeld | null
   'closed.merged': { threads: () => [closed({ how: 'dropped' }), card({ id: 'th-c0ffee02', reply_by: 'human', by: 'human' })], held: 'carried' },
   'movedTo:carried there': { threads: () => [card({ closed: { how: 'dropped', at: LATER, by: 'agent', told: true } as never, movedTo: { task: 'task-lead', title: 'Garden lead', at: LATER, by: 'agent' } as never })], held: 'moved' },
   'snoozed.by:human': { threads: () => [card({ snoozed: { until: future, at: LATER, by: 'human' } })], held: 'carried' },
-  'snoozed.by:agent': { threads: () => [card({ snoozed: { until: future, at: LATER, by: `task:${TASK}` } })], held: null },
+  // An agent's snooze puts no question of his aside: the card asks him all the while, so nothing asks it again.
+  'snoozed.by:agent': { threads: () => [card({ snoozed: { until: future, at: LATER, by: `task:${TASK}` } })], held: 'carried' },
   // Replaced by the task's own new card (supersedes): that card asks him in its place.
   'replaced by its new card': { threads: () => [replacedCard(), newCard()], held: 'replaced' },
   'replaced, stepped aside open': { threads: () => [replacedCard(true), newCard()], held: 'replaced' },

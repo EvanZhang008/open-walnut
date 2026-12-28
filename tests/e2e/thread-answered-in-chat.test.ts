@@ -365,7 +365,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a d
       const words = `wait for monday to look at the trellis${N}`, until = later(3 * DAY)
       await saysInChat(words)
       // Without his words it is the agent's own wait: written, the card stays with him, and the answer says how it would go.
-      const own = await op('thread_update', { id, state: 'snoozed', snooze: until })
+      const own = await op('thread_update', { id, snooze: until })
       expect(own.ok, told(own)).toBe(true)
       expect(told(own)).toContain('stays under Needs you'); expect(told(own)).toContain('user_words')
       await asksOn(id)

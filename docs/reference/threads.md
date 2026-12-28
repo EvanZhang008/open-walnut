@@ -3096,7 +3096,7 @@ unread stayed under Waiting with nobody told.
   unread are none, nor is a letter or Board choice another task answered for him, nor a state alone: done with no new words leaves it, and a done line closes no card he put aside (2026-12-28: `needs="nothing"` closed it, and it never came back; the agent is told until when it is aside). The snooze is taken off the card, so nothing is due at its old time. A wait the node set stays on the card,
   which shows him what he has to read over it.
 - **Only his own snooze puts a question of his aside** (`snoozedNow`, 2026-12-26): a wait a session or Walnut set hides
-  neither the task's question on the card nor a decision a write left open. The card Walnut opens for a task's question waits
+  neither the card's own question while it waits on him, nor the task's question on it, nor a decision a write left open. The card Walnut opens for a task's question waits
   on him, so it gets no default wait, and one given before ends with nobody woken. (Such a card is stored `pending`: Walnut's
   4 h wait hid the question a minute after it was asked, and a longer one followed each that ended.)
 - **His words are his own snooze too** (`snooze-said.ts`, 2026-12-27): he wrote "wait for Monday to review it", and the agent's

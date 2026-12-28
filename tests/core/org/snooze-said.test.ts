@@ -11,7 +11,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-snooze-sa
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
-import { snoozeSaid, SNOOZE_WORDS_MS } from '../../../src/core/org/snooze-said.js'
+import { snoozedNow, staysToRead } from '../../../src/core/org/thread-view.js'
+import { snoozeSaid, snoozeStandsNote, SNOOZE_WORDS_MS } from '../../../src/core/org/snooze-said.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads } from '../../../src/core/org/threads-store.js'
@@ -58,6 +59,17 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a s
     clock(31); expect((await onHisWords(id, 600, 30))!.until).toBe(at(600))
     // Its time came: the same words are over.
     clock(601); await spent(30)
+  })
+
+  it('an agent\'s own snooze hides no decision on a card with nothing else for him to read; it still stands to wake the agent', async () => {
+    // A card of its own: an answer he has not read would keep it in his sight by itself.
+    id = (await fileThreadMessage(N, { text: 'Which wood for the posts?', via: 'chat', at: at(10) } as never)).thread.id
+    clock(11); await patchThread(N, id, { state: 'needs', title: 'Posts', ask: 'Oak or pine?', reply: 'Oak or pine for the posts?', options: [{ label: 'Oak' }, { label: 'Pine' }], user_kind: 'user_own', user_kind_why: 'He asked to choose the wood himself.' } as never, BY)
+    expect(staysToRead(await card(id), Date.now()), 'only the question is left').toBe(false)
+    clock(12); const t = await patchThread(N, id, { snooze: at(300) }, BY)
+    expect([t.snoozed!.by, snoozedNow(t, Date.now()), snoozeStandsNote(t, { snooze: at(300) }, BY)]).toEqual([BY, false, expect.stringContaining('stays under Needs you')])
+    clock(13); await press(id, { snooze: at(300) })
+    expect(snoozedNow(await card(id), Date.now()), 'his own does').toBe(true)
   })
 
   it('his Undo takes it back to what stood before', async () => {

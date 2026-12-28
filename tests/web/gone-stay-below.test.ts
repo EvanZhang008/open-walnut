@@ -119,11 +119,12 @@ describe('a card of a task below that left the list', () => {
     }
   })
 
-  it('snoozed by another task and taken back by his Unsnooze, it is never out of the list: greyed till the list has its row, then live', async () => {
+  it('its question taken back and snoozed by another task, then taken back by his Unsnooze, it is never out of the list: greyed till the list has its row, then live', async () => {
     // A decision: what a lead's list lists a thread of a task below for.
     const ASKS = { ...BELOW, state: 'needs', needsAt: iso(-5), ask: 'Which side do we trim first?' } as unknown as Thread
     await serve([ASKS, PEAS])
-    reads.set(BELOW.id, { ...ASKS, snoozed: { until: iso(4000), at: iso(1), by: 'task:seeds-1' } })
+    // Asking him still, it would stay in his sight: only his own snooze puts a question of his aside (thread-view.ts snoozedNow).
+    reads.set(BELOW.id, { ...BELOW, state: 'pending', snoozed: { until: iso(4000), at: iso(1), by: 'task:seeds-1' } })
     await serve([PEAS])
     expect(greyed()).toBe(true)
     await act(async () => { takeBack!(BELOW.id) })

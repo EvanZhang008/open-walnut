@@ -34,6 +34,9 @@ describe('a place asks what he answered', () => {
   it('when it keeps that question open after a plain reply', () => {
     expect(asksWhatHeSaid(card(kept()), said())).toMatchObject({ ask: ASK, askId: ID })
   })
+  it.each(['task:shed', 'human'])('put aside by %s: a snooze takes no question away', (by) => {
+    expect(asksWhatHeSaid(card({ snoozed: { until: '2099-01-01T00:00:00.000Z', by, at: T(5) } }), said())?.id).toBe('th-00000000000a')
+  })
 })
 
 describe('a place does not ask what he answered', () => {
@@ -50,7 +53,6 @@ describe('a place does not ask what he answered', () => {
     ['one id over a choice less', card({ options: picks('Yes') }), said()],
     ['an answer too old to say its choices', card(), said({ options: undefined })],
     ['asked again after his answer', card({ needsAt: T(20) }), said()],
-    ['put aside by an agent', card({ snoozed: { until: '2099-01-01T00:00:00.000Z', by: 'task:shed', at: T(5) } }), said()],
     ['closed', card({ closed: { at: T(5), how: 'acked', by: 'human' } }), said()],
     ['a pointer to another task\'s question', card({ askOwner: { task: 'hedge', at: T(1), by: 'human' } }), said()],
   ] as const)('%s', (_what, t, s) => { expect(asksWhatHeSaid(t, s)).toBeNull() })

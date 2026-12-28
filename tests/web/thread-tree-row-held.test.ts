@@ -127,7 +127,8 @@ describe('a row of the Tree says what its card says for every kind of stay', () 
 const SOON = new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString()
 const WENT: Array<[string, OrgThread, string | null]> = [
   ['closed', { ...ROW, closed: { how: 'acked', at: at(590), by: 'task:t-other' } } as OrgThread, 'Reopen'],
-  ['snoozed', { ...ROW, snoozed: { until: SOON, at: at(590), by: 'task:t-other' } } as OrgThread, 'Unsnooze'],
+  // Its question taken back first: asking him still, no snooze but his own takes it away (thread-view.ts snoozedNow).
+  ['snoozed', { ...ROW, state: 'pending', ask: undefined, options: undefined, snoozed: { until: SOON, at: at(590), by: 'task:t-other' } } as OrgThread, 'Unsnooze'],
   ['merged', { ...ROW, closed: { how: 'acked', at: at(590), by: 'task:t-other' }, mergedInto: { id: OTHER.id, title: OTHER.title, at: at(590), by: 'task:t-other' } } as OrgThread, null],
   ['moved', { ...ROW, closed: { how: 'acked', at: at(590), by: 'task:t-other' }, movedTo: { task: 't-beside', title: 'Print shop', at: at(590), by: 'task:t-other' } } as unknown as OrgThread, null],
 ]
