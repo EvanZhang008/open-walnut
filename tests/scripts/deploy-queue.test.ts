@@ -552,7 +552,10 @@ describe.concurrent('the deploy queue', () => {
       await until(() => fs.existsSync(path.join(f.queue, 'in-use')), 20_000, 'the in-use wait')
       const second = commit(f, 'second')
       const c2 = call(f, { ...knobs, WALNUT_DEPLOY_MAC_IDLE_TEST: idle })
-      await sleep(4_000)
+      // The runner writes the time it holds to at each look: a look past the gaps of 1 and 2 s still holds to the 15 min.
+      const nextAt = path.join(f.queue, 'next-at'), past = Date.now() + 3_000
+      await until(() => fs.existsSync(nextAt) && fs.statSync(nextAt).mtimeMs > past, 30_000, 'a look of the runner past the shorter gaps')
+      expect(Number(fs.readFileSync(nextAt, 'utf8'))).toBeGreaterThan(past / 1000 + 800)
       expect(deploys(f)).toEqual([])
       expect(runnerLog(f)).toMatch(/someone works at this Mac, 0 min ago.*at most one restart per 15 min/)
       at(f, 601)
