@@ -55,7 +55,7 @@ describe('a line naming a merged thread never writes the title of the thread it 
     expect(now[0]!.title).toBeUndefined()
     expect(told).toEqual([expect.objectContaining({ kind: 'unread', thread: fence })])
     expect(told[0]!.reason).toContain(`${shed} was merged into ${fence}`)
-    const out = cardLines(file, now, ALL, undefined, undefined, TURN)
+    const out = cardLines(file, now, ALL, undefined, TURN)
     expect(out.fields.thread_titles).toBeUndefined()
     const t = written(file, out).threads.find((x) => x.id === fence)!
     expect(t).toMatchObject({ title: 'Orchard fence', state: 'answered', reply: 'Two thin coats on a dry morning.' })
@@ -71,7 +71,7 @@ describe('a line naming a merged thread never writes the title of the thread it 
   it('a line naming the thread\'s own id still titles it as before', () => {
     const { file, fence } = merged('agent')
     const read = readCardTags(`Posts go in Monday.\n<walnut-card thread="${fence}" state="working" title="Fence posts"/>`, { reply: true })
-    const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, undefined, TURN)
+    const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, TURN)
     expect(out.fields.thread_titles).toEqual([expect.objectContaining({ id: fence, title: 'Fence posts' })])
   })
 })
@@ -91,7 +91,7 @@ describe('any title write lands (2026-12-21: freedom first, no subject is kept)'
   it('a card line and a status title mark rename a titled thread', () => {
     const { file, fence } = merged('agent')
     const read = readCardTags(`Posts go in Monday.\n<walnut-card thread="${fence}" state="working" title="Fence posts"/>`, { reply: true })
-    const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, undefined, TURN)
+    const out = cardLines(file, namedLinesNow(cardsNow(file, read.cards)), ALL, undefined, TURN)
     expect(out.refused.map((r) => r.kind)).toEqual([])
     expect(written(file, out).threads.find((x) => x.id === fence)!.title).toBe('Fence posts')
     // The status answer's title mark, on a thread the question did not ask a title of.

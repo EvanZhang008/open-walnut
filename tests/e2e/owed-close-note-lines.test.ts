@@ -104,12 +104,25 @@ describe('a hold made only of the note\'s own lines is not his Needs you', () =>
 
   it('its own session\'s close: held to itself, told to bring the note up to date, never his Needs you', async () => {
     const { task, sid } = await worker()
+    await updateTask(task.id, { parent_task_id: (await worker()).task.id })
     await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)
     expect(res.status).toBe(409)
     expect(JSON.stringify(await res.json())).toMatch(/task_note_write/)
     expect((await getTask(task.id)).phase).toBe('IN_PROGRESS')
     expect(await settledState(task.id)).not.toBe('needs')
+  }, 60_000)
+
+  it('with no lead above it to settle the lines, they are his Needs you: nobody else would be told', async () => {
+    const peer = await worker()
+    const { task } = await worker()
+    await updateTaskRaw(task.id, { note: NOTE(STALE) }, { emitEvent: true })
+    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, peer.sid)).status).toBe(409)
+    const held = await getTask(task.id)
+    expect(held.phase).toBe('NEED_ACTION')
+    expect(held.result_report?.owed?.toCloser).toBeUndefined()
+    expect(held.result_report?.owed?.fromNote).toBeUndefined()
+    expect(await settledState(task.id)).toBe('needs')
   }, 60_000)
 
   it('a note line beside an ask already in front of him is held as his, as before', async () => {

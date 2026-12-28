@@ -51,7 +51,8 @@ afterwards whether a card was his to decide, or how it reads (removed 2026-12-27
   him (or such a hold again, a lead's included) answers its closer as a lead's does: Partial, phase kept,
   `owed.fromNote` (`sessions/owed-note-lines.ts`). What keeps the 2026-11-02 protection is on the server: only a task
   above it or the person settles it (the not-done settle answers others `409 not_above` naming its lead), and the
-  first open lead above it with a live session is told once. The closer is told to put a line that really is his
+  first open lead above it with a live session is told once. With no open lead above it, nobody
+  would be told, so the lines stay his Needs you. The closer is told to put a line that really is his
   before him through a door that names its kind. A note line beside an ask already in front of him is held as
   before. Test: `tests/e2e/owed-close-note-lines.test.ts`.
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the

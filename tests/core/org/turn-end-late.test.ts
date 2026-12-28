@@ -113,7 +113,7 @@ describe('an end older than one already read keeps its hands off what was writte
   it('a state line, its latest and its title on such a thread are refused (newer) and told why; another thread takes its line', () => {
     const { file, beds, compost } = garden()
     const read = readCardTags(`The beds take loam.\n\n<walnut-card thread="${beds}" state="answered" summary="Loam for the beds." title="Raised beds"/>\n<walnut-card thread="${compost}" state="done" summary="Compost turned."/>`)
-    const out = cardLines(file, read.cards, ALL, undefined, undefined, undefined, new Set([compost]))
+    const out = cardLines(file, read.cards, ALL, undefined, undefined, new Set([compost]))
     expect(out.fields.threads?.map((l) => l.id)).toEqual([beds])
     expect(out.fields.thread_titles?.map((l) => l.id)).toEqual([beds])
     expect(out.refused).toEqual([expect.objectContaining({ kind: 'newer', thread: compost })])
@@ -125,7 +125,7 @@ describe('an end older than one already read keeps its hands off what was writte
     const { file, beds, compost } = garden()
     const read = readCardTags(`Done.\n\n<walnut-card thread="${beds}" state="answered" summary="Loam."/>\n<walnut-card thread="${compost}" state="working" summary="Still turning."/>`)
     const live = cardLines(file, read.cards, ALL)
-    expect(cardLines(file, read.cards, ALL, undefined, undefined, undefined, new Set())).toEqual(live)
+    expect(cardLines(file, read.cards, ALL, undefined, undefined, new Set())).toEqual(live)
     expect(live.refused).toEqual([])
   })
 })

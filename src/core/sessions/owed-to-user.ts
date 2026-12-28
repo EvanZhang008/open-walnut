@@ -384,9 +384,12 @@ export async function admitSessionClose(
     log.task.info('task closed with items of the user settled by its closer', { taskId, by: closer.taskId, reason, items: items.map((i) => i.source) });
     return { ok: true, settle: { taskId: task.id, items, reason, by: `task:${closer.taskId}`, ...(closer.sessionId ? { sessionId: closer.sessionId } : {}) } };
   }
-  // Lines of its own note nobody said are his: never his Needs you, whoever closes (owed-note-lines.ts).
+  // Lines of its own note nobody said are his are its lead's to settle, not his Needs you (owed-note-lines.ts).
   const { noteLinesOnly, noteHoldLead, tellLeadOfNoteHold } = await import('./owed-note-lines.js');
-  const fromNote = noteLinesOnly(items, held);
+  // With no open lead above to settle them they stay his Needs you, or nobody would be told of them.
+  const noteOnly = noteLinesOnly(items, held);
+  const lead = noteOnly && !byLead ? await noteHoldLead(task).catch(() => undefined) : undefined;
+  const fromNote = noteOnly && (byLead || !!lead);
   let failed: string | undefined;
   try {
     await holdOpen(task, items, closer, callerSid, opts.fields, wroteSinceHold, byLead, fromNote);
@@ -394,7 +397,6 @@ export async function admitSessionClose(
     failed = err instanceof Error ? err.message : String(err);
     log.task.warn('close held open, but recording it failed', { taskId, error: failed });
   }
-  const lead = fromNote && !byLead && !failed ? await noteHoldLead(task).catch(() => undefined) : undefined;
   if (fromNote && !byLead && !failed) void tellLeadOfNoteHold(task, items.map((i) => i.text), closer.taskId);
   const forcedEarly = opts.force === true && !told;
   const forcedUnquoted = forcing && !hisWords;
@@ -409,7 +411,7 @@ export async function admitSessionClose(
           + `Only a task above it settles them${lead ? `: its lead "${lead.title}" (${lead.id}) is told` : ''}. Check each one: if it is done or not his, `
           + (closer.taskId === task.id ? 'bring the note up to date (task_note_write) and ' : '')
           + 'say so to its lead; if one really is his (an outward step, spending, credentials, permissions, a delete, a hard-to-reverse step, a fact only he has), '
-          + `put it before him as an ask that names its kind (the task's own ask in ${STATUS_REPORT_CHANNEL}, saying which of his kinds it is, or task_report_set with ask_own), where it is read first. `
+          + `put it before him as an ask that names its kind (the task's own ask in ${STATUS_REPORT_CHANNEL}, saying which of his kinds it is, or task_report_set with ask_own). `
       : byLead
         ? 'You lead this task, so they are yours to settle, not on the user\'s Needs you: it now reads Partial and keeps its phase. '
           + (fromNote ? 'They are lines of its own note that name the user, and no one said they are his. ' : '')

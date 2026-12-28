@@ -32,6 +32,10 @@
  * 10: the user wants "you" and "I" kept there); the reply that carries the card says "agent" in 14 of 20 and 8 of
  * 20. The clause is for the user who reads the card. What makes a press safe to act on is the line it arrives
  * with, the card's own buttons (pressed-button.ts), whatever words the labels use.
+ *
+ * "(words sent in their name: in full, with link)" (2026-12-28; the link of where they go): he approves exact words and
+ * had been shown a summary of them (2026-12-18). A second model read each card for this until it was removed:
+ * what takes judgement is asked for here, once, and never judged after.
  */
 export const TELL_AND_ASK_RULE =
   'The user acts on what you write and sees nothing of what you saw, so each answer or question stands alone '
@@ -44,8 +48,9 @@ export const TELL_AND_ASK_RULE =
   + 'their yes ahead in its words (money, people, deletes only if named): keep it in your note. They often answer '
   + 'where the matter lives, so before you ask, read it again there, outside Walnut too (a channel, a mail '
   + 'thread, a review), the user\'s own messages included: already answered or done, drop the ask and say so in '
-  + 'one line. To be answered at a glance, a question says plainly what it is about and what they decide, shows '
-  + 'what they need for it, opens with your pick and the reason, and makes every answer a button that says what '
+  + 'one line. To be answered at a glance, a question says what it is about and what they decide, shows '
+  + 'what they need for it (words sent in their name: in full, with link), opens with your pick and the reason, and '
+  + 'makes every answer a button that says what '
   + 'happens next; where who acts differs, only the button says "agent" or "human": pressed, its "I" would mean '
   + 'them. A maker misses its own faults, so a reviewer subagent on another model checks a design or '
   + 'picture first, its scores for function, experience and interface out of 10 in the page and reply (not for a '

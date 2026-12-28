@@ -52,7 +52,7 @@ const TURN = { sid: 'lead-session', after: at(3), upTo: at(6) }
 function lines(file: ThreadsFile, reply: string, turn = TURN) {
   const read = readCardTags(reply, { reply: true })
   expect(read.errors).toEqual([])
-  return cardLines(file, read.cards, ALL, undefined, undefined, turn)
+  return cardLines(file, read.cards, ALL, undefined, turn)
 }
 const writeLines = (file: ThreadsFile, out: ReturnType<typeof cardLines>) =>
   apply(file, planThreadWrites(file, out.fields.threads ?? [], [], { ...(out.fields.thread_titles ? { titles: out.fields.thread_titles } : {}) }), at(7))
@@ -163,7 +163,7 @@ describe('the session\'s own thread_update in the same turn (review round 2, S5)
     const seeds = f.threads[1].id
     f = updateThread(f, seeds, { state: 'answered', reply: OP }, BY, at(5), { sid: 'lead-session' }).file
     const read = readCardTags(`${LONG_REPLY}\n<walnut-card thread="${seeds}" state="answered"/>`, { reply: true })
-    const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
+    const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, TURN)
     expect(out.refused.filter((r) => r.kind === 'yielded')).toEqual([])
     expect(out.fields.threads?.[0]).toMatchObject({ id: seeds, part: true, latest: expect.any(String) })
     const t = writeLines(f, out).threads.find((x) => x.id === seeds)!
@@ -177,7 +177,7 @@ describe('the session\'s own thread_update in the same turn (review round 2, S5)
     const seeds = f.threads[1].id
     f = updateThread(f, seeds, { state: 'answered', reply: OP }, BY, at(5), { sid: 'lead-session' }).file
     const read = readCardTags(`<walnut-card thread="${seeds}" state="answered" summary="Other words."/>`, { reply: true })
-    const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
+    const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, TURN)
     expect(out.fields.threads).toBeUndefined()
     expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: seeds })])
     expect(writeLines(f, out).threads.find((x) => x.id === seeds)!.reply).toBe(OP)
@@ -188,7 +188,7 @@ describe('the session\'s own thread_update in the same turn (review round 2, S5)
     let f = twoThreads()
     const seeds = f.threads[1].id
     f = updateThread(f, seeds, { state: 'answered', reply }, BY, at(5), { sid: 'lead-session' }).file
-    const out = cardLines(f, readCardTags(line(seeds), { reply: true }).cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
+    const out = cardLines(f, readCardTags(line(seeds), { reply: true }).cards, ALL, { sid: 'lead-session', since: at(3) }, TURN)
     return { seeds, out, t: writeLines(f, out).threads.find((x) => x.id === seeds)! }
   }
 
@@ -319,7 +319,7 @@ describe('with the switch off, every line is written as before', () => {
     const f = twoThreads()
     const seeds = f.threads[1].id
     const read = readCardTags(`${LONG_REPLY}\n\n<walnut-card thread="${seeds}" state="answered" summary="Two metres for deer."/>`)
-    const out = cardLines(f, read.cards, ALL, undefined, undefined, TURN)
+    const out = cardLines(f, read.cards, ALL, undefined, TURN)
     expect(out.fields.threads).toEqual([{ id: seeds, upTo: f.threads[1].messages[0].id, hisAt: at(5), title: f.threads[1].title, state: 'answered', progress: 'Two metres for deer.' }])
     const t: OrgThread = writeLines(f, out).threads.find((x) => x.id === seeds)!
     expect(t.reply).toBe('Two metres for deer.')

@@ -5,7 +5,7 @@
  * month before; the hold (owed-to-user.ts) put it on his Needs you, and a second close wrote it again.
  * No agent said the line is his, and a note line can be long done.
  *
- * Such a hold (`owed.fromNote`) answers its closer as a lead's does: Partial, the phase kept, never his
+ * With an open lead above the task, such a hold (`owed.fromNote`) answers its closer as a lead's does: Partial, the phase kept, never his
  * Needs you. What keeps the 2026-11-02 protection (a real "You: resubmit the form" line is never read as
  * done) is here, enforced by the server: only a task that stands above it, or the person, settles it, and
  * the first lead above it with a live session is told once, so a real line reaches someone who decides

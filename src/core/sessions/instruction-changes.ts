@@ -93,4 +93,5 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-27', meaning: '45420ed87b87', why: 'his words on a waiting decision end nothing by themselves now, so they may go on its card' },
   // thread-rules.ts LINE_FACTS: the words of a wip or snoozed line are his to read too (org/reply-said.ts onlyTold).
   { on: '2026-12-27', meaning: '20b8c00e482e', why: 'losses and causes found, written on a plain wip line, were never shown to him' },
+  { on: '2026-12-28', meaning: '242bef7ff841', why: 'he approves the exact words sent in his name, and had been shown a summary' },
 ];
