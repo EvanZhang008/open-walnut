@@ -211,3 +211,38 @@ describe('the card its line writes is closed', () => {
     await notRefused(n)
   }, 120_000)
 })
+
+describe.each([['open', false], ['closed', true]] as const)('a decision for one of his questions and an answer for another, on a card that is %s', (_state, shut) => {
+  it.each([['the decision first', false], ['the answer first', true]] as const)('(o) %s: each stands under its own question', async (how, turned) => {
+    const older = `Which rake fits the shed, ${_state}, ${how}?`, newer = `And is the ladder mended, ${_state}, ${how}?`, n = await looks(older)
+    if (shut) await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === shed ? { ...t, state: 'answered' as const, closed: { how: 'acked' as const, at: new Date().toISOString(), by: `task:${flow.taskId}` } } : t)) }, out: undefined, changed: { kind: 'swept' as const } }))
+    const q = await asks(newer), words = `Two rakes fit, ${how}. The wide one is lighter.`
+    const blocks = [`<walnut-card open="${shed}"/>\n${words}\n<walnut-card thread="${shed}" state="needs" ask="Which rake, ${_state}, ${how}?" options="Wide; Narrow" kind="spending" why="It is his money." latest="A rake to pick" continues="#${n}"/>`,
+      `<walnut-card open="${shed}"/>\nThe ladder is mended, ${how}.\n${line(shed, 'Ladder mended', ` continues="#${q.n}"`)}`]
+    await ends(q.rows, (turned ? blocks.reverse() : blocks).join('\n\n'))
+    await vi.waitFor(async () => { const now = await under(shed); expect([now[older], now[newer]]).toEqual([[`ask: ${words}`], [`answer: The ladder is mended, ${how}.`]]) }, { timeout: 20_000, interval: 100 })
+    expect(waitingOnCard((await threads()).find((t) => t.id === shed) as never).map((w) => w.ask)).toContain(`Which rake, ${_state}, ${how}?`)
+  }, 120_000)
+})
+
+describe('a decision with no number, beside answers that name his questions', () => {
+  const asksHim = (words: string, ask: string) => `<walnut-card open="${shed}"/>\n${words}\n<walnut-card thread="${shed}" state="needs" ask="${ask}" options="Left; Right" kind="spending" why="It is his money." latest="A side to pick"/>`
+  const answers = (words: string, n: number) => `<walnut-card open="${shed}"/>\n${words}\n${line(shed, words, ` continues="#${n}"`)}`
+  const waits = async () => waitingOnCard((await threads()).find((t) => t.id === shed) as never).map((w) => w.ask)
+
+  it.each([['the answer first', false], ['the decision first', true]] as const)('(p) one answer, %s: both stand under the question he just wrote', async (how, turned) => {
+    const text = `Is the gutter clean, ${how}?`, q = await asks(text), ask = `Which side first, ${how}?`
+    const blocks = [answers(`The gutter is clean, ${how}.`, q.n), asksHim(`Both sides need paint, ${how}.`, ask)]
+    await ends(q.rows, (turned ? blocks.reverse() : blocks).join('\n\n'))
+    await vi.waitFor(async () => expect([...((await under(shed))[text] ?? [])].sort()).toEqual([`answer: The gutter is clean, ${how}.`, `ask: Both sides need paint, ${how}.`]), { timeout: 20_000, interval: 100 })
+    expect(await waits()).toContain(ask)
+  }, 120_000)
+
+  it('(q) both his questions answered first: each answer stands under its own, and the decision waits on him', async () => {
+    const older = 'Is the drain open?', newer = 'And is the tap shut?', n = await looks(older), q = await asks(newer)
+    await ends(q.rows, [answers('The drain is open.', n), answers('The tap is shut.', q.n), asksHim('One pipe is left to lay.', 'Which side for the pipe?')].join('\n\n'))
+    await vi.waitFor(async () => { const now = await under(shed); expect([now[older], now[newer]?.[0]]).toEqual([['answer: The drain is open.'], 'answer: The tap is shut.']) }, { timeout: 20_000, interval: 100 })
+    expect((await under(shed))[newer]).toContain('ask: One pipe is left to lay.')
+    expect(await waits()).toContain('Which side for the pipe?')
+  }, 120_000)
+})

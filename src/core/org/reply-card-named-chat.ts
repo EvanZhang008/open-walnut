@@ -21,7 +21,7 @@ function namedChat(file: ThreadsFile, sid: string, reads: readonly Pick<CardRead
   return marked.flatMap((t) => {
     const place = places.get(t.id);
     if (place?.how !== 'join' || !lines.some((c) => namesHisLine(c, t))) return [];
-    return t.messages.map((m) => ({ id: m.id, ...(m.req !== undefined && !m.reqNode ? { req: m.req } : {}), into: place.into, after: joinsAfter(lines, place.into) }));
+    return t.messages.map((m) => ({ id: m.id, ...(m.req !== undefined && !m.reqNode ? { req: m.req } : {}), into: place.into, after: joinsAfter(lines, place.into, t) }));
   });
 }
 
