@@ -202,6 +202,28 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('the
     expect(await waits(id)).toEqual([])
   }, 90_000)
 
+  it.each([['a thread_update', 'porch'], ['a line', 'jetty']])('asked by %s, then again by a line of a later turn with another draft of the text he approves: that draft alone, the first behind it', async (by, what) => {
+    const x = about(what, onDb), first = `Write to the sawmill about the ${x}.`, ask = `Which wood for the ${x}?`
+    const OLD = `This goes out in your name:\n\n> Good morning, the old boards of the ${x} are rotten at the foot and we need new ones before the winter.\n\n> Please hold both woods.`, NEW = `This goes out in your name:\n\n> Good morning, please hold both woods for the ${x}.`
+    const asksIt = (id: string) => needs(id).replace(' needs=', ` ask="${ask}" needs=`)
+    const rows = await starts(first)
+    const id = await opensHisChat(first.slice(0, 30))
+    if (by === 'a line') await ends(rows, `${opens(id)}\n\n${OLD}\n\n${asksIt(id)}`)
+    else {
+      const r = await executeOp('thread_update', { id, state: 'needs', ask, reply: OLD, options: LABELS.map((label) => ({ label })), user_kind: 'spending', user_kind_why: 'it is his money' }, { apiBase: `${flow.base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+      expect(r.ok, JSON.stringify(r)).toBe(true)
+      await ends(rows, `${opens(id)}\n${asksIt(id)}`)
+    }
+    const was = await card(id)
+    expect([was.reply, was.state]).toEqual([OLD, 'needs'])
+    // The next turn starts with a message of his about something else, and its reply asks the waiting decision again.
+    const more = await starts(`Is the ladder by the ${x} back?`)
+    await ends(more, `${opens(id)}\n\n${NEW}\n\n${asksIt(id)}`)
+    const now = await card(id), said = now.messages.flatMap((m) => (m as { replies?: Array<{ kind: string; text: string; askId?: string; acted?: { how: string } }> }).replies ?? []).filter((r) => r.kind === 'ask')
+    expect([now.reply, now.ask, now.askId]).toEqual([NEW, ask, was.askId])
+    expect(said.map((r) => [r.text, r.acted?.how ?? null, r.askId])).toEqual([[OLD, 'legacy', was.askId], [NEW, null, was.askId]])
+  }, 120_000)
+
   it('a text he approves longer than a card\'s head, given to thread_update: whole in the decision, on the card and where it is read', async () => {
     const x = about('barn', onDb), first = `Write to the roofer about the ${x}.`, ask = `Send this to the roofer about the ${x}?`
     const LONG = `This goes out in your name:\n\n> ${Array.from({ length: 180 }, (_v, i) => `Tile ${i} of the ${x} is loose.`).join(' ')}\n\n> The last line of the letter.`
