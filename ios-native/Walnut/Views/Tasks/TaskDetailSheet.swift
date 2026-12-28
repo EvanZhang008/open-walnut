@@ -119,6 +119,7 @@ struct TaskDetailSheet: View {
             }
             // Scope this to the root content, not its pushed session's composer.
             .environment(\.composerCovered, coveredByHost || !navPath.isEmpty)
+            .pressGuardOfTheScroll()
             .accessibilityIdentifier("task.detail.scroll")
             .task {
                 Task { await DirectorsSettingsStore.shared.refresh() }

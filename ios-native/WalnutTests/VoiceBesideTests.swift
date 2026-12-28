@@ -32,7 +32,8 @@ final class VoiceBesideTests: XCTestCase {
     /// The session has read its first sentence aloud and runs a step.
     private func working(says: String??) async -> SilentPhone {
         let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
-        p.besideSays = says
+        // No step runs yet when the first message goes out: the server has nothing to say beside it.
+        p.besideSays = says.map { _ in nil }
         p.voice.workQuietSeconds = 0.4
         p.voice.begin()
         await waitUntil("listening") { p.voice.phase == .listening }
@@ -40,6 +41,7 @@ final class VoiceBesideTests: XCTestCase {
         await waitUntil("sent") { p.sent.count == 1 }
         p.writes("I am building it now. ")
         await waitUntil("the first sentence") { p.room.said.count == 1 && !p.voice.speaker.isSpeaking }
+        p.besideSays = says
         return p
     }
 

@@ -109,20 +109,20 @@ extension View {
     func panel<Content: View>(
         isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip() }
+        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip().pressGuardOfThePanel() }
     }
 
     func panel<Item: Identifiable, Content: View>(
         item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View {
-        sheet(item: item, onDismiss: onDismiss) { content($0).voicePanelStrip() }
+        sheet(item: item, onDismiss: onDismiss) { content($0).voicePanelStrip().pressGuardOfThePanel() }
     }
 
     /// The same for a page over the whole screen.
     func coverPanel<Content: View>(
         isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip() }
+        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip().pressGuardOfThePanel() }
     }
 
     /// The strip at the foot of this view while it covers the voice bar. `isOpen`: a drawer stays

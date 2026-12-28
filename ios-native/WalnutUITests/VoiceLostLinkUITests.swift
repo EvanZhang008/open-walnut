@@ -33,6 +33,7 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
     private static let experiments = ["voice_conversation", "voice_talk_over", "voice_stop_word", "voice_answer_beside"]
 
     private var app: XCUIApplication!
+    private var isLocked = false
     private var server = ""
     private var config: Config!
     /// The harness's sessions outlive one run: the words name this one.
@@ -53,6 +54,8 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
     }
 
     override func tearDown() {
+        // Behind the lock screen it goes on listening, and its take would reach the next test's harness.
+        app?.terminate()
         if config != nil {
             for path in ["state", "applog"] {
                 guard let data = http("GET", "/__uitest/\(path)") else { continue }
@@ -94,7 +97,7 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
         lock()
         XCTAssertTrue(wait(45) { self.sent(words).count >= 2 },
                       "with the phone locked the sentence did not go out and again after its lost answer: \(sent(words))")
-        XCTAssertNotEqual(app.state, .runningForeground, "Walnut was in front: this says nothing of a locked phone")
+        XCTAssertTrue(card.exists, "the phone was not locked: this says nothing of a locked phone")
         shotOfThePhone("drop-2-sent-locked")
         XCTAssertEqual(sent(words).first?.step, "lost", "the first answer was not lost: \(sent(words))")
         assertOnce(words, in: entry)
@@ -112,7 +115,7 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
         lock()
         XCTAssertTrue(wait(40) { self.state.link == "up" }, "his recording was never tried while the network was down: \(state.requests.suffix(8))")
         XCTAssertTrue(wait(40) { !self.sent(words).isEmpty }, "the sentence did not go out by itself with the network back: \(state.requests.suffix(8))")
-        XCTAssertNotEqual(app.state, .runningForeground, "Walnut was in front: this says nothing of a locked phone")
+        XCTAssertTrue(card.exists, "the phone was not locked: this says nothing of a locked phone")
         shotOfThePhone("no-network-1-sent-locked")
         assertOnce(words, in: entry)
         XCTAssertEqual(sent(words).count, 1, "the phone sent it again though it was answered: \(sent(words))")
@@ -230,7 +233,7 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
         XCTAssertTrue(wait(60) { self.triedAgain }, "his recording was not tried again while the Mac was away: \(state.requests.suffix(8))")
         let seen = state
         XCTAssertEqual(seen.link, "away", "the Mac came back too early")
-        XCTAssertFalse(seen.requests.contains { $0.how == "answered" }, "something he said was heard before the Mac went away")
+        XCTAssertFalse(seen.requests.contains { $0.how == "answered" }, "something he said was heard before the Mac went away: \(seen.requests.filter { $0.how == "answered" })")
     }
 
     // MARK: - What the server got
@@ -240,7 +243,7 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
     @MainActor
     private func assertOnce(_ words: String, in entry: Seeded, line: UInt = #line) {
         XCTAssertTrue(wait(60) { (self.rows(entry, words)?.assistant ?? 0) >= 1 }, "the session never answered his words", line: line)
-        if app.state != .runningForeground {
+        if isLocked {
             XCUIDevice.shared.press(.home)
             app.activate()
         }
@@ -340,8 +343,13 @@ final class VoiceLostLinkUITests: VoiceModeUITestBase {
 
     private func lock() {
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
-        XCTAssertTrue(wait(10) { self.app.state != .runningForeground }, "the phone did not lock")
+        // Not `app.state`: on iOS 26 it stays in front for a locked phone while Walnut goes on by voice.
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the phone did not lock")
+        isLocked = true
     }
+
+    /// Voice mode's card on the lock screen: Walnut's own page has no such button.
+    private var card: XCUIElement { XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Turn off voice"] }
 
     private func shotOfThePhone(_ name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

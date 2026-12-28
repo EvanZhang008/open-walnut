@@ -260,8 +260,13 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         if allow.exists, allow.isHittable { allow.tap() }
         XCTAssertTrue(onThePhone("Not reading aloud").exists, "the lock screen does not say why it is silent")
         shotOfThePhone("earphones-lock-1-out")
+        let pressed = Date()
         key.tap()
-        XCTAssertTrue(onThePhone("Speaking").waitForExistence(timeout: 15), "it did not read on")
+        // iOS starts the first press of a card's button slowly on a simulator (2 to 20 s): see `turnOffOnTheCard`.
+        let reads = onThePhone("Speaking").waitForExistence(timeout: 60)
+        print("earphones-lock: pressed \(pressed), reads on \(reads) after \(Int(-pressed.timeIntervalSinceNow)) s")
+        printWhatTheCardWasTold()
+        XCTAssertTrue(reads, "it did not read on")
         XCTAssertFalse(key.exists)
         shotOfThePhone("earphones-lock-2-reads-on")
     }
