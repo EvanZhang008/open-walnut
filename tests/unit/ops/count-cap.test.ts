@@ -33,6 +33,7 @@ const REFUSED: Record<string, string> = {
   bucket: 'the width of a history bucket',
   long_min: 'a threshold the report applies',
   merge_gap_min: 'a threshold the report applies',
+  speed: 'how fast answers are read aloud: a setting, and a larger one is told its most, never saved as another',
   chars: 'usage_watch probe: a measured length, not a read size',
   of: 'a part number of a split answer',
   part: 'a part number of a split answer',
