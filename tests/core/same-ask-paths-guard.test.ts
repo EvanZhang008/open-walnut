@@ -135,16 +135,12 @@ describe('two questions are one decision only by an id or the agent\'s own word'
 
   /** The modules that hold his questions, his answers and what two of them share. */
   const QUESTIONS = /\/(?:same-ask|same-ask-tree|ask-repeat|ask-decision|decision-owner|tree-cards|his-answers|ask-alike|decision-twins|answered-twins|thread-report-ask|standing-asks|owner-answered)\.js$/
-  /** The files that ask a fast model and read one of them, with what the model is asked. */
-  const ONE_QUESTION: Record<string, string> = {
-    'src/core/sessions/unclear-ask.ts': 'whether one question can be read on its own; no other question is in the input',
-  }
   it('no file that asks a fast model reads the questions of two places', () => {
     const askers = FILES.filter((f) => f.startsWith('src/core/')).filter((f) => {
       const files = quotedStrings(read(f)).filter((s) => s.endsWith('.js'))
       return files.some((s) => /\/(?:fast-model-call|cheap-model)\.js$/.test(s)) && files.some((s) => QUESTIONS.test(s))
     })
-    expect(askers.sort(), 'a model\'s word never says that two questions are one decision: compare ids, or ask the session itself (FOR_USER_ASK_SAME, same_as)').toEqual(Object.keys(ONE_QUESTION).sort())
+    expect(askers, 'a model\'s word never says that two questions are one decision: compare ids, or ask the session itself (FOR_USER_ASK_SAME, same_as)').toEqual([])
   })
 
   it('two tasks\' asks fold by an id, or by a session\'s own word', () => {

@@ -150,5 +150,5 @@ export async function cardForOwnAsk(taskId: string, own: StatusReport, answer: S
     const rows = (await readThreads(at.taskId).catch(() => null))?.threads;
     return !rows || pointsAtCard(at, at.taskId, card, rows) ? {} : unused(`waits on the card ${at.thread} you named before.`);
   }
-  return namesDecision(answer, own) ? { card } : unused('stays before him: your answer did not name it in FOR_USER_ASK_ID.');
+  return namesDecision(answer, own) ? { card } : unused('stays before him: your answer did not name its id.');
 }
