@@ -143,14 +143,15 @@ struct OrgAckUndoKey: View {
     }
 }
 
-/// "Clear all" beside a greyed card's Undo (experiment threads_ack_clear): every greyed card of the list
+/// "Hide all acknowledged" (`OrgAckStay.hideAll`), beside a greyed card's Undo (experiment threads_ack_clear): every greyed card of the list
 /// goes now, as when the wait runs out. A folded card has no room for it.
 struct OrgAckClearKey: View {
     static let experimentID = "threads_ack_clear"
     let action: () -> Void
     var body: some View {
-        Button(action: action) { Text("Clear all").lineLimit(1) }
+        Button(action: action) { ViewThatFits(in: .horizontal) { Text(OrgAckStay.hideAll).lineLimit(1).fixedSize(); Text(OrgAckStay.hideAllShort).lineLimit(1) } }
             .buttonStyle(.walnut(.tool, size: .small))
+            .accessibilityLabel(OrgAckStay.hideAll)
             .accessibilityHint("Every acknowledged card on this list goes now")
             .accessibilityIdentifier("org.thread.ackClear")
     }

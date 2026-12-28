@@ -17,6 +17,23 @@ enum OrgThreadHeadings {
         var isEmpty: Bool { first == nil && later.isEmpty }
     }
 
+    /// The Requests of `t`, each with the messages in which he answered a question of it, where the server puts those in none:
+    /// what the agent asks under such an answer is of the Request that asked (the user, 2026-12-28; web light-request.ts homeOf). Pure.
+    static func requests(of t: OrgThread) -> [OrgThreadRequest] {
+        var list = t.requests?.list ?? []
+        guard !list.isEmpty else { return [] }
+        var known = Set(list.flatMap(\.ids))
+        for m in t.messages {
+            guard let i = list.firstIndex(where: { $0.ids.contains(m.id) }) else { continue }
+            let answered = Set((m.replies?.list ?? []).filter { $0.kind == "ask" }.compactMap { $0.acted?.at })
+            let his = answered.isEmpty ? [] : t.messages.filter { answered.contains($0.at) && !known.contains($0.id) }.map(\.id)
+            guard !his.isEmpty else { continue }
+            known.formUnion(his)
+            list[i] = OrgThreadRequest(ids: list[i].ids + his, title: list[i].title, about: list[i].about)
+        }
+        return list
+    }
+
     /// The place of each box of `drawn` (what is on the card now, in order: never one inside a folded line),
     /// by its key; none for a box of no Request, which is drawn as it was. `card`, `line`: the card's own title
     /// and the grey line under it, which no heading says again. Pure.

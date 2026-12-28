@@ -414,7 +414,7 @@ enum OrgThreadItems {
         func names(_ i: Item) -> [String] { ([i] + i.copies).compactMap(\.name) }
         let all = of(t) ?? []
         guard let head = all.first(where: { names($0).contains(where: ids.contains) })?.head,
-              let request = t.requests?.list.first(where: { $0.ids.contains(head) }) else { return ids }
+              let request = OrgThreadHeadings.requests(of: t).first(where: { $0.ids.contains(head) }) else { return ids }
         let rest = all.filter { i in (i.status == "read" || i.status == "decide") && i.at <= upTo && i.head.map(request.ids.contains) == true }
         return ids + rest.flatMap(names).filter { !ids.contains($0) }
     }

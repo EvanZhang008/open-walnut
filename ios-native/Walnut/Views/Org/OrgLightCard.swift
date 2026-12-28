@@ -81,10 +81,6 @@ struct OrgLightCard: Equatable {
         var rows: [Row]
         var id: String { rows[0].id }
         var name: String { rows[0].name }
-        /// How it ended, where that was more than an Acknowledge.
-        var outcome: String? {
-            rows.last { $0.state.ended.map { $0.word != OrgStatusWords.acknowledged } == true }?.state.ended?.word
-        }
         var keys: [String] { rows.map(\.box.key) }
     }
 
@@ -181,7 +177,7 @@ struct OrgLightCard: Equatable {
             return x.place.lines.contains(b.key) && status(b, x) == .acknowledged
         }
         let whole = apart(all.filter { !$0.onlyPicked && !folds($0) }, x), folded = all.filter { !$0.onlyPicked && folds($0) }
-        let requests = t.requests?.list ?? []
+        let requests = OrgThreadHeadings.requests(of: t)
         let places = OrgThreadHeadings.places(card: t.title, line: OrgThreadEntries.latestLine(t), whole.map(\.drawn), in: requests)
         var at: [String: Int] = [:]
         for (i, r) in requests.enumerated() { for id in r.ids where at[id] == nil { at[id] = i } }

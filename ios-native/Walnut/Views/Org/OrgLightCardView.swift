@@ -234,7 +234,7 @@ struct OrgLightMenu: View {
                 }
                 Button(watched ? "Stop watching" : "Watch", systemImage: watched ? "eye.slash" : "eye") { onEdit(.watch(!watched)) }.accessibilityIdentifier("org.thread.watch")
             }
-            if clears { Button("Clear all", systemImage: "rectangle.compress.vertical", action: onClear).accessibilityIdentifier("org.thread.ackClear") }
+            if clears { Button(OrgAckStay.hideAll, systemImage: "rectangle.compress.vertical", action: onClear).accessibilityIdentifier("org.thread.ackClear") }
         } label: { OrgLightDots() }
         .walnutMenuTouch()
         .accessibilityLabel("More for this thread")
@@ -420,10 +420,8 @@ private struct OrgLightPast: View {
         let open = his.isOpen(p.keys)
         return Button { toggle(p.keys, open) } label: {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(MarkdownParser.inline(p.name)).font(.callout)
-                    if let how = p.outcome { Text(how).font(.footnote) }
-                }
+                // One line, his words and choices left to what it opens (the user, 2026-12-28).
+                Text(MarkdownParser.inline(p.name)).font(.callout).lineLimit(open ? nil : 1)
                 .foregroundStyle(OrgLightLook.quiet)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -96,8 +96,17 @@ final class OrgLightCardTests: XCTestCase {
         let t = try two(read: true), c = OrgLightCard.of(input(t, first: true))
         XCTAssertEqual(c.rows.map(\.name), ["Which posts to buy"])
         XCTAssertEqual(c.past.map(\.name), ["Watering the beds"])
-        XCTAssertNil(c.past[0].outcome, "an Acknowledge is no outcome of its own")
         XCTAssertEqual(c.replies(of: t).map(\.folded), [false, true])
+    }
+
+    /// A question asked under his answer to another is of the Request that asked, though the server names his answer in none.
+    func testAQuestionUnderHisAnswerIsOfTheRequestThatAsked() throws {
+        let t = try thread("needs", "decide", ["rp-1": "acknowledged", "rp-2": "decide"], [
+            his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Morning or evening?", kind: "ask", more: #","acted":{"at":"2026-12-23T09:10:00.000Z","how":"choice"}"#)),
+            his("9", "09:10", "Evening", req: 9, reply("2", "A1", "09:15", "By hand or by hose?", kind: "ask")),
+        ])
+        XCTAssertEqual(OrgThreadHeadings.requests(of: t)[0].ids, ["tm-1", "tm-9"])
+        XCTAssertEqual(OrgLightCard.of(input(t, first: true)).replies(of: t).filter(\.waits).map(\.name), ["Watering the beds"])
     }
 
     /// Three handled replies, the second of another Request: two lines, never one Request twice (the user, 2026-12-28).
@@ -361,10 +370,10 @@ final class OrgLightCardTests: XCTestCase {
         let c = OrgLightCard.of(x)
         XCTAssertEqual(c.rows.first?.state, .ended(.init(word: "Chose Evening", chosen: "o2")))
         XCTAssertEqual(c.rows.first?.decision?.options.count, 2)
-        // Come back later it is folded, and says how it ended.
+        // Come back later it is folded, and opened it says how it ended.
         x.place = .init(lines: ["tm-1"], shown: [])
         x.visit = .init()
-        XCTAssertEqual(OrgLightCard.of(x).past.first?.outcome, "Chose Evening")
+        XCTAssertEqual(OrgLightCard.of(x).past.first?.rows.first?.state.ended?.word, "Chose Evening")
     }
 
     func testWithNothingToTakeHisWordsAQuestionHasNoKeys() throws {

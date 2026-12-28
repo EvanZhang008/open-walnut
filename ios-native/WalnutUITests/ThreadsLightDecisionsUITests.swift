@@ -45,7 +45,7 @@ extension ThreadsLightUITests {
         same(stood, reads(), "changed")
         shot("84-another-chosen")
 
-        // The chat and back: the page is a new one, and the line of each handled Request says what he chose.
+        // The chat and back: the page is a new one; each handled Request is one line, and opened it says what he chose.
         menuRow("session.onlyChat")
         press("threadsOnly.chatBack")
         XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 20), "the page did not come back")
@@ -54,8 +54,12 @@ extension ThreadsLightUITests {
         if !el("org.thread.boxes.earlier").exists { press("org.thread.row"); rest(1) }
         press("org.thread.boxes.earlier")
         rest(1)
-        let line = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.line' AND label CONTAINS 'Cut the hedge before spring?' AND label CONTAINS 'Chose Yes'")).firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 5), "the handled Request does not say what he chose")
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.box.line' AND label CONTAINS 'Cut the hedge before spring?'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "no line for the handled Request")
+        XCTAssertFalse(line.label.contains("Chose"), "the line says more than its name: \(line.label)")
+        line.tap()
+        rest(1)
+        XCTAssertTrue(chose("Yes", on: card), "the handled Request does not say what he chose")
         shot("85-opened-again")
     }
 

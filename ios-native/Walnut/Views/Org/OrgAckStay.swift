@@ -24,6 +24,9 @@ enum OrgAckStayMotion {
 /// the card drawn as at his choice, greyed whole or only its decision box, until the timer or
 /// something newer for him. Pure: the page holds it.
 enum OrgAckStay {
+    /// Folds all he acknowledged (the user's words, 2026-12-28); the short one where there is no room.
+    static let hideAll = "Hide all acknowledged", hideAllShort = "Hide all"
+
     /// A group's greyed cards as its head says them (web ThreadGroupHead.tsx groupStayed): his
     /// Acknowledge is "acknowledged", any other press of his that greys a card whole (a reply, a
     /// choice) "handled". The phone holds no greyed card its node closed (the web's "closed").
