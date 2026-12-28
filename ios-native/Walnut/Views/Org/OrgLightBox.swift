@@ -93,6 +93,8 @@ struct OrgLightBox: View {
                 Spacer(minLength: 0)
                 if live == nil { menu }
             }
+            // Words he can select take the touches around them too: over the lower half of the three dots.
+            .zIndex(1)
             if let live {
                 OrgCardLiveWords(slot: live.slot, sid: live.sid)
             } else if let text = titled.text, !text.isEmpty {
@@ -162,6 +164,7 @@ struct OrgLightBox: View {
                     .allowsHitTesting(ended == nil)
                     .accessibilityHidden(ended != nil)
                     .overlay(alignment: .leading) { if let ended { done(ended) } }
+                    .zIndex(1)
                 if let said = ended?.said, his.isOpen([saidKey]) { Text(said).font(.body).textSelection(.enabled).accessibilityIdentifier("org.thread.box.said") }
             }
             .padding(EdgeInsets(top: 7, leading: 11, bottom: 8, trailing: 11))

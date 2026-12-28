@@ -33,7 +33,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(2)
         shot("02-opened-again")
         same(left, reads(), "opened again", by: 40)
-
         var step = 0
         while count != "Threads", step < 24 {
             step += 1
@@ -84,7 +83,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("41-the-page-in-the-chat")
         XCTAssertFalse(el("task.threads.done").exists, "the page in the chat has a second way out")
 
-        // The list: to decide first; a tap outside closes it and changes nothing.
+        // The list: to decide first; a second tap on the count closes it and changes nothing.
         let was = reads()
         press("org.threads.count")
         XCTAssertTrue(el("org.threads.list").waitForExistence(timeout: 5), "no list")
@@ -98,8 +97,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
             XCTAssertEqual(more.maxY, list.maxY, accuracy: 2, "what is left to show is not said at the list's end")
             XCTAssertGreaterThan(list.maxY, listBand(app).upperBound - 60, "the list ends far above the page's end")
         }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).withOffset(CGVector(dx: 0, dy: el("org.threads.list").frame.maxY + 24)).tap()
-        XCTAssertTrue(el("org.threads.list").waitForNonExistence(timeout: 5), "a tap outside left the list up")
+        press("org.threads.count")
+        XCTAssertTrue(el("org.threads.list").waitForNonExistence(timeout: 5), "the count left the list up")
         same(was, reads(), "the list closed")
 
         // A row goes there: the long reply, shown whole, its key at the bottom.
@@ -111,7 +110,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(1.5)
         shot("44-its-end")
         XCTAssertTrue(app.staticTexts[D.essayEnd].firstMatch.exists, "the reply is not whole")
-
         // Acknowledge, Undo, Acknowledge: nothing moves, and the count follows.
         let had = count, before = reads()
         try tap(XCTUnwrap(topmost(["org.thread.box.ack"]), "no Acknowledge at its end"))
@@ -125,7 +123,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("46-undone")
         try tap(XCTUnwrap(topmost(["org.thread.box.ack"]), "no Acknowledge after Undo"))
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take his second press")
-
         // Replies and a card come in while he reads: the page stays.
         let reading = reads(), now = count
         data.fileAnswersWhileHeTypes()
@@ -134,7 +131,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(2)
         same(reading, reads(), "a reply and a card came in")
         shot("47-more-came-in")
-
         // His message, in the chat.
         goes(to: "Two hinges or three for the door?")
         try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the reply"))
@@ -166,6 +162,12 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(1)
         XCTAssertTrue(element(D.long).staticTexts.matching(NSPredicate(format: "label CONTAINS 'The slab is level and dry'")).firstMatch.waitForExistence(timeout: 5), "the row opened nothing")
         shot("52-a-handled-request")
+
+        // The message box under the page, with the list open: he writes, and the list is gone.
+        press("org.threads.count")
+        XCTAssertTrue(el("org.threads.list").waitForExistence(timeout: 5), "no list")
+        press("chat.composer")
+        XCTAssertTrue(el("org.threads.list").waitForNonExistence(timeout: 5), "the list stayed over the page he writes under")
     }
 
     // MARK: - Writing
@@ -182,7 +184,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         try tap(XCTUnwrap(topmost(["org.thread.box.reply"]), "no Reply"))
         write("Ask for a chain that lasts", "61-writing")
         XCTAssertEqual(el("org.thread.write.what").label, "Write a reply")
-
         // Words come in while he types: the field and the page stand. (The page under the sheet is not for a screen reader
         // meanwhile, so it is read before the sheet is up and after it is gone.)
         let field = el("org.thread.write.input").frame, now = count
@@ -191,7 +192,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(2)
         XCTAssertEqual(el("org.thread.write.input").frame.minY, field.minY, accuracy: 1, "the field moved")
         shot("62-a-reply-came-in")
-
         press("org.thread.write.close")
         XCTAssertTrue(el("org.thread.write.input").waitForNonExistence(timeout: 5), "Close left the sheet up")
         rest(1)
@@ -225,7 +225,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         let own = try XCTUnwrap(topmost(["org.thread.option.own"]), "his own answer's row is gone")
         XCTAssertTrue(own.label.contains("Draft: Wren"), "the row says \(own.label)")
         shot("67-his-answer-kept")
-
         // To the thread, at the foot of a card of several Requests (far up the page, where it is an empty space till he goes there).
         goes(to: "Two hinges or three for the door?")
         let foot = el(D.long, "org.thread.reply")
@@ -237,7 +236,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         press("org.thread.write.close")
         XCTAssertTrue(pollUntil(timeout: 5) { foot.label.hasPrefix("Draft to thread") }, "the foot says \(foot.label)")
         shot("69-draft-to-the-thread")
-
         // Sent, and its sheet closed before the server answers: that send closes nothing he opened since.
         fixture?.holdAnswers { method, path in method == "POST" && path.hasSuffix("/messages") }
         foot.tap()
@@ -275,7 +273,6 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         watch.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { data.watched == [D.bike] }, "the heading's three dots watch \(data.watched)")
         rest(1)
-
         goes(to: "Find a new top for the kitchen counter.", "Kitchen counter")
         let had = count, before = reads()
         try tap(XCTUnwrap(topmost(["org.thread.box.more"]), "no three dots on the question"))
@@ -337,6 +334,8 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("91-three-dots-of-a-card")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         rest(1)
+        // The groups are under the last of the cards.
+        goes(to: D.bikeTitle)
         let head = el("org.threads.fold.working")
         XCTAssertTrue(head.waitForExistence(timeout: 5), "no group for the work under way")
         reach(head)
@@ -414,11 +413,11 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertEqual(pinned ?? topmost(["org.thread.title"])?.label, title, "\(when): the heading is another card's")
     }
 
-    /// The first element of the page in sight whose identifier begins with one of `ids`: of the reply he is at.
+    /// The first element of the page in sight named by one of `ids` (with a dot at its end: all that begin with it): of the reply he is at.
     private func topmost(_ ids: [String]) -> XCUIElementSnapshot? {
         let band = pageBand()
         return (try? app.snapshot())?.allNodes.filter { n in
-            ids.contains { n.identifier.hasPrefix($0) } && n.identifier != "org.thread.option.left" && !n.frame.isEmpty
+            ids.contains { $0.hasSuffix(".") ? n.identifier.hasPrefix($0) : n.identifier == $0 } && n.identifier != "org.thread.option.left" && !n.frame.isEmpty
                 && n.frame.midY > band.lowerBound && n.frame.midY < band.upperBound
         }.min { $0.frame.minY < $1.frame.minY }
     }

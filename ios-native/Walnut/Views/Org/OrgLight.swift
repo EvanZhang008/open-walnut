@@ -86,6 +86,12 @@ enum OrgLight {
          Listed(head: "To acknowledge", replies: replies.filter { $0.asks == .acknowledge })].filter { !$0.replies.isEmpty }
     }
 
+    /// How many of the list's rows (`ends`: where each ends in it) are under its end or under the key that says so (`key` tall).
+    /// None once it is scrolled to its end: there no key stands over the last row.
+    static func more(_ ends: [CGFloat], at: CGFloat, height: CGFloat, whole: CGFloat, key: CGFloat = 44) -> Int {
+        whole - at - height > 1 ? ends.filter { $0 > at + height - key + 1 }.count : 0
+    }
+
     /// A row's second line: the card's title, unless the row's own words are it.
     static func under(_ r: Reply) -> String? { OrgThreadRequestTitle.same(r.name, r.cardTitle) ? nil : r.cardTitle }
 

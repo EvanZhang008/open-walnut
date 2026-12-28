@@ -39,6 +39,7 @@ final class OrgLightPage {
         /// The reply he is at.
         fileprivate(set) var present: String?
         fileprivate(set) var key = OrgLight.Key.none
+        /// How much taller the strip under the key stands (`OrgLight.strip`).
         fileprivate(set) var strip: CGFloat = 0
         /// The card whose heading is pinned.
         fileprivate(set) var pinned: String?
@@ -248,6 +249,7 @@ final class OrgLightPage {
         set(\.replies, replies)
         set(\.present, present)
         set(\.pinned, pinned)
+        window?.covered = pinned == nil ? 0 : v.head
         set(\.key, OrgLight.key(replies, frames, in: v, present: present, going: going, pinned: pinned != nil))
         set(\.strip, look.key == .none ? 0 : OrgLight.strip(frames, in: v))
         set(\.height, max(0, bottom - v.top))

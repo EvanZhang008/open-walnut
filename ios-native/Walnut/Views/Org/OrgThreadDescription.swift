@@ -88,6 +88,7 @@ struct OrgThreadDescriptionRow: View {
                 .accessibilityHint(open ? "Hides the description" : "Shows the description")
                 .accessibilityValue(open ? "Open" : "Folded")
                 .accessibilityIdentifier("org.thread.description")
+                .modifier(OrgLightUnderHeading(card: row))
             }
             if said == nil || open {
                 if let words {

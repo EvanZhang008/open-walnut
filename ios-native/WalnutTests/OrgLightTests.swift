@@ -160,7 +160,16 @@ final class OrgLightTests: XCTestCase {
         }
     }
 
-    // MARK: The strip and the page's end
+    // MARK: The list's end and the page's
+
+    /// Scrolled to its end the list has no key over its last row, which he could never reach under it.
+    func testTheListSaysWhatIsUnderItsEndTillHeIsThere() {
+        let ends: [CGFloat] = [80, 140, 200, 260, 320]
+        XCTAssertEqual(OrgLight.more(ends, at: 0, height: 250, whole: 326), 2, "the key stands over what shows under 206")
+        XCTAssertEqual(OrgLight.more(ends, at: 60, height: 250, whole: 326), 1)
+        XCTAssertEqual(OrgLight.more(ends, at: 76, height: 250, whole: 326), 0)
+        XCTAssertEqual(OrgLight.more(ends, at: 0, height: 400, whole: 326), 0, "all of it shows")
+    }
 
     func testStripGrowsOverAChoiceItWouldCut() {
         let v = view(0)

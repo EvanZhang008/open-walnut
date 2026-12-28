@@ -125,7 +125,7 @@ extension OrgThreadsView {
             list
                 .background(OrgLightLook.page)
                 .overlay {
-                    OrgLightOver(page: lightPage, first: lightPage.order.first, onUndo: lightUndo) { id in
+                    OrgLightOver(page: lightPage, first: lightPage.order.first, shown: shown, glass: onClose == nil && ComposerCard.glass, onUndo: lightUndo) { id in
                         if let t = all.first(where: { $0.id == id }), let c = lightPage.card(id) {
                             OrgLightHeading(title: t.title, done: !c.waits,
                                             menu: OrgLightMenu(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), watched: OrgThreadModel.watchedNow(t), now: now,
@@ -135,9 +135,6 @@ extension OrgThreadsView {
                                             pinned: true)
                         }
                     }
-                    .opacity(shown ? 1 : 0)
-                    .allowsHitTesting(shown)
-                    .accessibilityHidden(!shown)
                 }
                 .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, onClose: onClose) }
                 .modifier(OrgLightWriteSheet(page: lightPage, scope: .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host),

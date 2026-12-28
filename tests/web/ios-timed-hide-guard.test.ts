@@ -104,7 +104,6 @@ const KNOWN: KnownHide[] = [
   k('Stores/SessionQueueModel.swift', 'since at', 'the Delivered badge span; no UI test reads it (see fadeTask)'),
   k('Stores/SessionQueueModel.swift', 'since $0.since', 'how long a queue row is watched fast; nothing shown goes'),
   k('Views/Org/OrgThreadsView.swift', 'since sent', 'the "Follow up sent" line shows for 10 minutes, far past any UI test'),
-  k('Views/Org/OrgLightCardView.swift', 'since sent', 'the same line on the lighter page\'s card'),
   k('Views/Org/OrgLight.swift', 'since now', 'whether Tonight is far enough off to be offered as a snooze time; nothing shown goes'),
   k('Views/Org/OrgThreadModel.swift', 'since at', 'a closed thread is Archived a day after it closed'),
   k('Views/Org/OrgThreadsStore.swift', 'since settledAt', 'the store keeps writing out a moment after it settled, not shown'),

@@ -52,6 +52,8 @@ final class OrgCardWindow {
     /// A conversation above what he sees took `by` more than the height it stood at, in card `card`: the
     /// list's keeper holds the screen by whole cards, and this one may be all he sees.
     var grewAbove: (_ card: String, _ by: CGFloat) -> Void = { _, _ in }
+    /// How much of what he sees something that stands over the list's top covers (the lighter page's pinned heading).
+    var covered: CGFloat = 0
 
     /// The list leaves the screen: where he is in it can still be read (`place`).
     var leaves: () -> Void = {}
@@ -180,7 +182,7 @@ final class OrgCardWindow {
             slot.shown = shows
             slot.guess = false
             // Its guess, or the height it had till its words changed (a title that came): what he reads stays.
-            if let card = slot.card, let before, before.height != frame.height, let top = seen?.lowerBound, before.maxY <= top {
+            if let card = slot.card, let before, before.height != frame.height, let top = seen?.lowerBound, before.maxY <= top + covered {
                 grewAbove(card, frame.height - before.height)
             }
         }

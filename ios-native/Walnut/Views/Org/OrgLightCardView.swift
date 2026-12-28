@@ -22,12 +22,15 @@ enum OrgLightAct {
 extension OrgThreadCard {
     func lightCard(_ c: OrgLightCard) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            VStack(alignment: .leading, spacing: 2) {
-                OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus)
-                OrgThreadDescriptionRow(text: t.description, canEdit: !closed, draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey),
-                                        light: .some(latestLine), onSave: onDescribe)
-                lightLines
-                lightTasks
+            // A place of its own in the list: a line that comes or goes here while he reads further down moves nothing.
+            OrgLightPlace(thread: t.id, box: "\nhead", shows: true) {
+                VStack(alignment: .leading, spacing: 2) {
+                    OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus).modifier(OrgLightUnderHeading(card: t.id))
+                    OrgThreadDescriptionRow(text: t.description, canEdit: !closed, draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey),
+                                            light: .some(latestLine), onSave: onDescribe)
+                    lightLines
+                    lightTasks
+                }
             }
             .padding(.horizontal, 3.5)
             ForEach(c.approvals) { a in
@@ -85,7 +88,8 @@ extension OrgThreadCard {
                      draft: { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.box.key) })
     }
 
-    /// Where it stands, where that is more than its replies say, and what an agent did to it.
+    /// Where it stands, where that is more than its replies say, and what an agent did to it. Never that his words went: the
+    /// reply he sent them on says it.
     @ViewBuilder
     private var lightLines: some View {
         if snoozed, let s = t.snoozed { lightLine(OrgStatusWords.snoozedUntil(s.until, now: now), id: "org.thread.snoozedUntil") }
@@ -93,7 +97,6 @@ extension OrgThreadCard {
         if !replyAfterAck, let line = OrgThreadModel.ackCardLine(t) { lightLine(line, id: "org.thread.ackLine") }
         if known, OrgThreadModel.placedSinceAck(t) != nil { OrgThreadKnownBlock(thread: t, name: name) }
         changeLines
-        if let sent = followUpSentAt, now.timeIntervalSince(sent) < 600 { lightLine("Follow up sent \u{00B7} \(RelativeTime.short(date: sent, relativeTo: max(now, sent)))", id: "org.thread.followUp.sent") }
     }
 
     private func lightLine(_ words: String, id: String) -> some View {

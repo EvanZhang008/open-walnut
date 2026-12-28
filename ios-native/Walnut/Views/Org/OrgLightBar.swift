@@ -61,29 +61,26 @@ struct OrgLightOver<Head: View>: View {
     let page: OrgLightPage
     /// The page's first card: its heading is measured unseen before any is pinned, so the first reply he is taken to stands clear of it.
     let first: String?
+    /// It stands where it opens.
+    let shown: Bool
+    /// The chat's own box is under the page, and its glass begins over the page's end.
+    let glass: Bool
     let onUndo: (String) -> Void
     @ViewBuilder let head: (String) -> Head
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let look = page.look, covered = look.listOpen || look.writing != nil
+        let look = page.look
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                if let id = look.pinned ?? first {
-                    head(id)
-                        .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 43)
-                        .background(OrgLightLook.card)
-                        .padding(.horizontal, 15.5)
-                        .background(OrgLightLook.page)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(head: $0) }
-                        .opacity(look.pinned == nil ? 0 : 1)
-                        .allowsHitTesting(look.pinned != nil)
-                        // Each said for itself: on what holds them both, `false` would bring the unseen heading back.
-                        .accessibilityHidden(look.pinned == nil || covered)
+                if shown, let id = look.pinned {
+                    heading(id).accessibilityHidden(look.listOpen || look.writing != nil)
+                } else if let first {
+                    // Hidden, not faint: a faint one is still there for a screen reader and for his finger.
+                    heading(first).hidden()
                 }
                 Spacer(minLength: 0)
-                OrgLightFloatingKey(page: page, onUndo: onUndo).accessibilityHidden(covered).opacity(look.listOpen ? 0 : 1)
+                if shown, !look.listOpen { OrgLightFloatingKey(page: page, glass: glass, onUndo: onUndo) }
             }
             if look.writing != nil { Color.black.opacity(0.17).ignoresSafeArea(edges: .bottom).allowsHitTesting(false) }
             if look.listOpen {
@@ -103,6 +100,23 @@ struct OrgLightOver<Head: View>: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: look.listOpen)
     }
+
+    private func heading(_ id: String) -> some View {
+        head(id)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 43)
+            .background(OrgLightLook.card)
+            .padding(.horizontal, 15.5)
+            .background(OrgLightLook.page)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(head: $0) }
+    }
+}
+
+/// The card's own title and grey line while its heading is pinned over them: not drawn, so none shows cut in half under it.
+struct OrgLightUnderHeading: ViewModifier {
+    let card: String?
+    @Environment(\.orgLightPage) private var page
+    func body(content: Content) -> some View { content.opacity(card != nil && page?.look.pinned == card ? 0 : 1) }
 }
 
 /// What waits for him, to decide first: a row goes there.
@@ -117,8 +131,7 @@ private struct OrgLightList: View {
 
     var body: some View {
         let groups = OrgLight.listed(page.look.replies), rows = groups.flatMap(\.replies)
-        let seen = at + min(height, whole) - (whole > height ? 44 : 0)
-        let below = rows.filter { (places[$0.id]?.maxY ?? 0) > seen + 1 }
+        let below = rows.suffix(OrgLight.more(rows.compactMap { places[$0.id]?.maxY }, at: at, height: height, whole: whole))
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -138,14 +151,14 @@ private struct OrgLightList: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in at = y }
             .scrollBounceBehavior(.basedOnSize)
             .overlay(alignment: .bottom) {
-                if !below.isEmpty {
-                    Button { withAnimation { proxy.scrollTo(below[0].id, anchor: .top) } } label: {
+                if let next = below.first?.id {
+                    Button { withAnimation { proxy.scrollTo(next, anchor: .top) } } label: {
                         Text("Show \(below.count) more")
                             .font(.callout)
                             .foregroundStyle(Theme.tint)
                             .padding(.horizontal, 14)
                             // Up to the end of the last row that shows whole: none is cut by it.
-                            .frame(maxWidth: .infinity, minHeight: max(44, at + height - (places[below[0].id]?.minY ?? .infinity)), alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: max(44, at + height - (places[next]?.minY ?? .infinity)), alignment: .leading)
                             .background(OrgLightLook.floating)
                             .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) }
                     }
@@ -160,6 +173,9 @@ private struct OrgLightList: View {
         .shadow(color: .black.opacity(0.19), radius: 17, y: 10)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.threads.list")
+        // He goes to write in the message box under the page: the list is done with.
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in page.look.listOpen = false }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in page.look.listOpen = false }
     }
 
     private func row(_ r: OrgLight.Reply) -> some View {
@@ -188,16 +204,19 @@ private struct OrgLightList: View {
 /// The one floating key, at the bottom right: down to the keys of the reply he is at, or on to the next one.
 private struct OrgLightFloatingKey: View {
     let page: OrgLightPage
+    let glass: Bool
     let onUndo: (String) -> Void
 
     var body: some View {
-        let look = page.look, key = look.key
+        // Each key says for itself that it is hidden: said on what holds them, a key alone there takes the whole strip's frame,
+        // and a screen reader's tap falls beside it.
+        let look = page.look, key = look.key, covered = look.writing != nil
         if key != .none {
             HStack(spacing: 8) {
                 if case .ended(let word, let undo, _) = key {
-                    OrgLightStatus(words: word, asks: false).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.threads.ended")
+                    OrgLightStatus(words: word, asks: false).foregroundStyle(OrgLightLook.quiet).accessibilityHidden(covered).accessibilityIdentifier("org.threads.ended")
                     if undo, let id = look.present {
-                        Button(OrgAckStay.undoWord) { onUndo(id) }.buttonStyle(.orgLight(.tinted)).fixedSize().accessibilityIdentifier("org.threads.undo")
+                        Button(OrgAckStay.undoWord) { onUndo(id) }.buttonStyle(.orgLight(.tinted)).fixedSize().accessibilityHidden(covered).accessibilityIdentifier("org.threads.undo")
                     }
                 }
                 Spacer(minLength: 0)
@@ -210,23 +229,27 @@ private struct OrgLightFloatingKey: View {
                         }
                     }
                     .buttonStyle(.orgLight(.filled))
+                    .accessibilityHidden(covered)
                     .accessibilityIdentifier("org.threads.go")
                 case .next, .ended(_, _, next: true):
                     Button { page.next() } label: { Text("Next").padding(.horizontal, 3) }
                         .buttonStyle(.orgLight(.outlined))
                         .accessibilityHint("Goes to the next one that waits for you")
+                        .accessibilityHidden(covered)
                         .accessibilityIdentifier("org.threads.next")
                 default: EmptyView()
                 }
             }
             .padding(.horizontal, 15.5)
             .padding(.vertical, 8)
+            // Clear of the glass, which would grey its lower edge.
+            .padding(.bottom, glass ? 6 : 0)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { page.measured(strip: $0) }
             // Taller by what it would cut in two of a choice or a key, which is then under it whole.
             .padding(.top, look.strip)
             .frame(maxWidth: .infinity)
             .background(OrgLightLook.page.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5) }
+            .overlay(alignment: .top) { Rectangle().fill(Color(uiColor: .systemGray4)).frame(height: 1) }
         }
     }
 }

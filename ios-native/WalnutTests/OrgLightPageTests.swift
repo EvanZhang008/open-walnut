@@ -148,6 +148,65 @@ final class OrgLightPageTests: XCTestCase {
         await told { page.look.pinned == nil }
     }
 
+    /// Next takes him to the reply that waits, its start under the heading: also one that is in sight below already, and back
+    /// up to one above.
+    func testNextTakesHimToWhatWaitsBelowInSightAndAbove() async throws {
+        let page = OrgLightPage(), feed = OrgThreadFeedHold(), (window, scroll) = list(at: 0), host = UIWindow(frame: scroll.frame)
+        host.addSubview(scroll)
+        let views = (0..<4).map { _ in OrgCardWindow.Visit() }
+        page.window = window
+        page.feed = feed
+        page.measured(head: 43, strip: 52)
+        page.draws([try card("a", waits: false), try card("b")], rows: [], keeps: true)
+        stands(window, "a", view: views[0], 0...200)
+        stands(window, at("a"), card: "a", view: views[1], 50...190)
+        stands(window, "b", view: views[2], 212...400)
+        stands(window, at("b"), card: "b", view: views[3], 262...390)
+        page.pressed(at("a"))
+        await told { page.look.key == .next }
+        page.next()
+        await told { page.look.arrived == self.at("b") }
+        XCTAssertEqual(scroll.contentOffset.y + 173, 262 - 43 - OrgLight.View.gap, accuracy: 1)
+        XCTAssertEqual(page.look.present, at("b"))
+        // He handled it, and the one before it asks again.
+        page.draws([try card("a"), try card("b", waits: false)], rows: [], keeps: true)
+        await told { page.look.key == .next }
+        page.next()
+        await told { page.look.arrived == self.at("a") }
+        XCTAssertEqual(scroll.contentOffset.y + 173, 50 - 43 - OrgLight.View.gap, accuracy: 1)
+        withExtendedLifetime((host, window, feed, views)) {}
+    }
+
+    /// What stands above the reply he reads on its card, or under the card's pinned heading, takes another height (a line comes
+    /// to the card's head, the reply before it changes): the list makes up for it. What he sees grows where it is.
+    func testALineThatComesAboveWhatHeReadsMovesNothing() async throws {
+        let page = OrgLightPage(), feed = OrgThreadFeedHold(), (window, scroll) = list(at: 400), host = UIWindow(frame: scroll.frame)
+        host.addSubview(scroll)
+        let views = (0..<4).map { _ in OrgCardWindow.Visit() }, head = "a\n\nhead", before = at("a"), reads = OrgLight.id("a", "n")
+        page.window = window
+        window.grewAbove = { feed.grewAbove(in: $0, by: $1) }
+        feed.scroll = scroll
+        page.measured(head: 43, strip: 52)
+        page.draws([try card("a")], rows: [], keeps: true)
+        feed.laidOut("a", by: UUID(), frame: CGRect(x: 16, y: 0, width: 370, height: 2000))
+        stands(window, "a", view: views[0], 0...2000)
+        stands(window, head, card: "a", view: views[1], 12...60)
+        stands(window, before, card: "a", view: views[2], 69...440)
+        stands(window, reads, card: "a", view: views[3], 449...900)
+        _ = feed.scrolled(offset: 227, view: 400...911)
+        await told { page.look.pinned == "a" && !feed.isPaging }
+        stands(window, head, card: "a", view: views[1], 12...78)
+        XCTAssertEqual(scroll.contentOffset.y + 173, 418)
+        // The reply before it ends under the heading, not over the bar's edge.
+        stands(window, before, card: "a", view: views[2], 87...458)
+        stands(window, before, card: "a", view: views[2], 87...478)
+        XCTAssertEqual(scroll.contentOffset.y + 173, 438)
+        stands(window, reads, card: "a", view: views[3], 487...938)
+        stands(window, reads, card: "a", view: views[3], 487...999)
+        XCTAssertEqual(scroll.contentOffset.y + 173, 438)
+        withExtendedLifetime((host, window, feed, views)) {}
+    }
+
     /// The view that leaves with a card's old group takes nothing from the one that draws it now.
     func testAViewThatLeavesTakesOnlyItsOwnPlace() async throws {
         let page = OrgLightPage(), old = OrgCardWindow.Visit(), new = OrgCardWindow.Visit()
