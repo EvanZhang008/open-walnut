@@ -204,11 +204,15 @@ final class PresentationLoweringGuardTests: XCTestCase {
         // `PresentationLowering` names a window kind; it makes none.
     ]
 
+    /// What raises a sheet or a cover. The app's own go through `.panel(` and `.coverPanel(`
+    /// (Views/Shared/VoicePanelStrip.swift; tests/ios/voice-panel-strip-guard.test.ts refuses the plain ones).
+    private static let raisesSheet = [".sheet(", ".fullScreenCover(", ".panel(", ".coverPanel("]
+
     func testEveryPresentationIsOnTheAppWindowsChain() throws {
         var presentations = 0
         var inViews = 0
         for (path, code) in try appSources() {
-            let here = [".sheet(", ".fullScreenCover(", ".popover("].reduce(0) { $0 + Self.count($1, in: code) }
+            let here = (Self.raisesSheet + [".popover("]).reduce(0) { $0 + Self.count($1, in: code) }
             presentations += here
             if path.hasPrefix("Walnut/Views/") { inViews += here }
             for needle in ["definesPresentationContext = true", ".currentContext", ".overCurrentContext"] {
@@ -220,7 +224,7 @@ final class PresentationLoweringGuardTests: XCTestCase {
                                 "\(path) makes a window of its own: what it presents is not closed for a push navigation. List it here with why, or present in the app's window")
             }
             if path.hasSuffix("/TalkPanel.swift") {
-                XCTAssertEqual([".sheet(", ".fullScreenCover("].reduce(0) { $0 + Self.count($1, in: code) }, 0,
+                XCTAssertEqual(Self.raisesSheet.reduce(0) { $0 + Self.count($1, in: code) }, 0,
                                "the Talk panel's window presents nothing a push navigation would have to close")
             }
         }
