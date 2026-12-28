@@ -57,6 +57,7 @@ extension VoiceModeController {
     /// Listen again when nothing else is going on: no take, no voice, no answer due.
     func resumeIfQuiet() {
         closeIfPaused()
+        sayBeside()
         // A card that came while an answer was read, or while they talked.
         if handsFree, hasCardToSay, isPresent, !pausedForAway, !speaker.isSpeaking, !speakingSoon,
            recorder.state == .idle, !takeOpens, !isClosed {

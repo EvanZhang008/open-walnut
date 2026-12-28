@@ -243,6 +243,8 @@ final class VoiceModeController {
     @ObservationIgnored var earphones: EarphoneWatch?
     // The session answers beside its running step, and is listened to while it works (VoiceModeController+Beside.swift).
     @ObservationIgnored var besideAsk: Task<Void, Never>?
+    /// It came, and waits for a sound or a line of Walnut's own to be over.
+    @ObservationIgnored var besideWaits: VoiceBeside.Answer?
     /// Those words are about to be read (the speaker has not begun).
     @ObservationIgnored var besideSoon = false
     /// The microphone listens while the session works: its next words take the take's place.
@@ -506,6 +508,8 @@ final class VoiceModeController {
     /// A take held nothing to send: listen on.
     private func listenOnAfterTheCut() {
         awaitNoMoreOfTheCut()
+        // The end of an answer that came while the take was heard.
+        evaluate(now: Date())
         resumeIfQuiet()
     }
 
@@ -539,6 +543,7 @@ final class VoiceModeController {
         }
         if !waited || !notAloud {
             tellHeldCut()
+            tellWhatWaitedUnheard()
             // What they cut to say this is not read on.
             stopWholeTurn()
             forgetWhatItBegan()

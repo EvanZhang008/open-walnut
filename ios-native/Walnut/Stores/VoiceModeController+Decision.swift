@@ -78,8 +78,7 @@ extension VoiceModeController {
             duplex: (handsFree ?? handsFreeIsOn) ? VoiceDuplex.ifWanted() : nil,
             beside: VoiceBeside(
                 isOn: { ServerClientSettings.shared.isOn(VoiceBeside.experiment) },
-                ask: { await store.answerBeside($0) },
-                show: { store.showSaidBeside($0, to: $1) }
+                ask: { await store.answerBeside($0) }
             ),
             reportCut: { heard in await store.reportVoiceCut(heard: heard) }
         ) { text in

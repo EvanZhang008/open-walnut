@@ -91,6 +91,12 @@ struct TalkPauseDetector {
     /// The take began with speech already heard, in its pre-roll.
     mutating func noteSpeechBefore() { heardSpeech = max(heardSpeech, minSpeech) }
 
+    /// A sound as loud as speech within the last second, too short so far to be taken for it.
+    var mayJustHaveBegun: Bool {
+        guard voiceReadings > 0, let now = lastTime else { return false }
+        return quietSince.map { now - $0 < 1 } ?? true
+    }
+
     /// One reading: `level` in dBFS at `time` seconds into the take.
     mutating func feed(level: Float, at time: TimeInterval) -> Decision {
         let step = lastTime.map { max(0, min(time - $0, 0.5)) } ?? 0

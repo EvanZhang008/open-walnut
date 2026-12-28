@@ -14,10 +14,13 @@ import Foundation
 /// a failure or 25 s: as if it had not been asked.
 struct VoiceBeside {
     static let experiment = "voice_answer_beside"
+    struct Answer {
+        let words: String
+        /// They are being read: the page shows them after the message they answer.
+        let show: () -> Void
+    }
     let isOn: () -> Bool
-    let ask: (_ text: String) async -> String?
-    /// The words are being read: show them, after the message `to`.
-    let show: (_ words: String, _ to: String) -> Void
+    let ask: (_ text: String) async -> Answer?
 }
 
 extension VoiceModeController {
@@ -30,13 +33,9 @@ extension VoiceModeController {
     func askBeside(_ text: String) {
         guard handsFree, !isClosed, !notAloud, let beside, beside.isOn() else { return }
         besideAsk = Task { [weak self] in
-            guard let words = await beside.ask(text), !Task.isCancelled, let self else { return }
-            if self.sayBeside(words) {
-                beside.show(words, text)
-            } else {
-                AppLog.info("voice-mode", "the answer beside the step is not said", [:])
-                self.sendCutReport(heard: "")
-            }
+            guard let answer = await beside.ask(text), !Task.isCancelled, let self else { return }
+            self.besideWaits = answer
+            self.sayBeside()
         }
     }
 
@@ -44,27 +43,57 @@ extension VoiceModeController {
     func hangUpBeside() {
         besideAsk?.cancel()
         besideAsk = nil
+        leaveBesideUnsaid()
     }
 
-    /// False: not read. They are talking, or the session's own answer has begun.
-    private func sayBeside(_ words: String) -> Bool {
+    /// The session was told that its words are read aloud, so it is told when they are not.
+    private func leaveBesideUnsaid() {
+        guard besideWaits != nil else { return }
+        besideWaits = nil
+        AppLog.info("voice-mode", "the answer beside the step is not said", [:])
+        tellNothingWasHeard()
+    }
+
+    /// Unless it is about to hear of another cut: the server keeps the newest one only.
+    func tellNothingWasHeard(_ heard: String = "") {
+        guard heldAnswer == nil, heldCut == nil, pendingCut == nil else { return }
+        sendCutReport(heard: heard)
+    }
+
+    /// Read what waits, once nothing is in its way: a sound, whose take holds no words after all, and a line of
+    /// Walnut's own only hold it up (`resumeIfQuiet` asks again after either).
+    func sayBeside() {
+        guard let answer = besideWaits else { return }
         let answering = streamTurn.map { !$0.over && $0.read } ?? false
-        guard !isClosed, isPresent, !notAloud, !retrying, awaitingAnswer, !answering, !takeOpens,
-              !speaker.isSpeaking, !speakingSoon, recorder.state != .transcribing,
-              recorder.state != .recording || !takeMayHoldWords,
-              let prepared = SpokenText.prepare(words) else { return false }
+        guard !isClosed, !notAloud, awaitingAnswer, !answering, let prepared = SpokenText.prepare(answer.words) else {
+            leaveBesideUnsaid()
+            return
+        }
+        guard isPresent, !retrying, !takeOpens, !speaker.isSpeaking, !speakingSoon, recorder.state != .transcribing,
+              recorder.state != .recording || !takeMayHoldWords else { return }
         if recorder.state == .recording { yieldTake(reason: "gave way to an answer beside the step") }
+        besideWaits = nil
         speakingSoon = true
         besideSoon = true
         stoppedReading = nil
         dropHeldCut()
         ReadAloudRows.shared.note(prepared.text, in: scope)
+        answer.show()
         Task {
             await speaker.speak(prepared.text, language: prepared.language, id: "beside-\(UUID().uuidString)")
             besideSoon = false
             followSpeaking()
         }
-        return true
+    }
+
+    /// Words said into a take that stood by, while the session wrote what was then not read over them: it is told
+    /// where they stopped hearing it, as a tap of the mic or talking over the voice does.
+    func tellWhatWaitedUnheard() {
+        guard takeStandsBy, !notAloud, leftForTake != nil || streamTurn?.heldForTake == true else { return }
+        let turn = streamTurn
+        let reading = speaker.reading.flatMap { leftForTake == nil && turn?.read == true && $0.id == turn?.id ? $0 : nil }
+        let rest = restSaid.flatMap { $0.id == reading?.id ? $0.line : nil }
+        tellNothingWasHeard(reading?.heard(leavingOut: rest) ?? "")
     }
 
     // MARK: - Listening while it works

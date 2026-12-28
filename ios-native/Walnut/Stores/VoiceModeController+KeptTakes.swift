@@ -51,19 +51,21 @@ extension VoiceModeController {
         takeRoseOverRoom || detector.steadyLoudestDB >= min(detector.thresholdDB, detector.minSpeechDB) - Self.nearSpeechDB
     }
 
+    /// One that stood by while the session worked gives way after nearly every answer, and any street has sounds in
+    /// it: only one in which somebody may just have begun to talk is kept.
+    private var takeIsWorthKeeping: Bool { takeStandsBy ? detector.mayJustHaveBegun : takeHeldASound }
+
     /// The take gives way (an answer to read, a card to announce, a mic that opened too late, voice
     /// mode closing): kept with Retry when it may hold words, else it goes.
     func yieldTake(reason: String) {
         // One that never was listened to has no readings: those of the take before say nothing of it.
-        // One that stood by while the session worked gives way many times a day: a street's steady noise is not kept.
-        let held = takeStandsBy ? takeRoseOverRoom : takeHeldASound
-        endTake(reason, keep: takePreRoll >= Self.bargeInPreRoll || takeStartedAt != nil && (takeMayHoldWords || held))
+        endTake(reason, keep: takePreRoll >= Self.bargeInPreRoll || takeStartedAt != nil && (takeMayHoldWords || takeIsWorthKeeping))
     }
 
     /// A minute with no speech heard: kept when there was a sound, never sent on its own (an
     /// engine can find words in a quiet room).
     func endQuietTake() {
-        endTake("quiet minute", keep: (takeStandsBy ? takeRoseOverRoom : takeHeldASound) || takePreRoll >= Self.bargeInPreRoll)
+        endTake("quiet minute", keep: takeIsWorthKeeping || takePreRoll >= Self.bargeInPreRoll)
     }
 
     /// The take's sound stopped under it: kept, and it listens again on a tap.

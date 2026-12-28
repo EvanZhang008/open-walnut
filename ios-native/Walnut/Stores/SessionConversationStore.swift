@@ -158,7 +158,8 @@ final class SessionConversationStore {
     /// Where each bubble is drawn relative to the turn that was running when it
     /// was sent (see `SessionSentRuns`).
     private var sentRuns = SessionSentRuns()
-    /// What the session said beside its running step, not in the transcript yet.
+    /// What the session said beside its running step, not in the transcript yet: on the page at once, until the
+    /// transcript's own row takes its place at the step's end.
     private var saidBeside: [SaidBeside] = []
     /// The newest spoken message: the one an answer beside the step is asked for.
     @ObservationIgnored private var lastSpoken: (text: String, bubbleID: String, messageID: String?)?
@@ -1871,26 +1872,21 @@ final class SessionConversationStore {
 
     /// Voice mode: what the session says beside its running step to `text`, which was just sent. nil when it
     /// says nothing there, or could not be asked: then the message is answered once the step ends, as before.
-    func answerBeside(_ text: String) async -> String? {
+    func answerBeside(_ text: String) async -> VoiceBeside.Answer? {
         guard let sent = lastSpoken, sent.text == text, let id = sent.messageID else { return nil }
         do {
-            return try await api.voiceAnswerBeside(id: sessionId, text: text, messageId: id)
+            guard let words = try await api.voiceAnswerBeside(id: sessionId, text: text, messageId: id) else { return nil }
+            return VoiceBeside.Answer(words: words) { [weak self] in
+                self?.saidBeside.append(SaidBeside(
+                    words: words, bubbleID: sent.bubbleID, messageID: id,
+                    createdAt: ISO8601DateFormatter().string(from: AppClock.now())))
+            }
         } catch {
             if !Task.isCancelled {
                 AppLog.info("voice-mode", "no answer beside the step", ["error": String(describing: error)])
             }
             return nil
         }
-    }
-
-    /// Those words are being read aloud: the page shows them at once. The transcript has them only once the step
-    /// ends, and its row then takes this one's place.
-    func showSaidBeside(_ words: String, to text: String) {
-        guard let sent = lastSpoken, sent.text == text, let id = sent.messageID else { return }
-        saidBeside.removeAll { $0.messageID == id }
-        saidBeside.append(SaidBeside(
-            words: words, bubbleID: sent.bubbleID, messageID: id,
-            createdAt: ISO8601DateFormatter().string(from: AppClock.now())))
     }
 
     /// Voice mode: the person cut a reading short after hearing `heard`. Best effort.

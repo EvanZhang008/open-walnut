@@ -90,6 +90,71 @@ final class VoiceBesideTests: XCTestCase {
         XCTAssertEqual(p.cuts, [])
     }
 
+    /// A car goes by as the words come: they are said once its take holds nothing.
+    func testASoundOnlyHoldsTheWordsUp() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        p.besideHolds = true
+        await talk(p)
+        await waitUntil("listening on") { p.voice.phase == .listening }
+        p.hears = [""]
+        p.room.talk(SilentRoom.words(seconds: 1.5))
+        await waitUntil("hearing it") { p.voice.takeHeardSpeech }
+        p.besideHolds = false
+        await waitUntil("the words beside the step") { p.room.said.last == self.beside }
+        XCTAssertEqual(p.cuts, [])
+    }
+
+    /// The turn ends while a sound's take is being heard: its last words are read after it.
+    func testTheEndThatCameWhileASoundWasHeardIsRead() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.hears = [""]
+        p.hearsAfter = .milliseconds(500)
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("being heard") { p.voice.phase == .transcribing }
+        p.answer("I am building it now. All tests passed.")
+        await waitUntil("the end of it") { p.room.said.last?.contains("All tests passed") == true }
+    }
+
+    /// The session writes on under their words: it is told how far they heard it.
+    func testWhatWasWrittenUnderTheirWordsIsToldAsUnheard() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 1.5))
+        await waitUntil("hearing them") { p.voice.takeHeardSpeech }
+        p.writes("I am building it now. Two tests failed. ")
+        await waitUntil("sent") { p.sent.count == 2 }
+        XCTAssertEqual(p.cuts.count, 1)
+        XCTAssertFalse(p.cuts.first?.contains("Two tests failed") ?? true, "\(p.cuts)")
+    }
+
+    /// The link drops under words said during a step: they go out once it is back, not at the step's end.
+    func testWordsTheLinkLostGoOutWhileItStillWorks() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        p.voice.serverAnswers = { true }
+        p.voice.linkRetryAfter = 0.3
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.loses = 1
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("asked for again and sent") { p.sent.count == 2 }
+    }
+
+    /// Sounds of a street in a take that stood by leave no recording behind.
+    func testAStreetLeavesNoRecordings() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 0.12, db: -45) + [Float](repeating: 0, count: Int(1.5 * SilentRoom.rate)))
+        try? await Task.sleep(for: .milliseconds(1600))
+        p.writes("I am building it now. The build is done. ")
+        await waitUntil("the next sentence") { p.room.said.last?.contains("The build is done") == true }
+        XCTAssertNil(p.voice.keptNote)
+    }
+
     func testNotReadOverTheirTalkingAndTheSessionIsTold() async {
         let p = await working(says: beside)
         defer { p.end() }
@@ -99,6 +164,9 @@ final class VoiceBesideTests: XCTestCase {
         p.room.talk(SilentRoom.words(seconds: 3))
         await waitUntil("hearing them") { p.voice.takeHeardSpeech }
         p.besideHolds = false
+        try? await Task.sleep(for: .milliseconds(200))
+        // The newer sentence gets none.
+        p.besideSays = .some(nil)
         await waitUntil("told") { p.cuts == [""] }
         XCTAssertFalse(p.room.said.contains(beside))
         XCTAssertEqual(p.besideShown.count, 0)

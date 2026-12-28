@@ -68,8 +68,11 @@ final class SilentPhone {
                 self?.besideAsked.append($0)
                 while self?.besideHolds == true, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
                 if Task.isCancelled { self?.besideHungUp += 1 }
-                return self?.besideSays ?? nil
-            }, show: { [weak self] words, to in self?.besideShown.append("\(to) > \(words)") }),
+                let to = $0
+                return (self?.besideSays ?? nil).map { words in
+                    .init(words: words) { [weak self] in self?.besideShown.append("\(to) > \(words)") }
+                }
+            }),
             reportCut: { [weak self] in self?.cuts.append($0) }
         ) { [weak self] words in
             guard let self else { return false }

@@ -51,6 +51,8 @@ extension VoiceModeController {
             streamTurn?.held = false
             streamTurn?.heldForTake = false
             streamTurn?.done = false
+            // The words beside the step come before the answer that goes on from them.
+            sayBeside()
             evaluate(now: Date())
             return speakingSoon
         }
