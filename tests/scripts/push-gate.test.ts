@@ -746,6 +746,35 @@ esac
     expect(out.stderr).toMatch(/needs WALNUT_PUSH_GATE_LAND_BASE/)
   })
 
+  it('a run on main leaves out an iOS build that never got a runner once every other tier passed; a push waits for it', () => {
+    // 2026-12-28: ten tiers had passed and the iOS build stood 75 minutes in line for a macOS runner,
+    // so the deep test of main read "did not answer" and 32 commits had no result.
+    const passed = ['quick 1/1', 'frontend'].map((t) => st(`walnut/push-gate (${t})`, 'success', 'passed'))
+    const run = (iosStatus: string, env: Record<string, string>, statuses = passed, flakyRefuses = 0) => {
+      const g = ghRepo({ statuses: [st('walnut/gate-plan', 'success', '3 tiers, full: a push'), ...statuses], jobs: { jobs: [{ id: 9, name: 'Gate (quick 1/1)', status: 'completed' }, { id: 12, name: 'Gate (iOS build)', status: iosStatus }] } })
+      const tip = commit(g.r, { '.github/workflows/push-gate.yml': '# runs scripts/push-gate-plan.mjs\n', 'scripts/flaky-log.mjs': `process.exit(${flakyRefuses})\n` }, 'one')
+      const out = gateRun({ ...g, env: { ...g.env, ...env } }, tip)
+      return { status: out.status, text: out.stdout + out.stderr, seen: fs.readFileSync(g.seen, 'utf8') }
+    }
+    const apart = { WALNUT_PUSH_GATE_IOS_APART: '1' }
+    const left = run('queued', apart)
+    expect(left.status, left.text).toBe(0)
+    expect(left.text).toMatch(/left out: the iOS build/)
+    expect(left.seen).toContain('repos/acme/demo/actions/runs/77/cancel')
+    const flaky = run('queued', apart, passed, 1)
+    expect(flaky.text).toMatch(/twice within a week/)
+    expect(flaky.seen, 'the flaky record refusing leaves no job in the macOS line').toContain('runs/77/cancel')
+    for (const [what, got] of Object.entries({
+      'a push': run('queued', {}),
+      'a build that runs': run('in_progress', apart),
+      'another tier still to come': run('queued', apart, passed.slice(0, 1)),
+    })) {
+      expect(got.status, what + got.text).toBe(1)
+      expect(got.text, what).toMatch(/did not answer within 0 minutes/)
+      expect(got.seen, what).not.toContain('/cancel')
+    }
+  })
+
   it('waits for the plan\'s tier count before it passes a planned run on its tiers', () => {
     const three = ['land 1/1', 'frontend', 'browser specs'].map((t) => st(`walnut/push-gate (${t})`, 'success', 'passed'))
     const unplanned = ghRepo({ statuses: three })

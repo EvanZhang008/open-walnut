@@ -322,7 +322,7 @@ if [ -z "$runner" ]; then
   # The workflow that runs: GitHub main's for a dispatched run, the commit's own for a branch run.
   wf=$target; [ $mode = dispatch ] && [ $have_base = 1 ] && wf=$base
   planned=0; grep -q 'push-gate-plan.mjs' <<<"$(git show "$wf:.github/workflows/push-gate.yml" 2>/dev/null)" && planned=1
-  deadline=$(( $(date +%s) + mins * 60 )) run= state=pending statuses='[]' fails=0
+  deadline=$(( $(date +%s) + mins * 60 )) run= state=pending statuses='[]' fails=0 apart=
   ghq() { ghcall api "$@" 2>"$errf" && { fails=0; return 0; }; fails=$((fails + 1)); return 1; }
   # GitHub can take a dispatch and start no run, or both calls above failed (2026-12-25 14:08Z: no
   # run ever stood in its list, and the gate waited its whole 75 minutes). A started run is listed
@@ -365,6 +365,16 @@ if [ -z "$runner" ]; then
       if [ "$bad" -gt 0 ]; then state=failure; break; fi
       # A planned run passes on its tiers only once its plan said how many there are.
       if [ "$good" -ge "$tiers" ] && [ $planned != 1 ]; then state=success; break; fi
+      # WALNUT_PUSH_GATE_IOS_APART=1 (a run that judges main after its commits landed, never a push):
+      # every other tier passed and the iOS build still waits for a macOS runner, so it is left out
+      # and its job cancelled. 2026-12-28: ten tiers had passed, that job waited 75 minutes behind
+      # other iOS runs, and the whole run read as no answer. Once it has a runner it is waited for.
+      if [ -n "${WALNUT_PUSH_GATE_IOS_APART:-}" ] && [ $planned = 2 ] && [ "$good" = $((tiers - 1)) ] \
+        && r=$(ghq "repos/$repo/actions/runs/$run/jobs?per_page=30") \
+        && [ "$(printf '%s' "$r" | jq '[.jobs[]? | select(.name == "Gate (iOS build)" and .status == "queued")] | length')" = 1 ]; then
+        echo "  left out: the iOS build, still waiting for a macOS runner; every other tier passed"
+        state=success apart=1; break
+      fi
     fi
     [ $fails -lt 10 ] || blocked "GitHub did not answer the test gate 10 times in a row ($(tail -1 "$errf")), so nothing was judged."
     [ "$(date +%s)" -lt "$deadline" ] || break
@@ -380,12 +390,14 @@ if [ -z "$runner" ]; then
     flaky=$(ghcall api "repos/$repo/actions/runs/$run/jobs?per_page=50" 2>/dev/null | jq -r '.jobs[]?.id' 2>/dev/null | while read -r job; do
       ghcall api "repos/$repo/check-runs/$job/annotations?per_page=100" 2>/dev/null | jq -r '.[]? | select(.title == "Flaky test") | .message' 2>/dev/null
     done)
+    # The left-out job only holds a place in the macOS line: cancelled once the run's notes are read.
+    [ -z "$apart" ] || ghcall api "repos/$repo/actions/runs/$run/cancel" -X POST >/dev/null 2>&1 || true
     [ -z "$flaky" ] || { echo "Flaky in this run (failed, then passed alone):"; printf '%s\n' "$flaky" | sed 's/^/    /'; }
     if ! printf '%s\n' "$flaky" | bun scripts/flaky-log.mjs gate "push-gate $short"; then
       [ "$state" = success ] && blocked "a test file failed and then passed alone twice within a week: fix it or remove it (above)."
     fi
   fi
-  [ "$state" = success ] && { echo "✓ Test gate passed."; passed_files "https://github.com/$repo/actions/runs/$run"; exit 0; }
+  [ "$state" = success ] && { echo "✓ Test gate passed."; [ -n "$apart" ] || passed_files "https://github.com/$repo/actions/runs/$run"; exit 0; }
   [ "$state" != pending ] || blocked "the test gate did not answer within $mins minutes, so nothing was judged ($name${run:+, run $run})."
   # The failing tests, from each failed tier's job log.
   for tier in $(printf '%s' "$statuses" | jq -r '.[] | select(.state != "success" and .context != "walnut/push-gate") | .context | sub("^walnut/push-gate \\("; "") | sub("\\)$"; "") | gsub(" "; "_")'); do
