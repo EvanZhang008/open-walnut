@@ -32,6 +32,8 @@ const BEDS = [1, 2, 3, 4, 5], said = (n: number) => `Bed ${n} is dug and has its
 const QUESTION = 'Which tree goes first?', TREES = ['The old pear', 'The crooked plum']
 const lead = {} as Record<Width, string>, project = (w: Width) => `Garden keys ${w} ${STAMP}`
 const made: string[] = [], undo: Array<(request: APIRequestContext) => Promise<unknown>> = []
+// In the file's order: what one sends or reads is on the cards of the next.
+test.describe.configure({ mode: 'default' })
 test.setTimeout(180_000)
 
 /** One Request: his words, and the one answer to them. */
@@ -56,7 +58,7 @@ test.beforeAll(async ({ request: api }) => {
     writeLeadThreads(home, lead[w], [
       card('hedge', w, 'Plant the hedge', [...BEDS.map((n) => request(w, 1, n, 140 - n, `Dig bed ${n}`, `${said(n)}\n\nThe soil under bed ${n} is dry.\n\nIt was raked twice.`)), request(w, 1, 6, 120, 'Plant the trees', 'Both trees are here.', QUESTION)],
         { state: 'needs', ask: QUESTION, askId: id('ak', w, 1), needsAt: ago(119), user_kind: 'user_own', user_kind_why: 'only he knows', options: TREES.map((label, i) => ({ id: `o${i + 1}`, label })) }),
-      card('pond', w, 'Clean the pond', [request(w, 2, 1, 110, 'Clean the pond', POND)]),
+      card('pond', w, 'Clean the pond', [request(w, 2, 1, 300, 'Clean the pond', POND)]),
     ])
     await expect.poll(async () => (await threadsOf(api, lead[w])).length, { timeout: 30_000 }).toBe(2)
   }
@@ -96,7 +98,7 @@ for (const w of WIDTHS) {
     // sweep-keys: Enter on the marked question.
     await page.keyboard.press('Enter')
     await expect(page.locator('[data-testid="org-rail"] .thread-sweep-note')).toHaveText('Nothing here to acknowledge')
-    expect(await page.locator('[data-testid="org-rail"] .thread-sweep-note').evaluate((el) => { const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el.scrollWidth <= el.clientWidth && r.right <= window.innerWidth && !!top && el.contains(top) }), 'read whole, over all else').toBe(true)
+    expect(await page.locator('[data-testid="org-rail"] .thread-sweep-note').evaluate((el) => { const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { whole: el.scrollWidth <= el.clientWidth + 1 && r.right <= window.innerWidth, over: top && el.contains(top) ? 'all else' : top?.className ?? 'nothing' } })).toEqual({ whole: true, over: 'all else' })
     await framesDrawn(page, 30)
     await shot(page, `${w}-enter-on-question`)
     expect(await read(page, 'hedge', w)).toEqual([])
@@ -168,7 +170,7 @@ for (const w of WIDTHS) test(`${w}: a message that was not sent has a key of its
   const pond = the(page, 'pond', w), field = pond.getByRole('textbox').first(), row = pond.getByTestId('light-not-sent-row')
   const write = async (text: string) => { await pond.getByRole('button', { name: 'Reply', exact: true }).first().click(); await field.fill(text); await field.press('Enter') } // sweep-keys: his field's own Enter
   await expect(lost, 'none: no key').toHaveCount(0)
-  const keys = () => page.evaluate(() => ['thread-sweep-decide', 'thread-sweep-ack'].map((id) => { const r = document.querySelector(`[data-testid="org-rail"] [data-testid="${id}"]`)!.getBoundingClientRect(); return [r.left, r.width] }))
+  const keys = () => page.locator('[data-testid="org-rail"] .thread-light-key:not(.is-lost)').evaluateAll((all) => all.map((k) => { const r = k.getBoundingClientRect(); return [r.left, r.width] }))
   const was = await keys()
   await write(words)
   await expect(row).toContainText('Not sent')

@@ -75,7 +75,7 @@
   .thread-light-bar .thread-light-clear { margin-right: -10px; }
   .thread-light-key > .btn-reserve > .thread-light-key-words { text-align: center; }
   /* A line of its own right under the bar, on the page's ground, the last 2 px of the bar's own padding its first (thread-list-bar-model.ts LIGHT_LINE); cards fade out under it. */
-  .thread-light-where { position: absolute; left: 0; right: 0; top: calc(100% + 2px); height: 30px; background: var(--bg); }
+  .thread-light-where { isolation: isolate; position: absolute; left: 0; right: 0; top: calc(100% + 2px); height: 30px; background: var(--bg); }
   .thread-light-where::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
   .thread-light-where-name, .thread-light-where-request { font-size: var(--font-size-sm); }
   .thread-light-where-name { min-width: 3em; }
