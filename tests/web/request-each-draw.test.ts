@@ -140,12 +140,12 @@ const patches: Row[] = []
 const texts = () => Array.from(host.querySelectorAll('[data-request] :is([data-testid="org-request-response"], [data-testid="org-request-read"], .org-request-said)')).map(words)
 
 describe('each Response of a Request', () => {
-  it('one line of time: what he has not read stands with its status and its own Acknowledge, what he has is behind a row in its place', async () => {
+  it('one line of time: what he has not read stands with its status and its own Acknowledge, what he has, his own words beside it too, is behind a row in its place', async () => {
     await draw(ELEVEN)
     if (OUT) pages.push(`<h2>first</h2>${host.innerHTML}`)
     const all = texts()
     // The rows of what only told him how the work went count updates: he pressed nothing on them.
-    expect(all.map((x) => (/^(Acknowledged|\d+ update)/.test(x) ? 'read' : x.slice(0, 12)))).toEqual(['that heater ', 'read', 'The pump now', 'read', 'The first ni', 'read', 'The log says', 'A filter was', 'read', 'yes, order t', 'read', 'It comes on ', 'The shop has'])
+    expect(all.map((x) => (/^(Acknowledged|\d+ update)/.test(x) ? 'read' : x.slice(0, 12)))).toEqual(['read', 'The pump now', 'read', 'The first ni', 'read', 'The log says', 'A filter was', 'read', 'It comes on ', 'The shop has'])
     const live = Array.from(host.querySelectorAll('[data-testid="org-request-response"]'))
     expect(live).toHaveLength(6)
     for (const el of live) { expect(words(el)).toMatch(/Needs you/); expect(el.querySelector('[data-testid="org-response-ack"]')).not.toBeNull() }
@@ -206,7 +206,7 @@ describe('each Response of a Request', () => {
     const read = (...names: string[]) => ({ ...ELEVEN, messages: [{ ...his, replies: replies.map((r) => (names.includes(r.name) ? { ...r, ...acted } : r)) }, yes] })
     await draw(read('E6', 'E7'))
     const line = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]')).find((el) => words(el).includes('1 update'))!
-    expect(words(line())).toMatch(/^Acknowledged \u00b7 3, 1 update/)
+    expect(words(line())).toMatch(/^Acknowledged \u00b7 4, 1 update, 1 of yours/)
     await press(line())
     const before = texts(), log = () => Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => words(el).startsWith('The log says'))!
     await draw(read('E7'), true)
@@ -214,7 +214,7 @@ describe('each Response of a Request', () => {
     expect(log().querySelector('[data-testid="org-response-ack"]')).not.toBeNull()
     // Every part stands where it stood, the line over it too, which counts it no more.
     expect(texts().map((x) => x.slice(0, 12))).toEqual(before.map((x) => x.slice(0, 12)))
-    expect(words(line())).toMatch(/^Acknowledged \u00b7 2, 1 update/)
+    expect(words(line())).toMatch(/^Acknowledged \u00b7 3, 1 update, 1 of yours/)
     expect(words(host.querySelector('[data-testid="org-thread-entry-ack"]')!)).toBe('Acknowledge all 5')
     await press(line())
     expect(log(), 'never in a folded line').toBeTruthy()

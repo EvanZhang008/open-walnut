@@ -13,15 +13,15 @@ import type { RequestHead } from './request-runs';
 export interface SaidAt { id: string; his: boolean; /** Nothing answered this sentence of his yet. */ waits?: boolean; away?: boolean }
 
 /**
- * Which sentences of his are put away with what he is through with: those before the one the first answer in sight is under. As the
- * card first drew them, so nothing he looks at folds under his eyes; the next drawing makes it anew, as for the answers. Never one
- * that waits for its answer. Pure but for that record.
+ * Which sentences of his are put away with what he is done with (2026-12-28, the user: "only when what is right over or under it is
+ * not acknowledged does it show"): all but the one right by something in sight, which is what that is about. As the card first drew
+ * them, so nothing he looks at folds under his eyes; the next drawing makes it anew, as for the answers. Never one that waits for its
+ * answer, nor the first of a Request with no title (`titled`), which it is known by. Pure but for that record.
  */
-export function useSaidAway(all: readonly SaidAt[], holds: boolean): (id: string) => boolean {
-  const line = useInLine();
-  const first = all.findIndex((x) => !x.his && !x.away), until = first < 0 ? all.length : first;
-  const last = all.slice(0, until).reduce((k, x, i) => (x.his ? i : k), -1);
-  all.forEach((x, i) => { if (x.his && !line.has(x.id)) line.set(x.id, holds && !x.waits && i < last); });
+export function useSaidAway(all: readonly SaidAt[], holds: boolean, titled: boolean): (id: string) => boolean {
+  const line = useInLine(), shows = (x: SaidAt | undefined): boolean => !!x && !x.his && !x.away;
+  const first = titled ? undefined : all.find((x) => x.his);
+  all.forEach((x, i) => { if (x.his && !line.has(x.id)) line.set(x.id, holds && !x.waits && x !== first && !shows(all[i - 1]) && !shows(all[i + 1])); });
   return (id) => line.get(id) && !all.find((x) => x.id === id)?.waits;
 }
 

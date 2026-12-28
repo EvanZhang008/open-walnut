@@ -112,7 +112,8 @@ afterEach(() => { vi.useRealTimers() })
 const Q2 = 'Who opens the gate?', W2 = 'The gate is locked.'
 
 const times = (w: string) => host.textContent!.split(w).length - 1
-const lines = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"].is-answered'), (el) => [el.querySelector('.wn-disclosure-label')!.textContent, el.querySelector('.org-request-state')?.textContent])
+/** What he answered, as the lines of what he is done with say it at their end. */
+const lines = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"] .org-request-state'), (el) => el.textContent)
 
 it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('one reply to two typed answers in a row stands once, with one key: a decision %s', async (_name, post) => {
   const x = new Thread(post); await show(x)
@@ -131,7 +132,7 @@ it.each([['typed', OWN, 'reply', `Replied: ${OWN}`, true], ['typed', OWN, 'reply
   // While he looks, the greyed box is the question; no line says it again over it.
   expect(lines(), host.textContent!).toEqual([])
   x.replies(NEWS, 20); await reload(x)
-  expect(lines(), host.textContent!).toEqual([[ASK, end]])
+  expect(lines(), host.textContent!).toEqual([end])
   expect(times(NEWS), host.textContent!).toBe(1)
 })
 

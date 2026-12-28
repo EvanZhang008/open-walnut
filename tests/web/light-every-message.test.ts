@@ -325,7 +325,7 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
 it.each(['the List', 'By conversation'] as const)('%s: a decision asked under words that answered another question is drawn in their Request, with what he handled there in one line', async (v) => {
   await show(v, UNDER_ANSWER)
   const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'Find the access to be cleaned')!
-  expect(words(box), words(host)).toMatch(/10 handled.*Ask D\?.*Agent asks.*Do it later/)
+  expect(words(box), words(host)).toMatch(/11 handled.*Ask D\?.*Agent asks.*Do it later/)
   expect(says('I am looking.')).toBe(0)
 })
 
@@ -369,9 +369,9 @@ describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers
       expect(n, 'the record').toBe(unreadOf(t).length)
       if (/\d/.test(foot)) expect(foot).toBe(`Acknowledge all ${n}`)
     }
-    // His answers stand under the questions they answered, in one part with them: they are counted, and are no part of their own.
+    // His answers stand under the questions they answered, in one part with them: they are counted with it.
     if (name !== UNDER_ANSWER) for (const key of host.querySelectorAll('[data-testid="org-request-earlier"]')) {
-      const many = () => host.querySelectorAll('[data-testid="org-request-response"], .org-request-asked').length
+      const many = () => host.querySelectorAll('[data-testid="org-request-response"], .org-request-said').length
       const before = many(); await press(key)
       expect(many() - before, words(key)).toBe(Number.parseInt(words(key), 10))
     }
@@ -400,7 +400,7 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
     const key = () => host.querySelector('[data-testid="org-request-earlier"]')
     await press(key()!)
     await act(async () => { keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })) })
-    expect(words(key()), 'its number does not change under his hand').toBe('1 handledCollapse')
+    expect(words(key()), 'its number does not change under his hand').toBe('2 handledCollapse')
     await press(key()!)
     expect(says('On Monday, at noon.')).toBe(1)
   })
