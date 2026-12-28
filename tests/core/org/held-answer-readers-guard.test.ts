@@ -118,7 +118,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-answers.ts > rowsFromFor': 'how far back the chat is read: only for messages with no answer, as resolveOnce reads them; a holding part is never replaced by the whole reply',
   'src/core/org/thread-answers.ts > messagesReadFrom': 'which messages are matched to rows: one with any answer only holds its own row there, holding words included',
   'src/core/org/thread-capture.ts > threadsTidyOf': 'he reacted to what the node said: holding words are words he could react to',
-  'web/src/components/org/sent-on.ts > sentOnSince': 'whether his new message has any reply yet, holding words too: with one, the card is its task\'s doing again, not one he just sent on',,
+  'web/src/components/org/sent-on.ts > sentOnSince': 'whether his new message has any reply yet, holding words too: with one, the card is its task\'s doing again, not one he just sent on',
   'src/core/org/thread-reminded.ts > hasWords': 'whether the node wrote anything after his message, holding words too: which sentence the reminder says of a message the status rule already named as waiting (waitsOnNode)',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > mayHaveHost': 'whether some answer was written with the summary, before summaryHost is asked: holding words too, as summaryHost reads them',

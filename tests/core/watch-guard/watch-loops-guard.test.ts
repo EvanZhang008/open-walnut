@@ -63,7 +63,7 @@ const ONE_SHOT: Record<string, readonly string[]> = {
     'src/core/push/work-card.ts', 'src/core/task-news.ts', 'src/core/sessions/engine-switch.ts',
   ],
   'a pause or a time limit inside one call': [
-    'src/core/human-inbox/letter-ops.ts', 'src/core/router/wake.ts', 'src/core/routines/executors/session.ts', 'src/core/routines/run-start-deps.ts', 'src/core/session-message-queue.ts', 'src/core/sessions/lane-turn.ts',
+    'src/core/human-inbox/letter-ops.ts', 'src/core/org/organize/ask.ts', 'src/core/router/wake.ts', 'src/core/routines/executors/session.ts', 'src/core/routines/run-start-deps.ts', 'src/core/session-message-queue.ts', 'src/core/sessions/lane-turn.ts',
     'src/core/sessions/machine-wake.ts', 'src/core/sessions/session-extras.ts', 'src/core/sessions/session-lifecycle.ts', 'src/core/sessions/session-send-core.ts', 'src/core/sessions/side-thread-manager.ts',
     'src/core/workspaces/manager.ts', 'src/web/routes/session-stream-v1.ts', 'src/web/server.ts',
   ],
