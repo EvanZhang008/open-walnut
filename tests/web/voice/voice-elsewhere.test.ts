@@ -436,11 +436,11 @@ describe('the word for where the conversation is', () => {
 
   it('the keys say that "stop" cannot be heard while that is so, over an answer that sounds and nowhere else, and the card says it with them', () => {
     const off = conversation('speaking', { reading: true, stopWordOff: true })
-    expect(shown(off)).toBe('No "stop"')
+    expect(shown(off)).toBe('Tap to stop')
     expect(hint(off)).toBe('Can\'t hear "stop": tap, or say a whole sentence, to interrupt')
-    expect(voiceStatusWord(off)).toBe('No "stop"')
+    expect(voiceStatusWord(off)).toBe('Tap to stop')
     // It stands before the word for one sound that was not read: this is about every one.
-    expect(shown(conversation('speaking', { reading: true, stopWordOff: true, unheard: true }))).toBe('No "stop"')
+    expect(shown(conversation('speaking', { reading: true, stopWordOff: true, unheard: true }))).toBe('Tap to stop')
     // The engine reads a clip again: the keys say where the conversation is.
     expect(shown(conversation('speaking', { reading: true }))).toBe('Speaking')
     // Not while nothing of the answer sounds yet, and not in a phase where the word would stop nothing anyway.

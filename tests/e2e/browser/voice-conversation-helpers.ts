@@ -662,7 +662,7 @@ export function registerVoiceConversationScenarios(): void {
     await expect(status).toHaveText('Did not catch that')
     // The third: saying "stop" does nothing now, and the keys say so, with what works instead.
     await refusedSound(3)
-    await expect(status).toHaveText('No "stop"', { timeout: 10_000 })
+    await expect(status).toHaveText('Tap to stop', { timeout: 10_000 })
     await expect(status).toHaveAttribute('title', 'Can\'t hear "stop": tap, or say a whole sentence, to interrupt')
     const whole = () => status.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)
     await expect.poll(whole).toBe(true)
@@ -681,9 +681,9 @@ export function registerVoiceConversationScenarios(): void {
     // and the key's own title says it.
     const wide = page.viewportSize()!
     await page.setViewportSize({ width: 430, height: 844 })
-    await expect(status).toHaveText('No "stop"')
+    await expect(status).toHaveText('Tap to stop')
     await expect.poll(whole).toBe(true)
-    await expect(page.getByTestId('voice-orb')).toHaveAttribute('title', /^No "stop" \u00b7 Can't hear "stop": tap, or say a whole sentence, to interrupt/)
+    await expect(page.getByTestId('voice-orb')).toHaveAttribute('title', /^Tap to stop \u00b7 Can't hear "stop": tap, or say a whole sentence, to interrupt/)
     await shoot('cannot-hear-stop-narrow.png', 'the voice keys while "stop" cannot be heard, in a narrow window')
     await page.setViewportSize(wide)
 

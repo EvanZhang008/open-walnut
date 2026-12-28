@@ -915,7 +915,7 @@ describe('the hook (useVoiceConversation.ts)', () => {
     // The bar says it only over an answer that sounds, in its status word, before the word for one sound not read.
     const bar = readFileSync('web/src/components/sessions/VoiceConversationBar.tsx', 'utf8');
     expect(bar).toContain("const stopWordOff = voice.stopWordOff && phase === 'speaking' && !gettingReady;");
-    expect(bar).toContain("const STOP_WORD_OFF = { title: 'No \"stop\"', hint: 'Can\\'t hear \"stop\": tap, or say a whole sentence, to interrupt' };");
+    expect(bar).toContain("const STOP_WORD_OFF = { title: 'Tap to stop', hint: 'Can\\'t hear \"stop\": tap, or say a whole sentence, to interrupt' };");
     expect(bar.indexOf('stopWordOff ? {')).toBeLessThan(bar.indexOf('unheard ? {'));
   });
 });

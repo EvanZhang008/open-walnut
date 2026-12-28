@@ -32,7 +32,7 @@ const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };
 // The title is as short as "Speaking", which it stands in for: the status word gives way in a narrow row
 // (voice-conversation.css), and 'Can\'t hear "stop"' was cut in every window under 470 px where this one is
 // whole from 420 px on (measured in Chromium on Linux). The hint has the long form.
-const STOP_WORD_OFF = { title: 'No "stop"', hint: 'Can\'t hear "stop": tap, or say a whole sentence, to interrupt' };
+const STOP_WORD_OFF = { title: 'Tap to stop', hint: 'Can\'t hear "stop": tap, or say a whole sentence, to interrupt' };
 
 function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   if (busy || phase === 'transcribing' || phase === 'waiting') {
