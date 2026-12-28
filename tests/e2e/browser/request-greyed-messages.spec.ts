@@ -169,7 +169,7 @@ const grounds = (card: Locator) => card.evaluate((el) => [...el.querySelectorAll
 }))
 
 for (const s of SIZES) {
-  test(`acknowledged one after another, the last press alone has keys, and Clear all folds what he greyed (${s.w})`, async ({ page }) => {
+  test(`acknowledged one after another, the last press alone has keys, and Hide all folds what he greyed (${s.w})`, async ({ page }) => {
     const card = await openCard(page, s, 1)
     const box = cardN(card, 1), said = (words: string) => box.getByTestId('org-request-response').filter({ hasText: words })
     // Below the pinned names: what he reads.

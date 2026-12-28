@@ -144,8 +144,8 @@ describe('an applied filter is one chip', () => {
     }
     // The home menu's own Clear is the same key.
     expect(text('components/tasks/FilterHome.tsx')).toMatch(/className="btn btn-link btn-sm fb-group-action" onClick=\{onClear\}>\s*Clear\s*</)
-    const own = files.filter((f) => f.rel.startsWith('components/tasks/') && />\s*Clear all\s*</.test(code(f.text))).map((f) => f.rel)
-    expect(own, 'a filter surface says Clear, not Clear all').toEqual([])
+    const own = files.filter((f) => f.rel.startsWith('components/tasks/') && />\s*Hide all\s*</.test(code(f.text))).map((f) => f.rel)
+    expect(own, 'a filter surface says Clear, not Hide all').toEqual([])
     expect(files.filter((f) => /\bvd-clear\b/.test(f.text)).map((f) => f.rel)).toEqual([])
   })
 

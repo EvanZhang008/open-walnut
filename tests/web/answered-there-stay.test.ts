@@ -51,7 +51,7 @@ describe('a decision he answered on another card', () => {
     expect(repickHeld(now as never, { askId: 'ask-b' })).toBeNull()
   })
 
-  it('leaves the list its last press: the card he pressed keeps the Clear all key', () => {
+  it('leaves the list its last press: the card he pressed keeps the Hide all key', () => {
     const was = asking(), pressed = stayChose(NO_STAYS, { ...asking(), id: 'th-0000000000a0' }, T0, 'Chose South bed', false)
     const m = stayThere(pressed, answeredThereBetween([was], [ended(was)]), T0 + 1000)
     expect([...m.stays.keys()]).toEqual(['th-0000000000a0', was.id])

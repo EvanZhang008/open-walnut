@@ -382,7 +382,7 @@ it('Time: the line shuts over nothing that is for him', async () => {
   expect(now).toMatchObject({ top: ['a', 'b'], rest: ['c'] })
 })
 
-it('in a Request that still has one for him, his presses fold nothing, and his Clear all folds what they greyed in its place', async () => {
+it('in a Request that still has one for him, his presses fold nothing, and his Hide all folds what they greyed in its place', async () => {
   const some = (read: number) => {
     const t = row(1) as never as { messages: Array<{ replies: object[] }> } & Record<string, unknown>
     t.messages[0]!.replies = ['Row one is in.', 'Row two is in.', 'Row three is in.'].map((text, i) => reply(`${i + 1}`, 40 - i * 5, text, i < read ? ACK(3) : undefined))

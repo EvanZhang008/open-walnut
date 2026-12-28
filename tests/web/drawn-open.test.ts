@@ -18,7 +18,7 @@ describe('a card and its messages stay as the page first drew them', () => {
     expect(firstDrawn('th-b', { open: [box('a')], earlier: [] }, quiet(), () => []).lines.size).toBe(0)
     expect(firstDrawn('th-b', { open: [], earlier: [box('a')] }, quiet('a'), () => []).lines.size).toBe(0)
   })
-  it('his Clear all folds: of a card, or of one message of it', () => {
+  it('his Hide all folds: of a card, or of one message of it', () => {
     for (const [id, release] of [['th-c', () => noteReleased(['th-c'])], ['th-d', () => noteReleased([], [['th-d', 'ack-a']])]] as const) {
       firstDrawn(id, { open: [box('a')], earlier: [] }, quiet(), () => [])
       release()
@@ -33,14 +33,14 @@ describe('a card and its messages stay as the page first drew them', () => {
     cardFolds('th-f', false, true)
     expect([...firstDrawn('th-f', { open: [], earlier: [box('a')] }, quiet('a'), () => ['a']).past]).toEqual(['a'])
   })
-  it('a card folds by its word only until it is drawn open; his own fold and Clear all still fold it', () => {
+  it('a card folds by its word only until it is drawn open; his own fold and Hide all still fold it', () => {
     expect(cardFolds('th-e', true, false)).toBe(true)
     expect(cardFolds('th-e', false, false)).toBe(false)
     expect(cardFolds('th-e', true, false), 'its word turned: it stays open').toBe(false)
     expect(cardFolds('th-e', true, true), 'his own fold').toBe(true)
     expect(cardFolds('th-e', false, true)).toBe(false)
     noteReleased(['th-e'])
-    expect(cardFolds('th-e', true, false), 'Clear all').toBe(true)
+    expect(cardFolds('th-e', true, false), 'Hide all').toBe(true)
   })
   it('what he sent from a Request joins it, whatever it is filed as; what else comes for a Request goes into it at once, never a second one of its name', () => {
     const mine = (key: string, id: string, text: string) => ({ ...box(key), messages: [{ id, text }] })

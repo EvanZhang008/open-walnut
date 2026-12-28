@@ -1019,7 +1019,7 @@ test('R3, at the very top with the pointer on the second card: the first card gr
 // it stood, greyed, saying where it went, until his Clear all: whether the page is shown, hidden or its
 // window unfocused, with the motion a person's browser has (full), by no clock.
 for (const away of ['he looks at the list', 'the page hidden then shown', 'the window unfocused then focused'] as const) {
-  test(`while ${away} the node moves a card he sees out of what waits on him: it stays greyed in its place, nothing moves at his return or seven minutes on, and it leaves at his Clear all`, async ({ page, request }) => {
+  test(`while ${away} the node moves a card he sees out of what waits on him: it stays greyed in its place, nothing moves at his return or seven minutes on, and it leaves at his Hide all`, async ({ page, request }) => {
     for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
     for (let i = 0; i < 4; i++) await nodeThread(request, lead, 'answered')
     const moved = await nodeThread(request, lead, 'needs')
@@ -1113,7 +1113,7 @@ for (const away of ['he looks at the list', 'the page hidden then shown', 'the w
 // drawn as it stood (0 px until his Clear all), and his Clear all is his own removal: the card he cleared
 // leaves at once, wherever his pointer rests, with every other greyed card of the list.
 for (const w of [{ width: 1440, height: 900 }, { width: 390, height: 844 }] as const) {
-  test(`${w.width} wide, the node moves a decision card he looks at to Working: its height and its neighbours' places hold, and his Clear all with the pointer resting on it takes it and the other greyed card away`, async ({ page, request }) => {
+  test(`${w.width} wide, the node moves a decision card he looks at to Working: its height and its neighbours' places hold, and his Hide all with the pointer resting on it takes it and the other greyed card away`, async ({ page, request }) => {
     for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
     for (let i = 0; i < 3; i++) await nodeThread(request, lead, 'answered')
     const lower = await nodeThread(request, lead, 'needs')
@@ -1180,7 +1180,7 @@ for (const w of [{ width: 1440, height: 900 }, { width: 390, height: 844 }] as c
       const [a, b] = [await left(moved), await left(other)]
       for (const [name, c] of [['moved', a], ['other', b]] as const) if (c && !c.greyed) seen.push(`${name}: drawn live in ${c.group} (${c.head})`)
       return [a, b].filter(Boolean).length
-    }, { timeout: 8_000, message: 'both greyed cards left at his Clear all' }).toBe(0).catch((e: unknown) => { console.log(`MOVED-FACT ${JSON.stringify({ width: w.width, clear: 'not gone after 8 s', seen: [...new Set(seen)] })}`); throw e })
+    }, { timeout: 8_000, message: 'both greyed cards left at his Hide all' }).toBe(0).catch((e: unknown) => { console.log(`MOVED-FACT ${JSON.stringify({ width: w.width, clear: 'not gone after 8 s', seen: [...new Set(seen)] })}`); throw e })
     console.log(`MOVED-FACT ${JSON.stringify({ width: w.width, clear: 'gone', seen: [...new Set(seen)], notes: await page.locator(`${box} [data-testid="org-thread-move-note"]`).allTextContents() })}`)
     expect(seen, 'a card he cleared is never drawn live again in the group it left').toEqual([])
     await still(page, box, `moved-cleared-${w.width}`)

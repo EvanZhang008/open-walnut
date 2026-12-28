@@ -95,7 +95,7 @@ describe('a card that stays in its section keeps its drawn place within a visit 
   it('a read that serves the kept cards in another order moves none of them', () => {
     expect(ids(keptOrder([card('c'), card('a'), card('b')], ['a', 'b', 'c']))).toEqual(['a', 'b', 'c'])
   })
-  it('cards his Undo of a Clear all puts back stand where they stood, wherever the true order has them now', () => {
+  it('cards his Undo of a Hide all puts back stand where they stood, wherever the true order has them now', () => {
     const left = new Map([['b', ['a']], ['c', ['a', 'b']]]), now = [card('a'), card('d'), card('e'), card('c'), card('b')]
     const drawn = withBack(['a', 'd', 'e'], ids(now), left, () => true)
     expect(ids(keptOrder(now, drawn))).toEqual(['a', 'b', 'c', 'd', 'e'])

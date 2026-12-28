@@ -241,14 +241,14 @@ async function stayEnds(page: Page): Promise<void> {
   await page.mouse.move(5, 5)
   const f = await fading
   console.log('leavestay fade', JSON.stringify(f))
-  expect(f.opacityAnimations, 'what his Clear all lets go fades').toBeGreaterThan(0)
+  expect(f.opacityAnimations, 'what his Hide all lets go fades').toBeGreaterThan(0)
   // Read from the fade itself (fadedTo), not from how many frames a loaded page drew of it.
   expect(f.fadedTo, `what leaves fades out: ${JSON.stringify({ drawn: f.drawn, fades: f.fades })}`).toBeLessThan(0.6)
   await expect(page.locator('[data-testid="thread-leaving"], [data-testid="thread-entry-leaving"], [data-ack-stay], [data-ack-stay-box]')).toHaveCount(0, { timeout: 15_000 })
   expect((await seen(page)).fill, 'no striped box').toBe(0)
 }
 
-test('walks 1, 2 and 5, recorded: his press on a box the node rewrote is taken and stays; the node\'s ask on the card moves nothing; then what is greyed fades at his Clear all', async ({ browser, request }) => {
+test('walks 1, 2 and 5, recorded: his press on a box the node rewrote is taken and stays; the node\'s ask on the card moves nothing; then what is greyed fades at his Hide all', async ({ browser, request }) => {
   // Its own context, recorded (a video option in the file would record every test).
   const { baseURL } = test.info().project.use as { baseURL?: string }
   const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, recordVideo: { dir: `${OUT}/video-raw` } })
@@ -401,7 +401,7 @@ test('walk 4: a Follow up whose send fails keeps his words in the box, with its 
   expect(s.fill).toBe(0)
 })
 
-test('walk 6: the card above a chat greys in place on his Acknowledge, stays past its clock, and leaves at his Clear all', async ({ page }) => {
+test('walk 6: the card above a chat greys in place on his Acknowledge, stays past its clock, and leaves at his Hide all', async ({ page }) => {
   await preparePage(page, W1440)
   await seedColumns(page, [top.sid])
   await loadHome(page)
@@ -498,13 +498,13 @@ test('walk 9: a card with one box, its update rewritten behind the page: his pre
 // 2026-12-08 review M2: a page whose main thread held past the stay's end (a loaded machine: two
 // seconds) dropped the greyed card with no fade (stay-clock.ts LATE_MS was one second). Only a stay
 // with no Clear all key ends by its clock (settleStays), so this page has the key off.
-test('walk 10: with no Clear all key, the stay\'s end seen two seconds late on a busy page: the greyed card still fades, never a jump to gone', async ({ page }) => {
+test('walk 10: with no Hide all key, the stay\'s end seen two seconds late on a busy page: the greyed card still fades, never a jump to gone', async ({ page }) => {
   await preparePage(page, W1440, PROD, ['threads_ack_clear'])
   await openLead(page, PROJECT, C.late)
   const card = await openCard(page, C.late)
   for (const ack of ['description', tm(11)]) expect(await press(page, boxOf(card, ack).getByTestId('org-thread-entry-ack'), C.late), 'his press is taken').toBe(200)
   await expect(card, 'greyed whole: nothing on it waits for him').toHaveAttribute('data-ack-stay', '')
-  await expect(page.getByTestId('thread-ack-stay-clear'), 'no Clear all key').toHaveCount(0)
+  await expect(page.getByTestId('thread-ack-stay-clear'), 'no Hide all key').toHaveCount(0)
   const fading = sampleFade(page, 3_000)
   expect(await endTimer(page, 'last', 2_000)).toBeGreaterThan(0)
   const f = await fading

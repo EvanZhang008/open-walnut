@@ -260,7 +260,7 @@ async function pressOn(page: Page, way: Way, sel: string, before?: () => Promise
 }
 
 for (const { shape, way, motion } of WALKS) {
-  test(`${shape.name}, his Acknowledge by the ${way}, motion ${motion}: Clear all on the first card, cut by the list's top with its cleared box under the bar row, leaves the message he reads past it where it was`, async ({ page }) => {
+  test(`${shape.name}, his Acknowledge by the ${way}, motion ${motion}: Hide all on the first card, cut by the list's top with its cleared box under the bar row, leaves the message he reads past it where it was`, async ({ page }) => {
     // At 390 px the page opens wide (its sidebar leads to the node), then narrows, as a phone's would.
     await preparePage(page, { width: shape.width < 500 ? 1440 : shape.width, height: shape.height < 800 ? shape.height : 775, theme: 'light' }, ON, ['threads_organize'])
     await page.addInitScript((motion) => { try { localStorage.setItem('walnut.motion', motion) } catch { /* storage blocked */ } }, motion)
@@ -279,7 +279,7 @@ for (const { shape, way, motion } of WALKS) {
     // First the bed of one reply, greyed whole: the Clear all he presses later is its own.
     await acknowledge(page, BED)
     const clearKey = cardClear(page, BED)
-    await expect(clearKey, 'the greyed bed offers Clear all').toHaveCount(1, { timeout: 30_000 })
+    await expect(clearKey, 'the greyed bed offers Hide all').toHaveCount(1, { timeout: 30_000 })
     // Back at the list's top, where his wheel starts (the Acknowledge brought the bed into view, far down the list).
     await scroller(page).evaluate((el) => { el.scrollTop = 0 })
     await framesDrawn(page, 30)
@@ -325,7 +325,7 @@ for (const { shape, way, motion } of WALKS) {
     await page.waitForFunction(([ms, least]) => { const r = (window as unknown as { __cut: { painted: Array<{ at: number }> } }).__cut; return r.painted.length >= least! && r.painted[r.painted.length - 1]!.at >= ms! }, [WATCH_MS, FRAMES_READ], { timeout: 60_000, polling: 100 })
     const w = await watched(page)
     const after = await shapeOf(page)
-    console.log(`clear-all-cut-card: ${shape.width} px, ${way}, motion ${motion}, Clear all: the card's top ${Math.round(w.top * 10) / 10} px, height ${Math.round(w.height)} px, the scroll ${w.scroll} px; ${w.frames.length} frames, ${w.painted.length} painted reads`
+    console.log(`clear-all-cut-card: ${shape.width} px, ${way}, motion ${motion}, Hide all: the card's top ${Math.round(w.top * 10) / 10} px, height ${Math.round(w.height)} px, the scroll ${w.scroll} px; ${w.frames.length} frames, ${w.painted.length} painted reads`
       + `; the next message painted [${changes(w.painted, (f) => f.next)}]; top painted [${changes(w.painted, (f) => f.top)}]; top in the frame [${changes(w.frames, (f) => f.top)}]; height painted [${changes(w.painted, (f) => f.height)}]; scroll painted [${changes(w.painted, (f) => f.scroll)}]; writes ${JSON.stringify(w.writes)}; steps ${JSON.stringify(w.steps)}; after: ${JSON.stringify(after)}`)
 
     await expect(page.locator(cardSel(BED)), 'the greyed bed lets go').toHaveCount(0)

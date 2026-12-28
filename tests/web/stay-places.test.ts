@@ -58,7 +58,7 @@ describe('settleStays: his own act on a card ends its stay at once; news that is
     const listed = new Set(['th-bean'])
     // His Snooze and his fold say a word but file none of his (the old list, 2026-12-10: his question left a snoozed card greyed).
     for (const m of [stayAcked(NO_STAYS, t as never, 1_000), stayBoxes(NO_STAYS, t as never, ['tm-bean1'], 1_000), staySnoozed(NO_STAYS, t as never, 1_000), stayFolded(NO_STAYS, t as never, 1_000)]) {
-      expect(settleStays(m, live, listed, true, undefined, null).stays.has('th-bean'), 'no Clear all key: his act ends the stay').toBe(false)
+      expect(settleStays(m, live, listed, true, undefined, null).stays.has('th-bean'), 'no Hide all key: his act ends the stay').toBe(false)
       // With the key his act from elsewhere is one more press on the same stay: greyed where it stands (ack-stay-one-stay.test.ts).
       expect(settleStays(m, live, listed, true).stays.get('th-bean')?.whole).toBe(true)
     }

@@ -129,7 +129,7 @@ async function openCard(page: Page, card: Locator): Promise<void> {
   await framesDrawn(page, 6)
 }
 
-test('the card of a task below his press closes stays greyed through the read that drops its row, then leaves at his Clear all, never by the clock', async ({ page, request }) => {
+test('the card of a task below his press closes stays greyed through the read that drops its row, then leaves at his Hide all, never by the clock', async ({ page, request }) => {
   const id = tid(BELOW)
   await expect.poll(() => listedIds(request), { timeout: 30_000 }).toContain(id)
   await preparePage(page, V, PROD)
@@ -157,10 +157,10 @@ test('the card of a task below his press closes stays greyed through the read th
   // His Clear all lets it go (a card under his pointer keeps its section, so the pointer leaves it).
   await card.getByTestId('thread-ack-stay-clear').first().click()
   await page.mouse.move(5, 5)
-  await expect(card, 'gone at his Clear all').toHaveCount(0, { timeout: 15_000 })
+  await expect(card, 'gone at his Hide all').toHaveCount(0, { timeout: 15_000 })
 })
 
-test('a card placed in Waiting after his Acknowledge, its last box read, stays where it was drawn, greyed, until his Clear all, never by the clock', async ({ page, request }) => {
+test('a card placed in Waiting after his Acknowledge, its last box read, stays where it was drawn, greyed, until his Hide all, never by the clock', async ({ page, request }) => {
   const id = tid(WAITING)
   await expect.poll(() => listedIds(request), { timeout: 30_000 }).toContain(id)
   await preparePage(page, V, PROD)
@@ -197,5 +197,5 @@ test('a card placed in Waiting after his Acknowledge, its last box read, stays w
   // His Clear all lets it go (a card under his pointer keeps its section, so the pointer leaves it).
   await card.getByTestId('thread-ack-stay-clear').first().click()
   await page.mouse.move(5, 5)
-  await expect(page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), 'gone from its group at his Clear all').toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), 'gone from its group at his Hide all').toHaveCount(0, { timeout: 15_000 })
 })

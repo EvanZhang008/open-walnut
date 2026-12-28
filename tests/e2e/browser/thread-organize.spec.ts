@@ -884,7 +884,7 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
     await expect(count).toHaveText(/^\d+ need you$/, { timeout: 30_000 })
     await expect(bar.getByTestId('thread-organize-key')).toBeVisible()
     expect(await bar.getByTestId('thread-list-bar-keys').evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('data-testid')))).toEqual(['thread-organize-key'])
-    await expect(bar.getByTestId('thread-list-clear'), 'the row holds no Clear all').toHaveCount(0)
+    await expect(bar.getByTestId('thread-list-clear'), 'the row holds no Hide all').toHaveCount(0)
     await framesDrawn(page, 6)
     const b = (await bar.boundingBox())!
     const c = (await count.boundingBox())!

@@ -20,7 +20,7 @@ const SRC = path.resolve(__dirname, '../../web/src/components')
 const FILES = ['org', 'sessions'].flatMap((dir) => fs.readdirSync(path.join(SRC, dir)).filter((n) => n.endsWith('.tsx')).map((n) => `${dir}/${n}`))
 /** Each button's opening tag, to the `>` that closes it (an `=>` inside a handler is read past). */
 const BUTTON = /<button\b(?:=>|[^>])*>/g
-const ACK_ID = /^(?!thread-ack-stay-)(?:[a-z]+-)*ack(?:-[a-z]+)*$/ // Undo and Clear all of what he acknowledged (thread-ack-stay-*) are no Acknowledge.
+const ACK_ID = /^(?!thread-ack-stay-)(?:[a-z]+-)*ack(?:-[a-z]+)*$/ // Undo and Hide all of what he acknowledged (thread-ack-stay-*) are no Acknowledge.
 
 const drawn = new Map<string, string[]>(), unnamed: string[] = []
 for (const name of FILES) {

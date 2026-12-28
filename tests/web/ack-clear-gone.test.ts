@@ -64,17 +64,17 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('his Clear all and a card another\'s write took', () => {
+describe('his Hide all and a card another\'s write took', () => {
   it('lets the card go with his own greyed card, and neither is greyed again', async () => {
     await draw([BEANS, SHED])
     await draw([BEANS, SHED_DONE])
     expect(cardGreyed(list.greyed, SHED.id), 'the card the node closed stays greyed in its place').toBe(true)
     await act(async () => { await list.state.update(BEANS.id, { close: 'acked' }, 'card-1') })
     expect(cardGreyed(list.greyed, BEANS.id)).toBe(true)
-    expect(list.clear?.n, 'Clear all names both').toBe(2)
+    expect(list.clear?.n, 'Hide all names both').toBe(2)
     await act(async () => { list.clear!.run() })
-    expect([...list.greyed.stays.keys()], 'nothing is held after his Clear all').toEqual([])
-    expect(list.clear, 'and no Clear all key is left').toBeNull()
+    expect([...list.greyed.stays.keys()], 'nothing is held after his Hide all').toEqual([])
+    expect(list.clear, 'and no Hide all key is left').toBeNull()
     // The same read drawn again, and the next read that says the same of the card: it is not greyed anew.
     await act(async () => { root!.render(createElement(One)) })
     await draw([BEANS, { ...SHED_DONE }])

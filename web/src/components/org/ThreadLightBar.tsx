@@ -18,7 +18,7 @@ import { SWEEP_NOTHING, sweepDecideWords, sweepLostWords, sweepReadWords, sweepT
 import type { AskKind } from './light-bar-land';
 import { useDoneOpen } from './ack-stay-release';
 import { useListClear } from './stay-clear-all';
-import { UNDO_WORD } from './stay-words';
+import { CLEAR_ALL_PARTS, UNDO_WORD } from './stay-words';
 import { SWEEP_RUN_KEY } from './thread-sweep-frame';
 import { LightWhere } from './ThreadLightWhere';
 import { useLightBar } from './useLightBar';
@@ -91,8 +91,8 @@ function LightClear() {
   return (
     <button ref={ref} type="button" className="btn btn-sm btn-ghost thread-light-clear" data-testid="thread-light-clear" {...(clear.n || open || back ? {} : { 'data-seat': '', disabled: true, 'aria-hidden': true })} {...(undo ? { 'data-undo': '' } : {})}
       title={undo ? `Put ${cards(undo.n)} back` : 'Takes what you have handled off this list, and folds what is left of it. What is not read stays.'} onClick={() => { if (undo) undo.run(); else clear.run(ref.current ?? undefined); }}>
-      <span className="thread-light-clear-words">{undo ? UNDO_WORD : 'Clear all'}</span>
-      <small>{undo ? `${cards(undo.n)} cleared` : 'handled only'}</small>
+      <span className="thread-light-clear-words">{undo ? UNDO_WORD : CLEAR_ALL_PARTS[0]}</span>
+      <small>{undo ? `${cards(undo.n)} hidden` : CLEAR_ALL_PARTS[1].trim()}</small>
     </button>
   );
 }

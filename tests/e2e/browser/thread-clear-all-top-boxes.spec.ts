@@ -107,7 +107,7 @@ async function pressAt(page: Page, x: number, y: number): Promise<void> {
 }
 
 for (const width of WIDTHS) {
-  test(`${width} px, a long list scrolled part way: a box's Acknowledge, then a greyed card's Clear all: the Acknowledge moves nothing, the Clear all nothing past the room of what left`, async ({ page }) => {
+  test(`${width} px, a long list scrolled part way: a box's Acknowledge, then a greyed card's Hide all: the Acknowledge moves nothing, the Hide all nothing past the room of what left`, async ({ page }) => {
     // At 390 px the page opens wide (its sidebar leads to the node), then narrows, as a phone's would.
     await preparePage(page, { width: width < 500 ? 1440 : width, height: 775, theme: 'light' }, ON, ['threads_sweep', 'threads_organize'])
     await openLead(page, PROJECT(width), IDS[0]!)
@@ -120,7 +120,7 @@ for (const width of WIDTHS) {
     await oneCard.locator('[data-testid="org-thread-ack-all"], [data-testid="org-thread-ack"], [data-testid="org-thread-entry-ack"]').first().click()
     await expect(oneCard, 'the card of one box greys whole').toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
     const key = oneCard.getByTestId('thread-ack-stay-clear')
-    await expect(key, 'the greyed card offers Clear all').toHaveCount(1, { timeout: 15_000 })
+    await expect(key, 'the greyed card offers Hide all').toHaveCount(1, { timeout: 15_000 })
     // A box's own Acknowledge on a card with more boxes (only that box greys), its key whole in the
     // list's view below the bar row and not under a row drawn over it, with the greyed card's Clear all
     // whole in the view too, the list scrolled to find them, as he scrolls to them.
@@ -154,7 +154,7 @@ for (const width of WIDTHS) {
         return null
       }, [ONE_BOX, both] as const)
     }
-    expect(pick, 'a box\'s Acknowledge in his view (and the greyed card\'s Clear all, where the view holds both)').not.toBeNull()
+    expect(pick, 'a box\'s Acknowledge in his view (and the greyed card\'s Hide all, where the view holds both)').not.toBeNull()
     const card = page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${pick!.id}"]:not([data-copy])`)
     await pressAt(page, pick!.x, pick!.y)
     const ack = await watched(page)
@@ -186,18 +186,18 @@ for (const width of WIDTHS) {
     // The wheel has stopped: the list's scroll reads the same ten frames apart.
     const scrollNow = () => scroller(page).evaluate((el) => Math.round(el.scrollTop))
     await expect.poll(async () => { const was = await scrollNow(); await framesDrawn(page, 10); return (await scrollNow()) === was }, { timeout: 15_000, message: 'the list stands still before the press' }).toBe(true)
-    expect((await inReach()).whole, 'the greyed card\'s Clear all is whole in his view, nothing drawn over it').toBe(true)
+    expect((await inReach()).whole, 'the greyed card\'s Hide all is whole in his view, nothing drawn over it').toBe(true)
     // The card whose box he greyed is in his view at the press: its place is among those read as the box folds.
-    expect(await card.evaluate((el) => { const v = el.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }), 'the card of the greyed box is in his view at the Clear all').toBe(true)
+    expect(await card.evaluate((el) => { const v = el.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom }), 'the card of the greyed box is in his view at the Hide all').toBe(true)
     const kb = (await key.boundingBox())!
     await pressAt(page, kb.x + kb.width / 2, kb.y + kb.height / 2)
     const clear = await watched(page)
-    console.log(`clear-all-top-boxes: ${width} px, the greyed card's Clear all: ${JSON.stringify(clear)}`)
+    console.log(`clear-all-top-boxes: ${width} px, the greyed card's Hide all: ${JSON.stringify(clear)}`)
     await expect(card.locator('[data-ack-stay-box]'), 'the box lets go').toHaveCount(0, { timeout: 15_000 })
     await expect(oneCard, 'the greyed card lets go').toHaveCount(0, { timeout: 15_000 })
     // What left: the box and the greyed card, each with a gap.
     const room = pick!.h + pick!.one + 48
-    expect(Math.max(...clear.scrolls.map((s) => Math.abs(s - clear.scrolls[0]!))), `the list's scroll at the Clear all, every change ${JSON.stringify(clear.scrolls)} (px; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
-    expect(clear.moved, `the cards in his view at the Clear all (px, every frame for 4 s; worst: ${clear.who}; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
+    expect(Math.max(...clear.scrolls.map((s) => Math.abs(s - clear.scrolls[0]!))), `the list's scroll at the Hide all, every change ${JSON.stringify(clear.scrolls)} (px; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
+    expect(clear.moved, `the cards in his view at the Hide all (px, every frame for 4 s; worst: ${clear.who}; the box ${pick!.h} px, the greyed card ${pick!.one} px)`).toBeLessThanOrEqual(room)
   })
 }

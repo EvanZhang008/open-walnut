@@ -249,7 +249,7 @@ describe('of several he answered, only the one he waits on stands whole, the oth
     expect([wholes(), count(NEWS), ends().length], host.textContent!).toEqual([[LAST], 1, 1])
     noteCleared([x.id], [], [])
     await draw(x)
-    expect([wholes(), count(NEWS), ends().length], 'his Clear all: ' + host.textContent!).toEqual([[], 1, 1])
+    expect([wholes(), count(NEWS), ends().length], 'his Hide all: ' + host.textContent!).toEqual([[], 1, 1])
   })
   // Which answer a reply is for is what the store kept, never only when it came.
   const FIRST = 'mine to the first', SECOND = 'mine to the second'
@@ -329,7 +329,7 @@ describe('he waits, and it is said in sight', () => {
     expect(together(ASK, OWN).textContent!.split('No reply yet')[0]).toContain(PORTER)
     waits()
   })
-  it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('his Clear all folds no decision he waits on: one %s', async (_name, post) => {
+  it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('his Hide all folds no decision he waits on: one %s', async (_name, post) => {
     const x = new Thread(post).answers(OWN, 30)
     await draw(x)
     noteCleared([x.id], [], [])

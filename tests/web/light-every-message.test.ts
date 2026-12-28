@@ -334,7 +334,7 @@ const standsOpen = () => [...host.querySelectorAll('[data-done-open], [data-done
 /** Every answer of `t` he had not handled, handled by now: here, on his phone or by the agent. */
 const allHandled = (t: Raw): Raw => ({ ...t, messages: t.messages.map((m: Raw) => ({ ...m, replies: (m.replies ?? []).map((r: Raw) => (r.kind === 'ask' || r.acted ? r : { ...r, ...READ })) })) })
 
-describe.each(['the List', 'By conversation'] as const)('%s, his Clear all', (v) => {
+describe.each(['the List', 'By conversation'] as const)('%s, his Hide all', (v) => {
   afterEach(() => { flags.threads_light_card = true })
   const clearAll = async () => { await act(async () => { foldAll() }); await settle(); expect(standsOpen(), words(host)).toEqual([]) }
   // Its one field stands where it stood, whatever is asked of him now.

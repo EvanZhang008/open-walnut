@@ -165,7 +165,7 @@ describe('every press: what greys, and what a refused one leaves', () => {
     ['his typed reply', 'decision', onDecision('reply', 'Net half of it')],
     ['his Acknowledge of one box', 'box', onAnswer({ ack_answers: [{ id: PRUNED, at: iso(-30) }] }, PRUNED)],
   ] as const
-  const LISTS = [['the Threads list, with his Clear all key', true], ['a list that holds no press, without that key', false]] as const
+  const LISTS = [['the Threads list, with his Hide all key', true], ['a list that holds no press, without that key', false]] as const
   for (const [where, holds] of LISTS) for (const [what, own, press] of PRESSES) for (const left of ['nothing', 'an unread answer', 'an unread first post', ...(own === 'box' ? ['the decision'] : [])] as Left[]) {
     it(`${where}: ${what}, with ${left} else his`, async () => {
       every = holds

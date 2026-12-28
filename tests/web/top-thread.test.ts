@@ -122,7 +122,7 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(next(2, 'a', 'b', 'c', 'd')).toBe(-1)
     expect(nextToAnswer([{ id: 'a' }], 0, () => true)).toBe(-1)
   })
-  it('with his Clear all key the top never goes on by itself once he answered; without it, to the next he has not answered', () => {
+  it('with his Hide all key the top never goes on by itself once he answered; without it, to the next he has not answered', () => {
     const list = ['a', 'b', 'c'].map((id) => ({ id }))
     const done = (id: string) => id === 'a'
     // The key is how a greyed card leaves: the answered card stays on show, whatever else waits.

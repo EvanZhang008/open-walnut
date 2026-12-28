@@ -405,7 +405,7 @@ for (const width of WIDTHS) {
   // and a move that is not his says so in a line: his Clear all leaves neither (2026-12-24: "Moved to Working" stood there).
   for (const key of keysAt(width)) for (const how of key ? ['follow-up', 'follow-up-keys', 'snooze'] as const : ['follow-up', 'snooze'] as const) {
     const wrote = how !== 'snooze'
-    test(`${width} px${key ? '' : ', no Clear all key'}: his ${wrote ? 'Follow up' : 'Snooze'}${how === 'follow-up-keys' ? ', its keys at the bottom,' : ''} greys the card in place for the stay, then it leaves ${key ? 'at his Clear all, never by the clock' : wrote ? 'at his next press elsewhere once the stay ended' : 'at the stay\'s end'}`, async ({ page, request }) => {
+    test(`${width} px${key ? '' : ', no Hide all key'}: his ${wrote ? 'Follow up' : 'Snooze'}${how === 'follow-up-keys' ? ', its keys at the bottom,' : ''} greys the card in place for the stay, then it leaves ${key ? 'at his Hide all, never by the clock' : wrote ? 'at his next press elsewhere once the stay ended' : 'at the stay\'s end'}`, async ({ page, request }) => {
       const { ids: [, pressed, next], lead } = await open(page, width, how, key ? [] : KEY_OFF, seedOf(how, key))
       // A card of Waiting is drawn as one line: he shows it whole first.
       const card = await openCard(page, pressed)
@@ -472,7 +472,7 @@ for (const width of WIDTHS) {
           return
         }
       }
-      await expect(inFrom, key ? 'it leaves its group at his Clear all' : 'it leaves its group once the stay ends').toHaveCount(0, { timeout: 10_000 })
+      await expect(inFrom, key ? 'it leaves its group at his Hide all' : 'it leaves its group once the stay ends').toHaveCount(0, { timeout: 10_000 })
       // No line where it stood (main b46159a8a1, the task owner's rule of 2026-12-11: the greyed card said
       // what he did while it stood): no "Moved to", "Replied, now in" or "Snoozed until", and once its
       // leave is over nothing below moves again for a line's time (the line's own leave was that second move).
@@ -570,8 +570,8 @@ for (const width of WIDTHS) {
   })
 
   for (const key of keysAt(width)) for (const shape of key ? ['last', 'another', 'deny-last'] as const : ['last'] as const) {
-  const named = { last: key ? 'of the last thing on the card his greys the card whole, and his Clear all lets it go, never the clock' : 'of the last thing on the card his greys the card whole, and the stay end lets it go', another: 'with another approval waiting greys only that approval; his Follow up then greys the card', 'deny-last': 'greys that approval, then his Deny of the other, the last thing his, greys the card whole, both drawn, nothing moving (QA 2026-12-10: the box vanished, -160 px)' }[shape]
-  test(`${width} px${key ? '' : ', no Clear all key'}: his Approve ${named} (the lead 2026-12-10 15:00Z)`, async ({ page }) => {
+  const named = { last: key ? 'of the last thing on the card his greys the card whole, and his Hide all lets it go, never the clock' : 'of the last thing on the card his greys the card whole, and the stay end lets it go', another: 'with another approval waiting greys only that approval; his Follow up then greys the card', 'deny-last': 'greys that approval, then his Deny of the other, the last thing his, greys the card whole, both drawn, nothing moving (QA 2026-12-10: the box vanished, -160 px)' }[shape]
+  test(`${width} px${key ? '' : ', no Hide all key'}: his Approve ${named} (the lead 2026-12-10 15:00Z)`, async ({ page }) => {
     const l = leads.get(`${width}-${seedOf('approval', key)}`)!
     const APPROVAL = `ap-0f${width}a00001`
     const OTHER = `ap-0f${width}a00002`
@@ -621,7 +621,7 @@ for (const width of WIDTHS) {
         // The stay's end lets it go: no grey, no approval left on it.
         expect(await endTimer(page)).toBeGreaterThan(0)
       }
-      await expect(page.locator(`${cardSel(pressed)}[data-ack-stay]`), key ? 'its grey ends at his Clear all' : 'its grey ends with the stay').toHaveCount(0, { timeout: 10_000 })
+      await expect(page.locator(`${cardSel(pressed)}[data-ack-stay]`), key ? 'its grey ends at his Hide all' : 'its grey ends with the stay').toHaveCount(0, { timeout: 10_000 })
       await expect(page.locator(`${cardSel(pressed)} [data-testid="thread-approval"]`)).toHaveCount(0)
       await page.waitForTimeout(800)
       await still(page, `${width}-approval-last-2-after`)
@@ -668,7 +668,7 @@ for (const width of WIDTHS) {
   // in its new group) and now checks main's, every frame in the window as before.
   // Where he has the Clear all key his input elsewhere lets no held card go (2026-12-23): the held card
   // goes to its new group at his Clear all. Without the key his next input elsewhere moves it, as before.
-  for (const key of keysAt(width)) test(`${width} px${key ? '' : ', no Clear all key'}: news on a card greyed by his Follow up ends its grey and holds its place, past the stay's timer, till ${key ? 'his Clear all' : 'his next input elsewhere'} moves it to its new group (main 7897c4848f; QA 2026-12-10: 17,797 px)`, async ({ page, request }) => {
+  for (const key of keysAt(width)) test(`${width} px${key ? '' : ', no Hide all key'}: news on a card greyed by his Follow up ends its grey and holds its place, past the stay's timer, till ${key ? 'his Hide all' : 'his next input elsewhere'} moves it to its new group (main 7897c4848f; QA 2026-12-10: 17,797 px)`, async ({ page, request }) => {
     const { ids: [, pressed, next], lead } = await open(page, width, 'news', key ? [] : KEY_OFF, seedOf('news', key))
     const card = await openCard(page, pressed)
     const groupOf = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '')
@@ -774,7 +774,7 @@ for (const width of WIDTHS) {
       await clearAll(other)
       await page.mouse.move(5, 5)
     }
-    await expect.poll(groupOf, { timeout: 10_000, message: key ? 'his Clear all lets it go: drawn in the group the news reads' : 'his input lets it go: drawn in the group the news reads' }).not.toBe(from)
+    await expect.poll(groupOf, { timeout: 10_000, message: key ? 'his Hide all lets it go: drawn in the group the news reads' : 'his input lets it go: drawn in the group the news reads' }).not.toBe(from)
     await expect(card).toContainText('The frost spared the buds')
     await page.waitForTimeout(800)
     await still(page, `${width}-news-5-let-go`)
@@ -924,7 +924,7 @@ const drawnIn = (page: Page, group: string) => page.locator(`[data-testid="org-r
 
 // Where he has the Clear all key his act from elsewhere is one more press on the same stay (main 4cbd1f5411):
 // the card is greyed where it stands, his question filed, and his Clear all files it where the list now holds it.
-test('800 px: his own question on a card in its stay keeps it greyed where it stands, and his Clear all files the card where the list now holds it (the lead 2026-12-10)', async ({ page, request }) => {
+test('800 px: his own question on a card in its stay keeps it greyed where it stands, and his Hide all files the card where the list now holds it (the lead 2026-12-10)', async ({ page, request }) => {
   const { ids: [, pressed, next], lead } = await open(page, 800, 'his-message')
   const card = await openCard(page, pressed)
   const from = await card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group!)
@@ -952,7 +952,7 @@ test('800 px: his own question on a card in its stay keeps it greyed where it st
   await expect(waiting, 'the group of what waits holds it now').toHaveCount(1, { timeout: 10_000 })
   if ((await waiting.getAttribute('data-open')) !== 'true') await waiting.getByTestId('org-thread-group-head').click()
   await expect.poll(() => drawnIn(page, 'waiting'), { timeout: 10_000, message: 'filed with what waits' }).toContain(pressed)
-  console.log(`his Clear all filed the card ${Date.now() - asked} ms after his question was sent`)
+  console.log(`his Hide all filed the card ${Date.now() - asked} ms after his question was sent`)
   await unstretch()
   expect(await drawnIn(page, from), 'gone from where it stood').not.toContain(pressed)
   await expect(card, 'its stay is over: live').not.toHaveAttribute('data-ack-stay', '')
@@ -964,7 +964,7 @@ test('800 px: his own question on a card in its stay keeps it greyed where it st
   await still(page, '800-his-message-2-filed')
 })
 
-test('800 px: news that is not his and re-sorts a card in its own group waits for his Clear all; nothing moves till then (QA 2026-12-10: 17,797 px)', async ({ page, request }) => {
+test('800 px: news that is not his and re-sorts a card in its own group waits for his Hide all; nothing moves till then (QA 2026-12-10: 17,797 px)', async ({ page, request }) => {
   // Newest change first in a group (threads_feed_stable off): news on a card sorts it first there.
   const { ids: [first, pressed, last], lead } = await open(page, 800, 'resort', ['threads_feed_stable'])
   const card = await openCard(page, pressed)
@@ -997,7 +997,7 @@ test('800 px: news that is not his and re-sorts a card in its own group waits fo
   // His Clear all ends the stay: the card takes the place the list holds for it, first.
   await clearAll(card)
   await page.mouse.move(5, 5)
-  await expect.poll(() => drawnIn(page, group), { timeout: 10_000, message: 'first once his Clear all ends the stay' }).toEqual([pressed, first, last])
+  await expect.poll(() => drawnIn(page, group), { timeout: 10_000, message: 'first once his Hide all ends the stay' }).toEqual([pressed, first, last])
   await page.waitForTimeout(800)
   await still(page, '800-resort-3-after')
 })

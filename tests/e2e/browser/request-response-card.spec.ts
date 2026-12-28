@@ -875,7 +875,7 @@ for (const w of WIDTHS) {
 
 for (const w of WIDTHS) for (const [kind, n] of Object.entries(PILES)) {
   // 2026-12-26: at 1568 the field shrank to its microphone and arrow under the keys, and the card grew 102 px; after the Undo of Clear all the line of three stood open.
-  test(`Acknowledge all on sixty messages of ${kind} leaves the card's field where it stood, and the Undo of Clear all leaves its line a line (${w === 1280 ? 1568 : w})`, async ({ page }) => {
+  test(`Acknowledge all on sixty messages of ${kind} leaves the card's field where it stood, and the Undo of Hide all leaves its line a line (${w === 1280 ? 1568 : w})`, async ({ page }) => {
     const card = await openCard(page, w === 1280 ? 1568 : w, threadId(w, n), true, ['threads_organize', 'threads_compact', 'threads_ack_clear'])
     const line = cardN(card, 1).getByTestId('org-request-read'), field = card.locator('.is-card-field textarea')
     await expect(line).toHaveCount(1)
@@ -913,6 +913,6 @@ for (const w of WIDTHS) for (const [kind, n] of Object.entries(PILES)) {
     await expect(line, 'the line he had is a line again').toHaveAttribute('aria-expanded', 'false')
     await atRest(field)
     await still(page, card, `pile-${n}-undone`, w)
-    expect(await stands(), 'the card is as tall as before Clear all').toEqual(before)
+    expect(await stands(), 'the card is as tall as before Hide all').toEqual(before)
   })
 }

@@ -144,7 +144,7 @@ for (const width of WIDTHS) {
     if (width === 390) expect(pinned, 'fewer lines than upright').toBeLessThan(was)
   })
 
-  test(`${width}: a Request's title is one line while its words are read and leaves with them; a wide table reaches its last column; Clear all folds what he read`, async ({ page }) => {
+  test(`${width}: a Request's title is one line while its words are read and leaves with them; a wide table reaches its last column; Hide all folds what he read`, async ({ page }) => {
     await open(page, width)
     for (const v of ['list', 'thread'] as const) {
       await view(page, v)

@@ -106,7 +106,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('the hook: Clear all in one list', () => {
+describe('the hook: Hide all in one list', () => {
   const lists = new Map<string, { state: State; clear: Clear | null }>()
   function Probe({ node }: { node: string }) {
     lists.get(node)!.clear = useStayClear()
@@ -127,7 +127,7 @@ describe('the hook: Clear all in one list', () => {
 
   it('lets every greyed card of that list go now, told to the close motion as at the timer, writes nothing, and leaves the other list as it was', async () => {
     await draw([BEANS, SHED, GATE], [HEDGE])
-    expect(offered('node-beds'), 'nothing greyed: no Clear all').toBeNull()
+    expect(offered('node-beds'), 'nothing greyed: no Hide all').toBeNull()
     await ack('node-beds', BEANS.id)
     await ack('node-beds', SHED.id)
     await ack('node-orchard', HEDGE.id)
@@ -163,7 +163,7 @@ describe('the label', () => {
     return host
   }
   const run = vi.fn()
-  it('draws Clear all after Undo at a row\'s start, named with how many it clears', async () => {
+  it('draws Hide all after Undo at a row\'s start, named with how many it clears', async () => {
     const el = await label({ place: 'start', undo: () => {}, clear: { n: 3, run } })
     const keys = Array.from(el.querySelectorAll('button'))
     expect(keys.map((k) => k.textContent)).toEqual([UNDO_WORD, CLEAR_ALL_WORD])

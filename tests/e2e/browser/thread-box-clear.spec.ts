@@ -156,7 +156,7 @@ async function fits(slot: Locator, what: string, live: number, phone: boolean): 
   await slot.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const f = await fit(slot)
   const g = await foot(slot)
-  expect(f.keys, `${what}: Clear all beside Undo`).toEqual([CLEAR_ALL_WORD, UNDO_WORD])
+  expect(f.keys, `${what}: Hide all beside Undo`).toEqual([CLEAR_ALL_WORD, UNDO_WORD])
   expect(f.inside, `${what}: the label and its keys inside the card`).toBe(true)
   expect(f.overlaps, `${what}: the label overlaps nothing on the card`).toEqual([])
   expect(f.pushed, `${what}: nothing on the card pushed past its edge`).toEqual([])
@@ -170,7 +170,7 @@ async function fits(slot: Locator, what: string, live: number, phone: boolean): 
 }
 
 for (const l of LAYOUTS) {
-  test(`${l.name}: a greyed box offers Clear all, it fits, and it lets everything greyed go`, async ({ page }) => {
+  test(`${l.name}: a greyed box offers Hide all, it fits, and it lets everything greyed go`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const lead = leads.get(l.name)!
@@ -187,7 +187,7 @@ for (const l of LAYOUTS) {
     await expect(one.locator('[data-ack-stay-box]')).toHaveCount(1, { timeout: 15_000 })
     expect(await greyed(page), 'the only greyed thing in the list is one box').toEqual({ whole: 0, boxes: 1 })
     const keys = rail.locator(`${CLEAR}:visible`)
-    await expect(keys, 'a Clear all is offered with only a box greyed').toHaveCount(1)
+    await expect(keys, 'a Hide all is offered with only a box greyed').toHaveCount(1)
     await expect(one.locator(`[data-ack-stay-box] ${CLEAR}`), 'in the greyed box\'s own label').toHaveCount(1)
     await expect(keys.first(), 'named with what it lets go').toHaveAttribute('aria-label', clearAllName(1))
     const g1 = await fits(one.locator(`[data-ack-stay-box] ${SLOT}`), 'one box', live, phone)
@@ -218,8 +218,8 @@ for (const l of LAYOUTS) {
     const g3 = await fits(whole.locator(`[data-ack-id] ${SLOT}`), 'whole card', live, phone)
     expect(g3.timeCut, 'whole card: its time is drawn whole').toBe(false)
     measured.whole = g3
-    await expect(whole.locator(`.ask-card-tools ${CLEAR}`), 'no Clear all in the tools row').toHaveCount(0)
-    await expect(whole.locator(CLEAR), 'one Clear all on the card greyed whole').toHaveCount(1)
+    await expect(whole.locator(`.ask-card-tools ${CLEAR}`), 'no Hide all in the tools row').toHaveCount(0)
+    await expect(whole.locator(CLEAR), 'one Hide all on the card greyed whole').toHaveCount(1)
     await expect(keys.first()).toHaveAttribute('aria-label', clearAllName(3))
     await shot(whole, 'whole-card')
     // The three side by side in the list, as he sees them.
@@ -254,12 +254,12 @@ for (const l of LAYOUTS) {
     // 5. His Clear all on the greyed box: everything greyed goes at once, its card stays, the focus goes to that card's head.
     await one.locator(`[data-ack-stay-box] ${CLEAR}`).click()
     await expect.poll(() => greyed(page), { timeout: 15_000, message: 'everything greyed is let go' }).toEqual({ whole: 0, boxes: 0 })
-    await expect(rail.locator(CLEAR), 'no Clear all with nothing greyed').toHaveCount(0)
+    await expect(rail.locator(CLEAR), 'no Hide all with nothing greyed').toHaveCount(0)
     await expect(page.locator(cardSel(lead.one)), 'the card of the box stays').toHaveCount(1)
     await expect(page.locator(cardSel(lead.whole)), 'the card greyed whole is gone from the list').toHaveCount(0, { timeout: 15_000 })
     const focus = await page.evaluate(() => { const a = document.activeElement; return { card: a?.closest('[data-testid="org-thread"]')?.getAttribute('data-thread-id') ?? null, greyed: !!a?.closest('[data-ack-stay], [data-ack-stay-box]'), what: a ? `${a.tagName.toLowerCase()}.${a.className}` : null } })
     measured.focus = focus
-    expect(focus.card, `the focus goes to the card his Clear all was pressed in (${JSON.stringify(focus)})`).toBe(lead.one)
+    expect(focus.card, `the focus goes to the card his Hide all was pressed in (${JSON.stringify(focus)})`).toBe(lead.one)
     expect(focus.greyed, 'never to a greyed thing').toBe(false)
     console.log('box clear', l.name, JSON.stringify(measured))
     expect(errors).toEqual([])

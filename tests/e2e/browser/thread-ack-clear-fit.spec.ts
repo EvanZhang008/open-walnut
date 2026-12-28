@@ -166,7 +166,7 @@ async function open(page: Page, w: { name: string; window: number }, l: { projec
 }
 
 for (const w of WIDTHS) {
-  test(`${w.name}: Clear all fits every greyed label it is drawn on, and is left off where it would not`, async ({ page, request }) => {
+  test(`${w.name}: Hide all fits every greyed label it is drawn on, and is left off where it would not`, async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const l = leads.get(w.name)!
@@ -241,7 +241,7 @@ for (const w of WIDTHS) {
       await page.mouse.move(0, 0)
       const f = await fit(box)
       measured[kind] = f
-      expect(f.keys.includes(CLEAR_ALL_WORD), `${kind}: Clear all ${NO_CLEAR.has(kind) ? 'left off' : 'drawn'}`).toBe(!NO_CLEAR.has(kind))
+      expect(f.keys.includes(CLEAR_ALL_WORD), `${kind}: Hide all ${NO_CLEAR.has(kind) ? 'left off' : 'drawn'}`).toBe(!NO_CLEAR.has(kind))
       expect(f.inside, `${kind}: the label and its keys inside the card`).toBe(true)
       expect(f.overlaps, `${kind}: the label overlaps nothing on the card`).toEqual([])
       expect(f.pushed, `${kind}: nothing on the card pushed past its edge`).toEqual([])
@@ -261,7 +261,7 @@ for (const w of WIDTHS) {
     })
     measured.cardTools = tools
     expect(tools.names, 'card: Snooze in its tools row').toContain('org-thread-snooze')
-    expect(tools.names, 'card: no Clear all in its tools row').not.toContain('thread-ack-stay-clear')
+    expect(tools.names, 'card: no Hide all in its tools row').not.toContain('thread-ack-stay-clear')
     expect(tools.names.length, 'card: the menu there too').toBeGreaterThanOrEqual(2)
     expect(tools.over, 'card: Snooze and the menu do not overlap').toEqual([])
     console.log('ackclear fit', w.name, JSON.stringify(measured))
@@ -269,7 +269,7 @@ for (const w of WIDTHS) {
   })
 }
 
-test('Clear all on his greyed choice: the card goes to its group and leaves no line where it stood', async ({ page }) => {
+test('Hide all on his greyed choice: the card goes to its group and leaves no line where it stood', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const { rail } = await open(page, CLEAR, { project: cleared.project, ids: { card: cleared.pressed } })

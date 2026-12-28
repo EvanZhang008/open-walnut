@@ -143,7 +143,7 @@ describe('the answer to his reply never moves the card', () => {
     expect(await draw([OWN_ANSWERED, CHIVES, PEAS])).toEqual(SAME)
   })
 
-  it('the card does not need him and he has no Clear all key: nothing would end a grey, so it ends, the card live in its place, the answer on it', async () => {
+  it('the card does not need him and he has no Hide all key: nothing would end a grey, so it ends, the card live in its place, the answer on it', async () => {
     expect(await answeredInList(ASKS, ANSWERED)).toEqual(SAME)
     expect(cardGreyed(out!.greyed, ASKS.id), 'not greyed: his next input elsewhere lets its place go').toBe(false)
     expect(out!.greyed.stays.has(ASKS.id), 'its place still held').toBe(true)
@@ -151,7 +151,7 @@ describe('the answer to his reply never moves the card', () => {
     expect(await draw([ANSWERED, CHIVES, PEAS])).toEqual(SAME)
   })
 
-  it('the card does not need him, with the Clear all key: it stays greyed where it stands, the answer drawn on it', async () => {
+  it('the card does not need him, with the Hide all key: it stays greyed where it stands, the answer drawn on it', async () => {
     page.clear = true
     expect(await answeredInList(ASKS, ANSWERED)).toEqual(SAME)
     expect(cardGreyed(out!.greyed, ASKS.id), 'still greyed').toBe(true)
@@ -175,7 +175,7 @@ describe('the answer to his reply never moves the card', () => {
   })
 })
 
-for (const clear of [false, true]) describe(clear ? 'where he has the Clear all key, nothing but it lets a held card go' : 'without the Clear all key, his next input elsewhere in a Threads list lets a card drawn live go', () => {
+for (const clear of [false, true]) describe(clear ? 'where he has the Hide all key, nothing but it lets a held card go' : 'without the Hide all key, his next input elsewhere in a Threads list lets a card drawn live go', () => {
   beforeEach(() => { page.clear = clear })
 
   it('the list\'s timer does not move a card drawn live after news', async () => {
@@ -257,7 +257,7 @@ describe('he puts the last message of a card aside, from its own menu', () => {
     expect(shown).toEqual(SAME)
   })
 
-  it('goes where its state puts it at his next input elsewhere, without the Clear all key', async () => {
+  it('goes where its state puts it at his next input elsewhere, without the Hide all key', async () => {
     const keys = cardsOf(ASKS.id, CHIVES.id, PEAS.id)
     await draw([ASKS, CHIVES, PEAS])
     await put('10m')

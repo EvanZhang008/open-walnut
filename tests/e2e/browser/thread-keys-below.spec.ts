@@ -638,7 +638,7 @@ for (const width of WIDTHS) {
     await still(page, card, '5b-picked-with-words', width)
   })
 
-  test(`${width}: the head asks him to read while a message does, and stops with his last Acknowledge, not at his Clear all`, async ({ page }) => {
+  test(`${width}: the head asks him to read while a message does, and stops with his last Acknowledge, not at his Hide all`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, HEAD))
     const head = card.getByTestId('org-thread-state').first()
     const parts = ['short', 'long', 'mine'] as const
@@ -908,7 +908,7 @@ for (const width of WIDTHS) {
     }
   })
   // 2026-12-23, the user, after his Reply: "it collapsed again", with a fading copy of the card over the words under it.
-  test(`${width}: his Reply only greys its message: what he sent stays whole, nothing folds, no copy lies over the words, and Clear all is what folds`, async ({ page, request }) => {
+  test(`${width}: his Reply only greys its message: what he sent stays whole, nothing folds, no copy lies over the words, and Hide all is what folds`, async ({ page, request }) => {
     const id = threadId(width, SENT), card = await openCard(page, width, id)
     // Longer than the field shows at once (QA, 2026-12-23: the words sent stood 13 px taller than it, 77 px on a phone's width).
     const words = `Then put the net back on Friday. ${'Peg it at the four corners and once in the middle, so no leaf gets under it. '.repeat(4)}`.trim()
@@ -966,7 +966,7 @@ for (const width of WIDTHS) {
     expect(moved.px, moved.what).toBeLessThanOrEqual(1)
     await page.screenshot({ path: `${STILLS}/reply-then-ack-${width}.png` })
     await card.getByTestId('thread-ack-stay-clear').first().click()
-    await expect(other, 'Clear all folds it').toHaveCount(0)
+    await expect(other, 'Hide all folds it').toHaveCount(0)
     // Everything else read, the thread waits on the answer to what he sent: his keys acknowledged none of it.
     await expect.poll(async () => (await stored(request, lead.task, id) as unknown as { status5?: { thread: string } }).status5?.thread, { timeout: 30_000 }).toBe('wip')
     await page.screenshot({ path: `${STILLS}/reply-cleared-${width}.png` })
@@ -1085,7 +1085,7 @@ for (const width of WIDTHS) {
     await expect(ackKey(stood), 'what he has not read keeps its Acknowledge').toBeVisible()
   })
   // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
-  test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {
+  test(`${width}: Hide all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, CLEARED))
     const first = boxOf(card, msg(width, CLEARED, 'short')), next = boxOf(card, msg(width, CLEARED, 'long'))
     await ackKey(first).click()
@@ -1099,7 +1099,7 @@ for (const width of WIDTHS) {
     const top = (await next.boundingBox())!.y
     await page.screenshot({ path: `${STILLS}/clear-before-${width}.png` })
     await first.getByTestId('thread-ack-stay-clear').click()
-    await expect(first, 'Clear all folds it').toHaveCount(0)
+    await expect(first, 'Hide all folds it').toHaveCount(0)
     await afterRest(page)
     await page.screenshot({ path: `${STILLS}/clear-after-${width}.png` })
     expect(Math.abs((await next.boundingBox())!.y - top), 'the next message stands where it stood').toBeLessThanOrEqual(1)

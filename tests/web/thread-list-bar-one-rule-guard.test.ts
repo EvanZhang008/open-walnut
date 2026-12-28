@@ -105,7 +105,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(laid).toEqual([])
   })
 
-  it('the row holds no Clear all and keeps no room for one', () => {
+  it('the row holds no Hide all and keeps no room for one', () => {
     const code = ['components/org/ThreadListBar.tsx', 'components/org/thread-list-bar-model.ts'].map(read).join('\n')
     for (const gone of ['thread-list-clear', 'thread-list-bar-room', 'clearKeyWords', 'keyMayCome', 'focusAfterClear', 'keepFocusAfterClear', 'letGoBy', 'pressLetGo', 'ClearDoor', 'StayListBar', 'useStayClear']) {
       expect(code.includes(gone), `${gone} in the row's modules`).toBe(false)
@@ -144,7 +144,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(boxes[0]![1]).toMatch(/display:\s*contents/)
   })
 
-  it('what the rule replaced stays gone: the measured fit and Clear all\'s unseen room', () => {
+  it('what the rule replaced stays gone: the measured fit and Hide all\'s unseen room', () => {
     expect(existsSync(join(WEB, 'components/org/useBarFit.ts'))).toBe(false)
     const code = ['components/org/ThreadListBar.tsx', 'components/org/ThreadSweepBar.tsx', 'components/org/ThreadOrganizeKey.tsx', 'components/org/thread-list-bar-model.ts'].map(read).join('\n')
     for (const gone of ['data-fit', 'data-clear-room', 'BarKeysTight', 'barFit', 'clearKeyRoom', 'btn-tight', 'data-narrow']) {

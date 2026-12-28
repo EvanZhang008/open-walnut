@@ -50,7 +50,7 @@ describe('news from its node on a card his press holds', () => {
     expect(drawStays([ANSWERED], m)![0], 'drawn live').toBe(ANSWERED)
   })
 
-  it('the decision he answered is greyed on it all the while: his Clear all names it till it is cleared or taken back', () => {
+  it('the decision he answered is greyed on it all the while: his Hide all names it till it is cleared or taken back', () => {
     const live = read(read(replied(), WORKING, false), ANSWERED, true)
     expect(greyedCount(live), 'news on it').toBe(1)
     const read2 = read(live, READ, false)
@@ -78,7 +78,7 @@ describe('news from its node on a card his press holds', () => {
     const s = m.stays.get(ASKS.id)!
     expect(s.whole && !placeOnly(s), 'greyed, not live').toBe(true)
     expect(s.word).toBe(REPLIED_WORD)
-    expect(greyedCount(m), 'his Clear all names it').toBe(1)
+    expect(greyedCount(m), 'his Hide all names it').toBe(1)
   })
 
   it('the class: no held card is drawn live while the server has it in none of his groups', () => {
@@ -136,8 +136,8 @@ describe('his later presses on a card a stay holds', () => {
   })
 })
 
-describe('only his Clear all lets the held cards go, and a greyed card is not counted', () => {
-  it('Clear all releases every stay, live or greyed', () => {
+describe('only his Hide all lets the held cards go, and a greyed card is not counted', () => {
+  it('Hide all releases every stay, live or greyed', () => {
     const m = read(read(replied(), WORKING, false), ANSWERED, true)
     expect(clearPast(m, new Set()).next).toBe(NO_STAYS)
   })
@@ -154,7 +154,7 @@ describe('only his Clear all lets the held cards go, and a greyed card is not co
   })
 })
 
-describe('where he has no Clear all key (threads_ack_clear off), a held card keeps its old ways out', () => {
+describe('where he has no Hide all key (threads_ack_clear off), a held card keeps its old ways out', () => {
   /** The read of a list that holds every press, with no key: `needs` null (useAckStay.tsx). */
   const noKey = (m: AckStays, row: OrgThread) => settleStays(m, [row], listed([row]), true, undefined, null)
   /** Every stay such a read leaves can end without Clear all: none, or only a place, which his next input lets go. */
@@ -181,7 +181,7 @@ describe('where he has no Clear all key (threads_ack_clear off), a held card kee
     expect(cardGreyed(read(read(read(replied(), WORKING, false), ANSWERED, true), acted, false), ASKS.id)).toBe(true)
   })
 
-  it('the class: after any reads with no key, every stay left can end without Clear all', () => {
+  it('the class: after any reads with no key, every stay left can end without Hide all', () => {
     for (const rows of [[WORKING], [WORKING, ANSWERED], [WORKING, ANSWERED, READ], [ANSWERED, READ], [READ]]) {
       let m = replied()
       for (const row of rows) m = noKey(m, row)

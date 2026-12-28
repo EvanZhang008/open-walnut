@@ -154,7 +154,7 @@ async function staysGreyed(t: Top, id: string, was: { card: { top: number; heigh
   expect(nowAt.room.height - was.room.height, `${what}: the top's height (px)`).toBe(0)
 }
 
-test('his answer and his Acknowledge grey the card above the chat where it stands; only the arrows and his Clear all change it', async ({ page }) => {
+test('his answer and his Acknowledge grey the card above the chat where it stands; only the arrows and his Hide all change it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const t = await topOf(page, walk, A)

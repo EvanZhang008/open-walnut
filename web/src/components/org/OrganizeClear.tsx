@@ -11,9 +11,9 @@ import { useListClear } from './stay-clear-all';
 import { useExperimental } from '@/hooks/useExperimental';
 import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
 import { useLightCard } from './light-card';
-import { UNDO_WORD } from './stay-words';
+import { CLEAR_ALL_WORD, UNDO_WORD } from './stay-words';
 
-export const CLEAR_ROW_NAME = 'Clear all';
+export const CLEAR_ROW_NAME = CLEAR_ALL_WORD;
 export const CLEAR_ROW_LINE = 'Takes what you have dealt with off this list, and folds what is left of it. Unread messages, open decisions and boxes you are typing in stay.';
 export const CLEAR_NOTHING = 'Nothing to do';
 const cards = (n: number): string => `${n} card${n === 1 ? '' : 's'}`;

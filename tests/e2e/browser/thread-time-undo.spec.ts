@@ -119,7 +119,7 @@ for (const width of WIDTHS) {
 }
 
 for (const width of WIDTHS) {
-  test(`${width}: Clear all pressed the moment its key is there, his Acknowledge still on its way: it clears once that is answered`, async ({ page }) => {
+  test(`${width}: Hide all pressed the moment its key is there, his Acknowledge still on its way: it clears once that is answered`, async ({ page }) => {
     await open(page, width)
     const butt = ofThread(page, ID(KIND.clear, width))
     await butt.scrollIntoViewIfNeeded()
@@ -135,7 +135,7 @@ for (const width of WIDTHS) {
     await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
   })
 
-  test(`${width}: he picks, and an answer comes: his Clear all is still there, and clears the decision alone`, async ({ page, request }) => {
+  test(`${width}: he picks, and an answer comes: his Hide all is still there, and clears the decision alone`, async ({ page, request }) => {
     await nodeSays(request, look!.lead, ID(KIND.pick, width), { reply: 'The van is free on two days. My pick is Monday.', state: 'needs', ask: VAN, options: [{ id: 'o1', label: 'On Monday', recommended: true }, { id: 'o2', label: 'On Friday' }], user_kind: 'user_own', user_kind_why: 'It is his order.' })
     await open(page, width)
     const order = ofThread(page, ID(KIND.pick, width))

@@ -313,7 +313,7 @@ describe('a question the thread keeps open', () => {
     expect(host.textContent).toContain(text)
     expect(options()).toEqual(['The new one', 'The old one'])
     // Said once, in the decision's last row: the server's copy ends the question, and the card's own row said it again (2 px at 1568, 14 px at 390).
-    expect(host.textContent!.split('Clear all').length - 1).toBe(1)
+    expect(host.textContent!.split('Hide all').length - 1).toBe(1)
     expect(host.querySelector('.org-thread-actions')).toBeNull()
   })
 

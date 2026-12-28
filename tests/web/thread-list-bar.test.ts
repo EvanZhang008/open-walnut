@@ -115,7 +115,7 @@ describe('the row is drawn when anything is in it', () => {
   })
 })
 
-describe('Clear all is no key of the row', () => {
+describe('Hide all is no key of the row', () => {
   it('greyed cards in the list bring no key and no room: with nothing else in it there is no row', async () => {
     const list = await draw({}, [card('th-a', true), card('th-b', false)])
     expect(list.querySelector(`.${BAR_ROW}`)).toBeNull()
@@ -127,7 +127,7 @@ describe('Clear all is no key of the row', () => {
     const list = await draw({ sweep: sweepOf() }, [card('th-a', true)], [key('a-key')])
     expect(q(list, 'thread-list-clear')).toBeNull()
     expect(Array.from(q(list, 'thread-list-bar-keys')!.children).map((c) => c.getAttribute('data-testid'))).toEqual(['a-key'])
-    expect(q(list, 'thread-list-bar')!.textContent).not.toContain('Clear all')
+    expect(q(list, 'thread-list-bar')!.textContent).not.toContain('Hide all')
   })
 
   it('the row takes no prop for it: the component reads the sweep and its keys', async () => {

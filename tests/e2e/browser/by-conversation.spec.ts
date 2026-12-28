@@ -103,7 +103,7 @@ const brokenWords = (el: Locator) => el.evaluate((root) => {
 const answers = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${look!.lead}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ id: string; text: string; replies?: Array<{ acted?: unknown; loose?: boolean }> }> }> }).threads.find((t) => t.id === id)!.messages
 
 for (const width of WIDTHS) {
-  test(`${width}: Clear all folds every message he is done with, and the line says what he chose`, async ({ page, request }) => {
+  test(`${width}: Hide all folds every message he is done with, and the line says what he chose`, async ({ page, request }) => {
     await open(page, width)
     const van = ofThread(page, VAN[width])
     await expect(van).toHaveCount(1)

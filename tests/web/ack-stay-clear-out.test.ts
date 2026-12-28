@@ -99,7 +99,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('the hook: Clear all while a write is out', () => {
+describe('the hook: Hide all while a write is out', () => {
   /** Writes the page holds until the test answers them; every other write is answered at once. */
   const held: Array<{ id: string; patch: Record<string, unknown>; answer: (ok: boolean) => void }> = []
   let holdWrites = (_patch: Record<string, unknown>) => false
@@ -179,7 +179,7 @@ describe('the hook: Clear all while a write is out', () => {
     expect(held.map((w) => w.id)).toEqual([BEANS.id])
     expect(cardGreyed(list.greyed, BEANS.id), 'live at once, its write still out').toBe(false)
     expect(list.greyed.stays.get(BEANS.id)?.undoOut).toBe(true)
-    expect(list.clear?.n, 'Clear all names only the card still greyed').toBe(1)
+    expect(list.clear?.n, 'Hide all names only the card still greyed').toBe(1)
     await act(async () => { list.clear!.run() })
     expect(releasedAt([SHED.id])).not.toBeNull()
     expect(releasedAt([BEANS.id])).toBeNull()
@@ -201,7 +201,7 @@ describe('the hook: Clear all while a write is out', () => {
     expect(releasedAt([HEDGE.id])).not.toBeNull()
     expect(releasedAt([GATE.id]), 'its write is out: not let go').toBeNull()
     expect(cardGreyed(list.greyed, GATE.id), 'still drawn greyed').toBe(true)
-    expect(list.clear?.n, 'Clear all still names it').toBe(1)
+    expect(list.clear?.n, 'Hide all still names it').toBe(1)
     await act(async () => { held[0]!.answer(false); await wrote })
     expect(list.greyed.stays.has(GATE.id), 'refused: the card is back live, as today').toBe(false)
     expect(releasedAt([GATE.id])).toBeNull()

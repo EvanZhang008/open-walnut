@@ -275,14 +275,14 @@ for (const { view, width } of WALKS) test(`${view} at ${width} px: his Reply to 
     says: Array.from(c.querySelectorAll<HTMLElement>('.thread-ack-stay-label')).map((e) => (e.innerText ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 3),
   })), RAIL)
   const atPress = await greyedNow()
-  console.log(`[${name}] 4 before his Clear all (${new Date().toISOString()}): ${JSON.stringify(atPress)}`)
+  console.log(`[${name}] 4 before his Hide all (${new Date().toISOString()}): ${JSON.stringify(atPress)}`)
   const clear = page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`).first()
   await clear.scrollIntoViewIfNeeded()
   await clear.click()
   await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy])[data-ack-stay], ${RAIL} [data-testid="org-thread"][data-thread-id="${w.id}"]:not([data-copy]) [data-ack-stay-box]`), 'what was greyed is put away').toHaveCount(0)
   // Everything that stood greyed in the list at his press is put away, on every card: no Clear all key is left.
   await expect.soft(page.locator(`${RAIL} [data-testid="thread-ack-stay-clear"]`), 'nothing greyed is left to clear in the list').toHaveCount(0)
-  console.log(`[${name}] 4 after his Clear all (${new Date().toISOString()}): ${JSON.stringify(await greyedNow())}`)
+  console.log(`[${name}] 4 after his Hide all (${new Date().toISOString()}): ${JSON.stringify(await greyedNow())}`)
   await framesDrawn(page, 8)
   await shot('4-cleared')
 })

@@ -39,8 +39,8 @@ const codeOf = (f: string): string => { let c = CODE.get(f); if (c === undefined
 
 /** A label that may go without Clear all (its `clear` names null or undefined), by file, tag name and its `clear` as written, with why. */
 const EXEMPT: Record<string, string> = {
-  'web/src/components/org/stay-label.tsx StayLabel clear={found ? null : listClear}': 'a card another\'s write took out of the list (GoneLabel): with a key of its own (Reopen, Unsnooze, Show) its label is the note of who did it and why, up to three lines, and Clear all beside that key cut the note to a few words at the side rail\'s narrowest (2026-12-11 picture review). One with no key of its own (the node moved it on) offers Clear all itself; every stay of his own press offers it, a greyed box included',
-  'web/src/components/sessions/chat-thread-card.tsx StayLabel clear={null}': 'a thread card drawn in the chat (threads_chat_cards): it is a part of a reply, greyed in place for as long as the reply shows; the chat is no list with a wait to cut short, so there is nothing for Clear all to let go',
+  'web/src/components/org/stay-label.tsx StayLabel clear={found ? null : listClear}': 'a card another\'s write took out of the list (GoneLabel): with a key of its own (Reopen, Unsnooze, Show) its label is the note of who did it and why, up to three lines, and Hide all beside that key cut the note to a few words at the side rail\'s narrowest (2026-12-11 picture review). One with no key of its own (the node moved it on) offers Hide all itself; every stay of his own press offers it, a greyed box included',
+  'web/src/components/sessions/chat-thread-card.tsx StayLabel clear={null}': 'a thread card drawn in the chat (threads_chat_cards): it is a part of a reply, greyed in place for as long as the reply shows; the chat is no list with a wait to cut short, so there is nothing for Hide all to let go',
 }
 
 /** The components that draw the stay's label: StayLabel, and each one passing its own `clear` prop on to it. */
@@ -60,7 +60,7 @@ function wrappersIn(code: string): string[] {
   return out
 }
 
-describe('every place that draws the stay label offers Clear all', () => {
+describe('every place that draws the stay label offers Hide all', () => {
   const tags = labelTags()
 
   it('finds the wrappers that hand it on', () => {
@@ -83,7 +83,7 @@ describe('every place that draws the stay label offers Clear all', () => {
           if (given && !/\b(?:null|undefined)\b/.test(given)) continue
           const key = `${f} ${name} clear={${given}}`
           if (given && EXEMPT[key]) { used.add(key); continue }
-          missing.push(`${f}: <${name} ...> draws the stay label with no Clear all: pass clear={useStayClear()} (a list) or the screen's stay's clear, or list it in EXEMPT with why`)
+          missing.push(`${f}: <${name} ...> draws the stay label with no Hide all: pass clear={useStayClear()} (a list) or the screen's stay's clear, or list it in EXEMPT with why`)
         }
       }
     }
@@ -102,7 +102,7 @@ describe('every place that draws the stay label offers Clear all', () => {
   })
 })
 
-describe('every card a kind of stay greys whole offers Clear all on it', () => {
+describe('every card a kind of stay greys whole offers Hide all on it', () => {
   type Stays = import('../../web/src/components/org/ack-stay').AckStays
   type Thread = import('../../web/src/api/org-threads').OrgThread
   const T0 = Date.parse('2026-12-11T09:00:00.000Z')
@@ -161,19 +161,19 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
     return host as unknown as HTMLElement
   }
 
-  it('each kind with Clear all in the kinds table greys a card whole that draws one', async () => {
+  it('each kind with Hide all in the kinds table greys a card whole that draws one', async () => {
     const kinds = Object.entries(STAY_KINDS).filter(([, k]) => k.clear).map(([name]) => name)
     expect(kinds.length, 'the kinds table names them').toBeGreaterThanOrEqual(6)
-    expect(kinds.filter((k) => !BUILD[k]), 'a kind with Clear all and no card drawn here: add its press').toEqual([])
+    expect(kinds.filter((k) => !BUILD[k]), 'a kind with Hide all and no card drawn here: add its press').toEqual([])
     for (const kind of kinds) {
       const m = BUILD[kind]!()
       expect(lib.stay.cardGreyed(m, ID), `${kind}: greys the card whole`).toBe(true)
       const host = await drawn(m)
-      expect(host.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length, `${kind}: one Clear all on the card`).toBe(1)
+      expect(host.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length, `${kind}: one Hide all on the card`).toBe(1)
     }
   })
 
-  it('a box greyed on a card that stays live offers Clear all in its own label, one per greyed box', async () => {
+  it('a box greyed on a card that stays live offers Hide all in its own label, one per greyed box', async () => {
     const BOX2 = 'tm-bean00000a2'
     const { AckClearContext, AckUndoContext } = lib.hook
     const { useBoxStay } = lib.label
@@ -189,7 +189,7 @@ describe('every card a kind of stay greys whole offers Clear all on it', () => {
             createElement(AckUndoContext.Provider, { value: () => {} },
               createElement('div', null, createElement(lib.label.AckStayLabel, { m, threadId: ID }), createElement(Box, { id: BOX }), createElement(Box, { id: BOX2 }), createElement(lib.label.CardStayTools, { threadId: ID }))))))
       })
-      expect(host.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length, `${boxes.length} greyed box: a Clear all in each one's label`).toBe(boxes.length)
+      expect(host.querySelectorAll('[data-testid="thread-ack-stay-clear"]').length, `${boxes.length} greyed box: a Hide all in each one's label`).toBe(boxes.length)
     }
   })
 })

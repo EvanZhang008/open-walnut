@@ -65,7 +65,7 @@ describe('his press', () => {
   })
 })
 
-describe('what his Clear all reads', () => {
+describe('what his Hide all reads', () => {
   it('is the set as last drawn: a press made in the same turn is not on it, the next turn it is', async () => {
     const m = model()
     m.press((h) => ({ ...h, m: at(1) }))

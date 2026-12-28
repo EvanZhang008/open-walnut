@@ -81,7 +81,7 @@ async function clearAll(page: Page, light: boolean, narrow: boolean): Promise<vo
 
 for (const [run, [w, light]] of RUNS.entries()) {
   const narrow = w < 500, look = `${w}${light ? ' lighter' : ''}`
-  test(`${look}: what he is done with folds at Clear all, out of his sight and after a reload, and closes by a key that says so`, async ({ page }) => {
+  test(`${look}: what he is done with folds at Hide all, out of his sight and after a reload, and closes by a key that says so`, async ({ page }) => {
     const flags = [...FLAGS, ...(light ? ['threads_light_card'] : [])]
     await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, flags)
     await openLead(page, project(run), ID(run, 0))
@@ -101,7 +101,7 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await expandAll(page, run, light)
     expect((await jobs(page, run)).sort()).toEqual(['1', '2', '3', '4', '5'])
     await clearAll(page, light, narrow)
-    await expect.poll(() => jobs(page, run), { message: 'Clear all folds every one he is done with' }).toEqual(UNREAD)
+    await expect.poll(() => jobs(page, run), { message: 'Hide all folds every one he is done with' }).toEqual(UNREAD)
     await expect(card(page, run).locator('[data-done-open]')).toHaveCount(0)
 
     // 2. Handled in front of him it greys where it stands.
@@ -160,6 +160,8 @@ for (const [run, [w, light]] of RUNS.entries()) {
     const stands = () => one.locator('[data-message], [data-testid="org-request-response"]').evaluateAll((all) => all.flatMap((x) => /Follow-up \d|Reply \d(?: part \d)?/.exec(x.textContent ?? '')?.[0] ?? []))
     await shot(page, one, `done-side-${look.replace(' ', '-')}`)
     await expect(key).toHaveCount(1)
+    // A folded row is one line at every width, whatever is in it (2026-12-28: his three replies stood whole at its end, eight lines).
+    if (!light) expect(await page.locator('[data-testid="org-request-read"][aria-expanded="false"]').evaluateAll((all) => all.filter((x) => x.getBoundingClientRect().height > 46 || [...x.children].some((c) => c.getBoundingClientRect().height > 26)).map((x) => x.textContent))).toEqual([])
     if (!light) expect(await key.evaluate((el) => el.getBoundingClientRect().top - el.closest('[data-testid="org-thread-entry"]')!.querySelector('.org-request-title')!.getBoundingClientRect().bottom), 'the line stands right under the name').toBeLessThanOrEqual(8)
     expect(await stands()).toEqual(['Follow-up 6', 'Reply 6'])
     await key.click()

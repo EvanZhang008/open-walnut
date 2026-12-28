@@ -58,7 +58,7 @@ describe('which cards stay', () => {
     // What it says, greyed in its place: where it went and who moved it; one word on a narrow row.
     expect(goneWords(works, W, at, BEANS)).toBe('Moved to WIP by Garden lead')
     expect(goneShort(works, at, BEANS)).toBe('Moved')
-    expect(goneKey(works, at), 'nothing to take back: the card offers Clear all itself (stay-label.tsx GoneLabel)').toBeNull()
+    expect(goneKey(works, at), 'nothing to take back: the card offers Hide all itself (stay-label.tsx GoneLabel)').toBeNull()
     // With no row saying where it went (the row before stands for it), the plain words.
     expect(goneWords(BEANS, W, at, BEANS)).toBe('No longer in this list')
   })

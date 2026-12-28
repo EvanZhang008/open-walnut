@@ -374,7 +374,7 @@ async function openAsAgent(request: APIRequestContext, words: { title: string; t
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }
 
-test('pane: Acknowledge greys the card where it stands, then it leaves its group at his Clear all; a Follow up from a box; a new answer enters Needs you first and nothing in view moves', async ({ page, request }) => {
+test('pane: Acknowledge greys the card where it stands, then it leaves its group at his Hide all; a Follow up from a box; a new answer enters Needs you first and nothing in view moves', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
   // A Follow up from the card's one field of a card he has to read, filed under its newest box: the box says so, the server files his words under it.

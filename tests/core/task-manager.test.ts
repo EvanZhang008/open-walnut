@@ -619,7 +619,7 @@ describe('linkSessionSlot / clearSessionSlot', () => {
   });
 
   it('clears all slots when no sessionId provided', async () => {
-    const { task } = await addTask({ title: 'Clear all' });
+    const { task } = await addTask({ title: 'Hide all' });
     await linkSessionSlot(task.id, 'sess-plan', 'plan');
     await linkSessionSlot(task.id, 'sess-exec', 'exec');
     const { task: updated } = await clearSessionSlot(task.id);
@@ -661,7 +661,7 @@ describe('linkSessionSlot / clearSessionSlot', () => {
   });
 
   it('clears the primary slot too when clearing all slots', async () => {
-    const { task } = await addTask({ title: 'Clear all incl primary' });
+    const { task } = await addTask({ title: 'Hide all incl primary' });
     await linkSession(task.id, 'sess-primary');
     await linkSessionSlot(task.id, 'sess-exec', 'exec');
     const { task: updated } = await clearSessionSlot(task.id);

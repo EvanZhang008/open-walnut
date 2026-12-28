@@ -48,10 +48,10 @@ describe('M1: news on a card greyed by his x', () => {
  */
 function greysOrEnds(m: AckStays, live: ReturnType<typeof row>[]) {
   const held = settleStays(m, live, listed, true).stays.get('th-leek')
-  expect(held, 'greyed where it stands till his Clear all').toBeDefined()
+  expect(held, 'greyed where it stands till his Hide all').toBeDefined()
   expect(placeOnly(held!), 'greyed, not live in a kept place').toBe(false)
   expect(held!.row, 'his act is on the card').toBe(live[0])
-  expect(settleStays(m, live, listed, true, new Set(), null).stays.has('th-leek'), 'no Clear all key: his act ends it').toBe(false)
+  expect(settleStays(m, live, listed, true, new Set(), null).stays.has('th-leek'), 'no Hide all key: his act ends it').toBe(false)
 }
 
 describe('M2: his own act after a press that filed no words of his', () => {

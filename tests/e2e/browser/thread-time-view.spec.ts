@@ -247,7 +247,7 @@ test('by thread, a read one he opened is its line each time he comes back; his R
   expect(Math.abs((await bed.boundingBox())!.y - stood)).toBeLessThan(2)
 })
 
-test('by thread, Clear all leaves the name where it stood, and the card above it; so too under another greyed one', async ({ page }) => {
+test('by thread, Hide all leaves the name where it stood, and the card above it; so too under another greyed one', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -308,13 +308,13 @@ async function reach(page: Page, el: Locator): Promise<void> {
 /** His Clear all on `el`; it goes once his Acknowledge of it is on the server (stay-clear-all.ts). */
 async function clearAll(el: Locator): Promise<void> {
   await expect(async () => {
-    const key = el.getByRole('button', { name: /^Clear all/ }).first()
+    const key = el.getByRole('button', { name: /^Hide all/ }).first()
     if (await key.isVisible()) await key.click({ timeout: 1_000 })
     await expect(el).toHaveClass(/is-line|org-thread-folded/, { timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
 }
 
-test('words begun on a decision wait there; Clear all leaves one line; what he opens or folds stays where he pressed it', async ({ page, request }) => {
+test('words begun on a decision wait there; Hide all leaves one line; what he opens or folds stays where he pressed it', async ({ page, request }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -732,7 +732,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
   })
 }
 
-test('Clear all far below a decision he just answered in words: what he reads stands where it stood', async ({ page }) => {
+test('Hide all far below a decision he just answered in words: what he reads stands where it stood', async ({ page }) => {
   await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   await at(page, 'org-threads-view-time').click()
@@ -822,7 +822,7 @@ test('the count key goes to a decision, its number key chooses; words he began a
   await field.fill('')
 })
 
-for (const [name, width, n] of [['the side pane', 1440, 22], ['a phone', 390, 10]] as const) test(`${name}: Clear all right under one he replied in: what he pressed it on stands where it stood`, async ({ page, request }) => {
+for (const [name, width, n] of [['the side pane', 1440, 22], ['a phone', 390, 10]] as const) test(`${name}: Hide all right under one he replied in: what he pressed it on stands where it stood`, async ({ page, request }) => {
   await preparePage(page, { width: width < 500 ? 1256 : width, height: width < 500 ? 775 : 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
   await openLead(page, look!.project, NEAR_TOP)
   if (width < 500) await page.setViewportSize({ width, height: 780 })
@@ -869,7 +869,7 @@ for (const [name, width, n] of [['the side pane', 1440, 22], ['a phone', 390, 10
   for (const l of [upper, lower]) { await l.getByRole('button', { name: 'Acknowledge', exact: true }).click(); await expect(l).toHaveClass(/is-greyed/) }
   await framesDrawn(page, 8)
   // As he presses: the key in his view, so the press scrolls nothing.
-  await lower.getByRole('button', { name: /^Clear all/ }).first().scrollIntoViewIfNeeded()
+  await lower.getByRole('button', { name: /^Hide all/ }).first().scrollIntoViewIfNeeded()
   await framesDrawn(page, 6)
   const reading = items(page).and(page.locator(`[data-thread-id="${T.beds[n - 1]!}"]`)).first()
   const [two, read, bar] = [(await lower.boundingBox())!.y, (await reading.boundingBox())!.y, await barBottom(page)]
@@ -975,7 +975,7 @@ test('the bar row: no key covers the count, at every width', async ({ page }) =>
 })
 
 for (const [name, width, way, id] of LONG_WALKS) {
-  test(`${name}, by ${way}, one taller than the view: its line stays in sight at Clear all, and the dot shows the new card`, async ({ page, request }) => {
+  test(`${name}, by ${way}, one taller than the view: its line stays in sight at Hide all, and the dot shows the new card`, async ({ page, request }) => {
     await preparePage(page, { width: width < 500 ? 1256 : width, height: width < 500 ? 775 : 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
     await openLead(page, look!.project, NEAR_TOP)
     if (width < 500) await page.setViewportSize({ width, height: 780 })
@@ -994,7 +994,7 @@ for (const [name, width, way, id] of LONG_WALKS) {
     await page.route(`**/${id}*/**`, async (route) => { if (route.request().method() !== 'GET') await slow; await route.fallback() })
     await page.route(`**/${id}*`, async (route) => { if (route.request().method() !== 'GET') await slow; await route.fallback() })
     await pick.click()
-    await line.getByRole('button', { name: /^Clear all/ }).first().click()
+    await line.getByRole('button', { name: /^Hide all/ }).first().click()
     await framesDrawn(page, 6)
     answer()
     await clearAll(line)

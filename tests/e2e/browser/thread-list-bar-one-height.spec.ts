@@ -367,7 +367,7 @@ async function shot(page: Page, l: Layout, state: string): Promise<void> {
 async function shotGreyed(page: Page, l: Layout, id: string): Promise<void> {
   if (!SHOTS || !l.shot) return
   const card = page.locator(cardSel(id))
-  await expect(card.getByTestId('thread-ack-stay-clear'), 'the greyed card offers its own Clear all').toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('thread-ack-stay-clear'), 'the greyed card offers its own Hide all').toBeVisible({ timeout: 30_000 })
   await expect(card.getByTestId('thread-ack-stay-undo'), 'beside its Undo').toBeVisible()
   await page.evaluate(([rail, sel]) => {
     const body = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
@@ -382,7 +382,7 @@ async function shotGreyed(page: Page, l: Layout, id: string): Promise<void> {
   const k = (await card.getByTestId('thread-ack-stay-clear').boundingBox())!
   const vp = page.viewportSize()!
   const x = Math.max(0, r.x - 8), y = Math.max(0, r.y - 8)
-  expect(k.y + k.height, 'the greyed card\'s Clear all is inside the window for its picture').toBeLessThanOrEqual(vp.height)
+  expect(k.y + k.height, 'the greyed card\'s Hide all is inside the window for its picture').toBeLessThanOrEqual(vp.height)
   console.log(`[thread-list-bar-one-height] picture one-${l.shot}-greyed: the row is ${r.height} px tall, ${r.width} px wide; the greyed card ${c.height} px tall`)
   await page.screenshot({ path: `${SHOTS}/one-${l.shot}-greyed.png`, clip: { x, y, width: Math.min(1280, r.width + 16, vp.width - x), height: Math.min(Math.max(c.y + Math.min(c.height, 480), k.y + k.height) + 8 - y, vp.height - y) } })
   await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)

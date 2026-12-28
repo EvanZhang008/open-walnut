@@ -29,7 +29,7 @@ const timer = (run: () => void, ms: number) => { timers.push({ run, ms }) }
 const watch = () => mod.watchHisAct(frame, later, timer)
 
 beforeEach(async () => {
-  const dom = parseHTML('<!doctype html><html><body><button id="key">Clear all</button><textarea id="field"></textarea></body></html>')
+  const dom = parseHTML('<!doctype html><html><body><button id="key">Hide all</button><textarea id="field"></textarea></body></html>')
   win = dom.window as unknown as Window & typeof globalThis
   vi.stubGlobal('window', win)
   vi.stubGlobal('document', win.document)

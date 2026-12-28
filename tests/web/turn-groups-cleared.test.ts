@@ -81,7 +81,7 @@ afterEach(async () => {
 const NONE: ReadonlySet<string> = new Set()
 const BOTH_IN_NEEDS = { needs: [ASKS.id, CHIVES.id] }
 
-describe('his Clear all on a card the node moved while it wrote on it', () => {
+describe('his Hide all on a card the node moved while it wrote on it', () => {
   /** Both cards written to Working in a turn of the node while he looks, each greyed in its place by a stay. */
   async function movedInTurn(): Promise<ReadonlySet<string>> {
     expect(await draw([ASKS, CHIVES], NONE)).toEqual(BOTH_IN_NEEDS)
@@ -104,7 +104,7 @@ describe('his Clear all on a card the node moved while it wrote on it', () => {
     expect(await draw([WORKS, CHIVES_WORKS], NONE), 'and the frame after his press').toEqual({ working: [ASKS.id, CHIVES.id] })
   })
 
-  it('the node still writing on them: both leave at his Clear all all the same', async () => {
+  it('the node still writing on them: both leave at his Hide all all the same', async () => {
     const stays = await movedInTurn()
     const live = `${ASKS.id} ${CHIVES.id}`
     expect(stays.size).toBe(2)
@@ -112,7 +112,7 @@ describe('his Clear all on a card the node moved while it wrote on it', () => {
     expect(await draw([WORKS, CHIVES_WORKS], NONE), 'and when the turn ends').toEqual({ working: [ASKS.id, CHIVES.id] })
   })
 
-  it('without the Clear all key a stay that ends takes no card its session still writes on', async () => {
+  it('without the Hide all key a stay that ends takes no card its session still writes on', async () => {
     page.clear = false
     const stays = await movedInTurn()
     const live = `${ASKS.id} ${CHIVES.id}`
@@ -137,7 +137,7 @@ describe('his Clear all on a card the node moved while it wrote on it', () => {
  * Each hold of this list on its own keeps the card where he saw it; his Clear all then takes it where its row puts it.
  * The stay draws the card as it was at his press (`drawn`), so what the other hold reads may come only as the stay ends.
  */
-describe('every hold ends at his Clear all', () => {
+describe('every hold ends at his Hide all', () => {
   const MINE = { id: 'tm-mulch000001', at: iso(1), text: 'Pine bark, please.', via: 'chat' }
   /** His words on it, no answer yet: Working. */
   const ASKED = { ...WORKS, by: 'human', messages: [MINE] } as unknown as Thread
@@ -158,12 +158,12 @@ describe('every hold ends at his Clear all', () => {
       const drawn = await draw([row, CHIVES], placed, hold.live)
       return over ? await draw([row, CHIVES], placed) : drawn
     }
-    it(`${name}: with no Clear all it keeps its place`, async () => {
+    it(`${name}: with no Hide all it keeps its place`, async () => {
       expect(await held(NONE, hold.row)).toEqual(IN_NEEDS)
       expect(await draw([hold.row, CHIVES], NONE, over ? '' : hold.live)).toEqual(IN_NEEDS)
     })
     for (const [what, drawn] of [['drawn as at his press', ASKS], ['drawn as it is', hold.row]] as const) {
-      it(`${name}: greyed, ${what}, it goes at his Clear all and does not come back`, async () => {
+      it(`${name}: greyed, ${what}, it goes at his Hide all and does not come back`, async () => {
         const live = over ? '' : hold.live
         expect(await held(new Set([ASKS.id]), drawn)).toEqual(IN_NEEDS)
         expect(await draw([hold.row, CHIVES], NONE, live)).toEqual(GONE)
@@ -197,7 +197,7 @@ describe('freedByStay', () => {
   })
 })
 
-describe('his Undo of a Clear all', () => {
+describe('his Undo of a Hide all', () => {
   const NONE: ReadonlySet<string> = new Set()
   const at = (group: string, index: number) => ({ group, index }) as never
   const was = new Map([['a', at('needs', 0)], ['b', at('needs', 1)], ['c', at('known', 0)]])

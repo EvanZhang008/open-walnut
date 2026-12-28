@@ -81,7 +81,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('his answer above a chat, with his Clear all key (threads_ack_clear)', () => {
+describe('his answer above a chat, with his Hide all key (threads_ack_clear)', () => {
   beforeEach(() => { flagsOn.add('threads_ack_clear') })
 
   it('keeps the answered card on show, greyed, and says nothing over another card; only his own paging moves on', async () => {
@@ -127,7 +127,7 @@ describe('his answer above a chat, with his Clear all key (threads_ack_clear)', 
   })
 })
 
-describe('his answer above a chat, with no Clear all key', () => {
+describe('his answer above a chat, with no Hide all key', () => {
   it('his Acknowledge of a card whose decision he answered before moves on, as his answer does', async () => {
     await draw([unread(A), row(B)])
     let settle: ((ok?: boolean) => void) | undefined

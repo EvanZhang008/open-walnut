@@ -230,7 +230,7 @@ for (const width of WIDTHS) {
 }
 
 // Not at the list's next change: a grey line, or a name over nothing, stayed up to a minute (2026-12-24).
-test('1440: his Clear all takes a decision he answered out of the By conversation view at once', async ({ page }) => {
+test('1440: his Hide all takes a decision he answered out of the By conversation view at once', async ({ page }) => {
   const id = idOf(1440, 'own', 'cleared')
   await openCard(page, 1440, id, ['threads_time_view'])
   const pane = page.locator('.main-page-session-column'), items = pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`)

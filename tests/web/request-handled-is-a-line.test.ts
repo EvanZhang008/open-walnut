@@ -275,7 +275,7 @@ it('a line counts what he did nothing on by itself', () => {
   expect(runName([{ word: 'Replied' }, { word: 'Acknowledged' }, none])).toBe('Acknowledged \u00b7 2, 1 update')
 })
 
-it.each(['list', 'conversation'] as View[])('a decision he answered is in the one line of what he handled beside it, his answer said at its end, over the reply he has not read: %s', async (view) => {
+it.each(['list', 'conversation'] as View[])('a decision he answered is in the one line of what he handled beside it, none of his words said at its end, over the reply he has not read: %s', async (view) => {
   await draw(thread(view === 'list' ? 21 : 22, [
     his(1, 90, 'Dig both beds.', { asks: 'Both beds', replies: [
       reply(1, 80, 'The first bed is dug.', { acted: ACK }), reply(2, 70, 'The second bed is dug.', { acted: ACK }),
@@ -285,7 +285,8 @@ it.each(['list', 'conversation'] as View[])('a decision he answered is in the on
     his(2, 50, 'East\n\nand a net over them', { req: undefined, answers: { ask_id: 'ask-1' }, onQuestion: { askId: 'ask-1' }, reactsTo: { req: 1 } }),
   ]), view)
   const line = host.querySelector('[data-testid="org-request-read"]')!
-  expect([text(line.querySelector('.org-request-state')!), folds(), whole()], text(host)).toEqual(['Chose East: and a net over them', ['Acknowledged \u00b7 3, 1 of yours'], ['They are sown.']])
+  // 2026-12-28, the user, over eight lines of his own replies at the end of such a line: "why so verbose".
+  expect([text(line).includes('a net over them'), folds(), whole()], text(host)).toEqual([false, ['Acknowledged \u00b7 3, 1 of yours'], ['They are sown.']])
   await click(line)
   expect(whole()).toContain('They are sown.')
   expect(text(host)).toContain('Both beds are ready.')

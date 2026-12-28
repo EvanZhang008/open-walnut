@@ -207,7 +207,7 @@ describe('when it is held', () => {
   })
 
   // 2026-12-24: a card he sent words from stood 2.1 s after his Clear all, then left as if the agent had moved it.
-  it('his Clear all lets the card go in the same commit; words under his caret keep it', async () => {
+  it('his Hide all lets the card go in the same commit; words under his caret keep it', async () => {
     const f = field(BEANS.id)
     const drawn: string[] = []
     const news = { ...BEANS, state: 'working' } as unknown as Thread

@@ -184,7 +184,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     before = await places(pane)
     await still(() => yes.click({ timeout: 15_000 }), 'picked')
     await expect(box('pick')).toContainText('Yes')
-    await expect(box('pick').getByRole('button', { name: /^(Undo|Clear all)/ })).toBeVisible()
+    await expect(box('pick').getByRole('button', { name: /^(Undo|Hide all)/ })).toBeVisible()
   })
 
   // One id is one decision: his pick is his answer on each card that holds it. `still` above holds them where they stood.

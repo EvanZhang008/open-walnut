@@ -458,55 +458,55 @@
       "at": "acknowledge a card's last box > card > BoxStayLabel",
       "from": 0,
       "to": 4,
-      "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
+      "why": "a greyed box's label reads the list's Hide all itself, so a box not greyed draws nothing for it"
     },
     {
       "at": "acknowledge a card's last box > card > ClearKey",
       "from": 1,
       "to": 4,
-      "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
+      "why": "a greyed box offers Hide all in its own label, not only a card greyed whole"
     },
     {
       "at": "acknowledge a card's last box > card > StayWord",
       "from": 0,
       "to": 4,
-      "why": "a greyed box's word is its own part beside its Clear all key"
+      "why": "a greyed box's word is its own part beside its Hide all key"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > BoxStayLabel",
       "from": 0,
       "to": 4,
-      "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
+      "why": "a greyed box's label reads the list's Hide all itself, so a box not greyed draws nothing for it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > ClearKey",
       "from": 1,
       "to": 4,
-      "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
+      "why": "a greyed box offers Hide all in its own label, not only a card greyed whole"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > StayWord",
       "from": 0,
       "to": 4,
-      "why": "a greyed box's word is its own part beside its Clear all key"
+      "why": "a greyed box's word is its own part beside its Hide all key"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > BoxStayLabel",
       "from": 0,
       "to": 10,
-      "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
+      "why": "a greyed box's label reads the list's Hide all itself, so a box not greyed draws nothing for it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > ClearKey",
       "from": 0,
       "to": 10,
-      "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
+      "why": "a greyed box offers Hide all in its own label, not only a card greyed whole"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > StayWord",
       "from": 0,
       "to": 10,
-      "why": "a greyed box's word is its own part beside its Clear all key"
+      "why": "a greyed box's word is its own part beside its Hide all key"
     },
     {
       "at": "acknowledge a card's last box > card > AskFoldLine",
@@ -1970,73 +1970,73 @@
       "at": "acknowledge a card's last box > page > LightClear",
       "from": 0,
       "to": 3,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box > page > LightSweepTop",
       "from": 0,
       "to": 3,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > page > LightClear",
       "from": 0,
       "to": 3,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > page > LightSweepTop",
       "from": 0,
       "to": 3,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge all of a card > page > LightClear",
       "from": 0,
       "to": 3,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge all of a card > page > LightSweepTop",
       "from": 0,
       "to": 3,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "the node's task is replaced, its thread counts alone changed > page > LightClear",
       "from": 0,
       "to": 1,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "the node's task is replaced, its thread counts alone changed > page > LightSweepTop",
       "from": 0,
       "to": 1,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "a thread the chat names is renamed > page > LightClear",
       "from": 0,
       "to": 1,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "a thread the chat names is renamed > page > LightSweepTop",
       "from": 0,
       "to": 1,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "one thread changes while the Tree shows > page > LightClear",
       "from": 0,
       "to": 1,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "one thread changes while the Tree shows > page > LightSweepTop",
       "from": 0,
       "to": 1,
-      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Clear all another: each draws with the bar's own row and never without it"
+      "why": "over lighter cards (threads_light_card) the count's line of the bar is a component of its own, and its Hide all another: each draws with the bar's own row and never without it"
     },
     {
       "at": "acknowledge a card's last box > card > CardBoxMenu",

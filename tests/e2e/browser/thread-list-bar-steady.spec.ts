@@ -187,18 +187,18 @@ test('Threads only: a Tree row picked with Enter lands its card below the bar ro
 })
 
 // Last: its ten Acknowledges take ten cards off the rail's list, which the walks above need whole.
-test('ten Acknowledges move nothing in the bar row, and the row never draws a Clear all of its own', async ({ page }) => {
+test('ten Acknowledges move nothing in the bar row, and the row never draws a Hide all of its own', async ({ page }) => {
   await preparePage(page, V, ON)
   await openLead(page, PROJECT, A[A.length - 1]!)
   const barClear = page.locator(`${RAIL} .thread-list-bar [data-testid="thread-list-clear"]`)
   await expect(page.locator(`${RAIL} .thread-sweep-top`), 'the sweep draws its line').toBeVisible({ timeout: 30_000 })
   const before = await rowPlaces(page, RAIL)
   expect(Object.keys(before.places)).toEqual(expect.arrayContaining(['count', 'list', 'tree', 'key 0']))
-  await expect(barClear, 'no Clear all in the row before any Acknowledge').toHaveCount(0)
+  await expect(barClear, 'no Hide all in the row before any Acknowledge').toHaveCount(0)
   const read: Array<{ n: number; row: Awaited<ReturnType<typeof rowPlaces>> }> = []
   for (let n = 1; n <= 10; n++) {
     await acknowledge(page, A[A.length - n]!)
-    await expect(barClear, `no Clear all in the row after Acknowledge ${n}`).toHaveCount(0)
+    await expect(barClear, `no Hide all in the row after Acknowledge ${n}`).toHaveCount(0)
     if (n === 1 || n === 9 || n === 10) read.push({ n, row: await rowPlaces(page, RAIL) })
   }
   for (const { n, row } of read) {

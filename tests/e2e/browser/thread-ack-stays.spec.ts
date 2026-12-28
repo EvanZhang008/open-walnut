@@ -745,7 +745,7 @@ async function filedInWorking(rail: Locator, card: Locator): Promise<void> {
 
 // What he asks from elsewhere reads nothing by itself (docs/reference/threads.md), so it ends no stay and greys no card:
 // only his own press on the last reply does, and then the card goes where the list holds it.
-test('news on another part of the card is drawn at once and keeps the greyed box; with the Clear all key, his question from elsewhere reads nothing, and his Acknowledge of the last reply greys the card where it stands until his Clear all', async ({ page, request }) => {
+test('news on another part of the card is drawn at once and keeps the greyed box; with the Hide all key, his question from elsewhere reads nothing, and his Acknowledge of the last reply greys the card where it stands until his Hide all', async ({ page, request }) => {
   const c = caseOf('box-news-key')
   const { rail, id, card, boxes, group, top } = await newsBesideGreyedBox(page, request, c)
   await asksElsewhere(request, c, id)
@@ -763,7 +763,7 @@ test('news on another part of the card is drawn at once and keeps the greyed box
   await filedInWorking(rail, card)
 })
 
-test('without the Clear all key, news on another part of the card keeps the greyed box, his question from elsewhere reads nothing, and the card is filed in Working once he read the last reply', async ({ page, request }) => {
+test('without the Hide all key, news on another part of the card keeps the greyed box, his question from elsewhere reads nothing, and the card is filed in Working once he read the last reply', async ({ page, request }) => {
   const c = caseOf('box-news')
   const { rail, id, card, boxes, group, top } = await newsBesideGreyedBox(page, request, c)
   await asksElsewhere(request, c, id)
@@ -994,8 +994,8 @@ async function labelRow(card: Locator): Promise<{ row: number; slot: number; und
 // The server records a press for its Undo only while greyed cards stay (thread-ack-undo.spec.ts): held for these two walks alone.
 for (const name of ['clear', 'clear-dark']) {
   test(name === 'clear'
-    ? 'Clear all on a greyed card lets every greyed card of the list go now, in one close; Undo before it still puts a card back; off, no such key'
-    : 'Clear all on greyed cards, a still at 1280 dark', async ({ page, request }) => {
+    ? 'Hide all on a greyed card lets every greyed card of the list go now, in one close; Undo before it still puts a card back; off, no such key'
+    : 'Hide all on greyed cards, a still at 1280 dark', async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
@@ -1057,7 +1057,7 @@ for (const name of ['clear', 'clear-dark']) {
       expect(copies.ids.sort(), 'the copies are the three cards').toEqual([a, b, d].sort())
       expect(copies.most, 'the three copies play the one close').toBe(3)
       expect(startSpread(copies), `their fades start in the same frame (starts ${JSON.stringify(copies.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
-      expect(writes, 'Clear all writes nothing').toEqual([])
+      expect(writes, 'Hide all writes nothing').toEqual([])
       await expect(page.locator(`${cardSel(u)}:not([data-ack-stay])`), 'the card put back by its Undo stays').toHaveCount(1)
       // The cards below end where the list without the three puts them: each moved up by the room
       // (its top to the next card's) of every one of the three that stood above it.
@@ -1086,7 +1086,7 @@ for (const name of ['clear', 'clear-dark']) {
 }
 
 // The page stays still (the user, 2026-12-23): with the Clear all key no clock takes a greyed card away.
-test('with Clear all on, a greyed card stays past its timer, same place and height, and leaves only at his Clear all', async ({ page, request }) => {
+test('with Hide all on, a greyed card stays past its timer, same place and height, and leaves only at his Hide all', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
@@ -1118,7 +1118,7 @@ test('with Clear all on, a greyed card stays past its timer, same place and heig
 })
 
 // Clear all while a write is out (2026-12-11 review item 1, ack-stay-draw.ts clearPast): his Undo held on its way.
-test('Clear all while his Undo is on its way: that card never plays a leave and is live in place once answered; the others leave in one close', async ({ page, request }) => {
+test('Hide all while his Undo is on its way: that card never plays a leave and is live in place once answered; the others leave in one close', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })

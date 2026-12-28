@@ -161,7 +161,7 @@ it.each([
   ['whole and greyed, as it stood in front of him', false],
   // The page folds one he is through with once its card is out of his sight (request-folds.tsx).
   ['as the line it was by then, out of his sight since', true],
-])('the Undo of his Clear all brings a Request he acknowledged back %s', async (_as, away) => {
+])('the Undo of his Hide all brings a Request he acknowledged back %s', async (_as, away) => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   /** Two messages with no title, as the server serves one stored with its answer beside it; the first one read or not. */
   const barrel = (read: boolean) => {
@@ -198,7 +198,7 @@ it.each([
 })
 
 // The card gone whole: made anew by the Undo, it must not be drawn by what is read by then.
-it('the Undo of his Clear all brings a card he acknowledged whole back as it stood, its Request no line', async () => {
+it('the Undo of his Hide all brings a card he acknowledged whole back as it stood, its Request no line', async () => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   const liner = (read: boolean) => {
     const t = { id: 'th-0a1b2c3d4f0d', title: 'Pond liner', titled: true, state: read ? 'done' : 'answered', createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f41', at: at(48), text: 'Is the liner sound?', via: 'chat', readsNothing: true, answer: { text: 'The liner has one small tear.', at: at(47), part: true }, ...(read ? { readAt: at(1) } : {}) }] }
@@ -224,7 +224,7 @@ it('the Undo of his Clear all brings a card he acknowledged whole back as it sto
 })
 
 // 2026-12-26: a Request held the line "Acknowledged, 2" over what he had yet to read. The card left with his Clear all, and its Undo drew that line open.
-it('the Undo of his Clear all leaves a line of messages the line it was, and what he pressed open', async () => {
+it('the Undo of his Hide all leaves a line of messages the line it was, and what he pressed open', async () => {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   const rows = (read: readonly number[]) => {
     const t = { id: 'th-0a1b2c3d4f0e', title: 'Rows', titled: true, state: 'answered', ...(read.length > 2 ? { closed: { how: 'acked', at: at(1), by: 'human' } } : {}), createdAt: at(60), updatedAt: at(5), messages: [{ id: 'tm-0a1b2c3d4f51', at: at(50), text: 'Rake the rows.', asks: 'Are the rows raked', via: 'chat', by: 'human', req: 1, round: 'A',

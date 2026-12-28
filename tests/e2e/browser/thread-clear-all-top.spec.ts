@@ -130,7 +130,7 @@ const told = (frames: readonly ClearFrame[]) => frames.flatMap((f, i) => (i === 
 
 // ── 1. The switch off ──────────────────────────────────────────────────────────────────────────────────
 
-test('threads_ack_clear off: an acknowledged card greys, and no Clear all is drawn anywhere', async ({ page: off }) => {
+test('threads_ack_clear off: an acknowledged card greys, and no Hide all is drawn anywhere', async ({ page: off }) => {
   await preparePage(off, V, PROD, [CLEAR_ID, SWEEP_ID])
   await openLead(off, PROJECT, A.p[0]!)
   await acknowledge(off, A.p[0]!)
@@ -142,7 +142,7 @@ test('threads_ack_clear off: an acknowledged card greys, and no Clear all is dra
 
 // ── 2. On: two cards ───────────────────────────────────────────────────────────────────────────────────
 
-test('two cards acknowledged: each offers Clear all, a press on one lets both go in one motion, writes nothing and never scrolls the list for the focus', async ({ page }) => {
+test('two cards acknowledged: each offers Hide all, a press on one lets both go in one motion, writes nothing and never scrolls the list for the focus', async ({ page }) => {
   await preparePage(page, V, ON, [SWEEP_ID])
   await openLead(page, PROJECT, A.p[1]!)
   // The two he greys are below the list's first card, which stays.
@@ -158,7 +158,7 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   const key = cardClear(page, two)
   expect(await key.evaluate((el) => ({ tag: el.tagName, tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled') }))).toEqual({ tag: 'BUTTON', tab: 0, off: null })
   // Whole in his view, so the click scrolls nothing to reach it.
-  await expect(key, 'the greyed card\'s Clear all is whole in his view').toBeInViewport({ ratio: 1 })
+  await expect(key, 'the greyed card\'s Hide all is whole in his view').toBeInViewport({ ratio: 1 })
   await shot(page, rail(page), 'clear-two-1440-light')
   // The room of what leaves: the two cards, each with the gap its list keeps between cards (px).
   const room = (await Promise.all([one, two].map((id) => card(page, id).evaluate((el) => {
@@ -190,7 +190,7 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
   expect(seen.ids.sort(), 'the copies are the two cards').toEqual([one, two].sort())
   expect(seen.most, 'the two copies play the one close').toBe(2)
   expect(startSpread(seen), `their fades start in the same frame (starts ${JSON.stringify(seen.starts)})`).toBeLessThanOrEqual(ONE_FRAME_MS)
-  expect(writes, 'Clear all writes nothing').toEqual([])
+  expect(writes, 'Hide all writes nothing').toEqual([])
   // The list is never scrolled for the focus (ack-stay-focus.ts focusPastClear moves it without a scroll,
   // where the bar's key once took the list to its first card). The scroll gives only the room of what
   // left: a card above his view goes and the scroll takes its room (leave-motion-parts.ts readsBelow),
@@ -241,7 +241,7 @@ test('two cards acknowledged: each offers Clear all, a press on one lets both go
 
 // ── 3. A list too short to scroll ──────────────────────────────────────────────────────────────────────
 
-test('a list too short to scroll: the pressed card and the card above it stand where they stood after his Acknowledge and his Clear all', async ({ page: short }) => {
+test('a list too short to scroll: the pressed card and the card above it stand where they stood after his Acknowledge and his Hide all', async ({ page: short }) => {
   await preparePage(short, V_SHORT, ON, [SWEEP_ID])
   await openLead(short, PROJECT_SHORT, S.p[0]!)
   const [above, pressed] = [S.p[0]!, S.p[1]!]
@@ -264,7 +264,7 @@ test('a list too short to scroll: the pressed card and the card above it stand w
   await expect(card(short, pressed)).toHaveCount(0, { timeout: 30_000 })
   await expect(rail(short).locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
   console.log(`clear-all-top: short list, 4.5 s from the clear: the card that stays stood at ${went.of.above!.top} and moved at most ${went.of.above!.moved} px (first at ${went.of.above!.at ?? 'no'} ms); the list's scroll (ms: px): ${went.scroll}`)
-  expect(went.of.above!.moved, 'the card that stays keeps its place after the Clear all (px, every frame for 4.5 s)').toBeLessThanOrEqual(2)
+  expect(went.of.above!.moved, 'the card that stays keeps its place after the Hide all (px, every frame for 4.5 s)').toBeLessThanOrEqual(2)
   expect(Math.abs(went.of.above!.top! - came.of.above!.top!), 'the card that stays stands where it stood before his press').toBeLessThanOrEqual(2)
   await expect.poll(async () => (await focusNow(short)).on, { timeout: 15_000 }).toBe('org-thread-head')
   const f = await focusNow(short)

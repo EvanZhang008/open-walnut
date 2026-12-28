@@ -336,9 +336,9 @@ for (const walk of WALKS.filter((w) => w.startsWith('followup@'))) {
       fs.writeFileSync(`${OUT}/${LABEL}-${walk}.json`, JSON.stringify(out, null, 1))
       await page.screenshot({ path: `${OUT}/${LABEL}-${walk}-cleared.png` })
     }
-    expect(shown, 'his words are on the card within 10 s of his send, before any Clear all').not.toBeNull()
+    expect(shown, 'his words are on the card within 10 s of his send, before any Hide all').not.toBeNull()
     expect(stored, 'the server took his words').not.toBeNull()
-    expect(lostAfterMs, 'his words stay on the card once the list read it again, till his Clear all').toBeNull()
+    expect(lostAfterMs, 'his words stay on the card once the list read it again, till his Hide all').toBeNull()
     expect(after.greyed, 'the card stays greyed').toBe(true)
     expect(Math.abs((after.top ?? 0) - (typed.top ?? 0)), 'the card stays where it is').toBeLessThanOrEqual(1)
     // Nothing below moves more than his words' own height requires (their line and its gap).

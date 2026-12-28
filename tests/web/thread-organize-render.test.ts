@@ -1098,7 +1098,7 @@ describe('the Organize key in the list\'s bar row (ThreadListBar.tsx)', () => {
     expect(testIds(one(tid('thread-list-bar-keys')))).toEqual(['thread-organize-key'])
   })
 
-  it('Clear all is never a key of the row: it stands on the greyed cards, so the row has none, with Organize on or off', async () => {
+  it('Hide all is never a key of the row: it stands on the greyed cards, so the row has none, with Organize on or off', async () => {
     page.flags.threads_organize = true
     await draw(inRow(NODE))
     expect(one(tid('thread-list-clear'))).toBeNull()

@@ -277,7 +277,7 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
   })
 }
 
-for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH} px: two cards he chose on stay greyed through his clicks and keys elsewhere, and leave at his Clear all`, async ({ page }) => {
+for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH} px: two cards he chose on stay greyed through his clicks and keys elsewhere, and leave at his Hide all`, async ({ page }) => {
   const { rail, w } = await open(page, `clear@${WIDTH}`, WIDTH)
   const trays = w.pot.replace(/a1$/, 'a3')
   const tops = () => page.evaluate((ids) => ids.map((id) => {
@@ -322,7 +322,7 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
   await clear.click()
   await page.waitForTimeout(3_000)
   const cleared = await tops()
-  console.log(`[clear] after Clear all ${JSON.stringify(cleared)}`)
+  console.log(`[clear] after Hide all ${JSON.stringify(cleared)}`)
   await shot(page, `clear-${WIDTH}-3-cleared`)
   // His choice read the decision wherever the thread holds it: its first post, in the same words, asks nothing more.
   for (const id of [w.pot, w.hose]) {
@@ -331,7 +331,7 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('clear')) test(`clear at ${WIDTH}
     expect.soft(t.status5.thread, `${id} after his choice`).not.toMatch(/decide|read/)
   }
   // Let go: no longer greyed.
-  for (const i of [0, 1]) expect.soft(!cleared[i] || !cleared[i]!.greyed, `card ${i} let go at his Clear all`).toBe(true)
+  for (const i of [0, 1]) expect.soft(!cleared[i] || !cleared[i]!.greyed, `card ${i} let go at his Hide all`).toBe(true)
   await expect(rail.getByTestId('thread-ack-stay-clear'), 'nothing greyed is left to clear').toHaveCount(0)
 })
 
@@ -368,7 +368,7 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} p
   await still(page, w.pot, 4)
   await expect(card, 'the card never left').toHaveCount(1)
   const now = await at()
-  expect.soft(now.top - was.top, 'the card moved at his Clear all').toBe(0)
+  expect.soft(now.top - was.top, 'the card moved at his Hide all').toBe(0)
   expect.soft(sameGroup(now.group, was.group), `still under its heading: ${now.group}`).toBe(true)
   await expect(head).toContainText('Needs you')
   await expect(answer.getByTestId('org-thread-entry-ack'), 'the unread answer is still his to read').toBeVisible()
