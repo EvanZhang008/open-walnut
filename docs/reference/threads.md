@@ -712,10 +712,15 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   once, as the message it is (`request-older-words.ts` `withLastWordOnce`). `tests/web/light-every-message.test.ts`
   walks all of this over made-up shapes in every view: a new shape goes in its `SHAPES`.
 - **His words** (`thread-light-words.tsx`): "You" and the time in front of them on one line, two lines of
-  them, then "... More", which opens them for good. A picture is never cut: shut it is counted beside that key,
-  "1 picture", and open it stands whole.
+  them, then "... More". A press anywhere on words that go on opens them where they stand, and a second one shuts them;
+  a selection, a link or a picture in them is no such press, and the key by them does the same for the keyboard. The way to
+  the chat is "Show in chat" in the `...` of the answer or the decision under them (`hisOver`: the words it stands under);
+  words nothing answered yet have it at their own end once they are open. A picture is never cut: shut it is counted beside
+  that key, "1 picture", and open it stands whole.
 - **Under each answer one row** (`thread-light-answer.tsx`): time, status, `...` (Show in chat, Snooze, Copy),
-  Reply, and one seat for Acknowledge and Undo; one he put aside keeps its Acknowledge. A Reply is that answer's own:
+  Reply, and one seat for Acknowledge and Undo; one he put aside keeps its Acknowledge and says "Snoozed until 2:33 PM" in the
+  place of its time. Its Snooze (`thread-light-snooze.tsx`, in the chat too) is 10 minutes, or "Snooze longer...", the whole
+  thread's own list and picker; `snooze_replies` takes the ISO time as it is. A Reply is that answer's own:
   its draft is kept under the answer's id (`answerDraftKey`; words kept under its time are moved there once), and words begun in an older drawing stand at the Request's end
   (`thread-light-left.tsx`) until he sends or clears them.
 - **A decision** is drawn one way, whichever of a card's it is: what the agent says, the question, one group of numbered
@@ -725,8 +730,12 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   One with no Request is a part of the card too, no box in it: its words and options start where the card's name does.
 - **Every width from 240 px** by the card's own width: at 320 px and less a row at the foot of an answer is two rows from
   the start, its keys on the second (`tests/e2e/browser/thread-light-widths.spec.ts`).
-- **Grey is an answer's own.** An answer is grey by its own status, never by its box's mark, and a handled Request he has
-  open stands on grey only while nothing in it is unread.
+- **Grey is an answer's own.** An answer is grey by its own status (acknowledged, or put aside), never by its box's mark; its
+  Request's name and his words are not greyed with it. A handled Request he has open stands on grey only while nothing in it
+  is unread, its chevron at the right end of its name.
+- **All handled**, a card keeps its close key and says "All handled" in its head, on a narrow card at the end of the latest
+  line. Folded, a card is one line (`thread-fold.tsx`): its name and its latest first, then what it asks and when
+  ("Needs you · 5h ago"); the whole line opens it. The Tree keeps its own rows. `thread-light-gaps.spec.ts` presses all of these.
 - **Its foot** (`thread-light-foot.tsx`, drawn by `thread-card-boxes.tsx` under its Requests): "Reply to thread...",
   one line for every Request he is through with ("9 handled Requests"), and "Acknowledge all N", N by the bar's own
   count of answers. The line opens downwards, with Expand all only while it is open; a Request he handles while he
@@ -778,7 +787,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   being written on a card he already had in view wait too, till they are stored. A card in the chat is one reply and never grows, so
   it has no such key. `tests/web/news-later.test.ts`, `tests/e2e/browser/thread-light-new.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
-  thread's latest, "1 to decide", the thread's menu); the foot only where the Request holds more than one answer, for
+  thread's latest, "1 to decide", the thread's menu, whose "Description and tasks" shows them in place:
+  `thread-light-item-details.tsx`); the foot only where the Request holds more than one answer, for
   those answers alone; and "WIP", "Snoozed" and "Done" as lines at the end (`time-for-him.ts` LIGHT_RESTS), what he put
   aside counted nowhere as his, and what waits in a thread under the group the List has the thread in (`restOf`). A thread has one
   field over all its items, in the one he opened it in; once that one is a line, in another that stands whole. What he is
@@ -820,7 +830,8 @@ one only places it. One head line has the thread's name, which opens it, then th
 under, and "Newer reply" at the end of an older card. The words are whole, a decision stands straight in the card, and
 the row at the foot (time, status, `...`, Reply, the seat of `thread-light-seat.tsx`) is there before the thread is
 read; under a decision that row is the decision's own. On a narrow card the Request has a line of its own, whose room
-is kept when the card is drawn before it is known. The `...` has Snooze, Copy and Rename (`CardMenuRows`, which a
+is kept when the card is drawn before it is known. After his Reply the row says "Replied: <his first words>", a key that goes
+to what he wrote (`chat-card-to-said.tsx`), and after a pick "Replied (Chose ...)". The `...` has Snooze, Copy and Rename (`CardMenuRows`, which a
 decision's menu takes too). The latest line, Description, tasks and parent thread are on the thread's own page. The
 one-row cards (work going on, folded) are as before.
 

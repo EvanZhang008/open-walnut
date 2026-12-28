@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
+import { lighterGreyOf, lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
 import { requestOfCard, requestTitle } from '../../web/src/components/sessions/chat-card-request'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
@@ -43,7 +43,12 @@ describe('what the row at its foot says', () => {
   it('needs him while its answer is his to read, by the served status or by its key', () => {
     expect(lighterSaysOf({ ...none, asks: true })).toEqual({ needs: true, says: 'Needs you', did: false })
     expect(lighterSaysOf({ ...none, asks: true, said: { status: 'read' } })).toMatchObject({ needs: true })
-    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'wait', until: at(70) } }), 'put aside').toMatchObject({ needs: false, says: expect.stringMatching(/until/) })
+    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'wait', until: at(70) } }), 'put aside').toMatchObject({ needs: false, aside: true, says: expect.stringMatching(/^Snoozed until \d{1,2}:\d{2} [AP]M$/) })
+  })
+  it('a pick is said as every other card says it', () => {
+    expect(lighterGreyOf('Chose Tuesday', 'Chose Tuesday')).toBe('Replied (Chose Tuesday)')
+    expect(lighterGreyOf('Replied', 'Replied')).toBe('Replied')
+    expect(lighterGreyOf(undefined, 'Acknowledged')).toBe('Acknowledged')
   })
   it('what he did stands in the room of what it said, a long pick in its own', () => {
     expect(lighterSaysOf({ ...none, asks: true, greyed: 'Acknowledged' })).toEqual({ needs: false, says: 'Acknowledged', did: true })

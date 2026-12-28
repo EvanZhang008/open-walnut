@@ -40,6 +40,7 @@ import { useWordsWritten } from './thread-words-held';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
 import { useKeysBelow } from './keys-below';
+import { useLightCard } from './light-card';
 import { cardFolds, startAnew, useDrawnOpen } from './drawn-open';
 import { InTimeContext } from './thread-by-time';
 import { treeBadgeOf, type HeadStatus } from './conversation-status';
@@ -361,6 +362,8 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   // Held greyed: its card stands greyed whole (the Tree's row says what its card says), or another's write took it
   // (a line he folded himself in the List too: closed while he read the Tree, it came back a bare line).
   const held = 'data-ack-stay' in stay && (!!row || 'data-ack-gone' in stay);
+  // The lighter card's line: its name first, what it asks and when at the end, and the whole row opens it. The Tree keeps its own.
+  const light = useLightCard() && !row && !held;
   // Held by his Acknowledge alone: narrow, its check mark says so without the word (thread-keys-below.css); any other word is drawn.
   const acked = useAckStaysOf((m) => readHeld(m, t.id));
   const li = useRef<HTMLLIElement>(null);
@@ -384,13 +387,13 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
     {above !== undefined && <li className="org-thread-tree-name" data-testid="org-thread-tree-name">{above}</li>}
     <li ref={li} className={`org-thread-folded${oneLine || row ? ' is-one-line' : ''}${level ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(held ? { ...stay, ...STAY_GREYED, ...(acked ? { 'data-stay-ack': '' } : {}) } : {})} {...(row ? { 'data-depth': level, ...(level ? { style: { '--tree-level': level } as CSSProperties } : {}), 'aria-current': row.current ? 'true' as const : undefined } : {})}>
       <AtPressRoot scope={CARD_ROWS}>
-      <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
+      <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" {...(light ? { className: 'light-fold' } : {})} onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
         mark={held ? <></> : <ThreadState badge={said} threadId={t.id} unread={unread} />} words={words}
         {...(held ? { live: STAY_LIVE } : {})}
         extra={held ? <FoldedStayLabel threadId={t.id} /> : (<>
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
           {unread && <span className="org-thread-folded-unread" data-testid="org-thread-folded-unread">{UNREAD_REPLY_WORDS}</span>}
-          <FoldedTime t={t} />
+          <FoldedTime t={t} light={light} />
         </>)} />
       </AtPressRoot>
     </li>

@@ -29,7 +29,7 @@ import { boxWord } from '@/components/org/ConversationStatus';
 import { STATUS_LOOK, type ServedStatus5, type boxStatusOf } from '@/components/org/conversation-status';
 import type { ReplyRef } from '@/components/org/drawn-keys';
 import { REPLY_ROOM } from '@/components/org/card-live-words';
-import { ACK_WORD } from '@/components/org/stay-words';
+import { ACK_WORD, REPLIED_WORD } from '@/components/org/stay-words';
 import { answerSnooze } from '@/components/org/thread-light-snooze';
 import { LightSeat } from '@/components/org/thread-light-seat';
 import { CardWriteFailure } from '@/components/org/thread-write-failure';
@@ -82,6 +82,9 @@ export interface LighterFoot {
 type Said = NonNullable<ReturnType<typeof boxStatusOf>>;
 /** What is his to act on. */
 const HIS: ReadonlySet<Said['status']> = new Set(['read', 'decide']);
+
+/** The word of a card he is through with: what he picked on its question (`kept`, "Chose ..."), as every other card says it, else `word`. Pure. */
+export const lighterGreyOf = (kept: string | undefined, word: ReactNode): ReactNode => (!kept ? word : kept === REPLIED_WORD ? word : `${REPLIED_WORD} (${kept})`);
 
 /**
  * What the row says of the card, one thing: what he did on it, else that it is his to act on, else its quiet line (newer

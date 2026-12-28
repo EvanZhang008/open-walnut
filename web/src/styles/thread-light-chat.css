@@ -44,6 +44,12 @@
 .chat-lighter-room { display: inline-grid; white-space: nowrap; }
 .chat-lighter-room::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; padding-inline-start: 10px; font-weight: 600; }
 .chat-lighter-says[data-needs] > .chat-lighter-room::after { padding: 0; margin-inline-start: -10px; font-weight: 400; }
+.chat-lighter-says:has(> .chat-lighter-said) { display: inline-flex; }
+/* "Replied: ..." and its arrow: the words give way, never the arrow, and the row never wraps for them. */
+.btn.chat-lighter-said { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; line-height: 20px; }
+.chat-lighter-said-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-lighter-said > .wn-text-icon { flex: none; }
+@container thread-cards (min-width: 321px) { .chat-lighter-foot.org-request-foot:has(> .org-request-when > .chat-lighter-says > .chat-lighter-said) { flex-wrap: nowrap; } }
 .chat-lighter-standing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-thread-card.thread-light[data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
 .chat-thread-card.thread-light[data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
@@ -58,6 +64,8 @@
   .thread-light .chat-lighter-foot.org-request-foot { gap: 0 2px; }
   .thread-light .chat-lighter-foot > .org-request-foot-end { gap: 2px; }
   .chat-lighter-standing { display: none; }
+  /* The words have the room of the time. */
+  .org-request-when:has(> .chat-lighter-says > .chat-lighter-said) > .chat-lighter-when { display: none; }
   /* One row at 390 px with the longest time too ("10:54 AM"). */
   .thread-light .chat-lighter-foot > .org-request-when { gap: 4px; }
   .thread-light .chat-lighter-foot > .org-thread-box-menu { margin-inline: -2px; }

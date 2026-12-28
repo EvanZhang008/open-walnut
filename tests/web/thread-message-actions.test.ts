@@ -196,6 +196,12 @@ describe('his press', () => {
     expect(answered.status5!.messages['rp-a00000000004']).toBe('acknowledged');
   });
 
+  it('one put aside until a time he picked is drawn until that time at once', () => {
+    const until = at(600), snoozed = (p: OrgThreadPatch) => ((optimistic(two(), p) as Row).messages as Array<{ replies?: Array<{ id?: string; snoozed?: { until: string } }> }>).flatMap((m) => m.replies ?? []).find((r) => r.id === A1)?.snoozed?.until;
+    expect(snoozed({ snooze_replies: [{ id: A1, for: until }] })).toBe(until);
+    expect(Date.parse(snoozed(put(A1))!) - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+  });
+
   it('two presses before the first is answered: both are drawn, and as each ends the other stays', () => {
     const t = two(), B = 'rp-a00000000005', reads: ReadsInFlight = new Map();
     const statuses = (p: OrgThreadPatch | null | undefined) => { const m = (optimistic(t, p!) as Row).status5!.messages; return [m[A1], m[B]]; };
@@ -220,5 +226,14 @@ describe('his press', () => {
     const rows = (waits: boolean) => boxMenuItems(null, { waits, onSelect: () => {} }).map((x) => x.label);
     expect(rows(false)).toEqual(['Snooze 10 min']);
     expect(rows(true)).toEqual(['End snooze']);
+  });
+
+  it('the menu of the lighter card: longer than 10 minutes too, while it is not put aside', () => {
+    const opened: string[] = [];
+    const items = (waits: boolean) => boxMenuItems(null, { waits, onSelect: () => {}, later: () => {} }, null, null, () => opened.push('picker'));
+    expect(items(false).map((x) => x.label)).toEqual(['Snooze 10 min', 'Snooze longer\u2026']);
+    expect(items(true).map((x) => x.label)).toEqual(['End snooze']);
+    items(false)[1]!.onSelect!();
+    expect(opened).toEqual(['picker']);
   });
 });

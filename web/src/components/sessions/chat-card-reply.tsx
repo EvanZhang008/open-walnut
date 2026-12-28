@@ -33,6 +33,7 @@ import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
 import { ANSWERED_WORDS, REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { boxUnread } from '@/components/org/box-reply-ref';
+import { ToSaid } from './chat-card-to-said';
 import { repliedOn } from './chat-thread-card-grey';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
@@ -44,7 +45,7 @@ export const ChatCardHoldContext = createContext<(() => () => void) | null>(null
 
 const ROW = '[data-testid="chat-thread-card-reply-row"]';
 
-/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
+/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the key that goes to them on the lighter card (`said`), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
 export function useCardReply({ card, t, threads, chat, field, target, rowAt, rowId, turnAt, box, replyRefs, cardKey, partThread, above = false, chose = false }: {
   /** The card itself: it draws no Reply key yet as his answer leaves. */
   card: RefObject<HTMLElement | null>;
@@ -129,7 +130,7 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   const beforeChoice = useRef<ReadonlySet<string>>(new Set());
   if (!chose) beforeChoice.current = new Set(replies.map((r) => r.m.id));
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
-  if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, row: null, replied: false, waits: false, goingAt: null };
+  if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, row: null, said: null, replied: false, waits: false, goingAt: null };
   const last = replies[replies.length - 1];
   const drawn = chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies;
   const sent = <SentReplies t={t} replies={drawn} going={going} row={cardRowOf(rowId, rowAt)} above={above} />;
@@ -143,8 +144,11 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   const row = replying || held > 0 || stays
     ? <Field t={t} chat={chat} target={files} rowAt={rowAt} cardKey={cardKey} open={replying} stays={stays} opened={presses} onClose={onClose} onReopen={onReopen} onSending={onSending} onStays={onStays} onSettled={onSettled} />
     : null;
+  // The last he wrote from here, on its way or taken; one that never got there is said with why (SentReplies).
+  const wrote = going ? { text: going.text, at: going.at, via: 'follow-up' as const } : last && !last.undelivered ? last.m : null;
+  const saidKey = lighter && wrote ? <ToSaid m={wrote} sending={!!going} /> : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
-  return { key, sent, standing: standingWords(drawn, going), row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
+  return { key, sent, standing: standingWords(drawn, going), row, said: saidKey, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */

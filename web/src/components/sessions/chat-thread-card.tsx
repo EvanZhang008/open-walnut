@@ -107,7 +107,7 @@ import { STAY_GREYED } from '@/utils/stay-live';
 import { DrawnCardsContext, TurnRunningContext, cardAsksOf, cardFolds, drawnAtOf, foldsUnder, liveStandingOf, pressHolds, usePutDrawnCard, useReplyStay, useThreadCardsHeard } from './chat-card-fold';
 import { useRowDisclosure } from './row-disclosure';
 import { LIGHT_CARD, useLightCard } from '@/components/org/light-card';
-import { LighterChatCard, lighterSaysOf } from './chat-card-lighter';
+import { LighterChatCard, lighterGreyOf, lighterSaysOf } from './chat-card-lighter';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -526,7 +526,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, rowThr
           </>}
           decision={decision ? <>{decision}{saidSince && wordsOf(saidSince, 'chat-thread-card-words-since', `${scope}:since`)}{failure}</> : null}
           foot={{
-            ...lighterSaysOf({ greyed: greyed && (keptLost ? <LostChoice lost={keptLost} /> : greyWord ?? ACK_WORD), said, line: line?.kind === 'line' ? line.words ?? badge?.label : null, asks: !!boxAck || !!markKey, now }),
+            ...lighterSaysOf({ greyed: greyed && (keptLost ? <LostChoice lost={keptLost} /> : lighterGreyOf(kept, (grey?.replied && reply.said) || (greyWord ?? ACK_WORD))), said, line: line?.kind === 'line' ? line.words ?? badge?.label : null, asks: !!boxAck || !!markKey, now }),
             standing: wordsHere, failure, replyKey, alone: line === GOING_LINE, mark: !boxAck,
             ask: greyed ? undefined : boxAck ? () => void onAck() : markKey ? () => void onMark() : undefined,
             undo: undo ? () => void undo() : undefined,

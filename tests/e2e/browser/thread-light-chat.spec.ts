@@ -131,7 +131,7 @@ for (const w of WIDTHS) {
     await expect(asks.locator('[data-decision-box]')).toHaveCSS('border-top-width', '0px')
     await expect(key(asks, 'Acknowledge')).toHaveCount(0)
     await expect(key(asks, 'Reply')).toHaveCount(0)
-    for (const [card, rows] of [[now, ['Snooze 10 min', 'Copy', 'Rename']], [asks, ['Snooze 10 min', 'Copy', 'Rename']]] as const) {
+    for (const [card, rows] of [[now, ['Snooze 10 min', 'Snooze longer…', 'Copy', 'Rename']], [asks, ['Snooze 10 min', 'Snooze longer…', 'Copy', 'Rename']]] as const) {
       await card.getByTestId('org-thread-box-more').click()
       await expect(page.getByTestId('org-thread-box-menu').getByRole('menuitem')).toHaveText([...rows])
       await page.keyboard.press('Escape')

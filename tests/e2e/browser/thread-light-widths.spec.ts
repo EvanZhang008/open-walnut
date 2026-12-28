@@ -118,7 +118,7 @@ test('in the chat', async ({ page }) => {
   await page.keyboard.type('Thank you, and please put the old ones in the cellar')
   expect(await walk(page, { replied: of('replied') }), 'as he writes').toEqual([])
   await page.keyboard.press('Enter')
-  await expect(of('replied').getByTestId('chat-thread-card-says')).toHaveText('Replied')
+  await expect(of('replied').getByTestId('chat-thread-card-says')).toHaveText(/^Replied: Thank you/)
   expect(await walk(page, cards), 'after he acted').toEqual([])
 })
 
