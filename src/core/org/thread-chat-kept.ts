@@ -27,8 +27,8 @@ export const CHAT_KEPT_DAYS = 8;
 export const CHAT_KEPT_MAX = 500;
 const DAY_MS = 24 * 3_600_000;
 
-/** One message of his kept as chat: its id and when he sent it. `key` (added 2026-12-27; an older release drops it): chatKeyOf its words. */
-export interface ChatKept { id: string; at: string; key?: string }
+/** One message of his kept as chat: its id and when he sent it. An older release drops the rest: `key` (2026-12-27), chatKeyOf its words; `req` and `sid` (2026-12-28), its number on this node and the session it was sent to, by which a later line answers it (thread-chat-back.ts). */
+export interface ChatKept { id: string; at: string; key?: string; req?: number; sid?: string }
 /** A mark of a message's words, never the words: what finds when he sent the one a chat row holds (its own time is when the CLI took it; thread-elsewhere.ts hisWordsOn). */
 export const chatKeyOf = (text: string): string => createHash('sha256').update(text.normalize('NFKC').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
 export interface ChatKeptFile { version: 1; nodes: Record<string, ChatKept[]> }
@@ -46,7 +46,7 @@ export function normalizeChatKept(raw: unknown): ChatKeptFile {
   const r = raw && typeof raw === 'object' ? (raw as { nodes?: unknown }).nodes : undefined;
   if (r && typeof r === 'object' && !Array.isArray(r)) {
     for (const [node, list] of Object.entries(r)) {
-      const kept = Array.isArray(list) ? list.filter(isEntry).map((e) => ({ id: e.id, at: e.at, ...(typeof e.key === 'string' ? { key: e.key } : {}) })) : [];
+      const kept = Array.isArray(list) ? list.filter(isEntry).map((e) => ({ id: e.id, at: e.at, ...(typeof e.key === 'string' ? { key: e.key } : {}), ...(Number.isInteger(e.req) ? { req: e.req } : {}), ...(typeof e.sid === 'string' ? { sid: e.sid } : {}) })) : [];
       if (kept.length) nodes[node] = kept;
     }
   }

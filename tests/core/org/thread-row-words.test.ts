@@ -237,7 +237,7 @@ describe('every match of a thread message against a chat row goes through the on
   }
 
   it('the one function reads the row; rowMatches and the resend read go through it', () => {
-    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-elsewhere.ts inHisChat', 'src/core/org/thread-row-words.ts rowMatches'])
+    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-elsewhere.ts hisChatSince', 'src/core/org/thread-row-words.ts rowMatches'])
     const src = read('src/core/org/thread-answer-rows.ts')
     const resend = src.slice(src.indexOf('export function resendsMessage('), src.indexOf('function resentAfter('))
     expect(resend).toMatch(/rowMatches\(\{ role: 'user', text: [^}]*\}, m, \{ whole: true \}\)/)
@@ -321,6 +321,7 @@ describe('every match of a thread message against a chat row goes through the on
   /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
   const TEXT_READS: Record<string, [number, string]> = {
     'src/core/org/thread-elsewhere.ts hisWordsOn': [2, 'the words an agent quoted against his thread messages, and the one found; no row'],
+    'src/core/org/thread-elsewhere.ts hisChatSince': [1, 'his words in each row of his, handed on: matched to no message'],
     'src/core/org/thread-elsewhere.ts inHisChat': [3, 'the words an agent quoted against his words in a row, and the mark of those for when he sent them'],
     'src/core/org/thread-chat-answers.ts chatAnswerFor': [1, 'the agent\'s own words of that row, filed as they are; his message is named by id'],
     'src/core/org/thread-chat-answers.ts isIt': [2, 'the agent\'s words against a reply on the card, so one answer is stored once; never his message'],

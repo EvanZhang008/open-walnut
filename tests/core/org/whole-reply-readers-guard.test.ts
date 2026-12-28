@@ -49,7 +49,7 @@ const SRC = walk('src')
 const READERS: Record<string, string> = {
   'answerOfRow src/core/org/thread-answer-rows.ts': 'answerAfter: the reply run after his message; answerOfRow refuses a turn whose rows hide an opening line',
   'rowsSinceRead src/core/org/thread-answers.ts': 'answersIn (and rowsSince for the readers below): rows read rich (their hidden lines kept), then answersFromRows through answerOfRow',
-  'rowsSince src/core/org/thread-elsewhere.ts': 'inHisChat: only the rows he wrote himself, to prove the words the agent quoted as his answer; never a reply\'s text',
+  'rowsSince src/core/org/thread-elsewhere.ts': 'hisChatSince: only the rows he wrote himself, to prove the words the agent quoted as his answer or to put his chat line on its thread; never a reply\'s text',
   'rowsSince src/core/topics/topic-replies.ts': 'a topic\'s replies, never a thread\'s answer or part',
   'answerPage src/core/org/thread-chat-answers.ts': 'one chat message by its time, for a list made by hand (step chat_answers): refused when its lines name another card (turnNamesThreads)',
   'answerPage src/core/org/thread-answers.ts': 'rowsSince itself: its pages read rich (sessions/turn-end-transcript.ts answerPage)',

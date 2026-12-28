@@ -67,8 +67,8 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
       try {
         // The turn's end took the check's lines meanwhile: it writes them all.
         if (!holdsCards(sid)) return;
-        const file = await store.readThreads(taskId);
-        const reads = readTurnBlocks([reply], cardReadNow()).reads.map((r) => ({ cards: cardsNow(file, r.cards) })), line = reads.flatMap((r) => r.cards).find((x) => needsKey(x) === needsKey(wait));
+        const was = await store.readThreads(taskId);
+        const reads = readTurnBlocks([reply], cardReadNow()).reads.map((r) => ({ cards: cardsNow(was, r.cards) })), file = await (await import('./thread-chat-back.js')).chatLinesBack(taskId, sid, was, reads), line = reads.flatMap((r) => r.cards).find((x) => needsKey(x) === needsKey(wait));
         // As the turn's end reads it: a chat-only message it names joins after it, so its number is not told as wrong (reply-card-named-chat.ts).
         const c = line && linesNamingChat(file, sid, reads)(file)(line);
         // One that answers the question before it first (words=): the turn's end writes both, in that order.

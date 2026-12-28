@@ -128,7 +128,7 @@ function saidOf(msgs: readonly Said[]): string {
  */
 export function chatLeftLine(left: readonly Said[], put: ReadonlyMap<string, readonly Said[]> = new Map()): string {
   const parts = [...put].filter(([, msgs]) => msgs.length).map(([id, msgs]) => `Put on ${id}: ${saidOf(msgs)}.`);
-  if (left.length) parts.push(`On no thread, kept as chat: ${saidOf(left)}. To track one: thread_file with his words.`);
+  if (left.length) parts.push(`On no thread, kept as chat: ${saidOf(left)}. To answer one later: continues="#n" on its line; to track one: thread_file with his words.`);
   return parts.length ? `- ${parts.join(' ')}` : '';
 }
 
@@ -286,7 +286,7 @@ async function leaveAsChat(input: ForNowTurn, chat: readonly OrgThread[], row: (
   // No thread holds them now: the Threads benchmark still counts them, by id and time, and a card's words="..." finds when he sent them (thread-chat-kept.ts).
   if (gone.length) {
     const { chatKeyOf, noteChatKept } = await import('./thread-chat-kept.js');
-    await noteChatKept(input.taskId, gone.flatMap((t) => t.messages.map((m) => ({ id: m.id, at: m.at, key: chatKeyOf(m.text) }))))
+    await noteChatKept(input.taskId, gone.flatMap((t) => t.messages.map((m) => ({ id: m.id, at: m.at, key: chatKeyOf(m.text), ...(m.req !== undefined && !m.reqNode ? { req: m.req } : {}), ...(m.sid ? { sid: m.sid } : {}) }))))
       .catch((err) => log.task.warn('one matter: his messages kept as chat were not kept for the benchmark', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) }));
   }
   return gone;

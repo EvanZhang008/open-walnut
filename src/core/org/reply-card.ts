@@ -246,6 +246,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
         return (await (await import('./thread-chat-first.js')).joinBeforeLines(forNow, file.threads, [{ cards: mine.cards }, ...placed], decided)) ? store.readThreads(task.id) : file;
       } : undefined;
     if (joinHis) {
+      // One of an earlier turn that a line answers by number stands here again first (thread-chat-back.ts).
+      nowFile = await (await import('./thread-chat-back.js')).chatLinesBack(task.id, sessionId, nowFile, [{ cards: mine.cards }, ...placed]);
       // A line that names a chat-only message of his by number, as it reads once that message is on its thread (reply-card-named-chat.ts).
       const named = (await import('./reply-card-named-chat.js')).linesNamingChat(nowFile, sessionId, [{ cards: mine.cards }, ...placed]), told: SaidRefusal[] = [];
       nowFile = await joinHis(nowFile);

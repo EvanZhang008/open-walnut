@@ -1,0 +1,115 @@
+/**
+ * He asks, the agent first says it will look (no thread), and a later turn answers with continues="#N" on its line: his message
+ * comes back from the chat onto that thread, the answer stands under it, and no older question of his takes it
+ * (src/core/org/thread-chat-back.ts, 2026-12-28: the number was refused and the answer hung under another question).
+ *
+ * What's real: server, routes, stores, the send path, the Stop check and the turn end's lines. Mocked: constants, the daemon file reader,
+ * the CLI and the side question's answer. Made-up garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-chat-answered-later', { IS_EPHEMERAL: true }))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { validReplies } from '../../src/core/org/thread-requests.js'
+import { waitingOnCard } from '../../src/core/org/asked-answer.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { cliTakesAndAnswers, filedUnderNow, flow, opensHisChat, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+
+const line = (id: string, latest: string, more = '') => `<walnut-card thread="${id}" state="done" latest="${latest}"${more}/>`
+const threads = async () => (await readThreads(flow.taskId)).threads
+async function asks(text: string) {
+  await say(text)
+  const rows = await cliTakesAndAnswers(), id = await filedUnderNow(rows[0]!)
+  return { rows, n: (await threads()).find((t) => t.id === id)!.messages.at(-1)!.req! }
+}
+/** Each line of his on the card with the words filed under it. */
+const under = async (id: string) => Object.fromEntries((await threads()).find((t) => t.id === id)!.messages.map((m) => [m.text, validReplies((m as { replies?: unknown }).replies).map((r) => `${r.noAnswer ? 'none' : r.kind}: ${r.text}`)]))
+const on = async (text: string) => (await threads()).filter((t) => t.messages.some((m) => m.text === text)).map((t) => t.id)
+const two = (a: [string, string, string], b: [string, string, string]) => [a, b].map(([id, words, tag]) => `<walnut-card open="${id}"/>\n${words}\n${tag}`).join('\n\n')
+async function ends(rows: Awaited<ReturnType<typeof asks>>['rows'], reply: string) { await stopHook(reply); await questionAfter(await turnEnds(rows, reply)) }
+
+
+const said = 'OK, I am looking.'
+let shed = ''
+beforeAll(async () => {
+  await startFlow({ sid: '5e55104a-0000-4000-8000-00000000cf42', title: 'Garden lead', project: 'Garden' })
+  await setTag(true, LIVE_THREADS_FLAGS)
+  flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
+  const { rows } = await asks('Is the shed dry?')
+  shed = await opensHisChat('Shed', { tldr: 'Dry.' })
+  await ends(rows, `<walnut-card open="${shed}"/>\nIt is dry.\n${line(shed, 'It is dry.')}`)
+}, 180_000)
+afterAll(stopFlow)
+
+/** He asks and the reply only says it looks: his line is on no thread once the turn ended. */
+async function looks(text: string): Promise<number> {
+  const q = await asks(text)
+  await ends(q.rows, said)
+  await vi.waitFor(async () => expect(await on(text)).toEqual([]), { timeout: 20_000, interval: 100 })
+  return q.n
+}
+
+describe('an answer in a later turn, by the number of his chat line', () => {
+  it('(a) stands under that line, on the thread the answer writes, and the number is not refused', async () => {
+    const n = await looks('Does the shed roof leak?')
+    const next = await asks('And how warm is it?')
+    expect(next.rows[0]!.message).toContain(`#${n} "Does the shed roof leak?"`)
+    await ends(next.rows, `Eight degrees.\n\n<walnut-card open="${shed}"/>\nThe roof leaks at one nail.\n${line(shed, 'One nail leaks', ` continues="#${n}"`)}`)
+    await vi.waitFor(async () => expect(await on('Does the shed roof leak?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    const now = await under(shed)
+    expect(now['Does the shed roof leak?']).toEqual(['answer: The roof leaks at one nail.'])
+    expect(now['Is the shed dry?']).toEqual(['answer: It is dry.'])
+    const after = await asks('Thanks')
+    expect(after.rows[0]!.message).not.toContain('was not applied')
+    await ends(after.rows, said)
+  }, 120_000)
+
+  it('(b) a line that asks him takes it too', async () => {
+    const n = await looks('Which lamp fits the shed?')
+    const next = await asks('Is the kettle on?')
+    await ends(next.rows, `It is.\n\n<walnut-card open="${shed}"/>\nTwo lamps fit. The round one is brighter.\n<walnut-card thread="${shed}" state="needs" ask="Which lamp?" options="Round; Square" kind="spending" why="It is his money." latest="A lamp to pick" continues="#${n}"/>`)
+    await vi.waitFor(async () => expect(await on('Which lamp fits the shed?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    expect((await under(shed))['Which lamp fits the shed?']).toEqual(['ask: Two lamps fit. The round one is brighter.'])
+    expect(waitingOnCard((await threads()).find((t) => t.id === shed) as never).map((w) => w.ask)).toEqual(['Which lamp?'])
+  }, 120_000)
+
+  it('(c) and a decision the check of the reply\'s end stores early', async () => {
+    const n = await looks('Which shelf fits the shed?')
+    const q = await asks('Is the gate shut?')
+    const reply = `It is.\n\n<walnut-card open="${shed}"/>\nTwo shelves fit. The deep one holds the pots.\n<walnut-card thread="${shed}" state="needs" ask="Which shelf?" options="Deep; Flat" kind="spending" why="It is his money." latest="A shelf to pick" continues="#${n}"/>\n<walnut-card thread="th-00000000dead" state="nonsense" latest="x"/>`
+    await streamMessage(reply, q.rows)
+    expect((await stopHook(reply)).decision).toBe('block')
+    await vi.waitFor(async () => expect(waitingOnCard((await threads()).find((t) => t.id === shed) as never).map((w) => w.ask)).toContain('Which shelf?'), { timeout: 20_000, interval: 100 })
+    await questionAfter(await resultEnds(q.rows, reply))
+    await vi.waitFor(async () => expect(await on('Which shelf fits the shed?')).toEqual([shed]), { timeout: 20_000, interval: 100 })
+    expect((await under(shed))['Which shelf fits the shed?']).toEqual(['ask: Two shelves fit. The deep one holds the pots.'])
+    const after = await asks('Good')
+    expect(after.rows[0]!.message).not.toContain(`continues="#${n}" was not applied`)
+    await ends(after.rows, said)
+  }, 120_000)
+
+  it('(e) one the agent filed meanwhile by his words does not come back beside itself', async () => {
+    const n = await looks('Is the ladder safe?')
+    const made = await executeOp('thread_file', { text: 'Is the ladder safe?', thread: shed }, { apiBase: `${flow.base}/api/v1`, callerSid: flow.sid, origin: LOCAL_ORIGIN })
+    expect(made.ok, JSON.stringify(made)).toBe(true)
+    const q = await asks('Is it noon?')
+    await ends(q.rows, `Yes.\n\n<walnut-card open="${shed}"/>\nThe ladder is safe.\n${line(shed, 'Ladder safe', ` continues="#${n}"`)}`)
+    await vi.waitFor(async () => expect(JSON.stringify(await under(shed))).toContain('The ladder is safe.'), { timeout: 20_000, interval: 100 })
+    expect((await threads()).flatMap((t) => t.messages).filter((m) => m.text === 'Is the ladder safe?')).toHaveLength(1)
+  }, 120_000)
+
+  it('(d) a number no message of his has is told as before, and nothing comes back', async () => {
+    const before = (await threads()).length, q = await asks('Is it late?')
+    await ends(q.rows, `No.\n\n<walnut-card open="${shed}"/>\nThe door is painted.\n${line(shed, 'Door painted', ' continues="#977"')}`)
+    const after = await asks('Fine')
+    expect(after.rows[0]!.message).toContain('continues="#977" was not applied')
+    await ends(after.rows, said)
+    await vi.waitFor(async () => expect((await threads()).filter((t) => !t.mergedInto).length).toBeLessThanOrEqual(before), { timeout: 20_000, interval: 100 })
+  }, 120_000)
+})

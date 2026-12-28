@@ -56,12 +56,18 @@ export async function hisWordsOn(taskId: string, words: string | undefined, sinc
   return await withinMs<HisWords | 'unread' | undefined>(inHisChat(taskId, words, since).catch(() => 'unread' as const), Math.max(0, until - Date.now()), 'unread') ?? filed;
 }
 
+/** His own chat words in session `sid` since `since`, each with the time of its row (when the CLI took it): the one read of what a turn left on no thread (thread-chat-first.ts leaveAsChat). */
+export async function hisChatSince(sid: string, since: string): Promise<Array<{ at: string; text: string }>> {
+  const { rowsSince } = await import('./thread-answers.js');
+  return (await rowsSince(sid, since)).flatMap((row) => { const text = row.role === 'user' && row.timestamp > since ? hisWordsInRow(row, true)?.text : undefined; return text ? [{ at: row.timestamp, text }] : []; });
+}
+
 /** His newest chat message on `taskId` since `since` that holds `words`, at the time he sent it: a row's own time is when the CLI took it, later than a question he had not seen (thread-chat-kept.ts). */
 async function inHisChat(taskId: string, words: string, since: string): Promise<HisWords | undefined> {
-  const { nodeSessionId, rowsSince } = await import('./thread-answers.js');
+  const { nodeSessionId } = await import('./thread-answers.js');
   const sid = await nodeSessionId(taskId);
   if (!sid) return undefined;
-  const said = (await rowsSince(sid, since)).flatMap((row) => { const text = row.role === 'user' && row.timestamp > since ? hisWordsInRow(row, true)?.text : undefined; return text && quotesHim(text, words) ? [{ at: row.timestamp, text }] : []; }).pop();
+  const said = (await hisChatSince(sid, since)).filter((x) => quotesHim(x.text, words)).pop();
   if (!said) return undefined;
   const { chatKeyOf, readChatKept } = await import('./thread-chat-kept.js'), key = chatKeyOf(said.text);
   const sent = (await readChatKept(taskId)).filter((k) => k.key === key && k.at <= said.at).pop();

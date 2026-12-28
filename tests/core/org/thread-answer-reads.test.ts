@@ -692,7 +692,7 @@ describe('every caller of the paging read', () => {
   const ROOT = path.resolve(__dirname, '../../..')
   const CALLERS: Record<string, string> = {
     'src/core/org/thread-answers.ts': 'answersIn: from rowsFromFor, the give-up count and the reach kept on disk (thread-answer-reach.ts)',
-    'src/core/org/thread-elsewhere.ts': 'hisWordsOn: his own words since a question was asked, once per line or call that quotes them, under the caller\'s deadline; words not found are told to the agent, never given up on',
+    'src/core/org/thread-elsewhere.ts': 'hisChatSince: his own words since a question was asked, once per line or call that quotes them, under the caller\'s deadline, and since his chat line a later line answers by number (thread-chat-back.ts); words not found are told to the agent, never given up on',
     'src/core/topics/topic-replies.ts': 'a woken member\'s words since its wake, once per turn end of a session with a topic turn in flight',
   }
   it('is listed, and none stops at the page that reached `since`', () => {
