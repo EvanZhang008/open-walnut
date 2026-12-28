@@ -20,6 +20,11 @@ const FORMS = {
   'b-stopslow6': ['stop', 'a slow lone "Stop." near the microphone, 6 s into the answer'],
   'd-stop': ['stop', 'a quick lone "Stop.", 3 s into the answer'],
   'd-stopslow': ['stop', 'a slow lone "Stop.", 3 s into the answer'],
+  // A lone "Stop." as a made-up room gives it, at each time into the first answer after voice opens.
+  ...Object.fromEntries([['near', 'close by'], ['1m', '1 m away']].flatMap(([at, where]) =>
+    [['1', 1], ['2', 2], ['', 3], ['6', 6], ['12', 12]].map(([tail, s]) =>
+      [`r-room-stop-${at}${tail}`, ['stop', `a quick lone "Stop." said ${where} in a made-up room, ${s} s into the first answer`]]))),
+  'r-room-stopslow-1m12': ['stop', 'a slow lone "Stop." said 1 m away in a made-up room, 12 s into the first answer'],
 }
 
 /** The kind of run a scenario is in the record, or null when the record has no form for it. */
