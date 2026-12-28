@@ -238,7 +238,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // A decision he answered stands whole while his answer waits or the reply to it is being written; its reply here, read or not, it is one line over it.
   const wrote = [...run.flatMap(({ b }) => b.messages), ...all.flatMap((x) => x.p.answered ?? [])];
   const stands = (x: Piece): boolean => { const said = x.p.answered ?? []; return said.some(waits) || (!!last.live && isLastSaid(said, wrote)); };
-  const folded = useReadAsDrawn(t.id, all, !fold && (!alone || unread.length > 0 || open), (x) => pressed.includes(x.key), stands);
+  // An item with nothing left for him is whole; with a decision in it that waits it is not such a one.
+  const puts = !fold && (!alone || unread.length > 0 || open || (light && asking));
+  const folded = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), stands);
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
   const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || (!saidThere(m) && !b.inDecision?.includes(m.id));
@@ -288,7 +290,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // One he began a reply under stays in sight, whatever he does with the key.
   const draftOf = (x: Piece) => answerDraftKey(t.id, x.p, x.each.reply), begun = useBegunHere(new Map(light ? all.map((x) => [x.key, draftOf(x)]) : []));
   useState(() => { if (light) for (const x of all) takeAnswerDraft(t.id, x.p, x.each.reply); return null; });
-  const saidAway = useSaidAway(t.id, line, light && !fold && (!alone || unread.length > 0 || open));
+  const saidAway = useSaidAway(t.id, line, light && puts);
   const away = (x: SaidAt, opened = false) => (x.his ? light && saidAway(x.id) : !!x.away && (opened || !begun(x.id))), earlier = useEarlier(t.id, id, (opened) => (light ? line.filter((x) => away(x, opened)).length : 0));
   const seen = line.filter((x) => earlier.open || !away(x)), shows = new Set(seen.map((x) => x.id));
   // What stands right under an answer or a decision in sight has a line over it.

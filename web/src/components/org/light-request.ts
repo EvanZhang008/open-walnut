@@ -8,7 +8,8 @@
 import type { ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { askingUnder } from '../../../../src/core/org/same-question';
-import { saidWith } from './decision-answer';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { answersIn, saidWith } from './decision-answer';
 import { headOfBox, type RequestHead } from './request-runs';
 import type { CardBox } from './thread-card-boxes-model';
 
@@ -20,9 +21,26 @@ type Asks = Box & { saidOn?: string | undefined };
 
 /** His message decision box `b` was asked under, on `t`, the thread as it asks it. */
 const askedUnder = (t: OrgThread, b: Asks): string | undefined => b.under ?? askingUnder(t) ?? b.messages[0]?.id ?? b.saidOn;
+const HELD = new WeakMap<OrgThread, ReadonlyMap<string, string>>();
+/**
+ * Where his message `id` is drawn: his answer to a question stands at that question, in its Request, whatever Request his words
+ * opened (decision-answer.ts `card`, the same reading). 2026-12-28, the user's card: a decision asked under such an answer stood
+ * beside its Request, which said "Needs you" and had nothing in it to press.
+ */
+function drawnAt(t: OrgThread, id: string): string {
+  let held = HELD.get(t);
+  if (!held) {
+    const answers = answersIn(t), out = new Map<string, string>();
+    for (const m of t.messages as ReadonlyArray<OrgThreadMessage & { replies?: ThreadReply[] }>) for (const r of m.replies ?? []) for (const his of answers.get(r) ?? []) out.set(his.id, m.id);
+    HELD.set(t, held = out);
+  }
+  const seen = new Set<string>();
+  while (!seen.has(id)) { seen.add(id); id = held.get(id) ?? id; }
+  return id;
+}
 /** The Request decision box `b` stands in, by its id; none: it keeps a box of its own. */
 export function homeOf(heads: Heads, t: OrgThread, b: Box): string | undefined {
-  const under = b.kind === 'decision' ? askedUnder(t, b) : undefined;
+  const asked = b.kind === 'decision' ? askedUnder(t, b) : undefined, under = asked === undefined ? undefined : drawnAt(t, asked);
   return under === undefined ? undefined : heads?.get(under)?.id;
 }
 
