@@ -85,6 +85,8 @@ const HEAD = (where: string): string => `Your Threads (${where}) are the user's 
 const CARD_ID = 'Use only a thread id Walnut gave you. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
 const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}. `;
+/** How a card names people: he reads it beside colleagues and agents, and "he" there could be any of them. */
+const CARD_PEOPLE = 'Write to him as "you", others by role. ';
 const CARD_REST = CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
   + 'A decision he must make, no state: needs="you" options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
@@ -125,7 +127,7 @@ const EACH_WORDS = `Open each thread's words with ${CARD_OPEN_FORM}, end them wi
  */
 export const SAY_ONCE = 'Say a thing once, in a reply, on one card: thread_update adds no words, only ends asks his words void elsewhere (outdated=why, close_why, new ask; not a done line); '
   + 'handed tasks write it. '
-  + 'Answers, decisions read alone (the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last. ';
+  + 'Answers, decisions read alone (what each thing named is, the proof\'s path or URL); words only for a result, answer or decision new to him, by anyone; a step, new time or version: tldr only, as each reply hides the last. ';
 /**
  * The reply itself is its thread's card, whole (reply-part.ts writes it), so it is written to be read
  * alone; said one way (review round 1, S5): each thread's words between its opening line and its line,
@@ -135,7 +137,7 @@ export const SAY_ONCE = 'Say a thing once, in a reply, on one card: thread_updat
  */
 const CARD_RULES = SAY_ONCE
   + `${EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
-  + LINE_FACTS + CARD_REST;
+  + CARD_PEOPLE + LINE_FACTS + CARD_REST;
 /**
  * The line's own word on its reply (reply-said.ts; stage 3 plan,
  * "Prompt bytes"): what the reply is, in the line's facts (LINE_FACTS) and, for an earlier request

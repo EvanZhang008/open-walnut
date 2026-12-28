@@ -93,7 +93,4 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-27', meaning: '45420ed87b87', why: 'his words on a waiting decision end nothing by themselves now, so they may go on its card' },
   // thread-rules.ts LINE_FACTS: the words of a wip or snoozed line are his to read too (org/reply-said.ts onlyTold).
   { on: '2026-12-27', meaning: '20b8c00e482e', why: 'losses and causes found, written on a plain wip line, were never shown to him' },
-  // thread-rules.ts, as sessions with the card read on had it: what a card must say to be read alone is the charter's (tell-and-ask-rule.ts).
-  { on: '2026-12-27', wording: ['76d251f6edfb', 'ac1a79e84d01'] },
-  { on: '2026-12-27', wording: ['300c38ba9916+b04204bf2ad5', '401eb1e60950'] },
 ];

@@ -84,7 +84,9 @@ describe('the Threads rules stay short', () => {
     for (const [name, text] of FORMS) {
       // Only this sentence says a thing once (2026-12-23), so it stays.
       expect(text, name).toContain('Say a thing once, in a reply')
-      expect(text, name).toContain('Answers, decisions read alone (the proof')
+      expect(text, name).toContain('Answers, decisions read alone (what each thing named is, the proof')
+      // Named in the prompt, never judged after: a second model used to read each card for these two.
+      expect(text, name).toContain('Write to him as "you", others by role.')
     }
   })
 
