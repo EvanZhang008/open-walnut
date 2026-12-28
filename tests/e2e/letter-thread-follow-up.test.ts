@@ -217,18 +217,27 @@ describe('his words on a thread holding a letter answer the letter', () => {
     await vi.waitFor(() => expect(rowsSince(before).some((m) => m.includes('Start with the pears') && !m.includes('[Letter reply]'))).toBe(true), { timeout: 10_000, interval: 200 })
   })
 
-  it('his answer from a card names no thread: the console\'s send answers the letter that asks the same, whose option he picked', async () => {
+  it('his answer from a card names no thread: the console\'s send answers the letter that asks the question it quotes', async () => {
     const letter = await decide('Send the orchard newsletter to the members?', true, ['Send it today', 'Hold it a week'])
-    const threads = (await readThreads(vp.taskId)).threads.length
     const before = queued.get(vp.sid)?.length ?? 0
-    // The task's own ask with more detail, quoted with its question mark, then the label he tapped.
-    const r = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "The photos are in: shall I send the orchard newsletter to all the members now?": Send it today', userUuid: randomUUID() })
+    // The same matter in other words is another question, though he picked an option of the letter: his words go to the chat, and the letter waits.
+    const reworded = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "The photos are in: shall I send the orchard newsletter to all the members now?": Send it today', userUuid: randomUUID() })
+    expect(reworded.ok, reworded.error).toBe(true)
+    expect(reworded.result?.answeredLetter).toBeUndefined()
+    await vi.waitFor(() => expect(rowsSince(before).some((m) => m.includes('The photos are in') && m.includes('Send it today') && !m.includes('[Letter reply]'))).toBe(true), { timeout: 10_000, interval: 200 })
+    expect(await humanTurns(letter)).toHaveLength(0)
+    const card = (await readThreads(vp.taskId)).threads.find((t) => t.id === letterThreadId(letter))
+    expect(card?.state).toBe('needs')
+    expect(card?.messages.some((m) => m.text.includes('The photos are in'))).toBe(false)
+    // The letter's own question, quoted, then the label he tapped.
+    const own = queued.get(vp.sid)?.length ?? 0
+    const r = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "Send the orchard newsletter to the members?": Send it today', userUuid: randomUUID() })
     expect(r.ok, r.error).toBe(true)
     expect(r.result?.answeredLetter).toMatchObject({ id: letter, threadId: letterThreadId(letter) })
-    await expectAnsweredByWords(letter, 'Send it today', before, pressLine('Send it today', 'Hold it a week'))
-    // No second card for the matter, and the quoted ask never reached the chat as a message of his.
-    expect((await readThreads(vp.taskId)).threads).toHaveLength(threads)
-    expect(rowsSince(before).some((m) => m.includes('Answer to "'))).toBe(false)
+    await expectAnsweredByWords(letter, 'Send it today', own, pressLine('Send it today', 'Hold it a week'))
+    // No card of its own for this one, and the quoted ask never reached the chat as a message of his.
+    expect((await readThreads(vp.taskId)).threads.filter((t) => [t.opener, ...t.messages].some((m) => m?.text.startsWith('Answer to "Send the orchard newsletter')))).toEqual([])
+    expect(rowsSince(own).some((m) => m.includes('Answer to "'))).toBe(false)
   })
 
   it('a card answer whose ask holds a quote and a colon answers its letter with his words alone', async () => {
@@ -248,7 +257,7 @@ describe('his words on a thread holding a letter answer the letter', () => {
   it('his answer from a card on the phone does the same, and a card answer no thread asks stays a chat message', async () => {
     const letter = await decide('Order the winter mulch for the vegetable beds?', true, ['Order ten bags', 'Skip this year'])
     const before = queued.get(vp.sid)?.length ?? 0
-    const r = await api<{ answeredLetter?: { id: string } }>('POST', `/sessions/${vp.sid}/messages`, { text: 'Answer to "Shall I order the winter mulch for the vegetable beds before the first frost?": Order ten bags', messageId: 'qm-card-answer-1' })
+    const r = await api<{ answeredLetter?: { id: string } }>('POST', `/sessions/${vp.sid}/messages`, { text: 'Answer to "Order the winter mulch for the vegetable beds?": Order ten bags', messageId: 'qm-card-answer-1' })
     expect(r.status).toBe(202)
     expect(r.json.answeredLetter?.id).toBe(letter)
     await expectAnsweredByWords(letter, 'Order ten bags', before, pressLine('Order ten bags', 'Skip this year'))
@@ -384,7 +393,7 @@ describe('with the one-card setting off (threads_one_card), his words on it stay
     const letter = await decide('Repair the sticking greenhouse door now?', true, ['Repair it now', 'Leave it till spring'])
     const threads = (await readThreads(vp.taskId)).threads.length
     const before = queued.get(vp.sid)?.length ?? 0
-    const r = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "The greenhouse door keeps sticking: shall I repair it now, before the frost?": Repair it now', userUuid: randomUUID() })
+    const r = await rpc('session:send', { sessionId: vp.sid, message: 'Answer to "Repair the sticking greenhouse door now?": Repair it now', userUuid: randomUUID() })
     expect(r.ok, r.error).toBe(true)
     expect(r.result?.answeredLetter).toBeUndefined()
     await vi.waitFor(() => expect(rowsSince(before).some((m) => m.includes('Repair it now'))).toBe(true), { timeout: 10_000, interval: 200 })

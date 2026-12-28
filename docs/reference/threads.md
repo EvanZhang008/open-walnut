@@ -2054,21 +2054,17 @@ a question's thread apart. What it brought and every node keeps:
   naming no thread, the quoted ask's question mark made it "his own question", and it opened a
   second card no merge could take while the letter stayed open). The frame is read where it is
   written (`user-status.ts` `parseCardAnswer` beside `askAnswerText`). Such an answer finds its thread
-  by what it says (`card-answer-thread.ts`): first the thread that asks the quoted question in the
-  same content words, whatever he answered; failing that, the one whose own option he picked (its
-  letter's or its needs choices) AND that asks the same question with less or more detail. An
-  option alone is never proof (a task can hold two decisions with the same labels; review
-  2026-11-26), and a bare yes or no counts only with the same content words. Within each kind a
-  thread still waiting on him comes first; two that fit, or none, is no answer and the message is
-  filed as before. The frame escapes nothing, so an ask that holds `": ` itself (a quoted name, then
-  a colon) can end at more than one place: the resolver tries every reading
-  (`cardAnswerReadings`, at most eight) and takes the one whose ask is the thread's own words. Failing
-  that: for the same content words the longest ask that still fits (a shorter one is a piece of it),
-  and for his pick the shortest (his pick leads his words, so a longer one has taken words of his
-  that quote a label). His words are what follows that reading (review 2026-11-26: the ask was cut
-  at its first `": `, the rest of it read as his words, and the answer found no thread). When
-  several threads fit alike, the one alone in asking it in the quoted words wins, then the one alone
-  with the longest quoted ask.
+  by the question it quotes (`card-answer-thread.ts`): the thread that asks it word for word (case and
+  spaces aside, or cut the way a button quotes a long one), whatever he answered. A question in other
+  words is another one, also when his pick is one of its options (2026-12-28): his words stay in the
+  chat, the card keeps asking, and the agent says itself which card they end (`words=`,
+  `answer-said.ts`). A thread still waiting on him comes first; two that fit, or none, is no answer and
+  the message is filed as before. The frame escapes nothing, so an ask that holds `": ` itself (a quoted
+  name, then a colon) can end at more than one place: the resolver tries every reading
+  (`cardAnswerReadings`, at most eight) and takes the longest ask that is one of the thread's (a shorter
+  one is a piece of it), and of several threads the one alone with the longest quoted ask. His words are
+  what follows that reading (review 2026-11-26: the ask was cut at its first `": `, the rest of it read
+  as his words, and the answer found no thread).
   `thread-capture.ts` files it there, never a new thread, and every arrival of the send answers a
   live decision letter that thread holds with his words, once (`follow-up-answer.ts`,
   `letter-follow-up.ts`, with `threads_one_card`). Guard: `tests/core/org/card-answer-thread.test.ts` lists every file that

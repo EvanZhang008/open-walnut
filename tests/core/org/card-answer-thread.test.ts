@@ -19,10 +19,10 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-answer-thread'))
 
 import {
-  emptyThreads, fileMessage, mergeThreads, SAME_CONVERSATION_MS, updateThread,
+  emptyThreads, fileMessage, mergeThreads, quotesHim, SAME_CONVERSATION_MS, updateThread,
   type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { askAnswerText, cardAnswerReadings, parseCardAnswer } from '../../../src/core/user-status.js'
+import { askAnswerText, askFormFrom, cardAnswerReadings, parseCardAnswer } from '../../../src/core/user-status.js'
 import { asksQuestion } from '../../../src/core/org/thread-question.js'
 import { cardAnswerFit, cardAnswerThread } from '../../../src/core/org/card-answer-thread.js'
 
@@ -38,11 +38,12 @@ const NOT_YET = 'Not fitted yet'
 /** The answer a tap on the report's ask sends: the ask quoted (with its question mark), then the label. */
 const TAPPED = askAnswerText({ summary: ASK, kind: 'single', options: [{ id: 'fitted', label: FITTED }, { id: 'not_yet', label: NOT_YET }] }, { picked: ['fitted'] })
 
-/** A thread holding the task's decision letter for the same matter: its question is the report's ask with less detail, waiting on him. */
-function letterThread(f: ThreadsFile, sec = 0): { f: ThreadsFile; id: string } {
+/** A thread holding the task's decision letter for the same matter, waiting on him: it asks the report's ask word for word, or in the words `ask`. */
+const LESS = 'Has the shop fitted the brake cable yet?'
+function letterThread(f: ThreadsFile, sec = 0, ask = ASK): { f: ThreadsFile; id: string } {
   const one = chat(f, 'keep an eye on the red bike repair', sec)
   const id = one.thread.id
-  let next = updateThread(one.file, id, { title: 'Red bike repair: is the cable fitted', ask: 'Has the shop fitted the brake cable yet?', reply: 'Waiting to hear whether the cable is on.', state: 'needs', user_kind: 'user_fact', user_kind_why: 'only he knows what the shop did' } as never, 'human', at(sec + 5)).file
+  let next = updateThread(one.file, id, { title: 'Red bike repair: is the cable fitted', ask, reply: 'Waiting to hear whether the cable is on.', state: 'needs', user_kind: 'user_fact', user_kind_why: 'only he knows what the shop did' } as never, 'human', at(sec + 5)).file
   next = { ...next, threads: next.threads.map((t) => (t.id === id ? { ...t, letter: { id: 'lt-bike-cable', task: TASK, options: [{ id: 'fitted', label: FITTED }, { id: 'not_yet', label: NOT_YET }] } } : t)) }
   return { f: next, id }
 }
@@ -95,28 +96,23 @@ describe('an ask that holds the frame\'s own marks still finds its thread, and h
     }
   }
 
-  /**
-   * The card's ask is the thread's question in other words (the 'pick' kind): his pick among the
-   * thread's own options proves it, and his words after the pick stay whole, a quoted label included.
-   */
-  describe('the card asks it in other words, and his pick proves it', () => {
+  it('the card asks it in other words: his pick proves nothing, whatever else he wrote', () => {
     const THREAD_ASK = 'Which tree should the crew plant by the north gate first?'
-    const CARD_ASK = 'North gate "bed two": which tree should the crew plant first?'
-    const picks: Array<[string, { picked: string[]; words?: string }]> = [
-      ['a tapped option', { picked: ['oak'] }],
-      ['his words quote the other label, then a colon and his pick again', { picked: ['oak'], words: 'the crew said "Plant the larch": Plant the oak' }],
-      ['his words quote the other label and go on', { picked: ['larch'], words: 'not "Plant the oak": Plant the larch, until Monday' }],
-      ['his words hold a quote and a colon', { picked: ['larch'], words: 'the note says "north": check it' }],
-    ]
-    for (const [name, answer] of picks) {
-      it(name, () => {
-        const { threads, id } = asking(THREAD_ASK)
-        const text = askAnswerText({ summary: CARD_ASK, kind: 'single', options }, answer)
-        const fit = cardAnswerFit(threads, text)
-        expect(fit?.thread.id, text).toBe(id)
-        expect(fit?.card).toEqual({ ask: CARD_ASK, words: text.slice(`Answer to "${CARD_ASK}": `.length) })
-      })
+    const { threads } = asking(THREAD_ASK)
+    for (const summary of ['North gate "bed two": which tree should the crew plant first?', 'Which tree should the crew plant first?', `${THREAD_ASK} Before the frost.`]) {
+      for (const answer of [{ picked: ['oak'] }, { picked: ['larch'], words: 'not "Plant the oak": Plant the larch, until Monday' }]) {
+        expect(cardAnswerFit(threads, askAnswerText({ summary, kind: 'single', options }, answer)), summary).toBeNull()
+      }
     }
+    expect(cardAnswerFit(threads, askAnswerText({ summary: THREAD_ASK, kind: 'single', options }, { picked: ['oak'] }))?.card.words).toBe(OAK)
+  })
+
+  it('a question too long for a button is quoted by its head: the thread that asks the whole one', () => {
+    const long = `Which tree should the crew plant by the north gate first, ${'now that the ground is soft and the pond is low, '.repeat(4)}the larch or the oak?`
+    const { threads, id } = asking(long)
+    const form = askFormFrom(long, 'single', options)
+    expect(form.summary.length).toBeLessThan(long.length)
+    expect(cardAnswerFit(threads, askAnswerText(form, { words: 'neither, wait for spring' }))).toMatchObject({ thread: { id }, card: { words: 'neither, wait for spring' } })
   })
 
   it('one thread asks the piece of another\'s ask before its inner quote and colon: the whole quoted ask wins', () => {
@@ -191,8 +187,8 @@ describe('a card answer is never a question of his', () => {
 })
 
 describe('cardAnswerThread: the answer finds the thread that asked', () => {
-  it('the thread asks the quoted question with less detail and his pick is its letter\'s option: that thread', () => {
-    const { f, id } = letterThread(emptyThreads(TASK))
+  it('the letter\'s thread asks the quoted question word for word, case and spaces aside: that thread', () => {
+    const { f, id } = letterThread(emptyThreads(TASK), 0, ` ${ASK.toUpperCase().replace('BRAKE ', 'BRAKE\n ')}`)
     expect(cardAnswerThread(f.threads, TAPPED)?.id).toBe(id)
     // The label first, his own words after it.
     const more = askAnswerText({ summary: ASK, kind: 'single', options: [{ id: 'fitted', label: FITTED }] }, { picked: ['fitted'], words: 'on Monday, with new pads too' })
@@ -215,9 +211,9 @@ describe('cardAnswerThread: the answer finds the thread that asked', () => {
     // A question with detail added, or about one more thing, is not proof enough for a bare yes.
     expect(cardAnswerThread(f.threads, yes('Prune the old plum and the pear this week?'))).toBeNull()
     expect(cardAnswerThread(f.threads, yes('Prune the old plum by the gate this week, before the frost?'))).toBeNull()
-    // The same content words, in another order or with filler, are the same question.
+    // Nor is one with a word more around the same content words.
+    expect(cardAnswerThread(f.threads, yes('Shall I go ahead and prune that old plum this week?'))).toBeNull()
     expect(cardAnswerThread(f.threads, yes('Prune the old plum this week?'))?.id).toBe(one.thread.id)
-    expect(cardAnswerThread(f.threads, yes('Shall I go ahead and prune that old plum this week?'))?.id).toBe(one.thread.id)
   })
 
   // Review 2026-11-26: a pick alone answered the letter of ANOTHER decision of the same task.
@@ -240,7 +236,7 @@ describe('cardAnswerThread: the answer finds the thread that asked', () => {
   })
 
   it('the thread that asks the quoted question comes before one that only shares his pick', () => {
-    const { f, id: letter } = letterThread(emptyThreads(TASK))
+    const { f, id: letter } = letterThread(emptyThreads(TASK), 0, LESS)
     // Another thread holds the report's own ask, word for word, and is not in needs.
     const two = chat(f, 'and the blue bike too', 7200)
     const threads = two.file.threads.map((t) => (t.id === two.thread.id ? { ...t, state: 'working' as const, reportAsk: { id: 'ask-abc123', at: at(7300), ask: ASK } } : t))
@@ -276,6 +272,17 @@ describe('cardAnswerThread: the answer finds the thread that asked', () => {
     expect(filed.file.threads).toHaveLength(1)
     expect(filed.thread).toMatchObject({ id, state: 'working' })
     expect(filed.thread.messages.at(-1)!.text).toBe(TAPPED)
+  })
+
+  it('no thread asks it in those words: his answer stays his chat\'s, the letter keeps asking, and the agent can quote him on its card', () => {
+    const { f, id } = letterThread(emptyThreads(TASK), 0, LESS)
+    expect(cardAnswerThread(f.threads, TAPPED)).toBeNull()
+    const filed = fileMessage(f, { text: TAPPED, via: 'chat', at: at(3600), joinRecent: SAME_CONVERSATION_MS })
+    expect(filed.created).toBe(true)
+    expect(filed.thread.messages.concat(filed.thread.opener as never).some((m) => m?.text === TAPPED)).toBe(true)
+    expect(filed.file.threads.find((t) => t.id === id)).toMatchObject({ state: 'needs', ask: LESS })
+    // What words="..." on the letter's card line is checked against (answer-said.ts): his words as he picked them.
+    expect(quotesHim(TAPPED, FITTED)).toBe(true)
   })
 })
 

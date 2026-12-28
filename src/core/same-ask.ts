@@ -216,21 +216,9 @@ const CJK_NEGATION = /[\u4e0d\u522b\u52ff\u6ca1\u65e0\u672a]/u;
 
 /** An ask's shape; `token` maps each content word (a brief mark keeps hashes, numbers as `#3`). */
 export function askShape(text: string | undefined | null, token: (w: string) => string = (w) => w): AskShape {
-  return { ...askContent(text, token), links: directionLinks(text, token) };
-}
-
-/** The shape with no word on where it points: what tells most asks apart, for a pass over many (sharesHalf). */
-export function askContent(text: string | undefined | null, token: (w: string) => string = (w) => w): Omit<AskShape, 'links'> {
   const raw = askWords(text);
   const neg = raw.some((w) => NEGATIONS.has(w) || CJK_NEGATION.test(w));
-  return { neg, words: [...new Set(raw.filter((w) => !NEGATIONS.has(w)).map((w) => (/^\d+$/.test(w) ? numberMarked(w) : token(w))))] };
-}
-
-/** Both or neither say no, and half the words of the shorter are in the other: true of any two asks that sameAskText, sameAskReworded or askIsPartOf takes for one, or of one in whose words the other's all stand, so a pass over many holds only these against each other. Pure. */
-export function sharesHalf(a: Omit<AskShape, 'links'>, b: Omit<AskShape, 'links'>): boolean {
-  if (a.neg !== b.neg) return false;
-  const inB = new Set(b.words);
-  return a.words.filter((w) => inB.has(w)).length * 2 >= Math.min(a.words.length, b.words.length);
+  return { neg, words: [...new Set(raw.filter((w) => !NEGATIONS.has(w)).map((w) => (/^\d+$/.test(w) ? numberMarked(w) : token(w))))], links: directionLinks(text, token) };
 }
 
 /** A number as sameAskShape tells it apart (`#3`); any other word as given. */
