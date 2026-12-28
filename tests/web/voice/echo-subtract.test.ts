@@ -1,14 +1,15 @@
 /**
  * The answer is taken out of the unprocessed mic (web/src/voice/echo-subtract.ts, through
  * ClipCutter as the worker runs it): the delay between playing and hearing is found, kept or
- * learned again, and a mic that hears none of the answer is left as it is.
+ * learned again, and a mic that hears none of the answer is left as it is. (A delay that moves:
+ * echo-subtract-moving.test.ts; the first answer after voice opens: stop-word-first-answer.test.ts.)
  *
  * The class this guards: the subtraction never adds the answer to the mic (a delay read from a
  * chance match) and never stops listening for a delay it already covers.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClipCutter } from '../../../web/src/voice/stop-word';
-import { addSound, creeping, follows, gauss, listen, steadyNoteVoice, RATE, rms, rng, speechLike, throughRoom } from './stop-word-room';
+import { addSound, follows, gauss, listen, steadyNoteVoice, RATE, rms, rng, speechLike, throughRoom } from './stop-word-room';
 
 // These cases run seconds of sound through the filter and are synchronous: the worker's event loop gets a turn between them.
 afterEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
@@ -129,43 +130,6 @@ describe('the answer is taken out of the unprocessed mic', () => {
     expect(follows(clips[0]!.clip, word)).toBeGreaterThan(0.95);
   });
 
-  it('a delay that moves a few milliseconds (two sound devices drifting apart) keeps the filter: it never stops listening', () => {
-    const r = rng(17);
-    const played = speechLike(r, 14, 0.1);
-    const mic = throughRoom(r, played, 45);
-    const later = throughRoom(rng(17_000), played, 50);
-    mic.set(later.subarray(6 * RATE), 6 * RATE);
-    const { left, cutter, lostReady } = listen(played, mic);
-    expect(lostReady).toBe(false);
-    expect(Math.abs((cutter.lagMs ?? 0) - 45)).toBeLessThanOrEqual(3);
-    // Five seconds after the whole room changed under it. The filter relearns a changed room
-    // more slowly since it learns from the pre-emphasised sound (0.105 of the mic left before
-    // that, 0.150 with it): the price of a word said over the answer bending it less.
-    expect(rms(left, 11 * RATE)).toBeLessThan(0.17 * rms(mic, 11 * RATE));
-  });
-
-  // 0.1 ms a second is a hundred parts in a million, what two sound devices' clocks differ by; 0.3 is three times that.
-  // (Without the follower the filter alone left 0.17 and 0.23 of the mic at these speeds on simulated rooms. This voice is
-  // silent half the time: without the delay going on through its gaps, 0.048 was left at 0.1 ms a second.)
-  // Two half-minute stretches through the whole path each: long for a unit test, so it has a minute on a busy machine.
-  it.each([0.1, 0.3])('a delay that creeps %f ms a second (a speaker and a microphone on two clocks) is followed: as little of the answer is left as with the delay still, and it never stops listening', (msPerS) => {
-    const r = rng(19);
-    const played = speechLike(r, 30, 0.1);
-    const still = throughRoom(r, played, 45);
-    const leftOf = (mic: Float32Array) => {
-      const { left, cutter, lostReady } = listen(played, mic);
-      return { share: rms(left, 8 * RATE) / rms(mic, 8 * RATE), lagMs: cutter.lagMs ?? 0, lostReady, answerLeft: cutter.answerLeft ?? 1 };
-    };
-    expect(leftOf(still).share).toBeLessThan(0.1);
-    const moved = leftOf(creeping(still, msPerS));
-    expect(moved.lostReady).toBe(false);
-    expect(moved.share).toBeLessThan(0.03);
-    // The delay in use went with it: 30 s later it is 3 ms (or 9 ms) longer.
-    expect(Math.abs(moved.lagMs - (45 + 30 * msPerS))).toBeLessThanOrEqual(2);
-    // The number the closing log line carries says the same.
-    expect(moved.answerLeft).toBeLessThan(0.06);
-  }, 60_000);
-
   it('a sound three times as loud as the answer does not move the delay: it is the same to the millisecond, and the answer after it is still taken out', () => {
     const r = rng(20);
     const played = speechLike(r, 16, 0.1);
@@ -175,21 +139,10 @@ describe('the answer is taken out of the unprocessed mic', () => {
     const { left, cutter, clips } = listen(played, mic);
     expect(cutter.lagMs).toBe(quiet.cutter.lagMs);
     expect(clips.length).toBeGreaterThanOrEqual(1);
-    // (The filter itself is bent by so loud a sound: 1.9 times as much is left two seconds on. A delay moved would leave ten times.
+    // (The filter itself is bent by so loud a sound: 0.040 of the mic is left two seconds on, where 0.006 is with nobody
+    // talking (0.046 and 0.025 before the room was learned from the kept sound). A delay moved would leave 0.25.
     // This made-up sound does not show what FOLLOW_TRUSTED is for, a real voice does: the self-test with one holds that, hear-check.ts.)
-    expect(rms(left, 10 * RATE)).toBeLessThan(2.5 * rms(quiet.left, 10 * RATE));
-  });
-
-  it('a delay that jumps (another speaker) is learned again, once it was found there twice', () => {
-    const r = rng(18);
-    const played = speechLike(r, 16, 0.1);
-    const mic = throughRoom(r, played, 45);
-    const later = throughRoom(rng(18_000), played, 300);
-    mic.set(later.subarray(6 * RATE), 6 * RATE);
-    const { left, cutter, lostReady } = listen(played, mic);
-    expect(lostReady).toBe(true);
-    expect(cutter.ready).toBe(true);
-    expect(Math.abs((cutter.lagMs ?? 0) - 300)).toBeLessThanOrEqual(3);
-    expect(rms(left, 14 * RATE)).toBeLessThan(0.15 * rms(mic, 14 * RATE));
+    expect(rms(quiet.left, 10 * RATE)).toBeLessThan(0.02 * rms(mic, 10 * RATE));
+    expect(rms(left, 10 * RATE)).toBeLessThan(0.06 * rms(mic, 10 * RATE));
   });
 });

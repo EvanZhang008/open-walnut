@@ -105,21 +105,28 @@ export function creeping(mic: Float32Array, msPerS: number): Float32Array {
   return out;
 }
 
-/** One stretch through the whole path, in the chunks the worker gets; what was left, and the clips with the time (ms) each came. */
+/**
+ * One stretch through the whole path, in the chunks the worker gets; what was left, the clips with the
+ * time (ms) each came, when the delay was first known and clips first cut, and every delay that was in use.
+ */
 export function listen(played: Float32Array, mic: Float32Array, cutter = new ClipCutter(RATE)) {
   const CHUNK = 683; // 2048 frames at 48 kHz, brought down
   const left = new Float32Array(mic.length);
   const clips: { atMs: number; clip: Float32Array }[] = [];
+  const lags = new Set<number>();
+  let knownAtMs: number | null = null;
   let readyAtMs: number | null = null;
   let lostReady = false;
   for (let i = 0; i + CHUNK <= mic.length; i += CHUNK) {
     const clip = cutter.push(mic.subarray(i, i + CHUNK), played.subarray(i, i + CHUNK));
     left.set(cutter.lastLeft, i);
-    if (cutter.ready) readyAtMs ??= Math.round((i + CHUNK) / RATE * 1000);
+    const atMs = Math.round((i + CHUNK) / RATE * 1000);
+    if (cutter.lagMs !== null) { lags.add(cutter.lagMs); knownAtMs ??= atMs; }
+    if (cutter.ready) readyAtMs ??= atMs;
     else if (readyAtMs !== null) lostReady = true;
-    if (clip) clips.push({ atMs: Math.round((i + CHUNK) / RATE * 1000), clip });
+    if (clip) clips.push({ atMs, clip });
   }
-  return { left, clips, cutter, readyAtMs, lostReady };
+  return { left, clips, cutter, knownAtMs, readyAtMs, lostReady, lags: [...lags] };
 }
 
 /** How closely the clip's best stretch follows `word` (a correlation, 0..1). */

@@ -41,8 +41,44 @@ const RELEARN_BLOCKS = 150;
 const ECHO_TAIL_FALL = 0.8;
 /** An echo estimate over this (rms of a block) is the answer sounding; under it, nothing is played. */
 const PLAYED_MIN_RMS = 0.002;
-/** What the echo is taken to leave before anything was learned: half. */
+/**
+ * What the echo is taken to leave before anything was learned: half, or what the subtraction says is
+ * left now when that is less. For its first blocks what the echo leaves is their mean, that start
+ * counted as one of them, and only then the slow average: the subtraction says it is ready while what
+ * is left is still falling fast, and an average that takes half a second to come down hides a quiet
+ * word said in that time. Measured 2026-12-28, a "Stop." from a metre (0.17 of the answer's level at
+ * the mic) mixed in 1.0 s after an answer's first sound, clips cut from 0.65 s on: on 12 dumped takes
+ * of the real page it got a clip in 4 from half and the slow average, 9 from what the subtraction
+ * says, 7 with the mean of the first blocks, 11 with both; in 12 simulated rooms with reverberation
+ * in 4, 8, 8 and 8. No clip was cut with nobody talking in any answer's first three seconds, either way.
+ */
 const START_LEAK = 0.5;
+const START_BLOCKS = 10;
+/**
+ * And never under this, however well the subtraction does: a word said over the answer bends the
+ * filter, and what the answer then leaves for a second or two is a few hundredths of it. Where the
+ * room was learned so well that 0.006 of the mic was left (made-up rooms the filter spans whole,
+ * 2026-12-28), a word a third as loud as the answer was followed by a clip of the answer's next
+ * syllable, a word as loud by three, two seconds of talk by one; with this by none, one and none,
+ * as before the room was learned so soon. A word mixed into the real page's takes and the simulated
+ * rooms got a clip as often with it as without.
+ */
+const LEAK_LEAST = 0.03;
+/**
+ * A room goes on sounding after the answer pauses, for longer than the subtraction's filter spans
+ * (32 ms against a few hundred): that part of the echo cannot be taken out. Where the echo has
+ * fallen under PAUSE_UNDER of the level kept for it (ECHO_TAIL_FALL), what is left is expected to
+ * be at least this share of that level. The better the answer is taken out while it sounds, the more
+ * the room's tail stands out: with the room learned in the answer's first second, the clips cut with
+ * nobody talking in 12 simulated rooms with reverberation (the tail 15 and 20 dB under the direct
+ * sound, 4.3 minutes of answer) rose from 23 to 47; with this they are 4, and 13 on the real page's
+ * 12 dumped takes, which have no room (20 before, 17 without this). A word mixed into the same takes
+ * got a clip as often with it as without (2026-12-28: 1 s, 1.25 s and 3 s in, near and from a metre).
+ * (Tried: the same share wherever the echo is under its kept level at all. A word from a metre 3 s
+ * into the real page's takes then got a clip in 0 of 5, against 5 of 5.)
+ */
+const TAIL_LEAK = 0.15;
+const PAUSE_UNDER = 0.25;
 const RING = SUBTRACT_RATE * 3;
 
 const rms = (x: Float32Array, from: number, to: number): number => {
@@ -57,8 +93,9 @@ export class ShortSoundFinder {
   private readonly blockLeft = new Float32Array(BLOCK);
   private readonly blockEcho = new Float32Array(BLOCK);
   private fill = 0;
-  /** What is left over the echo taken out, while only the answer sounds (how well the subtraction does). */
+  /** What is left over the echo taken out, while only the answer sounds (how well the subtraction does), and the blocks it was learned from since the start (up to START_BLOCKS). */
   private leak = START_LEAK;
+  private learned = 0;
   /** No clip holds a sample from before this one. */
   private since = 0;
   /** What is left while nothing is played: the room and the mic. */
@@ -74,14 +111,16 @@ export class ShortSoundFinder {
   /**
    * The subtraction is not ready (it started afresh): a sound that was on is forgotten, what the
    * echo left is learned again, and no clip reaches back before now. What the room's own level is, is kept.
+   * `left`: how much of the mic the subtraction says is left now (0..1), where it knows.
    */
-  reset(): void {
+  reset(left: number | null = null): void {
     this.began = null;
     this.loudRun = 0;
     this.quietRun = 0;
     this.fill = 0;
     this.echoTail = 0;
-    this.leak = START_LEAK;
+    this.leak = left === null ? START_LEAK : Math.min(START_LEAK, left);
+    this.learned = 0;
     this.since = this.written;
   }
 
@@ -109,14 +148,18 @@ export class ShortSoundFinder {
     const e = rms(this.blockEcho, 0, BLOCK);
     // A room goes on sounding after a syllable ends: the echo counts for a while after it, falling.
     this.echoTail = Math.max(e, this.echoTail * ECHO_TAIL_FALL);
-    const expected = Math.hypot(this.leak * this.echoTail, this.room);
+    // What the echo leaves is never taken to be next to nothing (LEAK_LEAST), and in a pause of the answer the room's own tail is left (TAIL_LEAK).
+    const expected = Math.hypot(Math.max(this.leak, LEAK_LEAST, e < PAUSE_UNDER * this.echoTail ? TAIL_LEAK : 0) * this.echoTail, this.room);
     const loud = l > LOUD_OVER_EXPECTED * expected && l > LOUD_MIN_RMS;
     if (!loud && this.began === null) {
       // Only the answer or the room: what they leave is learned (slowly up, so a word's soft start does not teach it).
       // What the echo leaves is learned only while the answer itself sounds well over the room: in a gap of
       // the answer what is left is the room, and counted as echo it would hide the next word.
-      if (e > Math.max(PLAYED_MIN_RMS, 4 * this.room)) this.leak += (l / this.echoTail > this.leak ? 0.05 : 0.1) * (Math.min(2, l / this.echoTail) - this.leak);
-      else if (this.echoTail <= PLAYED_MIN_RMS) this.room += (l > this.room ? 0.02 : 0.1) * (l - this.room);
+      if (e > Math.max(PLAYED_MIN_RMS, 4 * this.room)) {
+        if (this.learned < START_BLOCKS) this.learned++;
+        // Down: the mean of the first blocks (START_BLOCKS), then the slow average.
+        this.leak += (l / this.echoTail > this.leak ? 0.05 : Math.max(0.1, 1 / (this.learned + 1))) * (Math.min(2, l / this.echoTail) - this.leak);
+      } else if (this.echoTail <= PLAYED_MIN_RMS) this.room += (l > this.room ? 0.02 : 0.1) * (l - this.room);
     }
     if (loud) {
       this.loudRun++;
@@ -252,7 +295,7 @@ export class ClipCutter {
     const echo = this.echo.subarray(0, n);
     this.subtractor.process(this.played.subarray(0, n), this.mic.subarray(0, n), left, echo);
     // Until the room is learned what is left is the answer itself: nothing to look for in it.
-    if (!this.subtractor.ready) { this.finder.reset(); return null; }
+    if (!this.subtractor.ready) { this.finder.reset(this.subtractor.leftNowShare); return null; }
     // Counted where the answer reaches the mic (something of it was taken out), not where it is played: the two are a delay apart.
     if (rms(echo, 0, n) > PLAYED_MIN_RMS) {
       for (let i = 0; i < n; i++) {

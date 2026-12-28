@@ -11,7 +11,9 @@
  * How. The delay between playing a sound and hearing it (the sound devices, a few tens of ms) is
  * found first, by where the mic follows the played sound best, so the filter only has to span
  * the room. Then a normalised LMS filter learns how the played sound arrives at the mic and
- * subtracts its estimate, all the time something is played. No rule stops it learning while a
+ * subtracts its estimate, all the time something is played. It learns first from the sound kept
+ * while the delay was looked for, several times over (KEPT_PASSES), so the room is known when the
+ * delay is and not seconds later. No rule stops it learning while a
  * person talks: its step is small enough that a word moves it little (MU below). A delay that
  * creeps (two devices on two clocks) is followed sample by sample (FOLLOW_STEP below).
  * (Tried first and dropped, 2026-12-22, on simulated rooms with reverberation: a filter that
@@ -48,6 +50,32 @@ const LAG_FIRST_SAMPLES = SUBTRACT_RATE * 0.75;
 const LAG_EVERY = SUBTRACT_RATE * 2;
 /** Looks in a row, with sound played, in which the mic followed it nowhere: the mic does not hear the speaker (headphones). */
 const ABSENT_AFTER = 6;
+/**
+ * A sound that has only just begun, after a silence as long as the window: the long delays cannot be
+ * judged yet (their echo has not reached the mic), and waiting for them kept the first answer of a
+ * conversation in the mic for its first second. So until the sound has lasted as long as the longest
+ * delay, the short ones are looked through alone, every sixteenth of a second from when a tenth of a
+ * second of the sound has had time to reach the mic at the longest of them. 250 ms covers every
+ * built-in sound device and the real page's 90 to 230 ms; a wireless speaker is found as before.
+ *
+ * So little sound is often one note, like itself a period of the note away, and a filter put a
+ * period late does not reach the echo: a place is taken from it only when most of the mic follows
+ * the played sound there (LAG_SURE_FOLLOW) and no other place comes within LAG_EARLY_LEAD of it;
+ * what is not taken waits for the looks through all the delays, as before.
+ * Measured 2026-12-28. The real page's voice, 12 dumped takes: the best place 0.998 or more, the next
+ * 0.85 to 0.88 once a quarter second of sound was compared (0.976 after a tenth); 12 simulated rooms
+ * with reverberation 0.97 to 1.0 and 0.90 to 0.94. A made-up voice of steady notes, its plain echo
+ * with a rumble or a talker beside it, 60 takes of each of two voices: of 288 such looks 34 named a
+ * wrong place, each within 0.01 of the next one, so none of them was taken and 134 right ones were.
+ * The delay was then known 0.51 to 0.56 s after the answer's first sound on the real page (0.88 to
+ * 1.16 s before) and 0.64 to 0.77 s in the simulated rooms (1.15 s), the same delay as before in
+ * every take; with headphones and someone talking in the same kind of voice a delay was read in 6
+ * of 80 takes (9 before).
+ */
+const LAG_EARLY = SUBTRACT_RATE / 4;
+const LAG_EARLY_SOUND = SUBTRACT_RATE / 10;
+const LAG_EARLY_EVERY = SUBTRACT_RATE / 16;
+const LAG_EARLY_LEAD = 0.03;
 /** The played sound must be at least this loud (rms over the window) for a delay to be read from it. */
 const LAG_MIN_RMS = 0.005;
 /** How much of the mic must follow the played sound at the delay found (a correlation, 0..1). */
@@ -109,8 +137,42 @@ const STEADY_POWER = 1e-3;
 const STEADY_SHARE = 5;
 /** The played sound's usual power is its mean over this long, while something is played. */
 const STEADY_SECONDS = 2;
-/** The filter learns fast for this long on a new delay; after it, what is left is worth listening to. */
+/** The filter learns fast for this long on a new delay; after it, what is left is worth listening to whatever was left of it. */
 const SETTLE_SAMPLES = SUBTRACT_RATE * 1.5;
+/**
+ * When a delay is found, the window it was looked for in still holds the sound of the last second
+ * and a half, played and heard. The filter goes over it this many times at once, and while the room
+ * is new (SETTLE_SAMPLES) over the window again after every quarter second of sound: each sound of
+ * the answer teaches it several times instead of once. A filter that started from nothing and heard
+ * each sound once still left 0.14 to 0.25 of the mic two seconds into the first answer of a
+ * conversation, so a "Stop." said then was never heard (0 of 9 takes on the real page, 2026-12-27).
+ * Measured 2026-12-28, what was left of the mic 1 to 1.5 s, 1.5 to 2 s and 2 to 3 s after the answer's
+ * first sound (medians): 12 dumped takes of the real page 0.144, 0.246, 0.145 before and 0.016, 0.025,
+ * 0.017 with this (0.059 at 5 to 6 s before); 12 simulated rooms with reverberation 0.39, 0.16, 0.13
+ * before and 0.055, 0.059, 0.068 with this (0.087 at 5 to 6 s before), and with their delay creeping
+ * 0.1 ms a second, which the passes over the kept sound do not follow, 0.066, 0.075 and 0.085.
+ * The passes were chosen on the same takes by a "Stop." from a metre (0.17 of the answer's level at
+ * the mic) mixed in 1.0 s after the answer's first sound: with 2, 4 and 8 passes at the start it got
+ * a clip in 6, 8 and 11 of the real page's 12; with 0, 1, 2 and 3 passes again in 7, 8, 11 and 12,
+ * what was left 1.5 to 2 s in was 0.071, 0.035, 0.025 and 0.020 of the mic. (The clips cut with
+ * nobody talking in those takes, most of them after 14 s of answer, say nothing either way: 14, 7,
+ * 13 and 17, and 6 and 7 with 2 and 4 passes at the start, against 20 before.)
+ */
+const KEPT_PASSES = 8;
+const KEPT_AGAIN_PASSES = 2;
+const KEPT_AGAIN_EVERY = SUBTRACT_RATE / 4;
+/**
+ * What is left is worth listening to as soon as it has fallen: its power under a tenth of the
+ * mic's, each a running mean over a tenth of a second of sound on this delay. A filter put at a
+ * wrong delay takes nothing out and never passes, so it waits the full SETTLE_SAMPLES as before.
+ * Both are the sound itself, not the emphasised form the filter gets: emphasised, what was left
+ * read as 0.011 of the mic where the sound's own share was 0.07, and the finder started from that
+ * (ShortSoundFinder.reset) cut a clip of the answer's own next syllable in 1 of 6 made-up rooms.
+ * (A mean over half as long was passed 0.05 to 0.13 s sooner and cut a clip of the answer's first
+ * sounds in 3 of 12 simulated rooms; a fifth or a twentieth of the mic changed nothing on any take.)
+ */
+const READY_LEFT = 0.1;
+const READY_OVER = SUBTRACT_RATE / 10;
 /**
  * Each sample less this much of the one before it, on the played sound and the mic alike, before
  * the filter; what is left gets it back, so the room the filter is after is the same one and what
@@ -232,6 +294,9 @@ export class EchoSubtractor {
   private ringPos = 0;
   private ringFilled = 0;
   private sinceLag = 0;
+  /** Samples in a row with nothing played, and samples since a sound began after a window's length of that (LAG_EARLY); both stop counting at the window's length. */
+  private silent = LAG_WINDOW;
+  private sounding = LAG_WINDOW;
   /** Samples the filter looks back before its first tap; null until a delay was found. */
   private back: number | null = null;
   /** The same as it is followed from sample to sample, a fraction of a sample too (FOLLOW_STEP). */
@@ -258,6 +323,13 @@ export class EchoSubtractor {
   private candidate: number | null = null;
   /** Samples run on this delay with something played. */
   private settled = 0;
+  /** Samples of sound since the filter last went over the kept sound, while the room is new. */
+  private sinceKept = 0;
+  /** The power of the mic and of what is left of it: running means over READY_OVER samples of sound on this delay. */
+  private heardNow = 0;
+  private leftNow = 0;
+  /** What is left has fallen under READY_LEFT of the mic on this delay. */
+  private fell = false;
   /** The power of the played sound, as the filter gets it, over the filter's window (a running sum). */
   private power = 0;
   /** Its usual power per sample (a running mean over STEADY_SECONDS of what was played) and the samples in it. */
@@ -274,11 +346,16 @@ export class EchoSubtractor {
   }
 
   /**
-   * What is left is worth listening to: the delay is known and the room has been learned for a
-   * while, or the mic does not hear the speaker at all.
+   * What is left is worth listening to: the delay is known and what is left has fallen (READY_LEFT)
+   * or the room has been learned for a while, or the mic does not hear the speaker at all.
    */
   get ready(): boolean {
-    return this.back === null ? this.absent : this.settled >= SETTLE_SAMPLES;
+    return this.back === null ? this.absent : this.fell || this.settled >= SETTLE_SAMPLES;
+  }
+
+  /** How much of the mic is left now (0..1, over the last tenth of a second of sound); null while nothing is taken out. */
+  get leftNowShare(): number | null {
+    return this.back !== null && this.heardNow > 0 ? Math.min(1, Math.sqrt(this.leftNow / this.heardNow)) : null;
   }
 
   /** The delay in use (ms), for the log; null before one was found. */
@@ -309,6 +386,11 @@ export class EchoSubtractor {
       hist[this.pos + size] = x;
       this.ringPos = (this.ringPos + 1) % LAG_WINDOW;
       if (this.ringFilled < LAG_WINDOW) this.ringFilled++;
+      if (played > LAG_MIN_RMS || played < -LAG_MIN_RMS) {
+        if (this.silent >= LAG_WINDOW) this.sounding = 0;
+        this.silent = 0;
+      } else if (this.silent < LAG_WINDOW) this.silent++;
+      if (this.sounding < LAG_WINDOW) this.sounding++;
 
       if (this.back === null) {
         left[n] = heard;
@@ -342,7 +424,10 @@ export class EchoSubtractor {
           this.usual += (xin * xin - this.usual) / this.usualOf;
           const mu = (this.settled < SETTLE_SAMPLES ? MU_START : MU) * e / (this.power + taps * Math.min(STEADY_POWER, STEADY_SHARE * this.usual));
           for (let k = 0, i = top; k < taps; k++, i--) w[k] = w[k]! + mu * fed[i]!;
-          this.settled++;
+          if (++this.settled < SETTLE_SAMPLES) this.sinceKept++;
+          this.heardNow += (heard * heard - this.heardNow) / READY_OVER;
+          this.leftNow += (out * out - this.leftNow) / READY_OVER;
+          if (!this.fell && this.settled >= READY_OVER && this.leftNow < READY_LEFT * this.heardNow) this.fell = true;
           // The delay follower (FOLLOW_STEP): what was left a sample ago, against the slope of what the filter took out there.
           const slope = (y - this.y2) / 2;
           this.slopePower += (slope * slope - this.slopePower) / FOLLOW_SLOPE_OVER;
@@ -369,8 +454,13 @@ export class EchoSubtractor {
         this.e1 = e;
       }
       this.pos = (this.pos + 1) % size;
+      // While the room is new the filter goes over the kept sound again (KEPT_AGAIN_PASSES).
+      if (this.sinceKept >= KEPT_AGAIN_EVERY) {
+        this.sinceKept = 0;
+        this.learnKept(this.layOut(), KEPT_AGAIN_PASSES);
+      }
       const searching = this.back === null && !this.absent;
-      if (++this.sinceLag >= (searching ? LAG_FIRST_EVERY : LAG_EVERY) && this.ringFilled >= (searching ? LAG_FIRST_SAMPLES : LAG_WINDOW)) {
+      if (++this.sinceLag >= (searching ? (this.sounding < this.maxLag + LAG_EARLY_EVERY ? LAG_EARLY_EVERY : LAG_FIRST_EVERY) : LAG_EVERY) && this.ringFilled >= (searching ? LAG_FIRST_SAMPLES : LAG_WINDOW)) {
         this.sinceLag = 0;
         this.findLag();
       }
@@ -389,21 +479,20 @@ export class EchoSubtractor {
    *    there subtracted nothing.
    */
   private findLag(): void {
-    const N = this.ringFilled;
-    // Both windows laid out oldest first, once: the passes below read them a few million times.
-    const start = (this.ringPos - N + LAG_WINDOW) % LAG_WINDOW;
+    const N = this.layOut();
     const ref = this.refFlat;
     const mic = this.micFlat;
-    for (let i = 0; i < N; i++) {
-      const from = (start + i) % LAG_WINDOW;
-      ref[i] = this.refRing[from]!;
-      mic[i] = this.micRing[from]!;
-    }
     // Every delay is judged on the same stretch of the played sound: the part old enough to have
     // reached the mic at the longest delay looked for. (Judged on all of it, a sound that had
     // only just begun could be compared at short delays alone, and a chance likeness there stood
     // out over all the delays that had nothing to compare.)
-    const maxLag = Math.min(this.maxLag, N - SUBTRACT_RATE / 4);
+    let maxLag = Math.min(this.maxLag, N - SUBTRACT_RATE / 4);
+    // A sound that has only just begun: the short delays alone, once enough of it has reached the mic at those (LAG_EARLY).
+    const early = this.back === null && !this.absent && maxLag > LAG_EARLY && this.sounding < maxLag;
+    if (early) {
+      if (this.sounding < LAG_EARLY + LAG_EARLY_SOUND) return;
+      maxLag = LAG_EARLY;
+    }
     const end = N - maxLag;
     let refPower = 0;
     for (let i = 0; i < end; i++) refPower += ref[i]! * ref[i]!;
@@ -434,12 +523,18 @@ export class EchoSubtractor {
     // tell the two apart. A filter put a period late does not reach the echo at all.
     let best = 0;
     let bestV = -Infinity;
+    // And the highest of the peaks that are not the winner's own (more than LAG_GUARD from it): how like itself the sound is at another delay.
+    let rival = 0;
     for (let at = 0; coarseBest > 0 && at < coarse.length; at++) {
       const v = coarse[at]!;
       if (v < LAG_PEAK_NEAR_BEST * coarseBest || v < (coarse[at - 1] ?? 0) || v < (coarse[at + 1] ?? 0)) continue;
       for (let lag = Math.max(0, at * 4 - 3); lag <= Math.min(maxLag, at * 4 + 3); lag++) {
         const fine = follow(lag, 1);
-        if (fine > bestV) { bestV = fine; best = lag; }
+        if (fine > bestV) {
+          if (lag - best > LAG_GUARD && bestV > rival) rival = bestV;
+          bestV = fine;
+          best = lag;
+        } else if (lag - best > LAG_GUARD && fine > rival) rival = fine;
       }
     }
     // What the mic follows elsewhere, by chance or because the answer repeats itself.
@@ -452,13 +547,17 @@ export class EchoSubtractor {
     }
     rest = Math.sqrt(rest / Math.max(1, others));
     // The mic must really carry the played sound there (a correlation of noise says nothing):
-    // well over what it follows anywhere else, or most of it once the whole window is compared.
-    // And not at the very end of what was looked through (the real place may lie beyond it).
-    const stands = bestV >= LAG_MIN_OVER_REST * rest || (bestV >= LAG_SURE_FOLLOW && end >= LAG_SURE_SAMPLES);
-    const found = bestV >= LAG_MIN_FOLLOW && stands && best < this.maxLag - 4;
+    // well over what it follows anywhere else, or most of it once the whole window is compared
+    // (a sound that has only just begun is all there is to compare: most of the mic must follow it).
+    // And not at the very end of what was looked through (the real place may lie beyond it: a
+    // voice's echo is like it a period of its note sooner too, so of the short delays alone the
+    // last LAG_NEAR are not taken).
+    const stands = early ? bestV >= LAG_SURE_FOLLOW && bestV - rival >= LAG_EARLY_LEAD : bestV >= LAG_MIN_OVER_REST * rest || (bestV >= LAG_SURE_FOLLOW && end >= LAG_SURE_SAMPLES);
+    const found = bestV >= LAG_MIN_FOLLOW && stands && best < (early ? maxLag - LAG_NEAR : this.maxLag - 4);
     if (!found) {
       this.candidate = null;
-      if (this.back === null && ++this.missed >= ABSENT_AFTER) this.absent = true;
+      // The short delays alone say nothing of a mic that hears the speaker late.
+      if (this.back === null && !early && ++this.missed >= ABSENT_AFTER) this.absent = true;
       return;
     }
     this.missed = 0;
@@ -475,6 +574,9 @@ export class EchoSubtractor {
     this.y1 = this.y2 = this.e1 = this.slopePower = this.leftPower = 0;
     this.w.fill(0);
     this.settled = 0;
+    this.sinceKept = 0;
+    this.heardNow = this.leftNow = 0;
+    this.fell = false;
     // The filter's window as it stands now at that delay, and its power.
     let p = 0;
     for (let k = 0; k < this.taps; k++) {
@@ -485,5 +587,67 @@ export class EchoSubtractor {
       p += x * x;
     }
     this.power = p;
+    // The room, from the sound the delay was just found in (already laid out).
+    this.learnKept(N, KEPT_PASSES);
+  }
+
+  /** Both windows laid out oldest first (the passes over them read them a few million times); answers how many samples they hold. */
+  private layOut(): number {
+    const N = this.ringFilled;
+    const start = (this.ringPos - N + LAG_WINDOW) % LAG_WINDOW;
+    for (let i = 0; i < N; i++) {
+      const from = (start + i) % LAG_WINDOW;
+      this.refFlat[i] = this.refRing[from]!;
+      this.micFlat[i] = this.micRing[from]!;
+    }
+    return N;
+  }
+
+  /**
+   * The filter goes `passes` times over the kept sound (the two windows as laid out, `N` samples of
+   * each; they are pre-emphasised in place), at the whole sample nearest the delay in use, with
+   * the step it has on a new delay. The same rule as sample by sample, without the follower: a
+   * delay that creeps moves a sample or two in the window's second and a half, which the filter's
+   * taps hold.
+   */
+  private learnKept(N: number, passes: number): void {
+    const { taps, w } = this;
+    const x = this.refFlat;
+    const m = this.micFlat;
+    const back = Math.round(this.at);
+    for (let i = N - 1; i > 0; i--) {
+      x[i] = x[i]! - PRE_EMPHASIS * x[i - 1]!;
+      m[i] = m[i]! - PRE_EMPHASIS * m[i - 1]!;
+    }
+    // The first sample the filter's whole window lies inside what is kept.
+    const from = back + taps - 1;
+    if (from >= N) return;
+    // The played sound's usual power, where no filter has run yet: its mean over what is kept.
+    if (this.usualOf === 0) {
+      let sum = 0;
+      for (let i = 0; i < N - back; i++) {
+        const power = x[i]! * x[i]!;
+        if (power <= SILENT_POWER) continue;
+        sum += power;
+        this.usualOf++;
+      }
+      if (this.usualOf) this.usual = sum / this.usualOf;
+      this.usualOf = Math.min(this.usualOf, SUBTRACT_RATE * STEADY_SECONDS);
+    }
+    const add = taps * Math.min(STEADY_POWER, STEADY_SHARE * this.usual);
+    for (let pass = 0; pass < passes; pass++) {
+      let power = 0;
+      for (let k = 0; k < taps; k++) power += x[from - back - k]! * x[from - back - k]!;
+      for (let n = from; n < N; n++) {
+        const top = n - back;
+        if (n > from) power += x[top]! * x[top]! - x[top - taps]! * x[top - taps]!;
+        // Nothing is played: nothing to learn.
+        if (power <= taps * SILENT_POWER) continue;
+        let y = 0;
+        for (let k = 0; k < taps; k++) y += w[k]! * x[top - k]!;
+        const mu = MU_START * (m[n]! - y) / (power + add);
+        for (let k = 0; k < taps; k++) w[k] = w[k]! + mu * x[top - k]!;
+      }
+    }
   }
 }
