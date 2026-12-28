@@ -141,6 +141,8 @@
 /* Inside a Request: as wide as its box, over the edges of the words. */
 .org-request-asked > .org-request-fold > .org-request-fold-key { width: calc(100% + 2 * var(--request-edge)); margin-inline: calc(-1 * var(--request-edge)); }
 .org-request-fold-body { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
+/* The parts opened in it stand on the Request's own edge. */
+.org-request-fold-body > .org-request-asked { padding: 0; }
 /* As tall as the key that comes in it (.btn-sm, 28 px), so nothing moves under the press that brings it. */
 .org-request-all-row { display: flex; justify-content: flex-end; min-height: 28px; margin-block: -6px; }
 /* News on the way to an answer, behind one quiet row (request-updates.tsx). */

@@ -118,7 +118,7 @@ import { ConversationList, type TimeListHandle } from './ThreadTimeList';
 import { ThreadNews, useTimeTurn } from './thread-news';
 import { useForHim } from './time-for-him';
 import { inTime, threadsByTime, wordsAt } from './thread-time-model';
-import { ByTimeContext, InTimeContext } from './thread-by-time';
+import { ByTimeContext, DrawnSinceContext, InTimeContext, useDrawnSince } from './thread-by-time';
 import { useCardFieldSlot } from './card-field-slot';
 import { useFootSent } from './foot-sent';
 import { boxesBesideSent, standingOf, useSends } from './sent-in-place';
@@ -929,7 +929,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // By conversation draws a list of its own, so there no card is held here.
   const { time } = cardsTree, lightList = useLightCard();
   const byTime = useMemo(() => (time ? origin.only(time === 'thread' ? threadsByTime(all ?? [], clock) : inTime(all ?? [], clock, lightList)) : null), [time, all, clock, origin, lightList]);
-  const turn = useTimeTurn(rootRef, time);
+  const turn = useTimeTurn(rootRef, time), since = useDrawnSince(time || (cardsTree.tree ? 'tree' : 'list'));
   // Approvals waiting on the cards below the open ones: the lines that would say nothing below is
   // for him say they wait instead (waitingWords).
   const waiting = useWaitingApprovals(all, tasks);
@@ -1060,7 +1060,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} counts={time !== 'conversation'} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {/* The Tree is these same lists, each family together, every card as its row (thread-cards-tree.tsx TreeFrame). There, no Watching and no card lifted to the top: one row per thread, in its own group. */}
-      <InTimeContext.Provider value={turn.visit}><ByTimeContext.Provider value={time ? clock : null}>
+      <DrawnSinceContext.Provider value={since}><InTimeContext.Provider value={turn.visit}><ByTimeContext.Provider value={time ? clock : null}>
       {time === 'conversation' && all !== null && byTime && <ConversationList key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={byTime} root={rootRef} waiting={waitingOn(byTime, waiting)} onNeeds={setTimeNeeds} handle={timeList} from={cardsTree.readAt} shared={shared} owner={owner} state={cardsState} onFollowUp={onFollowUp} tasks={tasks} now={clock} whole={(t) => card(t)} toCard={(t, from) => { cardsTree.toList(from); if (owner) askThreadFocus(owner.id, t.id); }} />}
       {time !== 'conversation' && all !== null && inTree(cardsTree.tree ? { treeRef: cardsTree.treeRef, nav: cardsTree.nav, name, families: drawn.families, hint: all.length > 0 } : null, <>
       {!cardsTree.tree && !time && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
@@ -1070,7 +1070,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
           empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}
-      </ByTimeContext.Provider></InTimeContext.Provider>
+      </ByTimeContext.Provider></InTimeContext.Provider></DrawnSinceContext.Provider>
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
     </>

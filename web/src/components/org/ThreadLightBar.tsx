@@ -53,7 +53,7 @@ export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: React
   const most = { decide: useMost(count.decide, visit), read: useMost(count.read, visit) };
   const none = !!sweep.light && !count.decide && !count.read && !lost;
   return (
-    <div className="thread-sweep-top thread-light-keys-line">
+    <div className="thread-sweep-top thread-light-keys-line" data-lost={lost > 0 ? '' : undefined}>
       {KEYS.map(({ kind, words, testId, next: goes }) => {
         const n = count[kind], live = n > 0, at = live && turn?.kind === kind ? Math.min(turn.n, n) : 0;
         const says = at ? sweepTurnWords(at, words(n)) : words(n || most[kind]);

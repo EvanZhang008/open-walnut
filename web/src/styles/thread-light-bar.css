@@ -54,7 +54,7 @@
   .thread-light-clear > .thread-light-clear-words { line-height: 15px; }
   .thread-light-clear > small { font-size: var(--font-size-xs); line-height: 13px; }
   /* Nor is there room for it beside "1 not sent": that comes first, and the Organize menu has Clear all meanwhile (OrganizeClear.tsx). */
-  .thread-light-keys-line:has(> .is-lost) > .thread-light-clear { display: none; }
+  .thread-light-keys-line[data-lost] > .thread-light-clear { display: none; }
 }
 
 /* A NARROW ROW: the keys of the views first (By thread / By conversation is one key with a menu there),

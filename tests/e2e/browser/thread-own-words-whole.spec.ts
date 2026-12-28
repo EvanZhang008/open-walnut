@@ -156,19 +156,22 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     expect.soft(await readable(cards('short').first().locator('[data-decision-box]').first(), [SHORT]), 'his answer stays in the decision as he writes on under it').toBe(1)
     await whole('short', LINES('More'), 'more')
   })
-  /** The page drawn anew, with what waits (`open`) opened where it stands. */
-  const anew = async (as: string, open: readonly Card[]) => {
+  /** A card he opened folds again once it is out of his sight, so each is opened as it is read. */
+  const shows = async (c: Card) => { const show = pane.locator(`[data-thread-id="${id(c)}"]`).first().getByRole('button', { name: 'Show', exact: true }); if (await show.count()) await show.click() }
+  /** The page drawn anew; `waits`: the group of what waits for the agent opened. */
+  const anew = async (as: string, waits: boolean) => {
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     await framesDrawn(page, 60)
     await shot(page, `${w}-${view}-${as}`)
-    if (open.length) await openWaiting(pane, open.map(id))
+    if (waits) await openWaiting(pane, [])
   }
   /** The question, its greyed options and his answer `lines` are in one box, with no press; each of his lines stands on the page once. */
   const together = async (c: Card, lines: string[], as: string, yet: boolean) => {
     // Once the agent replied, what he answered is a line with his answer at its end: one press opens it.
     const line = cards(c).locator('[data-testid="org-request-read"].is-answered [aria-expanded="false"], [data-testid="org-request-read"].is-answered[aria-expanded="false"]')
-    if (!yet) { await expect.soft(line, `${as} ${c}: one line`).toHaveCount(1); if (await line.count()) await line.first().click(); await framesDrawn(page, 20) }
+    if (yet) await shows(c)
+    else { await expect.soft(line, `${as} ${c}: one line`).toHaveCount(1); if (await line.count()) await line.first().click(); await framesDrawn(page, 20) }
     const box = cards(c).getByTestId('org-thread-entry').filter({ hasText: ASK })
     await expect.soft(box, `${as} ${c}: one box has the question`).toHaveCount(1)
     if (await box.count() !== 1) return
@@ -182,11 +185,12 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     if (!yet) expect.soft(await box.evaluate((el, [his, news]) => { const text = el.textContent ?? ''; return text.indexOf(his!) >= 0 && text.indexOf(news!) > text.indexOf(his!) }, [lines.at(-1)!, NEWS]), `${as} ${c}: the reply comes after his answer`).toBe(true)
   }
   await test.step('after a reload, the agent has not replied', async () => {
-    await anew('4-reload', CARDS)
+    await anew('4-reload', true)
     await together('decide', LINES('Van'), '4-reload', true)
     await together('post', [POST], '4-reload', true)
     if (view !== 'list') return
     for (const [c, lines] of [['short', [SHORT, ...LINES('More')]], ['reply', LINES('Reply')]] as const) {
+      await shows(c)
       // A Request with nothing for him in it is a line in a card drawn anew, "No reply yet" at its end: his words open with it.
       const all = cards(c).first().getByRole('button', { name: 'Expand all', exact: true })
       if (await all.count()) await all.click()
@@ -198,7 +202,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   })
   await test.step('after a reload, the agent has replied', async () => {
     for (const c of ['decide', 'post'] as const) await nodeSays(request, tasks.get(`${s}${v}`)!, id(c), { state: 'answered', reply: NEWS })
-    await anew('5-replied', [])
+    await anew('5-replied', false)
     await together('decide', LINES('Van'), '5-replied', false)
     await together('post', [POST], '5-replied', false)
   })

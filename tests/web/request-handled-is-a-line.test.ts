@@ -27,6 +27,7 @@ const { ConversationList } = await import('../../web/src/components/org/ThreadTi
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { byConversation } = await import('../../web/src/components/org/thread-time-model')
 const { runName } = await import('../../web/src/components/org/request-folds')
+const { drawAnew, drawsOther } = await import('../../web/src/components/org/drawn-open')
 const { requestSwitches } = await import('../helpers/request-page')
 
 const NOW = Date.parse('2026-12-10T12:00:00.000Z')
@@ -319,6 +320,25 @@ describe.each(['list', 'conversation'] as View[])('what he is done with side by 
   it('his words right under what he has not read stand', async () => {
     await draw(thread(view === 'list' ? 32 : 42, [said(1, 90, [got(1, 80, false)]), said(2, 70, [got(2, 60)])]), view)
     expect([folds(), stands()], text(host)).toEqual([['Acknowledged \u00b7 1'], ['Word 1', 'Said 1', 'Word 2']])
+  })
+  it('what he says while he looks stands, and goes in the line with the next drawing', async () => {
+    const n = view === 'list' ? 34 : 44, first = said(1, 90, [got(1, 80, false)]), more = said(2, 70, [got(2, 60)]), last = said(3, 1, [])
+    const after = (min: number) => ({ ...last, at: at(min), reactsTo: { req: 1 } })
+    await draw(thread(n, [first, more]), view)
+    await draw(thread(n, [first, more, after(1)]), view)
+    expect(stands(), text(host)).toContain('Word 3')
+  })
+  it('what comes unread beside his words in a line brings them back with the next drawing', async () => {
+    const n = view === 'list' ? 35 : 45, all = (read: boolean) => [said(1, 90, [got(1, 80)]), said(2, 70, [got(3, 60, read), got(4, 50)]), said(3, 40, [got(5, 30, false)])]
+    await draw(thread(n, all(true)), view)
+    expect(stands(), text(host)).toEqual(['Word 3', 'Said 5'])
+    await draw(thread(n, all(false)), view)
+    expect(stands(), 'nothing opens under his eyes').not.toContain('Word 2')
+    if (view === 'conversation') return
+    expect(drawsOther(`th-0a1b2c3d6e0${n}`)).toBe(true)
+    drawAnew(`th-0a1b2c3d6e0${n}`)
+    await draw(thread(n, all(false)), view)
+    expect(stands(), text(host)).toEqual(['Word 2', 'Said 3', 'Word 3', 'Said 5'])
   })
   it('his words with nothing he handled beside them are no line', async () => {
     await draw(thread(view === 'list' ? 33 : 43, [said(1, 90, []), said(2, 80, []), said(3, 70, [got(1, 60, false)])]), view)

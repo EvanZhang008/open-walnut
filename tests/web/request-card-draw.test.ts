@@ -192,7 +192,7 @@ describe('a thread of Requests', () => {
   it('inside an open Request the messages he handled are one line, and a press shows them', async () => {
     await draw(ROWS.mixed!)
     const fold = request(3).querySelector('[data-testid="org-request-fold"]')!
-    expect(words(fold)).toMatch(/^Acknowledged \u00b7 1(yesterday )?\d{1,2}:\d\d [AP]M$/)
+    expect(words(fold)).toMatch(/^Acknowledged \u00b7 1, 1 of yours(yesterday )?\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M$/)
     expect(request(3).textContent).not.toContain('9 degrees')
     await press(fold.querySelector('button')!)
     expect(request(3).textContent).toContain('9 degrees')

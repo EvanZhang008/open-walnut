@@ -8,7 +8,7 @@
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
-import { Fragment, useContext, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useLayoutEffect, useReducer, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import type { Task } from '@open-walnut/core';
 import { hisOpener, plainLine } from '@open-walnut/thread-view';
@@ -309,9 +309,11 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const [, turned] = useReducer((n: number) => n + 1, 0), isOpen = useLineOpen();
   const runs = light ? [] : handledRuns(placed.flatMap((g): Entry[] => ('node' in g ? [{ key: g.key, node: g.node }] : g.items.flatMap((x): Entry[] => ('m' in x ? (inTimeHere(g.b, x.m) ? [{ key: x.m.id, g, m: x.m }] : []) : x.pieces.map((y) => ({ key: y.key, g, x: y })))))), t.id, (e, line) => (e.m ? saidAway(e.m.id) : !!e.x && folded(e.x) && (isThrough(e.x) || isOpen(line))));
   const saidHere = (g: Seg, m: OrgThreadMessage): ReactNode => (sentAs(m) ? <SentHere key={m.id} s={sentAs(m)!} m={m} {...said} /> : <RequestAsked key={m.id} bubbles={[m]} heads={heads} shown={h.id} t={t} now={now} onShow={beside ? (y) => onShow(y, g.b) : null} />);
-  const answersHere = (g: Seg, pieces: readonly Piece[]): ReactNode => <Responses key={pieces[0]!.key} b={g.b} at={answeredAtWords(g.b, t, heads, h.id, now)?.words} pieces={pieces} light={lightAnswer} answer={answer} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} menus={all.length > 1} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />;
-  const part = (g: Seg, key: string, children: ReactNode): ReactNode => <Asked key={key} b={g.b} earlier={g.earlier} last={g.last} t={t} state={state} read={!light && (open || asking) && greyed(g.b)}>{children}</Asked>;
-  const flat = (of: readonly Entry[]): ReactNode => partsOf(of).map((p) => (p.node ? <ol key={p.key} className="org-request-decision">{p.node}</ol> : part(p.g!, p.key, p.items.map((x) => ('m' in x ? saidHere(p.g!, x.m) : answersHere(p.g!, x.pieces))))));
+  const answersHere = (g: Seg, pieces: readonly Piece[], key = pieces[0]!.key): ReactNode => <Responses key={key} b={g.b} at={answeredAtWords(g.b, t, heads, h.id, now)?.words} pieces={pieces} light={lightAnswer} answer={answer} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} menus={all.length > 1} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />;
+  const part = (g: Seg, key: string, children: ReactNode, last = g.last): ReactElement => <Asked key={key} b={g.b} earlier={g.earlier} last={last} t={t} state={state} read={!light && (open || asking) && greyed(g.b)}>{children}</Asked>;
+  // A box's newest words are in its last part alone, whichever line that is in.
+  const newest = new Set(new Map(runs.flatMap(({ of }) => of).map((e) => [e.g, e.key])).values());
+  const flat = (of: readonly Entry[]): ReactElement[] => partsOf(of).map((p) => (p.node ? <ol key={p.key} className="org-request-decision">{p.node}</ol> : part(p.g!, p.key, p.items.map((x) => ('m' in x ? saidHere(p.g!, x.m) : answersHere(p.g!, x.pieces))), p.g!.last && newest.has(p.end))));
   const lastRow = !light || (!served && (!!key || done));
   return (
     <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
@@ -326,8 +328,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
         {/* On the lighter card each answer is grey or not by its own status, and its Request's name and his words never are: a box's mark is of one of its answers alone (2026-12-28: one he had not read went grey as he replied to another). */}
         <StandReadyContext.Provider value={reply.standReady}>{light ? placed.map((g) => ('node' in g ? <ol key={g.key} className="org-request-decision" data-follows={follows.has(g.key) ? '' : undefined}>{g.node}</ol> : empty(g) || !g.items.some(inSight) ? null
-          : part(g, g.key, g.items.map((x) => ('m' in x ? (shows.has(x.m.id) && inTimeHere(g.b, x.m) ? saidHere(g, x.m) : null) : inSight(x) ? answersHere(g, x.pieces.filter((y) => shows.has(y.key))) : null)))))
-          : runs.map(({ line: at, of }) => (at ? <HandledRun key={at} id={at} t={t} now={now} of={of} onTurn={turned}>{flat}</HandledRun> : <Fragment key={of[0]!.key}>{flat(of)}</Fragment>))}</StandReadyContext.Provider>
+          : part(g, g.key, g.items.map((x) => ('m' in x ? (shows.has(x.m.id) && inTimeHere(g.b, x.m) ? saidHere(g, x.m) : null) : inSight(x) ? answersHere(g, x.pieces.filter((y) => shows.has(y.key)), x.pieces[0]!.key) : null)))))
+          : runs.flatMap(({ line: at, of }) => (at ? [<div key={at} className="org-request-asked"><HandledRun id={at} t={t} now={now} of={of} onTurn={turned}>{flat}</HandledRun></div>] : flat(of)))}</StandReadyContext.Provider>
         {/* What he sent from here, a message of his like the others, in exactly the room its field had: nothing under this Request moves. */}
         {notYet.map((s) => <div key={s.at} className="org-request-asked org-request-sent" {...inRoom(s, reply.room)}><SentHere s={s} {...said} room={null} /></div>)}
         {light && <LeftReplies t={t} run={boxes} to={to} mine={all.filter((x) => shows.has(x.key) && !askedIn(t, x.b, x.p)).map(draftOf)} />}
@@ -469,11 +471,12 @@ function handledRuns(all: readonly Entry[], threadId: string, put: (e: Entry, li
 }
 
 /** Things of a Request side by side, as the parts and items they are drawn in. Pure. */
-function partsOf(all: readonly Entry[]): Array<{ key: string; g?: Seg; node?: ReactNode; items: Item[] }> {
+function partsOf(all: readonly Entry[]): Array<{ key: string; /** The last of its things. */ end: string; g?: Seg; node?: ReactNode; items: Item[] }> {
   const out: ReturnType<typeof partsOf> = [];
   for (const { key, g, m, x, node } of all) {
     let part = out[out.length - 1];
-    if (!part || node || part.g !== g) out.push(part = { key: `${g?.key ?? ''}/${key}`, ...(g ? { g } : {}), node, items: [] });
+    if (!part || node || part.g !== g) out.push(part = { key: g ? `${g.key}/${g.items.findIndex((i) => ('m' in i ? i.m === m : !!x && i.pieces.includes(x)))}` : key, end: key, ...(g ? { g } : {}), node, items: [] });
+    part.end = key;
     const end = part.items[part.items.length - 1];
     if (m) part.items.push({ m }); else if (x && end && 'pieces' in end) end.pieces.push(x); else if (x) part.items.push({ pieces: [x] });
   }
@@ -500,17 +503,17 @@ function HandledRun({ id, t, now, of, onTurn, children }: { id: string; t: OrgTh
 export function MessagesOver({ b, t, now, tasks, words, leave, his, bubble, heads, onShow }: { heads: Heads; onShow: ((m: OrgThreadMessage) => void) | null; b: Box; t: OrgThread; now: number; tasks: readonly Task[]; words: (b: Box) => ReactNode; leave: CardLeave; /** His short words on them (request-reactions.ts), each in its place by time, drawn by `bubble`. */ his: readonly OrgThreadMessage[]; bubble: (m: OrgThreadMessage) => ReactNode }) {
   const pieces = piecesOf(t, b).filter((x) => !x.own);
   const pressed = useAckStaysOf((m) => pieces.filter((x) => x.each.own && boxGreyed(m, t.id, x.each.own.id)).map((x) => x.key).join('\n')).split('\n');
-  const folded = useReadAsDrawn(t.id, pieces, true, (x) => pressed.includes(x.key), (x) => !!x.p.answered?.some(waitsOn(t)));
+  const waits = waitsOn(t), folded = useReadAsDrawn(t.id, pieces, true, (x) => pressed.includes(x.key), (x) => !!x.p.answered?.some(waits));
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={onShow} /> : null; };
   // Each of them in its place by time, and what he is done with side by side in one line, as in a Request.
   const from = (m: OrgThreadMessage): number => { const i = pieces.findIndex((x) => x.p.at > m.at); return i < 0 ? pieces.length : i; };
   const all: Entry[] = [...pieces.map((x, i) => ({ i, e: { key: x.key, x } })), ...his.map((m) => ({ i: from(m) - 0.5, e: { key: m.id, m } }))].sort((x, y) => x.i - y.i).map((x) => x.e);
-  const saidAway = useSaidAway(all.map((e) => ({ id: e.key, his: !!e.m, away: !!e.x && folded(e.x) && isThrough(e.x) })), true, true);
+  const saidAway = useSaidAway(all.map((e) => ({ id: e.key, his: !!e.m, waits: !!e.m && waits(e.m), away: !!e.x && folded(e.x) && isThrough(e.x) })), true, true);
   const isOpen = useLineOpen(), [, turned] = useReducer((n: number) => n + 1, 0);
   const runs = handledRuns(all, t.id, (e, line) => (e.m ? saidAway(e.m.id) : folded(e.x!) && (isThrough(e.x!) || isOpen(line))));
-  const flat = (of: readonly Entry[]): ReactNode => partsOf(of).map((p) => p.items.map((x) => ('m' in x ? <Fragment key={x.m.id}>{bubble(x.m)}</Fragment>
+  const flat = (of: readonly Entry[]): ReactElement[] => partsOf(of).flatMap((p) => p.items.map((x) => ('m' in x ? <Fragment key={x.m.id}>{bubble(x.m)}</Fragment>
     : <Responses key={x.pieces[0]!.key} b={b} pieces={x.pieces} t={t} now={now} tasks={tasks} words={words} leave={leave} read={NOT_READ} answer={answer} only={NOWHERE} apart to={null} />)));
-  return <>{runs.map(({ line, of }) => (line ? <HandledRun key={line} id={line} t={t} now={now} of={of} onTurn={turned}>{flat}</HandledRun> : <Fragment key={of[0]!.key}>{flat(of)}</Fragment>))}</>;
+  return <>{runs.flatMap(({ line, of }) => (line ? [<HandledRun key={line} id={line} t={t} now={now} of={of} onTurn={turned}>{flat}</HandledRun>] : flat(of)))}</>;
 }
 /** His answer to a decision, a message of his with its time, under the question and its options; an option he picked is marked there, so only the words he sent with it are said. */
 function AnswerGiven({ m, pick, ...said }: { m: OrgThreadMessage; pick: string | undefined; t: OrgThread; now: number; heads: Heads; onShow: ((m: OrgThreadMessage) => void) | null }) {

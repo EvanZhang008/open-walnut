@@ -108,8 +108,8 @@ for (const width of WIDTHS) {
     const van = ofThread(page, VAN[width])
     await expect(van).toHaveCount(1)
     await van.scrollIntoViewIfNeeded()
-    await expect(folds(van), 'the decision he made, and the one message he read').toHaveCount(2)
-    await expect(folds(van).first()).toContainText('Which day does the van come?Chose On Monday')
+    await expect(folds(van), 'the decision he made, and the one message he read').toHaveCount(1)
+    await expect(folds(van).first()).toContainText(/Acknowledged\s*\u00b7\s*2.*Chose On Monday/)
     await still(page, 'clear-1-before', width)
     for (let left = 3; left > 0; left--) { await expect(acks(van)).toHaveCount(left); await acks(van).first().click(); await framesDrawn(page, 4) }
     await expect.poll(async () => (await answers(request, VAN[width]))[0]!.replies!.every((r) => !!r.acted)).toBe(true)
@@ -124,9 +124,9 @@ for (const width of WIDTHS) {
     await showRest(page)
     await van.scrollIntoViewIfNeeded()
     await still(page, 'clear-4-back', width)
-    await expect(folds(van), 'the decision has a line of its own').toHaveCount(2)
+    await expect(folds(van), 'all he is done with is one line').toHaveCount(1)
     await expect(folds(van).first(), 'what he chose is still said').toContainText('Chose On Monday')
-    await expect(folds(van).last()).toContainText(/Acknowledged\s*\u00b7\s*4/)
+    await expect(folds(van).last()).toContainText(/Acknowledged\s*\u00b7\s*5/)
     for (const line of await folds(van).all()) expect(await brokenWords(line), 'no word is broken over two lines').toEqual([])
   })
 

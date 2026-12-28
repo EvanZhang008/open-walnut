@@ -315,10 +315,10 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     if (atListTop(root.current)) { was.current = null; setTurn((n) => n + 1); seenAll(); }
   }), [shown, root]);
   // Those he is done with that are out of his sight (none: all of them, his Clear all) are lines again; what he sees stays where it is.
-  const [turnedAway, turnAway] = useState(0);
+  const [turnedAway, turnAway] = useState(0), owes = useRef<ReadonlySet<string>>(new Set());
   const foldOut = useLeanCallback((ids?: readonly string[]) => {
-    const itemsNow = [...(root.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])], speaks = new Set(itemsNow.filter((x) => x.querySelector(MIC_AT_WORK)).map((x) => x.dataset.group ?? ''));
-    const gone = (id: string) => (!ids || ids.includes(id)) && !speaks.has(id), without = (s: ReadonlySet<string>) => (s.size ? new Set([...s].filter((id) => !gone(id))) : s);
+    const itemsNow = [...(root.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])], keeps = new Set([...owes.current, ...itemsNow.filter((x) => x.querySelector(MIC_AT_WORK)).map((x) => x.dataset.group ?? '')]);
+    const gone = (id: string) => (!ids || ids.includes(id)) && !keeps.has(id), without = (s: ReadonlySet<string>) => (s.size ? new Set([...s].filter((id) => !gone(id))) : s);
     for (const id of [...whole.current]) if (gone(id)) whole.current.delete(id);
     if (ids) {
       const box = scrollBoxOf(root.current), view = box?.getBoundingClientRect();
@@ -330,7 +330,9 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     turnAway((n) => n + 1);
   }, []);
   useEffect(() => onClearAll(() => foldOut()), [foldOut]);
-  const doneOpenNow = [...drawn, ...under].filter((c) => c.b && (c.read || greyed.has(c.id)) && (opened.has(c.id) || whole.current.has(c.id))).map((c) => c.id).join('\n');
+  // Words of his nobody answered are nothing he is done with: their line would not say so (2026-12-28).
+  owes.current = new Set([...drawn, ...under].filter((c) => c.his).map((c) => c.id));
+  const doneOpenNow = [...drawn, ...under].filter((c) => c.b && !c.his && (c.read || greyed.has(c.id)) && (opened.has(c.id) || whole.current.has(c.id))).map((c) => c.id).join('\n');
   useEffect(() => {
     if (!doneOpenNow || typeof IntersectionObserver === 'undefined') return undefined;
     const seen = new Set<string>();

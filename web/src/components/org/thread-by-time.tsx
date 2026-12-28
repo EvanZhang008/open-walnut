@@ -3,7 +3,7 @@
  * a task below among conversations too (an open card's is in its head: thread-time.css). Its own context, so the clock redraws the times
  * alone, never a row.
  */
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useRef } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { changedForHimAt } from '@open-walnut/thread-view';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -20,6 +20,17 @@ export const newVisit = (): TimeVisit => ({ opened: new Set(), drawn: new Set() 
 /** A card is in the Time view: its head says the time it stands at, and one he has read starts as its line each time he
  * comes to the view (thread-fold.tsx). Null in every other view. Apart from the clock, so a tick draws no card. */
 export const InTimeContext = createContext<TimeVisit | null>(null);
+
+/**
+ * The cards drawn since he came to the view they stand in (List, Tree, Time): each starts there as a new drawing (thread-fold.tsx), so
+ * nothing he opened before he left it is open when he is back (2026-12-28). Null in the view his list opened in, till he leaves it.
+ */
+export const DrawnSinceContext = createContext<Set<string> | null>(null);
+export function useDrawnSince(view: string): Set<string> | null {
+  const at = useRef<{ view: string; drawn: Set<string> | null }>({ view, drawn: null });
+  if (at.current.view !== view) at.current = { view, drawn: new Set() };
+  return at.current.drawn;
+}
 
 export function FoldedTime({ t, light = false }: { t: OrgThread; /** The lighter card's row: after its state, in every view. */ light?: boolean }) {
   const now = useContext(ByTimeContext);

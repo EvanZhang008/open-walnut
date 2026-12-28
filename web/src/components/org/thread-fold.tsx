@@ -42,7 +42,7 @@ import { foldHeld, readHeld } from './ack-stay';
 import { useKeysBelow } from './keys-below';
 import { useLightCard } from './light-card';
 import { cardFolds, isShown, noteShown, startAnew, useDrawnAnew, useDrawnOpen } from './drawn-open';
-import { InTimeContext } from './thread-by-time';
+import { DrawnSinceContext, InTimeContext } from './thread-by-time';
 import { treeBadgeOf, type HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
@@ -147,7 +147,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const stayHeld = useAckStaysOf((m) => foldHeld(m, t.id));
   const { unshow } = fold;
   // In the Time view what he opened is open for this visit only: a Show from before it, there or in another view, opens nothing.
-  const visit = useContext(InTimeContext);
+  const visit = useContext(InTimeContext), came = useContext(DrawnSinceContext);
   const [, drawShown] = useState(0);
   // With threads_keys_below, in any view, for the drawing he opened it in (drawn-open.ts): grey, it is its line again once out of his sight, after a reload, and at his Clear all.
   const stills = below && on && !treeRow && !place?.approval;
@@ -176,7 +176,8 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const still = below && !!id && !treeRow && !place?.approval;
   useDrawnOpen(still ? id : '');
   useDrawnAnew(still ? id : '', useLeanCallback(() => { visit?.opened.delete(t.id); drawShown((n) => n + 1); }, [visit, t.id]));
-  if (visit && still && !visit.drawn.has(id)) { visit.drawn.add(id); startAnew(id); }
+  const since = visit?.drawn ?? came;
+  if (since && still && !since.has(id)) { since.add(id); startAnew(id); }
   const drawnFolded = still ? cardFolds(id, byRule, !byDefault) : byRule;
   // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.
   // One pass settles it: `drawnFolded` reads `was` only in a turn that does not open the card.

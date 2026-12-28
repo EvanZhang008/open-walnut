@@ -5,7 +5,8 @@
  *  1. Clear all folds every one: opened by hand, by Expand all, handled just now.
  *  2. Handled in front of him, one only greys; once its card is out of his sight it is a line, and what he reads then stands still.
  *  3. Words he did not send keep the box they are in open, and that alone.
- *  4. A reload draws none open.
+ *  4. Another view of the list and back, and a reload, draw none open.
+ *  5. What he handled side by side in one Request is one line, his own words among it, and what he has not read stands with the words it answers.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -20,7 +21,7 @@ import { ago, cardBase, holdSweepMoment, threadsOf } from './thread-sweep-helper
 import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_organize', 'threads_request_response', 'threads_conversation_status', 'threads_ack_stays', 'threads_ack_clear', 'threads_fold_by_state', 'threads_box_input'])].filter((x) => x !== 'threads_light_card')
+const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_organize', 'threads_request_response', 'threads_conversation_status', 'threads_ack_stays', 'threads_ack_clear', 'threads_fold_by_state', 'threads_box_input', 'threads_time_view'])].filter((x) => x !== 'threads_light_card')
 const RUNS = [[1568, false], [390, false], [1568, true], [390, true]] as const
 const ID = (run: number, card: number) => `th-0fb${run}${card}0000000`
 const project = (run: number) => `Done plan ${run} ${STAMP}`, lead: string[] = []
@@ -33,8 +34,15 @@ const asked = (run: number, card: number, n: number, min: number, done: boolean)
   return { id: `tm-0fb${code}00000${n.toString(16)}0`, at: ago(min), text: `Please do job ${n}.`, asks: `Job ${n} of card ${card}`, via: 'chat', readsNothing: true, req: n, round: 'A', ...(done ? { readAt: ago(min - 2) } : {}),
     replies: [{ id: `rp-0fb${code}00000${n.toString(16)}`, name: 'A1', at: ago(min - 1), filedAt: ago(min - 1), kind: 'answer', from: 'answer', placed: true, text, ...(done ? { acted: { how: 'ack', at: ago(min - 2) } } : {}) }], answer: { text, at: ago(min - 1) } }
 }
+/** One Request he wrote in six times: what he handled over the last answer came in three boxes. */
+const side = (run: number) => ({ ...cardBase(STAMP, ID(run, 6), 'Side by side', 'answered', 90), messages: Array.from({ length: 6 }, (_, i) => {
+  const min = 80 - i * 10, done = i < 5, id = (n: number) => `tm-0fb${run}600000${n}0`
+  const said = (k: number) => ({ id: `rp-0fb${run}60000${i}${k}`, name: `A${i + 1}${k || ''}`, at: ago(min - 2 - k), filedAt: ago(min - 2 - k), kind: 'answer', from: 'answer', placed: true, text: `Reply ${i + 1}${k ? ` part ${k}` : ''}: ${'the tools are back in the shed. '.repeat(3)}`, ...(done ? { acted: { how: 'ack', at: ago(min - 6) } } : {}) })
+  return { id: id(i + 1), at: ago(min), text: `Follow-up ${i + 1}: please look at the shed again.`, via: 'chat', by: 'human', ownAnswer: true, req: i + 1, round: 'A', ...(i ? { sameAs: id(1) } : { asks: 'The shed' }), replies: i < 2 ? [] : i === 3 ? [said(0), said(1), said(2)] : [said(0)] }
+}) })
 /** Card 0: three handled Requests, two to read. The rest are what he scrolls to. */
-const cards = (run: number) => Array.from({ length: 6 }, (_, c) => ({ ...cardBase(STAMP, ID(run, c), c ? `Path ${c}` : 'Garden jobs', 'answered', 20 + c * 10), messages: Array.from({ length: c ? 3 : 5 }, (_x, i) => asked(run, c, i + 1, 60 + c * 10 - i * 3, !c && i < 3)) }))
+const cards = (run: number) => [side(run), ...garden(run)]
+const garden = (run: number) => Array.from({ length: 6 }, (_, c) => ({ ...cardBase(STAMP, ID(run, c), c ? `Path ${c}` : 'Garden jobs', 'answered', 20 + c * 10), messages: Array.from({ length: c ? 3 : 5 }, (_x, i) => asked(run, c, i + 1, 60 + c * 10 - i * 3, !c && i < 3)) }))
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(240_000)
@@ -123,11 +131,42 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await shot(page, card(page, run), `done-folds-${look.replace(' ', '-')}-words`)
     await second.locator('textarea').fill('')
 
+    // To Time and back to the List.
+    await expandAll(page, run, light)
+    expect((await jobs(page, run)).length).toBeGreaterThan(2)
+    await at(page, 'org-threads-view-time').click()
+    await framesDrawn(page, 20)
+    await at(page, 'org-threads-view-list').click()
+    await expect.poll(() => jobs(page, run), { message: 'he left the view and came back' }).toEqual(['5'])
+
     // 4. A reload.
     await expandAll(page, run, light)
     await page.reload()
     await expect(card(page, run)).toBeVisible({ timeout: 60_000 })
     await framesDrawn(page, 10)
     expect(await jobs(page, run), 'after a reload').toEqual(['5'])
+  })
+}
+
+for (const [run, [w, light]] of RUNS.entries()) {
+  const narrow = w < 500, look = `${w}${light ? ' lighter' : ''}`
+  test(`${look}: what he handled side by side in one Request is one line, his own words among it`, async ({ page }) => {
+    await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, [...FLAGS, ...(light ? ['threads_light_card'] : [])])
+    await openLead(page, project(run), ID(run, 6))
+    if (narrow) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
+    const one = card(page, run, 6), key = one.getByTestId(light ? 'org-request-earlier' : 'org-request-read')
+    await one.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 10)
+    const stands = () => one.locator('[data-message], [data-testid="org-request-response"]').evaluateAll((all) => all.flatMap((x) => /Follow-up \d|Reply \d(?: part \d)?/.exec(x.textContent ?? '')?.[0] ?? []))
+    await shot(page, one, `done-side-${look.replace(' ', '-')}`)
+    await expect(key).toHaveCount(1)
+    if (!light) expect(await key.evaluate((el) => el.getBoundingClientRect().top - el.closest('[data-testid="org-thread-entry"]')!.querySelector('.org-request-title')!.getBoundingClientRect().bottom), 'the line stands right under the name').toBeLessThanOrEqual(8)
+    expect(await stands()).toEqual(['Follow-up 6', 'Reply 6'])
+    await key.click()
+    await framesDrawn(page, 10)
+    await shot(page, one, `done-side-${look.replace(' ', '-')}-open`)
+    expect(await stands()).toEqual(['Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Reply 3', 'Follow-up 4', 'Reply 4', 'Reply 4 part 1', 'Reply 4 part 2', 'Follow-up 5', 'Reply 5', 'Follow-up 6', 'Reply 6'])
+    await key.click()
+    expect(await stands()).toEqual(['Follow-up 6', 'Reply 6'])
   })
 }
