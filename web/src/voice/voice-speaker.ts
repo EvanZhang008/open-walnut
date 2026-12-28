@@ -165,6 +165,8 @@ const STREAM_LEAD_S = 0.2;
 const STREAM_MAX_LEAD_S = 1.0;
 /** A stream still running that already outlasts its estimate is taken to have this much more to come. */
 const STREAM_MORE = 1.25;
+/** How long past a piece's end its end event may take before the audio clock is asked. */
+const END_GRACE_MS = 1_500;
 
 /** The voice is silent this long for a piece the server does not answer: the screen says why. */
 const WAITING_AFTER_MS = 800;
@@ -873,20 +875,47 @@ export class VoiceSpeaker {
     if (run !== this.run) return;
     decoded();
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {});
+    // Stopped or replaced while the context woke: this piece must not start beside the next answer.
+    if (run !== this.run) return;
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(this.answerOut);
     this.sources.add(source);
-    await new Promise<void>((resolve) => {
-      const done = () => { clearTimeout(watchdog); if (this.wake === done) this.wake = null; resolve(); };
-      const watchdog = setTimeout(done, buffer.duration * 1000 + 1500);
+    const now = this.ctx.currentTime;
+    if (this.playing) { this.playing.startedAt = now; this.playing.seconds = buffer.duration; this.playing.exact = true; this.playing.until = now + buffer.duration; }
+    const ended = this.ended(source, now + buffer.duration);
+    source.start();
+    this.sounds(0);
+    await ended;
+  }
+
+  /**
+   * Resolves once `source`, the piece's last sound, has ended (`until` on the audio clock), or `stop()` wakes it.
+   * A browser that never reports the end is waited out by the audio clock, never by the wall clock: a busy
+   * page's audio can run seconds late, and a next piece started then would sound over this one. A clock that
+   * stands still plays nothing: the piece is dropped, its sounds stopped so they never come back over a later one.
+   */
+  private ended(source: AudioBufferSourceNode, until: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const done = () => { clearTimeout(timer); this.sources.delete(source); if (this.wake === done) this.wake = null; resolve(); };
+      const wait = (stood = false) => {
+        const seen = this.ctx.currentTime;
+        timer = setTimeout(() => {
+          const now = this.ctx.currentTime;
+          // Looked at twice before it counts as standing still: a stall of a second or two is not the end.
+          if (now < until && (now > seen || !stood)) { wait(now === seen); return; }
+          for (const left of this.sources) {
+            try { left.stop(); } catch { /* already stopped */ }
+          }
+          this.sources.clear();
+          done();
+        }, Math.max(0, until - seen) * 1000 + END_GRACE_MS);
+      };
       this.wake = done;
       source.onended = done;
-      if (this.playing) { this.playing.startedAt = this.ctx.currentTime; this.playing.seconds = buffer.duration; this.playing.exact = true; this.playing.until = this.ctx.currentTime + buffer.duration; }
-      source.start();
-      this.sounds(0);
+      wait();
     });
-    this.sources.delete(source);
   }
 
   /** A streamed piece: each run of samples scheduled back to back as it arrives, through `out`. */
@@ -934,12 +963,7 @@ export class VoiceSpeaker {
     }
     const final = last;
     if (!final || !this.sources.has(final)) return !feed.failed;
-    await new Promise<void>((resolve) => {
-      const done = () => { clearTimeout(watchdog); if (this.wake === done) this.wake = null; resolve(); };
-      const watchdog = setTimeout(done, Math.max(0, at - this.ctx.currentTime) * 1000 + 1500);
-      this.wake = done;
-      final.onended = () => { this.sources.delete(final); done(); };
-    });
+    await this.ended(final, at);
     return !feed.failed;
   }
 

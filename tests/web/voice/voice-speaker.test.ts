@@ -490,6 +490,56 @@ describe('a streamed piece (the local voice, audio/L16)', () => {
     expect(speaker.outputLevel()).toBe(0)
   })
 
+  it.each(['a whole file', 'a stream'])('%s: on audio running late the next piece waits for the real end; a clock that stands still drops the piece, silenced', async (kind) => {
+    vi.useFakeTimers()
+    const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+    const done = vi.fn()
+    void speaker.enqueue(reply('One.', 'Two.')).then(done)
+    let length = 30
+    if (kind === 'a stream') {
+      const s = pcmStream()
+      s.push(1000)
+      s.end()
+      const feed = new PcmFeed(s.body, { rate: 1000, channels: 1 }, fetches[0]!.signal)
+      await feed.firstAudio
+      fetches[0]!.resolveWith(feed)
+      length = 1.2
+    } else fetches[0]!.resolve()
+    await tick(0)
+    fetches[1]!.resolve()
+    await tick(0)
+    expect(ctx.sources).toHaveLength(1)
+    // The wall clock is past the end, the audio clock half way there: it still sounds.
+    ctx.currentTime = length / 2
+    await tick(length * 1000 + 1500)
+    expect(ctx.sources).toHaveLength(1)
+    expect(ctx.sources[0]!.stopped).toBeFalsy()
+    // The clock moves no more: nothing sounds, so the reading goes on, and this piece never comes back.
+    await tick(length * 500 + 1500)
+    expect(ctx.sources).toHaveLength(1)
+    await tick(length * 500 + 1500)
+    expect(ctx.sources[0]!.stopped).toBe(true)
+    expect(ctx.sources).toHaveLength(2)
+    ctx.sources[1]!.onended?.()
+    await tick(0)
+    expect(done).toHaveBeenCalledWith('done')
+  })
+
+  it('stopped while the audio context wakes: the piece never starts beside the next answer', async () => {
+    let wake = () => {}
+    ctx.state = 'suspended'
+    ctx.resume = () => new Promise<void>((resolve) => { wake = () => { ctx.state = 'running'; resolve() } })
+    void speaker.enqueue(reply('One.'))
+    fetches[0]!.resolve()
+    await settle()
+    speaker.stop()
+    void speaker.enqueue(reply('Two.'))
+    wake()
+    fetches[1]!.resolve()
+    await settle()
+    expect(ctx.sources.filter((s) => s.started)).toHaveLength(1)
+  })
+
   it('a sample cut across two network chunks waits for its other half', async () => {
     void speaker.enqueue(reply('One.'))
     const s = pcmStream()
