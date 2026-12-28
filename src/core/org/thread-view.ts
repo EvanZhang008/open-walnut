@@ -35,7 +35,7 @@ import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
 import { joinedCardAt, newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
-import { answerOf, answerTo, cardSays } from './thread-said.js';
+import { markedAnswer, answerTo, cardSays } from './thread-said.js';
 // The card is the conversation (phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -542,14 +542,14 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
   while (i < t.messages.length) {
     const first = t.messages[i];
     let j = i + 1;
-    let answer = answerOf(first);
+    let answer = markedAnswer(first);
     // The same answer (one reply to two messages sent in a row), or the unanswered tail; or one reply
     // filed whole under one and in part under the other (one-reply.ts oneReplyOf): one exchange, its
     // answer the words that hold the other's, never the same words in two (2026-12-19, "only one").
     const joins = (m: M | undefined): boolean => {
       if (!m) return false;
-      if (sameAnswer(answer, answerOf(m))) return true;
-      const one = oneReplyOf(answer, answerOf(m), m.at);
+      if (sameAnswer(answer, markedAnswer(m))) return true;
+      const one = oneReplyOf(answer, markedAnswer(m), m.at);
       if (one) answer = one;
       return !!one;
     };
@@ -565,7 +565,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     const messages = t.messages.slice(i, j);
     // The message whose answer the exchange shows: one reply's words joined from a later message's
     // answer (oneReplyOf may pick it) are read by that message's record, never the first's.
-    const owner = answer && answer !== answerOf(first) ? messages.find((m) => sameAnswer(answerOf(m), answer)) ?? first : first;
+    const owner = answer && answer !== markedAnswer(first) ? messages.find((m) => sameAnswer(markedAnswer(m), answer)) ?? first : first;
     // On this card since: what he did here before it came never read it (joinedCardAt).
     const joined = joinedCardAt(owner);
     const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]) && reactsFrom[j]! > joined;

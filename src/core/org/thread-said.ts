@@ -22,7 +22,7 @@ export function answerTo(m: His): Said | undefined {
 }
 
 /** The same answer with the marks it carries (holding words, a hand-off, when it was filed), for a reader that hands it on or needs one of those. */
-export const answerOf = <A>(m: { answer?: A }): A | undefined => m.answer;
+export const markedAnswer = <A>(m: { answer?: A }): A | undefined => m.answer;
 
 /**
  * The words the card stands on: the node's newest summary of it, or the one the user wrote himself (`reply_by`, which a reader that wants the

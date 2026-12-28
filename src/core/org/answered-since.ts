@@ -27,7 +27,7 @@ import { asksAnswer, heldOpen, recordedAsks, waitsForAnswer, type HoldThread } f
 import { outdatesSummary, reachedAt, type StandingThread } from './thread-reply-standing.js';
 import { wordsOverOrigin } from './thread-words-over.js';
 import { HOST_MS, type Described } from './thread-reply-view.js';
-import { answerOf, cardSays } from './thread-said.js';
+import { markedAnswer, cardSays } from './thread-said.js';
 
 /** The states that are the node's own word that the result is in (working, pending, needs and new are not). */
 export const ANSWERED_SINCE_STATES: ReadonlySet<string> = new Set(['answered']);
@@ -85,7 +85,7 @@ function nodeSummaryAt(t: AnsweredSinceThread): string {
  */
 function summaryScope(t: AnsweredSinceThread, s: string): readonly SinceMessage[] | null {
   if (t.replyIs !== 'reply') return null;
-  const under = t.messages.filter((m) => !!m.answer?.part && writtenNear(answerOf(m)!, s));
+  const under = t.messages.filter((m) => !!m.answer?.part && writtenNear(markedAnswer(m)!, s));
   return under.length ? under : null;
 }
 
@@ -131,7 +131,7 @@ export function pastHeld(t: AnsweredSinceThread, held: SinceMessage, s: string):
   // queued while the turn ran read answered, and the Stop hook let the turn end).
   if (!held.answer) return true;
   const at = held.answer.at;
-  return !!at && (at <= s || !!scope) && !finishedAfter(answerOf(held), s);
+  return !!at && (at <= s || !!scope) && !finishedAfter(markedAnswer(held), s);
 }
 
 /**

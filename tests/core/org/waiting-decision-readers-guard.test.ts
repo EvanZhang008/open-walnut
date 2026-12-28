@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import { sitesIn, sourceFiles } from '../../helpers/source-sites.js'
+import { asStored } from '../../helpers/as-stored.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const CARD = String.raw`(?<![\w$.])(?:t|th|thread|card|row|asking|top|cur|\w+\.(?:thread|card|t))[?!]?\.`
@@ -19,7 +20,7 @@ const FIELD = new RegExp(`${CARD}(?:ask|options|needsAt)\\b(?!\\s*=[^=])`)
 
 export function questionReads(rel: string, source: string): number {
   if (!/OrgThread|ThreadLike|ReflectionThread/.test(source)) return 0
-  return sitesIn(rel, source, (code) => !code.startsWith('import ') && (WORDS.test(code) || FALLS.test(code) || (!rel.startsWith('src/core/org/') && FIELD.test(code)))).length
+  return sitesIn(rel, asStored(source), (code) => !code.startsWith('import ') && (WORDS.test(code) || FALLS.test(code) || (!rel.startsWith('src/core/org/') && FIELD.test(code)))).length
 }
 
 const LISTED: Readonly<Record<string, readonly [number, string]>> = {

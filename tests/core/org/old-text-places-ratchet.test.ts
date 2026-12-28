@@ -53,21 +53,22 @@ describe('the two old places of a node\'s words', () => {
     try {
       for (const at of ['.', 'web']) put(`${at}/tsconfig.json`, '{"compilerOptions":{"strict":true,"noLib":true,"types":[]},"include":["src"]}')
       put('web/src/none.ts', 'export {}')
-      put('src/core/org/thread-said.ts', `export const answerOf = <A>(m: { answer?: A }): A | undefined => m.answer
+      put('src/core/org/thread-said.ts', `export const markedAnswer = <A>(m: { answer?: A }): A | undefined => m.answer
 export const answerTo = (m: { answer?: { text: string; at: string } }): { text: string } | undefined => m.answer`)
-      put('src/card.ts', `import { answerOf, answerTo } from './core/org/thread-said.js'
+      put('src/card.ts', `import { markedAnswer, answerTo } from './core/org/thread-said.js'
 interface Card { title: string; reply?: string; replyAt?: string; messages: Msg[] }
 interface Msg { id: string; answer?: { text: string; at: string; interim?: boolean } }
 declare function keep(a: { text: string } | undefined): void
 declare function when(a: { at: string } | undefined): void
 export const words = (t: Card, m: Msg) => [t.reply, m.answer?.text]
 export const whole = (m: Msg) => { const a = m.answer; keep(m.answer); return a }
+export const kept = (m: Msg) => { let a: Msg['answer']; a = m.answer; return [a, m['answer']] }
 export const marks = (m: Msg) => [m.answer?.at, m.answer?.interim, !m.answer, m.answer ? 1 : 0]
 export const timed = (m: Msg) => when(m.answer)
-export const asked = (m: Msg) => { keep(answerOf(m)); return answerTo(m)?.text }`)
+export const asked = (m: Msg) => { keep(markedAnswer(m)); return answerTo(m)?.text }`)
       const is = oldTextPlaces(dir)
-      expect(is.places).toEqual({ 'src/card.ts': { summary_read: 1, answer_read: 3 } })
-      expect(is.lines['src/card.ts answer_read']).toEqual([6, 7, 7])
+      expect(is.places).toEqual({ 'src/card.ts': { summary_read: 1, answer_read: 5 } })
+      expect(is.lines['src/card.ts answer_read']).toEqual([6, 7, 7, 8, 8])
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 })

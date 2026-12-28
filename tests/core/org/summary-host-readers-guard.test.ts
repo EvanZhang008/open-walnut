@@ -14,9 +14,10 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { asStored } from '../../helpers/as-stored.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
-const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+const code = (f: string) => asStored(fs.readFileSync(path.join(ROOT, f), 'utf8'))
 function files(dir: string): string[] {
   const out: string[] = []
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {

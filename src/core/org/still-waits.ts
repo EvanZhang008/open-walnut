@@ -16,7 +16,7 @@ import { hasOwnAnswer, waitsForAnswer, type HoldAnswer, type HoldThread } from '
 import { reachedAt, summaryReplyAt } from './thread-reply-standing.js';
 import { flat, splitEarlier } from './thread-reply-view.js';
 import { ownResult } from './thread-words-over.js';
-import { answerOf, answerTo, cardSays } from './thread-said.js';
+import { markedAnswer, answerTo, cardSays } from './thread-said.js';
 
 interface Message { at?: string; arrivedAt?: string; answer?: HoldAnswer }
 type Marked = Omit<HoldThread, 'messages'> & { messages: ReadonlyArray<Message & { id: string; readAt?: string }> };
@@ -51,7 +51,7 @@ function summaryResultAt(t: HoldThread, since: string): string | undefined {
  */
 export function stillWaits(t: HoldThread, m: Message): boolean {
   if (!waitsForAnswer(t, m)) return false;
-  const a = answerOf(m);
+  const a = markedAnswer(m);
   if (a?.handedTo !== undefined) return true;
   const since = a ? a.at : m.at ? reachedAt({ at: m.at, arrivedAt: m.arrivedAt }) : undefined;
   if (!since) return true;

@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { propOf, sendCalls, topLevel, type SendCall } from '../../helpers/send-call-scan.js'
 import { blankComments } from '../../helpers/source-literals.js'
+import { asStored } from '../../helpers/as-stored.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 function walk(dir: string, out: string[] = []): string[] {
@@ -91,7 +92,7 @@ const timesItsOwn = (c: { text: string; words: string; passes: boolean }) =>
 describe('his reading time of a summary goes through summaryReadText', () => {
   const files = [...walk('src/core/org'), ...walk('src/web'), ...walk('web/src')]
     .filter((f) => !/browser-v1\.ts$|host-exec\.ts$/.test(f))
-    .map((file) => ({ file, src: fs.readFileSync(path.join(ROOT, file), 'utf8') }))
+    .map((file) => ({ file, src: asStored(fs.readFileSync(path.join(ROOT, file), 'utf8')) }))
   const { names, calls } = readingCalls(files)
 
   it('the reading-time functions are found from the source: readMsFor and every pass-through to it', () => {

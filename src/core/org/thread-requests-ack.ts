@@ -25,7 +25,7 @@ import { sameEnd } from './one-reply.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm } from './thread-text-stands.js';
 import type { NamedReply } from './thread-requests-write.js';
-import { answerOf, answerTo } from './thread-said.js';
+import { markedAnswer, answerTo } from './thread-said.js';
 
 /** One named reply as read: its box (thread-requests.ts replyBox), the reply, the old entry to read with it, or why there is none. */
 export interface NamedRead {
@@ -72,7 +72,7 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
     const mine = new Set(r.messageIds);
     const m = t.messages.find((y) => mine.has(y.id) && y.answer?.at === x.at);
     if (!m) return { n, box, reply: x, code: 'no_message' };
-    const held = heldForHisAct(answerOf(m));
+    const held = heldForHisAct(markedAnswer(m));
     const one = reads.answer(m.id, x.at);
     return one.ok ? { n, box, reply: x, seen: { id: m.id, at: x.at }, ...(held ? { held } : {}) } : { n, box, reply: x, code: one.code, ...(held ? { held } : {}) };
   });

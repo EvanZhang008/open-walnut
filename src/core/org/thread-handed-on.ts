@@ -38,7 +38,7 @@
  */
 import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadPatch } from './threads-model.js';
 import { isInterim, waitsForAnswer } from './thread-answer-facts.js';
-import { answerOf } from './thread-said.js';
+import { markedAnswer } from './thread-said.js';
 
 /** Messages remembered, at most (the oldest go first). */
 const MESSAGES_MAX = 5000;
@@ -187,7 +187,7 @@ export function heldAfterHandOff(t: OrgThread, ids: ReadonlySet<string>, tasks: 
   const asked = [...new Set(asks.filter(Boolean))].slice(0, HANDED_TO_MAX);
   let hit = false;
   const messages = t.messages.map((m) => {
-    const a = answerOf(m);
+    const a = markedAnswer(m);
     if (!ids.has(m.id) || !a || a.judged || isInterim(m) || !holdsHandOff(t, m, a, to)) return m;
     hit = true;
     return { ...m, answer: { ...a, interim: true as const, handedTo: to, ...(asked.length ? { handedAsks: asked } : {}) } };

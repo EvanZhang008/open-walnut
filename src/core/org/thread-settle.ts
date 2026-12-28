@@ -106,7 +106,7 @@ function endsAsking(text: string): boolean {
  * thanks on it is filed (threads-model.ts actOnAnswered): a thanks to a question answers it, so the node gets its turn. Pure.
  */
 export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
-  const last = [...t.messages].reverse().find((m) => m.answer), newest = last && answerTo(last);
+  const last = [...t.messages].reverse().find((m) => !!m.answer), newest = last && answerTo(last);
   return endsAsking(cardSays(t)?.text ?? '') || (!!newest && endsAsking(newest.text));
 }
 

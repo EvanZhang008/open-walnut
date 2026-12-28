@@ -36,7 +36,7 @@
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { keptReadsSwitch } from './thread-kept.js';
 import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
-import { answerOf, answerTo } from './thread-said.js';
+import { markedAnswer, answerTo } from './thread-said.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
 /** A message of his as the fill rule reads it. */
@@ -79,7 +79,7 @@ export const SAME_REQUEST_MS = 2 * 60_000;
  * A message of his with no answer at all is never replaced. Pure.
  */
 export function holdReplaced(t: HoldThread, m: { answer?: HoldAnswer }): boolean {
-  const a = answerOf(m);
+  const a = markedAnswer(m);
   if (!a?.at || (!isInterim(m) && a.handedTo === undefined)) return false;
   if (handedResultIn(t, a)) return true;
   if (t.state !== 'answered' || !t.lineState) return false;
@@ -103,7 +103,7 @@ export function recordedAsks(a: { handedAsks?: readonly string[]; handedAsksFoun
 
 /** The words under his message `m` handed it to a task: when they came (`at`), and when that task was done (`settledAt`), if it is. Pure. */
 export function handOffOf(m: { answer?: HoldAnswer }): { at: string; settledAt?: string } | null {
-  const a = answerOf(m);
+  const a = markedAnswer(m);
   return a?.interim && a.handedTo !== undefined ? { at: a.at ?? '', ...(a.handedSettledAt ? { settledAt: a.handedSettledAt } : {}) } : null;
 }
 

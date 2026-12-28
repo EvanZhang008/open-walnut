@@ -13,8 +13,8 @@ import { dirname, join, relative, resolve } from 'node:path'
 
 const ROOT = resolve(__dirname, '../..')
 const WEB = join(ROOT, 'web')
-/** Server files reached on 2026-12-23: 319. Raise it only for files the console really shares. */
-const CEILING = 347
+/** Server files reached on 2026-12-23: 319. Raise it only for files the console really shares. (348 with thread-said.ts, 2026-12-28: the shared card view asks it.) */
+const CEILING = 348
 /** Shared files that import a server builtin and cannot be split, with why. Empty: none is needed. */
 const ALLOWED: Record<string, string> = {}
 

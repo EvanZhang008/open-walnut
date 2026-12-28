@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { asStored } from '../../helpers/as-stored.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 function walk(dir: string, out: string[] = []): string[] {
@@ -24,7 +25,7 @@ function walk(dir: string, out: string[] = []): string[] {
 const THREAD_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|web\/src\/components\/org\/)/
 const FILES = [...walk('src'), ...walk('web/src')].filter((f) => THREAD_CODE.test(f))
 /** Comments out, line breaks kept. */
-const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+const code = (f: string) => asStored(fs.readFileSync(path.join(ROOT, f), 'utf8'))
   .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ''))
   .replace(/^\s*\/\/.*$/gm, '')
 
@@ -58,6 +59,7 @@ function readers(): Map<string, boolean> {
 const NOT_OWED: Record<string, string> = {
   'web/src/components/org/request-each.ts > eachOf': 'which message of his keeps the drawn words in its old place for an answer, holding words too, to ask the thread whether he read them (exchangesOf known); whether that message is over is the server\'s word (Status5.boxes)',
   'src/core/org/reply-card-saw.ts > sawMessage': 'a message with any answer was seen by the node (holding words are proof it read it), unless its CLI took the line after that turn ended (queuedUnread)',
+  'src/core/org/still-waits.ts > nodeWroteSince': 'the held fact is asked in the same condition (`interim === true`), of the message whose words are then compared: only holding words count there',
   'src/core/org/thread-merge-keeps.ts > textsOf': 'every text a card holds, before and after a merge, so a copied one is found; it decides nothing about his being owed one',
   'src/core/org/thread-take-back.ts > decisionBack': 'the same as wordsTakenBack: any answer under his words means they were read, so nothing is put back',
   'src/core/org/thread-take-back.ts > wordsTakenBack': 'whether anything was written under his words: any answer, holding or not, means they were read, so they are never marked taken back',
