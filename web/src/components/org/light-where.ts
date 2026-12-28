@@ -57,7 +57,7 @@ export function whereIn(root: HTMLElement): Where | null | undefined {
 export interface Waiting { request: Element | null; count: Record<AskKind, number>; first: HTMLElement; kind: AskKind }
 
 /** What of `card` waits for him, by Request, down the card. */
-export function waitingIn(card: HTMLElement): Waiting[] {
+export function waitsByRequest(card: HTMLElement): Waiting[] {
   const all = (['decide', 'read'] as const).flatMap((kind) => asksIn(card, kind).map((el) => ({ kind, el })))
     .sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   const by = new Map<Element | null, Waiting>();

@@ -53,6 +53,8 @@
 /* Under a field whose words did not go (NotSentRow.tsx). */
 .light-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
 .org-thread-follow .light-failed > .org-thread-error { margin: 0 4px 0 0; }
+/* In a decision's group the field has a place by number (actions/ask-card.css): this one is after it, in the options' edge. */
+.thread-light .light-choices .light-failed { order: 5; margin: 2px 12px 8px; }
 
 /* What the line opens: a Request a row, its name and what he did, and opened there on a grey of its own. */
 .org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests > .light-handled { margin-top: 8px; padding: 4px 0 0; border-top: 1px solid var(--border); }

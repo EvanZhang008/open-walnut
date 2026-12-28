@@ -5,7 +5,7 @@
 import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { waitingIn, whereIn } = await import('../../web/src/components/org/light-where')
+const { waitsByRequest, whereIn } = await import('../../web/src/components/org/light-where')
 type Box = [top: number, bottom: number]
 /** One card in a list whose bar ends at 100 in a view of 1000 px; every box is where the case puts it, and `hit` is what stands at the bar. */
 function page(at: { card: Box; head: Box; request: Box; title: Box; bar?: string; hit?: string }) {
@@ -39,6 +39,6 @@ describe('whereIn', () => {
     page(deep)
     const card = document.getElementById('card')!
     // Their order down the card is the browser walk's to see: linkedom compares places by depth alone.
-    expect(waitingIn(card).map((w) => [w.request?.id ?? null, w.count, w.first.id]).sort()).toEqual([[null, { decide: 1, read: 0 }, 'asks'], ['request', { decide: 0, read: 2 }, 'words']])
+    expect(waitsByRequest(card).map((w) => [w.request?.id ?? null, w.count, w.first.id]).sort()).toEqual([[null, { decide: 1, read: 0 }, 'asks'], ['request', { decide: 0, read: 2 }, 'words']])
   })
 })

@@ -16,7 +16,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
 import { sweepDecideWords, sweepReadWords } from '../../../../src/core/org/thread-sweep';
 import { landOn } from './light-bar-land';
-import { requestWords, waitingIn, whereIn, type Where } from './light-where';
+import { requestWords, waitsByRequest, whereIn, type Where } from './light-where';
 import { listBarOf } from './thread-focus';
 import { BAR_LINE_ON } from './thread-list-bar-model';
 import type { LightBar } from './useLightBar';
@@ -58,10 +58,10 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
     };
     return [
       { key: 'top', label: 'Top of this card', onSelect: top },
-      ...waitingIn(at).map(({ request, count, first, kind }, i) => {
+      ...waitsByRequest(at).map(({ request, count, first, kind }, i) => {
         const name = (request && requestWords(request)) || (kind === 'decide' ? 'The question' : 'Update');
         const waits = [count.decide ? sweepDecideWords(count.decide) : '', count.read ? sweepReadWords(count.read) : ''].filter(Boolean).join(' \u00b7 ');
-        return { key: `${i}`, label: <span className="thread-light-where-row"><span title={name}>{name}</span> <small>{waits}</small></span>, onSelect: () => land(at, first, kind) };
+        return { key: `${i}`, label: <span className="thread-light-where-row"><span>{name}</span> <small>{waits}</small></span>, onSelect: () => land(at, first, kind) };
       }),
     ];
   };

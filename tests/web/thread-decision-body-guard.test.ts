@@ -215,7 +215,8 @@ describe('every decision is one box: its question, description, choices and own 
     expect(fnBody(boxesSrc, 'BoxesGround')).toMatch(/b\.kind === 'decision'\s*\?\s*<DecisionRow /)
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/\{over\}<DecisionBox /)
     // Its foot's time is when it was put to him; `asked` is his own message's time (2026-12-24: a decision asked 30 minutes ago showed when he wrote).
-    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{!\(b\.saidAt \?\? b\.at\) \? undefined : light \? <LightTime at=\{b\.saidAt \?\? b\.at\} now=\{now\} \/> : clock\(b\.saidAt \?\? b\.at, now\)\}/)
+    // One he put aside on the lighter card says until when in its status, the one time in that row.
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{!\(b\.saidAt \?\? b\.at\) \|\| \(light && !answered && snooze\?\.waits\) \? undefined : light \? <LightTime at=\{b\.saidAt \?\? b\.at\} now=\{now\} \/> : clock\(b\.saidAt \?\? b\.at, now\)\}/)
     expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)
     // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).
     expect(body).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
@@ -278,7 +279,7 @@ describe('every decision is one box: its question, description, choices and own 
       // Its options (ThreadOptions draws AskOptions) and its field (FollowUp).
       DecisionChoices: [
         read(`${ORG_DIR}/ask-options.tsx`).match(/<div className=\{`([\w-]+)\$\{[^\n]*data-testid=\{testId\}>/)?.[1] ?? '(none)',
-        fnBody(answer, 'FollowUp').match(/<div className=\{`([\w-]+)\$\{/)?.[1] ?? '(none)',
+        fnBody(answer, 'FollowUp').match(/<div (?:ref=\{root\} )?className=\{`([\w-]+)\$\{/)?.[1] ?? '(none)',
       ],
       ThreadLetterAnswer: [read(`${ORG_DIR}/ThreadLetterAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-letter"/)?.[1] ?? '(none)'],
       ThreadChoiceAnswer: [read(`${ORG_DIR}/ThreadChoiceAnswer.tsx`).match(/<div className="([\w-]+)" data-testid="org-thread-choice"/)?.[1] ?? '(none)'],
@@ -290,6 +291,9 @@ describe('every decision is one box: its question, description, choices and own 
         for (const root of roots[c]!) expect(flat.has(root), `${kind}: ${c}'s wrapper .${root} is flattened into the answer row`).toBe(true)
       }
     }
+    // The wrapper laid out as nothing, what stands under its field is placed by number too: on the lighter card "Not sent" stood over the field (2026-12-28).
+    expect(fnBody(answer, 'FollowUp')).toMatch(/<NotSentRow /)
+    expect(read('web/src/styles/thread-light-foot.css')).toMatch(/\.thread-light \.light-choices \.light-failed \{ order: 5;/)
     // In that row an option is a row of its own and the field takes its own line under them.
     expect(css).toMatch(/\.ask-card-answer \.org-answer-options \.btn,\s*\.ask-card-answer \.org-answer-check \{\s*flex: 1 1 100%;/)
     expect(css).toMatch(/\.ask-card-answer \.org-answer-words \{ order: 3; flex: 1 1 240px;/)
