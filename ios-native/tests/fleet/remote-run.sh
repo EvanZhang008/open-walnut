@@ -58,7 +58,7 @@ CAN_START=0; QUEUE_NAME=can-start
 if [ "${1:-}" = --can-start ]; then CAN_START=1; RUN_DIR=""; MODE=can-start; shift
 else RUN_DIR=${1:?run dir}; MODE=${2:?mode}; shift 2
 fi
-VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""; RUNNER=0; FLEET_LOOK=0
+VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""; RUNNER=0; FLEET_LOOK=0; FLEET_LOOK_AWAY=0
 while [ $# -gt 0 ]; do
   case $1 in
     --video) VIDEO=1 ;;
@@ -184,7 +184,7 @@ if [ "$RUNNER" = 0 ]; then
     [ -z "$PLACE" ] || echo "remote-run: lane $FLEET_LENT_LANE of this Mac's simulator queue: $PLACE" >&2
   fi
   # Only on a lent lane: its governor is what ends the run when the person is back.
-  if [ "$FLEET_LOOK" = 1 ] && [ -n "$FLEET_LENT_LANE" ] && [ -z "$ASKED_UDID" ] && fleet_away; then MAX_LOAD=$(awk -v m="$MAX_LOAD" 'BEGIN { print (m > 6) ? m : 6 }'); fi
+  if [ "$FLEET_LOOK" = 1 ] && [ -n "$FLEET_LENT_LANE" ] && [ -z "$ASKED_UDID" ] && fleet_away; then FLEET_LOOK_AWAY=1; MAX_LOAD=$(awk -v m="$MAX_LOAD" 'BEGIN { print (m > 6) ? m : 6 }'); fi
   # The load line is our own work's share of the load (scripts/lib/own-load.sh): processes we
   # neither own nor can stop (a call app, security agents) held it at 40 to 80 for hours.
   OWN_LOAD_NOTE=

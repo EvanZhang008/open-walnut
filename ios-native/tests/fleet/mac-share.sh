@@ -200,15 +200,22 @@ fleet_idle_pct() {
 
 # fleet_mem: "<pressure level> <swap used MB> <swap total MB> <compressor MB>", nothing when the
 # pressure level cannot be read.
+# With FLEET_LOOK_AWAY=1 (a look run on the lent lane with nobody at the Mac) a fifth field follows: the
+# pages swapped in and out a second, when they can be read.
 fleet_mem() {
-  local pl sw comp
+  local pl sw comp a b
   pl=$(/usr/sbin/sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)
   case $pl in ''|*[!0-9]*) return 0 ;; esac
   sw=$(/usr/sbin/sysctl -n vm.swapusage 2>/dev/null | awk '{ gsub(/M/, ""); printf "%d %d", $6, $3 }')
   comp=$(/usr/bin/vm_stat 2>/dev/null | awk '/page size of/ { for (i = 1; i <= NF; i++) if ($i == "of") ps = $(i + 1) }
     /occupied by compressor/ { v = $NF; sub(/\./, "", v); c = v } END { printf "%d", c * ps / 1048576 }')
+  if [ "${FLEET_LOOK_AWAY:-0}" = 1 ]; then
+    a=$(fleet_swaps); sleep 2; b=$(fleet_swaps)
+    case $a/$b in /*|*/|*[!0-9/]*) ;; *) [ "$b" -lt "$a" ] || comp="${comp:-0} $(( (b - a) / 2 ))" ;; esac
+  fi
   printf '%s %s %s\n' "$pl" "${sw:-0 0}" "${comp:-0}"
 }
+fleet_swaps() { /usr/bin/vm_stat 2>/dev/null | awk '/^Swapins|^Swapouts/ { v = $NF; sub(/\./, "", v); s += v; n++ } END { if (n == 2) printf "%.0f", s }'; }
 
 # fleet_cpu_busy IDLE LOAD1 CPUS MIN_IDLE MAX_LOAD [MEM]: prints why the Mac is too busy for a run,
 # nothing when it has room. The rule of lane B's machine-gate.sh (2026-11-08, the Operations VP: free
@@ -221,7 +228,12 @@ fleet_cpu_busy() {
   awk -v i="$1" -v l="$2" -v c="$3" -v mi="$4" -v ml="$5" -v m="${6:-}" 'BEGIN {
     if (c < 1) c = 1
     if (l / c > ml) { printf "load %s on %d CPUs is over %s per CPU\n", l, c, ml; exit }
-    if (split(m, x, " ") == 4 && (x[1] >= 2 || x[4] >= 14336 || (x[3] > 0 && x[2] * 100 >= 80 * x[3] && x[4] >= 10240))) {
+    n = split(m, x, " ")
+    # Nobody here: the pressure level and paging, never the size of the compressor or how full the swap file
+    # is, since cold pages of idle apps sit in both for days. machine-gate.sh lets the run in and ends it by
+    # the same rule (2026-12-28: a run went back after its boot at pressure level 1 with nothing paging).
+    if (n == 5 && x[1] < 2 && x[5] >= 1000) { printf "memory is tight (%d pages are swapped a second)\n", x[5]; exit }
+    if ((n == 5 && x[1] >= 2) || n == 4 && (x[1] >= 2 || x[4] >= 14336 || (x[3] > 0 && x[2] * 100 >= 80 * x[3] && x[4] >= 10240))) {
       printf "memory is tight (pressure level %d, swap %d/%dMB, compressor %dMB)\n", x[1], x[2], x[3], x[4]; exit }
     if (i != "" && i + 0 < mi + 0) printf "only %d%% of the CPU is idle (%.1f of %d cores), under %s%%\n", i, i * c / 100, c, mi
   }'

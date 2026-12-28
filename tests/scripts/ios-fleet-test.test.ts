@@ -1288,6 +1288,11 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(busy('90', '1', '14', '25', '2', '2 0 0 0')).toBe('memory is tight (pressure level 2, swap 0/0MB, compressor 0MB)')
     expect(busy('90', '1', '14', '25', '2', '1 0 0 14336')).toContain('memory is tight')
     expect(busy('90', '1', '14', '25', '2', '1 900 1000 10240')).toContain('memory is tight')
+    // A fifth field: a look run with nobody at the Mac goes by the pressure level and paging (2026-12-28).
+    expect(busy('90', '1', '14', '25', '2', '1 6001 7168 13228 999')).toBe('')
+    expect(busy('90', '1', '14', '25', '2', '1 6001 7168 13228 1000')).toBe('memory is tight (1000 pages are swapped a second)')
+    expect(busy('90', '1', '14', '25', '2', '2 0 0 0 0')).toBe('memory is tight (pressure level 2, swap 0/0MB, compressor 0MB)')
+    expect(fs.readFileSync(REMOTE, 'utf8')).toMatch(/&& fleet_away; then FLEET_LOOK_AWAY=1; MAX_LOAD=/)
     expect(busy('90', '1', '14', '25', '2', '1 900 1000 9000')).toBe('')
     // An idle share or a memory reading that could not be read does not block.
     expect(busy('', '10', '14', '25', '2', '')).toBe('')
