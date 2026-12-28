@@ -15,7 +15,6 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-one-answe
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
-import { sessionsReadForTesting } from '../../../src/core/org/reply-queued.js'
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
@@ -25,8 +24,6 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
-import { askOnTurnReply } from '../../../src/core/org/ask-on-reply.js'
-import { opTurn, writtenByTurn } from '../../../src/core/org/turn-wrote.js'
 import * as store from '../../../src/core/org/threads-store.js'
 
 const START = Date.now()
@@ -140,60 +137,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         await says('Stony, yes.', 'continues="#2"', 1)
         expect(await kept()).toEqual([['It is shut.'], ['Stony, yes.']])
         expect(await left()).toEqual({ wait: [], read: 1 })
-      })
-    })
-
-    // The same for the two other ways the agent answers there: by thread_update while its turn runs, and by a line that asks him.
-    describe.each([['the writer\'s', 'writer'], ['the holder\'s', 'holder']] as const)('a line still in %s queue holds no', (_q, queue) => {
-      const lines = (said?: string): Line[] => [{ req: 1, min: 30, text: 'How deep is the near bed?', ...(said ? { said } : {}) }, { req: 1, min: 5, text: 'And is it stony?', queue }]
-      it.each([['after a line that has its answer', 'Yes, by the wall.'], ['after a line that waits', undefined]] as const)('thread_update reply, %s', async (_what, said) => {
-        await card(...lines(said))
-        const by = `task:${writer}` as const, source = { sid: sidOf('writer'), host: 'test' }
-        await writtenByTurn(opTurn(source as never, 'thread_update', 'op-bed-1'), () => store.patchThread(holder, T, { reply: 'It is two feet deep.', state: 'answered' } as never, by, source as never))
-        expect(await kept()).toEqual([[...(said ? [said] : []), 'It is two feet deep.'], []])
-        expect(await left()).toEqual({ wait: [2], read: 1 })
-      })
-
-      it('words of a write that names no turn', async () => {
-        await card(...lines())
-        await store.patchThread(holder, T, { reply: 'It is two feet deep.', state: 'answered' } as never, `task:${writer}`)
-        expect(await kept()).toEqual([['It is two feet deep.'], []])
-        expect((await left()).wait).toEqual([2])
-      })
-
-      it('the same with 60 other sessions waiting on other cards: none of them is looked at', async () => {
-        const looks = async (others: number) => {
-          await card(...lines())
-          for (let i = 0; i < others; i++) await enqueueMessage(`sid-other-${n}-${i}`, composeHinted(lines()[1]!.text, { before: [renderHintBlock('threads', 'filed under thread th-0000000bedff "Another bed"')], after: [] }), { sentBy: 'person' } as never)
-          const before = sessionsReadForTesting()
-          await store.patchThread(holder, T, { reply: 'It is two feet deep.', state: 'answered' } as never, `task:${writer}`)
-          expect(await kept()).toEqual([['It is two feet deep.'], []])
-          return sessionsReadForTesting() - before
-        }
-        const alone = await looks(0)
-        expect(alone).toBeGreaterThan(0)
-        resetCache()
-        expect(await looks(60)).toBe(alone)
-      })
-
-      // The question of the turn's status report stands on the reply of that turn, written after the end and by no turn's door.
-      it.runIf(own)('question of the status report, put on the reply of its turn', async () => {
-        await card(...lines())
-        const source = { sid: sidOf('writer'), host: 'test' }, since = ago(3)
-        await writtenByTurn(opTurn(source as never, 'thread_update', 'op-bed-2'), () => store.patchThread(holder, T, { reply: 'It is two feet deep.', state: 'answered' } as never, `task:${writer}`, source as never))
-        const report = { state: 'needs', ask_id: 'ask-0000be01', ask: 'Dig the near bed deeper?', ask_thread: T, ask_kind: 'choice', ask_options: [{ label: 'Dig' }, { label: 'Leave it' }], ask_own: { kind: 'user_own', why: 'It is his bed' } }
-        expect(await askOnTurnReply({ taskId: writer, sid: source.sid, report: report as never, turn: { since, endedMs: Date.now() } as never, scope: undefined })).toBe(T)
-        expect((await now()).messages.map((m) => ((m as unknown as { replies?: Array<{ kind: string }> }).replies ?? []).map((r) => r.kind))).toEqual([['ask'], []])
-        expect((await left()).wait).toContain(2)
-      })
-
-      it.each([['after a line that has its answer', 'Yes, by the wall.'], ['after a line that waits', undefined]] as const)('decision, %s', async (_what, said) => {
-        await card(...lines(said))
-        const reply = `<walnut-card open="${T}"/>\nShall I dig the near bed deeper?\n<walnut-card thread="${T}" state="needs" continues="#1" ask="Shall I dig the near bed deeper?" options="Dig; Leave it" kind="user_own" why="It is his bed"/>`, at = ago(1)
-        await applyReplyCards({ task: { id: writer, title: 'Beds', threads_on: true } as never, sessionId: sidOf('writer'), reply, replies: [reply], endedAt: at, turn: { after: ago(3), upTo: at } as never } as never)
-        const asks = (await now()).messages.map((m) => ((m as unknown as { replies?: Array<{ kind: string }> }).replies ?? []).filter((r) => r.kind === 'ask').length)
-        expect(asks).toEqual([1, 0])
-        expect((await left()).wait).toContain(2)
       })
     })
 

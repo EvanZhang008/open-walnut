@@ -36,9 +36,8 @@
 import { ROW_BEFORE_MS, rowMatches } from './thread-answer-rows.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { inReplyTurn, QUEUED_IDS_MAX, type ReplyTurn } from './thread-question.js';
-import { ALL_THREADS, heldOnHost, rowsHeldOnHosts } from './host-held-lines.js';
+import { ALL_THREADS, heldOnHost } from './host-held-lines.js';
 import { judgingHostOf } from '../sessions/judge-of.js';
-import type { QueuedMessage } from '../session-message-queue.js';
 
 /**
  * A line of his still in a session's queue: the row's id, the session, his words (Walnut's hints
@@ -73,49 +72,30 @@ export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
  * Never throws (the leader's queue unread: nothing is known to wait there).
  */
 export async function queuedLines(sessionId: string, opts: { trace?: string } = {}): Promise<Map<string, QueuedLine[]>> {
-  const out = heldLinesOf(sessionId, opts.trace);
+  const out = new Map<string, QueuedLine[]>();
+  const host = judgingHostOf(sessionId);
+  if (host) for (const [thread, lines] of heldOnHost(sessionId, host, opts.trace)) out.set(thread, [...lines]);
   try {
-    const [{ getQueue }, read] = await Promise.all([import('../session-message-queue.js'), rowReaders()]);
-    // The runner's word before the rows: a row it has just let go is not in the queue read after.
-    const word = read.wordOf(sessionId);
-    addRows(out, sessionId, await getQueue(sessionId), read, word, opts.trace);
+    const [{ getQueue }, { parseHinted }, { queueKeyOf }, { awaitedRowIds, vouchedTakenRowIds }, { takenSinceEnd }] = await Promise.all([
+      import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'), import('../../providers/lines-taken-since.js'),
+    ]);
+    const written = awaitedRowIds(sessionId);
+    const vouched = vouchedTakenRowIds(sessionId);
+    const rows = await getQueue(sessionId);
+    // Read after the queue: a line taken meanwhile is here. A host's lines are its copy's to say (above).
+    const later = new Map((host ? [] : takenSinceEnd(sessionId, opts.trace)).map((r) => [r.id, r]));
+    for (const row of [...rows.filter((r) => !later.has(r.id)), ...later.values()]) {
+      const parsed = parseHinted(row.message);
+      const id = queueKeyOf(parsed.hints);
+      if (id === undefined) continue;
+      const lines = out.get(id) ?? [];
+      const taken = !later.has(row.id) && row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
+      const unsure = !taken && !later.has(row.id) && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
+      if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}), ...(unsure ? { unsure: true as const } : {}), ...(later.has(row.id) ? { later: true as const } : {}) });
+      out.set(id, lines);
+    }
   } catch { /* unread: nothing is known to wait */ }
   return out;
-}
-
-/** What a host still holds of `sessionId`, by thread. */
-function heldLinesOf(sessionId: string, trace?: string): Map<string, QueuedLine[]> {
-  const host = judgingHostOf(sessionId);
-  return new Map(host ? [...heldOnHost(sessionId, host, trace)].map(([thread, lines]) => [thread, [...lines]]) : []);
-}
-
-/** What reads a queue row, loaded once: its hints, and the runner's word on it. */
-async function rowReaders() {
-  const [{ parseHinted }, { queueKeyOf }, { awaitedRowIds, vouchedTakenRowIds }, { takenSinceEnd }] = await Promise.all([
-    import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'), import('../../providers/lines-taken-since.js'),
-  ]);
-  return { parseHinted, queueKeyOf, takenSinceEnd, wordOf: (sid: string) => ({ written: awaitedRowIds(sid), vouched: vouchedTakenRowIds(sid) }) };
-}
-
-let sessionsRead = 0;
-/** Tests only: how many times a session's queue rows were read. */
-export const sessionsReadForTesting = (): number => sessionsRead;
-
-/** The lines `rows` of `sessionId`'s queue are, added to `out` by thread (queuedLines). */
-function addRows(out: Map<string, QueuedLine[]>, sessionId: string, rows: readonly QueuedMessage[], read: Awaited<ReturnType<typeof rowReaders>>, { written, vouched }: { written: Set<string>; vouched: Set<string> }, trace?: string): void {
-  sessionsRead++;
-  // Read after the queue: a line taken meanwhile is here. A host's lines are its copy's to say (heldLinesOf).
-  const later = new Map((judgingHostOf(sessionId) ? [] : read.takenSinceEnd(sessionId, trace)).map((r) => [r.id, r]));
-  for (const row of [...rows.filter((r) => !later.has(r.id)), ...later.values()]) {
-    const parsed = read.parseHinted(row.message);
-    const id = read.queueKeyOf(parsed.hints);
-    if (id === undefined) continue;
-    const lines = out.get(id) ?? [];
-    const taken = !later.has(row.id) && row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
-    const unsure = !taken && !later.has(row.id) && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
-    if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}), ...(unsure ? { unsure: true as const } : {}), ...(later.has(row.id) ? { later: true as const } : {}) });
-    out.set(id, lines);
-  }
 }
 
 /**
@@ -293,63 +273,15 @@ export function notRead(queued: QueuedLines): { unread: (t: OrgThread, m: Thread
 }
 
 /**
- * The lines of his that wait on `threads`: those in the queue of each session a message there with no answer went to, and of
- * the `writer` whose turn answers there, when one is known (`own`: its queue as the turn's end saw it).
+ * The lines of his that wait on a card another task holds, for a turn of `writer` that answers there: those in its own queue
+ * (`trace`: as its end said), and those in the queue of each session a message there with no answer went to.
  */
-export async function queuedOnCards(threads: ReadonlyArray<Pick<OrgThread, 'messages'>>, writer?: string, how: { own?: QueuedLines | undefined } = {}): Promise<QueuedLines> {
+export async function queuedOnCard(t: Pick<OrgThread, 'messages'>, writer: string, trace?: string): Promise<QueuedLines> {
   const out = new Map<string, QueuedLine[]>();
-  if (writer) addLines(out, how.own ?? await queuedLines(writer));
-  for (const sid of new Set(threads.flatMap((t) => t.messages.flatMap((m) => (m.sid && !m.answer ? [m.sid] : []))))) if (sid !== writer) addLines(out, await queuedLines(sid));
-  return out;
-}
-
-const addLines = (out: Map<string, QueuedLine[]>, lines: QueuedLines): void => { for (const [thread, more] of lines) out.set(thread, [...(out.get(thread) ?? []), ...more]); };
-
-/**
- * What a write asks (threads-store.ts mutateThreads): which messages of the threads it writes wait on a line, by id, the
- * `writer` as in queuedOnCards. Everything is loaded here, before the threads are read, and only the sessions whose lines can
- * be on them are looked at then: a write never costs one look per session with a row (review-core, 2026-12-28: 80 ms at 300).
- */
-export async function waitingForWrite(writer?: string, how: { own?: QueuedLines | undefined } = {}): Promise<(threads: readonly OrgThread[]) => ReadonlySet<string>> {
-  const own = writer ? how.own ?? await queuedLines(writer) : undefined;
-  let look: ((sid: string, out: Map<string, QueuedLine[]>) => void) | undefined;
-  let queues: Readonly<Record<string, readonly QueuedMessage[]>> = {};
-  try {
-    const [{ queuesNow }, read] = await Promise.all([import('../session-message-queue.js'), rowReaders()]);
-    queues = await queuesNow();
-    look = (sid, out) => addRows(out, sid, queues[sid] ?? [], read, read.wordOf(sid));
-  } catch { /* unread: nothing is known to wait there */ }
-  return (threads) => {
-    const out = new Map<string, QueuedLine[]>();
-    if (own) addLines(out, own);
-    for (const sid of sessionsOn(threads, queues)) {
-      if (sid === writer) continue;
-      const lines = heldLinesOf(sid);
-      look?.(sid, lines);
-      addLines(out, lines);
-    }
-    return linesWaitingOn(threads, out);
-  };
-}
-
-/** The sessions with a row (in line, or held on a host) that can be a message of `threads` with no answer: the one it went to, the one that holds its row, and for a message that names no session any whose row names its thread. Pure. */
-function sessionsOn(threads: readonly OrgThread[], queues: Readonly<Record<string, readonly QueuedMessage[]>>): string[] {
-  const rows: Array<[string, readonly Pick<QueuedMessage, 'id' | 'message'>[]]> = [...Object.entries(queues), ...rowsHeldOnHosts()];
-  if (!rows.some(([, own]) => own.length)) return [];
-  const sids = new Set<string>(), keys = new Set<string>(), noSid = new Set<string>();
-  for (const t of threads) for (const m of t.messages) {
-    if (m.answer) continue;
-    if (m.sid) sids.add(m.sid); else noSid.add(t.id);
-    if (m.key) keys.add(m.key);
-    if (m.delivery?.queued) keys.add(m.delivery.queued);
+  for (const sid of new Set([writer, ...t.messages.flatMap((m) => (m.sid && !m.answer ? [m.sid] : []))])) {
+    for (const [thread, lines] of await queuedLines(sid, sid === writer && trace !== undefined ? { trace } : {})) out.set(thread, [...(out.get(thread) ?? []), ...lines]);
   }
-  return [...new Set(rows.filter(([sid, own]) => own.length && (sids.has(sid) || own.some((r) => keys.has(r.id) || [...noSid].some((id) => r.message.includes(id))))).map(([sid]) => sid))];
-}
-
-/** The messages of `threads` certainly waiting on a line of `queued`, by id: what a write of a turn's files nothing under (thread-requests-edit.ts withLinesWaiting). Pure. */
-export function linesWaitingOn(threads: readonly OrgThread[], queued: QueuedLines): ReadonlySet<string> {
-  const { unread } = notRead(queued);
-  return new Set(queued.size ? threads.flatMap((t) => t.messages.filter((m) => unread(t, m)).map((m) => m.id)) : []);
+  return out;
 }
 
 export type QueueFate = 'taken' | 'waiting' | 'unsure';

@@ -396,8 +396,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
   share a number: a reply is stored under the one it answers, and one that names none under the last the
   node had read (never the first of the number; every reply went there until 2026-12-23), and that one reply answers
   the older lines too (2026-12-27). A line still in a session's queue at the turn's end was not read: it waits, on the
-  writer's own card and on another task's and whichever way the agent writes (`thread-requests-edit.ts`
-  `unreadByNode`, asked in every write step: `threads-store.ts` `mutateThreads`). Where his questions each need an
+  writer's own card and on another task's (`reply-queued.ts` `notRead`, `queuedOnCard`). Where his questions each need an
   answer in their own Request (`ownAnswer`), one that names none (a `thread_update` never does) goes by what waits
   (`unnamed-answer.ts`, 2026-12-26): one Request, and it is its answer, however old the question; several, and it answers none
   of them (`noAnswer`, kept under his newest). One out with a task is left out while another waits. A decision goes by
