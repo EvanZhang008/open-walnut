@@ -247,6 +247,11 @@ message on agent `general`).
 - A sound over the answer stops it at once. When its take holds no words (a cough, a car, wind) the
   answer goes on from the start of its sentence and the session is told of no cut
   (`VoiceModeController+ReadOn.swift`), in front as well.
+- With no link, hands-free listens on and says that what was said is sent when the link is back
+  (`VoiceModeController+LostLink.swift`). Then each waiting take is heard once more and the words go out as
+  one message, older first. Discard, Retry, Cancel, turning voice mode off and 10 minutes end the wait: the
+  take stays with **Retry**. A voice request caught on a network the phone left is asked again on the new
+  one (`Core/LinkWatch.swift`).
 - iOS's voice reads at the speed set for voice mode on the server (`tts.speed`), asked for as each answer
   comes (`Core/VoiceSpeed.swift`). Below 0.83 iOS's compact voices were not heard to slow any more.
 - No simulator shows iOS's own part: a locked phone's microphone, a call, real earphones.

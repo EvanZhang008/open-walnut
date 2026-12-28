@@ -171,6 +171,9 @@ final class VoiceRecorder: NSObject {
     @ObservationIgnored var leavesNoWordsToThem = false
     /// Asked before an automatic drain takes the recorder: not while its owner opens the microphone.
     @ObservationIgnored var mayDrain: (() -> Bool)?
+    /// Takes the owner hears again itself (voice mode's, that wait for the link): no automatic drain
+    /// takes them, or their words would come twice.
+    @ObservationIgnored var isWaitedFor: ((_ id: String) -> Bool)?
     /// An automatic drain came to its end, with words or without.
     @ObservationIgnored var onDrainEnded: (() -> Void)?
 
@@ -526,11 +529,16 @@ final class VoiceRecorder: NSObject {
     /// mode listens on instead of pausing on it.
     private(set) var lastTakeHadNoWords = false
 
+    /// The last take asked about got no answer at all: the link was down or died under it. A server
+    /// that answered with an error (its Mac asleep, a 503) is not this.
+    private(set) var lastTakeLostTheLink = false
+
     /// `ahead`: the take's words when they were heard already (`VoiceHearAhead`), asked once its
     /// file is complete; nil from it and the take is transcribed whole.
     func stopAndTranscribe(ahead: ((URL) async -> String?)? = nil) async -> String? {
         guard state == .recording, let url = fileURL, let id = recordingID else { return nil }
         lastTakeHadNoWords = false
+        lastTakeLostTheLink = false
         stopCapture()
         state = .transcribing
         var words: String?
@@ -588,6 +596,9 @@ final class VoiceRecorder: NSObject {
             return await withCheckedContinuation { settleWaiters.append($0) }
         }
     }
+
+    /// Ends the upload or transcription that is out; the take is kept.
+    func endTranscription() { transcriptionTask?.cancel() }
 
     /// Every Send waiting on the transcription in flight hears how it ended.
     private func settle(_ outcome: SendFinish) {
@@ -706,6 +717,7 @@ final class VoiceRecorder: NSObject {
     /// but only with the human back in the loop.
     func ownsForAutomaticDrain(_ recording: VoiceRecordingStore.Recording) -> Bool {
         if leavesNoWordsToThem, recording.verdicts > 0 { return false }
+        if isWaitedFor?(recording.id) == true { return false }
         guard let takeSurface = recording.surface else { return ownsOrphanTakes }
         return !surface.isEmpty && takeSurface == surface
     }
@@ -776,6 +788,7 @@ final class VoiceRecorder: NSObject {
         userInitiated: Bool = true, includeRetired: Bool = false, only: String? = nil, now: Date = Date()
     ) async -> String? {
         guard canStart else { return nil }
+        lastTakeLostTheLink = false
         let live = recordingID
         var recs = await VoicePendingScans.shared.pending(in: store)
         // Nor while a take is being opened: ending this would end that take's state under it.
@@ -990,6 +1003,7 @@ final class VoiceRecorder: NSObject {
     private func transcribeOne(
         url: URL, id: String, trigger: AttemptTrigger = .liveTake
     ) async -> TranscribeOutcome {
+        lastTakeLostTheLink = false
         do {
             guard let recording = store.recording(id: id) else {
                 throw VoiceRecordingStore.StoreError.recordingMissing
@@ -1075,6 +1089,7 @@ final class VoiceRecorder: NSObject {
             return .text(trimmed)
         } catch let error as APIError {
             if error.isCancelled { return noteCancelled(id: id, trigger: trigger) }
+            if case .network = error { lastTakeLostTheLink = true }
             return note(
                 VoiceRetryPlan.classify(error), id: id,
                 message: error.localizedDescription,
@@ -1084,6 +1099,7 @@ final class VoiceRecorder: NSObject {
         } catch is CancellationError {
             return noteCancelled(id: id, trigger: trigger)
         } catch {
+            lastTakeLostTheLink = (error as NSError).domain == NSURLErrorDomain
             return note(
                 VoiceRetryPlan.classify(error), id: id,
                 message: (error as NSError).localizedDescription,

@@ -140,22 +140,26 @@ extension VoiceModeController {
     /// Words did not go out, or could not be heard. In front the page says so and waits for a tap; with
     /// Walnut left nobody sees it, so it is said, and it listens on. The words are kept either way.
     func waitForTheirTap(said words: String? = nil) {
-        guard !isAppActive(), goesOnAway else {
-            listensOnItsOwn = false
-            return
-        }
+        if !sayFromBehind(Self.notSentLine, chinese: Self.notSentLineChinese, said: words) { listensOnItsOwn = false }
+    }
+
+    /// Says `line` and listens on, in the language of `words` or of the last answer. False with Walnut
+    /// in front, where the page says it.
+    func sayFromBehind(_ line: String, chinese: String, said words: String? = nil) -> Bool {
+        guard !isAppActive(), goesOnAway else { return false }
         // With no network and wind on the microphone, not after every gust.
         guard Date() >= troubleSaidAgainFrom else {
             resumeIfQuiet()
-            return
+            return true
         }
         troubleSaidAgainFrom = Date().addingTimeInterval(Self.troubleApart)
         let language = SpokenText.language(of: words ?? lastAnswer?.text ?? "")
-        let line = SpokenText.isChinese(language) ? Self.notSentLineChinese : Self.notSentLine
         speakingSoon = true
         Task {
-            await speaker.speak(line, language: language, id: "needs-answer-not-sent-\(UUID().uuidString)")
+            await speaker.speak(SpokenText.isChinese(language) ? chinese : line, language: language,
+                                id: "needs-answer-not-sent-\(UUID().uuidString)")
             followSpeaking()
         }
+        return true
     }
 }

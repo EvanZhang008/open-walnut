@@ -185,6 +185,9 @@ struct VoiceRecordingStore {
         var durationSeconds: Double? = nil
         var serverID: String? = nil
         var archiveOrigin: String? = nil
+        /// The surface the server knows it by when it moved since (`moveUnsent`): the server refuses the
+        /// rest of a take whose surface changed.
+        var archiveSurface: String? = nil
         var archiveStorage: String? = nil
         /// "saved" only after a durable server acknowledgement.
         var archiveState: String? = nil
@@ -357,7 +360,12 @@ struct VoiceRecordingStore {
     /// What was said on `surface` and not sent belongs to `other` now: a conversation got its session.
     /// `takes`: those that wait with Retry.
     func moveUnsent(_ takes: [Recording], from surface: String, to other: String) {
-        for take in takes where take.surface == surface { try? update(id: take.id) { $0.surface = other } }
+        for take in takes where take.surface == surface {
+            try? update(id: take.id) {
+                $0.archiveSurface = $0.archiveSurface ?? $0.surface
+                $0.surface = other
+            }
+        }
         guard let words = unsentWords(surface: surface) else { return }
         addUnsentWords(words, surface: other)
         keepUnsentWords(nil, surface: surface)
@@ -407,6 +415,9 @@ struct VoiceRecordingStore {
             return .granted
         }
     }
+
+    /// Some box is uploading kept takes now.
+    static var isDraining: Bool { gate.withLock { $0.owner != nil } }
 
     /// Release the claim. Ignores a mismatched owner so a late release can never
     /// free somebody else's claim.

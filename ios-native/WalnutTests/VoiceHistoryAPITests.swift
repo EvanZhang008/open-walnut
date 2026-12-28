@@ -1,4 +1,5 @@
 import CryptoKit
+import os
 import XCTest
 @testable import Walnut
 
@@ -54,6 +55,48 @@ final class VoiceHistoryAPITests: XCTestCase {
         XCTAssertEqual(repeated.text, result.text)
         let finalPage = try await api.voiceHistory()
         XCTAssertEqual(finalPage.recordings.count, 1)
+    }
+
+    /// Keeps what it was sent, and refuses it.
+    private final class Refuses: URLProtocol {
+        private static let last = OSAllocatedUnfairLock(initialState: Data())
+        static var body: String { String(decoding: last.withLock { $0 }, as: UTF8.self) }
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            var body = Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                var buffer = [UInt8](repeating: 0, count: 65_536)
+                while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[0..<n]) }
+                stream.close()
+            }
+            Self.last.withLock { [body] in $0 = body }
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"error":{"code":"conflict","message":"conflict"}}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
+    }
+
+    /// The server refuses the rest of a take whose surface changed: one that moved to its session's
+    /// surface keeps the one it was first sent with, there alone.
+    func testATakeThatMovedIsUploadedUnderItsFirstSurface() async throws {
+        let store = VoiceRecordingStore(baseDir: directory)
+        let id = UUID().uuidString
+        let url = store.newRecordingURL(id: id)
+        try Data([1, 2, 3]).write(to: url)
+        XCTAssertTrue(store.preserve(id: id, reason: "recorded", surface: "voice:first"))
+        for (from, to) in [("voice:first", "voice:second"), ("voice:second", "voice:third")] {
+            store.moveUnsent([try XCTUnwrap(store.recording(id: id))], from: from, to: to)
+        }
+        let moved = try XCTUnwrap(VoiceRecordingStore(baseDir: directory).recording(id: id))
+        XCTAssertEqual(moved.surface, "voice:third")
+        XCTAssertEqual(moved.archiveSurface, "voice:first")
+        // Not the demo's address: its own protocol would answer first (`tearDown` puts it back).
+        AppConfig.processServerURLOverride = URL(string: "https://walnut.invalid")
+        _ = try? await WalnutAPI(protocolClasses: [Refuses.self]).archiveVoice(audioURL: url, recording: moved)
+        XCTAssertTrue(Refuses.body.contains(#""surface":"voice:first""#), Refuses.body)
     }
 
     func testLocalAndRemoteHistoryMergeWithoutLosingTranscriptOnlyRows() throws {

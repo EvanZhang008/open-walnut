@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 /// Sends what Talk to Walnut kept as soon as the phone is back on a network,
 /// while Walnut runs: the person should not have to open the list and tap
@@ -7,18 +6,14 @@ import Network
 @MainActor
 final class TalkNetworkWatch {
     static let shared = TalkNetworkWatch()
-    private var monitor: NWPathMonitor?
+    private var following: UUID?
     private var wasUp: Bool?
 
-    func start() {
-        guard monitor == nil else { return }
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { path in
-            let up = path.status == .satisfied
-            Task { @MainActor in TalkNetworkWatch.shared.pathChanged(up: up) }
-        }
-        monitor.start(queue: DispatchQueue(label: "dev.openwalnut.talk-path", qos: .utility))
-        self.monitor = monitor
+    func start(link: LinkWatch = .shared) {
+        guard following == nil else { return }
+        // The link may have been read before: that is the baseline then.
+        wasUp = link.path?.isUp
+        following = link.follow { [weak self] path, _ in self?.pathChanged(up: path.isUp) }
     }
 
     /// Only a change from down to up resends; the first reading is a baseline.

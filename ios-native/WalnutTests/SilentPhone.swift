@@ -36,6 +36,17 @@ final class SilentPhone {
     /// What the server hears in each take, in turn; then always the same.
     var hears: [String] = []
     var cuts: [String] = []
+    /// How many of the next takes get no answer from the server.
+    var loses = 0
+    /// How long the server takes to hear a take.
+    var hearsAfter: Duration = .zero
+    /// A message to the session stays on its way.
+    var holdsSends = false
+    /// The phone's network as the test says it: up when voice mode begins.
+    let link = LinkWatch(monitors: false)
+    static let wifi = LinkWatch.Path(isUp: true, uses: "wifi/en0")
+    static let cellular = LinkWatch.Path(isUp: true, uses: "cellular/pdp_ip0")
+    static let noLink = LinkWatch.Path(isUp: false, uses: "")
     private(set) var voice: VoiceModeController!
 
     init(store: VoiceRecordingStore) {
@@ -48,12 +59,20 @@ final class SilentPhone {
             reportCut: { [weak self] in self?.cuts.append($0) }
         ) { [weak self] words in
             guard let self else { return false }
+            while self.holdsSends { try? await Task.sleep(for: .milliseconds(10)) }
             if self.delivers { self.sent.append(words) }
             return self.delivers
         }
         voice.card = card
+        voice.link = link
+        link.pathChanged(Self.wifi)
         recorder.uploadOverride = { [weak self] data in
             self?.takes.append(data)
+            if let self, self.loses > 0 {
+                self.loses -= 1
+                throw URLError(.networkConnectionLost)
+            }
+            if let after = self?.hearsAfter, after > .zero { try await Task.sleep(for: after) }
             guard let self, !self.hears.isEmpty else { return "turn on the lights" }
             return self.hears.removeFirst()
         }

@@ -57,8 +57,19 @@ extension WalnutAPI {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
-        let (data, response) = try await perform(request, retrySafe: retrySafe)
+        let (data, response) = try await performVoice(request, retrySafe: retrySafe)
         return try Self.decode(T.self, data: data, response: response)
+    }
+
+    /// What may be asked twice (each of these goes by the recording's id) does not wait out its
+    /// timeout on a network the phone has left.
+    private func performVoice(_ request: URLRequest, retrySafe: Bool) async throws -> (Data, URLResponse) {
+        guard retrySafe else { return try await perform(request) }
+        return try await LinkWatch.shared.redoing { again in
+            // A connection kept open over the network it left would hold this one up too.
+            if again { await urlSession.flush() }
+            return try await perform(request, retrySafe: true)
+        }
     }
 
     func transcribeVoice(
@@ -121,7 +132,7 @@ extension WalnutAPI {
             let _: VoiceArchiveRecord = try await voiceRequest(
                 "POST", path + "/chunks",
                 body: Chunk(index: count, audio: encoded, format: recording.format,
-                            createdAt: createdAt, surface: recording.surface,
+                            createdAt: createdAt, surface: recording.archiveSurface ?? recording.surface,
                             durationSeconds: recording.durationSeconds),
                 timeout: 30, retrySafe: true, origin: origin
             )

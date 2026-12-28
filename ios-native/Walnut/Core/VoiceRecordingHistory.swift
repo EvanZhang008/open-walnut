@@ -17,6 +17,7 @@ extension VoiceRecordingStore {
         var durationSeconds: Double?
         var serverID: String?
         var archiveOrigin: String?
+        var archiveSurface: String?
         var archiveStorage: String?
         var archiveState: String?
         var primarySaved: Bool?
@@ -43,6 +44,7 @@ extension VoiceRecordingStore {
             durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
             serverID = try c.decodeIfPresent(String.self, forKey: .serverID)
             archiveOrigin = try c.decodeIfPresent(String.self, forKey: .archiveOrigin)
+            archiveSurface = try c.decodeIfPresent(String.self, forKey: .archiveSurface)
             archiveStorage = try c.decodeIfPresent(String.self, forKey: .archiveStorage)
             archiveState = try c.decodeIfPresent(String.self, forKey: .archiveState)
             primarySaved = try c.decodeIfPresent(Bool.self, forKey: .primarySaved)
@@ -231,7 +233,7 @@ extension VoiceRecordingStore {
             lastErrorKind: side?.lastErrorKind.flatMap(VoiceRetryPlan.FailureKind.init(rawValue:)),
             lastAttemptAt: side?.lastAttemptAt, transcript: side?.transcript,
             durationSeconds: side?.durationSeconds, serverID: side?.serverID,
-            archiveOrigin: side?.archiveOrigin, archiveStorage: side?.archiveStorage, archiveState: side?.archiveState, primarySaved: side?.primarySaved,
+            archiveOrigin: side?.archiveOrigin, archiveSurface: side?.archiveSurface, archiveStorage: side?.archiveStorage, archiveState: side?.archiveState, primarySaved: side?.primarySaved,
             backupError: side?.backupError, audioAvailable: audio != nil
         )
     }

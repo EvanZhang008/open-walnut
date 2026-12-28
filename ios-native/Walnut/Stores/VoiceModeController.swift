@@ -124,6 +124,19 @@ final class VoiceModeController {
     @ObservationIgnored var handedOver = false
     /// The draft of the box voice mode closes over: words not sent go there then, where they are seen.
     @ObservationIgnored var closesInto: String?
+    /// Takes whose words wait for the link, oldest first (VoiceModeController+LostLink.swift).
+    @ObservationIgnored var lostTakes: [LostTake] = []
+    @ObservationIgnored var linkWait: Task<Void, Never>?
+    /// Goes up when the person takes the waiting takes over: what is being heard then is not sent.
+    @ObservationIgnored var lostTakesRound = 0
+    @ObservationIgnored var hearsLostTakes = false
+    /// How long hearing them again may keep the person from talking.
+    @ObservationIgnored var lostHearingLimit: TimeInterval = 60
+    /// Messages on their way to the session.
+    @ObservationIgnored var sendsOut = 0
+    @ObservationIgnored var link = LinkWatch.shared
+    /// How long after a failure a link that never went down is tried again.
+    @ObservationIgnored var linkRetryAfter: TimeInterval = 5
     /// Retry is out: nothing starts to listen under it.
     @ObservationIgnored var retrying = false
     /// `shutDown` ran.
@@ -297,6 +310,7 @@ final class VoiceModeController {
         }
         self.recorder.leavesNoWordsToThem = true
         self.recorder.mayDrain = { [weak self] in self.map { !$0.startingTake && !$0.retrying } ?? true }
+        self.recorder.isWaitedFor = { [weak self] id in self?.lostTakes.contains { $0.id == id } ?? false }
         self.recorder.onDrainEnded = { [weak self] in self?.resumeIfQuiet() }
         self.recorder.onDrainedText = show
         self.recorder.onAutoStopText = show
@@ -365,6 +379,7 @@ final class VoiceModeController {
     /// Drop the take in progress.
     func cancelTake() {
         if handsFree {
+            forgetLostTakes()
             discardTake()
             listensOnItsOwn = false
             return
@@ -382,6 +397,7 @@ final class VoiceModeController {
             let stillLevel = detector.stillLevelDB
             let heldASound = takeRoseOverRoom || takePreRoll >= Self.bargeInPreRoll
             let takeID = recorder.liveTakeID
+            let ended = Date()
             stopMonitor()
             // No more drafts: the engine is the take's own now. Its words stay shown.
             liveWords.freeze()
@@ -409,6 +425,8 @@ final class VoiceModeController {
                     return
                 }
                 cutHeldAnswer()
+                if handsFree, !isClosed, recorder.lastTakeLostTheLink, let takeID,
+                   waitForTheLink(LostTake(id: takeID, ended: ended, paused: pausesIfEmpty, over: over)) { return }
                 // The recorder's own sentence says why.
                 keptNote = nil
                 if handsFree { waitForTheirTap() }
@@ -418,21 +436,32 @@ final class VoiceModeController {
             liveWords.clear()
             noteHeard(text, over: over)
             cutHeldAnswer()
-            // "Stop." alone over an answer did its work as the voice stopped: no message for the session.
-            if over != nil, stopsOnAPhrase(), StopPhrase.matches(text) {
-                AppLog.info("voice-mode", "only asked the voice to stop", [:])
+            if onlyAskedToStop(text, over: over) {
                 listenOnAfterTheCut()
                 return
             }
-            await deliver(text, pausesIfEmpty: pausesIfEmpty)
+            guard let words = await afterLostTakes(text) else { return }
+            await deliver(words, pausesIfEmpty: pausesIfEmpty)
         }
     }
 
-    /// A take held nothing to send: listen on. An answer the person cut off while it is still
-    /// written is awaited no more (words sent during it end that turn, `streamTurnSentDuring`).
+    /// "Stop." alone over an answer did its work as the voice stopped: no message for the session.
+    func onlyAskedToStop(_ text: String, over: String?) -> Bool {
+        guard over != nil, stopsOnAPhrase(), StopPhrase.matches(text) else { return false }
+        AppLog.info("voice-mode", "only asked the voice to stop", [:])
+        return true
+    }
+
+    /// A take held nothing to send: listen on.
     private func listenOnAfterTheCut() {
-        if let turn = streamTurn, turn.cut, !turn.over { awaitingAnswer = false }
+        awaitNoMoreOfTheCut()
         resumeIfQuiet()
+    }
+
+    /// An answer the person cut off while it is still written is awaited no more (words sent during it
+    /// end that turn, `streamTurnSentDuring`).
+    func awaitNoMoreOfTheCut() {
+        if let turn = streamTurn, turn.cut, !turn.over { awaitingAnswer = false }
     }
 
     /// A saved take the person retried from the notice rows.
@@ -457,6 +486,8 @@ final class VoiceModeController {
         saveUnsent()
         awaitingAnswer = true
         sawTurnSinceSend = false
+        sendsOut += 1
+        defer { sendsOut -= 1 }
         let sent = await withBackgroundTime("voice-send") {
             await awaitPendingCut()
             streamTurnSentDuring()
@@ -596,6 +627,12 @@ final class VoiceModeController {
     /// Voice mode is closing: silence, and no take left running.
     func shutDown() {
         provisionalTimer?.cancel()
+        forgetLostTakes()
+        if hearsLostTakes {
+            // Whoever hears them now holds the words and says where they go: not in two places.
+            sending = nil
+            saveUnsent()
+        }
         // Kept with Retry in the chat's box, unless hands-free heard nothing at all in it (a tap that
         // opened it says nothing of that).
         if handsFree {

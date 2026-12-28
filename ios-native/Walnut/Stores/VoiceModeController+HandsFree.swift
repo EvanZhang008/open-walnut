@@ -27,6 +27,8 @@ extension VoiceModeController {
     func begin() {
         guard handsFree else { return }
         listensOnItsOwn = true
+        // Known before anything is lost to it.
+        link.start()
         // Before the microphone: iOS keeps one open with Walnut left only under a card that shows.
         putUpCard()
         VoiceSpeed.learn()
@@ -79,6 +81,7 @@ extension VoiceModeController {
     /// Listen now, as a tap of the mic does (after Stop).
     func listenNow() {
         listensOnItsOwn = true
+        forgetPausesOfLostTakes()
         // Not a take the person opened to talk: an answer still coming is read over it.
         Task { await startTake(fromTap: true, byPerson: false) }
     }
@@ -108,6 +111,7 @@ extension VoiceModeController {
                 listensOnItsOwn = false
             }
         case .idle:
+            forgetPausesOfLostTakes()
             listensOnItsOwn = true
             isQuiet = false
             noteCut()
@@ -125,6 +129,7 @@ extension VoiceModeController {
         guard handsFree, recorder.state == .idle, !startingTake, speaker.isSpeaking,
               isPresent, !pausedForAway else { return }
         listensOnItsOwn = true
+        forgetPausesOfLostTakes()
         holdAnswer()
         speakingFollow?.cancel()
         speakingSoon = false

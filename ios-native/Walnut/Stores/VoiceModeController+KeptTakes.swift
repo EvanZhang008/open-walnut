@@ -28,7 +28,7 @@ extension VoiceModeController {
         return takeRan >= Self.keepsTakeAfter
     }
 
-    private var takeRan: TimeInterval { takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0 }
+    var takeRan: TimeInterval { takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0 }
 
     /// The take may hold words: the detector heard speech, or the person opened it.
     var takeMayHoldWords: Bool { detector.hasSpeech || takeFromTap }
@@ -113,6 +113,8 @@ extension VoiceModeController {
     /// and it waits for a tap with the reason on screen.
     func retryKept(includeRetired: Bool = false) async {
         guard !retrying, !isClosed else { return }
+        // Every kept take goes with this tap, those that waited for the link too.
+        forgetLostTakes()
         retrying = true
         // The microphone may be opening for the next take: that one makes way too.
         let deadline = Date().addingTimeInterval(3)
@@ -136,6 +138,7 @@ extension VoiceModeController {
 
     /// The first words started a session: what was said before them and not sent waits there.
     func handOver(to sessionID: String) async {
+        await releaseLostTakes()
         // The words that started it are sent: they do not go along.
         sending = nil
         saveUnsent()
