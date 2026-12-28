@@ -16,7 +16,7 @@
  *                                     X-Walnut-Tts-Speed (the speed it is heard at: `tts.speed`, read at every piece)
  *   POST /sessions/:id/voice/cut { heard }
  *                                   → { ok: true }: the person cut the reading of this session's answer short
- *   POST /sessions/:id/voice/aside { text, userUuid }
+ *   POST /sessions/:id/voice/aside { text, messageId | userUuid }
  *                                   → { words } | { words: null, why }: what the session says now to a voice message it cannot
  *                                     read before its running step ends (an experiment: src/core/sessions/voice-aside.ts)
  *
@@ -321,19 +321,19 @@ voiceV1Router.post('/sessions/:id/voice/cut', async (req: Request, res: Response
 voiceV1Router.post('/sessions/:id/voice/aside', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const sessionId = String(req.params.id ?? '')
-    const { text, userUuid } = (req.body ?? {}) as { text?: unknown; userUuid?: unknown }
+    const { text, userUuid, messageId = userUuid } = (req.body ?? {}) as { text?: unknown; userUuid?: unknown; messageId?: unknown }
     if (!SID_RE.test(sessionId)) { sendError(res, 400, 'bad_request', 'Invalid session id'); return }
     if (typeof text !== 'string' || !text.trim() || text.length > VOICE_CUT_HEARD_MAX) { sendError(res, 400, 'bad_request', `text (1 to ${VOICE_CUT_HEARD_MAX} characters) is required`); return }
-    if (typeof userUuid !== 'string' || !SID_RE.test(userUuid)) { sendError(res, 400, 'bad_request', 'userUuid (the uuid the message was sent under) is required'); return }
+    if (typeof messageId !== 'string' || !SID_RE.test(messageId)) { sendError(res, 400, 'bad_request', 'messageId, or userUuid (the uuid the message was sent under), is required'); return }
     const gone = new AbortController()
     res.on('close', () => { if (!res.writableEnded) gone.abort() })
     try {
-      const end = await answerBeside(sessionId, { uuid: userUuid, words: text.trim() }, gone.signal)
+      const end = await answerBeside(sessionId, { id: messageId, words: text.trim() }, gone.signal)
       if (gone.signal.aborted) return endForGoneClient(res)
       res.json('words' in end ? end : { words: null, why: end.why })
     } catch (err) {
       if (gone.signal.aborted) return endForGoneClient(res)
-      log.web.warn('voice aside failed', { sessionId, userUuid, error: err instanceof Error ? err.message : String(err) })
+      log.web.warn('voice aside failed', { sessionId, messageId, error: err instanceof Error ? err.message : String(err) })
       res.json({ words: null, why: 'failed' })
     }
   } catch (err) { next(err) }

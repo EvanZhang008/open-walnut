@@ -772,6 +772,7 @@ export async function sendMessageToSession(
       // The send's user line: the proof the row is that send's when its answer is lost (web api/session-send.ts).
       ...(msg.userUuid ? { userUuid: msg.userUuid } : {}),
       enqueuedAt: msg.enqueuedAt,
+      ...(holdsRow ? { afterTurn: true as const } : {}),
       // Voice Accuracy pairs the box's text with these recordings exactly (stt/learn-from-sends.ts). From
       // the row: a resend that collapses onto it, hours later, names them too.
       ...dictationEventFields(msg.dictation),

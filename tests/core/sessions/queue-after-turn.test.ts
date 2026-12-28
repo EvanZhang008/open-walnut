@@ -76,6 +76,18 @@ const hold = (sid: string, text: string, extra?: Record<string, unknown>) =>
   sendMessageToSession(sid, text, { source: 'mobile', afterTurn: true, ...extra });
 
 describe('a send lined up for after the turn', () => {
+  // sessions/voice-aside.ts reads it: such a message is not one the running turn is about to read.
+  it('its queued fact says it waits for the end of the turn, a plain send during the turn does not', async () => {
+    running.add('s0');
+    const facts: unknown[] = [];
+    bus.subscribe('test-after-turn-facts', (e) => { facts.push((e.data as { afterTurn?: true }).afterTurn); }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] });
+    try {
+      await hold('s0', 'then do this');
+      await sendMessageToSession('s0', 'and this now', { source: 'mobile' });
+    } finally { bus.unsubscribe('test-after-turn-facts'); }
+    expect(facts).toEqual([true, undefined]);
+  });
+
   it('is held, parked under its reason, while a turn runs: nothing is written to the CLI', async () => {
     running.add('s1');
     const row = await hold('s1', 'then do this');

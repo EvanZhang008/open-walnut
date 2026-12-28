@@ -34,8 +34,16 @@ const besideFlag = experimentCache('voice_answer_beside');
 
 /** How long the CLI has to read the message by itself (it is between two calls) before the side question goes. */
 export const READ_BY_ITSELF_MS = 700;
-/** A side answer later than this helps nobody: the step it filled in for is most likely over. */
-const ASK_MS = 20_000;
+/**
+ * An answer later than this, counted from the call, helps nobody: the step it filled in for is most likely
+ * over. Under the 25 s a companion gives a call it carries to the Mac (v1-forward/proxy.ts), which takes one
+ * unanswered by then for a Mac that is not there.
+ */
+const ANSWER_MS = 20_000;
+/** Kept of that for storing the notice, which comes before the words are said. */
+const STORE_MS = 2_000;
+/** With less than this left no side question is asked: the quickest took about 2.5 s. */
+const SHORTEST_ASK_MS = 3_000 + STORE_MS;
 /** What is read aloud is one or two sentences; anything past this is not an answer to say. */
 const WORDS_MAX = 600;
 /** How much of the message the notice quotes: enough to know which one it was. */
@@ -45,8 +53,8 @@ const SENT_MAX = 500;
 /** The sessions whose running step's messages are remembered. */
 const TALKS_MAX = 50;
 
-/** One voice message of the running step, and what was said to it beside the step. */
-export interface Exchange { uuid: string; asked: string; said?: string }
+/** One voice message of the running step (`id`: its row's), and what was said to it beside the step. */
+export interface Exchange { id: string; asked: string; said?: string }
 
 export function sideQuestionFor(asked: string, before: readonly Exchange[] = []): string {
   const earlier = before.map((x) => `They said: ${JSON.stringify(x.asked)} ${x.said ? `You answered aloud: ${JSON.stringify(x.said)}` : 'You have not answered that yet: answer it too.'}`);
@@ -73,11 +81,14 @@ function speakable(answer: string): string | null {
 }
 
 /**
- * One message sent under a uuid its client chose: its row, when it was stored, whether it still waits
- * to be read, and who hears that it no longer does.
+ * One message of a person's: its row, the uuid its client sent it under (the phone sends none), when it
+ * was stored, whether it still waits to be read, and who hears that it no longer does.
  */
-interface Sent { sessionId: string; rowId: string; at: number; waits: boolean; over: Set<() => void> }
+interface Sent { sessionId: string; rowId: string; uuid?: string; at: number; waits: boolean; over: Set<() => void> }
+/** By row id. */
 const sent = new Map<string, Sent>();
+/** The message a client names by either id it knows: the row's (`messageId` of its send) or its line's uuid. */
+const sentUnder = (id: string): Sent | undefined => sent.get(id) ?? [...sent.values()].find((s) => s.uuid === id);
 
 /**
  * What still waits is kept here from the facts, never read from this server's queue: a session its host
@@ -86,8 +97,9 @@ const sent = new Map<string, Sent>();
 function onFact(event: BusEvent): void {
   if (event.name === EventNames.SESSION_MESSAGE_QUEUED) {
     const d = eventData<'session:message-queued'>(event);
-    if (!d.userUuid || sent.has(d.userUuid)) return;
-    sent.set(d.userUuid, { sessionId: d.sessionId, rowId: d.messageId, at: d.enqueuedAt ? Date.parse(d.enqueuedAt) : Date.now(), waits: true, over: new Set() });
+    // One held until the turn ends reaches the session long after its answer would: that one waits for nothing here.
+    if ((!d.userUuid && d.sentBy !== 'person') || d.afterTurn || sent.has(d.messageId)) return;
+    sent.set(d.messageId, { sessionId: d.sessionId, rowId: d.messageId, ...(d.userUuid ? { uuid: d.userUuid } : {}), at: d.enqueuedAt ? Date.parse(d.enqueuedAt) : Date.now(), waits: true, over: new Set() });
     if (sent.size > SENT_MAX) sent.delete(sent.keys().next().value!);
     return;
   }
@@ -97,9 +109,9 @@ function onFact(event: BusEvent): void {
     ? Object.entries(eventData<'session:queue-left'>(event).exits ?? {}).flatMap(([id, x]) => (x?.step === 'parked' ? [id] : []))
     : [];
   const rows = new Set([...goneIdsOf(event.name, event.data), ...parked]);
-  for (const [uuid, s] of sent) {
+  for (const s of sent.values()) {
     if (!s.waits || s.sessionId !== d.sessionId) continue;
-    if (!rows.has(s.rowId) && !(event.name === EventNames.SESSION_USER_LINE && d.uuid === uuid)) continue;
+    if (!rows.has(s.rowId) && !(event.name === EventNames.SESSION_USER_LINE && d.uuid !== undefined && d.uuid === s.uuid)) continue;
     s.waits = false;
     for (const tell of s.over) tell();
     s.over.clear();
@@ -178,9 +190,10 @@ export type AsideEnd = { words: string } | { why: 'off' | 'read' | 'newer' | 'go
  * is not there any more, and then nothing waits for this answer, a later message of his neither. Throws
  * when the CLI gives no answer.
  */
-export async function answerBeside(sessionId: string, message: { uuid: string; words: string }, gone: AbortSignal, deps: AsideDeps = liveDeps, readMs = READ_BY_ITSELF_MS): Promise<AsideEnd> {
+export async function answerBeside(sessionId: string, message: { id: string; words: string }, gone: AbortSignal, deps: AsideDeps = liveDeps, readMs = READ_BY_ITSELF_MS): Promise<AsideEnd> {
   if (!await besideFlag.on()) return { why: 'off' };
-  const line = sent.get(message.uuid);
+  const until = Date.now() + ANSWER_MS;
+  const line = sentUnder(message.id);
   if (!line || line.sessionId !== sessionId) return { why: 'read' };
   // The turn must have been running before the message came: one the message itself started reads it at once.
   const waits = async (): Promise<boolean> => {
@@ -195,22 +208,27 @@ export async function answerBeside(sessionId: string, message: { uuid: string; w
   talks.delete(sessionId);
   talks.set(sessionId, talk);
   if (talks.size > TALKS_MAX) talks.delete(talks.keys().next().value!);
-  const mine: Exchange = { uuid: message.uuid, asked: message.words };
-  talk.exchanges.push(mine);
-  talk.newest = mine.uuid;
+  // A client that lost the answer asks again: the same question, answered once.
+  const before = talk.exchanges.find((x) => x.id === line.rowId);
+  const mine: Exchange = before ?? { id: line.rowId, asked: message.words };
+  if (!before) talk.exchanges.push(mine);
+  talk.newest = mine.id;
   // One at a time: the next question holds what this one was and what was answered.
-  await talk.asking.catch(() => {});
-  if (talk.newest !== mine.uuid) return { why: 'newer' };
+  await whileWaited(line, gone, talk.asking.catch(() => {}), until - Date.now());
+  if (talk.newest !== mine.id) return { why: 'newer' };
   if (gone.aborted) return { why: 'gone' };
   if (!await waits()) return { why: 'read' };
-  talk.exchanges = talk.exchanges.filter((x) => sent.get(x.uuid)?.waits);
+  if (mine.said) return { words: mine.said };
+  talk.exchanges = talk.exchanges.filter((x) => sent.get(x.id)?.waits);
   const t0 = Date.now();
+  // The one before took all of the time: one more would come too late.
+  if (until - t0 < SHORTEST_ASK_MS) return { why: 'nothing' };
   talk.asking = (async () => {
-    const answer = await whileWaited(line, gone, deps.ask(sessionId, sideQuestionFor(mine.asked, talk.exchanges.filter((x) => x !== mine)), ASK_MS));
+    const answer = await whileWaited(line, gone, deps.ask(sessionId, sideQuestionFor(mine.asked, talk.exchanges.filter((x) => x !== mine)), until - t0 - STORE_MS));
     const said = answer === null ? null : speakable(answer);
     if (!said || gone.aborted || !await waits()) return;
     // The note first: what is said aloud is always known to the session.
-    if (!await deps.tell(sessionId, saidAloudNote(said, mine.asked), () => line.waits && !gone.aborted)) return;
+    if (!await deps.tell(sessionId, saidAloudNote(said, mine.asked), () => line.waits && !gone.aborted && Date.now() < until)) return;
     if (!gone.aborted) { mine.said = said; return; }
     // The page went while the note was stored: the session must know nobody heard it. Not when they said
     // more meanwhile: that message is on its way, and the cut would ride the one after it.
@@ -218,6 +236,6 @@ export async function answerBeside(sessionId: string, message: { uuid: string; w
   })();
   await talk.asking;
   const why = mine.said ? null : gone.aborted ? 'gone' : await waits() ? 'nothing' : 'read';
-  log.session.info(why ? 'voice aside dropped' : 'voice aside said', { sessionId, userUuid: mine.uuid, ms: Date.now() - t0, ...(why ? { why } : { chars: mine.said!.length }) });
+  log.session.info(why ? 'voice aside dropped' : 'voice aside said', { sessionId, messageId: mine.id, ms: Date.now() - t0, ...(why ? { why } : { chars: mine.said!.length }) });
   return why ? { why } : { words: mine.said! };
 }

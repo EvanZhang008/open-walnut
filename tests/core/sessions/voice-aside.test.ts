@@ -38,8 +38,8 @@ function session(answers: Array<string | Error | (() => Promise<string>)>, sent:
     ask: async (_sid, question) => { asked.push(question); const a = answers.shift()!; if (a instanceof Error) throw a; return typeof a === 'function' ? a() : a },
     tell: async (_sid, note, wanted) => { if (!wanted()) return false; notes.push(note); state.told?.(); return true },
   }
-  const say = (uuid: string, words: string, gone = here, readMs = 1) => answerBeside(sid, { uuid: uid(uuid), words }, gone, deps, readMs)
-  return { say, read, notes, asked, state }
+  const say = (uuid: string, words: string, gone = here, readMs = 1) => answerBeside(sid, { id: uid(uuid), words }, gone, deps, readMs)
+  return { say, read, notes, asked, state, deps, answers }
 }
 
 describe('answerBeside', () => {
@@ -129,7 +129,7 @@ describe('answerBeside', () => {
     const s = session(['Part two.', 'About a minute.'], { u1: 200, u2: 300 })
     await s.say('u1', 'Where are you?')
     expect(await s.say('u2', 'How long still?')).toEqual({ words: 'About a minute.' })
-    expect(s.asked[1]).toBe(sideQuestionFor('How long still?', [{ uuid: 'u1', asked: 'Where are you?', said: 'Part two.' }]))
+    expect(s.asked[1]).toBe(sideQuestionFor('How long still?', [{ id: 'u1', asked: 'Where are you?', said: 'Part two.' }]))
     expect(s.asked[1]).toContain('Part two.')
     // Once the step is over they are in the conversation: the next question starts clean.
     s.read('u1'); s.read('u2')
@@ -153,7 +153,42 @@ describe('answerBeside', () => {
     expect(await first).toEqual({ words: 'First.' })
     expect(await second).toEqual({ why: 'newer' })
     expect(await third).toEqual({ words: 'All three.' })
-    expect(s.asked[1]).toBe(sideQuestionFor('Three', [{ uuid: 'u1', asked: 'One', said: 'First.' }, { uuid: 'u2', asked: 'Two' }]))
+    expect(s.asked[1]).toBe(sideQuestionFor('Three', [{ id: 'u1', asked: 'One', said: 'First.' }, { id: 'u2', asked: 'Two' }]))
+  })
+
+  // The phone's send names no line uuid, only its row (2026-12-28).
+  it('a message is found by its row id too, a person\'s without a line uuid included; another sender\'s is not', async () => {
+    const s = session(['Here.', 'There.'], { u1: 200 })
+    fact(EventNames.SESSION_MESSAGE_QUEUED, { messageId: 'qm-phone', sentBy: 'person', enqueuedAt: new Date(210).toISOString() })
+    fact(EventNames.SESSION_MESSAGE_QUEUED, { messageId: 'qm-peer', sentBy: 'agent', enqueuedAt: new Date(220).toISOString() })
+    const by = (id: string) => answerBeside(sid, { id, words: 'Hi' }, here, s.deps, 1)
+    expect(await by(row('u1'))).toEqual({ words: 'Here.' })
+    expect(await by('qm-phone')).toEqual({ words: 'There.' })
+    expect(await by('qm-peer')).toEqual({ why: 'read' })
+    // Held until the turn ends: its answer would reach the session long before the message.
+    fact(EventNames.SESSION_MESSAGE_QUEUED, { messageId: 'qm-held', sentBy: 'person', afterTurn: true, enqueuedAt: new Date(230).toISOString() })
+    expect(await by('qm-held')).toEqual({ why: 'read' })
+    // Somebody's line without a name of its own is not this one's; the row that left is.
+    fact(EventNames.SESSION_USER_LINE, {})
+    // Asked again after its answer was lost on the way: the same words, and no second question.
+    expect(await by('qm-phone')).toEqual({ words: 'There.' })
+    expect([s.asked.length, s.notes.length]).toEqual([2, 2])
+    fact(EventNames.SESSION_QUEUE_LEFT, { messageIds: ['qm-phone'], exits: { 'qm-phone': { step: 'removed' } } })
+    expect(await by('qm-phone')).toEqual({ why: 'read' })
+  })
+
+  // A companion takes the Mac for gone when a call it carried has no answer in 25 s.
+  it('the whole call ends within 20 s, a wait for the question before it included', async () => {
+    const never = () => new Promise<string>(() => {})
+    const s = session([never, 'Two.'], { u1: 200, u2: 210 })
+    vi.useFakeTimers()
+    void s.say('u1', 'One').catch(() => {})
+    await vi.advanceTimersByTimeAsync(10)
+    let end: unknown
+    void s.say('u2', 'Two').then((e) => { end = e })
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(end).toEqual({ why: 'nothing' })
+    expect(s.asked).toHaveLength(1)
   })
 
   it('says nothing that is no answer, and a failed question does not hold up the next one', async () => {

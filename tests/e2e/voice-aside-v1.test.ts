@@ -39,7 +39,7 @@ afterAll(async () => {
 })
 
 it('takes the words and the uuid they were sent under', async () => {
-  for (const body of [{}, { text: 'Hi' }, { text: ' ', userUuid: UUID }, { text: 'Hi', userUuid: '../x' }, { text: 'x'.repeat(4001), userUuid: UUID }]) {
+  for (const body of [{}, { text: 'Hi' }, { text: ' ', userUuid: UUID }, { text: 'Hi', userUuid: '../x' }, { text: 'Hi', messageId: 7 }, { text: 'x'.repeat(4001), userUuid: UUID }]) {
     expect((await aside(body)).status, JSON.stringify(body)).toBe(400)
   }
 })
@@ -48,4 +48,5 @@ it('has no words while the experiment is off, nor for a session that runs no ste
   expect(await aside({ text: 'Hi', userUuid: UUID })).toEqual({ status: 200, body: { words: null, why: 'off' } })
   expect((await call('PUT', '/api/config', { experimental: { voice_answer_beside: true } })).status).toBe(200)
   expect(await aside({ text: 'Hi', userUuid: UUID })).toEqual({ status: 200, body: { words: null, why: 'read' } })
+  expect(await aside({ text: 'Hi', messageId: 'qm-phone-1' })).toEqual({ status: 200, body: { words: null, why: 'read' } })
 })
