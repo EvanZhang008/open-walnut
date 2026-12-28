@@ -243,8 +243,11 @@ describe('what he answered', () => {
     const own = await opens(below, 'The well', 'I looked at the well today.')
     await reads(lead, above); await reads(below, own)
     await asks(lead, above, q, `The plan waits on the well. ${about}`, [...labels])
-    if (name === '2b') await reports(below, q, [...labels])
-    else {
+    if (name === '2b') {
+      await reports(below, q, [...labels])
+      // The lead says the task asks it, once its status does: the same words alone join nothing.
+      await vi.waitFor(() => writes(lead, above, { ask_owner: below.id }), { timeout: 15_000, interval: 200 })
+    } else {
       await asks(below, own, q, about, [...labels])
       await shareDecision([below.id, own], [lead.id, above])
     }
