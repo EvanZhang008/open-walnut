@@ -53,8 +53,11 @@ export function isMicRecording(): boolean {
   return current !== null;
 }
 
-/** Start a mic recording. Throws if one is already running. */
-export async function startMicRecording(): Promise<{ startedAt: number }> {
+/**
+ * Start a mic recording. Throws if one is already running. `exited` resolves when the recorder's
+ * process is gone, by a stop or by itself (it died, or the cap ended it): its microphone is closed then.
+ */
+export async function startMicRecording(): Promise<{ startedAt: number; exited: Promise<void> }> {
   // An isolated server records nothing: its microphone is the user's (voice-here.ts).
   assertVoiceHere();
   if (current) throw new Error('A dictation recording is already in progress');
@@ -77,11 +80,12 @@ export async function startMicRecording(): Promise<{ startedAt: number }> {
   }, MAX_RECORD_MS);
   const startedAt = Date.now();
   current = { proc, wavPath, startedAt, killTimer };
-  proc.on('exit', () => {
-    // Leave `current` for stop() to consume; exit-before-stop (crash, TCC
-    // denial) is detected there by the missing/empty wav.
+  // `current` stays for stop() to consume; exit-before-stop (crash, TCC
+  // denial) is detected there by the missing/empty wav.
+  const exited = new Promise<void>((resolve) => {
+    proc.once('exit', () => resolve());
+    proc.on('error', () => resolve());
   });
-  proc.on('error', () => {});
 
   // Fail fast if ffmpeg dies immediately (bad device, no permission prompt).
   await new Promise(r => setTimeout(r, 400));
@@ -90,7 +94,7 @@ export async function startMicRecording(): Promise<{ startedAt: number }> {
     current = null;
     throw new Error(`ffmpeg exited at start: ${errTail.join(' | ') || 'unknown error'}`);
   }
-  return { startedAt };
+  return { startedAt, exited };
 }
 
 /**

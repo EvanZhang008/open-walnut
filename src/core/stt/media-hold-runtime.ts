@@ -63,7 +63,9 @@ export function mediaHold(): MediaHold {
     controller: controllerHere,
     enabled: async () => pauseMediaEnabled(await getConfig()),
     emit: (active) => bus.emit(EventNames.STT_MEDIA_HOLD, { active }, ['web-ui'], { source: 'stt' }),
-    emitMics: (mics) => bus.emit(EventNames.STT_DICTATION_MICS, { mics }, ['web-ui'], { source: 'stt' }),
+    // Every window hears that the list changed and how many are open; who they are is read by a
+    // window of this machine only (GET /api/stt/media-hold), so no hold's id leaves the machine.
+    emitMics: (mics) => bus.emit(EventNames.STT_DICTATION_MICS, { open: mics.length }, ['web-ui'], { source: 'stt' }),
     // An isolated server keeps nothing across restarts: its data home is a copy.
     file: isolatedHere() === null ? mediaHoldFile() : null,
   })

@@ -85,6 +85,8 @@ export class MediaHold {
   private readonly mics: OpenMics
   /** Ids released lately: a renew that was on its way when its release landed starts nothing. */
   private readonly ended = new Map<string, number>()
+  /** Of those, the ones only the cap ended: their music stays ended, their microphone is open while they renew. */
+  private readonly capped = new Set<string>()
   /** Call order, so a release that lands while a hold call still waits is seen by it. */
   private callSeq = 0
   private readonly endedSeq = new Map<string, number>()
@@ -108,7 +110,11 @@ export class MediaHold {
     if (this.sweep()) await this.afterChange()
     const known = this.holds.get(id)
     const endedAt = this.ended.get(id)
-    if (!known && endedAt !== undefined && this.now() - endedAt < HOLD_MAX_MS) return this.view(await this.deps.enabled())
+    if (!known && endedAt !== undefined && this.now() - endedAt < HOLD_MAX_MS) {
+      // The cap is the music's: a dictation that goes on past it still has its microphone open.
+      if (this.capped.has(id)) this.mics.note(id, source, this.now() + ttlMs)
+      return this.view(await this.deps.enabled())
+    }
     this.mics.note(id, source, this.now() + ttlMs)
     if (!known && !(await this.deps.enabled())) return this.view(false)
     // Its release landed while this call waited above: the hold is over before it began.
@@ -132,6 +138,7 @@ export class MediaHold {
   /** End a hold. The last one plays again what Walnut paused. Unknown ids are fine (a late end). */
   async release(id: string): Promise<MediaHoldView> {
     this.mics.close(id)
+    this.capped.delete(id)
     const had = this.holds.delete(id)
     this.markEnded(id)
     if (had) await this.afterChange()
@@ -146,6 +153,11 @@ export class MediaHold {
   /** The microphones open for dictation on this machine now: every voice input but a voice conversation's own. */
   dictationMics(): OpenMic[] {
     return this.mics.dictating()
+  }
+
+  /** How long the open microphones have been listened for (open-mics.ts `knownForMs`). */
+  micsKnownMs(): number {
+    return this.mics.knownForMs()
   }
 
   async status(): Promise<MediaHoldView> {
@@ -257,6 +269,7 @@ export class MediaHold {
       const oldest = this.ended.keys().next().value as string
       this.ended.delete(oldest)
       this.endedSeq.delete(oldest)
+      this.capped.delete(oldest)
     }
   }
 
@@ -267,7 +280,7 @@ export class MediaHold {
       if (h.expiresAt <= now) {
         this.holds.delete(id)
         // One that reached the cap stays ended: a window stuck renewing cannot start it again.
-        if (h.startedAt + HOLD_MAX_MS <= now) this.markEnded(id)
+        if (h.startedAt + HOLD_MAX_MS <= now) { this.markEnded(id); this.capped.add(id) }
         removed = true
         log.stt.info('media hold: a voice input stopped renewing; its hold ended', { source: h.source })
       }

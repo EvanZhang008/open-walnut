@@ -7,10 +7,12 @@
  *   whose body may arrive as text/plain.
  * GET  /api/stt/media-hold → MediaHoldView (+ fakePlayer on an isolated test server)
  *   + thisMachine, and for a caller on this machine `dictating`: the microphones open for
- *   dictation here now (src/core/stt/open-mics.ts), which `stt:dictation-mics` tells on every change.
+ *   dictation here now (src/core/stt/open-mics.ts; `stt:dictation-mics` says when to read it
+ *   again), with `micsKnownMs`: how long the server has listened for them (a restart forgets them).
  *
  * Only voice input on this machine holds this machine's music: a phone or another
- * computer reaching the server through a tunnel or a key gets `otherDevice` and nothing changes.
+ * computer reaching the server through a tunnel or a key gets `otherDevice` and nothing changes,
+ * for a release as for a hold (it could otherwise end the hold of a dictation on this machine).
  */
 import express, { Router, type Request, type Response, type NextFunction } from 'express'
 import { fromThisMachine } from '../middleware/local-trust.js'
@@ -26,7 +28,7 @@ sttMediaHoldRouter.get('/', async (req: Request, res: Response, next: NextFuncti
     const fake = fakeMediaPlayerHere()
     const holds = mediaHold()
     const here = fromThisMachine(req)
-    res.json({ ...(await holds.status()), thisMachine: here, ...(here ? { dictating: holds.dictationMics() } : {}), ...(fake ? { fakePlayer: fake } : {}) })
+    res.json({ ...(await holds.status()), thisMachine: here, ...(here ? { dictating: holds.dictationMics(), micsKnownMs: holds.micsKnownMs() } : {}), ...(fake ? { fakePlayer: fake } : {}) })
   } catch (err) {
     next(err)
   }
@@ -38,8 +40,8 @@ sttMediaHoldRouter.post('/', express.json({ limit: '4kb', type: ['application/js
     if (!isMediaHoldId(body.id)) { res.status(400).json({ error: 'id: 6 to 80 letters, digits, - or _' }); return }
     if (body.action !== 'hold' && body.action !== 'release') { res.status(400).json({ error: "action: 'hold' or 'release'" }); return }
     const holds = mediaHold()
-    if (body.action === 'release') { res.json(await holds.release(body.id)); return }
     if (!fromThisMachine(req)) { res.json({ ...(await holds.status()), otherDevice: true, note: OTHER_DEVICE }); return }
+    if (body.action === 'release') { res.json(await holds.release(body.id)); return }
     const source = typeof body.source === 'string' && body.source ? body.source : 'voice'
     res.json(await holds.hold(body.id, source))
   } catch (err) {

@@ -10,14 +10,17 @@
  *   - a voice conversation's own microphone never counts as a dictation;
  *   - the windows are told when the list changes, and not on a renewal;
  *   - one that stops renewing ends after its TTL, and the windows are told then;
- *   - a renewal that lands after its release opens nothing.
+ *   - a renewal that lands after its release opens nothing;
+ *   - the cap on how long the music stays off is the music's: a dictation that goes on past it
+ *     stays in the list for as long as it renews;
+ *   - it says how long it has listened, since a restart forgets every microphone.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('stt-open-mics-test'))
 
-import { MediaHold, HOLD_TTL_MS, MEDIA_HOLD_RENEW_MS } from '../../src/core/stt/media-hold.js'
+import { MediaHold, HOLD_MAX_MS, HOLD_TTL_MS, MEDIA_HOLD_RENEW_MS } from '../../src/core/stt/media-hold.js'
 import { VOICE_CONVERSATION_SOURCE, type OpenMic } from '../../src/core/stt/open-mics.js'
 
 const MAC = 'mac-dictation-0123456789abcdef'
@@ -108,5 +111,31 @@ describe.each([['on', true], ['off', false]] as const)('the microphones open for
     await hold.hold(MAC, 'mac-dictation')
     expect(hold.dictationMics()).toEqual([])
     expect(told).toHaveLength(2)
+  })
+
+  it('a dictation longer than the cap on the music stays in the list while it renews, and its release still ends it', async () => {
+    const { hold, told } = make(enabled)
+    await hold.hold(MAC, 'mac-dictation')
+    for (let t = 0; t < HOLD_MAX_MS + 10 * 60_000; t += MEDIA_HOLD_RENEW_MS) {
+      await vi.advanceTimersByTimeAsync(MEDIA_HOLD_RENEW_MS)
+      await hold.hold(MAC, 'mac-dictation')
+      expect(hold.dictationMics(), `open ${Math.round((t + MEDIA_HOLD_RENEW_MS) / 60_000)} min in`).toEqual([{ id: MAC, source: 'mac-dictation' }])
+    }
+    // The music's cap did end the music's hold (the setting on): only the microphone goes on.
+    if (enabled) expect((await hold.status()).active).toBe(false)
+    expect(told).toHaveLength(1)
+    await hold.release(MAC)
+    expect(hold.dictationMics()).toEqual([])
+    // A renewal that was on its way when the release landed opens nothing, past the cap too.
+    await hold.hold(MAC, 'mac-dictation')
+    expect(hold.dictationMics()).toEqual([])
+    expect(told).toEqual([[{ id: MAC, source: 'mac-dictation' }], []])
+  })
+
+  it('says how long it has listened for microphones', async () => {
+    const { hold } = make(enabled)
+    expect(hold.micsKnownMs()).toBe(0)
+    await vi.advanceTimersByTimeAsync(7_500)
+    expect(hold.micsKnownMs()).toBe(7_500)
   })
 })

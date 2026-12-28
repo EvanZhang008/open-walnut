@@ -364,17 +364,26 @@ sttRouter.post('/cleanup/warmup', async (_req: Request, res: Response) => {
 let serverMicHold: string | null = null;
 const SERVER_MIC_HOLD_MS = MAX_RECORD_MS + 30_000;
 
+/** The server recorder's microphone is closed: its hold ends, once. */
+function releaseServerMic(holdId: string | null): void {
+  if (!holdId) return;
+  if (serverMicHold === holdId) serverMicHold = null;
+  void mediaHold().release(holdId).catch(() => {});
+}
+
 sttRouter.get('/dictation', (_req: Request, res: Response) => {
   res.json({ recording: isMicRecording() });
 });
 
 sttRouter.post('/dictation/start', async (_req: Request, res: Response) => {
   try {
-    await startMicRecording();
+    const recording = await startMicRecording();
     // This machine's own microphone listens: its music holds off until the stop.
     const holdId = `server-mic-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     serverMicHold = holdId;
     void mediaHold().hold(holdId, 'server-mic', SERVER_MIC_HOLD_MS).catch(() => {});
+    // The recorder may end by itself (ffmpeg dies, the cap): its microphone is closed then, whenever the stop is called.
+    void recording.exited.then(() => releaseServerMic(holdId));
     res.json({ recording: true });
   } catch (err) {
     res.status(409).json({ error: err instanceof Error ? err.message : String(err) });
@@ -383,11 +392,7 @@ sttRouter.post('/dictation/start', async (_req: Request, res: Response) => {
 
 sttRouter.post('/dictation/stop', express.json(), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { audioBase64 } = await stopMicRecording().finally(() => {
-      const holdId = serverMicHold;
-      serverMicHold = null;
-      if (holdId) void mediaHold().release(holdId).catch(() => {});
-    });
+    const { audioBase64 } = await stopMicRecording().finally(() => releaseServerMic(serverMicHold));
     const config = await getConfig();
     const language = (req.body?.language as string | undefined) || config.stt?.language;
     const sttReq = { audio: audioBase64, format: 'wav', language };

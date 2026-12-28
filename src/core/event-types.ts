@@ -1538,9 +1538,13 @@ export interface SttMediaHoldEvent {
   active: boolean;
 }
 
-/** `stt:dictation-mics`: the microphones open for dictation on this machine now, a voice conversation's own left out. */
+/**
+ * `stt:dictation-mics`: the microphones open for dictation on this machine changed (a voice
+ * conversation's own left out); `open` is how many there are now. Which ones is read by a window
+ * of this machine (GET /api/stt/media-hold).
+ */
 export interface SttDictationMicsEvent {
-  mics: Array<{ id: string; source: string }>;
+  open: number;
 }
 
 // ── Presence (time tracking → in-process subscribers) ──

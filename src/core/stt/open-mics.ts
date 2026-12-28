@@ -6,12 +6,18 @@
  * and it is kept here whether or not the music setting is on. Two readers:
  *   - background voice work waits while any of them is open (`any()`);
  *   - a voice conversation in a window stands aside while one that is NOT a voice conversation's
- *     is open (`dictating()`, told on every change by `stt:dictation-mics`): one room, one voice.
- *     What is dictated into a box, with the Mac's dictation key or in another window, would
- *     otherwise also be heard and sent by the conversation as a message of its own (2026-12-28).
+ *     is open (`dictating()`; `stt:dictation-mics` says that the list changed, and a window of
+ *     this machine then reads it): one room, one voice. What is dictated into a box, with the
+ *     Mac's dictation key or in another window, would otherwise also be heard and sent by the
+ *     conversation as a message of its own (2026-12-28).
  *
  * An entry lives until its owner releases it, or for its TTL after the last renewal, so a window
- * that crashed keeps no conversation aside for long.
+ * that crashed keeps no conversation aside for long. It lives as long as it is renewed: the cap on
+ * how long the music stays off (media-hold.ts HOLD_MAX_MS) is the music's, not the microphone's.
+ *
+ * Nothing is kept across a restart: every open microphone says so again with its next renewal.
+ * So a list read from a server that has listened for less than one renewal period may miss one,
+ * and `knownForMs()` says how long that has been (a window keeps standing aside meanwhile).
  */
 
 /** The source a voice conversation's own microphone holds under (web/src/voice/voice-mic.ts). */
@@ -33,8 +39,16 @@ export class OpenMics {
   private readonly open = new Map<string, { source: string; until: number }>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private told = ''
+  private readonly since: number
 
-  constructor(private readonly deps: OpenMicsDeps) {}
+  constructor(private readonly deps: OpenMicsDeps) {
+    this.since = deps.now()
+  }
+
+  /** How long this has heard holds and renewals: under one renewal period, an open microphone may not have said so yet. */
+  knownForMs(): number {
+    return Math.max(0, this.deps.now() - this.since)
+  }
 
   /** A microphone opened, or renewed (the same id again): it counts until `until`. */
   note(id: string, source: string, until: number): void {
