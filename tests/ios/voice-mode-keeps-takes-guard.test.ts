@@ -68,8 +68,10 @@ describe('voice mode keeps every take someone could have spoken in', () => {
     const body = (name: string) => new RegExp(`func ${name}\\([^)]*\\)[^{]*\\{([\\s\\S]*?)\\n {4}\\}`).exec(src)?.[1] ?? ''
     // The delete sits in the branch of a take nobody could have spoken in.
     expect(body('endTake')).toMatch(/if keep \{[^}]*recorder\.preserveAndStop[\s\S]*\} else \{\s*recorder\.cancel\(\)/)
-    expect(body('yieldTake')).toMatch(/keep: takePreRoll >= Self\.bargeInPreRoll \|\| takeStartedAt != nil && \(takeMayHoldWords \|\| takeHeldASound\)\)/)
-    expect(body('endQuietTake')).toMatch(/keep: takeHeldASound \|\|/)
+    expect(body('yieldTake')).toMatch(/keep: takePreRoll >= Self\.bargeInPreRoll \|\| takeStartedAt != nil && \(takeMayHoldWords \|\| takeIsWorthKeeping\)\)/)
+    expect(body('endQuietTake')).toMatch(/keep: takeIsWorthKeeping \|\|/)
+    // Only a take that stood by while the session worked, in a noise, asks for more than a sound.
+    expect(src).toMatch(/var takeIsWorthKeeping: Bool \{\s*guard takeStandsBy else \{ return takeHeldASound \}\s*return detector\.mayJustHaveBegun \|\| detector\.isInAQuietRoom && takeRoseOverRoom/)
     // The engine found no words and the take held no sound over the room: only then it goes.
     expect(body('noteNoWords')).toMatch(/if heldASound \{ keptNote = Self\.noWordsNote \} else if let id \{ recorder\.discardKept\(id: id\) \}/)
     // A take the person opened (a tap, talking over) never gives way to what arrives.

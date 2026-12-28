@@ -106,6 +106,7 @@ const KNOWN: KnownHide[] = [
   k('Stores/VoiceModeController+Away.swift', 'troubleSaidAgainFrom', 'how soon voice mode says again that words did not go out; nothing shown goes'),
   k('Stores/VoiceModeController+LostLink.swift', 'since take.ended', 'words that waited 10 minutes for the link are no longer sent on their own; ' + LONG),
   k('Stores/VoiceModeController+LostLink.swift', 'due', BUDGET, 2),
+  k('Stores/VoiceModeController+Beside.swift', 'since lastWord', 'how long both are silent before voice mode listens while the session works; nothing shown goes'),
   k('Stores/SessionQueueModel.swift', 'since $0.since', 'how long a queue row is watched fast; nothing shown goes'),
   k('Views/Org/OrgThreadsView.swift', 'since sent', 'the "Follow up sent" line shows for 10 minutes, far past any UI test'),
   k('Views/Org/OrgLight.swift', 'since now', 'whether Tonight is far enough off to be offered as a snooze time; nothing shown goes'),

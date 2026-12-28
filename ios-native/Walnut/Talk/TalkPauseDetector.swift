@@ -91,6 +91,8 @@ struct TalkPauseDetector {
     /// The take began with speech already heard, in its pre-roll.
     mutating func noteSpeechBefore() { heardSpeech = max(heardSpeech, minSpeech) }
 
+    var isInAQuietRoom: Bool { floorDB.map { $0 <= quietRoomDB } ?? false }
+
     /// A sound as loud as speech within the last second, too short so far to be taken for it.
     var mayJustHaveBegun: Bool {
         guard voiceReadings > 0, let now = lastTime else { return false }

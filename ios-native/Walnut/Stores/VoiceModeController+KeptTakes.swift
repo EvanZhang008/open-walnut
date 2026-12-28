@@ -52,8 +52,12 @@ extension VoiceModeController {
     }
 
     /// One that stood by while the session worked gives way after nearly every answer, and any street has sounds in
-    /// it: only one in which somebody may just have begun to talk is kept.
-    private var takeIsWorthKeeping: Bool { takeStandsBy ? detector.mayJustHaveBegun : takeHeldASound }
+    /// it: there only one in which somebody may just have begun to talk is kept. In a quiet room a soft voice
+    /// stands out, and is kept as ever.
+    private var takeIsWorthKeeping: Bool {
+        guard takeStandsBy else { return takeHeldASound }
+        return detector.mayJustHaveBegun || detector.isInAQuietRoom && takeRoseOverRoom
+    }
 
     /// The take gives way (an answer to read, a card to announce, a mic that opened too late, voice
     /// mode closing): kept with Retry when it may hold words, else it goes.

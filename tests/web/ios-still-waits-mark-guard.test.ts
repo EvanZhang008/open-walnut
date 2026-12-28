@@ -41,6 +41,7 @@ const TELLS: Record<string, string> = {
 
 /** Files that use the same words for another thing, never a thread's message. */
 const OTHER: Record<string, string> = {
+  'ios-native/Walnut/TalkShared/VoiceActivityAttributes.swift': 'voice mode listens while the session runs a step (VoiceWorks.line), no thread',
   'ios-native/Walnut/Views/Inbox/EmailItemCard.swift': 'a mail action\'s status poll ("Still working. Check status."), no thread',
 }
 

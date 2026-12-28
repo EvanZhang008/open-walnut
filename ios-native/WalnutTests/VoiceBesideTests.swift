@@ -143,7 +143,11 @@ final class VoiceBesideTests: XCTestCase {
         await waitUntil("asked for again and sent") { p.sent.count == 2 }
     }
 
-    private func quiet(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * SilentRoom.rate)) }
+    /// An even noise, with no gap a floor could be read from.
+    private func street(_ seconds: Double, db: Float) -> [Float] {
+        let loud = SilentRoom.amplitude(db)
+        return (0..<Int(seconds * SilentRoom.rate)).map { loud * Float(sin(2 * .pi * 200 * Double($0) / SilentRoom.rate)) }
+    }
 
     /// The session writes on while their words are being heard: it is told that too.
     func testWhatWasWrittenWhileTheyWereHeardIsToldAsUnheard() async {
@@ -176,9 +180,11 @@ final class VoiceBesideTests: XCTestCase {
     func testAStreetLeavesNoRecordings() async {
         let p = await working(says: .some(nil))
         defer { p.end() }
+        // Before the take opens: its room is the street from its first reading.
+        p.room.talk(street(3, db: -52) + street(0.3, db: -43) + street(0.5, db: -52) + street(0.3, db: -43) + street(20, db: -52))
         await waitUntil("listening while it works") { p.voice.phase == .listening }
-        p.room.talk(SilentRoom.words(seconds: 0.12, db: -45) + quiet(0.5) + SilentRoom.words(seconds: 0.12, db: -45) + quiet(1.5))
-        try? await Task.sleep(for: .milliseconds(2300))
+        try? await Task.sleep(for: .milliseconds(4500))
+        XCTAssertFalse(p.voice.takeHeardSpeech)
         p.writes("I am building it now. The build is done. ")
         await waitUntil("the next sentence") { p.room.said.last?.contains("The build is done") == true }
         XCTAssertNil(p.voice.keptNote)
