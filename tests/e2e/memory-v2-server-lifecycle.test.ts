@@ -2,7 +2,7 @@
  * Category 6: Server Lifecycle E2E
  *
  * Tests search-index initialization, file watcher indexing, server shutdown,
- * working memory ensured on startup, dream directories, and updater reset.
+ * and that a start creates no memory folder or file of a retired layout.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { vi } from 'vitest';
@@ -24,7 +24,6 @@ import {
   WALNUT_HOME,
   MEMORY_DIR,
   TOPICS_DIR,
-  COMPACTION_DIR,
   MEMORY_INDEX_FILE,
   WORKING_MEMORY_FILE,
 } from '../../src/constants.js';
@@ -133,8 +132,7 @@ describe('Category 6: Server Lifecycle', () => {
   // ── 6.5 Working Memory Is Lazy (per-conversation) ──
 
   it('6.5: global working-memory.md is NOT pre-created at startup', () => {
-    // Working memory is per-conversation and created lazily on first use;
-    // pre-creating the global file would resurrect the deprecated layout.
+    // Pre-creating the global file would resurrect the deprecated layout.
     expect(fs.existsSync(WORKING_MEMORY_FILE)).toBe(false);
   });
 
@@ -145,32 +143,5 @@ describe('Category 6: Server Lifecycle', () => {
     // the old layout and must not be regrown by server start. (TOPICS_DIR
     // exists here only because this suite seeds topic files for index tests.)
     expect(fs.existsSync(MEMORY_INDEX_FILE)).toBe(false);
-    // compaction/ is made by the compaction that writes into it (src/core/working-memory.ts),
-    // not at start: since 2026-10-31 a start pre-creates no empty memory folders.
-  });
-
-  // ── 6.8 Working Memory Updater Reset on Startup ──
-
-  it('6.8: updater state is fresh after server start', async () => {
-    // Import the updater and check that shouldUpdateWorkingMemory
-    // behaves as if freshly reset
-    const {
-      shouldUpdateWorkingMemory,
-      trackToolCall,
-      resetUpdaterState,
-    } = await import('../../src/core/memory/working-memory-updater.js');
-
-    // With fresh state, 5000 tokens is below initialization threshold
-    expect(shouldUpdateWorkingMemory(5000)).toBe(false);
-
-    // After 3 tool calls + 10K tokens, should trigger
-    trackToolCall();
-    trackToolCall();
-    trackToolCall();
-    expect(shouldUpdateWorkingMemory(10000)).toBe(true);
-
-    // Clean up mutated module state so it doesn't leak to other tests
-    resetUpdaterState();
   });
 });
-

@@ -10,12 +10,11 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createMockConstants } from '../helpers/mock-constants.js';
-import { seedWorkingMemory } from '../helpers/memory-v2-seeders.js';
+import { EMPTY_WORKING_MEMORY, seedWorkingMemory } from '../helpers/memory-v2-seeders.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants());
 
 import { WALNUT_HOME, MEMORY_DIR, workingMemoryFile } from '../../src/constants.js';
-import { WORKING_MEMORY_TEMPLATE } from '../../src/core/working-memory.js';
 import { loadContextSources } from '../../src/core/context-sources.js';
 import type { AgentDefinition, ContextSourceId } from '../../src/core/types.js';
 
@@ -69,7 +68,7 @@ describe('Context Sources', () => {
   });
 
   it('4.6b: empty working memory returns placeholder text', async () => {
-    seedWorkingMemory(WALNUT_HOME, WORKING_MEMORY_TEMPLATE);
+    seedWorkingMemory(WALNUT_HOME, EMPTY_WORKING_MEMORY);
 
     const agentDef: AgentDefinition = {
       id: 'test-agent',

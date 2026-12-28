@@ -211,7 +211,6 @@ describe('every hidden question and fast-model call says what its answer becomes
     'src/core/fast-model-call.ts': { kind: 'own', writes: 'nothing: the entry point itself' },
     'src/core/cheap-model.ts': { kind: 'own', writes: 'nothing: the fast model\'s own entry point' },
     'src/core/hosts/host-learning.ts': { kind: 'own', writes: 'Walnut\'s description of a host' },
-    'src/core/memory/working-memory-updater.ts': { kind: 'own', writes: 'working-memory.md, a file only Walnut writes' },
     'src/core/private-tasks/privacy-judge.ts': { kind: 'own', writes: 'a pass or fail verdict' },
     'src/core/project-summary.ts': { kind: 'own', writes: 'Walnut\'s summary of a project' },
     'src/core/quick-task-parse.ts': { kind: 'own', writes: 'the fields of a task being created from one line' },

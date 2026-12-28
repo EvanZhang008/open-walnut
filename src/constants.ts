@@ -425,7 +425,6 @@ export const REPOSITORIES_DIR = path.join(WALNUT_HOME, 'repositories');
  *  in the 2026-07 memory/skill/history unification (the old dir was empty). */
 export const REPOS_MEMORY_DIR = path.join(GLOBAL_SKILLS_DIR, 'repos');
 export const TOPICS_DIR = path.join(MEMORY_DIR, 'topics');
-export const COMPACTION_DIR = path.join(MEMORY_DIR, 'compaction');
 export const MEMORY_INDEX_FILE = path.join(MEMORY_DIR, 'index.md');
 /** @deprecated global single-file working memory — pre-multi-conversation. Kept as
  *  the lazy-migration SOURCE for an agent's main conversation. New reads/writes use

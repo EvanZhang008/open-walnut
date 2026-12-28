@@ -4511,12 +4511,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   }
 
-  // Reset working memory updater state on server startup to clear stale state
-  {
-    const { resetUpdaterState } = await import('../core/memory/working-memory-updater.js')
-    resetUpdaterState()
-  }
-
   // Reset search-index route state to clear a stale rebuild status from a previous run
   {
     const { resetSearchIndexRouteState } = await import('./routes/search-index.js')
@@ -4940,10 +4934,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
   // -- Prune old usage records --
   try { usageTracker.prune() } catch (e) { log.usage.warn('usage prune failed', { error: String(e) }) }
-
-  // Working memory is now per-conversation and created lazily on first use
-  // (see resolveWorkingMemoryPath). No global file is pre-created at startup —
-  // doing so would resurrect the deprecated global file that migration retires.
 
   // (Dream directory init removed with the retired dream loop — topics/ and
   // index.md are legacy; the skills/ tree is the knowledge store now.)

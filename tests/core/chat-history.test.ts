@@ -29,12 +29,13 @@ import {
   serializeMessages,
   buildCompactionPrompt,
 } from '../../src/core/chat-history.js';
-import { WALNUT_HOME, conversationFile } from '../../src/constants.js';
+import { WALNUT_HOME, conversationFile, workingMemoryFile } from '../../src/constants.js';
 import { getActiveConversationId } from '../../src/core/conversations.js';
 import { recordLastTurnTokens, getLastTurnTokens, clearLastTurnTokens } from '../../src/core/token-truth.js';
 import type { DisplayMessage } from '../../src/core/types.js';
 import type { MessageParam } from '../../src/model/model.js';
 import fss from 'node:fs';
+import path from 'node:path';
 
 // Chat storage is conversation-scoped: the store layer now REJECTS a bare
 // undefined conversationId (Phase-0 tripwire) instead of silently reading the
@@ -438,6 +439,26 @@ describe('compact', () => {
     const summary = await getCompactionSummary();
     // Summary is replaced, not appended with ---
     expect(summary).toBe('Merged summary of first and second');
+  });
+
+  it('summarizes the real history even when a working-memory file lies beside the conversation', async () => {
+    const notes = workingMemoryFile('general', convId);
+    fss.mkdirSync(path.dirname(notes), { recursive: true });
+    fss.writeFileSync(notes, '# Active Focus\nWords a model wrote without seeing this conversation.\n', 'utf-8');
+    for (let i = 0; i < 20; i++) {
+      const at = `2025-01-01T00:${String(i).padStart(2, '0')}:00Z`;
+      await addTurn(
+        [{ role: 'user', content: `user message ${i}` }, { role: 'assistant', content: `assistant reply ${i}` }],
+        [{ role: 'user', content: `user message ${i}`, timestamp: at }, { role: 'assistant', content: `assistant reply ${i}`, timestamp: at }],
+      );
+    }
+    const summarizer = vi.fn(async () => 'from the history');
+    const result = await compact(summarizer);
+
+    expect(summarizer).toHaveBeenCalledOnce();
+    expect(JSON.stringify(summarizer.mock.calls[0])).toContain('user message 0');
+    expect(result?.summary).toBe('from the history');
+    expect(fss.readFileSync(notes, 'utf-8'), 'the file stays as it was').toContain('Words a model wrote');
   });
 
   it('stores summarizer response directly as compaction summary', async () => {

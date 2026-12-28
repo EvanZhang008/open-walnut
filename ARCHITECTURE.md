@@ -252,7 +252,7 @@ When the agent needs to find something specific, it uses `task_search` / `memory
 
 ## Model Layer: Internals
 
-`src/model/` holds every direct model call Walnut makes. It has no tool loop and no conversation state: `sendMessage` / `sendMessageStream` take a system prompt plus messages and return one answer. Callers are Settings (connection tests, the model catalog), voice transcription, session titles, quick parses behind the draft forms, working-memory updates, compaction summaries, and the overview maintainer.
+`src/model/` holds every direct model call Walnut makes. It has no tool loop and no conversation state: `sendMessage` / `sendMessageStream` take a system prompt plus messages and return one answer. Callers are Settings (connection tests, the model catalog), voice transcription, session titles, quick parses behind the draft forms, compaction summaries, and the overview maintainer.
 
 - **Files**: `model.ts` (the two entry points) and `providers/` (`registry.ts`, `model-catalog.ts`, `retry.ts`, and one adapter per protocol: Anthropic Messages, Bedrock, OpenAI Chat, Google Generative AI, Ollama, and the `claude` CLI).
 - **Provider choice**: `agent.main_provider` names the provider, `agent.main_model` and `agent.fast_model` name the models, and the default provider is the `claude` CLI, so an install with no key still gets titles and summaries. There is no engine switch: which provider is configured never changes who answers a chat turn.

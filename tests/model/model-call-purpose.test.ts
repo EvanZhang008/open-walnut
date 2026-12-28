@@ -54,7 +54,7 @@ describe('call purpose', () => {
   const BACKGROUND = [
     ['src/core/overview-maintainer.ts', 1], ['src/core/task-ledger-desc.ts', 1],
     ['src/core/session-organize.ts', 1], ['src/core/fork-title.ts', 2], ['src/core/session-title-backend.ts', 1],
-    ['src/core/conversation-title.ts', 1], ['src/core/memory/working-memory-updater.ts', 1],
+    ['src/core/conversation-title.ts', 1],
   ] as const
   const INTERACTIVE = ['src/core/quick-task-parse.ts', 'src/core/session-commit.ts', 'src/core/routines/draft.ts', 'src/web/routes/chat.ts']
   const root = path.resolve(import.meta.dirname, '../..')

@@ -52,6 +52,29 @@ export function seedCompactionFile(baseDir: string, filename: string, content: s
   return filepath;
 }
 
+/** The empty file older versions created beside a conversation (Walnut no longer writes it). */
+export const EMPTY_WORKING_MEMORY = `# Active Focus
+_What is the user currently working on? Active tasks, their IDs, and status._
+
+# User Requests
+_What did the user ask for recently? Their original words, not paraphrased. Include task IDs._
+
+# Decisions & Rationale
+_Important decisions made and WHY. Trade-offs considered. What alternatives were rejected._
+
+# Struggles & Breakthroughs
+_What blocked progress? How was it resolved? Root causes discovered. User corrections._
+
+# Session Status
+_Running sessions: what each is doing, blockers, any issues. Include session IDs._
+
+# Open Threads
+_Unresolved questions, pending items, things to follow up on._
+
+# Learnings
+_What worked well? What failed? Patterns noticed. Do not duplicate other sections._
+`;
+
 /**
  * Seed the working memory file at memory/working-memory.md
  */

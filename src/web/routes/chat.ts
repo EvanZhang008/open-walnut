@@ -29,14 +29,8 @@ import type { ImagePayload, ImageRef } from './images.js'
 import { truncateToTokenBudget } from '../../utils/token-truncate.js'
 import { log } from '../../logging/index.js'
 import { validateAgentId, validateConversationId, GLOBAL_SKILLS_DIR } from '../../constants.js'
-import { enqueueAgentTurn, getLastTurnTokens } from '../agent-turn-queue.js'
+import { enqueueAgentTurn } from '../agent-turn-queue.js'
 import { drawnBefore } from '../../core/sessions/caught-up.js'
-import {
-  shouldUpdateWorkingMemory,
-  executeWorkingMemoryUpdate,
-  runWorkingMemoryUpdate,
-  trackToolCall as trackWmToolCall,
-} from '../../core/memory/working-memory-updater.js'
 
 /**
  * Track usage for the compaction summarizer.
@@ -837,8 +831,6 @@ export function registerChatRpc(): void {
             // Words held before a tool: a progress line, dropped when it reads in another language.
             sayText(hold.toolStarts(liveHoldScript()))
             flushThinking()
-            // Real per-tool counting for the working-memory trigger.
-            trackWmToolCall(agentId, conversationId)
             broadcastEvent(EventNames.AGENT_TOOL_CALL, {
               toolName: d.toolName, input: d.input, toolUseId: d.toolUseId, agentId, conversationId, turnId,
             })
@@ -868,24 +860,6 @@ export function registerChatRpc(): void {
           flushThinking()
           // The turn ended without sending the held words back: they are its reply.
           sayText(hold.flush())
-
-          // ── Working-memory updater ──
-          // Tool calls were counted per relayed session:tool-use above; the token
-          // size is the lane's last exact API input count (fed by the
-          // session:usage-update handler in server.ts), 0 until the lane's first
-          // assistant message reports usage — 0 simply fails the threshold.
-          // Fire-and-forget: the answer must not wait on it.
-          if (agentId === 'general') {
-            const laneTokens = getLastTurnTokens(conversationId) ?? 0
-            if (shouldUpdateWorkingMemory(laneTokens, agentId, conversationId)) {
-              executeWorkingMemoryUpdate(
-                runWorkingMemoryUpdate,
-                laneTokens,
-                agentId,
-                conversationId,
-              ).catch(() => { /* non-critical */ })
-            }
-          }
 
           if (resultText === null) {
             const { LANE_STALL_NOTICE, laneFailureMessage, followLateAnswer } = await import('./lane-turn-late.js')

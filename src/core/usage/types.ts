@@ -26,7 +26,7 @@ export type UsageSource =
   | 'summary'      // project summaries and task one-line labels
   | 'organize'     // where a new session's task belongs
   | 'commit-message' // suggested git commit message for a session's diff
-  | 'memory'       // working-memory file upkeep
+  | 'memory'       // retired: working-memory file upkeep (old rows only)
   | 'transfer'     // handoff brief when a session moves engine or host
   | 'routine-draft' // routine drafted from a plain-text request
   | 'host-learning' // what a host is used for, learned from its sessions

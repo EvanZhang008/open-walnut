@@ -18,7 +18,6 @@ import { forgetKeptJson, readJsonFileKept } from '../utils/json-kept.js';
 import { appendToArchive, archivePathOf, mergeArchived, readArchive, removeArchive, splitForArchive, tailAfterArchive, trimArchiveBefore } from './chat-archive.js';
 import { cardMayWait, cardsWrittenWith, dropWaitingCards, holdCard, loadWaitingCards, overlayForRead, overlayForWrite, setCardWriter, waitingCardCount } from './chat-pending-cards.js';
 import { estimateMessagesTokens, estimateTokens, compactDailyLog, formatDateKey } from './daily-log.js';
-import { getWorkingMemory, isWorkingMemoryEmpty, truncateWorkingMemoryForCompact, snapshotWorkingMemory } from './working-memory.js';
 import { effectiveTotalTokens, getLastTurnTokens, clearLastTurnTokens, getLaneWindow } from './token-truth.js';
 import { log } from '../logging/index.js';
 import fsp from 'node:fs/promises';
@@ -2435,7 +2434,7 @@ function slimContent(content: unknown, stripImageData = false): unknown {
  *
  * Summarize: one LLM call that produces a structured checkpoint summary, stored
  *   as compactionSummary and injected into the system prompt on subsequent
- *   turns. Skipped entirely when working memory already holds a usable summary.
+ *   turns.
  *
  * `memoryFlusher` is an optional hook that runs alongside the summarizer to
  *   persist knowledge before old messages are discarded. No production caller
@@ -2506,133 +2505,110 @@ export async function compact(
     });
   }
 
-  // Prevent working memory updater from running during compaction
-  const { setCompacting } = await import('./memory/working-memory-updater.js');
-  setCompacting(true, agentId, conversationId);
+  const [summary] = await Promise.all([
+    summarizer(instruction, aiMsgs),
+    // Memory flusher: runs in parallel if eligible, errors don't block summarizer
+    shouldFlush
+      ? memoryFlusher(aiMsgs)
+          .then(() => log.agent.info('compaction memory flush done'))
+          .catch((err) => log.agent.warn('Memory flush failed during compaction, continuing', { error: String(err) }))
+      : Promise.resolve(),
+  ]);
 
-  try {
-    // ── Try working memory as compaction summary (saves an LLM call) ──
-    const workingMemoryContent = getWorkingMemory(agentId, conversationId);
-    const useWorkingMemory = workingMemoryContent != null && !isWorkingMemoryEmpty(workingMemoryContent);
+  // The summarizer only produces a summary for chat-history.json — no daily
+  // log write needed here.
 
-    if (useWorkingMemory) {
-      log.agent.info('compaction: using working memory as summary (skipping summarizer)');
-      // Snapshot working memory to compaction archive
-      try { snapshotWorkingMemory(agentId, conversationId); } catch (err) {
-        log.agent.debug('working memory snapshot failed (non-critical)', { error: String(err) });
-      }
-    }
+  // Final phase: re-read, mark compacted, write — all under write lock
+  // to prevent concurrent writes from being lost.
+  return withWriteLock(async () => {
+    // Re-read store to pick up any concurrent writes during the LLM calls.
+    // Recompute boundary on fresh data to avoid stale-index mismatches.
+    store = await readStore(agentId, conversationId);
+    entries = store.entries ?? [];
+    aiEntries = entries.filter((e) => e.tag === 'ai' && !e.compacted);
+    const freshBoundaryIdx = findTurnBoundaryIndex(aiEntries, RECENT_TURNS_TO_KEEP);
 
-    const [summary] = await Promise.all([
-      // Summarizer: skip if working memory is available
-      useWorkingMemory
-        ? Promise.resolve(truncateWorkingMemoryForCompact(workingMemoryContent))
-        : summarizer(instruction, aiMsgs),
-      // Memory flusher: runs in parallel if eligible, errors don't block summarizer
-      shouldFlush
-        ? memoryFlusher(aiMsgs)
-            .then(() => log.agent.info('compaction memory flush done'))
-            .catch((err) => log.agent.warn('Memory flush failed during compaction, continuing', { error: String(err) }))
-        : Promise.resolve(),
-    ]);
-
-    // The summarizer only produces a summary for chat-history.json — no daily
-    // log write needed here.
-
-    // Final phase: re-read, mark compacted, write — all under write lock
-    // to prevent concurrent writes from being lost.
-    return withWriteLock(async () => {
-      // Re-read store to pick up any concurrent writes during the LLM calls.
-      // Recompute boundary on fresh data to avoid stale-index mismatches.
-      store = await readStore(agentId, conversationId);
-      entries = store.entries ?? [];
-      aiEntries = entries.filter((e) => e.tag === 'ai' && !e.compacted);
-      const freshBoundaryIdx = findTurnBoundaryIndex(aiEntries, RECENT_TURNS_TO_KEEP);
-
-      // If the fresh data no longer supports compaction, bail out (store the summary
-      // but don't mark anything compacted — unlikely but possible under heavy concurrency).
-      if (freshBoundaryIdx === null) {
-        store.compactionSummary = summary;
-        store.compactionCount++;
-        await writeStore(store, agentId, conversationId);
-        return { summary };
-      }
-
-      // Map the AI-only boundary index back to an entries[] index, then DELETE
-      // everything before it. Old AI conversation + older UI notifications
-      // (triage/cron/subagent) are discarded together — their context is
-      // preserved in compactionSummary (for AI) and in each subagent's JSONL
-      // (for notifications). This keeps the file small forever.
-      let aiSeen = 0;
-      let entriesCutoff = entries.length;
-      for (let i = 0; i < entries.length; i++) {
-        const e = entries[i];
-        if (e.tag === 'ai' && !e.compacted) {
-          if (aiSeen === freshBoundaryIdx) {
-            entriesCutoff = i;
-            break;
-          }
-          aiSeen++;
-        }
-      }
-      const prunedCount = entriesCutoff;
-      store.entries = entries.slice(entriesCutoff);
-      // The archived cards before the boundary go with the rest (chat-archive.ts).
-      if (entriesCutoff > 0 && store.archive) {
-        const archived = await trimArchiveBefore(
-          archivePathOf(resolveStorePath(agentId, conversationId)), store.archive, entries[entriesCutoff]?.timestamp ?? null,
-        );
-        if (archived) store.archive = archived; else delete store.archive;
-      }
-
-      // Slim kept entries (fixes ~50K token bloat from huge tool_results),
-      // preserving image paths so they can be hydrated when sent to the API.
-      for (const e of store.entries) {
-        if (e.tag === 'ai' && !e.compacted) {
-          e.content = slimContent(e.content, /* stripImageData */ false);
-        }
-      }
-
+    // If the fresh data no longer supports compaction, bail out (store the summary
+    // but don't mark anything compacted — unlikely but possible under heavy concurrency).
+    if (freshBoundaryIdx === null) {
       store.compactionSummary = summary;
       store.compactionCount++;
       await writeStore(store, agentId, conversationId);
-
-      // The conversation just shrank — forget the pre-prune exact token count so the
-      // next needsCompaction/triage gate doesn't re-fire on a now-stale large value.
-      // (The next real turn re-populates it via the onUsage callback.)
-      if (conversationId) clearLastTurnTokens(conversationId);
-
-      log.agent.info('compaction pruned entries', {
-        prunedCount,
-        remaining: store.entries.length,
-        agentId,
-      });
-
-      log.agent.info('compaction complete', {
-        compactionNumber: store.compactionCount,
-        summaryLength: summary.length,
-        agentId,
-      });
-
-      // Fire-and-forget: compact today's daily log if it's oversized.
-      // Threshold: 8K tokens (~32KB). The summarizer is provided by the caller
-      // or we skip if none available. This is a defense-in-depth measure.
-      compactDailyLog(formatDateKey(), DAILY_LOG_COMPACT_THRESHOLD, async (content) => {
-        // Use the same summarizer with a daily-log-specific instruction
-        const [compactedSummary] = await Promise.all([
-          summarizer(
-            'Compact this daily log into a concise summary. Preserve key decisions, outcomes, and action items. Remove redundant entries and verbose session recaps. Keep timestamps for important events. Output markdown.',
-            [{ role: 'user' as const, content }],
-          ),
-        ]);
-        return compactedSummary;
-      }).catch((err) => {
-        log.agent.warn('Daily log compaction failed (non-critical)', { error: String(err) });
-      });
-
       return { summary };
-    }, agentId, conversationId);
-  } finally {
-    setCompacting(false, agentId, conversationId);
-  }
+    }
+
+    // Map the AI-only boundary index back to an entries[] index, then DELETE
+    // everything before it. Old AI conversation + older UI notifications
+    // (triage/cron/subagent) are discarded together — their context is
+    // preserved in compactionSummary (for AI) and in each subagent's JSONL
+    // (for notifications). This keeps the file small forever.
+    let aiSeen = 0;
+    let entriesCutoff = entries.length;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.tag === 'ai' && !e.compacted) {
+        if (aiSeen === freshBoundaryIdx) {
+          entriesCutoff = i;
+          break;
+        }
+        aiSeen++;
+      }
+    }
+    const prunedCount = entriesCutoff;
+    store.entries = entries.slice(entriesCutoff);
+    // The archived cards before the boundary go with the rest (chat-archive.ts).
+    if (entriesCutoff > 0 && store.archive) {
+      const archived = await trimArchiveBefore(
+        archivePathOf(resolveStorePath(agentId, conversationId)), store.archive, entries[entriesCutoff]?.timestamp ?? null,
+      );
+      if (archived) store.archive = archived; else delete store.archive;
+    }
+
+    // Slim kept entries (fixes ~50K token bloat from huge tool_results),
+    // preserving image paths so they can be hydrated when sent to the API.
+    for (const e of store.entries) {
+      if (e.tag === 'ai' && !e.compacted) {
+        e.content = slimContent(e.content, /* stripImageData */ false);
+      }
+    }
+
+    store.compactionSummary = summary;
+    store.compactionCount++;
+    await writeStore(store, agentId, conversationId);
+
+    // The conversation just shrank — forget the pre-prune exact token count so the
+    // next needsCompaction/triage gate doesn't re-fire on a now-stale large value.
+    // (The next real turn re-populates it via the onUsage callback.)
+    if (conversationId) clearLastTurnTokens(conversationId);
+
+    log.agent.info('compaction pruned entries', {
+      prunedCount,
+      remaining: store.entries.length,
+      agentId,
+    });
+
+    log.agent.info('compaction complete', {
+      compactionNumber: store.compactionCount,
+      summaryLength: summary.length,
+      agentId,
+    });
+
+    // Fire-and-forget: compact today's daily log if it's oversized.
+    // Threshold: 8K tokens (~32KB). The summarizer is provided by the caller
+    // or we skip if none available. This is a defense-in-depth measure.
+    compactDailyLog(formatDateKey(), DAILY_LOG_COMPACT_THRESHOLD, async (content) => {
+      // Use the same summarizer with a daily-log-specific instruction
+      const [compactedSummary] = await Promise.all([
+        summarizer(
+          'Compact this daily log into a concise summary. Preserve key decisions, outcomes, and action items. Remove redundant entries and verbose session recaps. Keep timestamps for important events. Output markdown.',
+          [{ role: 'user' as const, content }],
+        ),
+      ]);
+      return compactedSummary;
+    }).catch((err) => {
+      log.agent.warn('Daily log compaction failed (non-critical)', { error: String(err) });
+    });
+
+    return { summary };
+  }, agentId, conversationId);
 }

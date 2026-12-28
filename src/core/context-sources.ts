@@ -236,10 +236,10 @@ async function hostReplicaDiary(folder: string, want: (name: string) => boolean,
 // ── XML tag names for each source ──
 
 /**
- * Load current working memory (real-time scratchpad) for injection into a subagent.
- * A subagent sees the General agent's MAIN conversation scratchpad — the Personal AI's
- * current working state. Resolving main explicitly keeps this working after the
- * global single-file working memory is migrated to per-conversation files.
+ * Load the working memory file for injection into a subagent: the notes kept beside the
+ * General agent's MAIN conversation. Walnut no longer writes them (working-memory.ts); what
+ * a person or a session put there is still shown. Resolving main explicitly keeps this
+ * working after the global single file is migrated to per-conversation files.
  */
 async function loadWorkingMemory(budget: number): Promise<string> {
   const { getWorkingMemory, isWorkingMemoryEmpty } = await import('./working-memory.js');

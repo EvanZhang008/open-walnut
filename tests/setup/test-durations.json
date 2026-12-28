@@ -394,7 +394,6 @@
   "tests/core/memory-telemetry.test.ts": 539,
   "tests/core/memory-tree-writers.test.ts": 549,
   "tests/core/memory.test.ts": 242,
-  "tests/core/memory/working-memory-updater.test.ts": 580,
   "tests/core/mention-sources-contract.test.ts": 483,
   "tests/core/mention-sources.test.ts": 2032,
   "tests/core/missed-reports.test.ts": 840,
