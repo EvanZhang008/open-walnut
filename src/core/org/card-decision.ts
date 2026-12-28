@@ -34,6 +34,7 @@ import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, type AskMemory, type 
 import { asksHim, askedExactly, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
+import { askMarkId } from './ask-thread-mark.js';
 import { snoozedNow } from './thread-view.js';
 import { threadAskText } from './thread-task-ask.js';
 import { decisionNamedIn, hisOwnMessage } from './thread-answer-facts.js';
@@ -87,7 +88,7 @@ function hadDecision(t: OrgThread, id: string): boolean {
   const its = (other: string | undefined): boolean => other?.toLowerCase() === id.toLowerCase();
   if ([t, ...decisionsAsked(t)].some((as) => holdsDecisionId(as, id))) return true;
   if (t.messages.some((m) => its(decisionNamedIn(m)) || (!!m.took && holdsDecisionId(m.took, id)))) return true;
-  return !its(t.reportAsk?.id) && !its(t.askThread?.id) && [t.opener, ...t.messages].some((h) => validReplies(h?.replies).some((r) => replyAsksDecision(r, id)));
+  return !its(t.reportAsk?.id) && !its(askMarkId(t)) && [t.opener, ...t.messages].some((h) => validReplies(h?.replies).some((r) => replyAsksDecision(r, id)));
 }
 
 /**

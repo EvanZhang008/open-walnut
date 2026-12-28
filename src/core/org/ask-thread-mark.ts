@@ -7,3 +7,6 @@ import type { OrgThread } from './thread-types.js';
 
 /** Walnut opened this thread for a task's question. */
 export const isAskThread = (t: Pick<OrgThread, 'askThread'>): boolean => !!t.askThread;
+
+/** The decision id that mark was made for (the question the thread was opened for). */
+export const askMarkId = (t: Pick<OrgThread, 'askThread'>): string | undefined => t.askThread?.id;
