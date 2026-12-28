@@ -4,7 +4,7 @@
  *  1. Every quiet line of a card, and the question in the head of a card of a task below, starts on the title's own edge.
  *  2. Three threads merged into it are one line on a phone, "3 merged in", which opens them; "Nothing new from ..." is one line there.
  *  3. A decision by itself, with no Request of his, stands in the card and in no box of its own, at both widths.
- *  4. "9 earlier" stands in the line of the title it is beside, in the List and in By conversation.
+ *  4. "9 handled" stands in the line of the title it is beside, in the List and in By conversation.
  *  5. A decision that opens "Hello Mrs. Reed," says all its words in its box.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -139,7 +139,7 @@ for (const width of [1510, 390]) {
 
     // 4. In the line of its title, here and in By conversation.
     const inLine = async (card: Locator) => { const key = card.getByTestId('org-request-earlier'), a = await box(key), b = await box(card.locator('.org-request-head').first()); expect(Math.abs(a.y + a.height / 2 - b.y - b.height / 2), 'the middle of both').toBeLessThanOrEqual(3) }
-    await expect(of('update').getByTestId('org-request-earlier')).toContainText('9 earlier')
+    await expect(of('update').getByTestId('org-request-earlier')).toContainText('9 handled')
     await inLine(of('update'))
     const view = page.getByTestId('threads-only-view').first()
     await view.getByTestId('org-threads-view-time').first().click()

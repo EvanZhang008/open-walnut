@@ -40,7 +40,7 @@ export function useBegunHere(drafts: ReadonlyMap<string, string>): (id: string) 
 export function useEarlier(threadId: string, id: string, count: (open: boolean) => number): { open: boolean; key: ReactNode } {
   const [open, setOpen] = useLine(`request-earlier\n${threadId}\n${id}`, count(true) > 0), n = count(open);
   return { open: open && n > 0, key: n > 0 && (
-    <DisclosureButton expanded={open} inline className="org-request-earlier" data-testid="org-request-earlier" {...STAY_LIVE} aria-label={`${n} earlier in this request`} onClick={() => setOpen(!open)}>{n} earlier</DisclosureButton>
+    <DisclosureButton expanded={open} inline className="org-request-earlier" data-testid="org-request-earlier" {...STAY_LIVE} aria-label={`${n} handled in this request`} onClick={() => setOpen(!open)}>{n} handled</DisclosureButton>
   ) };
 }
 

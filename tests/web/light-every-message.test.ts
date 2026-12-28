@@ -4,7 +4,7 @@
  *
  *  1. What he has not read, and what he is asked, is drawn, with nothing opened by him.
  *  2. Every message of the record is drawn, or counted in a line he can open that draws it.
- *  3. A line that says a number ("2 earlier") opens so many.
+ *  3. A line that says a number ("2 handled") opens so many.
  *  4. The foot's number, the answers drawn as his to read and the record's own statuses are one.
  *  5. Enter of the bar's walk, on a card with something to read, presses a key that reads all of it.
  *  6. "No reply yet" is said where the record says an answer is owed, on this card and on today's.
@@ -322,7 +322,7 @@ const PICTURE = JSON.stringify([{ id: 'pic-1', kind: 'image', name: 'bed.png', s
 
 describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, words he began under an answer', (v) => {
   const READ_ONE = 'an answer he read, one he did not', TWINS = 'three answers of one moment, one the beginning of another'
-  it('stand with that answer, which is not put away behind "1 earlier"', async () => {
+  it('stand with that answer, which is not put away behind "1 handled"', async () => {
     await show(v, READ_ONE)
     expect(says('On Monday, at noon.'), 'read, so behind the key').toBe(0)
     await show(v, READ_ONE, undefined, () => keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })))
@@ -335,7 +335,7 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
     const key = () => host.querySelector('[data-testid="org-request-earlier"]')
     await press(key()!)
     await act(async () => { keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })) })
-    expect(words(key()), 'its number does not change under his hand').toBe('1 earlier')
+    expect(words(key()), 'its number does not change under his hand').toBe('1 handled')
     await press(key()!)
     expect(says('On Monday, at noon.')).toBe(1)
   })

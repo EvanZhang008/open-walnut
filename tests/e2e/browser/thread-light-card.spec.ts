@@ -3,7 +3,7 @@
  * moves nothing.
  *
  *  1. The head names the thread and its latest line, which opens the rest; no status, no "updated". Its menu has what the foot had.
- *  2. A Request is its number, title and plain line; what he is through with opens in place from "1 earlier"; his words say who
+ *  2. A Request is its number, title and plain line; what he is through with opens in place from "1 handled"; his words say who
  *     and when in front of them, two lines of them, then "... More".
  *  3. Acknowledge turns to Undo in its own seat and back; on no frame does an answer, a key or the card under it move.
  *  4. A Reply is one answer's own: what he began there is there after a reload, and what he sent stands under that answer.
