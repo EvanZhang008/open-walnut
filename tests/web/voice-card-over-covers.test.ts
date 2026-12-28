@@ -70,16 +70,23 @@ const coverClasses = marked('wn-cover')
 
 /**
  * What the room under the phone's row caps, as the rule names it: a family dialog, or a part that
- * says so. At no weight, as the `> *` it was until 2026-12-28 (css-whole-subtree-names-ratchet.test.ts:
- * with `> *` a change of wn-scrim or wn-cover on an element styled everything under it again).
+ * says so. Each a class of its own, in place of the `> *` it was until 2026-12-28
+ * (css-whole-subtree-names-ratchet.test.ts: with `> *` a change of wn-scrim or wn-cover on an
+ * element styled everything under it again; css-subject-keys.test.ts: a subject with no class is
+ * tried on every element of the page).
  */
-const PARTS = ':where(.wn-dialog, .wn-cover-part)'
+const PARTS = ['.wn-dialog', '.wn-cover-part']
 /** An element right under a cover that the room does not cap, and why. */
 const NOT_CAPPED: Record<string, string> = {
   'phone-confirm-sheet-backdrop': 'a sheet\'s dimming key: it covers the whole cover, the border too, by the rule of its own (read below)',
 }
-/** A component right under a cover that draws nothing: it only closes the cover on Escape. */
+/** A component written right under a cover that draws no box there: one that returns nothing (the cover's Escape), and why for the rest. */
 const DRAWS_NOTHING = ['PlanModalEscape', 'TerminalModalEscape', 'PaletteModal']
+/** One that draws its box as a child of <body> (a portal), never under the cover it is written in: its file. */
+const DRAWS_ELSEWHERE: Record<string, string> = {
+  ConfirmDialog: 'web/src/components/common/ConfirmDialog.tsx',
+  ContextMenu: 'web/src/components/common/ContextMenu.tsx',
+}
 
 /** A layer at or over the card's that is neither a menu, a tooltip nor a cover, and why it may stand there. */
 const OVER_THE_CARD: Record<string, string> = {
@@ -213,7 +220,12 @@ describe('the voice card over every cover', () => {
     const of = (selector: string, prop: string) => phone.find((d) => d.prop === prop && d.selectors.length === 1 && d.selectors[0] === selector)?.value
     expect(of(UP, 'border-top')).toBe('var(--phone-topbar-h) solid transparent')
     expect(of(UP, 'background-clip')).toBe('border-box')
-    expect(of(`${UP} > ${PARTS}`, 'max-height')).toBe('min(var(--cover-cap, 100%), 100%) !important')
+    const caps = phone.filter((d) => d.prop === 'max-height' && d.selectors.join() === PARTS.map((part) => `${UP} > ${part}`).join())
+    expect(caps.map((d) => d.value)).toEqual(['min(var(--cover-cap, 100%), 100%) !important'])
+    // No other !important max-height of the app reaches a part under a cover, so the cap's weight decides nothing.
+    const others = walk(SRC, ['.css']).flatMap((file) => scanCss(path.relative(ROOT, file), fs.readFileSync(file, 'utf8')))
+      .filter((d) => d.prop === 'max-height' && /!important/.test(d.value) && !d.file.endsWith('overlay-family.css'))
+    expect(others.filter((d) => d.selectors.some((sel) => subjectClasses(sel).some((c) => c === 'wn-dialog' || c === 'wn-cover-part' || scrimClasses.has(c) || coverClasses.has(c)))).map((d) => `${d.file}:${d.line}`)).toEqual([])
     // A sheet's dimming child (a key that closes it) covers the whole cover, the border too: the
     // bar and the row stayed bright over a confirm sheet, and a tap there closed nothing.
     expect(read('web/src/styles/phone-layout.css')).toMatch(/\n\.phone-confirm-sheet-backdrop \{\s*position: absolute;\s*inset: 0;/)
@@ -295,7 +307,7 @@ describe('the voice card over every cover', () => {
         for (const kid of el.kids) {
           const cls = className(kid.attrs)
           if (/^[A-Z]/.test(kid.name)) {
-            if (DRAWS_NOTHING.includes(kid.name)) seen.nothing.add(kid.name)
+            if (DRAWS_NOTHING.includes(kid.name) || kid.name in DRAWS_ELSEWHERE) seen.nothing.add(kid.name)
             else loose.push(`${path.relative(ROOT, file)}:${kid.line} <${kid.name}>`)
             continue
           }
@@ -309,10 +321,16 @@ describe('the voice card over every cover', () => {
     expect(loose, 'what stands right under a cover is a family dialog (wn-dialog) or carries wn-cover-part; a component there that draws a box puts the class on that box and is checked here by name').toEqual([])
     // No stale entry.
     expect([...seen.notCapped].sort()).toEqual(Object.keys(NOT_CAPPED).sort())
-    expect([...seen.nothing].sort()).toEqual([...DRAWS_NOTHING].sort())
+    expect([...seen.nothing].sort()).toEqual([...DRAWS_NOTHING, ...Object.keys(DRAWS_ELSEWHERE)].sort())
     for (const name of DRAWS_NOTHING) {
       const owner = walk(SRC, ['.tsx']).map((file) => fs.readFileSync(file, 'utf8')).find((src) => src.includes(`function ${name}(`))
       expect(owner, name).toMatch(new RegExp(`function ${name}\\([^\\n]*\\n[^\\n]*\\n {2}return null;\\n\\}`))
+    }
+    for (const [name, file] of Object.entries(DRAWS_ELSEWHERE)) {
+      const src = read(file)
+      const body = src.slice(src.indexOf(`export function ${name}(`))
+      expect(body.slice(0, body.indexOf('\n}\n')), name).toMatch(/\n {2}return createPortal\(\n/)
+      expect(body.slice(0, body.indexOf('\n}\n')), name).toMatch(/\n {4}document\.body,\n {2}\);$/)
     }
     // The two parts written as a value, which the scan above does not see under their cover.
     expect(read('web/src/components/notes/NoteZoom.tsx')).toContain('className={`lightbox-image wn-cover-part${')

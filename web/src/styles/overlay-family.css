@@ -375,10 +375,13 @@ body:where(.voice-card-up):where(:not(.quick-bar-open)) > .excalidraw-modal-cont
    lesser of that and the room. One rule, and it can only limit: a panel that says no cap gets the
    room, as before. tests/web/voice-card-over-covers.test.ts fails on a panel under a cover whose
    cap is neither the window less a margin nor said this way.
-   The rule names what it caps, at the weight of the `> *` it was: a change of wn-scrim or wn-cover
-   on an element then looks for these two classes under it, where `> *` left Chromium nothing to
-   look for and it styled the whole subtree again. What stands right under a cover is a family
-   dialog (wn-dialog) or says wn-cover-part; the same test fails on one that is neither. */
+   The rule names what it caps, each by a class of its own, so a browser tries it only on those
+   elements and a change of wn-scrim or wn-cover on an element looks only for them under it: the
+   `> *` it was left Chromium nothing to look for, and it styled the whole subtree again. What
+   stands right under a cover is a family dialog (wn-dialog) or says wn-cover-part; the same test
+   fails on one that is neither. One class heavier than `> *` was, which changes no outcome: the
+   cap is !important and no other !important max-height reaches these elements (the sheet's
+   dimming key carries neither class and keeps the rule of its own below). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) {
     border-top: var(--phone-topbar-h) solid transparent;
@@ -386,7 +389,8 @@ body:where(.voice-card-up):where(:not(.quick-bar-open)) > .excalidraw-modal-cont
     /* Only a cap its own panel says: never one of the panel this cover stands in. */
     --cover-cap: initial;
   }
-  html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) > :where(.wn-dialog, .wn-cover-part) {
+  html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) > .wn-dialog,
+  html body:where(.voice-card-up) :is(.wn-scrim, .wn-cover) > .wn-cover-part {
     max-height: min(var(--cover-cap, 100%), 100%) !important;
   }
   /* A sheet that dims by a child of its own (the phone's confirm and status sheets: a key that
