@@ -55,6 +55,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/decision-owner.ts': [['short', 'cardInReach: reads the threads of the nodes in the asker\'s reach for the one card a pointer names, reads only']],
   'src/core/ask-repeat.ts': [
     ['short', 'hisAnswersNow: reads each node\'s threads for the decisions he answered, a few nodes at a time, reads only'],
+    ['short', 'hisAnswersNow: the few nodes of one batch, read at once, reads only'],
   ],
   'src/core/search/thread-index.ts': [
     ['short', 'syncThreadNodes: reads each named node\'s threads, writes only the thread index'],

@@ -52,7 +52,6 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/reply-card-told.ts#notesSent': { 'no-text': 'how many notes in a row each session and thread got for a decision that was not written, to keep it to three' },
   'src/core/ask-repeat.ts#onList': { 'no-text': 'the decisions he answered, worked out per parsed thread list and read again from the thread files after a restart' },
   'src/core/ask-repeat.ts#spent': { 'no-text': 'the writer and answer pairs already held back once; the line a session with no CLI alive is owed rides in status-riding.json, and a restart may hold one ask back once more (asked again, it goes through)' },
-  'src/core/ask-repeat.ts#spentBy': { 'no-text': 'the once-only key of a card refusal, kept on the refusal\'s own error object until a door tells it or says nobody read it; it holds no words and is gone with the error' },
   'src/core/org/reply-card-told.ts#said': { 'no-text': 'the keys of the card-line refusals each session was told, so none is told twice; the refusals themselves ride in status-riding.json, and a restart may tell one once more' },
   'src/core/org/thread-answered-notes.ts#held': { 'no-text': 'a parsed copy of the answered-threads line, which itself rides in status-riding.json and is read back from there (readBack)' },
   'src/core/sessions/status-push.ts#baseline': { 'no-text': 'each task\'s last seen status; read again from the task store at boot (startStatusPush)' },
