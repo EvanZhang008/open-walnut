@@ -10,7 +10,7 @@
  *     server: the feed is global state every other spec's errors land in, so any
  *     absolute count or "landing section" claim against the real feed would be a
  *     race, not a test. The live WS events (`notification:new`,
- *     `notification:updated`, `cron:notification`, `skill:notification`) are
+ *     `notification:updated`, `cron:notification`) are
  *     dispatched on the page's OWN socket — the exact frames the server sends —
  *     so the render path under test is the production one.
  *  2. REAL END TO END (test 5). A live Codex session asks a real permission
@@ -667,9 +667,10 @@ test('permissions and hard errors toast; cron, skills and warnings go to the fee
   await injectEvent(page, 'cron:notification', {
     jobName: 'PW NFC cron toastless', text: 'Nothing to do', timestamp: Date.now(),
   })
-  await injectEvent(page, 'skill:notification', {
-    name: 'pw-nfc-toastless-skill', title: 'PW NFC skill: pw-nfc-toastless-skill',
-    body: 'Landed quietly', timestamp: Date.now(),
+  // A plugin's receipt (kind skill) comes on the server's own record lane.
+  await injectEvent(page, 'notification:new', {
+    id: 'nfc-skill', kind: 'skill', severity: 'success', title: 'PW NFC skill: pw-nfc-toastless-skill',
+    body: 'Landed quietly', timestamp: Date.now(), read: false, dedupKey: 'skill:pw-nfc-toastless-skill',
   })
   // A non-error operation-error is a diagnosis, not an interruption.
   await injectEvent(page, 'notification:new', {

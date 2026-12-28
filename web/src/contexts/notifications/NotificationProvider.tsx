@@ -521,20 +521,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     });
   });
 
-  // ── WS source: maintainer-created skills (task-hook, no confirmation gate) ──
-  useEvent('skill:notification', (data) => {
-    const { name, title, body, timestamp } = data as {
-      name?: string; title?: string; body?: string; timestamp?: number;
-    };
-    if (!name) return;
-    notify({
-      kind: 'skill', severity: 'success', toastReason: 'out-of-sight', title: title ?? `New skill: ${name}`, body,
-      dedupKey: `skill:${name}:${timestamp ?? 0}`,
-      persistent: true,
-      ...(timestamp ? { timestamp } : {}),
-    });
-  });
-
   // ── WS source: every server-created feed record pushed live — the log.error()
   // bridge, cron/skill/hook records, AND permission requests (the server now
   // broadcasts the ENRICHED permission record here, which is why

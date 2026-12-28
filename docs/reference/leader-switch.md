@@ -958,7 +958,6 @@ is listed with where the program comes from.
 | `usage-collect` | off | reaches outside the home: the trial sends, pushes, dials and probes nothing |
 | `budget-letters` | off | letters to the user: reaches outside the home: the trial sends, pushes, dials and probes nothing |
 | `session-health-monitor` | off | sessions are the old leader's until the commit: the trial starts, wakes, recovers and reconciles none |
-| `overview-maintainer` | off | model calls that write project skills: a timer or watcher that acts on the data: the trial only reads back; the commit start runs it |
 | `project-summary` | off | model calls: a timer or watcher that acts on the data: the trial only reads back; the commit start runs it |
 | `host-learning` | off | reaches outside the home: the trial sends, pushes, dials and probes nothing |
 | `routine-wake` | off | routines and triggers: no routine fires in a trial |

@@ -52,7 +52,7 @@ describe('call purpose', () => {
   // upkeep. The ones a person waits on (quick-add parsing, the commit message,
   // a routine draft, compaction, the provider test, plugins) stay interactive.
   const BACKGROUND = [
-    ['src/core/overview-maintainer.ts', 1], ['src/core/task-ledger-desc.ts', 1],
+    ['src/core/task-ledger-desc.ts', 1],
     ['src/core/session-organize.ts', 1], ['src/core/fork-title.ts', 2], ['src/core/session-title-backend.ts', 1],
     ['src/core/conversation-title.ts', 1],
   ] as const

@@ -1,8 +1,8 @@
 /**
  * Memory entry telemetry — `.entry-telemetry.json` sidecar next to MEMORY.md / USER.md.
  *
- * WHY THIS EXISTS: skills have `bumpSkillUsage` (skill-usage.ts) because a skill
- * is LOADED on demand — there is a countable event. Memory is injected into every
+ * WHY THIS EXISTS: a skill is LOADED on demand, so its use is a countable event.
+ * Memory is injected into every
  * single turn UNCONDITIONALLY, so "injection count" is identical for every entry
  * and carries zero information. When the store hits its hard budget the model is
  * asked to consolidate; without evidence that is pure guesswork.
@@ -21,7 +21,7 @@
  * measurable), and per-entry retrieval counts (memory is not retrieved, it is
  * injected).
  *
- * Storage rules (mirrors skill-usage.ts):
+ * Storage rules:
  *  - dot-prefixed sidecar → invisible to the `*.md` memory index / notes watcher.
  *  - the INJECTED PROMPT IS NEVER TOUCHED. Nothing here adds a single character
  *    to what renderForPrompt() emits every turn.

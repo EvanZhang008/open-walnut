@@ -76,7 +76,6 @@ const OLD_TRUTH: Record<BootJob, (cloud: boolean) => boolean> = {
   'budget-letters': leaderOnly,
   'usage-collect': leaderOnly, // new: the leader reads every host's usage through its daemon
   'session-health-monitor': leaderOnly,
-  'overview-maintainer': leaderOnly, // 4d: its project skill writes would land on the box's copy
   'project-summary': leaderOnly, // 2026-11-14: its summary landed on the box's copy of the project row
   'host-learning': leaderOnly, // new: host profiles are written on the Mac
   'routine-wake': always,
@@ -332,7 +331,6 @@ const BEFORE_TRIAL: Array<[string, boolean, boolean, string?]> = [
   ['usage-collect', true, false],
   ['budget-letters', true, false],
   ['session-health-monitor', true, false],
-  ['overview-maintainer', true, false],
   ['project-summary', true, false],
   ['host-learning', true, false],
   ['routine-wake', true, false],

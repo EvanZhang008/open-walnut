@@ -252,7 +252,7 @@ When the agent needs to find something specific, it uses `task_search` / `memory
 
 ## Model Layer: Internals
 
-`src/model/` holds every direct model call Walnut makes. It has no tool loop and no conversation state: `sendMessage` / `sendMessageStream` take a system prompt plus messages and return one answer. Callers are Settings (connection tests, the model catalog), voice transcription, session titles, quick parses behind the draft forms, compaction summaries, and the overview maintainer.
+`src/model/` holds every direct model call Walnut makes. It has no tool loop and no conversation state: `sendMessage` / `sendMessageStream` take a system prompt plus messages and return one answer. Callers are Settings (connection tests, the model catalog), voice transcription, session titles, quick parses behind the draft forms, and compaction summaries.
 
 - **Files**: `model.ts` (the two entry points) and `providers/` (`registry.ts`, `model-catalog.ts`, `retry.ts`, and one adapter per protocol: Anthropic Messages, Bedrock, OpenAI Chat, Google Generative AI, Ollama, and the `claude` CLI).
 - **Provider choice**: `agent.main_provider` names the provider, `agent.main_model` and `agent.fast_model` name the models, and the default provider is the `claude` CLI, so an install with no key still gets titles and summaries. There is no engine switch: which provider is configured never changes who answers a chat turn.
@@ -521,7 +521,7 @@ See `src/logging/AGENTS.md` for code examples, log levels, and redaction pattern
 - `tracker.ts` — `UsageTracker` class with `record()`, `getSummary()`, `getDailyCosts()`, `getBySource()`, `getByModel()`, `getRecentRecords()`, `prune()`. Uses parameterized SQL queries.
 - `index.ts` — Barrel + singleton `usageTracker` instance (lazy DB init).
 
-**Instrumentation**: Every `usageTracker.record()` call is wrapped in `try/catch` so a tracking failure never fails the work it was measuring. Call sites: the `session:result` handler (which bills a lane turn as `chat` and every other session as `session`, using the CLI's own reported cost), the compaction summarizer, the overview maintainer, the AI task search, and `runMicroAgent`. Sessions therefore report a real dollar cost while the one-shot model calls report tokens.
+**Instrumentation**: Every `usageTracker.record()` call is wrapped in `try/catch` so a tracking failure never fails the work it was measuring. Call sites: the `session:result` handler (which bills a lane turn as `chat` and every other session as `session`, using the CLI's own reported cost), the compaction summarizer, the AI task search, and `runMicroAgent`. Sessions therefore report a real dollar cost while the one-shot model calls report tokens.
 
 **REST API**: `src/web/routes/usage.ts` — 6 GET endpoints: `/api/usage/summary`, `/api/usage/daily`, `/api/usage/by-source`, `/api/usage/by-model`, `/api/usage/recent`, `/api/usage/pricing`.
 

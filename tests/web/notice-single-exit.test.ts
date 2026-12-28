@@ -131,7 +131,6 @@ describe('every notice the web app raises answers the person', () => {
 const PROVIDER_LANES: Record<string, string> = {
   'cron:notification': 'a routine receipt (feed only)',
   'agent:error': 'the agent\'s credentials failed (sign-in); nothing else',
-  'skill:notification': 'a new skill receipt (feed only)',
   'notification:new': 'every record the server wrote, marked fromServer',
 }
 

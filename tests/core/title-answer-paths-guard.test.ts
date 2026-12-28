@@ -22,7 +22,6 @@ const RULE = /\bcleanTitleAnswer\(|\bscreenTitle\(|\btitleViaBackendModel\(|\bcl
 
 /** Files with both markers that write no model title, and why. */
 const NOT_A_MODEL_TITLE: Record<string, string> = {
-  'src/core/overview-maintainer.ts': 'a fixed "New skill: <name>" title; the model writes the overview body',
   'src/core/project-summary.ts': 'reads task titles into a project summary prompt; writes the summary',
   'src/core/task-ledger-desc.ts': 'reads the task title into a prompt; writes a description',
   'src/core/session-commit.ts': 'a commit or pull request title the session wrote for git, not a task title',

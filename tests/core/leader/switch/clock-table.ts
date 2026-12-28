@@ -277,7 +277,6 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
   'src/core/org/agents-follow.ts': ['gated', 'After a switch that committed here, moves the org nodes still on the old machine one at a time (task moves) and writes local/leader-switch/agents-follow.json; its loop asks the gate before each move and between its waits.'],
   'src/core/org/turn-queued.ts': ['none', 'Bus subscriber on queue facts (a row queued, taken, delivered, cancelled or gone) that reads a node\'s threads and emits org-threads:changed for its pages; writes no leader data.'],
   'src/core/org/org-autostart.ts': ['once', 'One 60s boot timer that starts org nodes lacking a session once; the handle is thrown away and nothing re-arms.'],
-  'src/core/overview-maintainer.ts': ['stopped', 'Bus subscriber on task:created and task:completed that regenerates overviews; stopOverviewMaintainer unsubscribes it.', 'stopOverviewMaintainer()'],
   'src/core/plugin-jobs/index.ts': ['none', 'Debounced bus reconcile and 15s dial retry that only send job sets to daemons; its one local write is a content-hashed bundle in cache/plugin-jobs (rebuildable).'],
   'src/core/project-summary.ts': ['gated', 'a new task arms a debounce whose refresh writes the project registry: refreshProjectSummary asks the gate first'],
   'src/core/replication/task-replica-store.ts': ['none', 'Follower only: a bus subscriber marking local task writes in memory; a no-op on a leader, and its stop is inside the leader loop handle.'],

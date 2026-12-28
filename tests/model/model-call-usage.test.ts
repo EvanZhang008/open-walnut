@@ -101,12 +101,4 @@ describe('model call usage', () => {
     expect(src).toMatch(/usageTracker\.record\(/)
     expect(src).not.toMatch(/\busage: \{ source:/)
   })
-
-  // The overview maintainer once recorded its own rows with model "unknown" when the
-  // reply named none; model.ts records it with the model the call resolved to.
-  it('the overview maintainer leaves recording to model.ts', () => {
-    const src = fs.readFileSync(path.join(root, 'src/core/overview-maintainer.ts'), 'utf8')
-    expect(src).not.toMatch(/usageTracker\.record\(/)
-    expect(src).toMatch(/\busage: \{ source: options\.source, agentId: SUBSCRIBER \}/)
-  })
 })

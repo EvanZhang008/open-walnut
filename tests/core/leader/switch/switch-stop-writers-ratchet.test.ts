@@ -143,7 +143,6 @@ const STOPS: Record<string, [Kind, string]> = {
   'companionUsesHandle.stop': ['none', 'the companion\'s real-use sends (cloud companion only, never a leader)'],
   stopMobileEventsFeed: ['none', 'a feed in memory'],
   stopQuiet: ['none', 'in memory'],
-  stopOverviewMaintainer: ['none', 'in memory'],
   'terminalManager.shutdown': ['none', 'local ptys'],
   closeWss: ['none', 'sockets'],
   'foreignWriterWatchdog.stop': ['none', 'a watchdog reading the home'],

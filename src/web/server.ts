@@ -6054,12 +6054,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   }
 
-  // -- Start overview maintainer (task lifecycle → project skill upkeep) --
-  if (bootPolicy('overview-maintainer')) {
-    const { startOverviewMaintainer } = await import('../core/overview-maintainer.js')
-    startOverviewMaintainer()
-  }
-
   // -- Start project summary maintainer (task counts → fast-model project summaries) --
   if (bootPolicy('project-summary')) {
     const { startProjectSummaryMaintainer } = await import('../core/project-summary.js')
@@ -9649,7 +9643,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   try { (await import('../core/health/index.js')).stopHealth() } catch { /* nothing to stop */ }
   try { (await import('../core/places/index.js')).stopPlaces() } catch { /* nothing to stop */ }
   stopQuiet()
-  shutdownWork('overview maintainer', () => import('../core/overview-maintainer.js').then((m) => m.stopOverviewMaintainer()))
   // Release local terminal ptys (dtach sessions on targets survive).
   try {
     const { terminalManager } = await import('./terminal/terminal-manager.js')

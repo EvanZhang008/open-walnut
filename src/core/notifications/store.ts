@@ -251,7 +251,7 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
 // ── Read / Write ──
 //
 // notifications.json has multiple writer modules (this store's callers span
-// chat-history, overview-maintainer, the log-error bridge, routes) and can be
+// chat-history, the log-error bridge, routes) and can be
 // touched from more than one process, so ALL read-modify-write cycles go
 // through updateJsonFile (cross-process file lock + fresh read + atomic write).
 // The in-process writeLock stays on top to keep same-process callers FIFO.

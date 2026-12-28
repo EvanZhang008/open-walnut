@@ -672,7 +672,7 @@ and reads them from the copy. Every skill write on the box needs the Mac
 (`skill_changes_need_mac`). `overview-maintainer`, which writes a project's `SKILL.md`, is
 a leader-only row now (it left `backup-leader`): on the box it would write a copy of the
 Mac's skills that nothing brings round, and a later overview written on the Mac would
-not meet it.
+not meet it. (Removed 2026-12-28.)
 
 **4d, without a copy.** Before the copy is held, every notes, memory and skills reader on
 the box answers needs-the-Mac (`kind_not_copied`) instead of the box's disk: the tree, a

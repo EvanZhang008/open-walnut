@@ -3,8 +3,7 @@
  * docs/plan/walnut-companion-unified-replica.md).
  *
  * The box's producers (its cloud-exec sessions' permission and error cards, its
- * plugins, the overview maintainer, the chat history's cron cards, the log-error
- * bridge) write the box's own store (store.ts, `cache/companion-notifications.json`),
+ * plugins, the chat history's cron cards, the log-error bridge) write the box's own store (store.ts, `cache/companion-notifications.json`),
  * and the store reports each change (mirror.ts). This module keeps those changes
  * until the Mac took them:
  *

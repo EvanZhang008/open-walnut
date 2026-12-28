@@ -216,12 +216,10 @@ nowhere, and nothing told the writer).
   an append and a replace never meet, and a part both sides changed takes the
   newer side's part while the other part keeps its merge. A person's edit from
   a paired device is applied as sent.
-- **The same rule for the two other texts a model rewrites.** A project
-  SKILL.md body the overview maintainer replaces (`src/core/overview-maintainer.ts`):
-  the lines the new body leaves out go first, word for word, to the skill's
-  `history/left-out.md` (`keepSkillLinesLeftOut`), a rewrite whose lines
-  cannot be kept leaves the body as it was, and once the body is written the
-  progress log says where the lines are. A task title the summary renames
+- **The same rule for the other text a model rewrites.** (A second one, the
+  project SKILL.md body a background model replaced from a task's row, is gone
+  since 2026-12-28: that model never saw the work. The lines its rewrites left
+  out stay in the skill's `history/left-out.md`.) A task title the summary renames
   (`applyTitleDirective`): a rename that drops words of the old title (a
   `rewrite:`, a topic that replaces another) first writes the old title as a
   kept entry of the note (`keepTitleBeforeRename`), once per old title; one

@@ -191,7 +191,6 @@
   "src/core/sessions/running-switches.ts": 1,
   "src/core/sessions/subscription-limits.ts": 1,
   "src/core/skill-store.ts": 2,
-  "src/core/skill-usage.ts": 1,
   "src/core/stall-recorder-retention.ts": 1,
   "src/core/standby/batch-run.ts": 1,
   "src/core/standby/drift.ts": 1,

@@ -150,9 +150,6 @@ export const BOOT_POLICY = [
   { job: 'usage-collect', leader: true, replica: false, trial: false, why: 'the leader reads every host\'s usage through its Walnut server for Usage & Costs' },
   { job: 'budget-letters', leader: true, replica: false, trial: false, why: 'the leader tells the user about budget pauses; the hosts keep each pause until it does' },
   { job: 'session-health-monitor', leader: true, replica: false, trial: false, why: OFF_HOST_DAEMON },
-  // Stage 4d: off on the companion too. Its project skill writes went to the box's disk, a
-  // copy of the Mac's skills that git sync no longer brings round.
-  { job: 'overview-maintainer', leader: true, replica: false, trial: false, why: 'project skills are written on the Mac; a replica holds a copy' },
   // Off on the companion too (2026-11-14): it summarised into the box's copy of the project row,
   // a model call the Mac's own summary replaces (the Mac counts the task once it holds it).
   { job: 'project-summary', leader: true, replica: false, trial: false, why: 'project summaries are written on the Mac; a replica holds a copy' },

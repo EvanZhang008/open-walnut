@@ -15,7 +15,7 @@
  * that outlives the draft, and the length is enough to tell "one line" from "a
  * paragraph" when reading the log.
  *
- * Storage rules (mirrors skill-usage.ts / memory-telemetry.ts):
+ * Storage rules (mirrors memory-telemetry.ts):
  *  - under `cache/`, which git-sync ignores: this is machine-local evidence, and
  *    an append per launch would otherwise churn the sync repo forever.
  *  - append-only JSONL behind the shared file lock, BOUNDED (see SUGGEST_TRIM_AT):

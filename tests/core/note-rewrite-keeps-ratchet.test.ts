@@ -198,10 +198,6 @@ describe('every hidden question and fast-model call says what its answer becomes
       kind: 'keeps', writes: 'the status lines and the node\'s thread cards (an unread result stays whole under new words)',
       by: ['applyThreadLines('],
     },
-    'src/core/overview-maintainer.ts': {
-      kind: 'keeps', writes: 'the body of a project SKILL.md, which the user and agents also write',
-      by: ['keptBodyLinesLeftOut(', 'keepSkillLinesLeftOut('],
-    },
     'src/core/sessions/working-status.ts': { kind: 'own', writes: 'the task\'s own words on its work (Task.work_words), over its earlier answer to the same question' },
     'src/core/sessions/session-extras.ts': { kind: 'own', writes: 'nothing: the answer to a side question the user asked is returned to them' },
     'src/core/diff-summary.ts': { kind: 'own', writes: 'Walnut\'s captions of a diff' },
@@ -240,17 +236,6 @@ describe('every hidden question and fast-model call says what its answer becomes
       const src = code(rel)
       for (const fn of use.by) expect(src.includes(fn), `${rel} no longer calls ${fn}`).toBe(true)
     }
-  })
-
-  it('the skill body rewrite keeps first: the body is written only after its left-out lines are kept', () => {
-    const src = code('src/core/overview-maintainer.ts')
-    expect(src.match(/\bupdateSkill\(/g)?.length, 'a second skill write in the maintainer: keep what it leaves out first').toBe(1)
-    expect(src).toMatch(/const gone = bodyLinesLeftOut\(skillBody\(skill\.content\), answer\.skill\);\s+if \(keptBodyLinesLeftOut\(location, gone\)\) \{[\s\S]{0,400}?await updateSkill\(key, md\)/)
-    const keeper = src.slice(src.indexOf('function keptBodyLinesLeftOut('))
-    expect(keeper.indexOf('keepSkillLinesLeftOut(')).toBeGreaterThan(0)
-    expect(keeper.indexOf('return false')).toBeGreaterThan(keeper.indexOf('keepSkillLinesLeftOut('))
-    // The log says so only after the body is written.
-    expect(src.indexOf('sayBodyRewritten(location, gone.length)')).toBeGreaterThan(src.indexOf('await updateSkill(key, md)'))
   })
 
   it('the title rename keeps first: the title is written only after the old one is a kept entry', () => {
@@ -305,9 +290,9 @@ describe('every title or skill file that code rewrites is known for what it is',
     for (const args of ['id, { phase }', 'id, { note: cur.title }', 'id, (cur) => (cur.title === old ? { phase } : null)']) expect(TITLE_KEY.test(args), args).toBe(false)
   })
 
-  it('the one place code rewrites a skill file through the store keeps what it leaves out', () => {
+  it('no code rewrites a skill file through the store: only a person or a session does, by its route', () => {
     expect(counted('updateSkill', () => true),
-      'a new rewrite of a skill file by code: keep the lines it leaves out first (keepSkillLinesLeftOut)')
-      .toEqual({ 'src/core/overview-maintainer.ts': 1 })
+      'a new rewrite of a skill file by code: the user and agents write that file too, so keep the lines it leaves out first')
+      .toEqual({})
   })
 })

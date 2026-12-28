@@ -506,7 +506,6 @@
   "tests/core/org/vp-title.test.ts": 1373,
   "tests/core/overdue-handed-on-notice.test.ts": 299,
   "tests/core/overview-log.test.ts": 285,
-  "tests/core/overview-maintainer.test.ts": 815,
   "tests/core/owed-to-user.test.ts": 832,
   "tests/core/page-visits.test.ts": 478,
   "tests/core/pairing-targets-tailnet.test.ts": 407,
