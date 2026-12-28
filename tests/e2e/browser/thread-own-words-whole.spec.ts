@@ -72,6 +72,13 @@ const places = (pane: Locator, from?: string) => pane.evaluate((root, id) => {
   const shown = all.filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > seen.top && r.top < seen.bottom && (!id || e.closest(`[data-thread-id="${id}"]`)) })
   return shown.map((e) => `${e.getAttribute('data-thread-id') ?? e.getAttribute('data-kind')} at ${Math.round(e.getBoundingClientRect().top - top)}, ${Math.round(e.getBoundingClientRect().height)} tall`)
 }, from)
+/** `now` stands where `was` stood, to the pixel the browser rounds a scroll to. */
+const holds = (now: string[], was: string[], what: string) => {
+  const at = (rows: string[]) => rows.map((x) => x.replace(/ at -?\d+,/, ''))
+  expect.soft(at(now), what).toEqual(at(was))
+  const top = (x: string) => Number(/ at (-?\d+),/.exec(x)![1])
+  expect.soft(Math.max(0, ...now.map((x, i) => Math.abs(top(x) - top(was[i] ?? x)))), `${what}, by px`).toBeLessThanOrEqual(1)
+}
 /** What of `words` he can read in `el` as it stands: every line of them inside each box that cuts them. */
 const readable = (el: Locator, lines: string[]) => el.evaluate((root, all) => {
   const seen = (line: string): boolean => {
@@ -119,7 +126,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await page.keyboard.press('Enter')
     await framesDrawn(page, 60)
     await shot(page, `${w}-${view}-${as}-2-sent`)
-    expect.soft(await places(pane), `${as}: nothing moves as he sends`).toEqual(was)
+    holds(await places(pane), was, `${as}: nothing moves as he sends`)
   }
   const whole = async (c: Card, lines: string[], as: string = c) => {
     const all = cards(c).first().getByRole('button', { name: 'Show all', exact: true })
@@ -133,7 +140,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     const less = cards(c).first().getByRole('button', { name: 'Show less', exact: true })
     await less.click()
     await framesDrawn(page, 20)
-    expect.soft(await places(pane, id(c)), `${as}: as it was before he opened it`).toEqual(was)
+    holds(await places(pane, id(c)), was, `${as}: as it was before he opened it`)
     await all.click()
     await framesDrawn(page, 20)
     await shot(page, `${w}-${view}-${as}-4-again`)
