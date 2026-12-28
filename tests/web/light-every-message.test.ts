@@ -83,6 +83,7 @@ const { answerDraftKey, cardDraftKey } = await import('../../web/src/components/
 const { stopsOf } = await import('../../web/src/components/org/light-bar-land')
 const { asksOn } = await import('../../web/src/components/org/thread-light-count')
 const { status5Of, statusItemsOf, messageStatus } = await import('../../src/core/org/thread-status5')
+const { clipTo } = await import('../../src/core/org/thread-answer-max')
 const { requestSwitches } = await import('../helpers/request-page')
 type Raw = Record<string, any>
 
@@ -150,6 +151,10 @@ const SHAPES: Record<string, { t: () => Raw; old?: true }> = {
   'the same, the first answer the last words of the opening': { t: () => card({ opener: post({ text: `${PARA('opening', 18)}\n\n${PARA('first', 8)}`, at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
   'the same, its last word the last answer with the first at its end': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: `${PARA('second', 23)}\n\n${EARLIER} ${PARA('first', 8)}`, replyAt: at(30) }) },
   'the same, its last word the opening again': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: PARA('opening', 26), replyAt: at(30) }) },
+  'the same, its last word the opening as the store cut it': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: clipTo(PARA('opening', 26), 2000), replyAt: at(200) }) },
+  'the same, that cut written again later': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: clipTo(PARA('opening', 26), 2000), replyAt: at(30) }) },
+  'the same, the opening read long ago': { t: () => card({ ackedAt: at(150), opener: post({ text: PARA('opening', 26), at: at(200), replies: [] }), reply: clipTo(PARA('opening', 26), 2000), replyAt: at(200), messages: [his(1, 100, 'Which day?', [reply(1, 90, PARA('first', 8))]), his(2, 70, 'And the lid?', [reply(2, 60, PARA('second', 23))])] }) },
+  'a long opening, its last word that opening cut, and two Requests': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [] }), reply: clipTo(PARA('opening', 26), 2000), replyAt: at(200), messages: [his(1, 100, 'Which day?', [reply(1, 90, PARA('first', 8))]), his(2, 70, 'And the lid?', [reply(2, 60, PARA('second', 23))])] }) },
   'two of his in a row, one later word for both': { t: () => card({ messages: [his(1, 100, 'Which day?', []), his(2, 95, 'And who brings them?', [reply(1, 60, 'Monday, and the neighbour does.', { kind: 'update' })])] }) },
   'two of his in one Request, one later word for both': { t: () => card({ messages: [his(1, 100, 'Which day?', []), again(2, 1, 95, 'And who brings them?', [reply(1, 60, 'Monday, and the neighbour does.', { kind: 'update' })])] }) },
   'two of his in a row, one later word for both that names none': { t: () => card({ messages: [his(1, 100, 'Which day?', []), again(2, 1, 95, 'And who brings them?', [reply(1, 60, 'Monday, and the neighbour does.', { kind: 'update', from: 'answer', noAnswer: true })])] }) },
@@ -199,7 +204,7 @@ function Drawn({ t }: { t: Raw }) {
   }
   if (view === 'By conversation') return list.provide(createElement(RouteShownSignalContext.Provider, { value: page } as never, createElement(ConversationList, { ...common, threads: rows, root: { current: host }, handle: null, name: 'garden', toCard: () => {}, whole: () => null, onNeeds: () => {} } as never))) as never
   const items = createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x) => createElement(ThreadItem, { ...common, key: x.id, t: x, all: rows, name: 'Garden', snoozed: false, foldable: true, inList: true } as never)))
-  return list.provide(view === 'By thread' ? createElement(InTimeContext.Provider, { value: visit }, createElement(ByTimeContext.Provider, { value: NOW }, items)) : items) as never
+  return list.provide(createElement(RouteShownSignalContext.Provider, { value: page } as never, view === 'By thread' ? createElement(InTimeContext.Provider, { value: visit }, createElement(ByTimeContext.Provider, { value: NOW }, items)) : items)) as never
 }
 async function draw(t: Raw): Promise<void> {
   if (!root) { host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) as never }
@@ -379,6 +384,39 @@ describe.each(VIEWS)('%s, the words of a decision', (v) => {
     SHAPES.reed = { t: () => card({ ...DECIDES, latest, latest_at: at(20), reply: REED, messages: [his(1, 100, 'Which wood?', [asks(1, 20, { text: REED })])] }) }
     try { await show(v, 'reed') } finally { delete SHAPES.reed }
     expect(words(host.querySelector(v === 'in the chat' ? '.chat-thread-card-words' : '.org-thread-decision-words'))).toBe(REED)
+  })
+})
+
+describe.each(['the List', 'By thread'] as const)('%s, the head after his act', (v) => {
+  const state = () => words(host.querySelector('[data-testid="org-thread-state-word"]')), room = () => host.querySelector<HTMLElement>('[data-testid="org-thread-to-decide"]')
+  const ONE = { t: () => card({ ...DECIDES, messages: [his(1, 100, 'Which wood?', [asks(1, 20)])] }) }
+  /** The same card once the server wrote his choice. */
+  const chosen = (t: Raw): Raw => { const { ask: _a, askId: _i, needsAt: _n, options: _o, status5: _s, ...rest } = t; return served({ ...rest, state: 'working', messages: [{ ...t.messages[0], replies: t.messages[0].replies.map((r: Raw) => ({ ...r, acted: { how: 'choice', at: at(0), pick: OPTS[0] } })) }, { id: 'tm-000000000009', at: at(0), text: 'Larch', via: 'choice', req: 1, round: 'A', replies: [] }] }) }
+  const pick = async () => { SHAPES.one = ONE; try { return await show(v, 'one') } finally { delete SHAPES.one } }
+  it('says at once what the card says when it is drawn anew', async () => {
+    const t = await pick()
+    expect(state()).toBe('')
+    await press(host.querySelector('[data-testid="org-answer-option"]')!)
+    const said = state()
+    await clear()
+    await draw(chosen(t))
+    // At work it comes as its one line.
+    const line = host.querySelector('[data-testid="org-thread-show"]')
+    if (line) await press(line)
+    expect(state()).toMatch(/WIP$/)
+    expect(said).toBe(state())
+    await show(v, 'an answer he read, one he did not')
+    await press(host.querySelector('[data-testid="org-response-ack"]')!)
+    expect(state()).toMatch(/Done$/)
+  })
+  it('keeps the room of "1 to decide" while he looks, and has none when he is back', async () => {
+    await pick()
+    expect(words(room())).toMatch(/^1 to decide/)
+    await press(host.querySelector('[data-testid="org-answer-option"]')!)
+    expect(room()?.style.visibility).toBe('hidden')
+    await leaveAndBack()
+    expect(room()).toBeNull()
+    expect(state()).toMatch(/WIP$/)
   })
 })
 
