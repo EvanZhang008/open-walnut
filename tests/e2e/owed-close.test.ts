@@ -55,6 +55,14 @@ const ROUTES: Route[] = [
 
 const PROGRESS = (item: string) => `## Executive Summary\nDone but one step.\n\n## Progress\n- [DONE] The comparison\n- [TODO] ${item}\n`
 
+/** A decision letter the task's session sent him. */
+async function letterTo(t: Task, sid: string, subject: string): Promise<void> {
+  await sendLetter({
+    subject, type: 'action_required', markdown: 'A or B?',
+    actions: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], sender: { sessionId: sid, taskId: t.id },
+  } as never)
+}
+
 /** Each way a task holds something for the user, set up on a fresh task with an idle session. */
 const SOURCES: Record<string, (t: Task, sid: string) => Promise<void>> = {
   progress: async (t) => { await updateTaskRaw(t.id, { note: PROGRESS('You: resubmit the form by tomorrow') }, { emitEvent: true }) },
@@ -64,12 +72,7 @@ const SOURCES: Record<string, (t: Task, sid: string) => Promise<void>> = {
     await syncUserStatuses(null)
     expect((await getTask(t.id)).user_status).toMatchObject({ state: 'needs', ask: 'Pick the release name' })
   },
-  letter: async (t, sid) => {
-    await sendLetter({
-      subject: 'Pick a design', type: 'action_required', markdown: 'A or B?',
-      actions: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], sender: { sessionId: sid, taskId: t.id },
-    } as never)
-  },
+  letter: (t, sid) => letterTo(t, sid, 'Pick a design'),
   choice: async (t) => {
     await setBoardHtml(t.id, `<html><body><walnut-choice id="c1" title="Which host?" options="a:Mac,b:Cloud"></walnut-choice></body></html>`, { by: `task:${t.id}` })
   },
@@ -174,7 +177,8 @@ describe('the case that showed it', () => {
     const { task, sid } = await worker('Owed')
     // With a lead, a done report would move it to WAITING for the lead to check, were it not held.
     await updateTask(task.id, { parent_task_id: lead.task.id })
-    await updateTaskRaw(task.id, { note: PROGRESS('You: Seed shop > Spring order > "Order max" > resubmit by tomorrow') }, { emitEvent: true })
+    // Asked of him by letter: a note line alone would be the lead's to settle (owed-close-note-lines.test.ts).
+    await letterTo(task, sid, 'Resubmit the spring order with "Order max" by tomorrow')
     await updateSessionRecord(sid, { process_status: 'running' })
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'All questions answered.', evidence: ['notes/order.md'] }, sid)
     expect(res.status).toBe(409)
@@ -519,9 +523,9 @@ describe('a lead\'s close is answered to the lead, never put on the user\'s Need
   it('a lead\'s hold turns into the user\'s once a non-lead close is held by the same items', async () => {
     const lead = await worker('Owed')
     const peer = await worker('Owed')
-    const { task } = await worker('Owed')
+    const { task, sid } = await worker('Owed')
     await updateTask(task.id, { parent_task_id: lead.task.id })
-    await updateTaskRaw(task.id, { note: PROGRESS('You: approve the release') }, { emitEvent: true })
+    await letterTo(task, sid, 'Approve the release')
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, lead.sid)).status).toBe(409)
     expect((await getTask(task.id)).result_report?.owed?.toCloser).toBe(true)
     // A peer's close (forced past task_in_use, as the task now reads Partial) is held by the same items.
@@ -547,7 +551,8 @@ describe('every way a task waits on the user holds a close', () => {
   })
 
   it('only the user settles what waits on him: its own session\'s force needs his words, quoted', async () => {
-    const { task, sid } = await worker('Owed')
+    // Its own project, with no lead in it: what its note leaves for him is his.
+    const { task, sid } = await worker('Alone')
     // His first words to the task, from before the hold: they never settle what it names later.
     await said(task, 'Please look at the new vendor document for me')
     await SOURCES.progress(task, sid)
@@ -616,7 +621,7 @@ describe('what does not hold, and who settles', () => {
     await updateTaskRaw(other.task.id, { org_role: 'lead' } as never, { emitEvent: true })
     const { task, sid } = await worker('Teams')
     await updateTask(task.id, { parent_task_id: own.task.id })
-    await SOURCES.progress(task, sid)
+    await SOURCES.letter(task, sid)
     const body = { force: true, reason: 'Settled by a lead: not the user\'s.' }
     // Each is held once (the items named to it), then forces.
     for (let i = 0; i < 3; i++) expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, body, other.sid)).status).toBe(409)

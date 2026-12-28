@@ -134,10 +134,10 @@ describe('a VP leading the task\'s project for the user settles with a reason', 
 describe('an answer given in the user\'s place to the held ask ends the hold', () => {
   it('the VP answers it with answers_ask: off his Needs you, and the task\'s own close goes through', async () => {
     const project = 'Imports answered'
-    const vp = await vpOf(project)
     const { task, sid } = await withSession('Imported finding', project)
     await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: which of the two zone lists is final?') }, { emitEvent: true })
     const held = await heldForUser(task, project)
+    const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
     const ask = held.user_status!.ask!
     const sent = await answerAsk(task, vp.sid, 'The second list is final; the first was a draft.')
     expect(sent.status, await sent.clone().text()).toBeLessThan(300)
@@ -154,10 +154,10 @@ describe('an answer given in the user\'s place to the held ask ends the hold', (
 
   it('an answer taken back opens the hold again', async () => {
     const project = 'Imports withdrawn'
-    const vp = await vpOf(project)
     const { task, sid } = await withSession('Imported finding', project)
     await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: keep the second zone name or rename it?') }, { emitEvent: true })
     await heldForUser(task, project)
+    const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
     expect((await answerAsk(task, vp.sid, 'Keep the second zone name as it is.')).status).toBeLessThan(300)
     expect((await getTask(task.id)).result_report?.owed?.settled).toBeTruthy()
     const back = await json('POST', `/api/v1/tasks/${task.id}/ask-answer/withdraw`, { reason: 'The user said he wants to decide this himself.' }, vp.sid)
@@ -224,10 +224,10 @@ describe('a hold of a kind only the user decides is answered in his place only o
 
   it('a spending hold: answers_ask without his words is refused and the hold stays; with them it settles', async () => {
     const project = 'Kinds spending'
-    const vp = await vpOf(project)
     const { task } = await withSession('Imported finding', project)
     await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: pay the $45 renewal invoice?') }, { emitEvent: true })
     await heldForUser(task, project)
+    const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
     const refused = await answerAsk(task, vp.sid, 'Yes, pay it.')
     expect(refused.status).toBe(409)
     expect(await refused.text()).toContain('user_words')
@@ -240,10 +240,10 @@ describe('a hold of a kind only the user decides is answered in his place only o
 
   it('a hold written before kinds were kept whose words name none needs his words; one naming none now does not', async () => {
     const project = 'Kinds old'
-    const vp = await vpOf(project)
     const { task } = await withSession('Imported finding', project)
     await updateTaskRaw(task.id, { note: NOTE('[WAIT] You: which of the two zone lists is final?') }, { emitEvent: true })
     const held = await heldForUser(task, project)
+    const vp = await vpOf(project) // after the hold: with a lead above already, the note's lines would be its to settle
     expect(held.result_report?.owed?.kind).toBe('none')
     // The same hold as an older Walnut wrote it: no kind.
     const { kind: _k, kind_why: _w, ...old } = held.result_report!.owed!
