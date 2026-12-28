@@ -30,6 +30,7 @@
 .thread-light-where-name, .thread-light-where-request { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-md); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-light-where-name { font-weight: 400; color: var(--fg-muted); }
 .thread-light-where-request { margin-inline-start: 4px; font-weight: 600; color: var(--fg); }
+.thread-light-where-request[data-none] { display: none; }
 .thread-light-where-row { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
 .thread-light-where-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .thread-light-where-row > small { flex: none; font-size: var(--font-size-sm); color: var(--fg-muted); }

@@ -27,7 +27,7 @@ const same = (a: Said | null, b: Said | null): boolean => a === b || (!!a && !!b
 /** `look` and `land` stay the same ones, so a press in the list draws nothing here (tests/web/threads-pane-press-draws.test.ts). */
 export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar, 'look' | 'land'>) {
   const card = useRef<HTMLElement | null>(null), list = useRef<HTMLElement | null>(null), last = useRef<Said | null>(null);
-  const [said, setSaid] = useState<Said | null>(null);
+  const [said, setSaid] = useState<Said | null>(null), kept = useRef<Said>({ thread: '', name: '\u00a0', request: '\u00a0' });
   useEffect(() => {
     look.current = (root, landed) => {
       let at = root ? whereIn(root) : null;
@@ -65,17 +65,19 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
       }),
     ];
   };
-  const full = said ? [said.name, said.request].filter(Boolean).join(' \u00b7 ') : '';
+  // As he scrolls only its words change, never what is in it: a node that came or went in the bar had the page's `:has()` rules read again, 481 elements each time (2026-12-28).
+  const was = kept.current, shown: Said = said ? { ...said, request: said.request ?? was.request } : was, full = [shown.name, said?.request].filter(Boolean).join(' \u00b7 ');
+  kept.current = shown;
   return (
     <span className="thread-light-where" data-testid="thread-light-where" {...(said ? { 'data-on': '' } : {})}>
       {/* As wide as the key, so the menu opens under it and not at the end of the seat. */}
-      {said && <span ref={anchor} className="thread-light-where-key">
+      <span ref={anchor} className="thread-light-where-key">
         <button type="button" className="btn btn-sm btn-ghost" title={full} aria-label={`${full}: what waits for you in this card`} {...KEEPS_WRITING} {...buttonProps}>
-          <span className="thread-light-where-name">{said.name}</span>
-          {said.request && <span className="thread-light-where-request">{said.request}</span>}
+          <span className="thread-light-where-name">{shown.name}</span>
+          <span className="thread-light-where-request" data-none={said?.request ? undefined : ''}>{shown.request}</span>
           <MenuCaret />
         </button>
-      </span>}
+      </span>
       {menu && <ContextMenu point={menu} anchorRef={anchor} ariaLabel="What waits for you in this card" testId="thread-light-where-menu" returnFocus={button()} highlightFirst={menu.keys} onClose={close} items={items()} />}
     </span>
   );
