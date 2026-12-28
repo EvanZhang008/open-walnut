@@ -12,8 +12,11 @@
 # the room play into it and the microphone is its other end, as on a loop device with no delay.
 #
 # usage: linux-loop.sh install <folder>            fetch PulseAudio (Debian packages) and unpack it into <folder>
-#        linux-loop.sh start <folder> [delay ms] [steady]   start it (default 60) and write <folder>/env.sh
+#        linux-loop.sh start <folder> [delay ms] [steady | creep=<ms per s>[:<span ms>]]
+#                                                  start it (default 60) and write <folder>/env.sh
 #                                                  steady: the delayed path never retunes itself (below)
+#                                                  creep=0.1: the delay grows 0.1 ms each second until it is <span>
+#                                                  (default 20) ms longer, then shrinks as fast, and so on
 #        linux-loop.sh measure <folder>            the delay and the level, measured at the microphone
 #        linux-loop.sh second <folder> <ms>        make a second path ready, <ms> longer than the first, and silent
 #        linux-loop.sh jump <folder>               the page's sound takes the second path from now: the delay jumps
@@ -94,18 +97,28 @@ install() {
 }
 
 start() {
-  local delay="${1:-60}" pa mods tune=
+  local delay="${1:-60}" pa mods tune= creep= span=20
   # PulseAudio's loopback keeps its delay near the one asked for by playing a little faster or slower,
   # so the delay wanders (about a millisecond within seconds). `steady` turns that off: both ends run on
   # one clock here, so nothing drifts apart, and the delay stays where it began.
-  case "${2:-}" in '') ;; steady) tune=" adjust_time=0" ;; *) refuse "start <folder> [delay ms] [steady]" ;; esac
+  # `creep=<ms per s>`: no loopback at all. The page's sound goes through linux-loop-creep.mjs, which moves the
+  # delay at that speed, up and down over <span> ms: what a speaker and a microphone on two clocks do, at a speed that is set.
+  case "${2:-}" in
+    '') ;; steady) tune=" adjust_time=0" ;;
+    creep=*) creep="${2#creep=}"; case "$creep" in *:*) span="${creep#*:}"; creep="${creep%%:*}" ;; esac
+      echo "$creep $span" | grep -Eq '^[0-9]+(\.[0-9]+)? [0-9]+(\.[0-9]+)?$' && ! echo "$creep $span" | grep -Eq '(^| )0+(\.0+)?( |$)' \
+        || refuse "creep=<ms per s>[:<span ms>], both over 0, such as creep=0.1 or creep=1:10"
+      command -v bun > /dev/null || refuse "creep needs bun (it runs linux-loop-creep.mjs)" ;;
+    *) refuse "start <folder> [delay ms] [steady | creep=<ms per s>[:<span ms>]]" ;;
+  esac
   case "$delay" in ''|*[!0-9]*) refuse "the delay is a whole number of milliseconds (0: no delay)" ;; esac
+  [ -z "$creep" ] || [ "$delay" -gt 0 ] || refuse "creep needs a delayed path: a delay over 0"
   pa="$(command -v pulseaudio)" && command -v pactl > /dev/null || refuse "no pulseaudio: run 'linux-loop.sh install $DIR' first"
   # A unix socket's path holds about a hundred letters.
   [ ${#SOCKET} -lt 100 ] || refuse "$DIR is too long a path for the server's socket: a shorter folder"
   up && refuse "a loop already runs in $DIR: 'linux-loop.sh stop $DIR' first"
   mkdir -p "$RUN/pulse" "$DIR/state" && chmod 700 "$RUN" || exit 2
-  rm -f "$DIR/pulse.log" "$DIR/second" "$RUN/pulse/pid"
+  rm -f "$DIR/pulse.log" "$DIR/second" "$RUN/pulse/pid" "$DIR/creep.log" "$DIR/creep-player.log"
   local null="rate=48000 channels=1 channel_map=mono format=float32le"
   {
     # No cookie: anyone on this socket may talk to it anyway, and with one the server writes ~/.config/pulse/cookie.
@@ -116,7 +129,7 @@ start() {
     echo "load-module module-null-sink sink_name=spk $null sink_properties=device.description=VoiceLoopPageOut"
     if [ "$delay" -gt 0 ]; then
       echo "load-module module-null-sink sink_name=air $null sink_properties=device.description=VoiceLoopRoomOut"
-      echo "load-module module-loopback source=spk.monitor sink=air latency_msec=$delay source_dont_move=true sink_dont_move=true remix=false$tune"
+      [ -n "$creep" ] || echo "load-module module-loopback source=spk.monitor sink=air latency_msec=$delay source_dont_move=true sink_dont_move=true remix=false$tune"
       echo "load-module module-remap-source master=air.monitor source_name=mic channels=1 channel_map=mono master_channel_map=mono remix=false source_properties=device.description=VoiceLoopPageIn"
     else
       echo "load-module module-remap-source master=spk.monitor source_name=mic channels=1 channel_map=mono master_channel_map=mono remix=false source_properties=device.description=VoiceLoopPageIn"
@@ -133,6 +146,16 @@ start() {
   local i; for i in $(seq 1 50); do up && break; sleep 0.2; done
   up || { note "the sound server did not start:"; tail -n 5 "$DIR/pulse.log" "$DIR/pulse.out" >&2; exit 3; }
   pactl list short modules | awk '$2 == "module-loopback" { print $1 }' > "$DIR/first"
+  if [ -n "$creep" ]; then
+    # The delayed path as three programs in a row; they end with the sound server (the recorder loses it, the rest their input).
+    # The player is asked to hold a fifth of a second ahead (it holds about half of that), so a busy machine that hands the sound on late leaves no gap in it
+    # (a gap makes the delay longer for good: the player says "underrun" in creep-player.log, and `measure` shows it).
+    nohup bash -c 'raw="--format=float32le --rate=48000 --channels=1 --raw"
+      parec --device=spk.monitor --latency-msec=5 $raw | bun "$1" "$2" "$3" "$4" 2> "$5/creep.log" | pacat -v --playback --device=air --latency-msec=200 $raw 2> "$5/creep-player.log"' \
+      creep "$D/linux-loop-creep.mjs" "$delay" "$creep" "$span" "$DIR" > /dev/null 2>&1 &
+    sleep 1; kill -0 $! 2> /dev/null || { note "the creeping path did not start:"; tail -n 3 "$DIR/creep.log" "$DIR/creep-player.log" >&2; pactl exit > /dev/null 2>&1; exit 3; }
+    tune=", creeping $creep ms a second over $span ms"
+  fi
   {
     echo "# Written by linux-loop.sh start: the loop's own sound server and the names of its inputs and outputs."
     # PULSE_COOKIE: a client with none named makes one in ~/.config/pulse; this keeps the browser's and ffmpeg's in this folder.
@@ -145,7 +168,8 @@ start() {
     # On a machine with no PulseAudio of its own, the browser finds the client library where `install` unpacked it.
     [ -e "$ROOT/usr/lib/$MULTI/libpulse.so.0" ] && echo "export LD_LIBRARY_PATH='$ROOT/usr/lib/$MULTI:$ROOT/usr/lib/$MULTI/pulseaudio:$ROOT/lib/$MULTI'\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
   } > "$DIR/env.sh"
-  echo "the loop runs (pid $(cat "$DIR/pulse.pid"), asked delay $delay ms${tune:+, steady}); next: . $DIR/env.sh"
+  case "$tune" in ' adjust_time=0') tune=", steady" ;; esac
+  echo "the loop runs (pid $(cat "$DIR/pulse.pid"), asked delay $delay ms$tune); next: . $DIR/env.sh"
 }
 
 second() {
@@ -153,6 +177,7 @@ second() {
   case "$ms" in ''|*[!0-9]*|0) refuse "second <folder> <ms>: how much longer the second path is, a whole number over 0" ;; esac
   up || refuse "no loop runs in $DIR"
   base="$(cat "$DIR/delay")"; [ "$base" -gt 0 ] || refuse "this loop has no delayed path (it was started with 0)"
+  [ -s "$DIR/first" ] || refuse "this loop's delayed path creeps (start ... creep=): it has no second path"
   [ -f "$DIR/second" ] && refuse "a second path is there already: 'linux-loop.sh back $DIR' first"
   module="$(pactl load-module module-loopback source=spk.monitor sink=air latency_msec=$((base + ms)) source_dont_move=true sink_dont_move=true remix=false$(cat "$DIR/tune"))" || exit 3
   input="$(input_of "$module")"; pactl set-sink-input-mute "$input" 1 || exit 3

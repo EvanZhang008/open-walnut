@@ -1,5 +1,5 @@
 /**
- * bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> [--seeds 3] [--level 1] > runs.json
+ * bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> [--seeds 3] [--level 1] [--creep 0.1] > runs.json
  *
  * The silent self-test of the stop word (web/src/voice/echo-subtract.ts and stop-word.ts): a lone
  * "Stop." said over an answer, in rooms made of numbers. Nothing is played and no microphone is
@@ -15,6 +15,8 @@
  * with the speaker beside the microphone. `stop.wav` is put through the simulated room unless
  * `--dry` says it is already the word as a room gives it. A run with a level under 1 also says
  * (`tested`) that a quieter word is no longer untested, for record-heard.ts to drop that line.
+ * `--creep` makes the delay between playing and hearing grow by so many ms each second, as it does
+ * where the speaker and the microphone run on two clocks (0.1 is a hundred parts in a million).
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -35,8 +37,9 @@ const WALNUT = arg('walnut')?.replace(/\/$/, '');
 const SEEDS = Number(arg('seeds') ?? 3);
 const LEVEL = Number(arg('level') || (arg('level') === undefined ? 1 : NaN));
 const DRY = process.argv.includes('--dry');
-if (!AUDIO || !WALNUT || !(LEVEL > 0) || !(SEEDS > 0)) {
-  console.error('usage: hear-check.ts --audio <folder with answer.wav and stop.wav> --walnut <url> [--seeds 3] [--level 1] [--dry]');
+const CREEP = Number(arg('creep') || (arg('creep') === undefined ? 0 : NaN));
+if (!AUDIO || !WALNUT || !(LEVEL > 0) || !(SEEDS > 0) || !(CREEP >= 0)) {
+  console.error('usage: hear-check.ts --audio <folder with answer.wav and stop.wav> --walnut <url> [--seeds 3] [--level 1] [--dry] [--creep <ms per second>]');
   process.exit(2);
 }
 
@@ -100,6 +103,29 @@ function through(x: Float32Array, h: Float32Array): Float32Array {
   return y;
 }
 
+/**
+ * `x` heard later and later, `CREEP` ms more each second, read between its samples (a windowed sinc).
+ * `before` is how many samples the delay has been growing already: the clocks do not start over with each answer.
+ */
+function creeping(x: Float32Array, before: number): Float32Array {
+  if (CREEP === 0) return x;
+  const HALF = 16;
+  const y = new Float32Array(x.length);
+  for (let n = 0; n < x.length; n++) {
+    const t = n - CREEP / 1000 * (before + n);
+    const i0 = Math.floor(t);
+    let sum = 0;
+    for (let k = -HALF + 1; k <= HALF; k++) {
+      const i = i0 + k;
+      if (i < 0 || i >= x.length) continue;
+      const u = k - (t - i0);
+      sum += x[i]! * (u === 0 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u)) * (0.5 + 0.5 * Math.cos(Math.PI * u / HALF));
+    }
+    y[n] = sum;
+  }
+  return y;
+}
+
 /** A small speaker bends what it plays a little: the subtraction has to live with that. */
 const speaker = (x: Float32Array): Float32Array => x.map((v) => Math.tanh(0.8 * v) / 0.8 + 0.01 * v * v);
 
@@ -147,10 +173,13 @@ for (const drr of [15, 20]) {
   for (let seed = 1; seed <= SEEDS; seed++) {
     const r = rng(seed * 7919 + drr);
     // The devices' own delay between playing and hearing, on top of the room's: 20 to 80 ms.
-    const echo = through(speaker(answer), room(r, 20 + r() * 60, 0.35 + r() * 0.2, drr));
+    const still = through(speaker(answer), room(r, 20 + r() * 60, 0.35 + r() * 0.2, drr));
+    // The two answers of a take follow each other, and a creeping delay goes on from the first into the second.
+    const echoes = [creeping(still, 0), creeping(still, LEAD + answer.length)];
     const voiceRoom = room(r, 3 + r() * 6, 0.35 + r() * 0.2, 6);
     const voice = DRY ? stop : through(stop, voiceRoom);
     const take = (withVoice: boolean) => {
+      const echo = echoes[withVoice ? 1 : 0]!;
       const mic = new Float32Array(LEAD + answer.length);
       for (let i = 0; i < echo.length; i++) mic[LEAD + i] = echo[i]! * 1.5;
       // The word, `LEVEL` times as loud as the answer is at the microphone, 3 to 12 s into it.
@@ -189,8 +218,8 @@ const commit = execFileSync('git', ['rev-parse', '--short=10', 'HEAD'], { encodi
 const date = new Date().toISOString().slice(0, 10);
 const covers = ['echo-subtract', 'stop-word'];
 const runs: HeardRun[] = [
-  { what: `a lone "Stop." ${LEVEL === 1 ? 'as loud as the answer' : `${LEVEL} times as loud as the answer`}${DRY ? ', already as a room gives it' : ''}, over it`, how: 'simulated-room', covers, said: true, takes: tally.takes, heard: tally.heard, date, commit },
-  { what: `the answer with nobody talking (${tally.clips} clips read in all)`, how: 'simulated-room', covers, said: false, takes: tally.quietTakes, heard: tally.quietStopped, date, commit },
+  { what: `a lone "Stop." ${LEVEL === 1 ? 'as loud as the answer' : `${LEVEL} times as loud as the answer`}${DRY ? ', already as a room gives it' : ''}, over it${CREEP ? `, the delay growing ${CREEP} ms a second` : ''}`, how: 'simulated-room', covers, said: true, takes: tally.takes, heard: tally.heard, date, commit },
+  { what: `the answer with nobody talking${CREEP ? `, the delay growing ${CREEP} ms a second` : ''} (${tally.clips} clips read in all)`, how: 'simulated-room', covers, said: false, takes: tally.quietTakes, heard: tally.quietStopped, date, commit },
 ];
 const QUIETER = 'a "Stop." quieter than the answer is at the microphone';
 const notTested = [

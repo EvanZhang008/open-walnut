@@ -23,6 +23,9 @@ const HEARING_HINT = 'Hearing you, pause to send';
 // While the engine reads the words before: what they add is recorded, and is sent only if they are still talking
 // when it is done (else it is kept and shown as not sent), so this line promises no send.
 const HEARING_MORE_HINT = 'Hearing you';
+// A short sound under the answer that the speech engine did not read in time (a slow engine): if it was "stop",
+// the answer goes on, so for a few seconds the bar says it was not caught and what works instead.
+const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };
 
 function OrbIcon({ phase, busy }: { phase: VoicePhase; busy: boolean }) {
   if (busy || phase === 'transcribing' || phase === 'waiting') {
@@ -78,7 +81,10 @@ export function VoiceKeys({ voice }: { voice: VoiceConversation }) {
   // They talk on while the take before is sent or worked on (2026-12-27: the bar said "Sending" over their words):
   // those words are recorded and wait their turn, so the bar says it listens, as it does. The key keeps its own job.
   const hearingMore = voice.hearingMore && (phase === 'transcribing' || phase === 'waiting');
-  const status = gettingReady ? GETTING_READY : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT } : STATUS[phase];
+  const unheard = voice.unheard && phase === 'speaking' && !gettingReady;
+  const status = gettingReady ? GETTING_READY
+    : hearingMore ? { ...STATUS[phase], title: STATUS.listening.title, hint: HEARING_MORE_HINT }
+      : unheard ? { ...STATUS[phase], ...UNHEARD } : STATUS[phase];
   const ring = phase === 'listening' || phase === 'speaking' || hearingMore ? Math.min(1, voice.level) : 0;
   const engineLabel = voice.engine === 'elevenlabs' ? 'Voice: ElevenLabs' : voice.engine === 'device' ? 'Voice: built-in' : '';
   const title = state ? status.title : 'Opening the microphone';

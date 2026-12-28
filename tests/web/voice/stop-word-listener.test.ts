@@ -68,8 +68,8 @@ const playedNode = () => {
   return node
 }
 const listening = () => {
-  const seen = { stops: 0, offs: 0, text: { said: '', coming: '' } }
-  return { seen, hooks: { armed: () => true, answer: () => 1, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, sessionId: () => 'session-1' } }
+  const seen = { stops: 0, offs: 0, unread: 0, text: { said: '', coming: '' } }
+  return { seen, hooks: { armed: () => true, answer: () => 1, answerText: () => seen.text, onStop: () => { seen.stops++ }, onOff: () => { seen.offs++ }, onUnread: () => { seen.unread++ }, sessionId: () => 'session-1' } }
 }
 const stream = {} as MediaStream
 const clip = (behindMs = 0) => ({ data: { clip: new Float32Array(8000), lagMs: 40, behindMs } })
@@ -166,7 +166,7 @@ describe('the stop word\'s listener', () => {
     const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
     const [worker] = FakeWorker.made
     engine.answer = async () => 'Stop.'
-    worker!.onmessage!({ data: { lagMs: 40, behindMs: 64 } })
+    worker!.onmessage!({ data: { fell: true, lagMs: 40, behindMs: 64 } })
     await settle()
     expect([engine.calls, seen.stops]).toEqual([0, 0])
     // The fall is in the voice log as a number, with whether an answer was being read.
@@ -183,10 +183,25 @@ describe('the stop word\'s listener', () => {
     const { ctx } = context()
     const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, listening().hooks)
     const [worker] = FakeWorker.made
-    worker!.onmessage!({ data: { lagMs: null, behindMs: 25 } })
-    worker!.onmessage!({ data: { lagMs: null, behindMs: 300 } })
+    worker!.onmessage!({ data: { fell: true, lagMs: null, behindMs: 25 } })
+    worker!.onmessage!({ data: { fell: true, lagMs: null, behindMs: 300 } })
     listener!.close()
     expect(logged.at(-1)).toEqual(['stop word listening ended', expect.objectContaining({ clips: 0, audioFell: 2, audioFellMostMs: 300 })])
+  })
+
+  it('the worker\'s numbers with no clip are no fall: the closing line says the delays it used and how much of the answer was left, with no clip at all', async () => {
+    const { ctx } = context()
+    const { seen, hooks } = listening()
+    const listener = await StopWordListener.open(ctx, stream, playedNode() as unknown as AudioNode, hooks)
+    const [worker] = FakeWorker.made
+    worker!.onmessage!({ data: { lagMs: null, behindMs: 0, answerLeft: null } })
+    worker!.onmessage!({ data: { lagMs: 62, behindMs: 0, answerLeft: 0.4 } })
+    worker!.onmessage!({ data: { lagMs: 71, behindMs: 0, answerLeft: 0.0816 } })
+    worker!.onmessage!({ data: { lagMs: 66, behindMs: 0, answerLeft: 0.0763 } })
+    await settle()
+    expect([engine.calls, seen.stops, logged.length]).toEqual([0, 0, 0])
+    listener!.close()
+    expect(logged).toEqual([['stop word listening ended', expect.objectContaining({ clips: 0, audioFell: 0, lagLeastMs: 62, lagMostMs: 71, answerLeft: 0.076 })]])
   })
 
   it('a conversation with no clip and no fall writes no closing line', async () => {
@@ -264,7 +279,7 @@ describe('the stop word\'s listener', () => {
     expect([engine.calls, seen.offs]).toEqual([3, 1])
   })
 
-  it('an engine that does not answer in three seconds is let go and asked again: running out of time never ends the listener', async () => {
+  it('an engine that does not answer in ten seconds is let go and asked again, and the person is told each time: running out of time never ends the listener', async () => {
     vi.useFakeTimers()
     const { ctx } = context()
     const { seen, hooks } = listening()
@@ -274,12 +289,12 @@ describe('the stop word\'s listener', () => {
     engine.answer = (signal) => new Promise<string>((_, reject) => { signal.addEventListener('abort', () => { aborted.push(true); reject(signal.reason) }) })
     for (let i = 0; i < 5; i++) {
       worker!.onmessage!(clip())
-      await vi.advanceTimersByTimeAsync(2_999)
+      await vi.advanceTimersByTimeAsync(9_999)
       expect(aborted).toHaveLength(i)
       await vi.advanceTimersByTimeAsync(1)
       expect(aborted).toHaveLength(i + 1)
     }
-    expect([engine.calls, worker!.terminated, seen.offs]).toEqual([5, false, 0])
+    expect([engine.calls, worker!.terminated, seen.offs, seen.unread]).toEqual([5, false, 0, 5])
     engine.answer = async () => 'Stop.'
     worker!.onmessage!(clip())
     await vi.advanceTimersByTimeAsync(0)
@@ -294,7 +309,7 @@ describe('the stop word\'s listener', () => {
     const [worker] = FakeWorker.made
     engine.answer = async () => { throw new TypeError('Failed to fetch') }
     for (let i = 0; i < 5; i++) { worker!.onmessage!(clip()); await settle() }
-    expect([engine.calls, worker!.terminated, seen.offs]).toEqual([5, false, 0])
+    expect([engine.calls, worker!.terminated, seen.offs, seen.unread]).toEqual([5, false, 0, 5])
     listener!.close()
   })
 

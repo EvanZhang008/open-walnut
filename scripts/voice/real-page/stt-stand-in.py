@@ -12,6 +12,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 PORT = int(sys.argv[1]); OUT = sys.argv[2]; WALNUT = sys.argv[3].rstrip('/')
 DEFER = WALNUT == 'defer'
+# VOICE_STT_HOLD_S: each answer is held this many seconds more, as a slow or busy engine would (to see what the page does then).
+HOLD_S = float(os.environ.get('VOICE_STT_HOLD_S') or 0)
 os.makedirs(OUT, exist_ok=True)
 count = 0
 
@@ -41,6 +43,7 @@ class H(BaseHTTPRequestHandler):
             try: text = read(body)
             except urllib.error.HTTPError as e: error = '%s: %s' % (e, e.read().decode('utf-8', 'replace')[:400])  # the refusal's own words
             except Exception as e: error = str(e)
+        if HOLD_S and 'preflight' not in self.path: time.sleep(HOLD_S)
         ms = round((time.time() - t) * 1000)
         # `asked`: what the page sent beside the sound, for the one who reads the clip later to send again.
         entry = {'n': count, 'at': time.time(), 'atMs': round(t * 1000), 'text': None if DEFER else text, 'ms': ms, 'error': error, 'asked': {k: v for k, v in body.items() if k != 'audio'}}

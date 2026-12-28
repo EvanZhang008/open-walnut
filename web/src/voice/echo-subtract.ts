@@ -12,7 +12,8 @@
  * found first, by where the mic follows the played sound best, so the filter only has to span
  * the room. Then a normalised LMS filter learns how the played sound arrives at the mic and
  * subtracts its estimate, all the time something is played. No rule stops it learning while a
- * person talks: its step is small enough that a word moves it little (MU below).
+ * person talks: its step is small enough that a word moves it little (MU below). A delay that
+ * creeps (two devices on two clocks) is followed sample by sample (FOLLOW_STEP below).
  * (Tried first and dropped, 2026-12-22, on simulated rooms with reverberation: a filter that
  * stops learning while something louder than the echo sounds, and a learner whose copy
  * subtracts. Both left more of the answer than the mic held.)
@@ -125,6 +126,88 @@ const SETTLE_SAMPLES = SUBTRACT_RATE * 1.5;
 const PRE_EMPHASIS = 0.9;
 /** The power per sample, of the played sound as the filter gets it, under which nothing is being played: nothing is learned. */
 const SILENT_POWER = 1e-6;
+/**
+ * The delay follower. The delay between playing and hearing does not stand still where the speaker
+ * and the microphone run on two clocks (a wireless speaker beside a laptop's microphone): it creeps,
+ * a sample every second or so, and a filter that has to move its taps after it is always a little
+ * behind. Measured 2026-12-27 on six simulated rooms, a "Stop." a third as loud as the answer, with
+ * the filter alone: with the delay still, 0.075 of the mic was left and the word stood 15.6 dB over
+ * what was left beside it; creeping 0.03 ms a second (30 parts in a million) 0.12 and 10.1 dB; 0.1 ms
+ * a second 0.17 and 7.3 dB; 1 ms a second 0.31 and 3.0 dB.
+ *
+ * So the delay itself is followed, sample by sample, and the played sound is handed to the filter as
+ * it is at that delay (read between two samples: SINC_*). What says which way to move: what is left,
+ * against the slope of what the filter took out. Echo that arrives later than the filter expects
+ * leaves the slope's opposite, echo that arrives earlier the slope itself. Two numbers are moved by
+ * it: the delay (FOLLOW_STEP) and how fast it creeps (FOLLOW_RATE_STEP), so a steady creep is
+ * followed with nothing left over. With the follower the same takes gave 0.076 and 15.5 dB at
+ * 0.03, 0.1 and 0.3 ms a second, and at 1 ms a second in one direction 0.083 and 13.5 dB (0.20 and
+ * 9.1 dB where it turns round every ten seconds). It follows the delay out of the filter's span
+ * too (55 ms in 20 s), where the filter alone had to start afresh.
+ *
+ * The two steps were chosen among four pairs on four of those takes (before FOLLOW_TRUSTED): with
+ * half of them 0.31 of the mic was left at 1 ms a second turning round (0.17 with these); with two
+ * and a half times them 8.8 clips a take were cut with nobody talking and the delay still (5.0 with these).
+ */
+const FOLLOW_STEP = 1.6e-3;
+const FOLLOW_RATE_STEP = 6e-7;
+/** The creep is never taken to be faster than this (samples per sample: 5 ms a second, fifty times what two clocks differ by). */
+const FOLLOW_MAX_RATE = 5e-3;
+/** One sample's say is limited to this many samples of delay: a click is no news of the delay. */
+const FOLLOW_MAX_SAY = 4;
+/** The slope's usual power is its mean over about this many samples, what is left over this many. */
+const FOLLOW_SLOPE_OVER = 2048;
+const FOLLOW_LEFT_OVER = 256;
+/**
+ * What is left says where the delay went only while it is about what a delay a sample or two off
+ * leaves. Over this many times the slope's power it is someone talking, or a room not learned yet,
+ * and its say is cut down by as much: a "Stop." three times as loud as the answer moved the delay
+ * 2 ms without this (the answer after it was no longer taken out, and the word got no clip in 3 of 6
+ * takes), and not at all with it (5 of 6, as with no follower). Only a real voice shows it: the
+ * made-up sounds of the tests move the delay a tenth of a sample either way.
+ */
+const FOLLOW_TRUSTED = 4;
+/**
+ * In a gap of the answer nothing says where the delay went, and two clocks go on drifting apart: the
+ * delay is moved on at its usual creep, the mean of the creep learned over about this many samples
+ * of sound (the creep of the moment is too unsteady to go by). Without it, after each gap of a
+ * made-up voice that is silent half the time, a creep of 0.1 ms a second left 0.048 of the mic
+ * where a still delay left 0.017 (0.023 with it).
+ */
+const FOLLOW_USUAL_OVER = SUBTRACT_RATE * 5;
+/**
+ * And only for this long into a gap (the pause between two sentences). In a long one (the session
+ * works for a minute) the delay stays where it was, as it did before there was a follower: the
+ * creep of the last seconds says little of the next minute. Carried on through a pause of 70 s, a
+ * delay that wandered to and fro over 3 ms was 107 samples off when the answer came back (23 when
+ * left alone), and nothing was taken out of the answer's first seconds. What a long pause moved
+ * is learned again by the filter, or found again by the delay search, as before.
+ */
+const FOLLOW_GAP_MOST = SUBTRACT_RATE * 2;
+/** The follower starts once the filter has learned for this long on a new delay. */
+const FOLLOW_AFTER = SUBTRACT_RATE / 2;
+/** The played sound at a delay that is no whole number of samples: a windowed sinc of this many points on each side, */
+const SINC_HALF = 8;
+// (So the delay in use is never under SINC_HALF samples, half a millisecond: an echo sooner than that is not
+// taken out, and the delay search starts the filter afresh again and again. No page has one: its sound
+// devices alone take several milliseconds.)
+/** read from a table of this many places between two samples. */
+const SINC_PLACES = 128;
+const SINC = (() => {
+  const table = new Float32Array((SINC_PLACES + 1) * SINC_HALF * 2);
+  for (let p = 0; p <= SINC_PLACES; p++) {
+    const frac = p / SINC_PLACES;
+    let sum = 0;
+    for (let j = 0; j < SINC_HALF * 2; j++) {
+      const u = j - SINC_HALF + 1 - frac;
+      const c = (u === 0 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u)) * (0.5 + 0.5 * Math.cos(Math.PI * u / SINC_HALF));
+      table[p * SINC_HALF * 2 + j] = c;
+      sum += c;
+    }
+    for (let j = 0; j < SINC_HALF * 2; j++) table[p * SINC_HALF * 2 + j] = table[p * SINC_HALF * 2 + j]! / sum;
+  }
+  return table;
+})();
 
 export class EchoSubtractor {
   private readonly taps: number;
@@ -151,6 +234,23 @@ export class EchoSubtractor {
   private sinceLag = 0;
   /** Samples the filter looks back before its first tap; null until a delay was found. */
   private back: number | null = null;
+  /** The same as it is followed from sample to sample, a fraction of a sample too (FOLLOW_STEP). */
+  private at = 0;
+  /** How fast the delay moves (samples per sample), as the follower has learned it. */
+  private rate = 0;
+  /** Its mean over the last seconds of sound: how the delay is moved on while nothing is played. */
+  private usualRate = 0;
+  /** Samples of the gap now through which the delay was moved on. */
+  private gap = 0;
+  /** The played sound as the filter gets it: delayed by `at`, each sample written twice (at i and i + taps). */
+  private readonly fed: Float32Array;
+  private fedPos = 0;
+  /** For the follower: the filter's output one and two samples ago, what was left one sample ago, and the usual power of the output's slope and of what is left. */
+  private y1 = 0;
+  private y2 = 0;
+  private e1 = 0;
+  private slopePower = 0;
+  private leftPower = 0;
   /** The mic does not hear what is played (headphones): nothing to subtract, the mic is what is left. */
   private absent = false;
   private missed = 0;
@@ -170,6 +270,7 @@ export class EchoSubtractor {
     this.w = new Float32Array(this.taps);
     this.size = this.maxLag + this.taps + LAG_GUARD;
     this.hist = new Float32Array(this.size * 2);
+    this.fed = new Float32Array(this.taps * 2);
   }
 
   /**
@@ -182,7 +283,7 @@ export class EchoSubtractor {
 
   /** The delay in use (ms), for the log; null before one was found. */
   get lagMs(): number | null {
-    return this.back === null ? null : Math.round((this.back + LAG_GUARD) / SUBTRACT_RATE * 1000);
+    return this.back === null ? null : Math.round((this.at + LAG_GUARD) / SUBTRACT_RATE * 1000);
   }
 
   /**
@@ -192,7 +293,7 @@ export class EchoSubtractor {
    * out: `left` is the mic, `echo` is zero.
    */
   process(ref: Float32Array, mic: Float32Array, left: Float32Array, echo: Float32Array): void {
-    const { taps, w, hist, size } = this;
+    const { taps, w, hist, size, fed } = this;
     for (let n = 0; n < mic.length; n++) {
       // The delay is looked for in the sounds as they are; the filter gets them pre-emphasised.
       // (Both read first: `left` may be the very array `mic` is.)
@@ -214,14 +315,21 @@ export class EchoSubtractor {
         echo[n] = 0;
         this.lastLeft = heard;
       } else {
-        // The newest sample the filter reads is `back` samples old; its taps go further back from there.
-        const top = this.pos + size - this.back;
-        const xin = hist[top]!;
-        const xout = hist[top - taps]!;
+        // The newest sample the filter reads is `at` samples old (a fraction of a sample too: read between the
+        // samples); its taps go further back from there.
+        const whole = Math.floor(this.at);
+        const row = Math.round((this.at - whole) * SINC_PLACES) * SINC_HALF * 2;
+        let xin = 0;
+        for (let j = 0, from = this.pos + size - whole + SINC_HALF - 1; j < SINC_HALF * 2; j++) xin += SINC[row + j]! * hist[from - j]!;
+        const xout = fed[this.fedPos]!;
+        fed[this.fedPos] = xin;
+        fed[this.fedPos + taps] = xin;
+        const top = this.fedPos + taps;
+        this.fedPos = (this.fedPos + 1) % taps;
         this.power += xin * xin - xout * xout;
         if (this.power < 0) this.power = 0;
         let y = 0;
-        for (let k = 0, at = top; k < taps; k++, at--) y += w[k]! * hist[at]!;
+        for (let k = 0, i = top; k < taps; k++, i--) y += w[k]! * fed[i]!;
         const e = m - y;
         // The emphasis is taken back off what is left; the echo is what that took out of the mic.
         const out = e + PRE_EMPHASIS * this.lastLeft;
@@ -233,9 +341,32 @@ export class EchoSubtractor {
           if (this.usualOf < SUBTRACT_RATE * STEADY_SECONDS) this.usualOf++;
           this.usual += (xin * xin - this.usual) / this.usualOf;
           const mu = (this.settled < SETTLE_SAMPLES ? MU_START : MU) * e / (this.power + taps * Math.min(STEADY_POWER, STEADY_SHARE * this.usual));
-          for (let k = 0, at = top; k < taps; k++, at--) w[k] = w[k]! + mu * hist[at]!;
+          for (let k = 0, i = top; k < taps; k++, i--) w[k] = w[k]! + mu * fed[i]!;
           this.settled++;
+          // The delay follower (FOLLOW_STEP): what was left a sample ago, against the slope of what the filter took out there.
+          const slope = (y - this.y2) / 2;
+          this.slopePower += (slope * slope - this.slopePower) / FOLLOW_SLOPE_OVER;
+          this.leftPower += (this.e1 * this.e1 - this.leftPower) / FOLLOW_LEFT_OVER;
+          if (this.settled > FOLLOW_AFTER) {
+            let say = -this.e1 * slope / (this.slopePower + 1e-12);
+            if (say > FOLLOW_MAX_SAY) say = FOLLOW_MAX_SAY; else if (say < -FOLLOW_MAX_SAY) say = -FOLLOW_MAX_SAY;
+            const trusted = FOLLOW_TRUSTED * this.slopePower / (this.leftPower + 1e-12);
+            if (trusted < 1) say *= trusted;
+            this.rate += FOLLOW_RATE_STEP * say;
+            if (this.rate > FOLLOW_MAX_RATE) this.rate = FOLLOW_MAX_RATE; else if (this.rate < -FOLLOW_MAX_RATE) this.rate = -FOLLOW_MAX_RATE;
+            this.usualRate += (this.rate - this.usualRate) / FOLLOW_USUAL_OVER;
+            this.at += this.rate + FOLLOW_STEP * say;
+            this.gap = 0;
+          }
+        } else if (this.settled > FOLLOW_AFTER && this.gap < FOLLOW_GAP_MOST) {
+          // Nothing is played, so nothing says where the delay went: it goes on creeping as it usually did, for a while.
+          this.at += this.usualRate;
+          this.gap++;
         }
+        if (this.at < SINC_HALF) this.at = SINC_HALF; else if (this.at > size - SINC_HALF - 2) this.at = size - SINC_HALF - 2;
+        this.y2 = this.y1;
+        this.y1 = y;
+        this.e1 = e;
       }
       this.pos = (this.pos + 1) % size;
       const searching = this.back === null && !this.absent;
@@ -249,8 +380,8 @@ export class EchoSubtractor {
   /**
    * Where the mic follows the played sound best over the last window.
    *  - Nowhere, look after look, with no delay known: the mic does not hear the speaker.
-   *  - Inside the filter's span: the filter already covers it and stays as it is (a room's second
-   *    path, or the two sound devices' clocks drifting apart by a sample now and then).
+   *  - Inside the filter's span, counted from the delay as it is followed now: the filter already
+   *    covers it and stays as it is (a room's second path).
    *  - Elsewhere: the filter starts afresh there, once the same place was found twice in a row
    *    (one window can match a person's voice or the answer's own pitch by chance). The first
    *    delay of all waits for its second look too: taken from one, it was a few ms in 4 of 21
@@ -331,18 +462,28 @@ export class EchoSubtractor {
       return;
     }
     this.missed = 0;
-    if (this.back !== null && best >= this.back && best <= this.back + this.taps - LAG_GUARD) { this.candidate = null; return; }
+    if (this.back !== null && best >= this.at && best <= this.at + this.taps - LAG_GUARD) { this.candidate = null; return; }
     // A filter is put only where the same place was found twice in a row.
     if (this.candidate === null || Math.abs(best - this.candidate) > 8) { this.candidate = best; return; }
     this.candidate = null;
     this.absent = false;
-    this.back = Math.max(0, best - LAG_GUARD);
+    this.back = Math.max(SINC_HALF, best - LAG_GUARD);
+    this.at = this.back;
+    this.rate = 0;
+    this.usualRate = 0;
+    this.gap = 0;
+    this.y1 = this.y2 = this.e1 = this.slopePower = this.leftPower = 0;
     this.w.fill(0);
     this.settled = 0;
-    // The power of the filter's window as it stands now.
+    // The filter's window as it stands now at that delay, and its power.
     let p = 0;
-    const top = this.pos + this.size - 1 - this.back;
-    for (let k = 0; k < this.taps; k++) p += this.hist[top - k]! * this.hist[top - k]!;
+    for (let k = 0; k < this.taps; k++) {
+      const x = this.hist[this.pos + this.size - 1 - this.back - k]!;
+      const i = (this.fedPos - 1 - k + this.taps * 2) % this.taps;
+      this.fed[i] = x;
+      this.fed[i + this.taps] = x;
+      p += x * x;
+    }
     this.power = p;
   }
 }

@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClipCutter } from '../../../web/src/voice/stop-word';
-import { addSound, follows, gauss, listen, steadyNoteVoice, RATE, rms, rng, speechLike, throughRoom } from './stop-word-room';
+import { addSound, creeping, follows, gauss, listen, steadyNoteVoice, RATE, rms, rng, speechLike, throughRoom } from './stop-word-room';
 
 // These cases run seconds of sound through the filter and are synchronous: the worker's event loop gets a turn between them.
 afterEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
@@ -142,6 +142,42 @@ describe('the answer is taken out of the unprocessed mic', () => {
     // more slowly since it learns from the pre-emphasised sound (0.105 of the mic left before
     // that, 0.150 with it): the price of a word said over the answer bending it less.
     expect(rms(left, 11 * RATE)).toBeLessThan(0.17 * rms(mic, 11 * RATE));
+  });
+
+  // 0.1 ms a second is a hundred parts in a million, what two sound devices' clocks differ by; 0.3 is three times that.
+  // (Without the follower the filter alone left 0.17 and 0.23 of the mic at these speeds on simulated rooms. This voice is
+  // silent half the time: without the delay going on through its gaps, 0.048 was left at 0.1 ms a second.)
+  // Two half-minute stretches through the whole path each: long for a unit test, so it has a minute on a busy machine.
+  it.each([0.1, 0.3])('a delay that creeps %f ms a second (a speaker and a microphone on two clocks) is followed: as little of the answer is left as with the delay still, and it never stops listening', (msPerS) => {
+    const r = rng(19);
+    const played = speechLike(r, 30, 0.1);
+    const still = throughRoom(r, played, 45);
+    const leftOf = (mic: Float32Array) => {
+      const { left, cutter, lostReady } = listen(played, mic);
+      return { share: rms(left, 8 * RATE) / rms(mic, 8 * RATE), lagMs: cutter.lagMs ?? 0, lostReady, answerLeft: cutter.answerLeft ?? 1 };
+    };
+    expect(leftOf(still).share).toBeLessThan(0.1);
+    const moved = leftOf(creeping(still, msPerS));
+    expect(moved.lostReady).toBe(false);
+    expect(moved.share).toBeLessThan(0.03);
+    // The delay in use went with it: 30 s later it is 3 ms (or 9 ms) longer.
+    expect(Math.abs(moved.lagMs - (45 + 30 * msPerS))).toBeLessThanOrEqual(2);
+    // The number the closing log line carries says the same.
+    expect(moved.answerLeft).toBeLessThan(0.06);
+  }, 60_000);
+
+  it('a sound three times as loud as the answer does not move the delay: it is the same to the millisecond, and the answer after it is still taken out', () => {
+    const r = rng(20);
+    const played = speechLike(r, 16, 0.1);
+    const mic = throughRoom(r, played, 45);
+    const quiet = listen(played, mic.slice());
+    addSound(r, mic, 8.1, 300, 3 * rms(mic));
+    const { left, cutter, clips } = listen(played, mic);
+    expect(cutter.lagMs).toBe(quiet.cutter.lagMs);
+    expect(clips.length).toBeGreaterThanOrEqual(1);
+    // (The filter itself is bent by so loud a sound: 1.9 times as much is left two seconds on. A delay moved would leave ten times.
+    // This made-up sound does not show what FOLLOW_TRUSTED is for, a real voice does: the self-test with one holds that, hear-check.ts.)
+    expect(rms(left, 10 * RATE)).toBeLessThan(2.5 * rms(quiet.left, 10 * RATE));
   });
 
   it('a delay that jumps (another speaker) is learned again, once it was found there twice', () => {

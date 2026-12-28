@@ -34,7 +34,7 @@ import { useLeanCallback } from './useLeanCallback';
 import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
-import { canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
+import { answerUnderWay, beginsAnswer, canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
@@ -106,6 +106,8 @@ const SO_FAR_GROWTH = 0.25;
 const SO_FAR_AT_LEAST_MS = 15_000;
 /** Nothing of the running recording is kept yet. `ms`: how much of it the last part kept held; `since`: when something worth keeping began in it. */
 const noneSoFar = (): { ms: number; nextAt: number; since: number | null } => ({ ms: 0, nextAt: 0, since: null });
+/** How long the bar says that a sound under the answer was not read (longer than a slow engine takes over the next one, so the line stays while it keeps happening). */
+const UNHEARD_SHOWN_MS = 8_000;
 /** A sound this soon after the stop word cut the reading is the end of that word. */
 const STOP_WORD_TAIL_MS = 800;
 /** A take a sound over the answer opened is that sound's take while its speech begins this soon; words begun later are a reply of their own. */
@@ -138,6 +140,8 @@ export interface VoiceConversation {
   level: number;
   /** Someone talks on while the take before is being sent or worked on: the recording that stands by holds their voice. */
   hearingMore: boolean;
+  /** A short sound under the answer was not read in time just now (the stop word's listener): if it was "stop", nothing came of it. */
+  unheard: boolean;
   /** The voice answers are read with. */
   engine: TtsEngineId | null;
   /** One line when the voice changed on its own (the server voice failed). */
@@ -223,6 +227,8 @@ export function useVoiceConversation(
   const [state, setState] = useState<VoiceState | null>(null);
   const [level, setLevel] = useState(0);
   const [hearingMore, setHearingMore] = useSetOnChange(false);
+  const [unheard, setUnheard] = useSetOnChange(false);
+  const unheardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [engine, setEngine] = useState<TtsEngineId | null>(null);
   const [engineNote, setEngineNote] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
@@ -281,8 +287,20 @@ export function useVoiceConversation(
   const drainRef = useRef<Promise<SpeakOutcome> | null>(null);
   /** Holds of the answer being read whose take held no words (see NOISE_HOLDS_MAX); a new answer starts at none. */
   const noiseHoldsRef = useRef(0);
-  /** Counts the messages sent (every piece read until the next one is the same answer): the stop word's listener tells two answers apart by it. */
+  /**
+   * Counts the answers, for the stop word's listener: a word still with the speech engine stops only the answer it was
+   * said over. A new one begins with a message sent, with a turn the session starts itself, and where the machine
+   * says so (`beginsAnswer`: read where none was under way, read right behind another, a replay). The pieces of one
+   * answer are one answer.
+   */
   const answerSeqRef = useRef(0);
+  const newAnswer = () => {
+    answerSeqRef.current++;
+    // What the bar said of a sound that was not read was said of the answer before.
+    setUnheard(false);
+    if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
+    unheardTimerRef.current = null;
+  };
   /** The rule that turns the answer down when the mic hears something (answer-duck.ts); it does nothing with the experiment off. */
   const duckRef = useRef<AnswerDuck | null>(null);
   /** A cut report on its way to the server; null once it is there (or failed). */
@@ -358,6 +376,7 @@ export function useVoiceConversation(
     const step = reduceVoice(current, event);
     stateRef.current = step.state;
     setState(step.state);
+    if (beginsAnswer(current, event, step.state)) newAnswer();
     if (event.type === 'barge-in' && step.state.take !== current.take) bySoundRef.current = step.state.take;
     // A sound over the answer (being read, or between two pieces of it) opened this take.
     const underAnswer = current.phase === 'speaking' || (current.phase === 'waiting' && !!current.turn && !!current.streamed);
@@ -455,7 +474,7 @@ export function useVoiceConversation(
           const s = stateRef.current;
           if (!current() || !s) return false;
           if (s.phase === 'speaking') return speakerRef.current?.outputLevel() !== null;
-          return ((s.phase === 'listening' || s.phase === 'transcribing') && !!s.hold) || (s.phase === 'waiting' && !!s.turn && !!s.streamed);
+          return answerUnderWay(s);
         },
         answer: () => answerSeqRef.current,
         // What the answer itself says around where the voice is: a stop phrase in it is the speaker's, not the person's.
@@ -469,6 +488,14 @@ export function useVoiceConversation(
         onStop: () => dispatch({ type: 'stop-word' }),
         // The engine cannot read the clips (none of the user's own): the second stream goes off again.
         onOff: () => mic.closeUnprocessed(),
+        // The engine did not read a sound under the answer in time: the bar says so for a few seconds, so someone who
+        // said "stop" and sees the answer go on knows to tap instead.
+        onUnread: () => {
+          if (!current()) return;
+          setUnheard(true);
+          if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
+          unheardTimerRef.current = setTimeout(() => setUnheard(false), UNHEARD_SHOWN_MS);
+        },
         sessionId: () => sessionRef.current,
       });
       // No listener (a browser that cannot run one): the second stream has nothing to feed.
@@ -485,6 +512,9 @@ export function useVoiceConversation(
     micRef.current = null;
     setLevel(0);
     setHearingMore(false);
+    setUnheard(false);
+    if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
+    unheardTimerRef.current = null;
   };
 
   /** The mic of the conversation `gen`, opened again after a pause; null when that conversation ended. */
@@ -792,7 +822,7 @@ export function useVoiceConversation(
         setEngineNote(withoutReadingNote);
         answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
-        answerSeqRef.current++;
+        newAnswer();
         ackSaidRef.current = null;
         const ack = ackRef.current;
         // `acked` also when it turns out too late for one: the session's own first sentence would come later still.
@@ -907,7 +937,7 @@ export function useVoiceConversation(
   };
 
   /** The answer reader, made once (over refs, at module level: it holds no render). */
-  const answer = (): VoiceAnswer => (answerRef.current ??= makeAnswer(sessionRef, stateRef, genRef, dispatch, () => speakerRef.current?.forget(), () => { lostRef.current = true; setEngineNote(CUT_OFF_NOTE); }));
+  const answer = (): VoiceAnswer => (answerRef.current ??= makeAnswer(sessionRef, stateRef, genRef, dispatch, () => { speakerRef.current?.forget(); newAnswer(); }, () => { lostRef.current = true; setEngineNote(CUT_OFF_NOTE); }));
 
   /**
    * The conversation ends. `toKeyboard`: the person went back to the keyboard in this session (the
@@ -951,6 +981,9 @@ export function useVoiceConversation(
     setOpening(false);
     setLevel(0);
     setHearingMore(false);
+    setUnheard(false);
+    if (unheardTimerRef.current) clearTimeout(unheardTimerRef.current);
+    unheardTimerRef.current = null;
     setMicWarning(null);
     setReading(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1276,5 +1309,5 @@ export function useVoiceConversation(
     return () => close(false);
   }, [sessionId, close]);
 
-  return { open: state !== null || opening, state, level, hearingMore, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
+  return { open: state !== null || opening, state, level, hearingMore, unheard, engine, engineNote, micError, micWarning, liveText, reading, stoppedReading, start, stop, tap, replay, hearAgain: state && canHearAgain(state) ? hearAgain : null, stoppedRun, asides, asideKeep, asideRetry, asideDismiss };
 }

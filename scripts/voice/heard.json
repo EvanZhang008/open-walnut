@@ -72,7 +72,20 @@
       "SETTLE_SAMPLES": "3abdc30405d1",
       "PRE_EMPHASIS": "12393add7dfd",
       "SILENT_POWER": "784aee3a07d7",
-      "EchoSubtractor": "a045bf54a7d7"
+      "FOLLOW_STEP": "d2c8b4f9425d",
+      "FOLLOW_RATE_STEP": "176967fd5655",
+      "FOLLOW_MAX_RATE": "733df3e8dbe7",
+      "FOLLOW_MAX_SAY": "463f0e034b1f",
+      "FOLLOW_SLOPE_OVER": "b413e75c456d",
+      "FOLLOW_LEFT_OVER": "b9a8ac4ea27e",
+      "FOLLOW_TRUSTED": "b09175b25172",
+      "FOLLOW_USUAL_OVER": "3ccab92257d1",
+      "FOLLOW_GAP_MOST": "763781d1a219",
+      "FOLLOW_AFTER": "25bc21f9ac5f",
+      "SINC_HALF": "2ac474cc6c71",
+      "SINC_PLACES": "5250cfa2c0d2",
+      "SINC": "a69a1b6cae4a",
+      "EchoSubtractor": "f5ef6b5dcaad"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -92,7 +105,7 @@
       "rms": "b74dc02c7e5e",
       "ShortSoundFinder": "09261b32dd58",
       "Downsampler": "b91cef1c5289",
-      "ClipCutter": "99fb6ae4e40d",
+      "ClipCutter": "3dfbf4540a2a",
       "SOUND_VIEWS": "cbc3f9bc5e02",
       "VIEW_FADE": "3887826d17fa",
       "VIEW_SILENCE": "de6e094e9ffb",
@@ -110,15 +123,16 @@
       "NEAR_AHEAD_S": "e81161ca6343",
       "inWord": "a40c0a93b293",
       "answerNearText": "75f93c66b8a0",
-      "READ_DEADLINE_MS": "eac348faef6e",
-      "CLIP_FRESH_MS": "f0d07a6016b1",
+      "READ_DEADLINE_MS": "a89889a335ad",
+      "WAITING_MOST": "429b126650fc",
       "FAILS_BEFORE_OFF": "1534ccc1f756",
-      "StopWordReader": "b554aa303b3d",
+      "StopWordReader": "09bc3129ccc1",
       "stop-word-listener:added": "5cee52b9d955",
       "stop-word-listener:addTap": "436db7e1c0ce",
-      "stop-word-listener:StopWordListener": "535b70d18bee",
-      "stop-word.worker:scope": "23e2c1c4ed42",
-      "stop-word.worker:statement d1044b12c364": "d1044b12c364",
+      "stop-word-listener:StopWordListener": "97b6fbeb29d6",
+      "stop-word.worker:TELL_EVERY_S": "9ac8a9a10415",
+      "stop-word.worker:scope": "1d08f4fa75b2",
+      "stop-word.worker:statement ebeadc149215": "ebeadc149215",
       "stop-word.worklet:AudioWorkletProcessor": "748dce855420",
       "stop-word.worklet:registerProcessor": "ba6922d607e7",
       "stop-word.worklet:CHUNK": "24088357096e",
@@ -138,11 +152,11 @@
       "said": true,
       "takes": 6,
       "heard": 6,
-      "date": "2026-12-23",
-      "commit": "f5c28b1f93"
+      "date": "2026-12-27",
+      "commit": "6bfdddc821"
     },
     {
-      "what": "the answer with nobody talking (56 clips read in all)",
+      "what": "the answer with nobody talking (55 clips read in all)",
       "how": "simulated-room",
       "covers": [
         "echo-subtract",
@@ -151,34 +165,8 @@
       "said": false,
       "takes": 6,
       "heard": 0,
-      "date": "2026-12-23",
-      "commit": "f5c28b1f93"
-    },
-    {
-      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
-      "how": "simulated-room",
-      "covers": [
-        "echo-subtract",
-        "stop-word"
-      ],
-      "said": true,
-      "takes": 16,
-      "heard": 11,
-      "date": "2026-12-23",
-      "commit": "f5c28b1f93"
-    },
-    {
-      "what": "the answer with nobody talking (88 clips read in all)",
-      "how": "simulated-room",
-      "covers": [
-        "echo-subtract",
-        "stop-word"
-      ],
-      "said": false,
-      "takes": 16,
-      "heard": 0,
-      "date": "2026-12-23",
-      "commit": "f5c28b1f93"
+      "date": "2026-12-27",
+      "commit": "6bfdddc821"
     },
     {
       "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
@@ -190,11 +178,11 @@
       "said": true,
       "takes": 16,
       "heard": 14,
-      "date": "2026-12-23",
-      "commit": "f5c28b1f93"
+      "date": "2026-12-27",
+      "commit": "6bfdddc821"
     },
     {
-      "what": "the answer with nobody talking (86 clips read in all)",
+      "what": "the answer with nobody talking (87 clips read in all)",
       "how": "simulated-room",
       "covers": [
         "echo-subtract",
@@ -203,8 +191,86 @@
       "said": false,
       "takes": 16,
       "heard": 0,
-      "date": "2026-12-23",
-      "commit": "f5c28b1f93"
+      "date": "2026-12-27",
+      "commit": "6bfdddc821"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 13,
+      "date": "2026-12-27",
+      "commit": "6bfdddc821"
+    },
+    {
+      "what": "the answer with nobody talking (89 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-27",
+      "commit": "6bfdddc821"
+    },
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it, the delay growing 0.1 ms a second",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 6,
+      "date": "2026-12-27",
+      "commit": "f23f5a13c3"
+    },
+    {
+      "what": "the answer with nobody talking, the delay growing 0.1 ms a second (42 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-27",
+      "commit": "f23f5a13c3"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it, the delay growing 0.1 ms a second",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 11,
+      "date": "2026-12-27",
+      "commit": "f23f5a13c3"
+    },
+    {
+      "what": "the answer with nobody talking, the delay growing 0.1 ms a second (77 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-27",
+      "commit": "f23f5a13c3"
     },
     {
       "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
@@ -563,6 +629,75 @@
       "heard": 3,
       "date": "2026-12-25",
       "commit": "fcd841cd6"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer, the delay between playing and hearing still (voice_answer_dip on, voice_stop_word on, on a Linux sound loop, the speech engine on the same host: the page itself stopped the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 18,
+      "heard": 12,
+      "date": "2026-12-27",
+      "commit": "f23f5a13c3"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer, the delay growing 0.1 ms a second (voice_answer_dip on, voice_stop_word on, on a Linux sound loop, the speech engine on the same host: the page itself stopped the answer; the same takes on the code before the delay follower: 1 of 8)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 9,
+      "date": "2026-12-27",
+      "commit": "6d0556d97c"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer, the delay growing 1 ms a second (voice_answer_dip on, voice_stop_word on, on a Linux sound loop, the speech engine on the same host: the page itself stopped the answer; before the delay follower: 1 of 7)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 9,
+      "heard": 4,
+      "date": "2026-12-27",
+      "commit": "6d0556d97c"
+    },
+    {
+      "what": "the answer with nobody talking, the delay still (voice_answer_dip on, voice_stop_word on, on a Linux sound loop, the speech engine on the same host: the page itself stopped the answer)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 9,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "f23f5a13c3"
+    },
+    {
+      "what": "the answer with nobody talking, the delay growing 0.1 ms a second (voice_answer_dip on, voice_stop_word on, on a Linux sound loop, the speech engine on the same host: the page itself stopped the answer; 4 more takes were left out because the loop fell behind the clock, and in one of those, 433 ms behind, the talk-over rule paused the answer once)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 5,
+      "heard": 0,
+      "date": "2026-12-28",
+      "commit": "f23f5a13c3"
     }
   ],
   "notTested": [
@@ -573,9 +708,11 @@
     "the first answer after a browser starts: in 4 of 6 such takes on 2026-12-23 (commits 0bcd41960 to d1eb2189c) the browser stopped cancelling the answer 3 to 8 s into it, and the answer paused twice with nobody talking and read on to its end, with the stop word on or off; in 10 such takes before and in every later answer it did not; the cause is not known",
     "a microphone that gives exact zeros while nobody talks (a noise gate): the stop word's listener waits for sound from it and may miss a first lone \"Stop.\" with headphones; seen on the silent loop device, which is why the headphones takes have the room's noise under them",
     "a lone \"Stop.\" an eighth as loud as the answer at the microphone (three metres off, the speaker beside the microphone): read in 0 of 16 takes in simulated rooms and 0 of 3 on the real page; what is left of the answer after the subtraction is about as loud as the word",
-    "the page stopping the answer for a stop word on the Linux loop: no speech engine is reached from that host, so the page got no words for its clips; each clip was kept and read afterwards, and a take counts as heard when a clip cut within 3.5 s of the word reads as a stop phrase",
     "a machine whose audio falls behind the clock under the answer: with 8 and 16 busy loops on a host of 4 processors a lone \"Stop.\" was read in 3 of 5 takes whose audio kept up and in 0 of 2 whose audio had fallen 52 and 68 ms behind",
     "the stop words given to the speech engine as its context (\"stop, wait\"), tried and not shipped: read with it, a lone \"Stop.\" right over a loud syllable was heard in 11 of 11 takes against 10 of 11, and clips with no word in them came back as a stop phrase in 9 of 99 takes with nobody talking (13 of 542 clips, six answers, audio that kept up) against 1 of 99 without it (the answer saying \"Stop.\" itself)",
-    "a quick lone \"Stop.\" from a metre off on the real page (as a made-up room gives it over the speaker, on macOS, commit f6a428901, 2026-12-25): the page stopped the answer in 0 of 6 takes; the listener cut a clip of the word each time and the speech engine read it as other words (\"It's not.\" or a one-syllable word of another language)"
+    "a quick lone \"Stop.\" from a metre off on the real page (as a made-up room gives it over the speaker, on macOS, commit f6a428901, 2026-12-25): the page stopped the answer in 0 of 6 takes; the listener cut a clip of the word each time and the speech engine read it as other words (\"It's not.\" or a one-syllable word of another language)",
+    "a delay between playing and hearing that moves faster than 0.3 ms a second: at 1 ms a second on the Linux loop a lone \"Stop.\" stopped the answer in 4 of 9 takes (1 of 7 before the delay follower)",
+    "a delay that falls back between two answers, or has moved on over a pause of a minute: the follower does not carry over it and the filter learns again as it did before (simulated, the delay falling back at the start of the second answer by what it had grown over the first: a lone \"Stop.\" a third as loud as the answer read in 5 of 16 takes; 0 of 16 before the follower)",
+    "a wireless speaker for real: how fast its delay moves is not known until the numbers of the closing log line (\"stop word listening ended\": lagLeastMs, lagMostMs, answerLeft) are read from real use"
   ]
 }

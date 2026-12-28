@@ -80,6 +80,7 @@ L=<a folder outside the repo>
 bash scripts/voice/real-page/linux-loop.sh install $L   # once, on Debian: packages unpacked into $L (not needed where pulseaudio is installed)
 bash scripts/voice/real-page/linux-loop.sh start $L 60  # the delay asked for, in ms; 0: one output for both, no delay
                                                         # `start $L 60 steady`: the delayed path never retunes itself
+                                                        # `start $L 60 creep=0.1`: the delay moves at a speed that is set
 bash scripts/voice/real-page/linux-loop.sh measure $L   # the delay and the level, measured at the microphone
 ( . $L/env.sh                                           # the sound server, and the devices' names (VOICE_LOOP_*)
   bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --calibrate ... )
@@ -125,7 +126,18 @@ clock when it cut the clip (`behindMs`, `web/src/voice/audio-behind.ts`); `liste
 the page told. The number decides nothing in the page: it is there so a run, and the voice log of real
 use, says whether the machine's audio kept up.
 
-To move the delay on purpose while an answer plays:
+To move the delay at a speed that is set, as a speaker and a microphone on two clocks do (a wireless
+speaker beside a laptop's microphone): `start $L 60 creep=<ms per s>[:<span ms>]`. The delayed path is
+then no loopback but `linux-loop-creep.mjs` between a recorder and a player: the delay grows by so many
+ms each second until it is `<span>` (default 20) ms longer, then shrinks as fast, and so on. 0.1 is a
+hundred parts in a million, what two sound devices differ by; PulseAudio's own loopback moves about ten
+times as fast. `<folder>/creep.log` has a line every ten seconds: the delay added and the longest wait
+for sound. The player holds about a tenth of a second ahead, so the loop's delay is that much longer than
+the one asked for (measured on Debian 12 with half of that: 118 to 125 ms for 60 asked, creeping 1 ms a
+second); a longer wait is a gap in what the microphone heard, after which the delay is longer for good
+(`creep-player.log` then says "underrun"). `measure` reads the delay at one moment; a take's `listenerClips[].lagMs` is the delay the page's listener followed.
+
+To make the delay jump on purpose while an answer plays:
 
 ```bash
 bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --sets on --scenarios a:6 --delay-jump 20@6
@@ -137,6 +149,13 @@ silenced and the other sounded in one command to the sound server), and after th
 away (`back`). The take's result has `delayJump` (when it came, in ms into the answer) beside `holds`.
 A run whose delay cannot jump ends at that take (a loop started with delay 0 has no delayed path), and
 `--delay-jump` is refused with `--runs`: the record has no place for it.
+
+### A slow speech engine
+
+`VOICE_STT_HOLD_S=12` before `run.sh` holds each of the engine's answers that many seconds more, as a
+cold or busy engine would. A stop word's clip then runs out of its reading time while the answer is
+still read, and the composer's bar says "Did not catch that" (with `--video`, the take's pictures show
+it); held less than the reading time, the word still stops its own answer late.
 
 ### A machine that reaches no speech engine
 

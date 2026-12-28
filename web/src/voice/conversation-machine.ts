@@ -191,6 +191,27 @@ function listen(state: VoiceState, extra: VoiceEffect[] = [], patch: Partial<Voi
   };
 }
 
+/**
+ * An answer is under way: being read, held by a sound that stopped the voice, or waiting for its next
+ * piece. The stop word's listener reads a sound only then.
+ */
+export const answerUnderWay = (state: VoiceState): boolean =>
+  state.phase === 'speaking' || ((state.phase === 'listening' || state.phase === 'transcribing') && !!state.hold) || (state.phase === 'waiting' && !!state.turn && !!state.streamed);
+
+/**
+ * This step began to read another answer than the one before it, or put one in line behind it:
+ * one is read where none was under way; an answer that waited for the reading to end is read right
+ * behind it; a replay is read (between two pieces of an answer too); or a piece joins a reading
+ * that is no streamed answer's (the first piece of the answer to a message sent meanwhile, behind
+ * the end of the answer before or behind a replay). Words the speech engine still held were said
+ * over the answer before (the hook counts answers by it); the pieces of one answer are one answer.
+ */
+export const beginsAnswer = (before: VoiceState, event: VoiceEvent, after: VoiceState): boolean =>
+  (answerUnderWay(after) && !answerUnderWay(before))
+  || (event.type === 'speech-done' && after.phase === 'speaking')
+  || (event.type === 'replay' && before.phase !== 'speaking' && after.phase === 'speaking')
+  || (event.type === 'piece' && before.phase === 'speaking' && !before.streamed && !before.acking);
+
 /** The last take was not heard, and the line that says so stands. */
 export const canHearAgain = (state: VoiceState): boolean => state.phase === 'paused' && !!state.error && state.unheard === state.take;
 

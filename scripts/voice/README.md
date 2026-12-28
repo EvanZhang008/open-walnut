@@ -76,7 +76,9 @@ Steps:
    engine runs (the user's own Walnut refuses a test run its speech routes). It plays nothing and takes a few minutes. `--level 0.33` makes the word a
    third as loud as the answer at the microphone (someone a metre off); `--dry` takes `stop.wav` as
    it is, for a file that is already the word as a room gives it from that distance. One file per
-   distance; step 4 takes them all.
+   distance; step 4 takes them all. `--creep 0.1` makes the delay between playing and hearing grow
+   by 0.1 ms each second, as it does where the speaker and the microphone run on two clocks (a
+   wireless speaker): a change of the delay follower (`echo-subtract.ts`, FOLLOW_*) needs a run with it.
 3. The talk-over rules, when they changed: the real page on a virtual sound card, with a voice file
    played into it over an answer and, as controls, the answer alone and a short noise:
    `scripts/voice/real-page/` (its own `README.md` has the steps). It writes its counts as runs in

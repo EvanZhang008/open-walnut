@@ -12,6 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../../src/core/experimental.js';
+import { answerUnderWay, beginsAnswer, openVoice, reduceVoice, type VoiceEvent } from '../../../web/src/voice/conversation-machine.js';
 import { SUBTRACT_RATE } from '../../../web/src/voice/echo-subtract.js';
 import { answerNearText, answerSaid, clipToWav, Downsampler, isStopPhrase, SOUND_VIEWS, soundOnly, StopWordReader } from '../../../web/src/voice/stop-word.js';
 
@@ -129,7 +130,7 @@ describe('what becomes of a clip', () => {
   const clip = new Float32Array(RATE / 2);
   /** An engine whose answer to each clip is given by hand, in the order the clips were read. */
   const setup = () => {
-    const state = { armed: true, now: 0, stops: 0, offs: 0, answer: 1, near: '' };
+    const state = { armed: true, now: 0, stops: 0, offs: 0, unread: 0, answer: 1, near: '' };
     const reads: { clip: Float32Array; say: (text: string) => void; refuse: (err: unknown) => void }[] = [];
     const reader = new StopWordReader({
       armed: () => state.armed,
@@ -138,6 +139,7 @@ describe('what becomes of a clip', () => {
       answerNear: () => state.near,
       onStop: () => { state.stops++; },
       onOff: () => { state.offs++; },
+      onUnread: () => { state.unread++; },
       now: () => state.now,
     });
     return { state, reader, reads };
@@ -157,7 +159,7 @@ describe('what becomes of a clip', () => {
     reads[0]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0, letGo: 0 });
   });
 
   it('other words stop nothing', async () => {
@@ -183,7 +185,7 @@ describe('what becomes of a clip', () => {
     reads[1]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0, letGo: 0 });
   });
 
   it('the answer ended while the first cut was with the engine: the second is not read', async () => {
@@ -254,7 +256,7 @@ describe('what becomes of a clip', () => {
     expect(reader.counts.own).toBe(1);
   });
 
-  it('one clip at a time: the newest that came meanwhile waits and is read next, an older one is dropped', async () => {
+  it('one clip at a time: those that came meanwhile wait, and the newest is read first', async () => {
     const { state, reader, reads } = setup();
     const [first, cough, stop] = [new Float32Array(1), new Float32Array(2), new Float32Array(3)];
     reader.onClip(first);
@@ -266,27 +268,115 @@ describe('what becomes of a clip', () => {
     state.now = 900;
     reads[0]!.say('');
     await settle();
-    // A "stop" said right after a cough is the one read, and it stops the answer. The first clip is
-    // not read a second way: the engine's time goes to the clip that waits.
+    // A "stop" said right after a cough is the one read next. The first clip is not read a second way: the
+    // engine's time goes to the clips that wait.
     expect(reads.map((x) => x.clip.length)).toEqual([1, 3]);
-    reads[1]!.say('Stop.');
+    reads[1]!.say('');
+    await settle();
+    // Then the cough, which waited too: with one place to wait it was never read, and neither was a "Stop." in its place.
+    expect(reads.map((x) => x.clip.length)).toEqual([1, 3, 2]);
+    reads[2]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toMatchObject({ clips: 3, read: 2, asked: 2 });
+    expect(reader.counts).toMatchObject({ clips: 3, read: 3, asked: 3, letGo: 0 });
   });
 
-  it('a clip that waited more than a second and a half for the engine is not read any more', async () => {
+  it('more sounds than places to wait (a slow engine): the oldest is let go unread, and the person is told', async () => {
+    const { state, reader, reads } = setup();
+    for (let n = 1; n <= 5; n++) reader.onClip(new Float32Array(n));
+    // The first is with the engine; of the four that came meanwhile three wait.
+    expect(reader.counts.letGo).toBe(1);
+    expect(state.unread).toBe(1);
+    reads[0]!.say('');
+    await settle();
+    reads[1]!.say('');
+    await settle();
+    reads[2]!.say('');
+    await settle();
+    expect(reads.map((x) => x.clip.length)).toEqual([1, 5, 4, 3]);
+    // One let go that was said under an answer that is over tells nobody.
+    for (let n = 6; n <= 8; n++) reader.onClip(new Float32Array(n));
+    state.answer = 2;
+    reader.onClip(new Float32Array(9));
+    expect(reader.counts.letGo).toBe(2);
+    expect(state.unread).toBe(1);
+  });
+
+  it('a clip that waited is read however long the engine took over the one before it, while its answer is still being read', async () => {
     const { state, reader, reads } = setup();
     reader.onClip(clip);
     state.now = 100;
     reader.onClip(clip);
-    state.now = 100 + 1501;
+    // A slow engine: four seconds over the first clip. The word that waited is still worth reading: the answer goes on.
+    state.now = 100 + 4000;
     reads[0]!.say('');
     await settle();
-    expect(reads).toHaveLength(1);
-    // The engine is free again: the next clip is read at once.
-    reader.onClip(clip);
     expect(reads).toHaveLength(2);
+    state.now += 4000;
+    reads[1]!.say('Stop.');
+    await settle();
+    expect(state.stops).toBe(1);
+  });
+
+  it('a clip that waited is not read once another answer began, or none is read: its word was said over an answer that is gone', async () => {
+    for (const gone of ['another', 'none'] as const) {
+      const { state, reader, reads } = setup();
+      reader.onClip(clip);
+      reader.onClip(clip);
+      if (gone === 'another') state.answer = 2;
+      else state.armed = false;
+      reads[0]!.say('');
+      await settle();
+      expect(reads).toHaveLength(1);
+      // The engine is free again: the next clip is read at once.
+      state.armed = true;
+      reader.onClip(clip);
+      expect(reads).toHaveLength(2);
+    }
+  });
+
+  it('words that come back late still stop the answer they were said over (2026-12-27: an engine of 4 s a clip stopped nothing), and never the next one', async () => {
+    const { state, reader, reads } = setup();
+    reader.onClip(clip);
+    state.now = 8000;
+    reads[0]!.say('Stop.');
+    await settle();
+    expect(state.stops).toBe(1);
+    reader.onClip(clip);
+    state.now = 16_000;
+    state.answer = 2;
+    reads[1]!.say('Stop.');
+    await settle();
+    expect(state.stops).toBe(1);
+  });
+
+  it('a clip the engine did not read in time, under an answer still being read: the person is told; not when that answer is over, and not for a refusal', async () => {
+    const { state, reader, reads } = setup();
+    const late = () => Object.assign(new Error('the clip was not read in time'), { late: true });
+    reader.onClip(clip);
+    reads[0]!.refuse(late());
+    await settle();
+    expect(state.unread).toBe(1);
+    reader.onClip(clip);
+    state.answer = 2;
+    reads[1]!.refuse(late());
+    await settle();
+    reader.onClip(clip);
+    state.armed = false;
+    reads[2]!.refuse(late());
+    await settle();
+    state.armed = true;
+    reader.onClip(clip);
+    reads[3]!.refuse(new Error('no engine of your own'));
+    await settle();
+    expect(state.unread).toBe(1);
+    // Read once as other words, out of time the second way: it was read.
+    reader.onClip(clip);
+    reads[4]!.say('Start.');
+    await settle();
+    reads[5]!.refuse(late());
+    await settle();
+    expect(state.unread).toBe(1);
   });
 
   it('a stop that was heard drops the clip that waited: the answer it was said over is gone', async () => {
@@ -552,7 +642,7 @@ describe('the hook (useVoiceConversation.ts)', () => {
   it('the word cuts the answer through the machine alone, and is under an answer only where the machine has one to cut', () => {
     expect(body).toContain("onStop: () => dispatch({ type: 'stop-word' }),");
     expect(body).toContain("if (s.phase === 'speaking') return speakerRef.current?.outputLevel() !== null;");
-    expect(body).toContain("return ((s.phase === 'listening' || s.phase === 'transcribing') && !!s.hold) || (s.phase === 'waiting' && !!s.turn && !!s.streamed);");
+    expect(body).toContain('return answerUnderWay(s);');
     // An engine that cannot read the clips: the second stream goes off again; the listener ends with the mic.
     expect(body).toContain('onOff: () => mic.closeUnprocessed(),');
     expect(body).toContain('if (listener) mic.closesWith(listener);');
@@ -561,11 +651,138 @@ describe('the hook (useVoiceConversation.ts)', () => {
     expect(body).toMatch(/\.catch\(\(err\) => \{\s*mic\.closeUnprocessed\(\);/);
   });
 
-  it('one answer is everything read between two messages sent: a word at the end of one piece still stops the next piece of it', () => {
-    expect(hook.match(/answerSeqRef\.current\+\+/g)).toHaveLength(1);
+  it('one answer is everything read with an answer under way all the while: its pieces are one, and a message sent, a replay or a turn the session starts begins another', () => {
+    expect(hook).toContain('if (beginsAnswer(current, event, step.state)) newAnswer();');
     const send = hook.slice(hook.indexOf("case 'send': {"));
-    expect(send.indexOf('answerSeqRef.current++;')).toBeGreaterThan(0);
-    expect(send.indexOf('answerSeqRef.current++;')).toBeLessThan(send.indexOf('return;'));
+    expect(send.indexOf('newAnswer();')).toBeGreaterThan(0);
+    expect(send.indexOf('newAnswer();')).toBeLessThan(send.indexOf('return;'));
+    // A turn the session starts itself may begin while the answer before is still read: no gap says so, the answer reader does.
+    expect(hook).toContain('() => { speakerRef.current?.forget(); newAnswer(); }');
+    expect(hook.match(/answerSeqRef\.current\+\+/g)).toHaveLength(1);
+    expect(body).toContain('answer: () => answerSeqRef.current,');
+  });
+
+  it('a sound that was not read is told for a few seconds, and no longer once another answer begins or the microphone closes', () => {
+    expect(body).toContain('setUnheard(true);');
+    expect(body).toContain('unheardTimerRef.current = setTimeout(() => setUnheard(false), UNHEARD_SHOWN_MS);');
+    const fresh = hook.slice(hook.indexOf('const newAnswer = () => {'), hook.indexOf('const duckRef'));
+    expect(fresh).toContain('setUnheard(false);');
+    const closing = hook.slice(hook.indexOf('const closeMic = () => {'));
+    expect(closing.slice(0, closing.indexOf('};'))).toContain('setUnheard(false);');
+    // The bar says it only over an answer that sounds, in its status word.
+    const bar = readFileSync('web/src/components/sessions/VoiceConversationBar.tsx', 'utf8');
+    expect(bar).toContain("const unheard = voice.unheard && phase === 'speaking' && !gettingReady;");
+    expect(bar).toContain("const UNHEARD = { title: 'Did not catch that', hint: 'Tap to interrupt' };");
+  });
+});
+
+// With the machine as it is and the reader as it is: the hook's rule for which answer a word was said over.
+describe('words that come back late', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** The hook's own line: the machine says when another answer begins. (The hook also counts one when the answer reader says the session started a turn: no machine event tells that.) */
+  const conversation = () => {
+    const at = { state: openVoice().state, answer: 0, stops: 0 };
+    const send = (event: VoiceEvent) => {
+      const step = reduceVoice(at.state, event);
+      if (beginsAnswer(at.state, event, step.state)) at.answer++;
+      at.state = step.state;
+    };
+    const reads: { say: (text: string) => void }[] = [];
+    const reader = new StopWordReader({
+      armed: () => answerUnderWay(at.state),
+      answer: () => at.answer,
+      read: () => new Promise<string>((say) => { reads.push({ say }); }),
+      onStop: () => { at.stops++; send({ type: 'stop-word' }); },
+    });
+    for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'What is on today?' }, { type: 'reply', spoken: 'Two meetings and a review.' }] as VoiceEvent[]) send(event);
+    return { at, send, reader, reads };
+  };
+
+  it('stop the answer they were said over, however late', async () => {
+    const { at, reader, reads } = conversation();
+    expect(at.state.phase).toBe('speaking');
+    reader.onClip(new Float32Array(8000));
+    reads[0]!.say('Stop.');
+    await settle();
+    expect([at.stops, at.state.phase]).toEqual([1, 'listening']);
+  });
+
+  it('never stop an answer that waited for this one to end and is read right behind it', async () => {
+    const { at, send, reader, reads } = conversation();
+    reader.onClip(new Float32Array(8000));
+    send({ type: 'reply', spoken: 'And one more thing.' });
+    expect(at.state.pending).toBe('And one more thing.');
+    send({ type: 'speech-done' });
+    expect(at.state.phase).toBe('speaking');
+    reads[0]!.say('Stop.');
+    await settle();
+    expect([at.stops, at.state.phase]).toEqual([0, 'speaking']);
+  });
+
+  it('never stop a replay asked for between two pieces of the answer', async () => {
+    const at = { state: openVoice().state, answer: 0, stops: 0 };
+    const send = (event: VoiceEvent) => { const step = reduceVoice(at.state, event); if (beginsAnswer(at.state, event, step.state)) at.answer++; at.state = step.state; };
+    const reads: { say: (text: string) => void }[] = [];
+    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<string>((say) => { reads.push({ say }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
+    for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'What is on today?' }, { type: 'piece', spoken: 'Two meetings.' }] as VoiceEvent[]) send(event);
+    expect(at.state.phase).toBe('speaking');
+    reader.onClip(new Float32Array(8000));
+    send({ type: 'speech-done' });
+    expect([at.state.phase, answerUnderWay(at.state)]).toEqual(['waiting', true]);
+    const before = at.answer;
+    send({ type: 'replay', spoken: 'Two meetings.' });
+    expect([at.state.phase, at.answer]).toEqual(['speaking', before + 1]);
+    reads[0]!.say('Stop.');
+    await settle();
+    expect(at.stops).toBe(0);
+  });
+
+  it('never stop the answer to a message sent meanwhile, whose first piece is read right behind the end of the answer before', async () => {
+    const at = { state: openVoice().state, answer: 0, stops: 0 };
+    // As the hook counts: where the machine says another answer begins, and on a message sent.
+    const send = (event: VoiceEvent) => { const step = reduceVoice(at.state, event); if (beginsAnswer(at.state, event, step.state) || step.effects.some((e) => e.type === 'send')) at.answer++; at.state = step.state; };
+    const reads: { say: (text: string) => void }[] = [];
+    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<string>((say) => { reads.push({ say }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
+    for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'First question?' }, { type: 'piece', spoken: 'A one.' }, { type: 'speech-done' }, { type: 'tap' }, { type: 'speech-start' }, { type: 'end-of-speech' }] as VoiceEvent[]) send(event);
+    send({ type: 'transcribed', take: at.state.take, text: 'Second question?' });
+    // The first answer goes on, and a "Stop." is said over it; its turn ends, and the second answer's first piece joins the reading.
+    send({ type: 'piece', spoken: 'A two.' });
+    reader.onClip(new Float32Array(8000));
+    send({ type: 'reply', spoken: null, streamed: true, continues: true });
+    send({ type: 'piece', spoken: 'B one.' });
+    expect(at.state.phase).toBe('speaking');
+    reads[0]!.say('Stop.');
+    await settle();
+    expect([at.stops, at.state.phase]).toEqual([0, 'speaking']);
+  });
+
+  it('still stop the answer they were said over when its next piece is being read by then', async () => {
+    const at = { state: openVoice().state, answer: 0, stops: 0 };
+    const send = (event: VoiceEvent) => { const step = reduceVoice(at.state, event); if (beginsAnswer(at.state, event, step.state)) at.answer++; at.state = step.state; };
+    const reads: { say: (text: string) => void }[] = [];
+    const reader = new StopWordReader({ armed: () => answerUnderWay(at.state), answer: () => at.answer, read: () => new Promise<string>((say) => { reads.push({ say }); }), onStop: () => { at.stops++; send({ type: 'stop-word' }); } });
+    for (const event of [{ type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: 1, text: 'What is on today?' }, { type: 'piece', spoken: 'Two meetings.' }] as VoiceEvent[]) send(event);
+    reader.onClip(new Float32Array(8000));
+    send({ type: 'speech-done' });
+    send({ type: 'piece', spoken: 'And a review.' });
+    expect(at.state.phase).toBe('speaking');
+    reads[0]!.say('Stop.');
+    await settle();
+    expect(at.stops).toBe(1);
+  });
+
+  it.each(['a replay', 'a turn the session started', 'an answer read whole at its end'] as const)('never stop %s that began after the answer was over', async (next) => {
+    const { at, send, reader, reads } = conversation();
+    reader.onClip(new Float32Array(8000));
+    send({ type: 'speech-done' });
+    expect(answerUnderWay(at.state)).toBe(false);
+    if (next === 'a replay') send({ type: 'replay', spoken: 'Two meetings and a review.' });
+    else if (next === 'a turn the session started') send({ type: 'piece', spoken: 'One more thing.' });
+    else send({ type: 'reply', spoken: 'One more thing.' });
+    expect(at.state.phase).toBe('speaking');
+    reads[0]!.say('Stop.');
+    await settle();
+    expect([at.stops, at.state.phase]).toEqual([0, 'speaking']);
   });
 });
 

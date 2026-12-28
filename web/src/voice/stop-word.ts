@@ -202,6 +202,9 @@ export class ClipCutter {
   private left = new Float32Array(0);
   private echo = new Float32Array(0);
   private count = 0;
+  /** The power of the mic and of what was left, summed while the answer sounded and was being taken out. */
+  private micPower = 0;
+  private leftPower = 0;
 
   /** `rate`: the audio context's, 16 kHz or more. */
   constructor(rate: number) {
@@ -217,6 +220,15 @@ export class ClipCutter {
   /** The answer is being taken out (or none of it reaches the mic): clips are cut. */
   get ready(): boolean {
     return this.subtractor.ready;
+  }
+
+  /**
+   * How much of the mic was left while the answer sounded (a share of its level, 0..1, over all of
+   * the listening so far); null before any of it was taken out. With nobody talking it is what the
+   * subtraction leaves of the answer; someone talking over it adds to it. A number for the log only.
+   */
+  get answerLeft(): number | null {
+    return this.micPower > 0 ? Math.min(1, Math.sqrt(this.leftPower / this.micPower)) : null;
   }
 
   /** What was left of the last chunk at 16 kHz (the next `push` writes over it). */
@@ -240,6 +252,13 @@ export class ClipCutter {
     this.subtractor.process(this.played.subarray(0, n), this.mic.subarray(0, n), left, echo);
     // Until the room is learned what is left is the answer itself: nothing to look for in it.
     if (!this.subtractor.ready) { this.finder.reset(); return null; }
+    // Counted where the answer reaches the mic (something of it was taken out), not where it is played: the two are a delay apart.
+    if (rms(echo, 0, n) > PLAYED_MIN_RMS) {
+      for (let i = 0; i < n; i++) {
+        this.micPower += this.mic[i]! * this.mic[i]!;
+        this.leftPower += left[i]! * left[i]!;
+      }
+    }
     return this.finder.feed(left, echo);
   }
 }
@@ -406,10 +425,21 @@ export function answerNearText(said: string, coming: string): string {
   return `${said.slice(from)} ${coming.slice(0, to)}`;
 }
 
-/** A word that asks to stop is worth nothing late: the engine has this long to write it, */
-export const READ_DEADLINE_MS = 3_000;
-/** and a clip that waited longer than this for the engine is not read any more. */
-const CLIP_FRESH_MS = 1_500;
+/**
+ * How long the engine has for one reading of a clip (it may get two, SOUND_VIEWS). Long, on purpose: someone who said "stop" wants
+ * the answer stopped, and late is better than not at all. It was 3 s until 2026-12-27, when a
+ * machine whose engine took 3.5 to 4 s a clip (a large model on one core) stopped nothing in any
+ * take though every "Stop." was cut and read as one, and showed nothing of it. Words that come back
+ * late still stop only the answer they were said over (`answer`), never the next one.
+ */
+export const READ_DEADLINE_MS = 10_000;
+/**
+ * Clips that wait for the engine at most; one more and the oldest is let go (and the person told, `onUnread`).
+ * A slow engine is still with one sound when the next comes, and what is left of the answer gives a sound
+ * every few seconds: with one place to wait, a "Stop." that a newer sound took the place of was never read
+ * (2026-12-27, the real reader on a clock, a sound every 5 s: 90 of 400 words lost at 4 s a reading).
+ */
+const WAITING_MOST = 3;
 /** Readings the engine refuses one after another before no more are asked for (for the rest of the conversation). */
 const FAILS_BEFORE_OFF = 3;
 
@@ -434,23 +464,31 @@ export interface StopWordHooks {
   onStop: (heard: { clipMs: number; readMs: number; view: number }) => void;
   /** The engine refused its third clip in a row: no more is asked of it (told once). */
   onOff?: () => void;
+  /**
+   * A sound under the answer was not read (the engine ran out of time or was not reached, or was so
+   * far behind that the sound was let go) and that answer is still being read: if it was the word,
+   * nothing came of it, and the person is told.
+   */
+  onUnread?: () => void;
   now?: () => number;
 }
 
 /**
  * What becomes of each clip. One is with the speech engine at a time (cut down to its sound, in
- * up to two ways: SOUND_VIEWS, the second only while no newer clip waits); the newest one that came
- * meanwhile waits for it (a "stop" said right after a cough is not lost) unless it has gone
- * stale. A stop phrase stops the answer if that same answer is still being read when the words
+ * up to two ways: SOUND_VIEWS, the second only while no newer clip waits); those that came
+ * meanwhile wait for it (WAITING_MOST), the newest read first (a "stop" said right after a cough,
+ * or said again because nothing happened, is the one that matters), for as long as the answer
+ * they came under is being read. A stop phrase stops the answer if that same answer is still being read when the words
  * come back and was not saying them itself when the clip came. An engine that refuses three times in a row is not asked
  * again; running out of time or not being reached does not count (a model still loading, or a
  * network that dropped for a moment, answers the next one).
  */
 export class StopWordReader {
   /** `read`: clips handed to the engine; `asked`: the engine's reads of them (up to one per view). */
-  readonly counts = { clips: 0, read: 0, asked: 0, stops: 0, failed: 0, own: 0 };
+  readonly counts = { clips: 0, read: 0, asked: 0, stops: 0, failed: 0, own: 0, letGo: 0 };
   private inFlight = false;
-  private waiting: { clip: Float32Array; at: number; answer: unknown; near: string } | null = null;
+  /** Oldest first. */
+  private waiting: { clip: Float32Array; answer: unknown; near: string }[] = [];
   private failedInARow = 0;
   private closed = false;
 
@@ -471,8 +509,13 @@ export class StopWordReader {
     if (!this.hooks.armed()) return;
     const answer = this.hooks.answer?.();
     const near = this.hooks.answerNear?.() ?? '';
-    if (this.inFlight) { this.waiting = { clip, at: this.now(), answer, near }; return; }
-    this.read(clip, answer, near);
+    if (!this.inFlight) { this.read(clip, answer, near); return; }
+    this.waiting.push({ clip, answer, near });
+    if (this.waiting.length <= WAITING_MOST) return;
+    // No place left: the oldest is let go unread. If it was the word, nothing comes of it.
+    const gone = this.waiting.shift()!;
+    this.counts.letGo++;
+    if (this.hooks.answer?.() === gone.answer) this.hooks.onUnread?.();
   }
 
   private read(clip: Float32Array, answer: unknown, near: string): void {
@@ -488,7 +531,7 @@ export class StopWordReader {
         const text = await this.hooks.read(soundOnly(clip, SOUND_VIEWS[view]!));
         // The engine answered: whatever a later read does, it did not refuse this clip.
         this.failedInARow = 0;
-        if (isStopPhrase(text) || view + 1 >= SOUND_VIEWS.length || this.waiting || this.closed || !this.hooks.armed() || this.hooks.answer?.() !== answer) return text;
+        if (isStopPhrase(text) || view + 1 >= SOUND_VIEWS.length || this.waiting.length || this.closed || !this.hooks.armed() || this.hooks.answer?.() !== answer) return text;
         view++;
       }
     };
@@ -496,22 +539,29 @@ export class StopWordReader {
       if (this.closed || !isStopPhrase(text) || !this.hooks.armed() || this.hooks.answer?.() !== answer) return;
       if (answerSaid(near, text)) { this.counts.own++; return; }
       this.counts.stops++;
-      this.waiting = null;
+      this.waiting = [];
       this.hooks.onStop({ clipMs: Math.round(clip.length / SUBTRACT_RATE * 1000), readMs: Math.round(this.now() - began), view });
     }, (err: unknown) => {
       this.counts.failed++;
-      if ((err as { late?: boolean } | null)?.late) return;
+      if ((err as { late?: boolean } | null)?.late) {
+        // Told only when no reading of it came back at all: one that did was read, as other words.
+        if (view === 0 && !this.closed && this.hooks.armed() && this.hooks.answer?.() === answer) this.hooks.onUnread?.();
+        return;
+      }
       if (++this.failedInARow === FAILS_BEFORE_OFF && !this.closed) this.hooks.onOff?.();
     }).finally(() => {
       this.inFlight = false;
-      const next = this.waiting;
-      this.waiting = null;
-      if (next && !this.closed && !this.off && this.now() - next.at <= CLIP_FRESH_MS && this.hooks.armed()) this.read(next.clip, next.answer, next.near);
+      if (this.closed || this.off || !this.hooks.armed()) { this.waiting = []; return; }
+      // Those said over an answer that is gone are let go; of the rest the newest is read.
+      const now = this.hooks.answer?.();
+      this.waiting = this.waiting.filter((w) => w.answer === now);
+      const next = this.waiting.pop();
+      if (next) this.read(next.clip, next.answer, next.near);
     });
   }
 
   close(): void {
     this.closed = true;
-    this.waiting = null;
+    this.waiting = [];
   }
 }

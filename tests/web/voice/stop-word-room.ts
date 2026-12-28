@@ -86,6 +86,25 @@ export function throughRoom(r: () => number, played: Float32Array, delayMs: numb
   return mic;
 }
 
+/** `mic` heard later and later: `msPerS` ms more each second (a speaker and a microphone on two clocks), read between its samples. */
+export function creeping(mic: Float32Array, msPerS: number): Float32Array {
+  const HALF = 16;
+  const out = new Float32Array(mic.length);
+  for (let n = 0; n < mic.length; n++) {
+    const t = n - msPerS / 1000 * n;
+    const i0 = Math.floor(t);
+    let sum = 0;
+    for (let k = -HALF + 1; k <= HALF; k++) {
+      const i = i0 + k;
+      if (i < 0 || i >= mic.length) continue;
+      const u = k - (t - i0);
+      sum += mic[i]! * (u === 0 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u)) * (0.5 + 0.5 * Math.cos(Math.PI * u / HALF));
+    }
+    out[n] = sum;
+  }
+  return out;
+}
+
 /** One stretch through the whole path, in the chunks the worker gets; what was left, and the clips with the time (ms) each came. */
 export function listen(played: Float32Array, mic: Float32Array, cutter = new ClipCutter(RATE)) {
   const CHUNK = 683; // 2048 frames at 48 kHz, brought down
