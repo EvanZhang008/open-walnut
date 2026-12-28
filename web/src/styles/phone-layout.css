@@ -493,9 +493,15 @@
 /* 100vh is the TALL viewport on iOS (the toolbar collapsed), so every rule a
    phone can reach that sizes by it runs under the toolbar. Same rules in dvh. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  .app-shell-navigation .memory-split-view,
+  /* Under the bar and whatever rows stand under it (a status row, the voice card's): a fixed 48px
+     left these pages taller than their room by each such row, and they scrolled by it. Memory
+     ends above its page's own 16px of bottom padding: 4px left it 12px taller than its room
+     whenever its list was longer than the window, and under every such row. */
+  .app-shell-navigation .memory-split-view {
+    height: calc(100dvh - var(--phone-topbar-h) - 16px);
+  }
   .app-shell-navigation .chat-page {
-    height: calc(100dvh - 48px);
+    height: calc(100dvh - var(--phone-topbar-h) - 4px);
   }
 
   html body .popout-root {
@@ -539,7 +545,8 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* The notice stack (corner-stack.css) holds every notice; on the phone it spans the top of the
      screen just under the safe area, over the top bar, as an iOS notification does (2026-11-16).
-     Nothing reserves room for it: the page never jumps when a notice comes or goes. The
+     Nothing reserves room for a passing notice: the page never jumps when one comes or goes.
+     (The card that says voice is on is no passing notice: it is a row of its own, below.) The
      computer's stack hangs from the bottom left with the most important kind lowest; here it
      hangs from the top with that kind highest (column-reverse: the lowest order is laid out last). */
   html body .corner-stack {

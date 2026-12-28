@@ -229,8 +229,14 @@ describe('one corner for every notice', () => {
     expect(src).toMatch(/stack\.classList\.toggle\('keeps-voice', voiceUp\);/);
     expect(src).toMatch(/const from = centerOpen && noRoom && voiceUp \? railRight : beside;/);
     const css = read('web/src/styles/corner-stack.css');
-    expect(css).toMatch(/\n\.corner-stack\.keeps-voice:is\(\.is-tucked, \.under-drawer, \.approval-dialog-open\) \{ visibility: visible; \}/);
-    expect(css).toMatch(/\n\.corner-stack\.keeps-voice:is\(\.is-tucked, \.under-drawer, \.approval-dialog-open\) > \.corner-slot:not\(\.corner-slot-voice\) \{ display: none; \}/);
+    expect(css).toMatch(/\n\.corner-stack\.keeps-voice:is\(\.is-tucked, \.under-drawer, \.approval-dialog-open, \.over-mask\) \{ visibility: visible; \}/);
+    expect(css).toMatch(/\n\.corner-stack\.keeps-voice:is\(\.is-tucked, \.under-drawer, \.approval-dialog-open, \.over-mask\) > \.corner-slot:not\(\.corner-slot-voice\) \{ display: none; \}/);
+    // Over a mask (a dialog's scrim, a viewer) the stack stands over the covers for this card's sake
+    // alone (2026-12-28: a waiting card drawn there could be pressed past a modal dialog). Looked for
+    // only while the card is up, and in the frame that draws the mask.
+    expect(src).toContain("const MASKS = '.wn-scrim, .wn-cover';");
+    expect(src).toMatch(/const overMask = voiceUp && \[\.\.\.document\.querySelectorAll\(MASKS\)\]\.some\(shown\);\s*stack\.classList\.toggle\('over-mask', overMask\);/);
+    expect(src).toMatch(/new MutationObserver\(\(\) => \{[^}]*requestAnimationFrame\(\(\) => \{ asked = 0; sync\(\); \}\);\s*\}\)\.observe\(document\.body, \{ childList: true \}\);/);
     // The approval dialog hides the whole stack from another sheet (2026-12-27: the card went with
     // it). That rule has two classes, the one that keeps the card three: it holds whichever loads first.
     const hides = cssRules('web/src/components/approvals/approvals.css').find((r) => /visibility:\s*hidden/.test(r.body) && /approval-dialog-open/.test(r.selector))!;
@@ -294,9 +300,20 @@ describe('one corner for every notice', () => {
     // The card's own height with the gap above it and the same air under it, from its own slot (so
     // the room goes when the card does), and only on the phone.
     expect(src).toContain(`const PHONE_EDGE_PX = ${gap};`);
-    expect(src).toContain("const slot = window.matchMedia(PHONE_LAYOUT_QUERY).matches ? stack.querySelector<HTMLElement>('.corner-slot-voice') : null;");
-    expect(src).toContain('const px = slot && slot.offsetHeight > 0 ? slot.offsetHeight + 2 * PHONE_EDGE_PX : 0;');
-    expect(src).toMatch(/function publishRoom\(\): void \{\s*if \(!stack\) return;\s*publishPhoneRow\(\);/);
+    expect(src).toContain("const slot = stack && window.matchMedia(PHONE_LAYOUT_QUERY).matches ? stack.querySelector<HTMLElement>('.corner-slot-voice') : null;");
+    expect(src).toContain('return slot && slot.offsetHeight > 0 ? slot.offsetHeight + 2 * PHONE_EDGE_PX : 0;');
+    // Read first, written last: a variable on the root restyles the document, and a read after it
+    // (the stack's own height and box) laid the whole page out a second time.
+    const room = /function publishRoom\(\): void \{([\s\S]*?)\n\}/.exec(src)![1]!;
+    expect(room).toMatch(/^\s*if \(!stack\) return;\s*const phoneRow = phoneRowNow\(\);/);
+    const written = room.indexOf('publishPhoneRow(phoneRow);');
+    expect(written).toBeGreaterThan(-1);
+    for (const readLayout of ['stack.scrollHeight', 'stack.getBoundingClientRect()']) {
+      expect(room.indexOf(readLayout), readLayout).toBeGreaterThan(-1);
+      expect(room.indexOf(readLayout), readLayout).toBeLessThan(written);
+    }
+    // Its row goes in the frame the card leaves in: the stack looks again once the slot is off the page.
+    expect(src).toContain('useLayoutEffect(() => () => { queueMicrotask(sync); }, []);');
     // Only that card takes room, so it is the first row: a passing notice hangs under it, over the page.
     const first = at('html body .corner-stack.keeps-voice > .corner-slot-voice');
     expect(first).toBeGreaterThan(under);

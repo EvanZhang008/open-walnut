@@ -172,6 +172,78 @@ button.wn-notice-open:focus-visible { outline: 2px solid var(--accent); outline-
 .wn-notice-body { padding: 0 12px 10px 44px; min-width: 0; }
 .wn-notice-body.is-flush { padding-left: 12px; }
 
+/* Opaque (NoticeCard `opaque`): a notice that may stand over a dialog's mask or a dark viewer (the
+   card that says voice is on: overlay-family.css, "Covers under the card that says voice is on"),
+   whose ground showed through the glass and dimmed its words (2026-12-27). Its ground is the
+   glass's own tint laid on the page's ground, with nothing showing through: the same card over a
+   page, a mask or a picture. Greyed, it keeps the greyed ground (thread-ack-stay.css, the heavier
+   rule). */
+html .wn-notice.wn-notice.is-opaque {
+  background: linear-gradient(var(--glass-frost-bg), var(--glass-frost-bg)) var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* One row (NoticeCard `row`): a notice that stays for as long as something is on, where a card
+   would cover too much (2026-12-28: the card that says voice is on took 108px, 13% of a phone's
+   screen, and lay over the lower left of a large dialog). About 40px: a dot of the status's tone,
+   the title, the status's word, what it is about when there is room, then its keys and its close.
+   As wide as its words, never past the stack. */
+html .wn-notice.wn-notice.is-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 4px 6px 4px 12px;
+}
+/* The head's parts stand in the row itself: the words, then the keys (the body), then the close. */
+.wn-notice.is-row > .wn-notice-head { display: contents; }
+.wn-notice.is-row .wn-notice-open { flex: 0 1 auto; align-items: center; }
+.wn-notice.is-row .wn-notice-text { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.wn-notice.is-row .wn-notice-top { flex: 0 1 auto; gap: 6px; }
+/* What it is about gives way first, then the status's word; the title and the keys never do. */
+.wn-notice.is-row .wn-notice-who { flex: none; }
+.wn-notice.is-row .wn-notice-row-word {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wn-notice.is-row .wn-notice-row-word::before { content: '\00b7\00a0'; }
+.wn-notice.is-row .wn-notice-line { display: block; font-size: var(--font-size-sm); }
+/* What it is about is the row's metadata (`.wn-meta`, text-fit.css): one line, the first to give
+   way, its whole text shown on hover (utils/truncation-peek.ts). Written here too, over a
+   notice's own rule for its line. */
+.wn-notice.is-row .wn-notice-line.wn-meta {
+  flex: 0 100 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Where it is what tells this row from the next (NoticeCard `wrapTitle`) it is `.wn-title`, never
+   cut: the words wrap (.wn-notice-text above), so it goes under them when the row has no room
+   beside them, and wraps inside itself when it is longer than the row. */
+.wn-notice.is-row > .wn-notice-body { order: 1; flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 0; }
+.wn-notice.is-row .wn-notice-end { order: 2; margin: 0; }
+/* The phone: the row spans the stack (the page starts under it, phone-layout.css), under a light
+   shadow (the card's own reads as a sheet lying over the page), and what it is about gives way
+   in a window too narrow for more than its first letters. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  html .wn-notice.wn-notice.is-row { width: 100%; box-shadow: inset 0 1px 0 var(--glass-frost-highlight), var(--shadow-md); }
+  /* Its close is a finger wide and as tall as the row, inside it: the card's 44px square
+     (notice-close.css) is made for the card's padding and reached past the row's edges. */
+  html body .wn-notice.is-row .wn-notice-end { align-self: stretch; align-items: stretch; }
+  html body .wn-notice.is-row .wn-notice-close { min-height: 0; height: auto; margin: -4px -6px -4px -4px; }
+}
+@media (max-width: 430px) {
+  .wn-notice.is-row .wn-notice-line.wn-meta { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wn-notice, .wn-notice-status > .wn-dot { animation: none; }
 }

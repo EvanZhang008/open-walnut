@@ -121,6 +121,15 @@ export interface NoticeCardProps {
   /** Solid, not glass: for a card drawn inside a panel, where WebKit's blur cannot reach the page
    *  behind it (it blurs only up to the nearest backdrop root) and the words under it would read through. */
   solid?: boolean;
+  /** A ground nothing shows through, with the glass's frame and shadow: for a notice that may stand
+   *  over a dialog's mask or a dark viewer, which would show through the glass and dim its words. */
+  opaque?: boolean;
+  /** One row of about 40px in place of the card, for a notice that stays where a card would cover
+   *  too much (the phone, over a dialog): a dot of the status's tone, the title, the status's word,
+   *  the line, then the notice's own keys and its close. No avatar. The line is the row's metadata
+   *  (`.wn-meta`: one line that gives way first, its whole text on hover); with `wrapTitle` it is
+   *  what tells this row from the next, never cut, on a line of its own where the row is narrow. */
+  row?: boolean;
   /** Extra class names on the parts (a notice's own names, which its tests read). */
   parts?: { open?: string; who?: string; status?: string; line?: string; body?: string };
 }
@@ -130,18 +139,26 @@ const cx = (...names: Array<string | false | undefined>) => names.filter(Boolean
 export function NoticeCard(p: NoticeCardProps) {
   const dataAttrs: Record<string, string> = {};
   for (const [k, v] of Object.entries(p.data ?? {})) if (v !== undefined) dataAttrs[`data-${k}`] = v;
+  const who = p.who !== undefined && <span className={cx('wn-notice-who', p.wrapTitle && !p.row && 'is-wrap wn-title', p.parts?.who)}>{p.who}</span>;
   const words = (
     <>
-      {p.avatar && <NoticeAvatar spec={p.avatar} />}
+      {p.avatar && !p.row && <NoticeAvatar spec={p.avatar} />}
       <span className="wn-notice-text">
-        {(p.who !== undefined || p.status) && (
+        {p.row ? (
+          // The row: the status is its dot before the title and its word after it.
           <span className="wn-notice-top">
-            {p.who !== undefined && <span className={cx('wn-notice-who', p.wrapTitle && 'is-wrap wn-title', p.parts?.who)}>{p.who}</span>}
+            <NoticeStatus tone={p.status?.tone ?? 'muted'} title={p.status?.title} className={p.parts?.status} />
+            {who}
+            {p.status?.text !== undefined && <span className="wn-notice-row-word">{p.status.text}</span>}
+          </span>
+        ) : (p.who !== undefined || p.status) && (
+          <span className="wn-notice-top">
+            {who}
             {p.status && <NoticeStatus tone={p.status.tone} title={p.status.title} className={p.parts?.status}>{p.status.text}</NoticeStatus>}
           </span>
         )}
         {p.meta !== undefined && p.meta !== null && p.meta !== false && <span className="wn-notice-meta">{p.meta}</span>}
-        {p.line !== undefined && p.line !== null && p.line !== false && <span ref={p.lineRef} className={cx('wn-notice-line', p.parts?.line)}>{p.line}</span>}
+        {p.line !== undefined && p.line !== null && p.line !== false && <span ref={p.lineRef} className={cx('wn-notice-line', p.row && (p.wrapTitle ? 'is-wrap wn-title' : 'wn-meta'), p.parts?.line)}>{p.line}</span>}
       </span>
     </>
   );
@@ -150,7 +167,7 @@ export function NoticeCard(p: NoticeCardProps) {
   return (
     <div
       ref={p.cardRef}
-      className={cx(p.solid ? 'wn-notice' : 'wn-notice wn-glass-frost', !hasHead && 'is-bare', p.className)}
+      className={cx(p.solid ? 'wn-notice' : 'wn-notice wn-glass-frost', !hasHead && 'is-bare', p.opaque && 'is-opaque', p.row && 'is-row', p.className)}
       role={p.role}
       style={p.style}
       data-testid={p.testId}

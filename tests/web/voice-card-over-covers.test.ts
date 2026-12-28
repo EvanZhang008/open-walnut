@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { scanCss, walk } from './css-scan'
 import { className, elements, has } from './key-row-scan'
+import { specificityOf } from '../../web/css-subject-keys'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SRC = path.join(ROOT, 'web/src')
@@ -47,9 +48,25 @@ const subjectClasses = (selector: string) => (selector.trim().split(/[\s>+~]+/).
 const WHILE_CARD_UP = "body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true'])))"
 const STEPS_DOWN = `${WHILE_CARD_UP} :is(.wn-scrim, .wn-cover, .dialog-resize-layer) {\n  z-index: var(--z-cover-under-notice);\n}`
 
-/** Every class an element marked `wn-cover` in the source also carries: the viewers and sheets of the kind. */
-const coverClasses = new Set(walk(SRC, ['.tsx']).map((file) => fs.readFileSync(file, 'utf8')).filter((src) => src.includes('wn-cover')).flatMap((src) =>
-  elements(src).map((el) => className(el.attrs)).filter((cls) => has(cls, 'wn-cover')).flatMap((cls) => cls.match(/[a-z][\w]*(?:-[\w-]+)+/g) ?? [])))
+/** Heavier than the rule that steps the covers down: `a` wins over it whatever the order of the sheets. */
+const STEP_WEIGHT = specificityOf(`${WHILE_CARD_UP} :is(.wn-scrim, .wn-cover, .dialog-resize-layer)`)!
+/** Over 0: heavier than the step down. A selector the scan cannot weigh counts as heavier. */
+const heavier = (selector: string) => {
+  const w = specificityOf(selector)
+  return w ? w[0] - STEP_WEIGHT[0] || w[1] - STEP_WEIGHT[1] || w[2] - STEP_WEIGHT[2] : 1
+}
+
+/** Where a script may name a layer itself, and why none of them reaches the card's. */
+const SCRIPT_LAYERS: Record<string, string> = {
+  'web/src/components/org/leave-motion-run.ts': 'a leaving row\'s copy inside its own list: 1 or -1',
+  'web/src/components/drawing/drawing-overlay.ts': 'the boxes around a drawing shown full screen, raised to its sheet layer (FULLSCREEN_Z, under the card: checked above)',
+}
+
+/** Every class an element marked `wn-cover` (or `wn-scrim`, below) in the source also carries: the viewers and sheets of the kind. */
+const marked = (mark: string) => new Set(walk(SRC, ['.tsx']).map((file) => fs.readFileSync(file, 'utf8')).filter((src) => src.includes(mark)).flatMap((src) =>
+  elements(src).map((el) => className(el.attrs)).filter((cls) => has(cls, mark)).flatMap((cls) => cls.match(/[a-z][\w]*(?:-[\w-]+)+/g) ?? [])))
+const scrimClasses = marked('wn-scrim')
+const coverClasses = marked('wn-cover')
 
 /** A layer at or over the card's that is neither a menu, a tooltip nor a cover, and why it may stand there. */
 const OVER_THE_CARD: Record<string, string> = {
@@ -57,7 +74,6 @@ const OVER_THE_CARD: Record<string, string> = {
   '.qb-layer': 'the quick bar: a palette opened by a key and typed into for a moment. It and a picture opened from it stand over everything, the card too (the rule stands down while it is open)',
   '.page-find': 'the find bar: a small bar the person opens by a key, over whatever they search in',
   '.cal-drag-cursor-chip': 'the chip under the pointer while a calendar event is dragged: it takes no press',
-  '.excalidraw-modal-container': "the drawing editor's own modals: the editor appends them to the body, so their layer and their place there are the library's",
   '.file-content-view.fv-fullscreen': "globals.css's older layer of a file's own full screen: fullscreen-tab.css puts it on its sheet layer, under the card (checked below)",
 }
 
@@ -85,6 +101,10 @@ describe('the voice card over every cover', () => {
     expect(family.indexOf(STEPS_DOWN)).toBeGreaterThan(family.search(/\nhtml \.wn-scrim \{[^}]*z-index: var\(--z-modal\);/))
     // A menu left open under a cover that opened after it goes down with it: the family's order holds.
     expect(family).toContain(`${WHILE_CARD_UP} > .wn-overlay:where(:has(~ :is(.wn-scrim, .wn-cover))) {\n  z-index: var(--z-cover-under-notice) !important;\n}`)
+    // The drawing editor's own dialogs name their layer with !important (our number, 2026-12-28:
+    // they stood over the card): they step down by a heavier rule of the same kind.
+    expect(read('web/src/components/drawing/drawing-workspace.css')).toContain('\n.excalidraw-modal-container { z-index: 10040 !important; }')
+    expect(family).toContain(`${WHILE_CARD_UP} > .excalidraw-modal-container {\n  z-index: var(--z-cover-under-notice) !important;\n}`)
     // Told by the card's own slot, so the step ends the moment the card goes, whatever the stack's class says.
     expect(read('web/src/components/sessions/VoiceElsewhereCard.tsx')).toContain('<CornerSlot order={CORNER_ORDER.voice} className="corner-slot-voice">')
     expect(read('web/src/components/quickbar/QuickBarHost.tsx')).toContain("<div className=\"qb-layer\" data-open={open ? 'true' : 'false'}>")
@@ -98,7 +118,8 @@ describe('the voice card over every cover', () => {
   })
 
   it('every layer at or over the card\'s is a menu, a tooltip, a cover of the kind, or named here with why', () => {
-    const steppedDown = new Set(['wn-scrim', 'wn-cover', 'dialog-resize-layer', ...coverClasses])
+    const steppedDown = new Set(['wn-scrim', 'wn-cover', 'dialog-resize-layer', 'excalidraw-modal-container', ...coverClasses])
+    const stepsDownLine = family.slice(0, family.indexOf(STEPS_DOWN)).split('\n').length
     const seen = new Set<string>()
     const loose: string[] = []
     for (const file of walk(SRC, ['.css'])) {
@@ -110,30 +131,87 @@ describe('the voice card over every cover', () => {
         for (const selector of d.selectors) {
           const named = Object.keys(OVER_THE_CARD).find((key) => selector.endsWith(key))
           if (named) { seen.add(named); continue }
-          if (subjectClasses(selector).some((c) => steppedDown.has(c))) continue
+          // A cover of the kind, as long as the rule that steps it down still wins: lighter than
+          // that rule, or the family's own scrim rule written before it. A heavier selector or an
+          // !important keeps its layer while the card is up (`html .foo.wn-scrim { z-index: 10000 }`).
+          // The drawing editor's dialogs alone name theirs with !important: the family's own heavier rule, read above, steps them down.
+          const beaten = /!important/.test(d.value)
+            ? selector === '.excalidraw-modal-container'
+            : heavier(selector) < 0 || (heavier(selector) === 0 && d.file.endsWith('overlay-family.css') && d.line < stepsDownLine)
+          if (subjectClasses(selector).some((c) => steppedDown.has(c)) && beaten) continue
           loose.push(`${d.file}:${d.line} ${selector} { z-index: ${d.value} }`)
         }
       }
     }
-    expect(loose, 'a cover takes wn-scrim or wn-cover (overlay-family.css), never a layer of its own over the voice card').toEqual([])
+    expect(loose, 'a cover takes wn-scrim or wn-cover (overlay-family.css), never a layer of its own over the voice card, nor one the step down cannot beat').toEqual([])
     // No stale entry: each named layer is still there.
     expect(Object.keys(OVER_THE_CARD).filter((key) => !seen.has(key))).toEqual([])
-    // A layer set from script: none at or over the card's.
-    const inline = walk(SRC, ['.ts', '.tsx']).flatMap((file) =>
-      [...fs.readFileSync(file, 'utf8').matchAll(/zIndex:\s*(\d{4,})\b/g)].filter((m) => Number(m[1]) >= CARD).map((m) => `${path.relative(ROOT, file)} ${m[0]}`))
+  })
+
+  it('no script names a layer at or over the card\'s', () => {
+    // An inline layer beats every sheet, the step down too. In a style object: a number under the
+    // card's, or the menus' and tooltips' token. Written to an element (`style.zIndex = `, a
+    // 'z-index' property): only in the files named here, each with what it writes.
+    const inline: string[] = []
+    const writes = new Set<string>()
+    for (const file of walk(SRC, ['.ts', '.tsx'])) {
+      const rel = path.relative(ROOT, file)
+      if (/\.test\.tsx?$/.test(rel)) continue
+      const src = fs.readFileSync(file, 'utf8')
+      for (const m of src.matchAll(/\bzIndex:\s*([^,}\n]+)/g)) {
+        const value = m[1]!.trim()
+        if (value === 'undefined' || /^'var\(--z-(menu|tooltip)\)'$/.test(value)) continue
+        if (/^\d+$/.test(value) && Number(value) < CARD) continue
+        inline.push(`${rel} ${m[0]}`)
+      }
+      if (/\.style\.zIndex\s*=|['"]z-index['"]/.test(src)) writes.add(rel)
+    }
     expect(inline).toEqual([])
+    expect([...writes].sort()).toEqual(Object.keys(SCRIPT_LAYERS).sort())
+  })
+
+  it('on the phone a cover\'s content starts below the card\'s row, and is never taller than what is left', () => {
+    // 2026-12-28, a 390px window: a tall dialog's title and close key and a viewer's own bar lay
+    // under the card. The cover still lies over the whole window; the bar's and the row's height
+    // is a clear border at its top.
+    const PHONE = '@media (max-width: 768px), (pointer: coarse) and (max-height: 500px)'
+    const UP = 'html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover)'
+    const phone = scanCss('overlay-family.css', family).filter((d) => d.atRules.includes(PHONE))
+    const of = (selector: string, prop: string) => phone.find((d) => d.prop === prop && d.selectors.length === 1 && d.selectors[0] === selector)?.value
+    expect(of(UP, 'border-top')).toBe('var(--phone-topbar-h) solid transparent')
+    expect(of(UP, 'background-clip')).toBe('border-box')
+    expect(of(`${UP} > *`, 'max-height')).toBe('100% !important')
+    // A mask laid out under the bar by its own rule starts below the card already: it says so, or it would start twice as low.
+    const underBar = walk(SRC, ['.css']).flatMap((file) => scanCss(path.relative(ROOT, file), fs.readFileSync(file, 'utf8')))
+      .filter((d) => (d.prop === 'top' || d.prop === 'inset') && /--phone-(?:topbar|bar)-h/.test(d.value))
+      .filter((d) => d.selectors.some((sel) => subjectClasses(sel).some((c) => scrimClasses.has(c) || coverClasses.has(c))))
+    expect(underBar.length).toBeGreaterThan(0)
+    const all = walk(SRC, ['.css']).flatMap((file) => scanCss(path.relative(ROOT, file), fs.readFileSync(file, 'utf8')))
+    for (const d of underBar) {
+      const own = all.find((o) => o.file === d.file && o.prop === 'border-top' && o.selectors.join() === d.selectors.join())
+      expect(own?.value, `${d.file}:${d.line} ${d.selectors.join(', ')}`).toBe('0')
+    }
   })
 
   it('the card keeps one ground over a page, a mask or a dark viewer: the glass\'s tint on the page\'s ground, nothing showing through', () => {
     // 2026-12-27: over the picture viewer's dark ground the card's glass went dark with it, and its words were hard to read.
-    expect(read('web/src/styles/voice-conversation.css')).toMatch(/\nhtml \.wn-notice\.wn-notice\.voice-elsewhere \{\s*background: linear-gradient\(var\(--glass-frost-bg\), var\(--glass-frost-bg\)\) var\(--bg\);\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;\s*\}/)
+    // A form of the shared card (NoticeCard `opaque`), never a rule of the voice card's own.
+    expect(read('web/src/styles/notice-card.css')).toMatch(/\nhtml \.wn-notice\.wn-notice\.is-opaque \{\s*background: linear-gradient\(var\(--glass-frost-bg\), var\(--glass-frost-bg\)\) var\(--bg\);\s*-webkit-backdrop-filter: none;\s*backdrop-filter: none;\s*\}/)
+    expect(read('web/src/components/common/NoticeCard.tsx')).toContain("p.opaque && 'is-opaque', p.row && 'is-row'")
+    expect(read('web/src/components/sessions/VoiceElsewhereCard.tsx')).toMatch(/\n {4}opaque: true,\n {4}row,\n/)
+    expect(read('web/src/styles/voice-conversation.css')).not.toMatch(/backdrop-filter|background:[^;]*glass/)
     // Heavier than the glass's own rule (two classes), lighter than the greyed card's (four), which keeps its grey ground.
     expect(read('web/src/styles/overlay-glass.css')).toMatch(/\n {2}html \.wn-glass-frost\.wn-glass-frost \{\s*background: var\(--glass-frost-bg\);/)
     expect(read('web/src/styles/thread-ack-stay.css')).toContain('html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground);')
     expect(read('web/src/components/sessions/VoiceElsewhereCard.tsx')).toContain('className="voice-elsewhere"')
   })
 
-  it('the scan tells a layer over the card from one under it', () => {
+  it('the scan tells a layer over the card from one under it, and a rule the step down beats from one it does not', () => {
+    expect(STEP_WEIGHT).toEqual([0, 1, 1])
+    expect(heavier('.lightbox-overlay')).toBeLessThan(0)
+    expect(heavier('html .wn-scrim')).toBe(0)
+    expect(heavier('html .foo.wn-scrim')).toBeGreaterThan(0)
+    expect(heavier('html body .phone-confirm-sheet-root')).toBeGreaterThan(0)
     expect(layerOf('var(--z-modal)')).toBe(token('modal'))
     expect(layerOf('calc(var(--z-sheet) + 2)')).toBe(token('sheet') + 2)
     expect(layerOf('10040 !important')).toBe(10040)

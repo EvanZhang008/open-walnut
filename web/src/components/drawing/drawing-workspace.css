@@ -305,7 +305,8 @@
   color: var(--fg);
 }
 /* The editor's own modals (Help, Clear canvas, Publish) open in the body: over the composer's
-   dialog (10020), not under it. */
+   dialog (10020), not under it. While the card that says voice is on is up they step under it with
+   every other cover (overlay-family.css, "Covers under the card that says voice is on"). */
 .excalidraw-modal-container { z-index: 10040 !important; }
 
 /* Browse libraries (LibraryBrowser.tsx): over everything a drawing opens in. */

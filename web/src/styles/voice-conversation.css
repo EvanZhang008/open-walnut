@@ -112,17 +112,6 @@
   overflow: visible;
 }
 
-/* It stands over a dialog's mask and over a dark viewer (overlay-family.css, "Covers under the card
-   that says voice is on"), whose ground showed through the notices' glass and dimmed its words
-   (2026-12-27). Its ground is the glass's own tint laid on the page's ground, with nothing showing
-   through: the same card over a page, a mask or a picture. Greyed, it keeps the greyed ground
-   (thread-ack-stay.css, the heavier rule). */
-html .wn-notice.wn-notice.voice-elsewhere {
-  background: linear-gradient(var(--glass-frost-bg), var(--glass-frost-bg)) var(--bg);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
 /* Its keys, under the words. */
 .voice-elsewhere-keys {
   display: flex;
@@ -130,6 +119,8 @@ html .wn-notice.wn-notice.voice-elsewhere {
   gap: 6px;
   margin-top: 4px;
 }
+/* In its one row (NoticeCard `row`: the phone, over a dialog) they stand after the words. */
+.wn-notice.is-row .voice-elsewhere-keys { flex-wrap: nowrap; margin-top: 0; }
 
 /* The room of the close key, which the card has only once voice is off: its words wrap the same
    before and after, so nothing in it moves when it greys. */

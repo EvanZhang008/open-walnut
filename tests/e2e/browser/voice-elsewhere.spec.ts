@@ -16,7 +16,7 @@ import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answer, sends, setup, talkAndPause } from './voice-conversation-helpers'
 import {
-  bar, beat, BESIDE, besideOf, boxOf, card, caughtByCard, columnOf, expectGreyed, expectInFront, expectOn, expectPressable, expectWhole, go, keysInFront,
+  bar, beat, BESIDE, besideOf, boxOf, card, caughtByCard, columnOf, expectGreyed, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectPressable, expectWhole, go, keysInFront,
   openSession, openVoice, SHOTS, TITLE, voiceClose, watchCardAndKeys,
 } from './voice-elsewhere-helpers'
 
@@ -206,18 +206,20 @@ test('paused voice says so; a narrow window, a long title and the dark theme kee
   await page.screenshot({ path: `${SHOTS}/dark-on.png` })
   await theme('light')
   await page.setViewportSize({ width: 390, height: 844 })
-  await expectOn(page, 'Listening', LONG_TITLE)
+  // The phone: one row.
+  await expectOnRow(page, 'Listening')
   await expectWhole(page)
   expect(await caughtByCard(page, '.phone-topbar button')).toEqual([])
   await page.screenshot({ path: `${SHOTS}/narrow-on.png` })
   const narrow = await boxOf(card(page))
   await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyed(page, LONG_TITLE)
+  await expectGreyedRow(page)
   await expectWhole(page)
   const narrowOff = await boxOf(card(page))
   await page.screenshot({ path: `${SHOTS}/narrow-greyed.png` })
   await page.setViewportSize({ width: 1440, height: 900 })
   await theme('dark')
+  await expectGreyed(page, LONG_TITLE)
   await expectWhole(page)
   await page.screenshot({ path: `${SHOTS}/dark-greyed.png` })
   expect(narrowOff).toEqual(narrow)
@@ -565,7 +567,8 @@ test('a dialog and the Scratchpad full screen bring the card and take it with th
   await page.getByTestId('home-companion-scratchpad').getByRole('button', { name: 'Full screen', exact: true }).click()
   const pad = page.locator('.notes-popup-sheet')
   await expect(pad).toBeVisible()
-  await expectOn(page, 'Listening')
+  // The Scratchpad's sheet is drawn as a dialog: over its mask the card is its one row.
+  await expectOnRow(page, 'Listening')
   await expectPressable(page)
   await page.screenshot({ path: `${SHOTS}/scratchpad.png` })
   await pad.getByRole('button', { name: 'Exit full screen' }).click()

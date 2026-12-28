@@ -26,26 +26,32 @@ import type { VoiceElsewhereAbout } from '../../../web/src/hooks/useVoiceElsewhe
 import type { VoicePhase, VoiceState } from '../../../web/src/voice/conversation-machine'
 import type { VoiceElsewhereFace } from '../../../web/src/voice/voice-elsewhere'
 
-const { openSessionOnHome, navigate, yieldFullscreen, lookout } = vi.hoisted(() => ({
+const { openSessionOnHome, navigate, yieldFullscreen, closeModalOverlays, lookout, where } = vi.hoisted(() => ({
   openSessionOnHome: vi.fn(), navigate: vi.fn(), yieldFullscreen: vi.fn(),
+  /** The dialogs and viewers close at once here; what it was asked to keep open is its second argument. */
+  closeModalOverlays: vi.fn((after: () => void, _keep?: unknown) => { after() }),
+  /** Where the card is drawn: the phone's layout, or over a dialog's mask (the stack's own look, corner-stack.tsx). */
+  where: { phone: false, overMask: false },
   /** The panels' watchers of their voice keys, as this file fakes them: something lies over every composer, and each one looks again. */
-  lookout: { covered: false, forgets: 0, looks: [] as Array<() => void>, lookAll() { for (const look of lookout.looks) look() } },
+  lookout: { covered: false, byNotice: false, forgets: 0, looks: [] as Array<() => void>, lookAll() { for (const look of lookout.looks) look() } },
 }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@/utils/open-session', () => ({ openSessionOnHome }))
 vi.mock('@/hooks/useStableNavigate', () => ({ useStableNavigate: () => navigate }))
 vi.mock('@/hooks/useFullscreen', () => ({ yieldFullscreen }))
+vi.mock('@/hooks/useModalOverlay', () => ({ closeModalOverlays }))
+vi.mock('@/hooks/usePhoneLayout', () => ({ usePhoneLayout: () => where.phone }))
 // The hit test and its timing are tests/web/voice/voice-keys-seen.test.ts's. Here a panel's keys are
 // seen when its composer draws them and nothing is said to cover them, and a look is made at once.
 vi.mock('@/voice/voice-keys-seen', () => ({
-  watchVoiceKeys: (report: (seen: boolean) => void) => {
+  watchVoiceKeys: (report: (seen: boolean, underNotice: boolean) => void) => {
     const w = { el: null as HTMLElement | null, armed: false }
-    const look = () => { if (w.armed) report(!!w.el && !lookout.covered) }
+    const look = () => { if (w.armed) report(!!w.el && !lookout.covered, lookout.covered && lookout.byNotice) }
     lookout.looks.push(look)
     return {
       ref(el: HTMLElement | null) { w.el = el; look() },
       arm(on: boolean) { w.armed = on; look() },
-      forget() { if (!w.armed) return; lookout.forgets++; report(false); look() },
+      forget() { if (!w.armed) return; lookout.forgets++; report(false, false); look() },
       focusClose() { w.el?.querySelector<HTMLElement>('[data-testid="voice-close"]')?.focus() },
     }
   },
@@ -53,7 +59,11 @@ vi.mock('@/voice/voice-keys-seen', () => ({
 // The stack places its slots by the window's layout, and linkedom lays nothing out: a slot here is its cards.
 vi.mock('@/components/common/corner-stack', async () => {
   const react = await import('../../../web/node_modules/react/index.js')
-  return { CORNER_ORDER: { voice: 29 }, CornerSlot: ({ children }: { children: unknown }) => react.createElement('div', { className: 'corner-slot-voice' }, children) }
+  return {
+    CORNER_ORDER: { voice: 29 },
+    CornerSlot: ({ children }: { children: unknown }) => react.createElement('div', { className: 'corner-slot-voice' }, children),
+    useCornerState: () => ({ overMask: where.overMask }),
+  }
 })
 
 const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -105,7 +115,9 @@ beforeEach(() => {
   openSessionOnHome.mockClear()
   navigate.mockClear()
   yieldFullscreen.mockClear()
-  Object.assign(lookout, { covered: false, forgets: 0, looks: [] })
+  closeModalOverlays.mockClear()
+  Object.assign(lookout, { covered: false, byNotice: false, forgets: 0, looks: [] })
+  Object.assign(where, { phone: false, overMask: false })
   focused = null
 })
 
@@ -378,6 +390,46 @@ describe('where Back to session goes', () => {
     expect(order).toEqual(['bring', 'column', 'bring', 'home', 'bring', 'column'])
     openSessionOnHome.mockReset()
     navigate.mockReset()
+  })
+
+  it('what covers the window closes first, but the dialog that holds the session\'s own panel', () => {
+    // 2026-12-28: the card stands over a dialog and a viewer now, so the key is pressed with one
+    // open, and the session opened under it.
+    const order: string[] = []
+    const own = { panel: 'of the session' } as unknown as Element
+    closeModalOverlays.mockImplementationOnce((after: () => void) => { order.push('covers closed'); after() })
+    openSessionOnHome.mockImplementationOnce(() => { order.push('column') })
+    const id = opened(page(false), true, { bring: () => { order.push('bring') }, panel: () => own })
+    goBackToSession(voiceElsewhere.cards()[0], navigate)
+    expect(order).toEqual(['covers closed', 'bring', 'column'])
+    expect(closeModalOverlays.mock.calls[0]![1]).toBe(own)
+    // A greyed card whose panel left has no panel to keep.
+    voiceElsewhere.turnOff(id)
+    voiceElsewhere.gone(id)
+    goBackToSession(voiceElsewhere.cards()[0], navigate)
+    expect(closeModalOverlays.mock.calls[1]![1]).toBeNull()
+  })
+
+  it('nowhere while its page is in front and only a notice of the corner lies over its keys', () => {
+    const home = page(true)
+    const id = opened(home, true)
+    expect(voiceElsewhere.cards()).toEqual([])
+    // A card that waits for an answer over the keys: the session is where the person is.
+    voiceElsewhere.keys(id, false, true)
+    expect(voiceElsewhere.cards()).toMatchObject([{ id, back: 'none' }])
+    // A dialog over that notice: the way back closes it.
+    voiceElsewhere.keys(id, false, false)
+    expect(voiceElsewhere.cards()).toMatchObject([{ id, back: 'column' }])
+    voiceElsewhere.keys(id, false, true)
+    expect(voiceElsewhere.cards()[0].back).toBe('none')
+    // Its page away: there is somewhere to go back to, whatever lay over the keys.
+    home.set(false)
+    expect(voiceElsewhere.cards()[0].back).toBe('column')
+    home.set(true)
+    voiceElsewhere.keys(id, false, true)
+    expect(voiceElsewhere.cards()[0].back).toBe('none')
+    voiceElsewhere.keys(id, true)
+    expect(voiceElsewhere.cards()).toEqual([])
   })
 
   it('a greyed card whose panel left opens the session\'s column', () => {
@@ -762,6 +814,62 @@ describe('the card', () => {
     expect(cards.host.querySelector('[data-testid="voice-elsewhere"]')).toBeNull()
     cards.unmount()
     panel.unmount()
+  })
+
+  it('one row on the phone and over a dialog: a dot, the title, the word, the task, short keys', () => {
+    const home = page(false)
+    const panel = mount(h(Panel, { voice: conversation('listening'), home }))
+    for (const place of [{ phone: true, overMask: false }, { phone: false, overMask: true }]) {
+      Object.assign(where, place)
+      const cards = mount(h(VoiceElsewhereCards))
+      const card = cards.host.querySelector('[data-testid="voice-elsewhere"]')!
+      expect(card.className).toContain('is-row')
+      expect(card.className).toContain('is-opaque')
+      expect(text(card.querySelector('.wn-notice-who'))).toBe('Voice is on')
+      expect(text(card.querySelector('.wn-notice-row-word'))).toBe('Listening')
+      expect(card.querySelector('.wn-notice-top > .wn-notice-status:first-child')?.getAttribute('data-tone')).toBe('live')
+      // The task is the row's metadata: one line that gives way first (text-fit.css `.wn-meta`).
+      expect(text(card.querySelector('.wn-notice-line'))).toBe('Plan the herb border')
+      expect(card.querySelector('.wn-notice-line')!.className).toBe('wn-notice-line wn-meta voice-elsewhere-line')
+      expect(card.querySelector('.qb-avatar')).toBeNull()
+      // The keys keep their names for a screen reader; what is drawn is short.
+      expect(keys(card)).toEqual(['Back to session', 'Turn off voice'])
+      expect([...card.querySelectorAll('button')].map((b) => text(b))).toEqual(['Back', 'Turn off'])
+      expect(card.querySelector('.voice-elsewhere-no-close')).toBeNull()
+      cards.unmount()
+    }
+    panel.unmount()
+  })
+
+  it('no Back to session while only a notice of the corner lies over the keys of the session in front', () => {
+    const home = page(true)
+    const panel = mount(h(Panel, { voice: conversation('listening'), home }))
+    const cards = mount(h(VoiceElsewhereCards))
+    Object.assign(lookout, { covered: true, byNotice: true })
+    act(() => lookout.lookAll())
+    expect(keys(cards.host.querySelector('[data-testid="voice-elsewhere"]')!)).toEqual(['Turn off voice'])
+    // A dialog over it all: the way back closes that.
+    lookout.byNotice = false
+    act(() => lookout.lookAll())
+    expect(keys(cards.host.querySelector('[data-testid="voice-elsewhere"]')!)).toEqual(['Back to session', 'Turn off voice'])
+    cards.unmount()
+    panel.unmount()
+  })
+
+  it('two rows each show their task whole, so each says which session it is', () => {
+    where.phone = true
+    const home = page(false)
+    const herbs = mount(h(Panel, { voice: conversation('listening'), home }))
+    const beans = mount(h(Panel, { voice: conversation('waiting'), home, about: { sessionId: 'sess-beans', taskId: 'task-beans', title: 'Sow the beans', inColumn: true } }))
+    const cards = mount(h(VoiceElsewhereCards))
+    const rows = [...cards.host.querySelectorAll('[data-testid="voice-elsewhere"]')]
+    expect(rows.map((c) => text(c.querySelector('.wn-notice-line')))).toEqual(['Plan the herb border', 'Sow the beans'])
+    // What tells one row from the next is never cut (text-fit.css `.wn-title`), and each keeps its own word.
+    expect(rows.map((c) => c.querySelector('.wn-notice-line')!.className)).toEqual(Array(2).fill('wn-notice-line is-wrap wn-title voice-elsewhere-line'))
+    expect(rows.map((c) => text(c.querySelector('.wn-notice-row-word')))).toEqual(['Listening', 'Working on it'])
+    cards.unmount()
+    herbs.unmount()
+    beans.unmount()
   })
 
   it('another conversation away at the same time has its own card under it', () => {

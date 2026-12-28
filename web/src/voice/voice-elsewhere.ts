@@ -13,6 +13,10 @@
  * layers, a dialog, a hidden chat, a composer that draws none). It is the keys of the one panel that
  * runs the conversation: a second panel of the same session shows nothing of it and does not count.
  *
+ * Where the page is in front and only another notice of the corner lies over the keys (a card that
+ * waits for an answer, a toast), the session is where the person is: the card has nowhere to go
+ * back to and draws no "Back to session" (`back: 'none'`).
+ *
  * When a page shows again, what was seen of its keys is from before it left (a sheet that was away
  * then may cover them now): the panel forgets it before this store decides, so the card stays until
  * a look says the keys are in front.
@@ -52,6 +56,8 @@ export interface VoiceElsewhereFace {
    * shown again beside a file view; what is full screen over it gives way, never the sheet it stands in).
    */
   bring?: () => void;
+  /** The panel's own element: a dialog that holds it stays open when "Back to session" closes the others. */
+  panel?: () => Element | null;
 }
 
 /** One card: an open conversation that is away, or one the person turned off from its card. */
@@ -69,9 +75,10 @@ export interface VoiceElsewhereCard {
    * `home`: the panel still stands on Home outside the strip, so Home alone shows it (opening a
    * column would draw the session a second time, with voice off in it). `here`: the panel stands on
    * a page of its own, which is in front (leaving it would end its voice). Each way the panel does
-   * its own part first (`bring`).
+   * its own part first (`bring`). `none`: its page is in front and only a notice of the corner lies
+   * over its keys, so there is nowhere to go and the card draws no such key.
    */
-  back: 'home' | 'column' | 'here';
+  back: 'home' | 'column' | 'here' | 'none';
 }
 
 interface Entry {
@@ -86,6 +93,7 @@ interface Entry {
   released: (() => void) | undefined;
   forget: (() => void) | undefined;
   bring: (() => void) | undefined;
+  panel: (() => Element | null) | undefined;
   /** "Turn off voice" was pressed and the panel has not said yet that voice is closed. */
   closing: boolean;
   /** "Back to session" was pressed by a key that held the focus: it goes to the keys when they are in front. */
@@ -97,6 +105,8 @@ const entries = new Map<number, Entry>();
 const listeners = new Set<() => void>();
 /** Whether each panel's voice control is seen (voice-keys-seen.ts), told before and after its conversation. */
 const keysSeen = new Map<number, boolean>();
+/** The panels whose keys are out of sight under a notice of the corner alone. */
+const underNotice = new Set<number>();
 let shown: readonly VoiceElsewhereCard[] = NONE;
 let lastId = 0;
 
@@ -123,11 +133,20 @@ function drop(id: number): void {
   entry.unwatch?.();
   entries.delete(id);
   keysSeen.delete(id);
+  underNotice.delete(id);
   entry.released?.();
 }
 
-const backOf = (entry: Pick<Entry, 'inColumn' | 'mounted' | 'signal'>): VoiceElsewhereCard['back'] =>
-  (entry.inColumn || !entry.mounted ? 'column' : entry.signal ? 'home' : 'here');
+function backOf(id: number, entry: Pick<Entry, 'inColumn' | 'mounted' | 'signal'>): VoiceElsewhereCard['back'] {
+  if (entry.mounted && underNotice.has(id) && isShown(entry.signal)) return 'none';
+  return entry.inColumn || !entry.mounted ? 'column' : entry.signal ? 'home' : 'here';
+}
+
+/** Where "Back to session" goes may have changed with what was just told. */
+function setBack(id: number, entry: Entry): void {
+  const back = backOf(id, entry);
+  if (entry.card.back !== back) entry.card = { ...entry.card, back };
+}
 
 const sameCard = (a: VoiceElsewhereCard, b: VoiceElsewhereCard): boolean =>
   a.sessionId === b.sessionId && a.taskId === b.taskId && a.title === b.title && a.word === b.word
@@ -137,6 +156,7 @@ const sameCard = (a: VoiceElsewhereCard, b: VoiceElsewhereCard): boolean =>
 function moved(id: number): void {
   const entry = entries.get(id);
   if (!entry) return;
+  setBack(id, entry);
   if (!away(id, entry)) {
     // In front again: a card greyed by its own key has nothing left to say.
     if (entry.card.state === 'off') drop(id);
@@ -154,7 +174,7 @@ export const voiceElsewhere = {
   open(id: number, face: VoiceElsewhereFace, signal: RouteShownSignal | null): void {
     const card: VoiceElsewhereCard = {
       id, sessionId: face.sessionId, taskId: face.taskId, title: face.title, word: face.word,
-      state: face.paused ? 'paused' : 'on', micOn: face.micOn, back: backOf({ inColumn: face.inColumn, mounted: true, signal }),
+      state: face.paused ? 'paused' : 'on', micOn: face.micOn, back: backOf(id, { inColumn: face.inColumn, mounted: true, signal }),
     };
     const had = entries.get(id);
     // Turned off from the card, and the panel has not drawn that yet: an effect of a draw before
@@ -169,12 +189,13 @@ export const voiceElsewhere = {
       had.released = face.released;
       had.forget = face.forget;
       had.bring = face.bring;
+      had.panel = face.panel;
       had.mounted = true;
     } else {
       had?.unwatch?.();
       entries.set(id, {
         card, inColumn: face.inColumn, stop: face.stop, focusKeys: face.focusKeys, released: face.released,
-        forget: face.forget, bring: face.bring, mounted: true, signal,
+        forget: face.forget, bring: face.bring, panel: face.panel, mounted: true, signal,
         unwatch: signal ? signal.watch((nowShown) => {
           // Shown again: the keys are not seen until the panel has looked (it says so in this call).
           if (nowShown) entries.get(id)?.forget?.();
@@ -195,10 +216,15 @@ export const voiceElsewhere = {
     settle();
   },
 
-  /** Whether the panel `id`'s voice control is seen (voice-keys-seen.ts): told before its conversation, then at each change. */
-  keys(id: number, seen: boolean): void {
-    if (keysSeen.get(id) === seen) return;
+  /**
+   * Whether the panel `id`'s voice control is seen (voice-keys-seen.ts): told before its conversation,
+   * then at each change. `byNotice`: out of sight under a notice of the corner alone.
+   */
+  keys(id: number, seen: boolean, byNotice = false): void {
+    if (keysSeen.get(id) === seen && underNotice.has(id) === byNotice) return;
     keysSeen.set(id, seen);
+    if (byNotice) underNotice.add(id);
+    else underNotice.delete(id);
     moved(id);
   },
 
@@ -214,15 +240,21 @@ export const voiceElsewhere = {
     if (entry?.mounted) entry.bring?.();
   },
 
+  /** The element of the panel `id` while it is there: what "Back to session" must leave open around it. */
+  panel(id: number): Element | null {
+    const entry = entries.get(id);
+    return entry?.mounted ? entry.panel?.() ?? null : null;
+  },
+
   /** The panel `id` left the page. A greyed card stays, and its way back opens the session's column. */
   gone(id: number): void {
     const entry = entries.get(id);
-    if (!entry) { keysSeen.delete(id); return; }
+    if (!entry) { keysSeen.delete(id); underNotice.delete(id); return; }
     if (entry.card.state !== 'off') drop(id);
     else {
       entry.mounted = false;
       entry.closing = false;
-      if (entry.card.back !== backOf(entry)) entry.card = { ...entry.card, back: backOf(entry) };
+      setBack(id, entry);
       // Its page in front and no panel left to go back to: nothing keeps the card.
       if (!away(id, entry)) drop(id);
     }
@@ -261,6 +293,7 @@ export const voiceElsewhere = {
   reset(): void {
     for (const id of [...entries.keys()]) drop(id);
     keysSeen.clear();
+    underNotice.clear();
     listeners.clear();
     shown = NONE;
   },
@@ -269,6 +302,11 @@ export const voiceElsewhere = {
 /** The card's title: what voice is. */
 export function voiceCardTitle(card: Pick<VoiceElsewhereCard, 'state'>): string {
   return card.state === 'off' ? 'Voice is off' : card.state === 'paused' ? 'Voice is paused' : 'Voice is on';
+}
+
+/** The one-row card's words after its title: the task voice is in, alone (its title says the rest). */
+export function voiceCardTask(card: Pick<VoiceElsewhereCard, 'title'>): string | undefined {
+  return card.title?.trim() || undefined;
 }
 
 /** The card's line: the microphone, and the task voice is in. */

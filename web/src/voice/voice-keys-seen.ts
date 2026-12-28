@@ -27,21 +27,30 @@
  * after the store lets go of it.
  *
  * Steady: "seen" is said at once. "Not seen" is said when two looks at least STEADY_MS apart
- * agree, so a menu passing over the keys brings no card. Two things are said without a look:
- * armed, the keys are seen (the conversation has just opened from them); and when their page shows
+ * agree, so a menu passing over the keys brings no card. Three things are said without a look:
+ * armed, the keys are seen (the conversation has just opened from them); when their page shows
  * again (`forget`), they are not seen until a look says so, since what was seen is from before the
- * page left (a sheet that was away then may cover them now).
+ * page left (a sheet that was away then may cover them now); and, on the phone, a layer or a dialog
+ * opening over them or closing (`coversChanged`): there each covers the whole screen for certain.
+ * That one is said in the task that draws the cover: on the phone the card is a row the page and
+ * every cover start under, and a row that came two looks later pushed the drawer, or a dialog's
+ * title, down under the finger (2026-12-28).
  *
  * A notice that lay over the keys keeps them out of sight for as long as its kind still shows and
  * the keys stand where they stood (`stillUnder`). The card's coming moves the other notices: a
  * toast rises to make room under it, a crowded stack takes its short forms. The keys showing
  * through for that reason must not send the card away, or the notice would drop back over them
- * and bring it again, and so on. Once that kind has left, or the keys have moved, a look decides.
+ * and bring it again, and so on. Once that kind has left, the keys have moved, or the person has
+ * pressed inside that notice (put aside, it may cover them no longer), a look decides. What is
+ * said with "not seen" is whether a notice alone covers them: the card then has nowhere to go
+ * back to, and draws no key for it.
  *
- * tests/web/voice/voice-keys-seen.test.ts.
+ * tests/web/voice/voice-keys-seen.test.ts, tests/web/voice/voice-keys-under.test.ts.
  */
 import { subscribeFullscreen } from '@/hooks/fullscreen-owner';
-import { subscribePhoneOverlays } from '@/hooks/usePhoneOverlayHistory';
+import { modalOverlayCount, subscribeModalOverlays } from '@/hooks/useModalOverlay';
+import { phoneOverlayIds, subscribePhoneOverlays, topPhoneOverlayElement } from '@/hooks/usePhoneOverlayHistory';
+import { isPhoneLayout } from '@/hooks/usePhoneLayout';
 import { whenPressServed } from '@/utils/press-served';
 import { subscribeWorkingSecond } from '@/utils/working-clock';
 
@@ -97,6 +106,10 @@ function stillUnder(under: Front | null, now: Front): boolean {
   return !!slot && slot.isConnected && slot.offsetHeight > 0 && under!.left === now.left && under!.top === now.top;
 }
 
+/** What stands over the whole screen for certain on the phone: its open layers (bottom first, as one word to compare) and how many dialogs and viewers are open. */
+interface Covers { layers: string; modals: number }
+const coversNow = (): Covers => ({ layers: phoneOverlayIds().join('\n'), modals: isPhoneLayout() ? modalOverlayCount() : 0 });
+
 export interface VoiceKeysWatch {
   /** The ref of the composer's voice control: its element, or null when the composer draws none. */
   ref: (el: HTMLElement | null) => void;
@@ -117,7 +130,13 @@ interface Watch {
   unseenAt: number | null;
   /** The last look that found a notice of the stack over the keys; null once they were seen again. */
   under: Front | null;
-  report: (seen: boolean) => void;
+  /** What was last said with "not seen": a notice of the stack alone lies over the keys. */
+  toldUnderNotice: boolean;
+  /** The phone's layers and dialogs when the keys were last seen. */
+  covers: Covers;
+  /** "Not seen" was said for a layer or a dialog of the phone, with no look. */
+  byCover: boolean;
+  report: (seen: boolean, underNotice: boolean) => void;
 }
 
 const watching = new Set<Watch>();
@@ -127,10 +146,13 @@ let unlisten: (() => void) | null = null;
 let frame = 0;
 let settle: ReturnType<typeof setTimeout> | undefined;
 
-function tell(watch: Watch, seen: boolean): void {
-  if (watch.told === seen) return;
+function tell(watch: Watch, seen: boolean, underNotice = false): void {
+  // Seen: with the phone's layers and dialogs as they are now (coversChanged compares with them).
+  if (seen) { watch.covers = coversNow(); watch.byCover = false; }
+  if (watch.told === seen && watch.toldUnderNotice === underNotice) return;
   watch.told = seen;
-  watch.report(seen);
+  watch.toldUnderNotice = underNotice;
+  watch.report(seen, underNotice);
 }
 
 function look(watch: Watch): void {
@@ -145,12 +167,56 @@ function look(watch: Watch): void {
     tell(watch, true);
     return;
   }
-  if (watch.told === false) return;
+  const underNotice = held || !!front.slot;
+  // Said already: only what covers them may have changed (a dialog opened over the notice).
+  if (watch.told === false) { tell(watch, false, underNotice); return; }
   const now = performance.now();
   // The first look that misses them only asks for another: one that agrees, later, says it.
   if (watch.unseenAt === null) watch.unseenAt = now;
-  if (now - watch.unseenAt >= STEADY_MS) tell(watch, false);
+  if (now - watch.unseenAt >= STEADY_MS) tell(watch, false, underNotice);
   else settleSoon();
+}
+
+/**
+ * On the phone: a dialog or a viewer opened since the keys were last seen (its mask is the whole
+ * screen there), or the layers are not the ones they were seen under and the top one does not
+ * hold the keys.
+ */
+function underCover(watch: Watch): boolean {
+  const now = coversNow();
+  if (now.modals > watch.covers.modals) return true;
+  if (now.layers === watch.covers.layers) return false;
+  const top = topPhoneOverlayElement();
+  return !(top && watch.el && top.contains(watch.el));
+}
+
+/**
+ * A layer of the phone, or a dialog, opened or closed. On the phone one over the keys (the drawer,
+ * the notification center, a page's own layer, a dialog, a picture shown large, or the keys' own
+ * layer closing) covers the whole screen for certain: "not seen" is said here, in the task that
+ * draws it, and "seen" when the covers are back as they were. Nothing is read from the layout; the
+ * looks that follow still decide everything else, and on a desktop they alone decide.
+ */
+function coversChanged(): void {
+  for (const watch of [...watching]) {
+    if (watch.told === true && underCover(watch)) {
+      tell(watch, false);
+      watch.byCover = true;
+    } else if (watch.told === false && watch.byCover && !underCover(watch)) {
+      watch.unseenAt = null;
+      tell(watch, true);
+    }
+  }
+  lookSoon();
+}
+
+/** A press or a key inside the notice that lay over the keys: put aside or answered, it may cover them no longer. */
+function pressed(event: Event): void {
+  const at = event.target as Node | null;
+  for (const watch of watching) {
+    if (at && watch.under?.slot?.contains(at)) watch.under = null;
+  }
+  lookSoon();
 }
 
 function lookAll(): void {
@@ -173,9 +239,10 @@ function lookSoon(): void {
 
 function listen(): () => void {
   const offFullscreen = subscribeFullscreen(lookSoon);
-  const offPhone = subscribePhoneOverlays(lookSoon);
-  window.addEventListener('pointerup', lookSoon, true);
-  window.addEventListener('keyup', lookSoon, true);
+  const offPhone = subscribePhoneOverlays(coversChanged);
+  const offModals = subscribeModalOverlays(coversChanged);
+  window.addEventListener('pointerup', pressed, true);
+  window.addEventListener('keyup', pressed, true);
   window.addEventListener('resize', lookSoon);
   document.addEventListener('visibilitychange', lookSoon);
   // The look that needs no press: the page's one second clock (a frame of its own, asleep while the
@@ -184,8 +251,9 @@ function listen(): () => void {
   return () => {
     offFullscreen();
     offPhone();
-    window.removeEventListener('pointerup', lookSoon, true);
-    window.removeEventListener('keyup', lookSoon, true);
+    offModals();
+    window.removeEventListener('pointerup', pressed, true);
+    window.removeEventListener('keyup', pressed, true);
     window.removeEventListener('resize', lookSoon);
     document.removeEventListener('visibilitychange', lookSoon);
     offSecond();
@@ -200,8 +268,8 @@ function listen(): () => void {
  * One composer's voice control. Made with no listener and no timer: those start when it is armed
  * (a conversation opened in its panel) and end when the last one is let go.
  */
-export function watchVoiceKeys(report: (seen: boolean) => void): VoiceKeysWatch {
-  const watch: Watch = { el: null, armed: false, told: null, unseenAt: null, under: null, report };
+export function watchVoiceKeys(report: (seen: boolean, underNotice: boolean) => void): VoiceKeysWatch {
+  const watch: Watch = { el: null, armed: false, told: null, unseenAt: null, under: null, toldUnderNotice: false, covers: { layers: '', modals: 0 }, byCover: false, report };
   return {
     ref(el) {
       if (el === watch.el) return;

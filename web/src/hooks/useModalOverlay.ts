@@ -12,7 +12,12 @@ import { focusPanel, isTabKey, keepTabInside, MODAL_PANEL, notePress, scrollKeyT
  */
 let scrollLockCount = 0;
 let activeModalCount = 0;
-interface ModalCloser { current: () => void; parent: ModalCloser | null }
+interface ModalCloser {
+  current: () => void;
+  parent: ModalCloser | null;
+  /** The dialog's own panel, once it is known (closeModalOverlays `keep`). */
+  panel?: () => HTMLElement | null;
+}
 const openModalClosers = new Set<ModalCloser>();
 export const ModalOverlayOwner = createContext<ModalCloser | null>(null);
 function orderedModalClosers(): ModalCloser[] {
@@ -31,13 +36,29 @@ export function hasActiveModalOverlay(): boolean {
   return activeModalCount > 0;
 }
 
+const modalListeners = new Set<() => void>();
+/** Told in the task a dialog or a viewer opens or closes in (the card that says voice is on: voice/voice-keys-seen.ts). */
+export function subscribeModalOverlays(cb: () => void): () => void {
+  modalListeners.add(cb);
+  return () => { modalListeners.delete(cb); };
+}
+/** How many dialogs and viewers are open now. */
+export function modalOverlayCount(): number {
+  return openModalClosers.size;
+}
+function tellModalOverlays(): void {
+  for (const l of [...modalListeners]) l();
+}
+
 /**
  * Close every open modal, newest first: the console is about to show another page
  * (a link opened in a plugin's App, plugins/LinkCaptureHost.tsx), and a modal left
  * open would sit on top of it, as a slot's `onNavigate` closes its own (PluginSlots).
+ * A dialog that holds `keep` stays open: what the caller is about to show stands in it (the
+ * session of the card that says voice is on, in a dialog of its own: VoiceElsewhereCard.tsx).
  */
-export function closeModalOverlays(afterClose: () => void = () => {}): void {
-  const closers = orderedModalClosers().reverse();
+export function closeModalOverlays(afterClose: () => void = () => {}, keep?: Element | null): void {
+  const closers = orderedModalClosers().reverse().filter((closer) => !(keep && closer.panel?.()?.contains(keep)));
   const next = () => {
     const closer = closers.shift();
     if (!closer) { afterClose(); return; }
@@ -140,6 +161,7 @@ export function useModalOverlay(onClose: () => void) {
 
   /** The dialog this hook opened: found a turn after it mounts, and again when that node is gone. */
   const ownPanel = useRef<HTMLElement | null>(null);
+  closeRef.panel = () => ownPanel.current;
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // A child picker may already own this key. Only the newest modal handles the rest.
@@ -214,7 +236,8 @@ export function useModalOverlay(onClose: () => void) {
     openModalClosers.add(closeRef);
     // One order with the popover layers (useOverlayLayer): a dialog opened over a popover owns Escape.
     const dropOrder = registerModalOrder();
-    return () => { openModalClosers.delete(closeRef); dropOrder(); };
+    tellModalOverlays();
+    return () => { openModalClosers.delete(closeRef); dropOrder(); tellModalOverlays(); };
   }, []);
 
   useEffect(() => {

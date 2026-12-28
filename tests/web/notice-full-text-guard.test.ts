@@ -120,14 +120,21 @@ const KINDS: Record<string, { file: string; how: string; check: (src: string, cs
   },
   voice: {
     file: 'web/src/components/sessions/VoiceElsewhereCard.tsx',
-    how: 'short words of Walnut\'s own and the task\'s title, which wraps whole: nothing is cut',
+    how: 'short words of Walnut\'s own and the task\'s title, which wraps whole on the card; in its one row the title is metadata (one line, whole on hover), and whole again when two rows need it to be told apart',
     check: (src) => {
-      expect(src).toContain('line: voiceCardWhere(card),');
+      expect(src).toContain('line: row ? voiceCardTask(card) : voiceCardWhere(card),');
       expect(src).toContain("parts: { line: 'voice-elsewhere-line' },");
       // The line is the card's preview, which cuts at two lines: this card's is shown whole.
       const own = read('web/src/styles/voice-conversation.css');
       expect(rulesOf(own, '.voice-elsewhere .voice-elsewhere-line')).toMatch(/display:\s*block;\s*-webkit-line-clamp:\s*unset;\s*overflow:\s*visible/);
-      expect(own).not.toMatch(/\.voice-elsewhere[\w-]*\s*\{[^}]*(?:nowrap|text-overflow)/);
+      expect(own).not.toMatch(/\.voice-elsewhere[\w-]*\s*\{[^}]*(?:white-space:\s*nowrap|text-overflow)/);
+      // The row (NoticeCard `row`): the task is `.wn-meta` there, cut on one line with its whole text
+      // on hover, unless there is more than one row: then it is `.wn-title`, on a line of its own.
+      expect(src).toContain('wrapTitle: row && many,');
+      expect(read('web/src/components/common/NoticeCard.tsx')).toContain("p.row && (p.wrapTitle ? 'is-wrap wn-title' : 'wn-meta')");
+      const card = read('web/src/styles/notice-card.css');
+      expect(card).toMatch(/\.wn-notice\.is-row \.wn-notice-text \{[^}]*flex-wrap: wrap;/);
+      expect(card).not.toMatch(/\.wn-notice\.is-row \.wn-notice-line(?:\.is-wrap)? \{[^}]*(?:nowrap|text-overflow|display: none)/);
     },
   },
   approvals: {

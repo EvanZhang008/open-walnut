@@ -92,16 +92,52 @@ export async function openVoice(page: Page) {
   await expect(bar(page)).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
 }
 
-export async function expectOn(page: Page, word: string | RegExp, title = TITLE) {
+/** The card, as a desktop page with no mask over it shows it. `back: false`: its session is in front under a notice, so it has no way back to draw. */
+export async function expectOn(page: Page, word: string | RegExp, title = TITLE, { back = true } = {}) {
   await expect(card(page)).toHaveCount(1)
   await expect(card(page)).toHaveAttribute('data-state', 'on')
+  await expect(card(page)).not.toHaveClass(/(?:^|\s)is-row(?:\s|$)/)
   await expect(card(page)).toContainText('Voice is on')
   await expect(card(page)).toContainText(word)
   await expect(card(page)).toContainText(`Microphone on \u00b7 ${title}`)
-  await expect(page.getByTestId('voice-elsewhere-back')).toHaveText('Back to session')
+  if (back) await expect(page.getByTestId('voice-elsewhere-back')).toHaveText('Back to session')
+  else await expect(page.getByTestId('voice-elsewhere-back')).toHaveCount(0)
   await expect(page.getByTestId('voice-elsewhere-off')).toHaveText('Turn off voice')
-  // No close key of any kind while voice is on: its two keys are all it has.
+  // No close key of any kind while voice is on: its keys are all it has.
+  await expect(card(page).getByRole('button')).toHaveCount(back ? 2 : 1)
+}
+
+/** The row's height: about 40px, a finger's key and its air at most. */
+const ROW_MAX_PX = 52
+
+/**
+ * The card in its one row (the phone; over a dialog or a viewer): about 40px, the keys short with
+ * their whole names kept for a screen reader, and no close key while voice is on.
+ */
+export async function expectOnRow(page: Page, word: string | RegExp) {
+  await expect(card(page)).toHaveCount(1)
+  await expect(card(page)).toHaveAttribute('data-state', 'on')
+  await expect(card(page)).toHaveClass(/(?:^|\s)is-row(?:\s|$)/)
+  await expect(card(page)).toContainText('Voice is on')
+  await expect(card(page)).toContainText(word)
+  await expect(page.getByTestId('voice-elsewhere-back')).toHaveText('Back')
+  await expect(page.getByTestId('voice-elsewhere-back')).toHaveAttribute('aria-label', 'Back to session')
+  await expect(page.getByTestId('voice-elsewhere-off')).toHaveText('Turn off')
+  await expect(page.getByTestId('voice-elsewhere-off')).toHaveAttribute('aria-label', 'Turn off voice')
   await expect(card(page).getByRole('button')).toHaveCount(2)
+  expect((await boxOf(card(page))).h).toBeLessThanOrEqual(ROW_MAX_PX)
+}
+
+/** The row once voice was turned off from it: greyed where it stood, with its way back and its close. */
+export async function expectGreyedRow(page: Page) {
+  await expect(card(page)).toHaveAttribute('data-state', 'off')
+  await expect(card(page)).toHaveClass(/(?:^|\s)is-row(?:\s|$)/)
+  await expect(card(page)).toContainText('Voice is off')
+  await expect(page.getByTestId('voice-elsewhere-off')).toHaveCount(0)
+  await expect(page.getByTestId('voice-elsewhere-back')).toHaveText('Back')
+  await expect(page.getByTestId('voice-elsewhere-dismiss')).toHaveAttribute('aria-label', 'Dismiss')
+  await expect(card(page).getByRole('button')).toHaveCount(2)
+  expect((await boxOf(card(page))).h).toBeLessThanOrEqual(ROW_MAX_PX)
 }
 
 export async function expectGreyed(page: Page, title = TITLE) {
@@ -161,8 +197,7 @@ export const caughtByCard = (page: Page, scope: string) => page.evaluate((sel) =
 /** The card is drawn and takes a press: nothing lies over its keys. */
 export async function expectPressable(page: Page) {
   await expect(card(page)).toBeVisible()
-  await page.getByTestId('voice-elsewhere-back').click({ trial: true, timeout: 5_000 })
-  await page.getByTestId('voice-elsewhere-off').click({ trial: true, timeout: 5_000 })
+  for (const key of await card(page).getByRole('button').all()) await key.click({ trial: true, timeout: 5_000 })
 }
 
 /**
@@ -235,4 +270,63 @@ export async function watchCardAndKeys(page: Page) {
       return [...w.__voiceSeen, { ...w.__voiceSeen.at(-1)!, t: Math.round(performance.now()) }]
     }),
   }
+}
+
+/** Whether `target`'s box and the card's overlap: true when a part of it lies under the card. */
+export async function overlapsCard(page: Page, target: Locator): Promise<boolean> {
+  const own = await boxOf(card(page))
+  const box = await boxOf(target)
+  return box.x < own.x + own.w && box.x + box.w > own.x && box.y < own.y + own.h && box.y + box.h > own.y
+}
+
+/** One frame of the page, as watchTop reads it. */
+export interface TopFrame { top: number; card: boolean; layer: string | null }
+
+/**
+ * Every frame from now on: where the top of `selector`'s first element stands (null while it is
+ * not drawn), whether the card is drawn, and the kind of the phone's top layer (the top bar's own
+ * word for it). `drawn` gives the frames the element was drawn in, in order: what comes with the
+ * card's row stands in one place from its first frame.
+ */
+export async function watchTop(page: Page, selector: string) {
+  await page.evaluate((sel) => {
+    const w = window as unknown as { __voiceTops: { top: number | null; card: boolean; layer: string | null }[]; __voiceTopsStop?: boolean }
+    w.__voiceTops = []
+    w.__voiceTopsStop = false
+    const tick = () => {
+      if (w.__voiceTopsStop) return
+      const el = document.querySelector(sel)
+      const r = el?.getBoundingClientRect()
+      const drawn = !!el && !!r && r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'
+      w.__voiceTops.push({
+        top: drawn ? Math.round(r.top) : null,
+        card: !!document.querySelector('[data-testid="voice-elsewhere"]'),
+        layer: document.querySelector('.phone-topbar')?.getAttribute('data-layer') ?? null,
+      })
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, selector)
+  return {
+    drawn: async (): Promise<TopFrame[]> => (await page.evaluate(() => {
+      const w = window as unknown as { __voiceTops: { top: number | null; card: boolean; layer: string | null }[]; __voiceTopsStop?: boolean }
+      w.__voiceTopsStop = true
+      return w.__voiceTops
+    })).filter((frame): frame is TopFrame => frame.top !== null),
+  }
+}
+
+/** The frames show one place and the card in every one of them: it came with the card's row and never moved. */
+export function expectStill(frames: TopFrame[], what: string) {
+  expect(frames.length, `${what}: frames it was drawn in`).toBeGreaterThan(10)
+  expect([...new Set(frames.map((frame) => frame.top))], `${what} never moves: ${JSON.stringify(frames.slice(0, 12))}`).toHaveLength(1)
+  expect(frames.filter((frame) => !frame.card), `${what}: the card is there from its first frame`).toEqual([])
+}
+
+/** A toast in the corner, raised as the server raises one (an agent's error on the page's socket). */
+export async function raiseToast(page: Page, label: string): Promise<Locator> {
+  await injectEvent(page, 'agent:error', { agentId: `agent-voice-card-${label.replace(/\s+/g, '-')}`, error: `401 unauthorized (${label}): the provider refused the request` })
+  const toast = page.getByTestId('corner-stack').locator('.notification-toast', { hasText: label })
+  await expect(toast).toBeVisible({ timeout: 10_000 })
+  return toast
 }

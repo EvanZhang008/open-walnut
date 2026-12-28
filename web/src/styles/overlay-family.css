@@ -352,6 +352,29 @@ body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:h
 body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) > .wn-overlay:where(:has(~ :is(.wn-scrim, .wn-cover))) {
   z-index: var(--z-cover-under-notice) !important;
 }
+/* The drawing editor's own dialogs (Help, Clear canvas: the library appends them to <body> and
+   drawing-workspace.css names their layer with !important) are covers too: under the card, and
+   still over the dialog the editor stands in, which stepped down with them and comes first in <body>. */
+body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)):where(:not(:has(> .qb-layer[data-open='true']))) > .excalidraw-modal-container {
+  z-index: var(--z-cover-under-notice) !important;
+}
+
+/* On the phone the card is a row under the top bar, which the page starts below (phone-layout.css
+   --phone-topbar-h). A cover is laid out in the whole window: a tall dialog's title and close key
+   and a viewer's own bar began under the card (2026-12-28, a 390px window). While the card is up
+   a cover still lies over the whole window and takes its presses, but what it holds starts below
+   the card: the bar's and the row's height is a clear border at its top, which its ground is
+   drawn under, and nothing in it is taller than what is left (a dialog's own cap is a share of
+   the window, not of that). */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) {
+    border-top: var(--phone-topbar-h) solid transparent;
+    background-clip: border-box;
+  }
+  html body:where(:has(> .corner-stack.keeps-voice > .corner-slot-voice)) :is(.wn-scrim, .wn-cover) > * {
+    max-height: 100% !important;
+  }
+}
 
 html .wn-dialog-head {
   display: flex;

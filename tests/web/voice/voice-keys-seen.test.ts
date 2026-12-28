@@ -8,130 +8,19 @@
  * after a press: a file's own full screen, the drawing editor's and the Scratchpad were missed, and a
  * cover that came with no press was not found until the next one.
  *
- * The document here is a fake: boxes and what lies at a point are what each test says. The timing
- * runs on the test's clock, a frame being a 16 ms timer.
- * Invented garden data.
+ * The document here is a fake (voice-keys-fakes.ts): boxes and what lies at a point are what each
+ * test says. A notice of the corner over the keys and the phone's layers are in
+ * voice-keys-under.test.ts.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { quotedStrings } from '../../helpers/source-literals'
+import { armed, doc, fullscreen, loadWatcher, notice, onFakePage, pass, phoneLayers, served, slotOf, stackBox, thing, voiceKeys, win } from './voice-keys-fakes'
 
-const { fullscreen, phoneLayers, served } = vi.hoisted(() => {
-  const store = () => {
-    const fns = new Set<() => void>()
-    return { fns, subscribe: (fn: () => void) => { fns.add(fn); return () => { fns.delete(fn) } }, changed: () => { for (const fn of [...fns]) fn() } }
-  }
-  /** A press being served (utils/press-served.ts): what asks to run waits until `release`. */
-  const served = {
-    held: false,
-    waiting: new Map<unknown, () => void>(),
-    asked: [] as string[],
-    release() { served.held = false; const due = [...served.waiting.values()]; served.waiting.clear(); for (const run of due) run() },
-  }
-  return { fullscreen: store(), phoneLayers: store(), served }
-})
-vi.mock('@/hooks/fullscreen-owner', () => ({ subscribeFullscreen: fullscreen.subscribe }))
-vi.mock('@/hooks/usePhoneOverlayHistory', () => ({ subscribePhoneOverlays: phoneLayers.subscribe }))
-// The page's second clock (utils/working-clock.ts), as a plain timer on the test's clock.
-vi.mock('@/utils/working-clock', () => ({
-  subscribeWorkingSecond: (_start: number, told: () => void) => {
-    const timer = setInterval(told, 1_000)
-    return () => clearInterval(timer)
-  },
-}))
-vi.mock('@/utils/press-served', () => ({
-  whenPressServed: (pass: string, key: unknown, run: () => void) => {
-    served.asked.push(pass)
-    if (served.held) served.waiting.set(key, run)
-    else run()
-  },
-}))
-
-/** The window and the document, as far as the watcher asks them. */
-const win = Object.assign(new EventTarget(), { innerWidth: 1440, innerHeight: 900 })
-const doc = Object.assign(new EventTarget(), {
-  visibilityState: 'visible' as 'visible' | 'hidden',
-  /** What lies at a point, top-most first, and how often it was asked. */
-  at: [] as unknown[],
-  hitTests: 0,
-  elementsFromPoint(_x: number, _y: number) { doc.hitTests++; return doc.at },
-})
-Object.assign(globalThis, {
-  window: win, document: doc,
-  requestAnimationFrame: (fn: () => void) => setTimeout(fn, 16),
-  cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
-})
-
-// Loaded while the file is collected, where no hook limit applies (before-all-cold-import-ratchet.test.ts).
-const { keysInFront, watchVoiceKeys, STEADY_MS } = await import('../../../web/src/voice/voice-keys-seen')
-
-interface Fake { name: string; closest: (sel: string) => unknown; matches: (sel: string) => boolean; contains: (other: unknown) => boolean }
-/** Anything on the page that is no part of the corner stack: a sheet, a mask, a menu. */
-function thing(name: string): Fake {
-  const el: Fake = { name, closest: () => null, matches: () => false, contains: (other) => other === el }
-  return el
-}
-/** The corner stack's own box: it holds the slots and draws nothing. */
-const stackBox: Fake = { ...thing('the corner stack'), matches: (sel) => sel === '.corner-stack, .corner-slot' }
-/** One kind's slot in the stack (`voice`: the voice card's own), and whether it draws a notice now. */
-function slotOf(kind: 'voice' | 'toasts' | 'waiting', shows = true) {
-  const slot = {
-    ...thing(`the ${kind} slot`),
-    isConnected: true,
-    offsetHeight: shows ? 64 : 0,
-    matches: (sel: string) => sel === '.corner-stack, .corner-slot',
-    closest: (sel: string): unknown => (sel === '.corner-slot' || (sel === '.corner-slot-voice' && kind === 'voice') ? slot : null),
-  }
-  return slot
-}
-/** A notice in a slot: the voice card in the voice slot, a card that waits for an answer, a toast. */
-function notice(name: string, slot: ReturnType<typeof slotOf>): Fake {
-  return { ...thing(name), closest: (sel) => slot.closest(sel) }
-}
-
-/** The composer's voice keys: a box, a close key inside, and whether they are on the page. */
-function voiceKeys(box = { left: 1200, top: 840, width: 120, height: 32 }) {
-  const close = { ...thing('voice-close'), focused: 0, focus() { close.focused++ } }
-  const orb = thing('voice-orb')
-  const keys = {
-    ...thing('voice-keys'),
-    isConnected: true,
-    box,
-    reads: 0,
-    ownerDocument: doc,
-    getBoundingClientRect() { keys.reads++; return { ...keys.box, right: keys.box.left + keys.box.width, bottom: keys.box.top + keys.box.height } },
-    contains: (other: unknown) => other === keys || other === close || other === orb,
-    querySelector: (sel: string) => (sel === '[data-testid="voice-close"]' ? close : null),
-  }
-  return { keys, el: keys as unknown as HTMLElement, close, orb }
-}
-
-let disarm: Array<() => void> = []
-/** A panel's watcher, armed as an open conversation arms it: what it said, in order. */
-function watch(el: HTMLElement | null) {
-  const said: boolean[] = []
-  const w = watchVoiceKeys((seen) => { said.push(seen) })
-  w.ref(el)
-  w.arm(true)
-  disarm.push(() => w.arm(false))
-  return { w, said }
-}
-
-const pass = (ms: number) => vi.advanceTimersByTime(ms)
-
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] })
-  Object.assign(win, { innerWidth: 1440, innerHeight: 900 })
-  Object.assign(doc, { visibilityState: 'visible', at: [], hitTests: 0 })
-  Object.assign(served, { held: false, asked: [] })
-  served.waiting.clear()
-})
-afterEach(() => {
-  for (const off of disarm) off()
-  disarm = []
-  vi.useRealTimers()
-})
+const { keysInFront, watchVoiceKeys, STEADY_MS } = await loadWatcher()
+const watch = (el: HTMLElement | null) => armed(watchVoiceKeys, el)
+onFakePage()
 
 describe('the hit test', () => {
   it('seen: the top-most element at the middle of the keys is the keys, or a part of them', () => {
@@ -255,73 +144,6 @@ describe('steady', () => {
     pass(600)
     expect(a.said).toEqual([true, false])
     doc.at = [el]
-    win.dispatchEvent(new Event('keyup'))
-    pass(16)
-    expect(a.said).toEqual([true, false, true])
-  })
-
-  it('a card that waits for an answer over the keys brings the voice card, which goes when that card does', () => {
-    const { el } = voiceKeys()
-    const waiting = slotOf('waiting')
-    doc.at = [el]
-    const a = watch(el)
-    pass(300)
-    doc.at = [notice('a card that waits', waiting), el]
-    pass(1_000 + STEADY_MS + 30)
-    expect(a.said).toEqual([true, false])
-    doc.at = [el]
-    waiting.offsetHeight = 0
-    pass(1_000)
-    expect(a.said).toEqual([true, false, true])
-  })
-
-  it('a toast over the keys: the card that comes lifts the toast off them, and stays for as long as a toast shows', () => {
-    const { el } = voiceKeys()
-    const toasts = slotOf('toasts')
-    doc.at = [el]
-    const a = watch(el)
-    pass(300)
-    doc.at = [notice('a toast', toasts), el]
-    pass(1_000 + STEADY_MS + 30)
-    expect(a.said).toEqual([true, false])
-    // The card took the toast's place at the corner and the toast rose: the card is passed over, so a
-    // press would land on the keys. Said seen, the card would go, the toast drop back, and so on.
-    const voice = slotOf('voice')
-    doc.at = [notice('the voice card', voice), voice, el]
-    pass(5_000)
-    expect(a.said, 'no flicker').toEqual([true, false])
-    // In the gap between the card and the toast above it, or over a crowded stack's short forms.
-    doc.at = [el]
-    pass(5_000)
-    expect(a.said).toEqual([true, false])
-    // The toast has gone: the card alone never keeps itself up.
-    toasts.offsetHeight = 0
-    doc.at = [notice('the voice card', voice), voice, el]
-    pass(1_000)
-    expect(a.said).toEqual([true, false, true])
-  })
-
-  it('the keys moved from under the notice (their session full screen, another column) are seen at once', () => {
-    const { el, keys } = voiceKeys({ left: 300, top: 840, width: 120, height: 32 })
-    const waiting = slotOf('waiting')
-    doc.at = [notice('a card that waits', waiting), el]
-    const a = watch(el)
-    pass(600)
-    expect(a.said).toEqual([true, false])
-    keys.box = { left: 1200, top: 840, width: 120, height: 32 }
-    doc.at = [el]
-    win.dispatchEvent(new Event('pointerup'))
-    pass(16)
-    expect(a.said).toEqual([true, false, true])
-  })
-
-  it('the card that came for a sheet goes with the sheet, though the card itself lies over the keys', () => {
-    const { el } = voiceKeys()
-    doc.at = [thing('a sheet'), el]
-    const a = watch(el)
-    pass(600)
-    expect(a.said).toEqual([true, false])
-    doc.at = [notice('the voice card', slotOf('voice')), el]
     win.dispatchEvent(new Event('keyup'))
     pass(16)
     expect(a.said).toEqual([true, false, true])

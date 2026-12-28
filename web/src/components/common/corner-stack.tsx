@@ -61,13 +61,14 @@ export const CORNER_ORDER = {
 const STACK_CLASS = 'corner-stack';
 
 /** What the stack knows that its notices draw by: crowded (short forms), whether the open
- *  notification center lists the approvals (the approval card steps aside for it), and whether a
- *  page's own list of them is in sight. */
-export interface CornerState { compact: boolean; approvalsListed: boolean; summaryInSight: boolean }
-let cornerState: CornerState = { compact: false, approvalsListed: false, summaryInSight: false };
+ *  notification center lists the approvals (the approval card steps aside for it), whether a
+ *  page's own list of them is in sight, and whether a mask lies over the window (a dialog's, a
+ *  viewer's: the card that says voice is on, which alone stands over it, takes its one row). */
+export interface CornerState { compact: boolean; approvalsListed: boolean; summaryInSight: boolean; overMask: boolean }
+let cornerState: CornerState = { compact: false, approvalsListed: false, summaryInSight: false, overMask: false };
 const stateListeners = new Set<() => void>();
 function setCornerState(next: CornerState): void {
-  if (next.compact === cornerState.compact && next.approvalsListed === cornerState.approvalsListed && next.summaryInSight === cornerState.summaryInSight) return;
+  if (next.compact === cornerState.compact && next.approvalsListed === cornerState.approvalsListed && next.summaryInSight === cornerState.summaryInSight && next.overMask === cornerState.overMask) return;
   cornerState = next;
   for (const l of stateListeners) l();
 }
@@ -81,6 +82,8 @@ let stack: HTMLDivElement | null = null;
 let listening = false;
 let roomObserver: ResizeObserver | null = null;
 let roomWatched: HTMLDivElement | null = null;
+/** A cover with a ground of its own over the whole window (overlay-family.css): a dialog's scrim, a viewer, a sheet. */
+const MASKS = '.wn-scrim, .wn-cover';
 
 /** Shown on this page now (Home stays mounted behind other pages: utils/home-away.ts). */
 function shown(el: Element): boolean {
@@ -162,7 +165,12 @@ function sync(): void {
   // Action needed line of an approval (ActionNeeded.tsx) is such a list too, with its buttons.
   const listed = ['[data-testid="approval-summary"]', '[data-testid="action-item"][data-kind="approval"]'];
   const summaryInSight = !approvalsListed && [...document.querySelectorAll(PAGE_AREA.split(', ').flatMap((a) => listed.map((l) => `${a} ${l}`)).join(', '))].some(inSight);
-  setCornerState({ compact, approvalsListed, summaryInSight });
+  // A mask over the window while the voice card is up: that card alone stands over it
+  // (corner-stack.css over-mask), in its one row. The other kinds wait as they did under a mask:
+  // drawn over it, a card that waits for an answer could be pressed past a modal dialog.
+  const overMask = voiceUp && [...document.querySelectorAll(MASKS)].some(shown);
+  stack.classList.toggle('over-mask', overMask);
+  setCornerState({ compact, approvalsListed, summaryInSight, overMask });
   // The phone's drawer is a layer over the page: the stack waits under it until it closes.
   stack.classList.toggle('under-drawer', phone && !!document.querySelector('.main-content[inert]'));
   const dialog = document.querySelector('.approval-dialog-overlay');
@@ -205,10 +213,13 @@ let phoneRowPx = 0;
  * card takes room: a passing notice hangs under it over the page, and moves nothing. Read from the
  * card's own slot, so the room goes the moment the card does. 0 anywhere but on the phone.
  */
-function publishPhoneRow(): void {
-  if (!stack) return;
-  const slot = window.matchMedia(PHONE_LAYOUT_QUERY).matches ? stack.querySelector<HTMLElement>('.corner-slot-voice') : null;
-  const px = slot && slot.offsetHeight > 0 ? slot.offsetHeight + 2 * PHONE_EDGE_PX : 0;
+function phoneRowNow(): number {
+  const slot = stack && window.matchMedia(PHONE_LAYOUT_QUERY).matches ? stack.querySelector<HTMLElement>('.corner-slot-voice') : null;
+  return slot && slot.offsetHeight > 0 ? slot.offsetHeight + 2 * PHONE_EDGE_PX : 0;
+}
+
+/** Written after everything publishRoom reads: a variable on the root restyles the document, and a read after it would lay the page out again. */
+function publishPhoneRow(px: number): void {
   if (px === phoneRowPx) return;
   phoneRowPx = px;
   const root = document.documentElement;
@@ -229,7 +240,7 @@ function publishPhoneRow(): void {
  */
 function publishRoom(): void {
   if (!stack) return;
-  publishPhoneRow();
+  const phoneRow = phoneRowNow();
   // Taller than the window holds (a notice opened to its whole text in a short window): it scrolls
   // itself (is-overfull), so every notice's x stays in reach. Judged by its content's height, which
   // the cap leaves alone, so it never flips back and forth.
@@ -240,6 +251,7 @@ function publishRoom(): void {
   const hidden = (stack.classList.contains('is-tucked') || stack.classList.contains('under-drawer')) && !stack.classList.contains('keeps-voice');
   const covers = box.height > 0 && !hidden && !window.matchMedia(PHONE_LAYOUT_QUERY).matches;
   const room = covers ? Math.max(0, Math.ceil(window.innerHeight - box.top)) + ROOM_AIR_PX : 0;
+  publishPhoneRow(phoneRow);
   // While it covers something every look gives it again: a box a route mounted since gets it too
   // (only a box whose value differs is written).
   if (room === publishedRoom && room === 0) return;
@@ -281,6 +293,16 @@ export function cornerStackElement(): HTMLDivElement {
     // While it holds anything, look again twice a second: the notification center comes and goes,
     // a page's list of approvals scrolls into sight (a few reads, no layout writes).
     window.setInterval(() => { if (stack && stack.childElementCount > 0) sync(); }, 500);
+    // A dialog or a viewer opens as a child of <body>, by a key or by itself as often as by a
+    // press: the stack looks in the frame that draws it, so the kinds that wait under a mask
+    // (over-mask) are never drawn over it first. The body's own children only, no subtree.
+    if (typeof MutationObserver !== 'undefined') {
+      let asked = 0;
+      new MutationObserver(() => {
+        if (asked || !stack || stack.childElementCount === 0) return;
+        asked = requestAnimationFrame(() => { asked = 0; sync(); });
+      }).observe(document.body, { childList: true });
+    }
   }
   // The room it publishes follows its own size on the next frame, the last notice leaving (height
   // 0) too. Never inside the observer's callback: publishRoom toggles is-overfull, which changes
@@ -304,6 +326,9 @@ export function CornerSlot({ order, className, children }: { order: number; clas
   const routeShown = useContext(RouteShownContext) !== false;
   // A kind coming or going changes what the stack counts (crowded): every render looks again.
   useLayoutEffect(() => { sync(); });
+  // Gone: once its element has left the page, in the same task, so the room it took (the phone's
+  // row of the voice card) goes in the frame it leaves in, not one frame after.
+  useLayoutEffect(() => () => { queueMicrotask(sync); }, []);
   if (!routeShown) return null;
   return createPortal(
     <div className={className ? `corner-slot ${className}` : 'corner-slot'} style={{ order }}>{children}</div>,

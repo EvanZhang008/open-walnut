@@ -37,7 +37,7 @@ export function useVoiceElsewhere(
 ): (el: HTMLElement | null) => void {
   const [id] = useState(voiceElsewhere.newId);
   // Made without a listener or an observer (a draw may be thrown away): those start when it is armed.
-  const [keys] = useState(() => watchVoiceKeys((seen) => voiceElsewhere.keys(id, seen)));
+  const [keys] = useState(() => watchVoiceKeys((seen, underNotice) => voiceElsewhere.keys(id, seen, underNotice)));
   const { open, stop } = voice;
   const phase = voice.state?.phase ?? null;
   const word = open ? voiceStatusWord(voice) : '';
@@ -70,6 +70,7 @@ export function useVoiceElsewhere(
       focusKeys: keys.focusClose,
       released: () => keys.arm(false),
       forget: keys.forget,
+      panel: () => way.current.panel?.current ?? null,
       bring: () => {
         way.current.showChat?.();
         // Opening a column asks every sheet to give way itself (utils/open-session.ts). Here only

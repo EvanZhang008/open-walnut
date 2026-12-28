@@ -170,6 +170,38 @@ describe('one notification system', () => {
     expect(css).toMatch(/html \.wn-notice\.wn-notice \{[^}]*border-radius: var\(--radius-notice\)/);
     expect(css).not.toMatch(/border-(?:left|right)\s*:/);
   });
+
+  // 2026-12-28: the card that says voice is on had a ground of its own in its own sheet, and no
+  // short form: it took 108px of a phone's screen and lay over the lower left of a large dialog.
+  it('a notice that stays has its two forms from the card: an opaque ground, and one row of about 40px', () => {
+    const card = read('web/src/components/common/NoticeCard.tsx');
+    expect(card).toMatch(/\n {2}opaque\?: boolean;/);
+    expect(card).toMatch(/\n {2}row\?: boolean;/);
+    expect(card).toContain("p.opaque && 'is-opaque', p.row && 'is-row'");
+    // The row: no avatar, the status as a dot before the title and its word after it.
+    expect(card).toContain('{p.avatar && !p.row && <NoticeAvatar spec={p.avatar} />}');
+    expect(card).toMatch(/\{p\.row \? \([\s\S]{0,160}<span className="wn-notice-top">\s*<NoticeStatus tone=\{p\.status\?\.tone \?\? 'muted'\}[^\n]*\/>\s*\{who\}\s*\{p\.status\?\.text !== undefined && <span className="wn-notice-row-word">\{p\.status\.text\}<\/span>\}/);
+    const css = read('web/src/styles/notice-card.css');
+    const row = /\nhtml \.wn-notice\.wn-notice\.is-row \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(row).toMatch(/display: flex;/);
+    expect(row).toMatch(/min-height: 40px;/);
+    expect(row).toMatch(/width: fit-content;\s*max-width: 100%;/);
+    // What it is about gives way first, then the status's word; the title and the keys never do.
+    expect(css).toMatch(/\.wn-notice\.is-row \.wn-notice-who \{ flex: none; \}/);
+    expect(card).toContain("className={cx('wn-notice-line', p.row && (p.wrapTitle ? 'is-wrap wn-title' : 'wn-meta'), p.parts?.line)}");
+    expect(css).toMatch(/\.wn-notice\.is-row \.wn-notice-line\.wn-meta \{[^}]*flex: 0 100 auto;[^}]*text-overflow: ellipsis;/);
+    // What tells this row from the next is never cut: a line of its own where the row is narrow.
+    expect(css).toMatch(/\.wn-notice\.is-row \.wn-notice-text \{[^}]*flex-wrap: wrap;/);
+    expect(css).not.toMatch(/\.wn-notice\.is-row \.wn-notice-line(?:\.is-wrap)? \{[^}]*(?:nowrap|text-overflow|display: none)/);
+    expect(css).toMatch(/\.wn-notice\.is-row > \.wn-notice-body \{[^}]*flex: none;/);
+    // On the phone it spans the stack under a light shadow, not the card's own.
+    expect(css).toMatch(/@media \(max-width: 768px\), \(pointer: coarse\) and \(max-height: 500px\) \{\s*html \.wn-notice\.wn-notice\.is-row \{ width: 100%; box-shadow: inset 0 1px 0 var\(--glass-frost-highlight\), var\(--shadow-md\); \}/);
+    // The voice card takes both from the card, and draws its row on the phone and over a mask.
+    const voice = read('web/src/components/sessions/VoiceElsewhereCard.tsx');
+    expect(voice).toContain('const row = phone || overMask;');
+    expect(voice).toMatch(/\n {4}opaque: true,\n {4}row,\n/);
+    expect(read('web/src/styles/voice-conversation.css')).not.toMatch(/box-shadow:[^;]*frost|backdrop-filter|\.voice-elsewhere\s*\{/);
+  });
   // 2026-11-22 review of the notification center: once titles stopped being cut, a row showed its
   // whole technical paragraph too, and the panel held one or two notifications. The title stays
   // whole; the text is a body: a few lines in the list, and the row's own Details opens every word.

@@ -89,8 +89,12 @@
    no list elsewhere says so. It alone stays; the other kinds wait as before, taking no room. */
 /* Under the approval dialog too (approvals.css hides the whole stack while it is open): three
    classes here against its two, so this holds whichever sheet loads first. */
-.corner-stack.keeps-voice:is(.is-tucked, .under-drawer, .approval-dialog-open) { visibility: visible; }
-.corner-stack.keeps-voice:is(.is-tucked, .under-drawer, .approval-dialog-open) > .corner-slot:not(.corner-slot-voice) { display: none; }
+/* And over any other mask (corner-stack.tsx over-mask: a dialog's scrim, a viewer, a sheet): the
+   stack stands over the covers for the voice card's sake alone. A card that waits for an answer
+   or a toast drawn there lay over a confirm dialog's own keys and could be pressed past a modal
+   dialog (2026-12-28), so those wait as they always did under a mask. */
+.corner-stack.keeps-voice:is(.is-tucked, .under-drawer, .approval-dialog-open, .over-mask) { visibility: visible; }
+.corner-stack.keeps-voice:is(.is-tucked, .under-drawer, .approval-dialog-open, .over-mask) > .corner-slot:not(.corner-slot-voice) { display: none; }
 
 /* Beside the open notification center, which lists the same toasts: only the rest stays. */
 .corner-stack.beside-center .corner-slot-toasts { display: none; }

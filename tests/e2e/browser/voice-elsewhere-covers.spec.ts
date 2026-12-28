@@ -2,13 +2,16 @@
  * The card that says voice is on against what covers the page (VoiceElsewhereCard.tsx). A microphone
  * is open while it is up, so the person must always be able to read it and reach "Turn off voice":
  *
- *   1. a card that waits for an answer, lying over the voice keys, brings the voice card too;
- *   2. a dialog's mask does not dim it, and its keys take the press;
+ *   1. a card that waits for an answer, lying over the voice keys, brings the voice card too (with
+ *      no way back to draw: the session is in front);
+ *   2. a dialog's mask does not dim it, and its keys take the press: Back closes the dialog;
  *   3. the picture viewer and a mail attachment opened in Walnut do not paint over it;
  *   4. in a 390px window it is a row of its own under the top bar: the page and the notification
  *      center start below it.
+ * Over a mask it is its one row (2026-12-28: the card lay over the lower left of a large dialog).
  *
- * 2026-12-27: each of the four was the other way. The fakes are the voice card spec's own
+ * 2026-12-27: each of the four was the other way. The phone's covers and layers are in
+ * voice-elsewhere-phone.spec.ts, the other notices of the corner in voice-elsewhere-notices.spec.ts. The fakes are the voice card spec's own
  * (voice-elsewhere-helpers.ts); the mail attachment is read on the mail specs' own fixture server.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -18,8 +21,8 @@ import { dropFakes } from './route-teardown'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import {
-  BESIDE, boxOf, card, caughtByCard, columnOf, expectGreyed, expectInFront, expectOn, expectOverCovers, expectPressable, expectWhole, go, keysInFront,
-  openSession, openVoice, SHOTS, underCard, waitingCards, watchCardAndKeys,
+  bar, BESIDE, boxOf, card, caughtByCard, columnOf, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectWhole, go, keysInFront,
+  openSession, openVoice, SHOTS, TITLE, underCard, waitingCards, watchCardAndKeys,
 } from './voice-elsewhere-helpers'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the synthetic mic needs MediaRecorder')
@@ -51,7 +54,8 @@ test('a card that waits for an answer over the voice keys brings the voice card,
   expect(await keysInFront(page), 'the waiting card lies over the voice keys').toBe(false)
 
   const watch = await watchCardAndKeys(page)
-  await expectOn(page, 'Listening')
+  // Its session is in front, under that card alone: there is nowhere to go back to, so no such key.
+  await expectOn(page, 'Listening', TITLE, { back: false })
   await expectWhole(page)
   await expectPressable(page)
   await expect(waitingCard).toBeVisible()
@@ -70,43 +74,55 @@ test('a card that waits for an answer over the voice keys brings the voice card,
   await expect(columnOf(page).getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
 })
 
-test('a dialog open over the session: the voice card is drawn over its mask, and its keys take the press', async ({ page }) => {
+test('a dialog open over the session: the voice card is one row over its mask, Back closes the dialog, and Turn off takes the press', async ({ page }) => {
   test.setTimeout(90_000)
   await openSession(page)
   await openVoice(page)
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await page.keyboard.press('?')
   const help = page.locator('.shortcuts-help')
-  await expect(help).toBeVisible()
-  await expectOn(page, 'Listening')
+  const openHelp = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('?')
+    await expect(help).toBeVisible()
+    await expectOnRow(page, 'Listening')
+  }
+  await openHelp()
   await expectWhole(page)
   await expectOverCovers(page)
   await expectPressable(page)
   // The dialog is still the dialog: over the page, and its own close key takes a press.
   await help.getByRole('button', { name: 'Close keyboard shortcuts' }).click({ trial: true, timeout: 5_000 })
-  await page.screenshot({ path: `${SHOTS}/cover-dialog.png` })
-  // The press lands: voice is turned off from the card, which greys where it stands, the dialog still open.
+  await page.screenshot({ path: `${SHOTS}/r2-desktop-dialog.png` })
+  // Back, pressed for real: the dialog closes, and the session is in front with voice as it was.
+  await page.getByTestId('voice-elsewhere-back').click()
+  await expect(help).toHaveCount(0)
+  await expect(card(page)).toHaveCount(0)
+  await expectInFront(page)
+  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
+
+  // Turn off, pressed for real: the row greys where it stands, the dialog still open.
+  await openHelp()
   const at = await boxOf(card(page))
   await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyed(page)
+  await expectGreyedRow(page)
   await expectOverCovers(page)
-  expect(await boxOf(card(page))).toEqual(at)
+  const greyed = await boxOf(card(page))
+  expect({ x: greyed.x, y: greyed.y, h: greyed.h }).toEqual({ x: at.x, y: at.y, h: at.h })
   await expect(help).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(help).toHaveCount(0)
   await expect(card(page)).toHaveCount(0)
 })
 
-test('a picture shown large over the session: the voice card stands over the viewer', async ({ page }) => {
+test('a picture shown large over the session: the voice card stands over the viewer, and Back closes it', async ({ page }) => {
   test.setTimeout(90_000)
   await openSession(page, { picture: true })
   await openVoice(page)
   const picture = columnOf(page).locator('img[data-lightbox-src]').first()
   await expect(picture).toBeVisible({ timeout: 20_000 })
-  await picture.click()
   const viewer = page.locator('.lightbox-overlay')
+  await picture.click()
   await expect(viewer).toBeVisible()
-  await expectOn(page, 'Listening')
+  await expectOnRow(page, 'Listening')
   await expectWhole(page)
   await expectOverCovers(page)
   await expectPressable(page)
@@ -116,6 +132,15 @@ test('a picture shown large over the session: the voice card stands over the vie
   await expect(viewer).toHaveCount(0)
   await expect(card(page)).toHaveCount(0)
   await expectInFront(page)
+  // Open again, and Back pressed for real: the viewer closes and the session is in front.
+  await picture.click()
+  await expect(viewer).toBeVisible()
+  await expectOnRow(page, 'Listening')
+  await page.getByTestId('voice-elsewhere-back').click()
+  await expect(viewer).toHaveCount(0)
+  await expect(card(page)).toHaveCount(0)
+  await expectInFront(page)
+  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
 })
 
 test('a 390px window: the page and the notification center start below the card, and come back up when it goes', async ({ page }) => {
@@ -149,7 +174,7 @@ test('a 390px window: the page and the notification center start below the card,
 
   // Turned off, the card greys in the same row; cleared, its row goes and the page starts under the bar again.
   await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyed(page)
+  await expectGreyedRow(page)
   expect(await boxOf(card(page))).toEqual(row)
   await page.getByTestId('voice-elsewhere-dismiss').click()
   await expect(card(page)).toHaveCount(0)
@@ -197,7 +222,7 @@ test.describe('a mail attachment opened in Walnut', () => {
     await expect(viewer).toBeVisible()
     await expect(viewer).toHaveAttribute('data-kind', 'image')
     await expect(viewer.locator('img').first()).toBeVisible({ timeout: 30_000 })
-    await expectOn(page, 'Listening')
+    await expectOnRow(page, 'Listening')
     await expectWhole(page)
     await expectOverCovers(page)
     await expectPressable(page)
@@ -206,5 +231,19 @@ test.describe('a mail attachment opened in Walnut', () => {
     await page.keyboard.press('Escape')
     await expect(viewer).toHaveCount(0)
     await expectOn(page, 'Listening')
+
+    // Opened again, in a 390px window: the viewer's own bar and its close key start below the card's row.
+    await page.locator(`[data-testid="mail-attachment"][data-attachment-id="${PICTURE}"]`).click()
+    await expect(viewer.locator('img').first()).toBeVisible({ timeout: 30_000 })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(viewer).toBeVisible()
+    await expectOnRow(page, 'Listening')
+    expect(await underCard(page), 'nothing of the viewer under the card').toEqual([])
+    await expectPressable(page)
+    await page.screenshot({ path: `${SHOTS}/r2-phone-mail-viewer.png` })
+    // Its own close key takes the press; the row stays, the session's page being away.
+    await viewer.getByTestId('mail-attachment-close').click()
+    await expect(viewer).toHaveCount(0)
+    await expectOnRow(page, 'Listening')
   })
 })
