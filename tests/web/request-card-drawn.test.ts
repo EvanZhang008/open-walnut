@@ -119,7 +119,8 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     expect(said.split('ok, thanks').length - 1, said).toBe(1)
     expect(said).not.toContain('No reply')
     expect(said).toMatch(/What shade do the ferns get\?.*Acknowledged \u00b7 1.*ok, thanks.*Both stand in pots at the nursery\./)
-    expect(host.querySelector('[data-testid="org-thread-said-before"]')?.textContent, said).toContain('ok, thanks')
+    // All of it in the one Request, the decision among it.
+    expect([...host.querySelectorAll('[data-request]')].filter((el) => el.textContent!.includes('ok, thanks') && el.querySelector('.is-decision')), said).toHaveLength(1)
   })
 
   // 2026-12-25: a letter's card showed two choices alone, its words folded away as acknowledged.

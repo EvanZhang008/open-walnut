@@ -342,7 +342,7 @@ it.each([false, true].flatMap((decides) => Array.from({ length: 4 }, (_, i) => (
     walked++
     const waits = (await served() as unknown as { state: string }).state === 'needs'
     if (waits) asking++
-    if (host.querySelector('[data-testid="org-thread-said-before"]') && keys(host.querySelector('[data-testid="org-thread-said-before"]')!).length) over++
+    if ([...host.querySelectorAll('[data-request]')].some((el) => el.querySelector('.is-decision') && keys(el).length)) over++
     const says = () => `thread ${i + 1}: ${JSON.stringify(sent)} ${words(host)}`
     for (let n = Math.floor(random() * single().length); n > 0 && single().length > 1; n--) {
       await click(single()[Math.floor(random() * single().length)]!)
