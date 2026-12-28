@@ -373,6 +373,17 @@ function main() {
   own('the turn of the iOS app\'s tests', () => iosTurn(head, dryRun, own))
 }
 
+/**
+ * A red run stays red whatever its last leg says, and each try waits for a Mac, up to about an hour (the iOS app's, several),
+ * while it holds the next run (2026-12-28, CI run 52184752829: attempt 3, for one leg). With a newer head on main the leg is
+ * left: that head runs every leg, this one too.
+ */
+function leftForHead(run, plan, head, name) {
+  if (!plan?.ranRed || run.conclusion === 'success' || run.head_sha === head) return false
+  console.log(`${name} run ${run.id} of main: ${plan.names.join(', ')} is not run again: the run is red anyway, and main has a newer head to test`)
+  return true
+}
+
 /** What follows the runs of main, a leg that got no machine, then the next run of CI. */
 function ciTurn(head, dryRun, own) {
   const walked = lastRuns(head)
@@ -385,12 +396,7 @@ function ciTurn(head, dryRun, own) {
   // run may be going again all the same. (2026-12-03: the jobs list of CI run 47072312819 answered
   // HTTP 502 every time, and every ask stopped here, so main's new head got no run.)
   const plan = own(`reading the legs of CI run ${ended?.id}`, () => retryPlan(ended), null)
-  // A red run stays red whatever its last leg says, and each try waits for a Mac, up to about
-  // an hour, while it holds the next run (2026-12-28, CI run 52184752829: attempt 3, for one leg).
-  // Main's newer head runs every leg, that one too.
-  const leave = plan?.ranRed && ended.head_sha !== head
-  if (leave) console.log(`CI run ${ended.id} of main: ${plan.names.join(', ')} is not run again: the run is red anyway, and main has a newer head to test`)
-  else if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
+  if (!leftForHead(ended, plan, head, 'CI') && own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
   const verdict = decide({ head, runs })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
@@ -411,7 +417,7 @@ function iosTurn(head, dryRun, own) {
   // Read even when the run passed: a UI leg may fail without failing it (continue-on-error), so
   // one that never got a Mac may leave it green.
   const plan = own(`reading the legs of iOS app run ${ended?.id}`, () => (ended ? iosRetryPlan(legsOf(ended), ended.run_attempt ?? 1) : null), null)
-  if (own(`running a leg of iOS app run ${ended?.id} again`, () => retry(ended, plan, dryRun, 'iOS app'), true)) return
+  if (!leftForHead(ended, plan, head, 'iOS app') && own(`running a leg of iOS app run ${ended?.id} again`, () => retry(ended, plan, dryRun, 'iOS app'), true)) return
   // Cancelled with its last attempt used is GitHub short of Macs five times over: the head had its
   // run, and another would meet the same. `decide` runs a head again only for a cancel before that.
   const spent = (r) => r.conclusion === 'cancelled' && (r.run_attempt ?? 1) >= MAX_ATTEMPT

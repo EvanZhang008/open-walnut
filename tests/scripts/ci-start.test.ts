@@ -623,6 +623,18 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       })
     })
 
+    it('leaves a UI leg that got no Mac when the run is red anyway and main has a newer head: that head runs at once', () => {
+      // 2026-12-28, iOS app run 52192511816: the unit leg red, four UI legs with no Mac.
+      const red = run(70, OLD, 'completed', { conclusion: 'failure' })
+      const unit = { id: 2, name: 'iOS app (unit)', conclusion: 'failure', runner_name: 'GitHub Actions 2', steps: [{ name: 'Set up job', conclusion: 'success' }] }
+      withState({ head: HEAD, chain: [HEAD, OLD], bySha: ciGoing, lists: { 'ios-app.yml': [red] }, jobs: { 70: [unit, starved, { ...starved, id: 13, name: 'iOS app (ui 8/9)' }] }, iosDispatched: freshIos() }, (go, calls) => {
+        const r = go()
+        expect(r.code, r.out).toBe(0)
+        expect(iosPosts(calls())).toEqual(['-X POST repos/{owner}/{repo}/actions/workflows/ios-app.yml/dispatches -f ref=main'])
+        expect(r.out).toContain('is not run again: the run is red anyway')
+      })
+    })
+
     it('never runs a starved build again once a leg ran: GitHub would run every passed leg with it', () => {
       const passed = (id: number, name: string) => ({ id, name, conclusion: 'success', runner_name: `GitHub Actions ${id}`, steps: [{ name: 'Set up job', conclusion: 'success' }] })
       const never = (id: number, name: string) => ({ ...starved, id, name })
