@@ -26,9 +26,9 @@ import { useFloatAboveComposer } from './update-notice-float';
 /** "Walnut updated to X" goes by itself once this window has been looked at this long. */
 const UPDATED_NOTICE_MS = 2 * 60_000;
 
-function RefreshIcon() {
+function RefreshIcon({ ask }: { ask?: boolean }) {
   return (
-    <svg className="stale-build-pill-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+    <svg className={`stale-build-pill-icon${ask ? ' is-ask' : ''}`} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
       fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.75" />
       <path d="M13.3 2.6v2.9h-2.9" />
@@ -100,6 +100,12 @@ export function StaleBuildPill() {
   // Work under way (the server installing or restarting, a download, a restart on its way):
   // the icon spins, the one sign of it the collapsed rail's bare key shows.
   const working = pending || (kind === 'server' && server!.working);
+  // A step to click: the collapsed rail shows its word under the icon and, on a second line,
+  // what the click is for ("Reload / to update"). "How to update" fills both lines by itself.
+  const ask = !noAction && !pending;
+  const railWhy = !ask || (kind === 'server' && server!.action === 'how') ? undefined
+    : kind === 'release' && shellAction !== 'install' ? 'update'
+    : kind === 'server' && server!.stage === 'available' ? 'Walnut' : 'to update';
 
   useEffect(() => {
     setState(getStaleBuild());
@@ -230,7 +236,7 @@ export function StaleBuildPill() {
 
   return <>
     {visible && createPortal(
-      <div ref={setPillEl} className={`stale-build-pill${docked ? ' is-docked' : ''}${inRail ? ' is-rail' : ''}`} role="status" aria-live="polite"
+      <div ref={setPillEl} className={`stale-build-pill${docked ? ' is-docked' : ''}${inRail ? ' is-rail' : ''}${ask ? ' is-ask' : ''}`} role="status" aria-live="polite"
         data-served={state?.served} data-running={state?.running} data-update-kind={kind ?? undefined} data-status={dataStatus}
         {...(inRail ? railHandlers : null)}>
         <span className="stale-build-pill-text" title={headingTitle ?? (noAction ? tooltip : undefined)}>{heading}</span>
@@ -244,7 +250,7 @@ export function StaleBuildPill() {
             <span className="stale-build-pill-sep" aria-hidden="true">·</span>
             <button ref={setActionEl} type="button" className={`stale-build-pill-action${working ? ' is-working' : ''}`} data-testid="walnut-update-action" data-status={dataStatus} onClick={() => { void onAction(); }} aria-disabled={pending || undefined}
               title={tooltip} data-rail-dismiss={inRail && !pending ? laterLabel : undefined}>
-              <RefreshIcon /><span className="stale-build-pill-label">{label}</span>
+              <RefreshIcon ask={ask} /><span className="stale-build-pill-label" data-rail-why={railWhy}>{label}</span>
             </button>
           </>}
         {/* Its × is Later (or Dismiss for the "updated" note): the label says which. */}

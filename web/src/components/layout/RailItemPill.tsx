@@ -28,7 +28,7 @@ const NON_ICON = '.sidebar-label, .notification-badge-dot, .notification-badge-c
 
 interface Placement {
   left: number; top: number; width: number; height: number; inset: number;
-  iconW: number; iconH: number; fontSize: string; tone: string;
+  iconW: number; iconH: number; fontSize: string; radius: string; tone: string;
 }
 
 function measure(row: HTMLElement): Placement {
@@ -41,7 +41,8 @@ function measure(row: HTMLElement): Placement {
     inset: iconBox ? iconBox.left - box.left : 10,
     iconW: iconBox?.width ?? 18, iconH: iconBox?.height ?? 18,
     // Home's toggles are a size smaller; a status ring takes its colour from its row.
-    fontSize: style.fontSize, tone: style.getPropertyValue('--status-tone').trim(),
+    // The update notice's tile is no circle: the pill takes its row's corners, or they show past its own.
+    fontSize: style.fontSize, radius: style.borderRadius, tone: style.getPropertyValue('--status-tone').trim(),
   };
 }
 
@@ -148,7 +149,7 @@ export function RailItemPill({ item, grow, handlers, onGone }: {
       data-testid="rail-item-pill"
       style={{
         left: place.left, top: place.top, height: place.height, minWidth: place.width,
-        paddingLeft: place.inset, fontSize: place.fontSize,
+        paddingLeft: place.inset, fontSize: place.fontSize, borderRadius: place.radius,
         ['--rail-pill-from' as string]: `${place.width}px`,
         ...(place.tone ? { ['--status-tone' as string]: place.tone } : {}),
       }}

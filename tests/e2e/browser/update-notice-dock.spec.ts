@@ -56,6 +56,22 @@ async function expectHitWhereDrawn(page: Page, button: Locator, over?: Locator, 
   }
 }
 
+/** The collapsed rail's words as drawn: how many lines, and whether any of them passes the tile or the rail. */
+async function railWords(page: Page) {
+  return page.locator('.stale-build-pill-label').evaluate((el) => {
+    const tile = el.closest('.stale-build-pill-action')!.getBoundingClientRect()
+    const rail = el.closest('#primary-sidebar')!.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    const why = getComputedStyle(el, '::after').content
+    return {
+      word: el.textContent, why: why === 'none' ? null : why.replace(/^"|"$/g, ''),
+      lines: Math.round(box.height / parseFloat(getComputedStyle(el).lineHeight)),
+      cut: el.scrollWidth > Math.ceil(box.width) || box.width < 20
+        || box.left < tile.left || box.right > tile.right || tile.left < rail.left || tile.right > rail.right,
+    }
+  })
+}
+
 /** The notice is in the rail: nothing of the page sits under it. */
 async function expectDockedInRail(page: Page): Promise<void> {
   await expect(page.locator('.sidebar .sidebar-update-dock > .stale-build-pill.is-docked')).toHaveCount(1)
@@ -70,34 +86,51 @@ async function expectDockedInRail(page: Page): Promise<void> {
   expect(box.y).toBeGreaterThan(page.viewportSize()!.height / 2)
 }
 
-test('the notice docks in the collapsed rail and in the open sidebar, and both buttons take the click where they are drawn', async ({ page }) => {
+test('the collapsed rail says in words what the click does, inside its own column, and the click does it', async ({ page }) => {
   const bodies: unknown[] = []
   await page.route('**/api/system/desktop-update/restart', r => { bodies.push(r.request().postDataJSON()); return r.fulfill({ status: 202, json: { accepted: true } }) })
   await loadApp(page)
   await expect(action(page)).toHaveText('Restart')
   await expectDockedInRail(page)
   await expect(page.locator('.sidebar.collapsed')).toHaveCount(1)
-  // One of the rail's keys (2026-11-23, the user: "the reload is too big, not same style"):
-  // the bell's size and column, the glyph alone, no frame and no corner ×.
-  const key = (await action(page).boundingBox())!
+  // A step to click says what the click does (2026-12-28, the user kept working in an old page:
+  // the bare grey glyph was never noticed): the glyph on the accent fill, two lines of words
+  // under it, on the bell's column, no frame and no corner ×.
+  expect(await railWords(page)).toEqual({ word: 'Restart', why: 'to update', lines: 2, cut: false })
+  const tile = (await action(page).boundingBox())!
   const bell = (await page.locator('.sidebar-notification-btn').boundingBox())!
-  expect(Math.abs(key.width - bell.width)).toBeLessThanOrEqual(0.5)
-  expect(Math.abs(key.height - bell.height)).toBeLessThanOrEqual(0.5)
-  expect(Math.abs(key.x + key.width / 2 - (bell.x + bell.width / 2)), JSON.stringify({ key, bell })).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(tile.x + tile.width / 2 - (bell.x + bell.width / 2)), JSON.stringify({ tile, bell })).toBeLessThanOrEqual(0.5)
+  expect(await page.locator('.stale-build-pill-icon').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
   expect(await pill(page).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px')
   expect(await later(page).evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
-  // The key is a circle: its square's corners are not part of it.
-  await expectHitWhereDrawn(page, action(page), undefined, [0.3, 0.5, 0.7])
+  await expectHitWhereDrawn(page, action(page))
   // Hovering names it and offers its ×, like every rail item.
   await peekUpdateNotice(page)
-  await expect(page.getByTestId('rail-item-pill')).toContainText('Restart')
+  const peek = page.getByTestId('rail-item-pill')
+  await expect(peek).toContainText('Restart')
+  // It lies over the whole tile, corners too, so the words are never on screen twice.
+  expect(await peek.evaluate((el) => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.height, getComputedStyle(el).borderRadius] }))
+    .toEqual([tile.x, tile.y, tile.height, await action(page).evaluate((el) => getComputedStyle(el).borderRadius)])
   await expect(page.getByTestId('rail-item-pill-dismiss')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/rail-peek-${test.info().project.name}.png` })
   await page.mouse.move(700, 300)
   await expect(page.getByTestId('rail-item-pill')).toHaveCount(0)
   await page.locator('.sidebar').screenshot({ path: `${SHOTS}/rail-collapsed-${test.info().project.name}.png` })
   await page.screenshot({ path: `${SHOTS}/home-collapsed-${test.info().project.name}.png` })
+  // A click on the words is a click on the step.
+  await page.mouse.click(tile.x + tile.width / 2, tile.y + tile.height - 8)
+  await expect.poll(() => bodies).toEqual([{ token: '12:old:new', force: false }])
+  // It is on its way now: nothing to click, so the bare turning key is back.
+  await expect(action(page)).toHaveText('Restarting…')
+  const key = (await action(page).boundingBox())!
+  expect([key.width, key.height]).toEqual([bell.width, bell.height])
+})
 
+test('the open sidebar shows the notice as one row, and both its buttons take the click where they are drawn', async ({ page }) => {
+  const bodies: unknown[] = []
+  await page.route('**/api/system/desktop-update/restart', r => { bodies.push(r.request().postDataJSON()); return r.fulfill({ status: 202, json: { accepted: true } }) })
+  await loadApp(page)
+  await expect(action(page)).toHaveText('Restart')
   await page.locator('.sidebar-collapse-btn').click()
   await expect(page.locator('.sidebar.collapsed')).toHaveCount(0)
   await expect(page.locator('.stale-build-pill-text')).toBeVisible()
@@ -111,6 +144,29 @@ test('the notice docks in the collapsed rail and in the open sidebar, and both b
   await page.mouse.click(box.x + box.width / 2, box.y + 2)
   await expect.poll(() => bodies).toEqual([{ token: '12:old:new', force: false }])
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`the collapsed rail's words read in the ${theme} theme, fit for every step, and the page beside them does not move`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await loadApp(page)
+    await expect(action(page)).toHaveText('Restart')
+    await page.screenshot({ path: `${SHOTS}/rail-words-${theme}-${test.info().project.name}.png`, clip: { x: 0, y: 400, width: 420, height: 400 } })
+    // The longest words of the other steps, in the same tile.
+    for (const [word, why] of [['Reload', 'to update'], ['Update', 'Walnut'], ['Download', 'update'], ['Try again', 'to update'], ['How to update', null]] as const) {
+      await page.locator('.stale-build-pill-label').evaluate((el, [word, why]) => {
+        el.firstChild!.nodeValue = word
+        if (why) el.setAttribute('data-rail-why', why); else el.removeAttribute('data-rail-why')
+      }, [word, why] as const)
+      expect(await railWords(page)).toEqual({ word, why, lines: 2, cut: false })
+    }
+    // The page's column stands where it stands with no notice at all.
+    const main = () => page.locator('.main-content').boundingBox()
+    const withNotice = await main()
+    await dismissUpdateNotice(page)
+    await expect(pill(page)).toHaveCount(0)
+    expect(await main()).toEqual(withNotice)
+  })
+}
 
 test('× keeps the notice away for 30 minutes through a reload, another window and a newer update, then shows a newer one only', async ({ page }) => {
   await page.clock.install()

@@ -26852,7 +26852,8 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
 }
 
 /* The collapsed rail: the same 36 px round key as every icon in it (home-navigation.css),
-   the refresh glyph alone. Hovering it peeks its name and its × like any rail item
+   the refresh glyph alone, while there is nothing to click; a step to click adds its words
+   (.is-ask, below). Hovering it peeks its name and its × like any rail item
    (RailItemPill); the × itself shows here only for the keyboard. */
 .sidebar.collapsed .stale-build-pill.is-rail {
   flex-direction: column;
@@ -26893,6 +26894,47 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
 }
 
 .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-icon { display: block; }
+
+/* A step to click says what the click does, in words (2026-12-28, the user kept working in an old
+   page: a bare grey glyph was never noticed). The glyph sits on the accent fill, and under it are
+   the step's word and what it is for (data-rail-why). It spreads over the rail's own side padding
+   and no further, so it stays in the rail's column. */
+.sidebar.collapsed .stale-build-pill.is-rail.is-ask { width: auto; margin: 0 -7px 6px; }
+.sidebar.collapsed .stale-build-pill.is-rail.is-ask .stale-build-pill-action {
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  height: auto;
+  padding: 4px 0;
+  border-radius: var(--radius-sm); /* shape: an icon over two lines of words is a tile, not a key */
+  color: var(--accent-text);
+}
+.sidebar.collapsed .stale-build-pill.is-rail.is-ask .stale-build-pill-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  text-align: center;
+  text-decoration: none;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
+}
+.sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-label[data-rail-why]::after {
+  content: attr(data-rail-why);
+  display: block;
+}
+/* Not scoped to the rail: the peek's copy of the glyph (RailItemPill) wears it too. */
+.stale-build-pill-icon.is-ask {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
 .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-action.is-status { display: flex; }
 .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-action.is-status:hover { background: none; }
 /* Installing or restarting: the icon turns, so the wait reads as work under way. */
@@ -26918,6 +26960,8 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
   opacity: 0;
   pointer-events: none;
 }
+/* In the wide tile's own corner: past it the rail would scroll sideways. */
+.sidebar.collapsed .stale-build-pill.is-rail.is-ask .stale-build-pill-later { top: 0; right: 0; }
 .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-later:focus-visible { opacity: 1; pointer-events: auto; }
 .sidebar.collapsed .stale-build-pill.is-rail .stale-build-pill-later svg { width: 10px; height: 10px; }
 
