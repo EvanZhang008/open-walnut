@@ -1200,11 +1200,12 @@ function foldHolders(facts: StatusFacts, targets: readonly Task[], ids: Readonly
   return [...out.values()];
 }
 
-/** A task's own word on sameness (FOR_USER_ASK_SAME), only while its shown ask is that report's. */
+/** A task's own word on sameness (FOR_USER_ASK_SAME), only while its shown ask is that report's, of its latest turn or not
+ *  (a status keeps the time of the report it shows): never on what it left for him at its close (heldAsk). */
 function declaredOf(t: Task | undefined): Pick<NonNullable<Task['status_report']>, 'same_as' | 'ask_distinct' | 'decision_owner'> | null {
   const r = t?.status_report;
-  if (!t || !r || t.user_status?.source !== 'session') return null;
-  return reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at }) ? r : null;
+  if (!t || !r || t.user_status?.source !== 'session' || t.user_status.heldAsk) return null;
+  return t.user_status.at === r.at || reportIsCurrent({ report: r, phaseChangedAt: t.phase_changed_at }) ? r : null;
 }
 
 /**
@@ -1341,12 +1342,14 @@ function shownStatusOf(
   const nodeAsks = task.org_role && facts.tasksById
     ? treeAround(task.id, boardOf(facts)).map(({ task: t }) => facts.tasksById!.get(t.id) ?? t).flatMap((t) => t.user_status?.state === 'needs' && t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')
       ? [{ id: t.id, title: t.title, ask: t.user_status.ask, ...(t.user_status.decision ? { decision: t.user_status.decision } : {}) }] : []) : asks;
-  const report = askingReportOf(input);
+  const asking = askingReportOf(input);
+  // What it left for him at its close (heldAsk) is no report's question: the place a report left its own to says nothing of it.
+  const report = derived.heldAsk ? null : asking;
   const card = report?.decision_owner?.thread ? report.decision_owner : undefined;
   const owned = explicitDecisionOwner(task, report, facts, true);
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
     cardPointer: !!card && !!facts.holderThreads?.has(card.taskId),
-    report,
+    report: report ?? (asking && { at: asking.at }),
     // A pointer found apart (sessions/owner-reask.ts): the fold it made is no evidence of anything.
     prev: task.status_report?.decision_owner?.apart ? null : task.user_status ?? null,
     decisionOwner: explicitDecisionOwner(task, report, facts),
@@ -1747,7 +1750,7 @@ async function derivePass(
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
       if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
-    } else if (pointed && prior?.sameAsk?.unread && !next.sameAsk && next.state === 'needs' && next.source === 'session') {
+    } else if (pointed && prior?.sameAsk?.unread && !next.sameAsk && next.state === 'needs' && next.source === 'session' && !next.heldAsk) {
       // The question it was kept behind ended before anybody read it: its own ask is his again, and it is told why.
       void import('./sessions/owner-reask.js').then((m) => m.tellEndedUnread(task.id, prior.sameAsk!)).catch(() => {});
     } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {

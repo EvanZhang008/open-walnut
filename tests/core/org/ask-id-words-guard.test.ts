@@ -24,6 +24,7 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'web/routes/org-threads-v1.ts#post /tasks/:id/threads': 'his reply names the ask his card showed (ThreadReply answers)',
   'core/sessions/turn-end-ask.ts#admitTurnEndAsk': 'a log line',
   'core/sessions/ask-answer.ts#decisionOfAsk': 'an answer to a task\'s ask names it',
+  'core/sessions/ask-withdraw.ts#withdrawAskAnswer': 'the record of an answer taken back keeps the id that answer had',
   'thread-requests-replies.ts#askOf': 'a request\'s reply event names the ask it shows',
   'thread-requests-replies.ts#sameAskRenamed': 'a request\'s reply that asks the card\'s own decision follows its id',
   'thread-requests.ts#derivedOf': 'a request\'s reply view names the ask it shows',

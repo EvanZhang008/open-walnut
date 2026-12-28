@@ -143,6 +143,7 @@ export async function withdrawAskAnswer(
   }
   const base = {
     key: answer.key, ask: answer.ask, text: answer.text, answeredBy: answer.by, answeredByTitle: answer.byTitle, answeredAt: answer.at,
+    ...(answer.askId ? { askId: answer.askId } : {}),
     by: caller ? caller.id : 'human', byTitle: caller ? caller.title : 'The user', at: new Date().toISOString(),
     ...(reason ? { reason } : {}),
   };

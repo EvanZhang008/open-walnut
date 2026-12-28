@@ -312,7 +312,7 @@ export interface SameAskFold {
 
 /** What a fold reads of the tasks around it. */
 export interface FoldContext {
-  /** This task's current report (its stamp, and its own word on sameness). */
+  /** The report whose ask is shown (its stamp, and its own word on sameness); its time alone when what is shown is no report's. */
   report?: Pick<StatusReport, 'at' | 'same_as' | 'ask_distinct' | 'decision_owner'> | null;
   /** The status it holds now (a fold it made before). */
   prev?: UserStatus | null;
@@ -396,6 +396,15 @@ function ranksFirst(a: { id: string; createdAt?: string }, b: { id: string; crea
 /** The report a fold is tied to: the ask's own report, else the source and the words. */
 function stampOf(status: UserStatus, report: FoldContext['report']): string {
   return status.source === 'session' && report?.at ? `report:${report.at}` : `${status.source ?? 'none'}:${askKey(status.ask)}`;
+}
+
+/**
+ * Whether the fold in `prev` was made for this report. A Walnut before 2026-12-28 read the report of an older turn
+ * as none and tied its fold to the words alone; the status it stored has that report's time (`at`) all the same.
+ */
+function madeFor(prev: UserStatus | null | undefined, status: UserStatus, report: FoldContext['report']): boolean {
+  const stamp = prev?.sameAsk?.stamp;
+  return stamp === stampOf(status, report) || (!!report?.at && prev?.at === report.at && stamp === stampOf(status, null));
 }
 
 /** Its wait in words, as every surface prints it after "Waiting on": what it is first, since a row
@@ -492,10 +501,11 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     // answer as answered for good).
     const takenAt = prev?.at ? Date.parse(ctx.withdrawnAt?.(prev.id, prev.ask) ?? '') : NaN;
     const takenBack = Number.isFinite(takenAt) && takenAt >= Date.parse(prev!.at);
-    if (prev && prev.key === key && prev.stamp === stamp && prev.at && (!prev.answered || takenBack) && ctx.stillAsks?.(prev.id, prev.ask, prev.decision)) {
+    const kept = !!prev?.at && prev.key === key && madeFor(ctx.prev, derived, own);
+    if (prev && kept && (!prev.answered || takenBack) && ctx.stillAsks?.(prev.id, prev.ask, prev.decision)) {
       const { answered: _answered, ...open } = prev;
       fold = open;
-    } else if (prev && prev.key === key && prev.stamp === stamp && prev.at) {
+    } else if (prev && kept) {
       // The answer reached that task: a person wrote to it, or a lead, VP or Main answered it there.
       const since = takenBack ? takenAt : Date.parse(prev.at);
       const reached = (...at: Array<string | null | undefined>) => at.some((v) => Date.parse(v ?? '') >= since);
@@ -570,6 +580,8 @@ export interface AskAnswerWithdrawal {
   answeredBy: string;
   answeredByTitle: string;
   answeredAt: string;
+  /** The decision that answer was to (AskAnswer.askId). Absent when it had none, or taken back by an older Walnut. */
+  askId?: string;
   /** Who took it back: a task id, or `human`, and the name the user reads. */
   by: string;
   byTitle: string;

@@ -83,4 +83,12 @@ describe('the place of a pointer to a task that was told he answered there', () 
     expect(toldAnswered(pointed(), tasks(withdrawn('2026-11-15T01:00:00.000Z')))).toBeDefined();
     expect(toldAnswered(pointed(), tasks(withdrawn('2026-11-15T03:00:00.000Z', { via: { id: 'c', title: 'c' } })))).toBeDefined();
   });
+  it('stays when the answer taken back is that of another question there: by the decision id where both carry one, else by the key of the pointed words', () => {
+    const LATER = '2026-11-15T03:00:00.000Z';
+    expect(toldAnswered(pointed(), tasks(withdrawn(LATER, { key: 'other' })))).toBeDefined();
+    expect(toldAnswered(pointed(), tasks(withdrawn(LATER, { askId: 'ask-cccc' })))).toBeDefined();
+    // The same decision, asked in other words since the pointer was set.
+    expect(toldAnswered(pointed(), tasks(withdrawn(LATER, { key: 'other', askId: 'ask-bbbb' })))).toBeUndefined();
+    expect(toldAnswered(pointed({ decisionId: undefined }), tasks(withdrawn(LATER, { askId: 'ask-bbbb' })))).toBeUndefined();
+  });
 });

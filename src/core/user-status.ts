@@ -1596,7 +1596,8 @@ function askStands(input: UserStatusInput, r: StatusReport | null): r is StatusR
 /**
  * The report whose ask the status raises: the latest turn's, else an older one whose ask still stands.
  * What that report says of its ask (the place it left it to, that it is the same decision or another)
- * holds exactly as long as the ask does, so whoever reads those reads them here, never by reportIsCurrent
+ * holds exactly as long as the ask does, so whoever reads those reads them here, never by reportIsCurrent alone
+ * (of another task: user-status-sync.ts declaredOf), and of that ask only, never of what a close left for him (heldAsk)
  * (2026-12-27: told his answer on the card it had left its question to, a task had a turn that wrote no
  * report; the ask stood, its pointer did not, and he was asked again what he had answered).
  */

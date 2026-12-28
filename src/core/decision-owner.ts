@@ -9,7 +9,7 @@
 import { threadsOnNow } from './org/keeps-threads.js';
 import type { Task } from './types.js';
 import type { StatusReport, UserStatus } from './user-status.js';
-import { askKey, FOLDABLE_SOURCES } from './same-ask.js';
+import { askKey, FOLDABLE_SOURCES, type AskAnswerWithdrawal } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
@@ -208,13 +208,15 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
  * The place of a pointer that names a task, once this task was told that he answered there (sessions/owner-reask.ts
  * tellOwnerAnswered; an end that is no answer is marked `apart`). A card and a letter keep his answer themselves; what a
  * task asked goes with its next report, and the fold that remembered the answer goes with the first turn that runs here.
- * Not once an answer given there was taken back after that. No word of that task: only what this one asked. Pure.
+ * Not once the answer to that question was taken back there after that: found by its decision id, else by the key the
+ * pointer finds it by; one to another question of that task is no word on this one. Only what this one asked is told. Pure.
  */
 export function toldAnswered(report: StatusReport | null | undefined, byId: ReadonlyMap<string, Task> | undefined): PointedAsk | undefined {
   const ref = report?.decision_owner, told = ref?.told_at;
   if (!isTaskPointer(ref) || !told || ref.apart || !report?.ask) return undefined;
   const owner = byId?.get(ref.taskId);
-  if (owner?.asks_withdrawn?.some((w) => !w.via && w.at > told)) return undefined;
+  const toThis = (w: AskAnswerWithdrawal): boolean => (ref.decisionId && w.askId ? w.askId === ref.decisionId : w.key === ref.askKey);
+  if (owner?.asks_withdrawn?.some((w) => !w.via && w.at > told && toThis(w))) return undefined;
   return { id: ref.taskId, title: owner?.title ?? `the task ${ref.taskId}`, ask: report.ask, ...(ref.decisionId ? { decision: { id: ref.decisionId, key: ref.decisionId } } : {}), answered: true };
 }
 

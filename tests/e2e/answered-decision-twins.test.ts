@@ -992,6 +992,40 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await passed()
     await quiet()
   })
+  // The question it left to the card above is one thing, what it leaves for him as it tries to close another: the pointer is the first one's alone.
+  it.each([['after', true], ['before', false]])('what it leaves for him when it tries to close reads Needs you, %s he answers the card above', async (when, answeredFirst) => {
+    const D: Decision = { ask: `Which rake clears the lawn, ${when} the close?`, picks: ['The wide rake', 'The leaf rake'] }
+    const shed = await node('Shed'), rake = await node('Rake', shed.id)
+    const above = await asking(shed, 'The rakes', D)
+    went(await reportAsks(rake, D))
+    await behind(rake, shed, above)
+    await setAWhileAgo(rake)
+    const answers = async (): Promise<void> => {
+      await says(shed, above, D.picks[0]!)
+      // Under what it left for him its status says nothing of that card: the timed pass tells it.
+      await vi.waitFor(async () => { await runCardAnswers(); expect(await notesOn(rake, above)).toHaveLength(1) }, SOON)
+    }
+    if (answeredFirst) await answers()
+    await turnWithNoReport(rake)
+    await updateTaskRaw(rake.id, { note: '## Progress\n- [DONE] Raked\n- [WAIT] You: order the twine by Friday\n' } as never, { source: 'test' })
+    const closed = await call('POST', `/api/v1/tasks/${rake.id}/complete`, {}, rake.sid)
+    expect(closed.status, closed.text).toBe(409)
+    expect(closed.text).toContain('owed_to_user')
+    const leftForHim = async (): Promise<void> => {
+      await syncUserStatuses(new Set([rake.id]))
+      const s = await statusOf(rake)
+      expect(s).toMatchObject({ state: 'needs', heldAsk: true })
+      expect(s?.ask).toContain('order the twine by Friday')
+      expect(s?.sameAsk).toBeUndefined()
+    }
+    await leftForHim()
+    if (!answeredFirst) await answers()
+    await runStandingAsks()
+    await runCardAnswers()
+    await passed()
+    await leftForHim()
+    expect(await notesOn(rake, above), 'told his answer once').toHaveLength(1)
+  })
   it('a turn with no report before he answers leaves the question on the card above, and one after it brings it back only when he takes his pick back', async () => {
     const D: Decision = { ask: 'Which shears trim the hedge?', picks: ['The long shears', 'The hand shears'] }
     const shed = await node('Shed'), hedge = await node('Hedge', shed.id)
