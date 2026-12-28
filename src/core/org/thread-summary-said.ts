@@ -13,9 +13,10 @@ import { asks } from './thread-merged-back.js';
 import { isRaw, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import { type ReadBy } from './thread-one-shape-once.js';
 import { Edit } from './thread-requests-edit.js';
-import { fileSummary } from './thread-requests-replies.js';
+import { fileSummary, hisOwnWords } from './thread-requests-replies.js';
 import { isPointerThread } from './thread-requests.js';
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
+import { outlastsNextWrite, seenAlike, seesOf } from './thread-step-check.js';
 import { newReplyId, type OrgThread } from './threads-model.js';
 
 export interface SummarySaid {
@@ -34,6 +35,22 @@ export function summarySaid(kept: Raw, read: ReadBy, now: number): SummarySaid {
   const was = asks(kept, read, now), is = asks(to.made, read, now);
   if ((['unread', 'decisions', 'unanswered'] as const).some((k) => is[k] !== was[k])) return { made: kept, left: 'would_change_more' };
   return { made: to.made, put: { reply: to.reply.id as string, unread: !to.reply.acted, open: !t.closed, characters: String(to.reply.text).length } };
+}
+
+/**
+ * The same for the words of the card that are the user's own and in no message of his (thread-requests-replies.ts hisOwnWords): stored as his, read,
+ * answering nothing. Part of the step `old_texts` (thread-text-said.ts). What he sees of the card stays, now and after the next write. Pure.
+ */
+export function hisWordsSaid(kept: Raw, read: ReadBy, now: number): Omit<SummarySaid, 'left'> & { left?: SummarySaid['left'] | 'next_write' | 'decision'; length?: number } {
+  const t = read(kept), words = t && !isPointerThread(t) ? hisOwnWords(t) : undefined;
+  if (!t || !words || !summaryUnsaid(t as unknown as Status5Thread)) return { made: kept };
+  const length = words.length;
+  if (t.state === 'needs') return { made: kept, left: 'decision', length };
+  const to = place(kept, t), is = to && read(to.made);
+  if (!to || !is) return { made: kept, left: 'no_message', length };
+  if (!seenAlike(seesOf(t, now), seesOf(is, now))) return { made: kept, left: 'would_change_more', length };
+  if (!outlastsNextWrite(t, is, now)) return { made: kept, left: 'next_write', length };
+  return { made: to.made, put: { reply: to.reply.id as string, unread: false, open: !t.closed, characters: String(to.reply.text).length } };
 }
 
 /** `kept` with its summary's message where a write puts it. */

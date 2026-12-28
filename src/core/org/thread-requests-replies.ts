@@ -44,6 +44,7 @@ import { ofItem } from './undecided.js';
 import { choicesIn, choicesOf, type AskChoice } from './thread-ask-choices.js';
 import { sameDecisionExactly } from './ask-alike.js';
 import { endedMoot } from './held-marks.js';
+import { endedInHisWords } from './held-thread-model.js';
 import type { OrgThread } from './threads-model.js';
 import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK, fillsRoom } from './thread-answer-max.js';
@@ -263,6 +264,13 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     };
     const words = descriptionOf(t);
     const prev = descriptionOf(base);
+    // His own words the card stood on, off it now (other words, or none) or under a question asked now: his message first, never that question's text.
+    const own = before && !carried && hisOwnWords(before, t.messages), asksNow = t.state === 'needs' && before?.state !== 'needs';
+    if (own && (asksNow || t.reply_by !== 'human' || summaryParts(t).head !== own) && !e.keys().some((k) => e.head(k)!.replies().some((r) => r.text === own))) {
+      fileCarried(e.head(latest)!, e.round(latest, FIRST_ROUND), { ...summaryAsReply(before, own, 'update'), filedAt: at, placed: true });
+      // A note he has not read under them would be counted nowhere under the question.
+      if (asksNow && words === prev) notes.set(latest, [...(notes.get(latest) ?? []), ...replacedWords(before, own)]);
+    }
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     // The words it wrote before: the line names now which they answer, or says them again for one of his that waits.
     const named = !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, spoke && !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
@@ -272,7 +280,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const told = kindSaid(said, guess, at);
       const kind = told.kind;
       // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read and answer no question of his; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).
-      const his = t.reply_by === 'human' ? { acted: { at: t.replyAt ?? at, how: 'reply' as const }, noAnswer: true as const } : {};
+      const his = t.reply_by === 'human' ? { by: 'human' as const, acted: { at: t.replyAt ?? at, how: 'reply' as const }, noAnswer: true as const } : {};
       // Named only now, they are said now: no words answer a question he asked after them.
       const ev: Filing = { at: named ? at : t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(turn?.at ? { saidAt: turn.at } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const restated = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
@@ -296,7 +304,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       // A letter's or a Board choice's thread keeps no `needsAt`: asked when its first post was.
       // One he waited on already, put otherwise now, is asked by this write: `needsAt` keeps since when the thread waits on him.
       const anew = other && base.state === 'needs' && base.needsAt === t.needsAt;
-      push(...askedAt({ at: anew ? at : t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: descriptionOf(t) ?? t.ask ?? '', kind: 'ask', from: 'ask', ...wrote, ...askOf(t, 'ask') }));
+      push(...askedAt({ at: anew ? at : t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: (t.reply_by === 'human' && t.ask) || (words ?? t.ask ?? ''), kind: 'ask', from: 'ask', ...wrote, ...askOf(t, 'ask') }));
     }
     // The very words it holds already, sent as an answer or a decision again with no name: nothing is filed, and it is told so.
     again = spoke && !put && !place && !said?.stored && !!words && !events.size && (t.state === 'answered' || t.state === 'needs') && !t.closed && !(said && isTold(said));
@@ -715,6 +723,18 @@ function replacedWords(before: OrgThread | undefined, now: string): string[] {
   return before && summaryUnread(before as unknown as ViewThread) ? summaryWordsOf(before).filter((w) => !standsIn(w, now)) : [];
 }
 
+/**
+ * The words the card `t` stands on when they are the user's own (how he answered a letter or a Board choice, a summary he wrote) and none of his
+ * `messages` says them. They are his, read or not, so a write that takes them off the card files them as his first: on a card from before replies were
+ * kept they stood nowhere else, and the agent's next words took them away for good (2026-12-28). Pure.
+ */
+export function hisOwnWords(t: OrgThread, messages: OrgThread['messages'] = t.messages): string | undefined {
+  const words = t.reply_by === 'human' ? summaryParts(t).head : '';
+  return words && !messages.some((m) => standsIn(words, m.text) || endedInHisWords(t, m.text)) ? words : undefined;
+}
+
+/** The card's summary: its own words, and the note under them. */
+const summaryParts = (t: OrgThread): ReturnType<typeof splitEarlier> => splitEarlier(descriptionOf(t) ?? '');
 /** The words of the card's summary, oldest first: each note under it, then its own, but for a decision's (its question). */
 function summaryWordsOf(t: OrgThread): string[] {
   const was = descriptionOf(t)?.trim();
@@ -818,7 +838,7 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
     if (t.id !== e.t.id && t.opener && [t.opener.text, ...validReplies((t.opener as Partial<Msg>).replies).map((r) => r.text)].some((w) => saysNote(w, note))) return;
     const held = [t.opener, ...t.messages].flatMap((m) => validReplies((m as Partial<Msg> | undefined)?.replies)).find((r) => saysNote(r.text, note));
     if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, ...(isTold(held) ? { told: true as const } : {}), text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
-    const said = splitEarlier(descriptionOf(t) ?? '');
+    const said = summaryParts(t);
     const text = saysNote(said.head, note) ? said.head : said.note && saysNote(said.note, note) ? note : null;
     if (text) found = summaryAsReply(t, text, t.state === 'answered' ? 'answer' : 'update');
   }
@@ -833,6 +853,8 @@ function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string
 /** The summary `text` of `t` as a message of its own: the time, the session and his read mark it has on the card. */
 function summaryAsReply(t: OrgThread, text: string, kind: 'answer' | 'update'): Omit<ThreadReply, 'name' | 'filedAt'> {
   const since = t.replyAt ?? t.updatedAt;
+  // His own words are never his to read, and answer no question of his (fileReplies `his`); a note under them is the node's.
+  if (t.reply_by === 'human' && text === summaryParts(t).head) return { at: since, kind: 'update', text, from: 'summary', by: 'human', noAnswer: true, acted: { at: since, how: 'reply' } };
   return { at: since, kind, text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const } }) };
 }
 

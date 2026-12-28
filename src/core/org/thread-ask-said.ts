@@ -14,7 +14,8 @@ import { newReplyId, type OrgThread } from './threads-model.js';
 
 /** `under`: `opener`, or his message whose Request it was asked in. */
 export interface AskPut { reply: string; under: string; choices: number; characters: number; /** Its words were counted unread as the card's summary too. */ fewer: 0 | 1 }
-export type AskLeft = 'would_change_more' | 'next_write';
+/** `his_words`: the card's text over the decision is the user's own, which no message of the agent takes. */
+export type AskLeft = 'would_change_more' | 'next_write' | 'his_words';
 export interface AskSaid { made: Raw; put?: AskPut; left?: AskLeft }
 
 /**
@@ -35,6 +36,7 @@ export function withAskKept(t: OrgThread, was: OrgThread, now: number): OrgThrea
 export function askSaid(kept: Raw, read: ReadBy, now: number): AskSaid {
   const t = read(kept), filed = t && withAskKept(t, t, now);
   if (!t || !filed || filed === t) return { made: kept };
+  if (t.reply_by === 'human') return { made: kept, left: 'his_words' };
   // The one reply it has more, and the message of the card it is under.
   let ask: Raw | undefined, under: unknown;
   const was = new Map<unknown, number>();

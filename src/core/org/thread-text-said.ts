@@ -19,6 +19,7 @@
 import { answerMark } from './answer-mark.js';
 import { withAskKept } from './thread-ask-said.js';
 import { isOpenerCopy } from './thread-message-fields.js';
+import { hisWordsSaid } from './thread-summary-said.js';
 import { isRaw, movedAs, repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { answerReply, FIRST_ROUND, isPointerThread, isTold, oldAnswerSays, openerReply, requestKey, requestOn, type RequestFields, type RequestThread } from './thread-requests.js';
@@ -30,13 +31,14 @@ import { unrecordedOf, type Unrecorded } from './thread-unrecorded.js';
 import { exchangesOf, hisOpener } from './thread-view.js';
 import { newReplyId, type OrgThread } from './threads-model.js';
 
-/** `opener`, or his message's id: where the text stands. */
-export interface TextPut { reply: string; under: string; unread: boolean; open: boolean; characters: number; /** Counted unread this many times before, once for each message of his it stood under. */ was: number; /** Read with no mark of his own on it: by what came after it (`rule`), by a newer message that took its place (`newer`), or drawn with no status and counted nowhere, under a press of his (`no_status`). */ by?: 'rule' | 'newer' | 'no_status' }
+/** `opener`, his message's id, or `summary` for his own words on the card: where the text stands. */
+export interface TextPut { reply: string; under: string; unread: boolean; open: boolean; characters: number; /** Counted unread this many times before, once for each message of his it stood under. */ was: number; /** Read with no mark of his own on it: by what came after it (`rule`), by a newer message that took its place (`newer`), or drawn with no status and counted nowhere, under a press of his (`no_status`). `his`: words of his own, stored as his. */ by?: 'rule' | 'newer' | 'no_status' | 'his' }
 /**
  * `question_waits`: his question there reads as waiting. `no_number`: his message has none yet, and with one he would
  * see something else. `next_write`: with it filed, the next ordinary write of the node would open the card or change what he sees (thread-step-check.ts). `no_request`: words under a press of his whose Request is not on this thread. `letter`: under his answer to a letter.
+ * `decision`: his own words on a card that waits for a decision, which are that decision's (the step `asks_filed` leaves it too).
  */
-export interface TextLeft { under: string; why: 'question_waits' | 'would_change_more' | 'next_write' | 'no_number' | 'no_request' | 'letter'; length: number }
+export interface TextLeft { under: string; why: 'question_waits' | 'would_change_more' | 'next_write' | 'no_number' | 'no_request' | 'letter' | 'decision'; length: number }
 export interface TextsSaid { made: Raw; put: TextPut[]; left: TextLeft[]; /** Its messages that had no number have theirs. */ numbered?: true; /** With them, the decision only its card showed got its message: how long it is, and thread-ask-said.ts `fewer`. */ asked?: { characters: number; fewer: 0 | 1 } }
 
 /** A text no message says; `silent`: the page draws it with no status, so nothing asks him to read it. */
@@ -45,7 +47,7 @@ type Slot = Parameters<typeof answerReply>[0];
 type His = OrgThread['messages'][number] & RequestFields & { answer?: Slot };
 /** The answer kept on his message, as an older version stored it. */
 const slotOf = (m: His | undefined): Slot | undefined => m?.answer;
-const OPENER = 'opener', NONE: ReadonlySet<string> = new Set();
+const OPENER = 'opener', SUMMARY = 'summary', NONE: ReadonlySet<string> = new Set();
 const closedByHim = (t: OrgThread): boolean => t.closed?.by === 'human';
 
 /**
@@ -70,12 +72,25 @@ export function numbersOf(all: ReadonlyArray<{ kept: Raw; t: OrgThread }>, node:
 /** Whether a message of the stored thread, or the thread, has no number yet. */
 export const lacksNumbers = (kept: Raw): boolean => kept.tno === undefined || (isRaw(kept.opener) && kept.opener.req === undefined) || (Array.isArray(kept.messages) ? kept.messages : []).some((m: unknown) => isRaw(m) && m.req === undefined && m.reactsTo === undefined);
 
-/** `numbered`: the thread with its missing numbers (numbersOf), when it has any. Both are stored, or neither: a number alone could have the next write file a text otherwise. */
+/**
+ * The texts of the node that no message says (nodesTexts), then the words of the card that are the user's own and in no message of his
+ * (thread-summary-said.ts hisWordsSaid; `under` says `summary`). `numbered`: as there.
+ */
 export function textsSaid(kept: Raw, read: ReadBy, now: number, numbered?: Raw): TextsSaid {
+  const out = nodesTexts(kept, read, now, numbered), his = hisWordsSaid(out.made, read, now);
+  return {
+    ...out, made: his.made,
+    put: his.put ? [...out.put, { reply: his.put.reply, under: SUMMARY, unread: false, open: his.put.open, characters: his.put.characters, was: 0, by: 'his' }] : out.put,
+    left: his.left ? [...out.left, { under: SUMMARY, why: his.left === 'no_message' ? 'no_number' : his.left, length: his.length! }] : out.left,
+  };
+}
+
+/** `numbered`: the thread with its missing numbers (numbersOf), when it has any. Both are stored, or neither: a number alone could have the next write file a text otherwise. */
+function nodesTexts(kept: Raw, read: ReadBy, now: number, numbered?: Raw): TextsSaid {
   const t = read(kept), out: TextsSaid = { made: kept, put: [], left: [] };
   if (!t || isPointerThread(t)) return out;
   if (numbered) {
-    const its = textsSaid(numbered, read, now), { put, asked } = withNumber(kept, numbered, t), was = sees(kept, read, now), is = sees(numbered, read, now);
+    const its = nodesTexts(numbered, read, now), { put, asked } = withNumber(kept, numbered, t), was = sees(kept, read, now), is = sees(numbered, read, now);
     const fewer = asked ? fewerWithAsk(was, is, asked.id) : seenAlike(was, is) ? 0 as const : null;
     if (fewer !== null && outlastsNextWrite(t, read(its.made)!, now)) return { ...its, put: [...put, ...its.put], numbered: true, ...(asked ? { asked: { characters: asked.characters, fewer } } : {}) };
   }
