@@ -279,7 +279,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
 }
 
 /** How many server timers are `later`: lower it as they are read. */
-export const WAKE_LATER = 260
+export const WAKE_LATER = 259
 
 /** File → [the turn's name (its part before `:` for a per-host name), what asks]. Each asks homeWritesStopped() again once granted. */
 export const WAKE_ASKERS: Record<string, [string, string]> = {
