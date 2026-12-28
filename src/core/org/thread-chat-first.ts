@@ -8,7 +8,7 @@
  * (thread-for-now.ts settleForNow hands each such thread here), by the turn's lines alone
  * (placeTurn, below):
  *  - a line names it: opened, its marks go and it is a card;
- *  - the turn's lines write one thread: it joins that one, as the node's merge line would
+ *  - a line's continues names it by its number, or the turn's lines write one thread: it joins that one, as the node's merge line would
  *    (threads-store.ts mergeThread) in the turn's reply: that reply answered them, so the card keeps
  *    the state the node's line gave it, and the reminder tells the node where they went; a join the
  *    store refuses leaves it chat, as below (Walnut never makes a card of his chat by itself);
@@ -45,6 +45,14 @@ export type TurnPlace = { how: 'opened' } | { how: 'join'; into: string } | { ho
 const writtenBy = (c: Pick<CardTag, 'thread' | 'merge'>): string => c.merge ?? c.thread;
 /** A line that names `id` in any form: its own line, a merge into it, a sub-card under it. */
 const namesIt = (c: Pick<CardTag, 'thread' | 'merge' | 'under' | 'named'>, id: string): boolean => c.thread === id || c.named === id || c.merge === id || c.under === id;
+/** A line whose `continues` names one of his messages in `p`, by its number on this node or its id: its answer is for that message. Pure. */
+export const namesHisLine = (c: Pick<CardTag, 'continues' | 'byId' | 'also'>, p: Pick<OrgThread, 'messages'> | undefined): boolean =>
+  !!p && [c, ...(c.also ?? [])].some((x) => p.messages.some((m) => (m.req !== undefined && !m.reqNode && !!x.continues?.includes(m.req)) || !!x.byId?.continues?.includes(m.id)));
+/** His chat-only threads of session `sid`, which a turn end of its places. Pure. */
+export const chatOnlyOf = (threads: readonly OrgThread[], sid: string): OrgThread[] =>
+  threads.filter((t) => t.forNow && t.chatOnly && !t.closed && !t.mergedInto && !t.movedTo && t.messages.some((m) => m.sid === sid));
+/** A line for `into` asks him or closes it, so his words join only after it is written (joinBeforeLines). Pure. */
+export const joinsAfter = (lines: readonly CardTag[], into: string): boolean => lines.some((c) => writtenBy(c) === into && (c.state === 'needs' || closesNow(c)));
 /** A thread his chat-only messages (`from`) may join: open here; one that waits on his decision too, as they end none by joining (thread-one-matter.ts waitsOnHisDecisionFor). The one rule placeTurn and the join's own check read. Pure but for the switches. */
 const joinable = (t: OrgThread | undefined, from: Pick<OrgThread, 'messages'> | undefined): t is OrgThread => !!t && !!from && !t.closed && !t.mergedInto && !t.movedTo && !waitsOnHisDecisionFor(t, from);
 
@@ -68,11 +76,13 @@ export function placementLines(file: Pick<ThreadsFile, 'threads'>, reads: readon
  * Part 2 (design 2.3): where the turn end puts each chat-only thread `marked` of this turn, by the
  * turn's lines (`lines`, as placementLines reads them).
  *  1. A line names it in any form: the node's word already, `opened` (its marks go, it is a card).
- *  2. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
+ *  2. Else a line's continues names it: it `join`s that line's thread, however many the lines write (2026-12-28: a reply on two
+ *     threads left his question on neither, and its answer went under his older one). Named by two lines, the first whose thread can take it has it.
+ *  3. Else the turn's lines write exactly one thread (a merge line writes its target; a thread merged
  *     away by a line writes none), open here and not waiting on a decision his words could answer (one
  *     asked after them, as by this turn's own line, they cannot; with every message read on its own, none can by joining,
  *     asked-answer.ts): it `join`s that one.
- *  3. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
+ *  4. Else (no line, or lines for two or more threads, or the one waits on his decision): `chat`.
  * No clock and no reading of his words: the node's lines, and through joinable one order alone (whether
  * a decision was asked after his words, thread-one-matter.ts waitsOnHisDecisionFor). Pure but for the switches.
  */
@@ -83,7 +93,8 @@ export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag
   const one = takers.length === 1 ? byId.get(takers[0]!) : undefined;
   const out = new Map<string, TurnPlace>();
   for (const p of marked) {
-    const into = joinable(one, byId.get(p.id)) ? one : undefined;
+    const said = lines.find((c) => !away.has(writtenBy(c)) && namesHisLine(c, byId.get(p.id)) && joinable(byId.get(writtenBy(c)), byId.get(p.id))), to = said ? byId.get(writtenBy(said)) : one;
+    const into = joinable(to, byId.get(p.id)) ? to : undefined;
     if (lines.some((c) => namesIt(c, p.id))) out.set(p.id, { how: 'opened' });
     else if (into && into.id !== p.id) out.set(p.id, { how: 'join', into: into.id });
     else out.set(p.id, { how: 'chat' });
@@ -151,7 +162,7 @@ const hadWords = (input: ForNowTurn): boolean => input.judge && turnReplyTexts(i
  */
 export async function joinBeforeLines(input: ForNowTurn, threads: readonly OrgThread[], reads: readonly Pick<CardRead, 'cards'>[], decided = false): Promise<boolean> {
   try {
-    const marked = threads.filter((t) => t.forNow && t.chatOnly && !t.closed && !t.mergedInto && !t.movedTo && t.messages.some((m) => m.sid === input.turn.sid));
+    const marked = chatOnlyOf(threads, input.turn.sid);
     if (!marked.length || !hadWords(input)) return false;
     const { unreadByTurn } = await import('./thread-for-now.js');
     const lines = placementLines({ threads: [...threads] }, reads);
@@ -160,7 +171,7 @@ export async function joinBeforeLines(input: ForNowTurn, threads: readonly OrgTh
     let any = false;
     for (const t of marked) {
       const place = places.get(t.id);
-      if (place?.how !== 'join' || unreadByTurn(t, input.turn) || (!decided && lines.some((c) => writtenBy(c) === place.into && (c.state === 'needs' || closesNow(c))))) continue;
+      if (place?.how !== 'join' || unreadByTurn(t, input.turn) || (!decided && joinsAfter(lines, place.into))) continue;
       if (!(await joinTurn(input, t, place.into, !decided))) continue;
       any = true;
       put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);

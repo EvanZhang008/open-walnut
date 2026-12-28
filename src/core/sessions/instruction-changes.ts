@@ -96,4 +96,7 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   { on: '2026-12-28', meaning: '242bef7ff841', why: 'he approves the exact words sent in his name, and had been shown a summary' },
   // SAY_ONCE (org/thread-rules.ts): one summary in place of a pile of unread replies (org/unread-pile.ts).
   { on: '2026-12-28', meaning: '9cc78e25c79c', why: 'he opened cards with three to nine replies to read one by one' },
+  // AGENT_OPENS_TAG_RULE (org/thread-rules.ts): his chat line goes where the line that answers it says (org/thread-chat-first.ts placeTurn).
+  { on: '2026-12-28', meaning: '2ad9b401923e', why: 'one reply wrote two threads, his question was put on neither, and he could not find it' },
+  { on: '2026-12-28', wording: ['c928190eb00f', 'f2dfede6e487'] },
 ];

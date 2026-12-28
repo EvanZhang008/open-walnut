@@ -239,13 +239,20 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // threads_apart_own_card: his tangent a line marks apart leaves for its own card first, and every line of the turn names it (reply-card-apart.ts apartFirst).
     const apart = await (await import('./reply-card-apart.js')).apartFirst(task.id, sessionId, { cards, blocks, reads }, turn, newer, refuse); if (apart) ({ cards, reads, file: nowFile } = apart);
     // His words of this turn join the thread its lines write before they are written, so the answer goes under them (thread-chat-first.ts joinBeforeLines); an outrun end places nothing.
-    const { forNow } = input;
+    const { forNow } = input, placed = reads;
     const joinHis = forNow && turn && !input.wordless && !input.outrun
       ? async (file: ThreadsFile, decided = false): Promise<ThreadsFile> => {
         forNow.turn = turn;
-        return (await (await import('./thread-chat-first.js')).joinBeforeLines(forNow, file.threads, [{ cards: mine.cards }, ...reads], decided)) ? store.readThreads(task.id) : file;
+        return (await (await import('./thread-chat-first.js')).joinBeforeLines(forNow, file.threads, [{ cards: mine.cards }, ...placed], decided)) ? store.readThreads(task.id) : file;
       } : undefined;
-    if (joinHis) nowFile = await joinHis(nowFile);
+    if (joinHis) {
+      // A line that names a chat-only message of his by number, as it reads once that message is on its thread (reply-card-named-chat.ts).
+      const named = (await import('./reply-card-named-chat.js')).linesNamingChat(nowFile, sessionId, [{ cards: mine.cards }, ...placed]), told: SaidRefusal[] = [];
+      nowFile = await joinHis(nowFile);
+      const read = named(nowFile);
+      cards = cards.map((c) => read(c, told)); reads = reads.map((r) => ({ ...r, cards: r.cards.map((c) => read(c)) }));
+      refuse(...told.map((r) => ({ ...refusal.said(r), notice: true as const })));
+    }
     if (!input.wordless) {
       const moved = noteRead(sessionId, await store.readThreads(task.id), (t, m) => sawMessage(t, m, saw));
       // The mark is kept on the session's record too, for the turn after a restart (reply-turn-read.ts).

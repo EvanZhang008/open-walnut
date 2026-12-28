@@ -228,7 +228,7 @@ export const ownPieces = (every: readonly TurnPiece[], t: OrgThread | undefined,
 /** The turn's answer for one Request, beside the line written: its words with what their lines say of them. */
 function besideLine(on: readonly TurnPiece[]): CardTag {
   const { c } = on.at(-1)!;
-  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...(c.nothing ? { nothing: true as const } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
+  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...(c.nothing ? { nothing: true as const } : {}), ...(c.elsewhere ? { elsewhere: true as const } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
 }
 
 /** The line written on the thread, with the place its words (`on`) name and the turn's other answers there. What it says of his newest message itself comes first. */

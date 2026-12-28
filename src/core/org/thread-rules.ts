@@ -52,8 +52,8 @@ export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what is to
 export const AGENT_OPENS_MARK = 'His messages are chat until a thread takes them;';
 export const AGENT_OPENS_TAG_RULE = AGENT_OPENS_MARK + ' a note gives each its number. Decide once per reply if worth tracking. '
   + 'A new matter: thread_create {from: "chat", title, tldr, description} (tldr, one line: where it stands; latest= rewrites it), which answers its id, takes this turn\'s messages, lists your other open threads; '
-  + 'more of an open thread: your lines for it, which take them when they write one thread; neither: chat. '
-  + 'A thread is like a task: title, tldr, description. '
+  + 'more of an open thread: your lines for it, which take them when they write one thread, else by continues="#57"; neither: chat. '
+  + 'A thread is like a task. '
   + DESCRIPTION_RULE + 'Never a thread per message';
 
 /**

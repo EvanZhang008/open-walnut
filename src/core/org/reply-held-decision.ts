@@ -8,6 +8,7 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
+import { linesNamingChat } from './reply-card-named-chat.js';
 import { log } from '../../logging/index.js';
 import { refusalUnread } from '../ask-repeat.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
@@ -67,7 +68,9 @@ export function askHeldDecisions(input: { sid: string; reply: string | undefined
         // The turn's end took the check's lines meanwhile: it writes them all.
         if (!holdsCards(sid)) return;
         const file = await store.readThreads(taskId);
-        const c = readTurnBlocks([reply], cardReadNow()).reads.flatMap((r) => cardsNow(file, r.cards)).find((x) => needsKey(x) === needsKey(wait));
+        const reads = readTurnBlocks([reply], cardReadNow()).reads.map((r) => ({ cards: cardsNow(file, r.cards) })), line = reads.flatMap((r) => r.cards).find((x) => needsKey(x) === needsKey(wait));
+        // As the turn's end reads it: a chat-only message it names joins after it, so its number is not told as wrong (reply-card-named-chat.ts).
+        const c = line && linesNamingChat(file, sid, reads)(file)(line);
         // One that answers the question before it first (words=): the turn's end writes both, in that order.
         if (!c || c.words || !(c.summary?.trim() || replyPartText(c.part))) continue;
         // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.

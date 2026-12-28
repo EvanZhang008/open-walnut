@@ -81,6 +81,8 @@ export interface CardTag {
   byId?: NamedById;
   /** With CardReadOptions `said`: the numbers of his requests this reply is for, as written (the newest is its place). */
   continues?: number[];
+  /** Its words are for a message of his that stands on another thread (org/reply-card-named-chat.ts): an update here, the answer to none of his. Never read off a line. */
+  elsewhere?: true;
   /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
   replaces?: { req: number; name?: string };
   /** With CardReadOptions `request`: his messages his newest one there asks the same question as, by number; empty, that grouping is taken off. */
