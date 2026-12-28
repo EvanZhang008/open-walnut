@@ -147,8 +147,9 @@ describe('deploy queue gaps', () => {
       expect(Math.abs(started - ownStart), 'the listener\'s own start, from its age').toBeLessThanOrEqual(2)
       // The listener here started at `started`; a gap long enough that it is still inside it.
       const env = { WALNUT_DEPLOY_PORT_TEST: String(port), WALNUT_DEPLOY_MIN_GAP_SECS: String(Math.floor(Date.now() / 1000) - started + 600) }
-      const now = Math.floor(Date.now() / 1000)
-      // ps reports an age in whole seconds, so two reads may differ by one.
+      // ps reports an age in whole seconds, so two reads may differ by one, and a process under a second
+      // old can read as started a second from now, which is not counted: the time asked for is past that.
+      const now = Math.floor(Date.now() / 1000) + 2
       const near = (got: string, want: number) => expect(Math.abs(Number(got) - want)).toBeLessThanOrEqual(1)
       near(call(`dq_last_start ${now}`, env), started)
       // A stop time written before that start moves to a whole gap after it.
