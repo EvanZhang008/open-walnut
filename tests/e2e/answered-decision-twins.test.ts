@@ -857,9 +857,12 @@ describe('a report that says it asks what a card of the task above asks', () => 
   const outOfSight = async (w: Node, off = true): Promise<void> => went(await call('PATCH', `/api/v1/tasks/${w.id}`, { threads_on: !off }))
   /** A turn of `w` runs, and its status is read: the record's write tells the status sync nothing. `sdk`: the server's repair resets one with no process of its own. */
   const inTurn = async (w: Node): Promise<void> => { await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never); await syncUserStatuses(new Set([w.id])) }
-  /** `w` asks `d` in its report and waits behind the card of `holder`, which then goes out of his sight: the card of its own it gets. */
-  async function ownCardBack(w: Node, holder: Node, above: string, d: Decision, asks: (w: Node, d: Decision) => Promise<void> = async () => went(await reportAsks(w, d))): Promise<string> {
-    await asks(w, d)
+  /** How a task asks `d` in its report and says that the card `above` asks him the same. */
+  type Asks = (w: Node, d: Decision, above: string) => Promise<void>
+  const asksAs: Asks = async (w, d, above) => went(await reportAsks(w, d, { same_as: above }))
+  /** `w` asks `d` in its report and waits behind the card of `holder` it names, which then goes out of his sight: the card of its own it gets. */
+  async function ownCardBack(w: Node, holder: Node, above: string, d: Decision, asks = asksAs): Promise<string> {
+    await asks(w, d, above)
     await behind(w, holder, above)
     await outOfSight(holder)
     await vi.waitFor(async () => expect((await statusOf(w))?.state).toBe('needs'), SOON)
@@ -877,6 +880,20 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await ended(gate, card)
     await outOfSight(shed, false)
     await ended(shed, above)
+    await decidedThere(shed, above, D, D.picks[1]!, /^You answered this on/)
+  })
+  // Which question of the task above it means, Walnut found by its words then: his answer below may be to another one.
+  it('a report that named only the task above, whose card then goes out of his sight: he answers on the card of its own, and the one above keeps asking', async () => {
+    const D: Decision = { ask: 'Which hinge is replaced before the snow?', picks: ['The top hinge', 'The low hinge'] }
+    const shed = await node('Shed'), hinge = await node('Hinge', shed.id)
+    const above = await asking(shed, 'The hinges', D)
+    const card = await ownCardBack(hinge, shed, above, D, async (w, d) => went(await reportAsks(w, d, { same_as: shed.id })))
+    await says(hinge, card, D.picks[1]!)
+    await ended(hinge, card)
+    await outOfSight(shed, false)
+    await passed()
+    expect(await waits(shed, above)).toBe(true)
+    expect(await notesOn(shed, card)).toEqual([])
   })
   // 2026-12-27: his answer was read only while he sees the card it is on, so the task asked him again what he had answered there.
   it.each<[string, (shed: Node, above: string) => Promise<void>]>([
@@ -886,7 +903,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: `Which spade is sharpened, one that ${how}?`, picks: ['The long spade', 'The border spade'] }
     const shed = await node('Shed'), spade = await node('Spade', shed.id)
     const above = await asking(shed, 'The spades', D)
-    went(await reportAsks(spade, D))
+    await asksAs(spade, D, above)
     await behind(spade, shed, above)
     await says(shed, above, D.picks[0]!)
     await vi.waitFor(async () => expect(await notesOn(spade, above)).toHaveLength(1), SOON)
@@ -914,7 +931,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: `Which fork turns the heap, after "${words}"?`, picks: ['The wide fork', 'The narrow fork'] }
     const shed = await node('Shed'), fork = await node('Fork', shed.id)
     const above = await asking(shed, 'The forks', D)
-    went(await reportAsks(fork, D))
+    await asksAs(fork, D, above)
     await behind(fork, shed, above)
     await says(shed, above, words)
     await vi.waitFor(async () => expect(await notesOn(fork, above)).toHaveLength(1), SOON)
@@ -954,7 +971,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: 'Which sieve is used for the compost?', picks: ['The fine sieve', 'The coarse sieve'] }
     const shed = await node('Shed'), heap = await node('Heap', shed.id)
     const above = await asking(shed, 'The compost', D)
-    went(await reportAsks(heap, D))
+    await asksAs(heap, D, above)
     await behind(heap, shed, above)
     went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { close: 'dropped', close_why: 'The heap has its own task for this.' }, shed.sid))
     const own = (await reportCard(heap, D)).id
@@ -966,9 +983,9 @@ describe('a report that says it asks what a card of the task above asks', () => 
   })
   const turnEnds = async (w: Node, said: object): Promise<void> => { const at = new Date().toISOString(); expect(await applyStatusAnswer(w.id, w.sid, { ...said, at, turn_ended_at: at } as never, Date.now())).toBe(true) }
   /** How the task asks, and says next where its work stands, which asks nothing: set by the task itself, or said at its turns' ends. */
-  const NO_ASK: Array<[string, (w: Node, d: Decision) => Promise<void>, (w: Node) => Promise<void>]> = [
-    ['set by the task', async (w, d) => went(await reportAsks(w, d)), async (w) => went(await call('PUT', `/api/v1/tasks/${w.id}/report`, WORKS, w.sid))],
-    ['said at a turn\'s end', (w, d) => turnEnds(w, { state: 'needs', ask: d.ask, ask_kind: 'single', ask_options: d.picks.map((label) => ({ label })) }), (w) => turnEnds(w, WORKS)],
+  const NO_ASK: Array<[string, Asks, (w: Node) => Promise<void>]> = [
+    ['set by the task', asksAs, async (w) => went(await call('PUT', `/api/v1/tasks/${w.id}/report`, WORKS, w.sid))],
+    ['said at a turn\'s end', (w, d, above) => turnEnds(w, { state: 'needs', same_as: above, ask: d.ask, ask_kind: 'single', ask_options: d.picks.map((label) => ({ label })) }), (w) => turnEnds(w, WORKS)],
   ]
   // 2026-12-27, a review: the report's question counted as the other place's still, so the next report dropped it and its card closed.
   it.each(NO_ASK)('its next report asks nothing (%s): the question stays on the card it got, and is left to the card above once he sees that one again', async (how, asks, works) => {
@@ -981,7 +998,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     expect(await waits(path, card)).toBe(true)
     expect((await stored(path, card)).closed).toBeUndefined()
     expect((await getTask(path.id)).status_report).toMatchObject({ ask: D.ask, ask_id: id, same_as: shed.id, decision_owner: left, turn_said: { state: 'working' } })
-    // Its session named no place: it is told of none that does not hold.
+    // This report named no place: its session is told of none that does not hold.
     expect(ridingLine(path.sid, `same-as:${path.id}`)).toBeUndefined()
     await outOfSight(shed, false)
     await behind(path, shed, above)
@@ -1005,7 +1022,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     const D: Decision = { ask: `Which net covers the cherries, ${how}?`, picks: ['The fine net', 'The wide net'] }
     const shed = await node('Shed'), cherry = await node('Cherry', shed.id)
     const above = await asking(shed, 'The cherries', D)
-    went(await reportAsks(cherry, D))
+    await asksAs(cherry, D, above)
     await behind(cherry, shed, above)
     if (process === 'running') await inTurn(shed)
     await vi.waitFor(async () => expect((await statusOf(shed))?.state).toBe(process === 'running' ? 'working' : 'needs'), SOON)

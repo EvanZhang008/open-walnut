@@ -37,6 +37,8 @@ export interface AnsweredAsk {
   /** Its id, '' for none, and whether the card held that id for certain (ask-id-words.ts). */
   decision: string;
   certain: boolean;
+  /** The id the same question has on the card its task's session named as asking it too (StatusReport.decision_owner `named`). */
+  same?: string;
   /** The choice he picked; absent when he answered in words of his own. */
   pick?: string;
   /** Words of his own that the agent said answer the question (his message's `quoted`, asked-answer.ts): his answer, as a pick is. */

@@ -3,8 +3,8 @@
  * decision in a task, and the card of the task above went on asking it, and the other way round; a task's report opened a
  * second card for what a card above asked already). The places: the cards of the task he answered in, and of the tasks above
  * and below it in the task tree (never beside it), and the question a report of theirs asks. The same only by a decision id both
- * hold for certain, never by equal words (org/answered-twins.ts asksWhatHeSaid): a miss asks him twice, a guess ends what he never
- * answered. Who does what:
+ * hold for certain, or by the card a session named itself (alsoNamed), never by equal words (org/answered-twins.ts
+ * asksWhatHeSaid): a miss asks him twice, a guess ends what he never answered. Who does what:
  *  - the cards of the very task: in the write of his answer (org/undecided-write.ts endDecided);
  *  - the others: here, after that write, each by a write of its own that hands endDecided his answer (`there`);
  *  - a report's own question: off its report, with why (`last_ask.over`), once its card holds it as answered;
@@ -69,12 +69,13 @@ async function endTwins(node: string, given: readonly Given[]): Promise<void> {
   const [{ taskStoreSnapshot }, { endAnsweredThere, readThreads, threadTaskIds }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js')]);
   const all = await taskStoreSnapshot(), self = taskByIdIn(all, node);
   if (!self) return;
+  const answers = given.map((a) => alsoNamed(self.status_report, a));
   const holders = new Set(await threadTaskIds()), waiting = pointersOf(all);
   for (const task of [self, ...aboveAndBelow(node, all)]) {
     if (over(task)) continue;
     const here = task.id === node;
     try {
-      const said = here ? [...given] : await Promise.all(given.map(async (a): Promise<Given> => ({ ...a, task: { id: node, title: self.title }, ...(await mayBeTold(task, node, a.lists, all) ? {} : { byIds: true as const }) })));
+      const said = here ? answers : await Promise.all(answers.map(async (a): Promise<Given> => ({ ...a, task: { id: node, title: self.title }, ...(await mayBeTold(task, node, a.lists, all) ? {} : { byIds: true as const }) })));
       // What the task is to be told is kept first, and told by the one line of card-answered.ts: whatever comes between, its pass tells it.
       const owe = (ended: readonly Ended[]): Promise<void> => owed(task, node, said, ended);
       if (!here && said.some((a) => a.was)) await moveOwed(task.id, node, said);
@@ -88,6 +89,15 @@ async function endTwins(node: string, given: readonly Given[]): Promise<void> {
       if (behind) await movePointers(task.id, (await readThreads(task.id)).threads, behind);
     } catch (err) { failed('a task was not reached', task.id)(err); }
   }
+}
+
+/**
+ * `a`, his answer to the question of the report `r` on a card of its own task, as one to the card above or below its session named
+ * for it too: that card went out of his sight, the task got a card of its own, and he answered there (2026-12-27).
+ */
+function alsoNamed(r: StatusReport | null | undefined, a: Given): Given {
+  const ref = r?.decision_owner;
+  return ref?.named && ref.decisionId && !ref.apart && a.said.certain && a.said.decision === r!.ask_id ? { ...a, said: { ...a.said, same: ref.decisionId } } : a;
 }
 
 /** The tasks that left their decision to a card and were told no answer to it yet, by the task of that card. */

@@ -14,6 +14,7 @@ import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision, type StatusDecision } from './ask-decision.js';
 import { THREAD_ID_RE, threadIdNow, type OrgThread } from './org/threads-model.js';
+import { decisionsAsked } from './org/ask-alike.js';
 import { askThreadsServed } from './org/ask-threads.js';
 import { askedInstead, askedOnThrough, cardAsk, cardAsking, cardNow, cardPointed, cardStillAsks, cardsFor, goneOn, openCardsOf, pointerTo, pointsAtCard, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
@@ -353,7 +354,9 @@ export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all
     // An id its card had before a merge, and that card asks another matter now: read by nobody, so no place.
     if (!found || !found.goesOn || finished(found.owner) || !cardStillAsks(found.card)) return null;
     const ask = cardAsk(found.owner, found.card);
-    return { ...report, same_as: found.owner.id, decision_owner: pointerTo(ask) };
+    // Of a card that asks two, which one its session means is not said.
+    const sure = (THREAD_ID_RE.test(named) || !!prev?.named) && decisionsAsked(found.card).length === 1;
+    return { ...report, same_as: found.owner.id, decision_owner: { ...pointerTo(ask), ...(sure ? { named: true as const } : {}) } };
   }
   const chain = ownerChain(report.same_as, tasksByIdOf(all));
   const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters(pointedLettersOf(chain))]);

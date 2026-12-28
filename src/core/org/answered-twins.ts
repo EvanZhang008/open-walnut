@@ -22,12 +22,13 @@ import { endOn } from './undecided-write.js';
 export const askingById = (t: OrgThread, id: string): OrgThread | undefined => (threadsOnNow() && !asideNotByHim(t) ? decisionsAsked(t).find((as) => holdsDecisionIdCertainly(as, id)) : undefined);
 
 /**
- * `t` as it asks what he answered in `said`, asked before he did: only the decision whose id both hold for certain. Equal words are
- * no sign of it (2026-12-27: two tasks each asked "Go ahead?", Yes or No, one of the shed and one of the hedge, and his Yes to one
- * ended both). Null: it asks another. An answer that keeps no word of its choices proves nothing.
+ * `t` as it asks what he answered in `said`, asked before he did: only the decision whose id both hold for certain, or the one of
+ * the card his answer's own session named (`same`). Equal words are no sign of it (2026-12-27: two tasks each asked "Go ahead?",
+ * Yes or No, one of the shed and one of the hedge, and his Yes to one ended both). Null: it asks another. An answer that keeps no
+ * word of its choices proves nothing.
  */
 export function asksWhatHeSaid(t: OrgThread, said: AnsweredAsk): OrgThread | null {
-  const as = said.options && said.certain ? askingById(t, said.decision) : undefined;
+  const as = said.options && said.certain ? askingById(t, said.decision) ?? (said.same ? askingById(t, said.same) : undefined) : undefined;
   if (!as) return null;
   // One id over other choices: he would never see the new one, nor be offered the one he picked.
   const asked = threadWords(as), his = { options: [...said.options!] };
