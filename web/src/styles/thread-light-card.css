@@ -45,8 +45,9 @@
 .thread-light-keys { display: flex; align-items: center; gap: 4px; min-height: 24px; }
 .thread-light-ago, .thread-light-word { font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; }
 .thread-light-ago { margin-inline-end: 8px; }
-/* "All handled" comes under his press: its room is there before it. */
-.thread-light-word { min-width: 70px; text-align: end; }
+/* Its word comes under his press ("Watching · Done" the longest): its room is there before it. */
+.thread-light-word { min-width: 96px; text-align: end; }
+.thread-light-just { display: none; font-size: var(--font-size-sm); line-height: 20px; color: var(--fg-muted); }
 .thread-light-menu { display: inline-flex; margin-block: -2px; }
 .org-thread.thread-light.is-keys-below > .org-thread-close,
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-close { position: relative; top: 0; margin: 12px 10px 0 0; }
@@ -152,13 +153,14 @@
   .thread-light-keys { grid-area: 1 / 2; margin-inline-end: 28px; }
   .thread-light:not(.has-close, .is-popped) .thread-light-keys { margin-inline-end: 0; }
   .thread-light.is-keys-below .thread-light-name > .org-thread-title { font-size: var(--font-size-lg); line-height: 22px; }
-  .thread-light-wait { grid-column: 1 / -1; justify-self: start; }
+  .thread-light-head .thread-light-wait, .thread-light-just { grid-area: 2 / 1 / auto / -1; justify-self: start; }
+  .thread-light-just { display: block; }
   /* One line of small words; a finger has the room round it too. */
   .thread-light-latest { grid-column: 1 / -1; justify-self: start; position: relative; }
   .thread-light-latest::before { content: ''; position: absolute; inset: 0 0 -12px; }
-  /* No room to keep for it here, and the name beside it must not wrap anew under his press: the grey says it. */
+  /* No room to keep for it here, and the name beside it must not wrap anew under his press: it stands where "1 to decide" was, or the grey alone says it, till he is back. */
   .thread-light-word { min-width: 0; }
-  .thread-light-word.is-just { display: none; }
+  .thread-light-word.is-just { max-width: 0; overflow: hidden; visibility: hidden; }
   .thread-light-ago { display: none; }
   .thread-light-menu { margin-block: -6px; }
   .thread-light .org-request-title { position: relative; top: 0; display: block; }

@@ -4,16 +4,17 @@
  * the word of a thread that asks nothing now, and its ··· (Snooze, Keep in Watching, Rename, Copy link, Mark unread). A thread
  * that needs him says so on the messages that do, never here.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { ICON_ARROW_DOWN, ICON_CHAT, ICON_EYE, ICON_EYE_FILLED, ICON_LINK, ICON_MAIL, ICON_MORE, ICON_PENCIL, ICON_SNOOZE } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useMenuButton } from '@/components/settings/sections/useMenuButton';
+import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { copyTextRobust } from '@/utils/clipboard';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { cardGreyed } from './ack-stay';
+import { STATUS5_WORDS } from '../../../../src/core/org/status-words';
 import { useAckStaysOf } from './ack-stay-store';
 import { useCardIds } from './card-ids';
 import { useSnoozePicker } from './OrgThreadSnooze';
@@ -54,37 +55,50 @@ interface Props {
 
 export function LightHead({ t, state, line, needs, word, ago, open, onOpen, controls, tools }: Props) {
   const says = useCardIds()(line ?? '').trim(), [rename, setRename] = useState(0);
-  const grey = useAckStaysOf((m) => cardGreyed(m, t.id)), held = useAckStaysOf((m) => m.stays.has(t.id));
+  const held = useAckStaysOf((m) => m.stays.has(t.id));
   // Put aside, or taken by another's write: no answer's row says that, nor has its Undo.
   const aside = useAckStaysOf((m) => { const s = m.stays.get(t.id); return !!s && (!!s.snoozed || !!s.gone); });
-  const n = useAsksOn(t).decide;
-  const right = grey ? 'All handled' : needs ? '' : [tools.watch?.on ? 'Watching' : '', word].filter(Boolean).join(' \u00b7 ');
+  const { decide: n, read } = useAsksOn(t), through = held && !n && !read;
+  // Nothing on it is his after his press: the word it has when it is drawn anew, at once; that its press left him something, only its messages say.
+  const stands = through && word === STATUS5_WORDS.read ? '' : word, right = needs && !through ? '' : [tools.watch?.on ? 'Watching' : '', stands].filter(Boolean).join(' \u00b7 ');
+  const just = useJustNow(held, n + read > 0);
   return (
     <div className="thread-light-head">
       <div className="thread-light-name">
         <ThreadTitle t={t} {...(state ? { state } : {})} rename={rename} />
-        <ToDecide n={grey ? 0 : n} keep={!!held} of=".org-thread" />
+        <ToDecide n={n} keep={held} of=".org-thread" says={aside ? '' : stands} />
         <DisclosureButton expanded={open} className="thread-light-latest" data-testid="org-thread-details-key" aria-controls={controls} {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); onOpen(!open); }}>{says ? <span data-testid="org-thread-tldr">{says}</span> : 'Details'}</DisclosureButton>
       </div>
       <div className="thread-light-keys">
         {ago && <span className="thread-light-ago">{ago}</span>}
         {aside && <span className="thread-light-stay"><CardStayLabel threadId={t.id} /></span>}
-        <span hidden={aside} className={`thread-light-word${grey ? ' is-just' : ''}`} data-testid="org-thread-state-word" aria-live="polite">{right}</span>
+        <span hidden={aside} className={`thread-light-word${just ? ' is-just' : ''}`} data-testid="org-thread-state-word" aria-live="polite">{right}</span>
         <LightMenu t={t} tools={tools} onRename={state && !t.closed ? () => setRename((x) => x + 1) : null} />
       </div>
     </div>
   );
 }
 
-/** "1 to decide": a press goes to the first of them in the card (`of`). One he answers keeps its room while he looks (`keep`): the line beside it stays where it is. */
-export function ToDecide({ n, keep, of }: { n: number; keep: boolean; of: string }) {
-  const had = useRef(0);
-  if (n || !keep) had.current = n;
+/** What `held`, a press of his, left with nothing for him (`asks`), till he leaves the page: what the press took keeps its room so long, and he comes back to the card with none. */
+function useJustNow(held: boolean, asks: boolean): boolean {
+  const [left, setLeft] = useState(false), shown = useContext(RouteShownSignalContext);
+  if (left && (!held || asks)) setLeft(() => false);
+  const just = held && !asks && !left, is = useRef(just);
+  useLayoutEffect(() => { is.current = just; });
+  useEffect(() => shown?.watch((here) => { if (!here && is.current) setLeft(() => true); }), [shown]);
+  return just;
+}
+
+/** "1 to decide": a press goes to the first of them in the card (`of`). One he answers keeps its room while he looks (`keep`): the line beside it stays where it is, and on a narrow card what the card is now (`says`) stands in it. */
+export function ToDecide({ n, keep, of, says }: { n: number; keep: boolean; of: string; says?: string }) {
+  const had = useRef(0), just = useJustNow(keep, n > 0);
+  if (n || !just) had.current = n;
   if (!had.current) return null;
-  return (
+  return (<>
     <button type="button" className="btn btn-link btn-sm btn-link-strong thread-light-wait" data-testid="org-thread-to-decide" title="Go to it" {...(n ? {} : { style: { visibility: 'hidden' }, tabIndex: -1, 'aria-hidden': true })}
       onClick={(e) => { e.stopPropagation(); goToDecision(e.currentTarget.closest<HTMLElement>(of)); }}>{n || had.current} to decide <span className="wn-text-icon" aria-hidden="true">{ICON_ARROW_DOWN}</span></button>
-  );
+    {!n && says && <span className="thread-light-just" data-testid="org-thread-just-word">{says}</span>}
+  </>);
 }
 
 /** What the menu offers, asked as it opens. At module level, so what it holds is no render (useLeanCallback.ts). */
