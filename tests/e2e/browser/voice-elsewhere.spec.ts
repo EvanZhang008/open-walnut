@@ -13,6 +13,7 @@ import { seedColumnsOnce } from './draft-helpers'
 import { MOCK_SESSION_ID, waitForStream, waitForWs } from './mock-session-harness'
 import { dropFakes } from './route-teardown'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answer, sends, setup, talkAndPause } from './voice-conversation-helpers'
 
@@ -468,40 +469,41 @@ test('a narrow window: the top bar stays in reach, and the drawer leaves the car
 
 test('the experiment switched off in Settings ends voice, and no card is left', async ({ page }) => {
   test.setTimeout(90_000)
+  // The switch is this page's own: its save in Settings is answered here and told to this page alone
+  // (page-flags.ts `set`, the page's socket). On the shared server it would turn voice off under every
+  // other spec's page.
+  const flags = await pinPageFlags(page, ['voice_conversation'])
   await openSession(page)
-  // The page's own copy of the switch, as it saves it (setup answers it on for this page only).
   let on = true
   await page.route((url) => url.pathname === '/api/config', async (route) => {
-    if (route.request().method() !== 'GET') {
-      const said = (route.request().postDataJSON() as { experimental?: { voice_conversation?: boolean } } | null)?.experimental?.voice_conversation
-      if (typeof said === 'boolean') on = said
-      return route.continue()
+    if (route.request().method() === 'GET') {
+      const response = await route.fetch()
+      const json = await response.json()
+      json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: on }
+      return route.fulfill({ response, json })
     }
-    const response = await route.fetch()
-    const json = await response.json()
-    json.config.experimental = { ...(json.config.experimental ?? {}), voice_conversation: on }
-    await route.fulfill({ response, json })
+    const said = (route.request().postDataJSON() as { experimental?: { voice_conversation?: boolean } } | null)?.experimental?.voice_conversation
+    if (typeof said !== 'boolean') return route.fallback()
+    on = said
+    await route.fulfill({ json: { ok: true } })
+    await flags.set({ voice_conversation: said })
   })
-  try {
-    await openVoice(page)
-    await go(page, 'settings')
-    await expectOn(page, 'Listening')
-    await page.getByTestId('settings-nav-experimental').click()
-    const toggle = page.locator('#experimental-voice_conversation')
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-checked', 'false')
-    await expect(card(page)).toHaveCount(0)
-    await page.screenshot({ path: `${SHOTS}/experiment-off.png` })
-    await go(page, 'home')
-    await expect(columnOf(page)).toBeVisible()
-    await expect(bar(page)).toHaveCount(0)
-    await expect(columnOf(page).getByTestId('voice-talk-entry')).toHaveCount(0)
-    await expect(card(page)).toHaveCount(0)
-    expect(await sends(page)).toEqual([])
-  } finally {
-    await page.request.put('/api/config', { data: { experimental: { voice_conversation: null } } })
-  }
+  await openVoice(page)
+  await go(page, 'settings')
+  await expectOn(page, 'Listening')
+  await page.getByTestId('settings-nav-experimental').click()
+  const toggle = page.locator('#experimental-voice_conversation')
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  await expect(card(page)).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/experiment-off.png` })
+  await go(page, 'home')
+  await expect(columnOf(page)).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(columnOf(page).getByTestId('voice-talk-entry')).toHaveCount(0)
+  await expect(card(page)).toHaveCount(0)
+  expect(await sends(page)).toEqual([])
 })
 
 test('pressed around: the card is there exactly while the keys are not, with no flicker', async ({ page }) => {
