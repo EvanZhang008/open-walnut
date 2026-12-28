@@ -52,7 +52,7 @@
   "src/core/org/thread-card-entries.ts": {"answer_read":2},
   "src/core/org/thread-chat-first.ts": {"summary_read":1},
   "src/core/org/thread-closed-by.ts": {"summary_read":1},
-  "src/core/org/thread-covered.ts": {"summary_read":1},
+  "src/core/org/thread-covered.ts": {"summary_read":2},
   "src/core/org/thread-decision-waits.ts": {"answer_read":1},
   "src/core/org/thread-describe.ts": {"summary_read":2,"answer_read":2},
   "src/core/org/thread-done-marks.ts": {"answer_read":2,"summary_read":1},

@@ -16,11 +16,13 @@ import { choiceThreadId, openChoiceThread } from '../../../src/core/org/choice-t
 import { writeHeldThread } from '../../../src/core/org/held-threads.js'
 import { letterThreadId, openLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { setRequestResponse } from '../../../src/core/org/request-response-switch.js'
 import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '../../../src/core/org/threads-store.js'
 import { pileOf, pilesDue, pileText, type UnreadPile } from '../../../src/core/org/unread-pile.js'
+import { nodeShared } from '../../../src/core/org/thread-view.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -30,17 +32,17 @@ const clock = (min: number) => { vi.setSystemTime(T0 + min * 60_000) }
 /** The writing session, as the route gives it. */
 const FROM = { sid: '5e55104a-0000-4000-8000-0000000ae501', host: '__local__' }
 const card = async (id: string) => (await readThreads(N)).threads.find((t) => t.id === id)!
-const pile = async (id: string) => pileOf(await card(id), Date.now())
+const pile = async (id: string) => pileOf(await card(id), Date.now(), nodeShared((await readThreads(N)).threads))
 
 describe.each([['the JSON files', false], ['the database', true]] as const)('a pile of unread replies, on %s', (_store, onDb) => {
   let id = ''
-  /** He asks on the card at `min`, and is answered a minute later (`told`: words that only say how the work goes). */
-  const asks = async (min: number, text: string, answer: string, told = false) => {
+  /** He asks on the card at `min`, and is answered a minute later. */
+  const asks = async (min: number, text: string, answer: string) => {
     clock(min)
     const filed = await fileThreadMessage(N, { text, via: 'follow-up', at: at(min), ...(id ? { threadId: id } : {}) } as never)
     id = filed.thread.id
     clock(min + 1)
-    await setThreadAnswers(N, new Map([[(await card(id)).messages.at(-1)!.id, { text: answer, at: at(min + 1) }]]) as never, { said: [{ thread: id, kind: told ? 'update' : 'answer', text: answer, ...(told ? { told: true } : {}) }] as never })
+    await setThreadAnswers(N, new Map([[(await card(id)).messages.at(-1)!.id, { text: answer, at: at(min + 1) }]]) as never, { said: [{ thread: id, kind: 'answer', text: answer }] as never })
     clock(min + 2)
   }
   /** The unread replies on it after one reply took the place of a pile, and the decision as it was. */
@@ -62,7 +64,8 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a p
 
   it('two are none, three are, each with its Request; what he read or put aside, and what only tells, does not count', async () => {
     expect(await pile(id)).toBeNull()
-    await asks(20, 'Is the pump on?', 'I am looking at the pump now.', true)
+    clock(20); await patchThread(N, id, { state: 'working', reply: 'I am looking at the pump now.' }, BY, FROM, { author: true })
+    expect((await replies()).filter((r) => !r.acted).length).toBeGreaterThanOrEqual(2)
     expect(await pile(id), 'told').toBeNull()
     await asks(30, 'What did the seeds cost?', 'The seeds cost 14 euros, and the shop is closed until January 4.')
     const now = (await pile(id))!
@@ -86,6 +89,28 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a p
     expect(left.find((r) => r.kind !== 'ask')!.text).toContain('January 4')
     expect(waitingOnCard(await card(id)).map((w) => [w.ask, w.labels])).toEqual([['Oak or pine for the posts?', ['Oak', 'Pine']]])
     expect([await pile(id), (await card(id)).title]).toEqual([null, 'Garden: beds, fence and seeds'])
+  })
+
+  it('none on a card he put aside, nor while a question of his waits there', async () => {
+    await asks(20, 'What did the seeds cost?', 'The seeds cost 14 euros, and the shop is closed until January 4.')
+    expect((await pile(id))!.n).toBe(3)
+    clock(23); await patchThread(N, id, { snooze: at(300) }, 'human')
+    expect(await pile(id)).toBeNull()
+    clock(24); await patchThread(N, id, { snooze: '' }, 'human')
+    expect((await pile(id))!.n).toBe(3)
+    clock(25); await fileThreadMessage(N, { text: 'And when do the bulbs go in?', via: 'follow-up', at: at(25), threadId: id } as never)
+    expect(await pile(id)).toBeNull()
+  })
+
+  it.each(['working', 'pending', 'answered'] as const)('a card that is %s stays so, and its summary is his to read', async (state) => {
+    await asks(20, 'What did the seeds cost?', 'The seeds cost 14 euros, and the shop is closed until January 4.')
+    clock(24); await patchThread(N, id, { state }, BY, FROM, { author: true })
+    await summedUp({}, BY)
+    const t = await card(id), left = (await replies()).filter((r) => !r.acted)
+    expect([t.state, left.length, status5Of(t as never, Date.now()).thread]).toEqual([state, 1, 'read'])
+    const m = t.messages.find((x) => (x as { replies?: unknown[] }).replies?.some((r) => (r as { id?: string }).id === left[0]!.id)) as unknown as { req: number }
+    clock(41); await patchThread(N, id, { ack_replies: [{ req: m.req, name: left[0]!.name }] } as never, 'human')
+    expect((await card(id)).state).toBe(state)
   })
 
   it.each(['letter', 'choice'] as const)('on the card of a %s he has not answered, that stays as it was too', async (kind) => {

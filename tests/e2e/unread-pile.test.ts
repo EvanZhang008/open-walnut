@@ -65,7 +65,7 @@ describe.each([['the JSON files', false], ['the database', true]] as const)('a c
     const one = await op('thread_update', { ...call, title: `Beds, fence and seeds${N}`, reply: summary })
     expect(one.ok, JSON.stringify(one)).toBe(true)
     const left = await unread(id), t = await thread(id)
-    expect(left.map((r) => r.kind).sort(), 'the summary and the decision').toEqual(['answer', 'ask'])
+    expect(left.map((r) => r.kind).sort(), 'the summary and the decision, which it does not answer').toEqual(['ask', 'update'])
     expect(left.find((r) => r.kind !== 'ask')!.text).toContain('January 4')
     expect(waitingOnCard(t).map((w) => w.labels), 'its choices are kept').toEqual([['Oak', 'Pine']])
     expect(t.title).toBe(`Beds, fence and seeds${N}`)

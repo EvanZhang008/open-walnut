@@ -96,6 +96,8 @@ export interface WithRequestsOpts {
   spoke?: ReadonlySet<string>;
   /** What the last ended turn of the session that writes had read of his messages (reply-turn-read.ts readBefore), when known; a line of a turn's end has its own (SaidLine.readTo). */
   readTo?: string;
+  /** One reply this write files as it is, beside all that stands there, on the thread it names (thread-covered.ts putSummary). */
+  file?: { thread: string; put: (e: Edit) => void };
   /** The node whose file this is. */
   node: string;
   /** The marks the node holds (thread-numbers.ts). */
@@ -217,6 +219,8 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
   // A decision only its card shows gets its message here, so all below treats it as any other; an Undo gives back what was.
   if (!o.move?.back) { fileAsks(touched, curThreads); cur = { ...cur, threads: cur.threads.map((t) => curThreads.get(t.id) ?? t) }; }
+  const holds = o.file && live.find((e) => e.t.id === o.file!.thread && acting(e));
+  if (holds) o.file!.put(holds);
   const again: AskedAgain = (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since);
   for (const e of live) if (acting(e)) { keepAnswered(e, curThreads.get(e.t.id), o.at); if (o.over) fileAskOver(e, curThreads.get(e.t.id), o.over, o.node, o.at); settlePlace(e, curThreads.get(e.t.id), placedElsewhere(e, live, o.over), o.at); }
   // His act on a card (a press, or words or a choice of his) reads what he acts on alone: words there with no reply of their own get one first.

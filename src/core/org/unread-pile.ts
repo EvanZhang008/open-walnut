@@ -6,15 +6,17 @@
  *
  * Counted: his to read by the status rule (thread-status5.ts messageStatus), over the whole card, for `covers` settles the
  * whole card. Not counted: words that only tell how the work goes, his decisions, what he read, what he put aside. So three in one
- * Request and one in each of three Requests are the same pile.
+ * Request and one in each of three Requests are the same pile. No pile on a card he put aside, nor while a question of his waits there.
  *
  * When: with the next message the task gets (hint `threads-pile`). At the Stop check the third reply is not filed yet: `covers`
  * could not name it, and each telling would cost a turn. A task that sleeps or is complete gets no message, so no hint.
  * Again for a card only when PILE more came since it was told, or a day passed and the pile still stands.
  */
+import { coversNow } from './thread-keep-one.js';
 import { requestGroups } from './request-groups.js';
 import { isTold, type RequestThread } from './thread-requests.js';
-import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { messageStatus, questionOwed, statusItemsOf, type Status5Thread } from './thread-status5.js';
+import { snoozedNow } from './thread-view.js';
 import type { OrgThread } from './threads-model.js';
 
 /** So many replies he has not read are a pile: his number. */
@@ -26,9 +28,10 @@ const AGAIN_MS = 24 * 3_600_000;
 /** The unread replies of one card, by Request (`req`: the number of its first message; none: under the card's first post), each by its time. */
 export interface UnreadPile { id: string; title: string; n: number; parts: Array<{ req?: number; at: string[] }>; newest: string }
 
-/** The replies on `t` he still has to read, when they are a pile; else null. Pure. */
-export function pileOf(t: OrgThread, now: number): UnreadPile | null {
-  if (t.closed || t.movedTo || t.mergedInto) return null;
+/** The replies on `t` he still has to read, when they are a pile; else null. `shared`: the answers one reply shared among the node's threads (thread-view.ts nodeShared). Pure. */
+export function pileOf(t: OrgThread, now: number, shared: ReadonlySet<string>): UnreadPile | null {
+  // His Snooze: a summary is news, and would bring the card back. A question of his that waits: its answer comes first, and a summary would stand as one.
+  if (t.closed || t.movedTo || t.mergedInto || snoozedNow(t, now) || questionOwed(t as unknown as Status5Thread)) return null;
   const waits = statusItemsOf(t as unknown as Status5Thread, { boxes: false }).flatMap((x) => (x.reply && x.reply.r.kind !== 'ask' && !isTold(x.reply.r) && messageStatus(x.item, now) === 'read' ? [x.reply.r] : []));
   if (waits.length < PILE) return null;
   const left = new Set(waits.map((r) => r.id ?? r));
@@ -37,7 +40,7 @@ export function pileOf(t: OrgThread, now: number): UnreadPile | null {
   const parts = requestGroups(t as unknown as RequestThread).map((g) => ({ req: g.ids.map((id) => by.get(id)?.req).find((n) => n !== undefined), at: g.ids.flatMap((id) => of(by.get(id))).sort() }));
   const post = [...of(t.opener), ...waits.filter((r) => left.has(r.id ?? r)).map((r) => r.at)].sort();
   const all = [...(post.length ? [{ at: post }] : []), ...parts.filter((p) => p.at.length).map(({ req, at }) => ({ ...(req !== undefined ? { req } : {}), at }))];
-  return { id: t.id, title: t.title, n: waits.length, parts: all, newest: waits.reduce((a, r) => (r.at > a ? r.at : a), '') };
+  return { id: t.id, title: t.title, n: waits.length, parts: all, newest: coversNow(t, shared, now) };
 }
 
 /** What a session was told: card -> the newest reply its hint named, and when it was told. The hint's identity (hint-registry.ts), as one line. */
@@ -71,6 +74,6 @@ export function pileText(piles: readonly UnreadPile[]): string {
   return `replies pile up unread, and he has to read them one by one. On ${piles.length === 1 ? 'the card below' : 'each card below'} write one that takes their place, so he reads once. `
     + 'Read the card first (thread_get), then write it reply by reply, for what you leave out he never sees: each question of his headed "You asked: ..." with its answer; every number, date, failure, loss, risk, limit and deadline that still holds; '
     + 'what was checked and how, what was not, what is not done yet. Say what came twice once, leave out only what is no longer true, and before you send it look through each reply once more for a point yours has not. '
-    + 'A title names the whole subject, never its newest part: where that of the card or of a Request no longer fits all of it, give a wider one in the same call: "title":"...", "request":{"in":"#<its number>","title":"..."}. A decision that waits there stays as it is, and your reply stands beside it.\n'
+    + 'A title names in a few words what he asked for, never what was found: where he asked for more there than that of the card or of a Request says, give a more general one in the same call: "title":"...", "request":{"in":"#<its number>","title":"..."}. A decision that waits there stays as it is, and your reply stands beside it.\n'
     + each;
 }

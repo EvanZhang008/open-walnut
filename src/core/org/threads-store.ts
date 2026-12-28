@@ -29,7 +29,7 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, besideDecision, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadWipTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
@@ -41,7 +41,8 @@ import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
 import { takenBackThere } from './undecided-write.js';
 import { leavesUnread, namesReply, pressedReplies, type Pressed, type PressRefusal } from './thread-press-replies.js';
-import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
+import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs, type WithRequestsOpts } from './thread-requests-write.js';
+import type { Edit } from './thread-requests-edit.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { actedOn, replyBox, type ThreadReply } from './thread-requests.js';
 import { noteThreadsWritten } from './threads-written.js';
@@ -291,6 +292,8 @@ interface WriteOpts {
   marksOnly?: { moved: boolean };
   /** This write's reply (or, with none, the one that stands) holds the replies up to here: they are no longer his to read (thread-covered.ts). */
   covers?: (file: ThreadsFile, at: string) => ThreadsFile;
+  /** One message this write files beside all that stands on its thread (thread-requests-write.ts WithRequestsOpts.file). */
+  file?: WithRequestsOpts['file'];
   /**
    * The door tells a merge, a move or a split of this write itself (its own `merged`, `moved` or
    * `split` event; a function: asked once the write is down). Otherwise a write that changed a
@@ -384,7 +387,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
     const filed = withoutStaleRecords(stepRequests(read));
     // News for him ends his Snooze, whichever door filed it (news-ends-snooze.ts); a write that only moves what is there brings none.
-    const made = opts.move ? filed : withNewsEndingSnooze(read, filed, reqAt);
+    const made = opts.move ? filed : withNewsEndingSnooze(read, filed, reqAt, opts.file?.thread);
     if (made !== filed) out = freshOut(out, made);
     if (hear) heard = hisNewWords(read, made, opts.heard === 'posted');
     // The answer may hold a dropped record: no reader is sent one out of reach (shownOut).
@@ -397,7 +400,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   };
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, file: opts.file, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -931,19 +934,20 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // changes is recorded for its Undo (thread-ack-undo.ts), after every wrapper of the write (`last`).
   const pressBoxes = by === 'human' ? pressBoxesOf(patch) : null;
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
-  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...rest } = patch;
-  // Before any reader of what the call hands him: a reply with `covers` is beside the decision that waits here.
-  if (rest.covers !== undefined && by !== 'human') { const cur = (await readThreads(taskId)).threads.find((t) => t.id === id); if (cur) Object.assign(rest, besideDecision(cur, rest, by)); }
+  const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...given } = patch;
+  const at = new Date().toISOString();
+  // A summary (a reply with `covers`) is one new message and no write of the card's own words: out of the patch before any reader of it.
+  const coveredMod = given.covers !== undefined ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
+  const summed = coveredCard ? coveredMod!.takeSummary(coveredCard, given, by, at, source) : null, summary = summed?.summary, rest = summed?.rest ?? given;
   // A Request's Acknowledge names each reply it draws and its boxes too: what a box reads by its replies joins those.
   const byBox = await repliesOfPress(taskId, id, rest, by, { replies: !!namedReplies?.length, more: !!door.items || patchCarriesMore({ ...patch, ack_replies: undefined }) });
   const ackReplies = [...(namedReplies ?? []), ...(byBox?.replies ?? []).filter((x) => !namedReplies?.some((y) => replyBox(y) === replyBox(x)))];
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
-  const at = new Date().toISOString();
   // What the write could not place, told on its answer: a line's by its turn's end, a thread_update's that several of his Requests wait (unnamed-answer.ts).
   const places: SaidRefusal[] = door.saidOut ?? [];
   // The card line's word on its reply, else what this op's state says of its words (reply-said.ts saidOfPatch).
-  const said = door.said ?? (by === 'human' ? undefined : saidOfPatch(id, rest));
+  const said = door.said ?? (by === 'human' || summary ? undefined : saidOfPatch(id, rest));
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
   const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && (rest.close || rest.state === 'pending')) ? await import('./thread-ack.js') : null;
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
@@ -1036,8 +1040,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const branchOpened: { parent: string | null } = { parent: null };
   const saidMod = door.snoozeSaidAt ? await import('./snooze-said.js') : null;
   const coverMod = rest.covers !== undefined ? await import('./thread-keep-one.js') : null;
-  const coveredMod = coverMod && await import('./thread-covered.js');
-  // Sent alone it writes no words: only what he has to read changes, and the thread keeps its time.
+  // Alone, or with its summary, it writes no words of the card's: only what he has to read changes. Sent with no reply the thread keeps its time.
   const coversAlone = !!coverMod && Object.entries(rest).every(([k, v]) => k === 'covers' || v === undefined);
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
@@ -1047,12 +1050,12 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.reportOf !== undefined && before?.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) > door.reportOf!)) throw new ThreadError('thread_changed', 409, `He wrote on thread ${id} after the turn that asks.`);
     if (saidMod && before) saidMod.checkSnoozeWords(before, door.snoozeSaidAt!, nodeShared(cur.threads), Date.now());
     if (coverMod) {
-      if (coversAlone && before && (before.closed || before.movedTo || before.mergedInto)) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: nothing on it waits for him to read.`);
+      if ((coversAlone || summary) && before && (before.closed || before.movedTo || before.mergedInto)) throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: nothing on it waits for him to read.`);
       // With no reply, the one that stands on the thread is the one that holds them.
-      const holds = rest.reply?.trim() ? rest.reply : before?.reply;
+      const holds = summary?.text ?? (rest.reply?.trim() ? rest.reply : before?.reply);
       if (!holds?.trim()) throw new ThreadError('bad_input', 400, 'covers says a reply holds what the unread ones say, and this thread has none: send it with reply.');
       // Words filed after a decision that waits are held by it all the same: the decision is what he reads last (ask-beside-reply.ts).
-      if (before && before.state !== 'needs' && !rest.reply?.trim() && !(Date.parse(rest.covers!) < Date.parse(before.replyAt ?? ''))) throw new ThreadError('bad_input', 400, `Without reply, covers names a reply from before the newest one (${before.replyAt}).`);
+      if (before && before.state !== 'needs' && !summary && !rest.reply?.trim() && !(Date.parse(rest.covers!) < Date.parse(before.replyAt ?? ''))) throw new ThreadError('bad_input', 400, `Without reply, covers names a reply from before the newest one (${before.replyAt}).`);
       const no = before ? coverMod.coversRefusal(before, nodeShared(cur.threads), Date.now(), rest.covers!, holds) : null;
       if (no) throw new ThreadError(no.stale ? 'thread_changed' : 'bad_input', no.stale ? 409 : 400, no.message);
     }
@@ -1078,7 +1081,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       next = kept;
     }
     // The session's own word that it waits: it has a time (thread-wait-time.ts).
-    if (door.author) next = withWaitTime(next, by, at, { was: before ?? undefined, fresh: !!rest.reply?.trim() });
+    // A summary says nothing of how the work stands, so it sets no time for it.
+    if (summary && !(before && coveredMod!.saidAlready(before, summary).length)) next = { ...next, updatedAt: at };
+    if (door.author && !(summary && rest.state === undefined)) next = withWaitTime(next, by, at, { was: before ?? undefined, fresh: !!rest.reply?.trim() });
     if (door.reportOf !== undefined && next.needsAt) next = { ...next, reportAskedAt: next.needsAt };
     const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
     // threads_layers: the thread it branched from, checked against the file as it is now;
@@ -1107,7 +1112,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, {
     ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
-    ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers! }, now) } : {}),
+    ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers!, ...(summary ? { summary } : {}) }, now) } : {}),
+    ...(summary ? { file: { thread: id, put: (e: Edit) => coveredMod!.putSummary(e, summary, rest.covers!) } } : {}),
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),

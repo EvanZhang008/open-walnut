@@ -179,5 +179,5 @@ it('every write of a thread file goes through the step that decides it, and no d
   expect([...check.matchAll(/^import (?!type ).* from '(.+)'/gm)].map((m) => m[1]).filter((from) => /threads-(?:store|sync|db)|utils\/fs|node:fs/.test(from!))).toEqual([])
   const text = await fsp.readFile(path.join(src, 'core/org/threads-store.ts'), 'utf-8')
   expect(text.match(/withNewsEndingSnooze\(/g)).toHaveLength(1)
-  expect(text.slice(text.indexOf('const stepAll = '), text.indexOf('const stepRequests = '))).toContain('withNewsEndingSnooze(read, filed, reqAt)')
+  expect(text.slice(text.indexOf('const stepAll = '), text.indexOf('const stepRequests = '))).toContain('withNewsEndingSnooze(read, filed, reqAt')
 })

@@ -116,7 +116,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/organize/guards.ts descriptionOf': [1, 'keptAmong: the words a card split back out of a merge holds as its own, compared paragraph for paragraph with a box he has not seen (a compare, never handed on)'],
   'web/src/components/org/request-unread-in-view.ts descriptionOf': [1, 'which box says the summary no reply records, where the server says he has not read it (a compare, never handed on)'],
   'web/src/components/org/thread-merged-in-model.ts descriptionOf': [1, 'which merged threads the words on the card name (every other has a line of its own): that line is the last of them, past what `reply` holds of a long text (a compare, never handed on)'],
-  'src/core/org/thread-covered.ts descriptionOf': [1, 'whether the summary is one of the replies an answer covers: its head only (splitEarlier), a compare, never handed on'],
+  'src/core/org/thread-covered.ts descriptionOf': [2, 'whether the summary is one of the replies an answer covers: its head only (splitEarlier), a compare; and the notes under it, each filed as a message where none says it: never handed on'],
   'src/core/org/thread-status5.ts descriptionOf': [1, 'whether the summary says words none of the replies says (summaryUnsaid) and he has not read them (unreadUnrecorded): a compare, never handed on'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
@@ -162,6 +162,7 @@ describe('the readers of the description are listed, and no answer carries the w
  */
 const EARLIER: Record<string, string> = {
   'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
+  'src/core/org/thread-covered.ts': 'a card that keeps a note keeps its own words too, so a summary never drops the note',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, as stored, so a copied note is found',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/held-thread-model.ts': 'the end of a letter or a Board choice: it drops the old one, as setReply does',

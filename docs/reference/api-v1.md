@@ -1520,11 +1520,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `up_to`, with `covers`, is the newest reply its writer had read: one that came after it is not held (`newer`).
   `POST .../keep-one/check { node, user_words }` only checks the quote and writes nothing (`{ ok, by }`, additive).
   `PATCH /api/v1/tasks/:id/threads/:thread` takes `covers` with `reply` (additive, 2026-12-24): the time of
-  the newest unread reply the new one holds. The earlier words are then not kept under it (`reply` stays
-  as sent), as long as a numbered reply on the card holds them; else they stay under it, their only copy.
+  the newest unread reply the new one holds. The new one is then one more message on the card, and nothing
+  else there changes for it (2026-12-28): a decision that waits keeps its words and choices, and the notes,
+  the state and the snooze stay. `reply` on the card becomes its words only where a message says all it said.
   `400` for a time later than the newest reply there. `409 thread_changed` when an unread result came after that time: nothing is written, and the message
-  names the time to send. The summary's own words sent again with `covers` take off a note an earlier
-  write left there and change no time. The replies up to that time are no longer his to read: each reads
+  names the time to send. The same call sent again files nothing. The replies up to that time are no longer his to read: each reads
   `acted: { how: "done", in: <time of the reply that holds it> }`. Alone (no `reply`, additive) it says the
   reply that stands holds them: no words, no time change; `409 thread_closed` on a closed thread.
   `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by, threads }` (`threads`: the ids of the batch's cards): every mark of that batch

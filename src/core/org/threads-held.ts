@@ -26,7 +26,7 @@ import { pageStatusOf } from './thread-status5-served.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
-import { unreadReplies } from './thread-view.js';
+import { nodeShared, unreadReplies } from './thread-view.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from './thread-label-check.js';
 
@@ -147,7 +147,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
   // `held` (heldAsChat): his chat message Walnut holds on its own while the turn
   // runs is no thread yet: never listed, never news (QA 2026-12-18: 2 to 5 such rows a list).
   const own = threads.filter((t) => !t.closed && !t.movedTo && !held(t));
-  let pile: StalePile | null | undefined;
+  let pile: StalePile | null | undefined, piles: UnreadPile[] | undefined;
   const stale = tidy ? () => (pile === undefined ? (pile = stalePileOf({ taskId: node, threads: threads as OrgThread[] }, now)) : pile) : undefined;
   const openedBy: ThreadsHeldState['openedBy'] = {};
   const endedBy: ThreadsHeldState['endedBy'] = {};
@@ -167,7 +167,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
       .map((t) => rowOf(t, now, work, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
     ...(stale ? { stale } : {}),
-    piles: () => own.flatMap((t) => pileOf(t, now) ?? []),
+    piles: () => (piles ??= (() => { const shared = nodeShared(threads); return own.flatMap((t) => pileOf(t, now, shared) ?? []); })()),
     openedBy, endedBy, endedAt,
   };
 }

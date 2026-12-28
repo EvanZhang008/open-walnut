@@ -143,7 +143,8 @@ describe('every end is known here, and none takes a reply off', () => {
   const found = (re: RegExp) => Object.fromEntries(all.map((f) => [f, lines(f).filter((l) => re.test(l)).length] as const).filter(([, n]) => n > 0).sort())
 
   it('Walnut\'s own writers of a thread\'s words: each has its case above', () => {
-    expect(found(/\bsetReply\((?!next: )/)).toEqual({ 'core/human-inbox/sign-in-card.ts': 2, 'core/org/threads-model.ts': expect.any(Number) })
+    // A summary heads the card only where a message says all its words were (tests/core/org/covers-changes-nothing-else.test.ts).
+    expect(found(/\bsetReply\((?!next: )/)).toEqual({ 'core/human-inbox/sign-in-card.ts': 2, 'core/org/thread-covered.ts': 1, 'core/org/threads-model.ts': expect.any(Number) })
     // The one that sets them by hand takes off all setReply does (replyWhole above).
     expect(found(/\breply, reply_by: /)).toEqual({ 'core/org/held-thread-model.ts': 1 })
   })

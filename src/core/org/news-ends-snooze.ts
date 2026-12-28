@@ -7,7 +7,8 @@
  * News is a message of the node this write filed that he has to act on: a reply new on the task's threads that is not only
  * told him (wip, snoozed), or the task's own question put on the card. Not news: a reply tidied in place, which keeps its id
  * (thread-requests-replies.ts), one brought from another thread, one that stood on the card before his Snooze, what he marks unread himself, and
- * how a letter or Board choice ended when another task answered it for him: he reads that at the time he set.
+ * how a letter or Board choice ended when another task answered it for him: he reads that at the time he set; nor a summary (`none`,
+ * the thread it is on: thread-covered.ts), which says again what stood there.
  * The snooze then goes as a move to needs or answered takes it off (threads-model.ts updateThread): nothing is due at its
  * old time, so what he acknowledged since stays acknowledged and no session is woken.
  *
@@ -45,12 +46,12 @@ export const filedForHim = (t: OrgThread, was: OrgThread, had: ReadonlyMap<strin
 const itemEnded = (was: OrgThread, t: OrgThread): boolean => (!!t.letter?.done && !was.letter?.done) || (!!t.choice?.done && !was.choice?.done);
 
 /** `after` with his snooze off every card the write brought news for him to. `before`: the threads as they were. The same file when none. Pure. */
-export function withNewsEndingSnooze(before: ThreadsFile, after: ThreadsFile, at: string): ThreadsFile {
+export function withNewsEndingSnooze(before: ThreadsFile, after: ThreadsFile, at: string, none?: string): ThreadsFile {
   const now = Date.parse(at), was = new Map(before.threads.map((t) => [t.id, t] as const));
   const his = after.threads.filter((t) => {
     const s = t.snoozed, prior = was.get(t.id), b = s && prior?.snoozed;
     // Still the snooze that stood before the write: one set by it (his press, a merge) starts over.
-    return !!b && (!s.by || s.by === 'human') && !s.ended && s.at === b.at && s.until === b.until && !t.closed && Date.parse(s.until) > now && !itemEnded(prior!, t);
+    return !!b && t.id !== none && (!s.by || s.by === 'human') && !s.ended && s.at === b.at && s.until === b.until && !t.closed && Date.parse(s.until) > now && !itemEnded(prior!, t);
   });
   if (!his.length) return after;
   const had = repliesById(before.threads);
