@@ -215,14 +215,15 @@ async function openLines(): Promise<void> {
 }
 
 // 2026-12-26: one unread reply opened every decision he had ever answered in its Request, on 38 of 399 cards.
-describe('of several he answered, only the one he waits on stands whole, the others are in one line that says each answer', () => {
+describe('of several he answered, only the one he waits on stands whole, the others are in one line with none of his words', () => {
   const LAST = 'the third is for the shop'
   const three = () => {
     const x = new Thread(false).answers('mine to the first', 48).replies('Noted the first.', 46).ask(44, 'Who opens the gate?', 'The gate is locked.')
       .answers('mine to the second', 42).replies('Noted the second.', 40).read(39)
     return x.ask(38, 'Who waters it?', 'It is dry.').answers(LAST, 36)
   }
-  const LINE1 = 'Replied: mine to the first', LINE2 = 'Replied: mine to the second', BOTH = [`${LINE1}, ${LINE2}`]
+  /** How many of his answers each folded line says: none, his words are in it, open (2026-12-28, the user: "why so verbose"). */
+  const ends = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]'), (el) => [LAST, 'mine to the first', 'mine to the second'].filter((w) => el.textContent!.includes(w)).length), BOTH = [0]
   /** What is drawn whole, its options in sight. */
   const wholes = () => Array.from(host.querySelectorAll('[data-testid="org-request-answered"] .org-thread-q, [data-testid="org-request-answered"] .session-msg-user'), (el) => el.textContent!.trim()).filter((x, i, a) => a.indexOf(x) === i)
   it('the agent has not replied to the newest', async () => {
@@ -233,7 +234,7 @@ describe('of several he answered, only the one he waits on stands whole, the oth
   })
   it('its reply is unread: one line for the three, that reply whole, and it opens each', async () => {
     await draw(three().replies(NEWS, 30))
-    expect(ends(), host.textContent!).toEqual([`${LINE1}, ${LINE2}, Replied: ${LAST}`])
+    expect(ends(), host.textContent!).toEqual([0])
     expect([count(NEWS), wholes()], host.textContent!).toEqual([1, []])
     await act(async () => { host.querySelector('[data-testid="org-request-read"]')!.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) })
     expect(wholes()).toEqual(['mine to the first', 'mine to the second', LAST])

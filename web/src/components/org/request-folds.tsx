@@ -165,7 +165,7 @@ export function RunLine({ id, name, says, from }: { id: string; name: string; /*
 }
 
 /** Messages he handled, side by side: one line, open in place. `answer`: it is one decision, `name` its question, and this what he answered, at the line's end till it is open. */
-export function RunFold({ id, name, span, answer, onTurn, children }: { /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answer?: string | undefined; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
+export function RunFold({ id, name, span, answer, says, onTurn, children }: { /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answer?: string | undefined; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   useStandsDone(open);
   const body = useId(), turn = useRef(onTurn);
@@ -173,7 +173,7 @@ export function RunFold({ id, name, span, answer, onTurn, children }: { /** Told
   useLayoutEffect(() => turn.current?.(), [open]);
   return (
     <div className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined} {...doneOpen(open)}>
-      <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : answer ? <span className="org-request-state">{answer}</span> : span && <span className="org-request-when">{span}</span>}>
+      <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : answer || says ? <span className="org-request-state">{answer || says}</span> : span && <span className="org-request-when">{span}</span>}>
         {answer ? name : <span className="org-request-fold-name">{ICON_MORE}{name}</span>}
       </DisclosureButton>
       {open && <div id={body} className="org-request-fold-body">{children}</div>}

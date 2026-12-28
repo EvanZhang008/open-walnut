@@ -27,7 +27,7 @@ import { EarlierVersions } from './EarlierVersions';
 import { earlierAsksOf } from '../../../../src/core/org/ask-earlier';
 import { AskedHere, useAnsweredHere, type AnsweredHere } from './KeptAnswer';
 import { StandReadyContext } from './card-field-slot';
-import { answeredLine, askedLine, isAnswered } from './answered-line';
+import { answeredLine, answeredShort, askedLine, isAnswered } from './answered-line';
 import { besidePick, isLastSaid, saidWith, standingIn } from './decision-answer';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
 import { COLLAPSE, doneOpen, RunFold, requestLine, requestsName, runName, useHeld, useInLine, useLine, useLineOpen, useStandsDone, usePinnedTitle, useTitledItem, type Did } from './request-folds';
@@ -493,10 +493,10 @@ function HandledRun({ id, t, now, of, onTurn, children }: { id: string; t: OrgTh
     const name = askedLine(x), { decided, ...p } = x.p;
     return <RunFold id={id} name={name} answer={answeredLine(t, x)}>{children(decided === name ? of.map((e) => (e.x ? { ...e, x: { ...x, p } } : e)) : of)}</RunFold>;
   }
-  // One line, whatever he said in it: his words are in it, open (2026-12-28, the user, over three of his replies at its end: "why so verbose").
-  const through = pieces.filter(isThrough), did = through.map((y) => (isAnswered(y) ? { word: eachWord('acknowledged') } : didOf(y.each))), at = (e: Entry): string => clock(e.m?.at ?? e.x!.p.at, now);
+  // What he chose stays readable at the line's end, so the name counts those decisions as handled like the rest.
+  const through = pieces.filter(isThrough), did = through.map((y) => (isAnswered(y) ? { word: eachWord('acknowledged') } : didOf(y.each))), said = [...new Set(through.filter(isAnswered).map(answeredShort).filter(Boolean))].join(', '), at = (e: Entry): string => clock(e.m?.at ?? e.x!.p.at, now);
   const name = [through.length ? runName(did) : requestsName([], 0, pieces.length), ...(of.length > pieces.length ? [`${of.length - pieces.length} of yours`] : [])].join(', ');
-  return <RunFold id={id} name={name} onTurn={through.length < pieces.length ? onTurn : undefined} span={spanOf(at(of[0]!), at(of[of.length - 1]!))}>{children(of)}</RunFold>;
+  return <RunFold id={id} name={name} says={said} onTurn={through.length < pieces.length ? onTurn : undefined} span={spanOf(at(of[0]!), at(of[of.length - 1]!))}>{children(of)}</RunFold>;
 }
 
 /** What was said on the way to a decision, over it: each message with its status and its Acknowledge, as in a Request (2026-12-24: news over a decision had no key, and his choice left the card asking for it). */

@@ -275,7 +275,7 @@ it('a line counts what he did nothing on by itself', () => {
   expect(runName([{ word: 'Replied' }, { word: 'Acknowledged' }, none])).toBe('Acknowledged \u00b7 2, 1 update')
 })
 
-it.each(['list', 'conversation'] as View[])('a decision he answered is in the one line of what he handled beside it, none of his words said at its end, over the reply he has not read: %s', async (view) => {
+it.each(['list', 'conversation'] as View[])('a decision he answered is in the one line of what he handled beside it, what he chose said at its end, none of his words, over the reply he has not read: %s', async (view) => {
   await draw(thread(view === 'list' ? 21 : 22, [
     his(1, 90, 'Dig both beds.', { asks: 'Both beds', replies: [
       reply(1, 80, 'The first bed is dug.', { acted: ACK }), reply(2, 70, 'The second bed is dug.', { acted: ACK }),

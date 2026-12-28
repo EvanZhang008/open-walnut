@@ -22,6 +22,9 @@ export const isAnswered = ({ p, each }: Answered): boolean => !!p.answered?.leng
 /** The question it asked, else the first words of what asked it. */
 export const askedLine = ({ p, each }: Answered): string => firstWords(each.ask?.trim() || (p.text ?? ''), WORDS);
 
+/** What a line of several says of one at its end: the option he chose, or that his answer did not reach the agent; never his own words, which are in the line, open (2026-12-28, the user, over eight lines of three replies of his: "why so verbose"). */
+export const answeredShort = ({ p, each: { ended } }: Answered): string => { const pick = p.chose?.pick ?? ended?.pick; return ended?.lost ?? (pick ? choseWord(pick) : ''); };
+
 /** What he answered: "Chose On Monday", with the words he sent with it, "Replied: <his words>", or how many pictures where he sent those alone. An answer that did not reach the agent says that in its place. */
 export function answeredLine(t: OrgThread, { p, each: { ended } }: Answered): string {
   if (ended?.lost) return ended.lost;
