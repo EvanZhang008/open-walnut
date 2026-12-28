@@ -251,6 +251,9 @@ const READ_ONLY_CALLS = new Map<string, string>([
   ['src/core/session-snapshot-apply.ts > applySnapshot > sameTurn > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions'],
   ['src/core/session-snapshot-apply.ts > captureSnapshotReadGuard > sessionRunner.findSessionByClaudeId', 'SessionRunner.findSessionByClaudeId: a lookup in the runner\'s map of live sessions (the read guard applySnapshot is passed)'],
   ['src/core/sessions/instruction-notice.ts > toldOnto > (told.replaced??[]).map', 'a method of a list (the told statement\'s replaced lines), its callback read where it is written'],
+  ['src/core/sessions/person-input-stamp.ts > inputsTakenBack > his > rows.includes', 'a method of a list (the ids of the rows he took back)'],
+  ['src/core/sessions/person-input-stamp.ts > personInputStamp > sent.map', 'a method of a list (the rows of this send), its callback read where it is written'],
+  ['src/core/sessions/person-input-stamp.ts > personInputStamp > now.some', 'a method of a list (the inputs made of this send), its callback read where it is written'],
   ['src/core/sessions/place-notice.ts > promptHash > createHash', 'node:crypto: a new hash object, fed the prompt text and read at once (place-notice heldPlace)'],
   ['src/core/sessions/place-notice.ts > promptHash > createHash(\'sha1\').update', 'the new hash object\'s own update'],
   ['src/core/sessions/place-notice.ts > promptHash > createHash(\'sha1\').update(prompt??\'\').digest', 'the new hash object\'s own digest'],
@@ -569,6 +572,8 @@ const JUDGED_CLEAN = new Map<string, string>([
   ['src/providers/host-saved-mode.ts > savedModeNotKept', 'the patch is the mode alone, no status: the mode the session started in, once its host was told a saved one four times and surely took none; its predicate only compares who judges the row and its mode with the saved one, and a null answer means a newer mode stands'],
   ['src/providers/host-start-seed.ts > seedStoppedBeforeHandOver', 'a start a person stopped before it was handed to its host: the patch is the person\'s end (and the mark of a start whose CLI never ran), written only while the row still waits for its spawn with no process known, as failUnspawnedStart writes a failure; the second write is that mark alone, for a row the stop\'s own confirmation ended first'],
   ['src/providers/claude-code-session.ts > ClaudeCodeSession > _handleStreamLine', 'the patch is the mode the CLI\'s line names, no status; its predicate only looks the session up in the set of records whose mode no CLI answered for (untold-mode.ts), and a null answer keeps the saved pick, which this CLI is told next'],
+  ['src/core/sessions/person-input-stamp.ts > inputsTakenBack', 'the patch is his kept inputs alone, no status: those that went as the rows he took back lose their chat mark; its predicate only looks for such an input in the row, and a null answer means there is none to change'],
+  ['src/providers/claude-code-session.ts > SessionRunner > stampPersonInput', 'the patch is when he last wrote and the rows of his last inputs, no status: built from the row as it is in the write, so two sends at once keep both; its predicate takes every row'],
 ])
 
 /** Every function the guard reads at a conditional write in src/ today; one more or fewer changes it.
@@ -576,8 +581,10 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  time by what the row reads); its predicate is one of CHANGES_OUTSIDE.
  *  93: seedStoppedBeforeHandOver (host-start-seed.ts) makes two conditional writes, one site in JUDGED_CLEAN.
  *  96: a person's Stop writes, ends and takes back its mark (sessions/person-stop.ts).
- *  98: a turn of an ACP engine a restart cut is written stopped, patch and predicate (sessions/cut-acp-turns.ts). */
-const CHECKED = 98 + JUDGED_CLEAN.size
+ *  98: a turn of an ACP engine a restart cut is written stopped, patch and predicate (sessions/cut-acp-turns.ts).
+ *  100: his inputs are stamped, and taken back, each with a patch and a predicate read, one site each in JUDGED_CLEAN
+ *  (sessions/person-input-stamp.ts). */
+const CHECKED = 100 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {
@@ -669,7 +676,7 @@ describe('every conditional write in src/ changes only what its functions declar
       Object.fromEntries([...UNREAD_ARGS].map(([site, { args }]) => [site, args])))
     // Each kept read-only call is still made (one no longer made comes off the list); one more changes this number.
     expect([...readOnlySeen].sort(), 'READ_ONLY_CALLS: an entry no call uses any more').toEqual([...READ_ONLY_CALLS.keys()].sort())
-    expect(READ_ONLY_CALLS.size).toBe(27)
+    expect(READ_ONLY_CALLS.size).toBe(30)
     expect([...repoScan.memosMet].sort(), 'MEMO_FUNCTIONS: an entry no call reaches any more').toEqual([...MEMO_FUNCTIONS.keys()].sort())
     expect([...repoScan.callbacksMet].sort(), 'CALLBACKS: an entry no call reaches any more').toEqual([...CALLBACKS.keys()].sort())
   })
