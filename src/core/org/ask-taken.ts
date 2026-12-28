@@ -23,7 +23,7 @@
  *     the task said the new card asks what the old one did, so the old words never stand beside it;
  *   - the card went with its work to another node and waits on him there for it;
  *   - he closed the card himself or on his word (closedOnHisWord);
- *   - he wrote since the report asked (his own message on a card of the task, or his input to its
+ *   - he wrote since the report asked, in words that name no other decision (sessions/person-inputs.ts; his own message on a card of the task, or his input to its
  *     session: the fact by which the task's status reads the ask as answered, user-status.ts askStands;
  *     with other decisions asked beside it, only his word about this one, below).
  * Exactly the same carry rule decides the take, so a decision asked again is never taken back by the
@@ -53,6 +53,7 @@ import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { log } from '../../logging/index.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
+import { reportQuestionIds, speaksTo, spokeTimes } from '../sessions/person-inputs.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askedNowOn } from './thread-ended.js';
 import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
@@ -105,9 +106,9 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[], tak
   if (card && answerBeforeAskNow() && !asksHim(card) && wroteSinceNeeds(card)) return 'his_word';
   // His answer on another card, of this task or of one above or below it, ended it on the card that took it.
   if (threads.some((t) => wasAnsweredThere(t, taken.ask.ask_id, since))) return 'his_word';
-  // The only decision the task asked since: any word of his on a card of the task, as before.
-  const alone = all.length === 1 && !taken.next_at;
-  if (alone ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since)) : hisWordOn(taken, all, threads, card, since)) return 'his_word';
+  // The only decision its report asked since: any word of his on a card of the task, but for his answer to another card's question.
+  const alone = all.length === 1 && !taken.next_at, mine = alone ? cardsOf(taken, threads, card) : undefined;
+  if (mine ? threads.some((t) => t.messages.some((m) => hisOwnMessage(m) && Date.parse(m.at) >= since && (mine.has(t.id) || speaksTo(m, reportQuestionIds(taken.ask))))) : hisWordOn(taken, all, threads, card, since)) return 'his_word';
   return card?.movedTo ? 'moved' : null;
 }
 
@@ -167,10 +168,10 @@ export function inputAnswers(taken: Pick<AskTaken, 'asked_at' | 'next_at'>, inpu
   return at >= Date.parse(taken.asked_at ?? reportAt) && !(at >= until);
 }
 
-/** He wrote to the task's session in the window that answers `taken` (inputAnswers). */
-async function heSpokeSince(taskId: string, taken: AskTaken, reportAt: string): Promise<boolean> {
+/** He wrote to the task's session in the window that answers `taken` (inputAnswers), in words that name no other decision (sessions/person-inputs.ts). */
+async function heSpokeSince(taskId: string, taken: AskTaken, reportAt: string, threads: readonly OrgThread[]): Promise<boolean> {
   const { getSessionsForTask } = await import('../session-tracker.js');
-  return (await getSessionsForTask(taskId)).some((s) => inputAnswers(taken, s.humanInputAt, reportAt));
+  return spokeTimes(await getSessionsForTask(taskId), threads, reportQuestionIds(taken.ask)).some((at) => inputAnswers(taken, at, reportAt));
 }
 
 /**
@@ -192,7 +193,7 @@ export async function askAgainIfCardLeft(task: TakenTask, threads?: readonly Org
       let held = takenAskHeld(task, list, taken);
       if (held === 'none' || held === 'ended' || held === 'asks') return false;
       if (held === 'moved') held = (await movedCarries(list.find((t) => t.id === taken.thread)!, taken)) ? 'carried' : null;
-      if (held === null && await heSpokeSince(task.id, taken, was.at)) held = 'his_word';
+      if (held === null && await heSpokeSince(task.id, taken, was.at, list)) held = 'his_word';
       if (held === 'his_word' || held === 'his_close') settled.push(taken);
       else if (held === null) back ??= taken;
     }

@@ -25,7 +25,8 @@ import type { SessionRecord, Task } from '../types.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { memoryOf } from '../ask-decision.js';
 import type { OrgThread } from './threads-model.js';
-import { askPointerView, pointerTaskIds, threadAskedIn } from './thread-task-ask.js';
+import { askPointerView, pointerTaskIds, threadAskedIn, type AskPointerFacts } from './thread-task-ask.js';
+import { namesRows, reportQuestionIds, spokeAt } from '../sessions/person-inputs.js';
 import { asksDecision } from './undecided.js';
 import type { PointsThere } from './undecided-write.js';
 import { ownThreadTaskIds } from './thread-subject-pairs.js';
@@ -162,7 +163,9 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
     const quiet = around.filter((t) => ids.has(t.id) && t.user_status?.state !== 'needs');
     const personAt = quiet.length ? await personWroteAt(quiet) : { at: new Map<string, string>(), ok: true };
     if (quiet.length) inputs.personAt = { tasks: quiet, at: personAt.at };
-    if (!personAt.ok) inputs.keep = false;
+    const there = await wroteThere(quiet, personAt);
+    if (!there.ok) inputs.keep = false;
+    inputs.own.push(...there.read);
     // The Threads of the few tasks a result here is linked to (and of one under them that asks now).
     const own = new Map<string, readonly OrgThread[]>();
     if (results) {
@@ -175,7 +178,7 @@ export async function computeNodeView<T extends OrgThread>(taskId: string, threa
         inputs.own.push({ id, threads: read.threads });
       }
     }
-    const view = askPointerView(node, threads, around, { clock, personAt: (id) => personAt.at.get(id), threadsOf: (id) => own.get(id), carry });
+    const view = askPointerView(node, threads, around, { clock, personAt: there.personAt, threadsOf: (id) => own.get(id), carry });
     const byId = tasksByIdOf(around);
     const carried = view.carried.flatMap((c) => {
       const task = byId.get(c.task.id);
@@ -215,11 +218,11 @@ export async function pointersOf(taskId: string, threads: readonly OrgThread[]):
     if (!node) return undefined;
     const around = treeAroundTasks(taskId, all, { allOpen: true }), byId = tasksByIdOf(around);
     const quiet = around.filter((t) => ids.has(t.id) && t.user_status?.state !== 'needs');
-    const wrote = quiet.length ? (await personWroteAt(quiet)).at : new Map<string, string>();
+    const { personAt } = await wroteThere(quiet, quiet.length ? await personWroteAt(quiet) : { at: new Map<string, string>(), ok: true });
     return (t, r) => {
       // The owner it named is of the question the card itself asks, never of an older one left open beside it.
       const own = !r.askId || !t.askId || r.askId === t.askId;
-      return !!threadAskedIn({ state: 'needs', closed: t.closed, tasks: t.tasks, ask: r.ask ?? r.text, reply: undefined, askOwner: own ? t.askOwner : undefined }, node, byId, { personAt: (id) => wrote.get(id) });
+      return !!threadAskedIn({ state: 'needs', closed: t.closed, tasks: t.tasks, ask: r.ask ?? r.text, reply: undefined, askOwner: own ? t.askOwner : undefined }, node, byId, { personAt });
     };
   } catch (err) {
     rethrowFrozenWrite(err);
@@ -347,9 +350,27 @@ function fileChangedAgain(index: WroteIndex, view: readonly WroteRow[]): boolean
   return true;
 }
 
+/**
+ * When he last wrote to one of `tasks`, by the time alone or in words that speak to one question of it (sessions/person-inputs.ts).
+ * `read`: the Threads of those whose inputs name a row, for a kept view to check later.
+ */
+async function wroteThere(tasks: readonly Task[], wrote: Awaited<ReturnType<typeof personWroteAt>>): Promise<{ personAt: NonNullable<AskPointerFacts['personAt']>; read: Array<{ id: string; threads: readonly OrgThread[] }>; ok: boolean }> {
+  const rows = new Map<string, readonly OrgThread[]>();
+  let ok = wrote.ok;
+  for (const { id } of tasks) {
+    if (!namesRows(wrote.recs?.get(id) ?? [])) continue;
+    const r = await threadsForPointers(id);
+    if (r.ok) rows.set(id, r.threads); else ok = false;
+  }
+  return {
+    ok, read: [...rows].map(([id, threads]) => ({ id, threads })),
+    personAt: (id, asked) => (asked && rows.has(id) ? spokeAt(wrote.recs!.get(id)!, rows.get(id)!, reportQuestionIds(asked)) : wrote.at.get(id)),
+  };
+}
+
 /** When a person last wrote to each task's sessions (SessionRecord.humanInputAt, chatInputAt); `ok` false on a failed read. */
-export async function personWroteAt(tasks: readonly Task[]): Promise<{ at: Map<string, string>; ok: boolean }> {
-  const out = new Map<string, string>();
+export async function personWroteAt(tasks: readonly Task[]): Promise<{ at: Map<string, string>; ok: boolean; recs?: ReadonlyMap<string, WroteRow[]> }> {
+  const out = new Map<string, string>(), of = new Map<string, WroteRow[]>();
   try {
     const ids = new Set(tasks.map((t) => t.id));
     const bySid = new Map<string, string>();
@@ -367,9 +388,10 @@ export async function personWroteAt(tasks: readonly Task[]): Promise<{ at: Map<s
     }
     for (const rec of recs) {
       const id = rec.taskId && ids.has(rec.taskId) ? rec.taskId : bySid.get(rec.claudeSessionId);
+      if (id) of.set(id, [...(of.get(id) ?? []), rec]);
       for (const at of [rec.humanInputAt, rec.chatInputAt]) if (id && at && at > (out.get(id) ?? '')) out.set(id, at);
     }
-    return { at: out, ok: true };
+    return { at: out, ok: true, recs: of };
   } catch {
     // No evidence read: the thread keeps its own ask.
     return { at: out, ok: false };

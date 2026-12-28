@@ -745,6 +745,7 @@ export async function sendMessageToSession(
     interrupt: opts?.interrupt || undefined,
     ...(opts?.endsWait || released?.endsWait ? { endsWait: true } : {}),
     ...(opts?.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+    row: msg.id,
   }, ['session-runner'], { source });
     // A session its host runs and judges keeps its holds there: the held row goes to the host now,
     // whose own queue-after-turn and cold hold release it (sessions/handed-holds.ts). After the emit:

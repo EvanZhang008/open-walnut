@@ -14,6 +14,7 @@
 import { storedOptions } from '../ask-options.js';
 import { THREAD_STATES } from './threads-model-facts.js';
 import type { OnQuestion, ThreadMessage, TookDecision } from './thread-message-types.js';
+import { wentAs } from './thread-answer-facts.js';
 import { pickBefore } from './thread-picked.js';
 import { answerTakenBack } from './undecided-write.js';
 import type { ThreadReply } from './thread-requests.js';
@@ -75,9 +76,6 @@ export function decisionBack(t: OrgThread): OrgThread | null {
   const { state = 'needs', ...asked } = took;
   return { ...rest, ...asked, state, ...(t.opener ? { opener: reopened(t.opener) } : {}), messages: t.messages.map(reopened) };
 }
-
-/** His message went as queue row `row`: its key in his own chat, or the row (now or before) that carried his reply from a card above. */
-const wentAs = (m: ThreadMessage, row: string): boolean => m.key === row || m.delivery?.queued === row || !!m.delivery?.earlierRows?.includes(row);
 
 /**
  * The node's file once he took back the words sent as queue row `row`: they say so, and the decision they

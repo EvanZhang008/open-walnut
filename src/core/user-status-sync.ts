@@ -33,7 +33,7 @@ import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
 import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
-import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
+import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportAsksUser, reportIsCurrent, reportWaitsOnUser, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, holdIsReportAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
@@ -52,6 +52,8 @@ import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type 
 import type { OutlivingSource } from './sessions/outliving-work.js';
 import { snoozedUntil } from './snooze.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
+import { namesRows, reportQuestionIds, spokeAt } from './sessions/person-inputs.js';
+import type { InputRecord } from './sessions/person-input-stamp.js';
 import { workspaceHoldAsk } from './workspaces/decisions.js';
 import { orgEnabledCached } from './org/org-enabled.js';
 import { decisionAnswered } from './human-inbox/open-decision.js';
@@ -156,6 +158,8 @@ export interface StatusFacts {
     prompt?: ActionItem;
     /** When a person last sent it a message (SessionRecord.humanInputAt). */
     humanInputAt?: string;
+    /** That time and the rows of his last messages to it (sessions/person-inputs.ts), for which question they spoke to. */
+    inputs?: InputRecord;
     /** Its own work that runs on after its turn (sessions/outliving-work.ts), from the live runner. */
     outliving?: OutlivingSource[];
     /** Live, but no runner object of it is here to say what outlives its turn (seesOutlivingWorkOf). */
@@ -213,6 +217,10 @@ export interface StatusFacts {
   relativeAsks?: (task: Task) => RelativeAsk[];
   /** Task id -> when a person last wrote to its sessions (ISO), for the tasks a same-ask fold names (readFoldEvidence). */
   personInputAt?: Map<string, string>;
+  /** The same tasks -> when he last wrote there in words that speak to that decision (sessions/person-inputs.ts), by its id; none known: the time above. */
+  spokeThere?: (taskId: string, decision?: string) => string | undefined;
+  /** Task id -> when he last wrote to it in words that speak to its report's question; undefined in it: he only spoke to other ones. Only the tasks whose inputs name rows. */
+  spokeToReport?: Map<string, string | undefined>;
   /** Every task's matter (ask-matter.ts) and the asks shown now, for a fold across teams by matter. */
   matter?: MatterIndex;
   shownAsks?: readonly Task[];
@@ -876,7 +884,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
         pendingTool: rec.pendingPermission ? (rec.pendingPermission.toolName ?? 'permission') : undefined,
         ...(rec.pendingPermission?.requestId ? { prompt: promptItem(rec.claudeSessionId, rec.pendingPermission) } : {}),
         taskId: rec.taskId, archived: rec.archived, startedAt: rec.startedAt,
-        ...(rec.humanInputAt ? { humanInputAt: rec.humanInputAt } : {}),
+        ...(rec.humanInputAt ? { humanInputAt: rec.humanInputAt, inputs: { humanInputAt: rec.humanInputAt, personInputs: rec.personInputs } } : {}),
         ...(sessionWorkEndedAtMs(rec) !== undefined ? { workEndedAt: sessionWorkEndedAtMs(rec) } : {}),
       });
     }
@@ -938,9 +946,28 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
   for (const [sid, s] of sessions) if (s.taskId && taskIds.has(s.taskId)) link(s.taskId, sid);
   const askPlaces: NonNullable<StatusFacts['askPlaces']> = new Map();
   const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything, askPlaces));
+  const spokeToReport = await timedRead(took, 'spoke-to-report', () => safely('spoke-to-report', () => readSpokeToReport(tasks, sessionsOf, sessions), new Map<string, string | undefined>()));
   const { getConfig } = await import('./config-manager.js');
   const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig()).experimental, 'leader_status_follows_workers');
-  return { readMs: took, followWorkers, sessions, letters, letterItems, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces };
+  return { readMs: took, followWorkers, sessions, letters, letterItems, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, spokeToReport };
+}
+
+/**
+ * When he last spoke to the question each task's report asks him, for the tasks he wrote to since: his answer to another
+ * question of the task, on its card, is no word on this one (sessions/person-inputs.ts).
+ */
+async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts['sessionsOf'], sessions: StatusFacts['sessions']): Promise<Map<string, string | undefined>> {
+  const out = new Map<string, string | undefined>();
+  for (const t of tasks) {
+    const r = t.status_report;
+    if (!r || t.phase === 'COMPLETE' || t.status === 'done' || !(reportAsksUser(r) || reportWaitsOnUser(r))) continue;
+    const recs = (sessionsOf.get(t.id) ?? []).flatMap((sid) => { const s = sessions.get(sid); return s?.inputs && !s.archived ? [s.inputs] : []; });
+    if (!namesRows(recs, r.at)) continue;
+    // Unreadable threads: the time alone, as for an input that names nothing.
+    const rows = await nodeThreadRows(t);
+    if (rows) out.set(t.id, spokeAt(recs, rows, reportQuestionIds(r)));
+  }
+  return out;
 }
 
 /**
@@ -1051,7 +1078,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     lastWords: currentLastWords(task),
     markedByPerson: personMarkedNeeds(task),
     ...(isProgramRunTask(task) ? { programRun: true } : {}),
-    personSpokeAt: own.map(([, s]) => s.humanInputAt).filter((at): at is string => !!at).sort().pop() ?? null,
+    personSpokeAt: (facts.spokeToReport?.has(task.id) ? facts.spokeToReport.get(task.id) : own.map(([, s]) => s.humanInputAt).filter((at): at is string => !!at).sort().pop()) ?? null,
     // The task's own session when it has one: an older session's pending report says nothing of this turn.
     reportPending: turnSessionsOf(task, own.map(([sid]) => sid)).some((sid) => isReportPending(sid)),
     // The Router is an org node beside the VPs: its questions stay in its chat, as a lead's do.
@@ -1146,6 +1173,8 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   // A task holding a withdrawal too: a person writing in it after it lifts it (same-ask.ts answerHolds).
   for (const t of targets) if (answersOf(t).some((a) => a.withdrawn)) ids.add(t.id);
   facts.personInputAt = new Map();
+  const wrote = new Map<string, InputRecord[]>();
+  facts.spokeThere = (id, decision) => (decision && facts.holderThreads?.has(id) ? spokeAt(wrote.get(id) ?? [], facts.holderThreads.get(id)!.threads, [decision]) : facts.personInputAt?.get(id));
   // A decision on a needs thread of a task is still that task's, and a teammate's
   // same ask folds under it (org/thread-held-decision.ts): the holders folds and pointers name, at
   // every hop, and every task waiting on him that may carry one. Empty with the experiment off.
@@ -1168,6 +1197,7 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
     for (const rec of await listSessionsForTasks(ids, sids)) {
       const tid = rec.taskId && ids.has(rec.taskId) ? rec.taskId : [...ids].find((id) => facts.tasksById?.get(id)?.session_ids?.includes(rec.claudeSessionId));
       if (!tid || !rec.humanInputAt) continue;
+      wrote.set(tid, [...(wrote.get(tid) ?? []), rec]);
       const cur = facts.personInputAt!.get(tid);
       if (!cur || rec.humanInputAt > cur) facts.personInputAt!.set(tid, rec.humanInputAt);
     }
@@ -1374,7 +1404,7 @@ function shownOf(
     ownerNow: owned,
     toldAnswered: toldAnswered(report, facts.tasksById),
     declared: (id) => declaredOf(facts.tasksById?.get(id)),
-    personInputAt: (id) => facts.personInputAt?.get(id),
+    personInputAt: (id, decision) => facts.spokeThere?.(id, decision),
     stillAsks: (id, ask, decision) => stillAsksOf(facts.tasksById?.get(id), ask, nowMs, facts.holderThreads?.get(id), decision),
     repliedThere: (id, ask, decision) => repliedOnThread(facts.tasksById?.get(id), facts.holderThreads?.get(id), ask, decision),
     foldsDecision: threadsOnNow(),

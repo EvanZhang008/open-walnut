@@ -1307,7 +1307,9 @@ nothing. One decision is one thread: the same decision asked again goes back on 
 its own, and one whose place came off and holds nothing else open closes by itself
 (`ask-threads.ts closeEndedAskThreads`), with why in `closed.why`. A report that asks nothing takes no
 place off: an open question ends only by his answer, a reason (`close_why`), a new question or the
-task's completion (`src/core/open-ask-kept.ts`, 2026-12-26). The ask stays the task's own (`source: 'session'`, its
+task's completion (`src/core/open-ask-kept.ts`, 2026-12-26). His answer to another card of the task is no answer to
+it: which decision an input of his spoke to is read from the message filed for it, by the decision's id
+(`src/core/sessions/person-inputs.ts`, 2026-12-28); a chat line that names none speaks to every question. The ask stays the task's own (`source: 'session'`, its
 `ask` item, its re-check, answers_ask, the fold); the item names the thread (`threadId`), and the
 row, the lead's Tasks page and the strip above the chat draw that thread's card in its place. A
 task with Threads off holds only these threads: its routes serve and file on them alone, nothing

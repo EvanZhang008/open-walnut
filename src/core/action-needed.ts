@@ -122,7 +122,7 @@ export function writeSnooze(
  * as its item does, or a question he put aside comes back by itself. Nothing for another question or other words. Pure.
  */
 export function askSnoozeCarried(cur: { status_report?: StatusReport; action_snoozes?: ActionSnooze[] }, report: StatusReport): { action_snoozes?: ActionSnooze[] } {
-  const was = cur.status_report, id = report.ask_id, by = report.ask ? `ask:${hashWords(report.ask)}` : '';
+  const was = cur.status_report, id = report.ask_id, by = report.ask ? wordsItemId(report.ask) : '';
   if (!id || report.state !== 'needs' || was?.ask_id !== id || was.ask !== report.ask || !cur.action_snoozes?.some((s) => s.id === by)) return {};
   return { action_snoozes: cur.action_snoozes.filter((s) => s.id !== id).map((s) => (s.id === by ? { ...s, id } : s)) };
 }
@@ -131,7 +131,7 @@ export function askSnoozeCarried(cur: { status_report?: StatusReport; action_sno
 export function ownItemOf(s: UserStatus, sessionId?: string): ActionItem | null {
   if (s.state !== 'needs' || !s.ask) return null;
   if (s.source === 'session') {
-    const id = s.decision?.id ?? `ask:${hashWords(s.ask)}`;
+    const id = s.decision?.id ?? wordsItemId(s.ask);
     return strip<ActionItem>({ kind: 'ask', id, summary: s.askForm?.summary ?? s.ask, ...(detailOf(s.askForm?.more, s.askForm?.summary ?? s.ask, WHOLE)), sessionId: s.askSessionId ?? sessionId, ...(s.askForm ? { form: s.askForm, options: s.askForm.options } : {}), at: s.checkedAt });
   }
   if (s.source === 'choice' && s.choice) return { kind: 'choice', id: s.choice.id, summary: s.ask, board: s.choice.board };
@@ -151,6 +151,9 @@ export function detailOf(words: string | null | undefined, summary: string, max 
   const same = (x: string) => x.replace(/[\s.。!！?？]+$/g, '').trim();
   return d && same(d) !== same(summary.replace(/\s+/g, ' ')) ? { detail: d } : {};
 }
+
+/** The id of the item of an ask its status has no decision for: a question that stands from an older report, on its card too. Pure. */
+export const wordsItemId = (ask: string): string => `ask:${hashWords(ask)}`;
 
 /** A short stable id for words (FNV-1a), for an ask that has no decision id. */
 export function hashWords(words: string): string {

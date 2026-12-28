@@ -588,7 +588,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
     await (await import('../org/org-enabled.js')).isOrgEnabled();
-    const { personInputAtOf } = await import('../same-ask-tree.js');
+    const { personInputAtOf } = await import('./person-inputs.js');
     // Through the module, so a read that fails is seen as one (never an empty list).
     const store = await import('../org/threads-store.js');
     const threadsOf = threadsReader((node) => store.readThreads(node));
@@ -622,7 +622,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
         // Before "no answer of his is there", and for a task's own question its report no longer asks:
         // whether he wrote in that task's chat since (read only then).
         const lookChat = !!keeper && (ended ? ended.how === 'gone' || ended.how === 'changed' : !m.threadId && keeper.status_report?.state !== 'needs');
-        if (lookChat) ended = endedHow(there, { ...place, personAt: await personInputAtOf(keeper!) }, open) as Ended | null;
+        if (lookChat) ended = endedHow(there, { ...place, personAt: await personInputAtOf(keeper!, m.decision ? [m.decision] : undefined) }, open) as Ended | null;
         if (!ended) continue;
         if (!tell) {
           // Telling is off: the end is written down once, ids alone, and the mark stays open.

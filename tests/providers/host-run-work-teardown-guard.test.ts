@@ -270,10 +270,10 @@ describe('a host-run session\'s work ends before the store goes', () => {
     let touch: Promise<void> | undefined
     vi.spyOn(tasks, 'touchLastSessionUpdate').mockImplementation(() => (touch = held('touch')))
     const tracker = await import('../../src/core/session-tracker.js')
-    const update = tracker.updateSessionRecord
+    const update = tracker.updateSessionRecordConditionally
     let stamp: Promise<void> | undefined
-    vi.spyOn(tracker, 'updateSessionRecord').mockImplementation(((sid: string, patch: Record<string, unknown>) =>
-      'humanInputAt' in patch ? (stamp = held('stamp')) : update(sid, patch as never)) as never)
+    vi.spyOn(tracker, 'updateSessionRecordConditionally').mockImplementation(((sid: string, patch: unknown, ...rest: unknown[]) =>
+      typeof patch === 'function' && 'humanInputAt' in patch({}) ? (stamp = held('stamp')) : update(sid, patch as never, ...rest as [never])) as never)
     const runner = new SessionRunner('/bin/true')
     try {
       await (runner as unknown as { syncPhaseAfterSend(sid: string, source?: string): Promise<void> }).syncPhaseAfterSend(SID, 'ui')

@@ -255,7 +255,6 @@ const EXPECTED_WRITES_SHADOW: string[] = [
   'createSessionRecord()',
   'createSessionRecord()',
   'updateSessionRecord(activity,errorMessage,mode,outputFile,pid,planCompleted,process_status)',
-  'updateSessionRecord(chatInputAt,humanInputAt)',
   'updateSessionRecord(consumedOffset,costWatermark,costWatermarkPid,lastTurnSpeed)',
   'updateSessionRecord(lineQueuedPid)',
   'updateSessionRecord(mcpMountStatus)',
@@ -267,6 +266,8 @@ const EXPECTED_WRITES_SHADOW: string[] = [
   // The init's IN_PROGRESS status commit: judged on the row, it leaves a row another writer ended
   // since the init line (core/sessions/ended-since.ts).
   'updateSessionRecordConditionally(activity,errorMessage,mode,planCompleted,process_status)',
+  // When he wrote, with the row his message went as, merged into the list the row holds (core/sessions/person-input-stamp.ts).
+  'updateSessionRecordConditionally(chatInputAt,humanInputAt,personInputs)',
   'updateSessionRecordConditionally(hintState)',
   'updateSessionRecordConditionally(promptCache)',
   'updateSessionRecordConditionally(startRefused)',
@@ -282,10 +283,9 @@ const EXPECTED_WRITES_ENFORCE: string[] = EXPECTED_WRITES_SHADOW
 const EXPECTED_ROW_SECTIONS: string[] = [
   'tracker.create-record', 'tracker.create-record',
   'tracker.update-conditionally', 'tracker.update-conditionally', 'tracker.update-conditionally',
-  'tracker.update-conditionally', 'tracker.update-conditionally',
+  'tracker.update-conditionally', 'tracker.update-conditionally', 'tracker.update-conditionally',
   'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
   'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
-  'tracker.update-record',
 ]
 
 /** What trunk (597f0ac7fe) stored in the fields these writes and the status path write, after
@@ -318,11 +318,11 @@ const TRUNK_WRITTEN: Record<string, unknown> = {
   errorMessage: '<absent>',
 }
 
-/** The keys of the row trunk stored after the same send and turn. */
+/** The keys of the row trunk stored after the same send and turn, with `personInputs` since. */
 const TRUNK_KEYS: string[] = [
   'appliedAppendSystemPrompt', 'appliedHooksVersion', 'chatInputAt', 'claudeSessionId', 'consumedOffset', 'costWatermark',
   'costWatermarkPid', 'cwd', 'description', 'firstTurnAt', 'hintState', 'humanInputAt', 'lastActiveAt', 'lastTurnSpeed',
   'last_status_change', 'lineLifecyclePid', 'lineQueuedPid', 'mcpMountStatus', 'messageCount', 'mode', 'model', 'outputFile',
-  'output_mode_injected', 'pid', 'planCompleted', 'process_status', 'project', 'promptCache', 'startedAt', 'statusRevision',
+  'output_mode_injected', 'personInputs', 'pid', 'planCompleted', 'process_status', 'project', 'promptCache', 'startedAt', 'statusRevision',
   'statusUpdatedAt', 'status_changed_by', 'status_history', 'status_reason', 'taskId', 'title', 'turnEnds', 'type',
 ]

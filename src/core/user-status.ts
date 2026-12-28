@@ -428,7 +428,8 @@ export interface UserStatusInput {
   /** A program's run nobody else has written to (types.ts isProgramRunTask: an imported one, or one
    *  a plugin's job runs in Walnut): nobody asked for its turns, so with no real ask it waits on that program. */
   programRun?: boolean;
-  /** When a person last sent one of its sessions a message (ISO): an ask older than that was answered. */
+  /** When a person last sent one of its sessions a message (ISO): an ask of its report older than that was answered. Never his answer to
+   *  another question of the task, by the decision his message names (sessions/person-inputs.ts). */
   personSpokeAt?: string | null;
   /** A lead (org_role 'lead'): like Main, never closed. */
   isLead?: boolean;
@@ -1593,7 +1594,8 @@ function openAskOf(input: UserStatusInput, anyReport: StatusReport | null, w: Re
 }
 
 /** Whether an ask of the user in a report from before the phase's last move still stands: no person
- *  wrote to the task since (their message answers it, and its turn speaks next). */
+ *  wrote to the task since (their message answers it, and its turn speaks next). Their answer to another question of the
+ *  task, on its card, is no such message (personSpokeAt; 2026-12-28: it took this one out of their sight). */
 function askStands(input: UserStatusInput, r: StatusReport | null): r is StatusReport {
   if (!r || !(reportAsksUser(r) || reportWaitsOnUser(r))) return false;
   const spoke = Date.parse(input.personSpokeAt ?? '');

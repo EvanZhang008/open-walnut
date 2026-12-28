@@ -328,7 +328,7 @@ export interface FoldContext {
   /** The report points at a card and that card was read: it alone says whether the fold holds. */
   cardPointer?: boolean;
   /** When a person last wrote to that task's sessions (ISO): the evidence an answer went there. */
-  personInputAt?: (taskId: string) => string | null | undefined;
+  personInputAt?: (taskId: string, decision?: string) => string | null | undefined;
   /** Whether that task still holds this ask while it is not shown (its turn runs on it, its report
    *  is on the way, or it is snoozed with it, or a needs thread of its own carries the decision,
    *  `decision` the id the fold keeps): the fold stays as it is. */
@@ -517,7 +517,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       const reached = (...at: Array<string | null | undefined>) => at.some((v) => Date.parse(v ?? '') >= since);
       const recorded = reached(ctx.answeredAt?.(prev.id, prev.ask), ctx.repliedThere?.(prev.id, prev.ask, prev.decision));
       const stands = !!prev.answered && !takenBack;
-      const words = stands || reached(ctx.personInputAt?.(prev.id));
+      const words = stands || reached(ctx.personInputAt?.(prev.id, prev.decision));
       // Told already (a pointer with no time: by an older Walnut), or its next ask was read as another decision.
       const settled = stands && !!pointer && (!!pointer.told_at || !pointer.at || !!pointer.answered_at);
       // Neither words of his in that chat nor how that task's own ask of now stands say anything of the pointed one while it asks a question nobody read.

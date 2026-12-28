@@ -31,7 +31,7 @@
  * (declareTaskDecision), and no place is kept for it (placeAsk).
  */
 import type { ViewClock } from './view-clock.js';
-import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
+import { askFormFrom, type AskOption, type StatusReport, type UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
@@ -451,11 +451,14 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   // A card keeps that very decision open (a place from before the report's was taken off): it is asked there alone, by its own message.
   const kept = threads.some((t) => t.reportAsk?.id === placedId) ? decisionOn(threads, taskAskWords({ ...ask, id: placedId, ...asked })) : null;
   if (kept && kept.as !== kept.card) return [...threads];
+  // The item of a question that stands from an older report has its words alone (ask-threads.ts standingAskId): its choices stand with it on its card.
+  const r = task!.status_report, options = placedId !== ask.id && r?.ask ? ask.options ?? askFormFrom(r.ask, r.ask_kind, r.ask_options).options : ask.options;
+  const shown = options ? { ...ask, options } : ask;
   return threads.map((t) => {
     // Put aside by him (its Snoozed section), it reads as stored: the task's own ask still shows where it lives.
     if (!openNotWaiting(t) || t.reportAsk?.id !== placedId || snoozed(t)) return t;
     const at = task?.user_status?.at ?? t.reportAsk?.at;
-    return repliedSinceAsk(t, at) ? t : heldOn(t, ask, at);
+    return repliedSinceAsk(t, at) ? t : heldOn(t, shown, at);
   });
 }
 

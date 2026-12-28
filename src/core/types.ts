@@ -455,6 +455,9 @@ export interface SessionHintTold {
   whole?: { send: number; at: string };
 }
 
+/** One input of his to a session (SessionRecord.personInputs): `row`, the queue row his message was filed under; `chat`, typed into the chat. */
+export interface PersonInput { at: string; row?: string; chat?: true }
+
 /** One Ask here question as it was sent (SessionRecord.asksSent). */
 export interface SessionAskSent {
   /** Its thread id, the `thread` of its `<walnut-ask>` tag: `6`, or a path when nested (`6.1.2`). */
@@ -4628,6 +4631,8 @@ export interface SessionRecord {
   usageLimitContinued?: SessionUsageLimitContinued;
   /** When a person (console, phone, CLI, a letter) last sent this session a message. */
   humanInputAt?: string;
+  /** His last inputs, each with the queue row it went as: which decision each of them answers (sessions/person-inputs.ts). Absent on older records. */
+  personInputs?: PersonInput[];
   /**
    * When this session's last two turns ended, as the server noted them at each turn's end
    * (sessions/turn-ends.ts): the start of a turn for the rule that a line yields to the session's own

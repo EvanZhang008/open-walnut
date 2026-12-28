@@ -41,7 +41,7 @@ export const SESSION_FIELD_OWNER = {
   contextRecovery: H, safeguardSwitch: H, modelTemporary: H, contextStopsAt: H, idleCompactionLog: H,
   promptRefresh: H, planContent: H, lastTurnSpeed: H, speedTotals: H, firstTurnAt: H, errorMessage: H,
   errorKind: H, autoRecover: H, restartLoss: H, endpointWait: H, turn: H, usageLimit: H, usageLimitContinued: H,
-  humanInputAt: H, chatInputAt: H, heldElsewhere: H, cwdGone: H, workspaceTold: H, folderMoved: H,
+  humanInputAt: H, chatInputAt: H, personInputs: H, heldElsewhere: H, cwdGone: H, workspaceTold: H, folderMoved: H,
   cwdByPerson: H, ownFolderMove: H, startRefused: H, switchContext: H, taskCompleteStop: H, hostLost: H,
   status_reason: H, status_changed_by: H, status_history: H, errorCount: H, statusRevision: H,
   statusUpdatedAt: H, pendingPermission: H, promptAnswerLines: H, consumedOffset: H, followupSaidV: H, streamEpoch: H,

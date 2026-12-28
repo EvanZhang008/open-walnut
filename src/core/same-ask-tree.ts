@@ -23,6 +23,7 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
 import { sameTaskArea } from './router/same-area.js';
+import { personInputAtOf, reportQuestionIds } from './sessions/person-inputs.js';
 import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-index.js';
 import { askDecisionQuestion } from './ask-decision.js';
 import { askMatter, matterIndex, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
@@ -320,19 +321,6 @@ export const toldTo = (readerId: string | undefined, everything: readonly Task[]
   return async (a: Pick<TreeAsk, 'taskId' | 'lists' | 'signIn'>): Promise<boolean> => a.taskId === readerId || !!reader && await toldIn(reader, everything).then((may) => may(a), () => false);
 };
 
-/** When a person last wrote in the task, read from its sessions (SessionRecord.humanInputAt), or undefined. */
-export async function personInputAtOf(task: Task): Promise<string | undefined> {
-  try {
-    const { listSessionsForTasks } = await import('./session-tracker.js');
-    const sids = new Set([task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x));
-    let at: string | undefined;
-    for (const rec of await listSessionsForTasks(new Set([task.id]), sids)) if (rec.humanInputAt && (!at || rec.humanInputAt > at)) at = rec.humanInputAt;
-    return at;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * Refuse a new ask of the user from `taskId` that its tree already holds (409 `same_ask`), unless
  * `input.same_ask_reason` says why it is a different decision. Never throws anything else: a tree
@@ -460,7 +448,7 @@ export function ownShownAsk(
  * and the task has yet to read him: it waits on him no more, so no other decision is refused beside it (2026-12-26: each was).
  */
 export async function ownAskNow(self: Task): Promise<{ ask: string; answeredOn?: string } | null> {
-  const ask = ownShownAsk(self, { personAt: await personInputAtOf(self) }), report = self.status_report;
+  const report = self.status_report, ask = ownShownAsk(self, { personAt: await personInputAtOf(self, report ? reportQuestionIds(report) : []) });
   if (!ask) return null;
   if (!report?.ask_id) return { ask };
   const [{ readThreads }, { repliedSinceAsk }] = await Promise.all([import('./org/threads-store.js'), import('./org/ask-threads.js')]);

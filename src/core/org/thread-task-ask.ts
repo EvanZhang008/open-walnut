@@ -56,7 +56,8 @@ export interface AskPointerFacts {
   nowMs?: number;
   /** Every read of the time, in place of `nowMs` (view-clock.ts): what the shared view keeps to check a kept view later. */
   clock?: ViewClock;
-  personAt?: (taskId: string) => string | null | undefined;
+  /** `asked`: only in words that speak to that question of the task (sessions/person-inputs.ts): his answer to another card of it is none to this one. */
+  personAt?: (taskId: string, asked?: { ask_id?: string; ask?: string }) => string | null | undefined;
   /** A task's own Threads, closed ones too (threads-store.ts withTaskAsks reads them for ownThreadTaskIds). */
   threadsOf?: (taskId: string) => readonly OwnThread[] | undefined;
   /** threads_pop_up: a task's result on the subject of the node's own thread is listed above it (thread-subject-pairs.ts carriedResults). */
@@ -132,13 +133,12 @@ function settledThere(task: AskTask, ask: string, decision: string | undefined, 
   const answer = (facts.clock ?? clockAt(facts.nowMs ?? Date.now())).answer(answersOf(task), ask, decision ? { id: decision } : null);
   const back = answer ? withdrawnAtOf(task.asks_withdrawn, ask) : null;
   if (answer && (!back || back < answer.at)) return true;
-  const person = facts.personAt?.(task.id);
-  if (!person) return false;
   const memory = memoryOf(task.status_report);
   // A report that remembers another decision since: what he wrote may be about that one.
   if (memory && !(decision && memory.id ? memory.id.toLowerCase() === decision.toLowerCase() : sameThreadDecision(memory.ask, ask))) return false;
+  const id = memory?.id ?? decision, person = facts.personAt?.(task.id, id ? { ask_id: id, ask: memory?.ask ?? ask } : undefined);
   const asked = memory ? memory.at : since;
-  return !!asked && person > asked;
+  return !!person && !!asked && person > asked;
 }
 
 /**

@@ -76,6 +76,7 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
   const { closedOnHisWord } = await import('./org/thread-report-ask.js');
   const { listSessionsForTasks } = await import('./session-tracker.js');
   const { decisionSinceOf } = await import('./sessions/user-spoke.js');
+  const { reportQuestionIds, spokeTimes } = await import('./sessions/person-inputs.js');
   const since = decisionSinceOf(prev) ?? prev.at;
   const given = answerFor(answersOf(task), prev.ask, Date.now(), answerContextOf(prev));
   const { readThreads } = await import('./org/threads-store.js');
@@ -86,7 +87,8 @@ export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session
     // Unread, it is kept: asked twice at worst, never nowhere.
     onOwnCard: !file || threads.some((t) => !!t.reportAsk && t.reportAsk.id === prev.ask_id && !t.movedTo),
     onCard: threads.some((t) => (t.reportAsk?.id === prev.ask_id && repliedSinceAsk(t, since)) || t.messages.some((m) => !!m.answers && m.answers.ask_id === prev.ask_id && !m.answers.stale && !m.delivery?.withdrawn && m.at > since)),
-    inChat: sessions.some((s) => Date.parse(s.chatInputAt ?? '') > Date.parse(since)),
+    // A press on a card goes through his chat too: it says only what it answers, there (sessions/person-inputs.ts).
+    inChat: spokeTimes(sessions, threads, reportQuestionIds(prev), { chat: true }).some((at) => Date.parse(at) > Date.parse(since)),
     closed: threads.some((t) => isCardOfAsk(t, prev.ask_id) && !t.movedTo && closedOnHisWord(t) && t.closed!.at > since),
     ...(given ? { forHim: given.byTitle || 'another task' } : {}),
   };
