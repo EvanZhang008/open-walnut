@@ -35,6 +35,7 @@ import type { StoppedBy } from './person-stop.js'
 import type { HOST_CALL_ALLOWLIST } from '../session-channel/host-calls.js'
 import { hostTakesChecks } from './session-command-gate.js'
 import { log } from '../../logging/index.js'
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 
 export type HostLifecycleMember = (typeof HOST_CALL_ALLOWLIST)['lifecycle'][number]
 
@@ -170,8 +171,8 @@ export async function interruptOnHost(sessionId: string, source: string, stopped
     import('../../providers/host-judged-runner.js'), import('./judge-of.js'), import('../session-channel/leader-links.js'),
   ])
   const host = judgingHostOf(sessionId) ?? 'its host'
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${waitMs} ms`)), waitMs) })
+  let timer: AwakeTimer | undefined
+  const late = new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error(`no answer in ${waitMs} ms`)), waitMs) })
   const asked = interruptHostRun(sessionId, { sessionId, stoppedBy, busSource: source })
   void asked.catch(() => {})
   try {
@@ -182,7 +183,7 @@ export async function interruptOnHost(sessionId: string, source: string, stopped
     // A link cut under the request, or no answer in time: the host may have it.
     throw (await hostNotReady(err, STOP_NOT_READY))
       ?? await stopNotDone(host, `${host}, where this session runs, has not confirmed the Stop, so the turn may still be running. Press Stop again if it is.`)
-  } finally { clearTimeout(timer) }
+  } finally { timer?.clear() }
 }
 
 async function takeAnsweredStop(sessionId: string, result: TerminateResult | null | undefined): Promise<void> {

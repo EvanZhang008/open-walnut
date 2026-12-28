@@ -1062,4 +1062,6 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/web/routes/companion-push-cloud.test.ts", sleep: "await pause(700)", reason: "time under test: the 500 ms takeover window must pass with no heartbeat before the Mac counts as away" },
   { file: "tests/web/routes/companion-push-cloud.test.ts", sleep: "await pause(400)", reason: "negative: with the copy emptied, a led ask must send nothing; no event marks a push that was never sent" },
   { file: "tests/web/routes/sessions-history-held-before-click.test.ts", sleep: "await sleep(5)", reason: "time under test: the clock must move between the first read's answer and the second read's start, which is told from it by its time" },
+  { file: "tests/providers/host-resume-acp-attach.test.ts", sleep: "await settle(200)", reason: "negative: the attach's own drain must give a session its person stopped no row" },
+  { file: "tests/providers/host-resume-acp-attach.test.ts", sleep: "await settle(200)", reason: "negative: a kick that is no hand-over must bring up no worker" },
 ]

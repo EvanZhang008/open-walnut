@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { BUN, HOST_KEY, waitFor } from '../helpers/replica-cluster.js'
 import { writeClusterLogs } from '../helpers/replica-cluster-reads.js'
-import { startHostJudgeCluster, type HostJudgeCluster } from '../helpers/host-judge-cluster.js'
+import { startHostJudgeCluster, type HostFactRecord, type HostJudgeCluster } from '../helpers/host-judge-cluster.js'
 
 const RUN = !!BUN && process.platform !== 'win32'
 
@@ -48,7 +48,8 @@ describe.skipIf(!RUN)('Stop while the session\'s host is away', () => {
     await linked()
     const back = await h.c.mac('POST', `/api/v1/sessions/${sid}/interrupt`, {})
     expect(back.status, JSON.stringify(back.json)).toBe(200)
-    await waitFor(async () => (await hostRow(sid))?.process_status !== 'running', 60_000, 'the turn to end on the host')
+    // The turn's own end, as the host reports it.
+    await waitFor(async () => ((await h.host('/facts?after=0')).recs as HostFactRecord[]).some((r) => r.sid === sid && r.name === 'session:result' && String(r.data?.result ?? '').includes('interrupted')), 60_000, 'the turn to end on the host')
     expect((await hostRow(sid))?.personStop).toMatchObject({ by: 'person' })
   }, 600_000)
 })
