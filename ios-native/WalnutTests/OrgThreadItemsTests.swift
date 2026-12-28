@@ -322,6 +322,80 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(boxes(bare).open.map(\.text), ["The fence needs a day."])
     }
 
+    // MARK: - A long reply, and the card's own `reply`
+
+    /// 4300 characters of one reply, and its last sentence.
+    static let end = "The last bed is dry \u{6D47}\u{6C34}."
+    static let long = String((String(repeating: "Bed nine wants water. ", count: 200)).prefix(4300 - end.count - 1)) + " " + end
+    /// The card's `reply` for `words`, as a list read has it (its head alone), or with all of it beside.
+    static func summary(_ words: String, at: String, whole: Bool = true) -> String {
+        guard words.count > 2000 else { return #","reply":"\#(words)","replyAt":"2026-12-23T\#(at):00.000Z""# }
+        let head = words.prefix(1999) + "\u{2026}"
+        return #","reply":"\#(head)","replyAt":"2026-12-23T\#(at):00.000Z","replyKey":"\#(OrgThreadEntries.replyKeyOf(String(head)))""# + (whole ? #","replyWhole":"\#(words)""# : "")
+    }
+
+    func testALongReplyIsDrawnToItsLastWord() throws {
+        XCTAssertEqual(Self.long.count, 4300)
+        for whole in [false, true] {
+            let b = boxes(try thread("answered", "read", served: ["rp-000000000091": "read"], opener: Self.summary(Self.long, at: "09:10", whole: whole),
+                                     his("abcd01", "09:00", "Which beds are dry?", req: 1, reply("91", "A1", "09:10", Self.long, kind: "answer", from: "answer"))))
+            XCTAssertEqual(b.open.map { OrgThreadRequestTitle.of($0).text }, [Self.long], "whole \(whole)")
+            XCTAssertTrue(b.earlier.isEmpty)
+            XCTAssertFalse(b.anyCut, "nothing is left to read")
+        }
+    }
+
+    /// Words no message holds come cut in a list read: their box says so, which is what has the card read its thread whole.
+    func testWordsOfNoMessageThatCameCutAskForTheRest() throws {
+        func card(whole: Bool) throws -> OrgThread {
+            var t = try thread("answered", "read", served: ["rp-000000000091": "acknowledged"], opener: Self.summary(Self.long, at: "09:20", whole: whole),
+                               his("abcd01", "09:00", "Is the gate shut?", req: 1, reply("91", "A1", "09:05", "It is shut.", read: true)),
+                               his("abcd02", "09:06", "And the shed?", req: 2, answered: ("09:10", whole ? "The shed is open, for the paint has to dry." : "The shed is open,\u{2026}")))
+            if !whole { t.messages[1].answer?.clipped = true }
+            t.status5?.unrecorded = ["description": "read", "tm-abcd02": "acknowledged"]
+            return t
+        }
+        let listed = try card(whole: false), b = boxes(listed)
+        XCTAssertEqual(b.open.map(\.cut), [true])
+        XCTAssertEqual(b.earlier.filter(\.cut).map(\.key), ["tm-abcd02"])
+        let filled = boxes(listed.filled(from: try card(whole: true)))
+        XCTAssertEqual(filled.open.map(\.text), [Self.long])
+        XCTAssertFalse(filled.anyCut)
+        // A decision no message holds, and a server that names no reply: the same.
+        let asks = try thread("needs", "decide", served: ["decision": "decide"], opener: Self.summary(Self.long, at: "09:20", whole: false), his("abcd01", "09:00", "Which bed first?", req: 1))
+        XCTAssertEqual(boxes(asks, decision: true).decision?.cut, true)
+        XCTAssertEqual(OrgThreadBoxes.of(listed, shared: [], decision: false, now: Self.now).open.first { $0.key == "description" }?.cut, true)
+    }
+
+    /// After the agent made several replies one, the card's `reply` can still be the old words: the message is drawn, never those.
+    func testOldWordsInTheCardsReplyAreNotDrawnOverTheMessage() throws {
+        let old = "The gate opens at eight.\\n\\nThe path is wet.", new = "The gate opens at nine and the path is dry."
+        func card(_ state: String = "answered") throws -> OrgThread {
+            try thread(state, "read", served: ["rp-000000000092": "acknowledged", "rp-000000000093": "read"], opener: Self.summary(old, at: "09:10"),
+                       his("abcd01", "09:00", "When does it open?", req: 1,
+                           reply("92", "A1", "09:05", "The gate opens at eight. Bring the key.", kind: "answer", from: "answer", read: true), reply("93", "A2", "09:30", new)))
+        }
+        for state in ["answered", "working", "pending"] {
+            let b = boxes(try card(state))
+            XCTAssertEqual(b.open.map(\.text), [new], state)
+            XCTAssertEqual(b.earlier.map(\.text), ["The gate opens at eight. Bring the key."], state)
+        }
+        // Where the server says no message holds them they are kept, at their own time: never the newest.
+        var t = try card()
+        t.status5?.unrecorded = ["description": "acknowledged"]
+        XCTAssertEqual(boxes(t).open.map(\.text), [new])
+        XCTAssertEqual(boxes(t).earlier.last?.key, "summary-description")
+        // A server before that list names their box, while he has not read them.
+        t = try card()
+        t.status5?.boxes = ["description": "read"]
+        XCTAssertEqual(boxes(t).open.map { $0.ack?.id }, ["description", "#1 A2"])
+        // A decision a message holds is that message.
+        let asks = try thread("needs", "decide", served: ["rp-000000000094": "decide"], opener: Self.summary(old, at: "09:10"),
+                              his("abcd01", "09:00", "When does it open?", req: 1, reply("94", "A1", "09:30", "Eight or nine?", kind: "ask", from: "ask")))
+        XCTAssertEqual(boxes(asks, decision: true).decision?.text, "Eight or nine?")
+        XCTAssertTrue(boxes(asks, decision: true).open.isEmpty)
+    }
+
     func testAPressSendsTheReplyByItsNameAndItsWords() throws {
         func sent(_ seen: OrgThreadAckSeen...) throws -> [String: [[String: AnyHashable]]] {
             let data = try JSONEncoder().encode(OrgThreadEdit.ackAnswers(seen).body)

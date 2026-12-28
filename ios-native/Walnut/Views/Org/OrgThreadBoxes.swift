@@ -70,7 +70,7 @@ enum OrgThreadBoxes {
         var shared = false
         /// The answer it draws, for where its links open.
         var answer: OrgThreadMessage.Answer?
-        /// The words came cut by the list read (`clipped`): the card reads its thread whole.
+        /// The words came cut by the list read (an answer's `clipped`, or the summary's head alone): the card reads its thread whole.
         var cut = false
         /// A box of his that still waits as he is told (`OrgThreadEntries.toldWaits`); false: the server
         /// marked it answered past, so its time line is its time alone (web CardBox.waits).
@@ -448,6 +448,12 @@ enum OrgThreadBoxes {
                               decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
                               wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs),
                               toldWaits: { ex in ex.messages.contains { OrgThreadEntries.toldWaits(t, $0) } }))
+        if OrgThreadEntries.descriptionCut(shown) {
+            func asking(_ b: Box) -> Box { var b = b; b.cut = b.cut || b.text == stored; return b }
+            out.decision = out.decision.map(asking)
+            out.open = out.open.map(asking)
+            out.earlier = out.earlier.map(asking)
+        }
         out.open += OrgThreadItems.waiting([], sending, on: t)
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return decision && !bodyless ? withoutRepeats(out, title: t.title, question: t.ask) : out

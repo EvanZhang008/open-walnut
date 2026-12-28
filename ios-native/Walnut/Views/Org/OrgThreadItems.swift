@@ -46,6 +46,8 @@ enum OrgThreadItems {
         var name: String? = nil
         /// decide, read, wait or acknowledged.
         var status = "acknowledged"
+        /// Its words are only their head: the list read left the rest out.
+        var cut = false
         /// The same reply where it is filed too (`once`).
         var copies: [Item] = []
         var decision: Bool { reply == nil ? message == nil : reply?.kind == "ask" && status == "decide" }
@@ -79,7 +81,8 @@ enum OrgThreadItems {
         let listed = t.status5?.unrecorded
         func unnamed(_ text: String, at: String, kind: String, from: String, head: String, unread: Bool, told: Bool? = nil, _ m: OrgThreadMessage? = nil) -> Item {
             Item(id: "\(from)-\(head)", at: at, reply: OrgThreadReply(at: at, text: text, kind: kind, from: from, sid: m?.answer?.sid, host: m?.answer?.host, told: told),
-                 head: head, req: m?.req, reqNode: m?.reqNode, status: unread && t.closed == nil ? "read" : "acknowledged")
+                 head: head, req: m?.req, reqNode: m?.reqNode, status: unread && t.closed == nil ? "read" : "acknowledged",
+                 cut: m?.answer?.clipped == true || (head == "description" && OrgThreadEntries.descriptionCut(t)))
         }
         func add(_ replies: OrgThreadReplies?, under head: String, req: Int?, node: String?) -> Bool {
             for r in replies?.list ?? [] {
@@ -106,13 +109,15 @@ enum OrgThreadItems {
             }
         }
         let summary = OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(t)).head
-        if let listed {
-            if let status = listed["description"] {
-                out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description", unread: status == "read"))
-            }
-        } else if t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t)), !t.messages.contains(where: { $0.answer.map { own($0.text) == own(summary) } == true }) {
-            guard !said.isEmpty, let at = OrgThreadEntries.describedAt(t) else { return nil }
-            out.append(unnamed(summary, at: at, kind: "update", from: "summary", head: "description", unread: OrgThreadEntries.descriptionUnread(t)))
+        // A card whose words no reply holds at all is the old boxes' to draw.
+        if listed == nil, said.isEmpty, t.state != "needs", !summary.isEmpty,
+           !t.messages.contains(where: { $0.answer.map { own($0.text) == own(summary) } == true }) { return nil }
+        // THE rule of the card's `reply`: it is drawn only where the server says that no message holds its words. A message has
+        // them otherwise, and after several were made one `reply` can still be the old words. A server before `unrecorded` says
+        // it by the box it names for them while he has not read them.
+        if let status = listed == nil && t.state != "needs" ? t.status5?.boxes?["description"] : listed?["description"] {
+            out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description",
+                               unread: listed == nil ? OrgThreadEntries.descriptionUnread(t) : status == "read"))
         }
         if let held = served[OrgAckStay.decisionBox] {
             out.append(Item(id: OrgAckStay.decisionBox, at: t.replyAt ?? out.last?.at ?? t.createdAt, status: held))
@@ -203,6 +208,7 @@ enum OrgThreadItems {
             b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
             b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
             b.waits = !working || (x.id == newest && !closed)
+            b.cut = x.cut || (x.reply == nil && OrgThreadEntries.descriptionCut(t))
             if decides, x.decision {
                 // Another that stands beside the card's own is its words: the card's choices are none of its.
                 guard x.id == card?.id else { out.open.append(b.asUpdate); continue }
@@ -223,6 +229,7 @@ enum OrgThreadItems {
         if decides, out.decision == nil, put == nil {
             var b = OrgThreadBoxes.Box(key: OrgAckStay.decisionBox, kind: .decision, messages: [], text: question, at: t.replyAt ?? "")
             b.status = "decide"
+            b.cut = OrgThreadEntries.descriptionCut(t)
             b.named = .init(re: "description", reply: nil)
             out.decision = b
         }

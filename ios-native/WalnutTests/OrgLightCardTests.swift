@@ -364,6 +364,35 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(OrgLightCard.of(x).ack, .ended(.init(word: "Acknowledged", undo: .card)))
     }
 
+    // MARK: A long reply, and the card's own `reply` (as on today's page: OrgThreadItemsTests)
+
+    private func one(_ words: String, more: String) throws -> OrgThread {
+        try thread("answered", "read", ["rp-1": "read"], more: more, [his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:30", words))])
+    }
+
+    func testALongReplyStandsToItsLastWord() throws {
+        let long = OrgThreadItemsTests.long
+        for whole in [false, true] {
+            let c = OrgLightCard.of(input(try one(long, more: OrgThreadItemsTests.summary(long, at: "09:30", whole: whole))))
+            XCTAssertEqual(c.rows.map(\.titled.text), [long], "whole \(whole)")
+            XCTAssertTrue(c.past.isEmpty)
+            XCTAssertEqual(c.rows.map(\.box.cut), [false])
+        }
+        // Words no message holds, cut by the list read: the row says so, and the card reads its thread whole.
+        var t = try one("Twice a day.", more: OrgThreadItemsTests.summary(long, at: "09:40", whole: false))
+        t.status5?.unrecorded = ["description": "read"]
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.box.cut), [false, true])
+        var read = try one("Twice a day.", more: OrgThreadItemsTests.summary(long, at: "09:40"))
+        read.status5 = t.status5
+        XCTAssertEqual(OrgLightCard.of(input(t.filled(from: read))).rows.map(\.titled.text), ["Twice a day.", long])
+    }
+
+    func testOldWordsInTheCardsReplyStandNowhereOnIt() throws {
+        let c = OrgLightCard.of(input(try one("Mornings only, from today.", more: OrgThreadItemsTests.summary("Twice a day.", at: "09:10"))))
+        XCTAssertEqual(c.rows.map(\.titled.text), ["Mornings only, from today."])
+        XCTAssertTrue(c.past.isEmpty)
+    }
+
     // MARK: The writing sheet's words
 
     func testTheSheetNamesTheFirstSentenceHeRepliesTo() {
