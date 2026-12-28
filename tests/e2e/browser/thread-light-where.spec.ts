@@ -135,7 +135,7 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
     await expect.poll(async () => { const ys = await el.evaluate((x) => { const end = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return [x, x.closest('.is-request'), x.closest('.org-thread:not(.thread-decision-only), .thread-time-item')].map((e) => (e ? e.getBoundingClientRect().top - end : -1e4)) }); return ys[0]! >= room - 0.5 && ys.some((y) => y >= room - 0.5 && y <= room + 24) }, { message: what }).toBe(true)
   }
   const request = part(page, last, 1).locator('xpath=ancestor::*[contains(@class,"is-request")][1]'), card = part(page, last, 1).locator('xpath=ancestor::*[contains(@class,"org-thread ") or contains(@class,"thread-time-item")][1]')
-  await landed(view === 'conversation' ? card : request, 'the Request it names')
+  await landed(request, 'the Request it names')
   await wheelTo(page, part(page, last, 4))
   await where(page).getByRole('button').click()
   await rows.first().click()
