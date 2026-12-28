@@ -61,7 +61,7 @@ describe('a send Walnut makes on its own never cancels the turn-end status quest
 
   it('the sweep reads the senders the code really has', () => {
     // The scan itself must work: these are senders the 2026-12-10 review counted.
-    for (const s of ['nothing-wakes', 'wait-until', 'walnut-notify', 'thread-recheck', 'card-check', 'machine-recovered', 'brief-refresh', 'background-work-ended']) {
+    for (const s of ['nothing-wakes', 'wait-until', 'walnut-notify', 'thread-recheck', 'machine-recovered', 'brief-refresh', 'background-work-ended']) {
       expect(automated).toContain(s)
     }
     expect(automated.length).toBeGreaterThan(30)

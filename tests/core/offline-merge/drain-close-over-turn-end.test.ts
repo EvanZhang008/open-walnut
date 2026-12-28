@@ -354,6 +354,8 @@ describe('a message that waited for the leader', () => {
     await updateTaskRaw(vp, { org_leads: [] } as never)
     await late(t, 50)
     expect((await getTask(t.id)).phase).toBe('IN_PROGRESS')
+    // Closed: the tasks of the later tests have no lead, so what they owe is his Needs you.
+    await updateTaskRaw(t.id, { phase: 'COMPLETE' })
   })
 })
 

@@ -18,7 +18,8 @@ import { askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, ne
 import { owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { LINE_TOLD_TEXTS } from '../../../src/core/org/reply-card-told.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
-import { listForQuestion, planThreadWrites, PROGRESS_MAX, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
+import { listForQuestion, planThreadWrites, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
+import { THREAD_REPLY_MAX } from '../../../src/core/org/thread-answer-max.js'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 
@@ -127,11 +128,11 @@ describe('a card line is the status question\'s line, written in the reply', () 
     expect(tagged.fields.threads?.map((l) => l.id)).toEqual([fence.id, seeds.id])
   })
 
-  it('a summary and a title are cut where the status line\'s are', () => {
+  it('a summary is cut where a reply on a card is, a title where a thread\'s is', () => {
     const f = twoThreads()
     const seeds = f.threads[1].id
-    const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="working" summary="${'seed '.repeat(80)}" title="${'Spring '.repeat(40)}"/>`])
-    expect(tagged.fields.threads?.[0].progress?.length).toBeLessThanOrEqual(PROGRESS_MAX)
+    const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="working" summary="${'seed '.repeat(600)}" title="${'Spring '.repeat(40)}"/>`])
+    expect(tagged.fields.threads?.[0].progress?.length).toBeLessThanOrEqual(THREAD_REPLY_MAX)
     expect(tagged.fields.thread_titles?.[0].title?.length).toBeLessThanOrEqual(THREAD_TITLE_MAX)
   })
 })
