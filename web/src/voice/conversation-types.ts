@@ -27,6 +27,13 @@ export interface VoiceState {
   /** The person asked to talk (talked over the voice, or tapped while it worked): nothing
    *  starts speaking into this take; an answer waits as `pending`. */
   listenFirst?: boolean;
+  /**
+   * The take was opened by a voice over the speaker's own sound, loud for so long that it was a person
+   * (`barge-in` with `cut`). A short sentence is over by then, too little left for a `speech-start`: once
+   * it is quiet, or tapped, the take is transcribed all the same, and its words are sent. While `heard` stays
+   * false nothing else says a person spoke, so the host asks the sound itself (someone-spoke.ts, answer-echo.ts).
+   */
+  talkedOver?: boolean;
   /** In `transcribing`: the take was ended by a tap that meant to pause (no speech was
    *  reported, but it held sound). The mic pauses whatever it holds; its words, if any, are kept in the composer. */
   pauseIfEmpty?: boolean;

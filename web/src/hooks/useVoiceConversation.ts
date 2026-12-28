@@ -38,6 +38,7 @@ import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceAside, voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { answerUnderWay, beginsAnswer, canHearAgain, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
+import { someoneSpoke } from '../voice/someone-spoke';
 import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { StopWordOff } from '../voice/stop-word-off';
@@ -118,9 +119,14 @@ const UNHEARD_SHOWN_MS = 8_000;
 const STOP_WORD_TAIL_MS = 800;
 /** A take a sound over the answer opened is that sound's take while its speech begins this soon; words begun later are a reply of their own. */
 const OVER_ANSWER_MS = 800;
-/** stop-word.ts `isStopPhrase` with the experiment `voice_stop_word` on; nothing with it off, or when it does not load. */
-const stopPhrase = (): Promise<((text: string) => boolean) | null> =>
-  experimentalOn('voice_stop_word') ? import('../voice/stop-word').then((m) => m.isStopPhrase, () => null) : Promise.resolve(null);
+/**
+ * stop-word.ts `isStopPhrase` with the experiment `voice_stop_word` on; nothing with it off, or when it does not load.
+ * `cut`: whatever the switch says, for a word so short that it was over when it cut the answer.
+ */
+const stopPhrase = (cut = false): Promise<((text: string) => boolean) | null> =>
+  cut || experimentalOn('voice_stop_word') ? import('../voice/stop-word').then((m) => m.isStopPhrase, () => null) : Promise.resolve(null);
+const saysTheAnswer = (text: string, cut: { said: string; coming: string }): Promise<boolean> =>
+  import('../voice/answer-echo').then((m) => m.answersOwnWords(text, cut.said, cut.coming), () => false);
 /** A recording that stood by while the engine read a take ends once the room was quiet this long after the session began to work (a gap between two words is shorter). */
 const STANDBY_QUIET_MS = 1_000;
 /** However the room sounds, it is not held longer than this: a take of its own opens when someone is heard talking. */
@@ -257,6 +263,12 @@ export function useVoiceConversation(
    * being read to cut, so the session is told of the cut once the take turns out to be the stop.
    */
   const overAnswerRef = useRef({ take: 0, at: 0, between: false });
+  /** The take a talk-over cut the answer for (the machine's `talkedOver`): when, and what the answer had said and was about to say. */
+  const talkedOverRef = useRef({ take: 0, at: 0, said: '', coming: '' });
+  /** `talkedOver` of the take that was finished last with no speech start in it, for its words to be judged by (heard again too); null for any other take. */
+  const cutByRef = useRef<{ take: number; at: number; said: string; coming: string } | null>(null);
+  /** When loud time was last counted in the open take. */
+  const loudAtRef = useRef(0);
   /** `stoppedReading` holds a line now: the timer takes it away once, not at every sample. */
   const stoppedShownRef = useRef(false);
   /** The piece of the answer being read that was last seen with some of it said (since the reading began). */
@@ -353,6 +365,12 @@ export function useVoiceConversation(
   // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
   // Softer on a mic the browser cancels the output from: at its usual loudness it costs the answer that
   // follows its talk-over. (Read from the refs: an effect may have dispatched again meanwhile.)
+  /** What the answer said so far (the pieces before this one too: between two pieces the mic may still hear the last one), and what comes next in the piece being read. */
+  const answerAround = () => {
+    const now = speakerRef.current;
+    const at = now?.reading();
+    return { said: now?.heard() ?? '', coming: at ? at.text.slice(at.at) : '' };
+  };
   const playCue = () => speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting', !!micRef.current?.echoCancelled);
 
   // One place every event goes through: reduce, keep, run the effects.
@@ -367,6 +385,8 @@ export function useVoiceConversation(
     setState(step.state);
     if (beginsAnswer(current, event, step.state)) newAnswer();
     if (event.type === 'barge-in' && step.state.take !== current.take) bySoundRef.current = step.state.take;
+    // (Before the effects stop the voice and forget what it said.)
+    if (event.type === 'barge-in' && step.state.talkedOver) talkedOverRef.current = { take: step.state.take, at: performance.now(), ...answerAround() };
     // A sound over the answer (being read, or between two pieces of it) opened this take.
     const underAnswer = current.phase === 'speaking' || (current.phase === 'waiting' && !!current.turn && !!current.streamed);
     if ((event.type === 'barge-in' || event.type === 'stop-word') && underAnswer && step.state.take !== current.take) {
@@ -485,11 +505,7 @@ export function useVoiceConversation(
         // What the answer itself says around where the voice is: a stop phrase in it is the speaker's, not the person's.
         // All that was said so far (the pieces before this one too: between two pieces nothing is being read, and
         // the mic may still hear the last one), and what comes next in the piece being read.
-        answerText: () => {
-          const now = speakerRef.current;
-          const at = now?.reading();
-          return { said: now?.heard() ?? '', coming: at ? at.text.slice(at.at) : '' };
-        },
+        answerText: answerAround,
         onStop: () => dispatch({ type: 'stop-word' }),
         // The listener ended itself (its worker failed): the second stream goes off again, and the word is not heard.
         onOff: () => {
@@ -605,7 +621,7 @@ export function useVoiceConversation(
    * that hears the speaker): either way they are no message to the session. The machine cuts an answer the
    * take still holds, sends nothing and listens again (`transcribed` with `stop`).
    */
-  const onlyAsksToStop = async (take: number, text: string): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase())?.(text);
+  const onlyAsksToStop = async (take: number, text: string, cut = false): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase(cut))?.(text);
 
   /**
    * What the running recording holds so far is kept in the browser, for a page that goes away in the middle
@@ -751,6 +767,9 @@ export function useVoiceConversation(
         live().giveWay();
         const claimed = ahead().claim(take);
         const sessionId = sessionRef.current;
+        // A talk-over opened it and no speech start followed: a short sentence, or a noise that cut the answer.
+        const cutBy = stateRef.current?.talkedOver && !stateRef.current.heard && talkedOverRef.current.take === take ? talkedOverRef.current : null;
+        cutByRef.current = cutBy;
         // The conversation closed while this take was heard: nothing is sent, and its recording is kept with its
         // words; closed back to the keyboard, those words go in the composer, and not heard is said there.
         // Closed another way (another session is shown): its words, or that it was not heard, wait over the composer.
@@ -762,13 +781,21 @@ export function useVoiceConversation(
         };
         // The engine found no words in it: said over the composer, with the way to hear it again. After a tap
         // that meant to pause on a sound nobody was heard talking in, the line goes when they next speak.
-        const noWords = (kept: Unheard) => {
+        // So it does when it only may have been them (a voice in the sound that cut the answer).
+        const noWords = (kept: Unheard, maybe: boolean) => {
           const s = stateRef.current;
-          if (s?.phase === 'transcribing' && s.take === take) showAside(kept, { note: NO_WORDS_NOTE, words: null, passing: !!s.pauseIfEmpty }, sessionId);
+          if (s?.phase === 'transcribing' && s.take === take) showAside(kept, { note: NO_WORDS_NOTE, words: null, passing: maybe || !!s.pauseIfEmpty }, sessionId);
         };
         void (async () => {
           try {
             const clip = await mic?.finishTake(byPause ? LISTEN_OPTIONS.endSilenceMs : activityRef.current.stillMs ?? 0);
+            const voice = clip && cutBy ? await someoneSpoke(clip, cutBy.at) : null;
+            if (voice) log.info('voice', 'a sound cut the answer and no more was heard: whether a voice was in it', { sessionId, takeMs: Math.round(clip!.ms), ...voice });
+            if (clip && voice && !voice.spoke) {
+              hearAside(clip, 'line', false, sessionId);
+              if (genRef.current === gen) dispatch({ type: 'transcribed', take, text: '' });
+              return;
+            }
             if (clip) kept = unheardTakes.add(clip);
             unheardTakes.endSoFar();
             if (genRef.current !== gen) {
@@ -779,7 +806,15 @@ export function useVoiceConversation(
             const mine = kept;
             // The words of this take, to the machine: a message, unless they were the stop itself.
             const heardAs = async (text: string, ahead: boolean) => {
-              const stop = await onlyAsksToStop(take, text);
+              const stop = await onlyAsksToStop(take, text, !!cutBy);
+              // What the mic heard of the answer itself, when that is what cut it: said there, never sent as theirs.
+              const answers = cutBy && !stop && await saysTheAnswer(text, cutBy);
+              if (answers && genRef.current === gen) {
+                log.info('voice', 'the take that cut the answer holds the answer\'s own words: nothing is sent', { sessionId, chars: text.length });
+                showAside(mine, { note: notSentNote(text.trim()), words: text.trim() }, sessionId);
+                dispatch({ type: 'transcribed', take, text: '' });
+                return;
+              }
               if (genRef.current !== gen) { closed(stop ? null : text); return; }
               if (stop) {
                 log.info('voice', 'the words of a take over the answer only ask to stop: the answer is cut, nothing is sent', { sessionId: sessionRef.current, chars: text.length });
@@ -787,7 +822,7 @@ export function useVoiceConversation(
                 dispatch({ type: 'transcribed', take, text, stop: true });
                 return;
               }
-              if (!text.trim()) noWords(mine);
+              if (!text.trim()) noWords(mine, !!cutBy);
               // The next thing they said after the stop word is on its way: the line of where the reading stopped has done its work.
               else if (stoppedTakeRef.current === -1) setStoppedReading(null);
               // Heard ahead, its words go out now and its recording is kept after: once the send is taken, a page that goes
@@ -839,8 +874,11 @@ export function useVoiceConversation(
         };
         void unheardTakes.hear(kept).then(
           async (result) => {
-            const text = result.text ?? '';
-            const stop = await onlyAsksToStop(effect.take, text);
+            const cutBy = cutByRef.current?.take === effect.take ? cutByRef.current : null;
+            const stop = await onlyAsksToStop(effect.take, result.text ?? '', !!cutBy);
+            const answers = cutBy && !stop && await saysTheAnswer(result.text ?? '', cutBy);
+            if (answers) showAside(kept, { note: notSentNote(result.text!.trim()), words: result.text!.trim() }, sessionId);
+            const text = answers ? '' : result.text ?? '';
             if (genRef.current === gen) dispatch({ type: 'transcribed', take: effect.take, text, ...(stop ? { stop } : {}) });
             else closed(stop ? null : text, null);
           },
@@ -1256,11 +1294,12 @@ export function useVoiceConversation(
       if (s.phase === 'listening') {
         takeSoundRef.current.push(rms);
         const ev = activityRef.current.push(rms, now);
+        if (activityRef.current.rising) loudAtRef.current = now;
         const stillMs = activityRef.current.stillMs;
         // Quiet: what is said is all there, so the engine is left to the pass that hears it whole.
         if (stillMs === null || stillMs < DRAFTS_REST_MS) live().tick(mic, s, now);
         // Before the pause is told: a sound in this very sample drops what was heard ahead of it.
-        if (s.heard) ahead().tick(s.take, stillMs);
+        if (s.heard || s.talkedOver) ahead().tick(s.take, stillMs);
         // They are talking, or may be (something was over the room): what the take holds so far is kept in the
         // browser, for a page that goes away in the middle of a sentence.
         keepSoFar(mic, now, s.heard ? SO_FAR_EVERY_MS : takeHoldsSound() || bySoundRef.current === s.take ? SO_FAR_SOFT_EVERY_MS : null);
@@ -1273,6 +1312,8 @@ export function useVoiceConversation(
           // afresh now and then, so it never holds minutes of a room.
           const quietMs = now - listenSinceRef.current;
           if (s.listenFirst && quietMs > (s.hold ? HOLD_QUIET_MS : LISTEN_FIRST_MS)) dispatch({ type: 'take-quiet' });
+          // The take a talk-over opened holds what they said: the pause that ends any sentence ends it.
+          else if (s.talkedOver && now - Math.max(listenSinceRef.current, loudAtRef.current) >= LISTEN_OPTIONS.endSilenceMs) dispatch({ type: 'take-quiet' });
           else if (quietMs > TAKE_REFRESH_MS) {
             // The minute that ends here is heard aside when anything in it was over the room.
             leaveTake(mic, takeHoldsSound() || bySoundRef.current === s.take);

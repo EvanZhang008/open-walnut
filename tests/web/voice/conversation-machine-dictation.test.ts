@@ -46,6 +46,15 @@ describe('voice conversation while a dictation has the microphone', () => {
     expect(next.effects).toEqual(['finish-take', 'send'])
   })
 
+  it('half a sentence said over the answer just before it is not sent once it ends', () => {
+    const over = reduceVoice(speaking(), { type: 'barge-in', cut: true }).state
+    const began = run([on], over)
+    expect(began.effects).toEqual(['leave-take', 'start-take'])
+    const ended = run([off], began.state)
+    expect(ended.effects).not.toContain('finish-take')
+    expect(run([{ type: 'take-quiet' }], ended.state).effects).not.toContain('finish-take')
+  })
+
   it('whatever the microphone tells it then changes nothing, in any phase', () => {
     const base = openVoice().state
     for (const phase of ['listening', 'transcribing', 'waiting', 'speaking', 'paused'] as VoicePhase[]) {

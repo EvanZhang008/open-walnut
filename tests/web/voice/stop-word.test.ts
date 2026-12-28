@@ -816,7 +816,7 @@ describe('the hook (useVoiceConversation.ts)', () => {
   });
 
   it('judges the words of a take over the answer before they become a message, on every way a take is heard', () => {
-    expect(hook).toContain('const onlyAsksToStop = async (take: number, text: string): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase())?.(text);');
+    expect(hook).toContain('const onlyAsksToStop = async (take: number, text: string, cut = false): Promise<boolean> => overAnswerRef.current.take === take && !!text.trim() && !!(await stopPhrase(cut))?.(text);');
     const effect = hook.slice(hook.indexOf("case 'finish-take': {"), hook.indexOf("case 'send': {"));
     // Heard ahead, heard whole, heard again: each asks the judge, and no words reach the machine beside these.
     expect(effect.match(/(= |await )heardAs\(/g)).toHaveLength(2);

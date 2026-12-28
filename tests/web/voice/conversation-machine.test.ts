@@ -724,6 +724,33 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
     expect(quiet.effects.some((e) => e.type === 'resume-speaking')).toBe(false)
   })
 
+  // 2026-12-28: a sentence of about a second was nearly over when such a mic had heard enough to cut the answer, and
+  // too little was left of it for a speech start: it lay in the open take for up to a minute, unanswered.
+  it('the take a talk-over cut the answer for is heard once it is quiet, a speech start or none: its words are sent', () => {
+    const between = run([{ type: 'speech-done' }], speaking).state
+    for (const from of [speaking, between]) {
+      const over = reduceVoice(from, { type: 'barge-in', cut: true }).state
+      const quiet = reduceVoice(over, { type: 'take-quiet' })
+      expect(quiet.effects, from.phase).toEqual([{ type: 'finish-take', take: over.take }])
+      expect(quiet.state.phase, from.phase).toBe('transcribing')
+      expect(reduceVoice(quiet.state, { type: 'transcribed', take: over.take, text: 'Wait, listen.' }).effects.at(-1), from.phase).toEqual({ type: 'send', text: 'Wait, listen.' })
+      // The host asks the sound whether a person spoke, for no speech start said so (someone-spoke.ts).
+      expect(quiet.state, from.phase).toMatchObject({ talkedOver: true, heard: false })
+      // A tap does not wait for the quiet, and does not pause what they just said.
+      expect(reduceVoice(over, { type: 'tap' }).effects, from.phase).toEqual([{ type: 'finish-take', take: over.take }])
+      // It was a noise after all: nothing is sent, and the turn that still works is waited for; with none, it listens.
+      const noise = reduceVoice(quiet.state, { type: 'transcribed', take: over.take, text: '' })
+      expect([noise.state.phase, noise.effects], from.phase).toEqual(['waiting', []])
+      // The engine failed and it is heard again: the microphone is off by then, so it listens, which opens it.
+      const failed = reduceVoice(quiet.state, { type: 'transcribe-failed', take: over.take, error: 'no', kept: true }).state
+      expect(run([{ type: 'hear-again' }, { type: 'transcribed', take: over.take, text: '' }], failed).effects.at(-1), from.phase).toBe('start-take')
+      const over2 = reduceVoice({ ...quiet.state, turn: false }, { type: 'transcribed', take: over.take, text: '' })
+      expect([over2.state.phase, over2.state.talkedOver, over2.effects.map((e) => e.type)], from.phase).toEqual(['listening', undefined, ['start-take']])
+    }
+    // Through a mic the browser cancels the output from, a cough gets here too: the answer goes on.
+    expect(reduceVoice(reduceVoice(speaking, { type: 'barge-in' }).state, { type: 'take-quiet' }).effects.map((e) => e.type)).toEqual(['leave-take', 'resume-speaking'])
+  })
+
   it('words in the take cut it, as before: the voice stops for good, the turn is muted, what waited is dropped, the words are sent', () => {
     const said = run([{ type: 'piece', spoken: 'Second part.' }, { type: 'speech-start' }, { type: 'end-of-speech' }, { type: 'transcribed', take: heldTake.take, text: 'no, the other one' }], heldTake)
     expect(said.effects).toEqual(['finish-take', 'stop-speaking', 'mute-turn', 'send'])

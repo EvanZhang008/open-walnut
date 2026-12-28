@@ -42,6 +42,8 @@ export interface Take {
   blob: Blob;
   format: string;
   ms: number;
+  /** When its first sound was in the room, on the recorder's clock (`performance.now`). */
+  from?: number;
 }
 
 /** The recorder's format and the name the transcribe route takes for it. */
@@ -76,7 +78,7 @@ interface Recording {
 const blobOf = (r: Recording) => new Blob(r.parts, { type: r.recorder.mimeType || 'audio/webm' });
 const takeOf = (r: Recording, ms: number): Take | null => {
   const blob = blobOf(r);
-  return blob.size > 0 ? { blob, format: recorderFormat().format, ms } : null;
+  return blob.size > 0 ? { blob, format: recorderFormat().format, ms, from: r.startedAt - r.lateMs } : null;
 };
 const drop = (r: Recording | null): void => {
   if (!r || r.recorder.state === 'inactive') return;

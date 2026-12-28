@@ -76,7 +76,7 @@ function speak(state: VoiceState, spoken: string): Step {
 function listen(state: VoiceState, extra: VoiceEffect[] = [], patch: Partial<VoiceState> = {}): Step {
   const take = state.take + 1;
   return {
-    state: { ...state, listenFirst: false, ...patch, phase: 'listening', heard: false, pauseIfEmpty: false, take },
+    state: { ...state, listenFirst: false, talkedOver: undefined, ...patch, phase: 'listening', heard: false, pauseIfEmpty: false, take },
     effects: [...extra, { type: 'start-take', take }],
   };
 }
@@ -149,6 +149,8 @@ const cut = (state: VoiceState, all: boolean): VoiceEffect[] => {
 function interrupt(state: VoiceState, all = false): Step {
   return listen(state, cut(state, all), { listenFirst: true, cut: !!state.turn });
 }
+
+const talkedOver = (step: Step): Step => ({ ...step, state: { ...step.state, talkedOver: true } });
 
 /** The person was heard over the answer: the voice stops and listens, and the answer is held until the take says what it was. */
 function hold(state: VoiceState): Step {
@@ -257,6 +259,8 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         // No speech was reported for this take, so its words are not sent on their own: they wait in the composer.
         return text ? { state: paused, effects: [{ type: 'keep-words', text }] } : same(paused);
       }
+      // A noise cut the answer, and nobody spoke: a turn still working is waited for again.
+      if (!text && state.talkedOver && !state.heard && state.turn && !state.pending && !state.dictating) return { state: { ...state, phase: 'waiting', listenFirst: false, cut: false }, effects: [] };
       // Noise, a cough: nothing to send; an answer the talk-over held goes on, one that came meanwhile is read, else keep listening.
       // (While a dictation records nothing is read: the answer waits on, and one the take held stays held.)
       if (!text) return state.dictating ? listen(state) : state.hold ? resume(state) : state.pending ? speakHeld(state) : listen(state);
@@ -269,7 +273,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
     case 'transcribe-failed':
       if (state.phase !== 'transcribing' || event.take !== state.take) return same(state);
       // A take the tap meant to pause on held sound: it may be words, so it is said too, and heard again its words go in the composer.
-      return { state: { ...state, phase: 'paused', error: event.error, pauseIfEmpty: false, unheard: event.kept ? state.take : undefined, unheardToBox: !!state.pauseIfEmpty }, effects: [] };
+      return { state: { ...state, phase: 'paused', error: event.error, pauseIfEmpty: false, talkedOver: undefined, unheard: event.kept ? state.take : undefined, unheardToBox: !!state.pauseIfEmpty }, effects: [] };
 
     case 'hear-again':
       if (!canHearAgain(state)) return same(state);
@@ -336,9 +340,9 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
       // The voice stops at once; whether the answer is cut is for the take to say (words) or not (a noise).
       // (A mic that hears the speaker gets here only by a long loud stretch, and a "stop" said there is over by then:
       // the take would hold nothing of it, so the whole turn is muted, whatever the take holds.)
-      if (state.phase === 'speaking') return event.cut ? interrupt(state, true) : hold(state);
+      if (state.phase === 'speaking') return event.cut ? talkedOver(interrupt(state, true)) : hold(state);
       // Words while it works are a tap while it works: the turn goes on, and what they say queues behind it.
-      if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true });
+      if (state.phase === 'waiting') return listen(state, [], { error: null, listenFirst: true, talkedOver: event.cut });
       return same(state);
 
     case 'stop-word':
@@ -356,6 +360,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
 
     case 'take-quiet':
       if (state.phase !== 'listening' || state.heard || !state.listenFirst) return same(state);
+      if (state.talkedOver) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
       return nobodySpoke(state);
 
     case 'dictation':
@@ -383,7 +388,7 @@ function reduce(state: VoiceState, event: VoiceEvent): Step {
         // with sound in it but no speech reported may still hold words: it is transcribed, and
         // its words are kept in the composer (never dropped by a tap, never sent unasked).
         case 'listening':
-          if (state.heard) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
+          if (state.heard || state.talkedOver) return { state: { ...state, phase: 'transcribing' }, effects: [{ type: 'finish-take', take: state.take }] };
           // (A sound in a take that is a dictation's is the box's, not this take's.)
           if (event.sound && !state.dictating) return { state: { ...state, phase: 'transcribing', pauseIfEmpty: true }, effects: [{ type: 'finish-take', take: state.take }] };
           return { state: { ...state, phase: 'paused' }, effects: [{ type: 'leave-take' }] };
