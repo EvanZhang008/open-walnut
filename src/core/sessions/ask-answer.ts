@@ -322,6 +322,7 @@ export async function prepareAskAnswer(
 }
 
 const ANSWERED_NOTE = 'Answered in the user\'s place by ';
+const answeredNote = (answer: Pick<AskAnswer, 'byTitle' | 'text'>): string => `${ANSWERED_NOTE}${answer.byTitle}: ${answer.text}`.slice(0, 500);
 
 /**
  * The close hold (result_report.owed, owed-to-user.ts) an answer settles: the one whose ask it
@@ -333,20 +334,21 @@ const ANSWERED_NOTE = 'Answered in the user\'s place by ';
 export function answeredHold(report: Task['result_report'], answer: AskAnswer): Pick<Task, 'result_report'> | Record<string, never> {
   const owed = openOwed(report);
   if (!report || !owed || !answerHolds(answer, owed.ask)) return {};
-  const note = `${ANSWERED_NOTE}${answer.byTitle}: ${answer.text}`.slice(0, 500);
+  const note = answeredNote(answer);
   return { result_report: { ...report, owed: { ...owed, settled: { at: answer.at, by: answer.by === 'human' ? 'human' : `task:${answer.by}`, how: 'taken', note } } } };
 }
 
 /**
  * The hold an answer of this answerer settled, open again once that answer is taken back
  * (ask-withdraw.ts): by who answered and the ask, not the time (the same ask answered again leaves
- * the hold settled by the first). Pure.
+ * the hold settled by the first), or by the note this very answer left on it: before 2026-12-28 an answer
+ * to close words settled one too, and that hold is his again as well. Pure.
  */
 export function unansweredHold(report: Task['result_report'], answer: AskAnswer): Pick<Task, 'result_report'> | Record<string, never> {
   const owed = report?.owed;
   const by = answer.by === 'human' ? 'human' : `task:${answer.by}`;
   if (!report || !owed?.settled || owed.settled.by !== by || owed.settled.how !== 'taken' || !owed.settled.note?.startsWith(ANSWERED_NOTE)) return {};
-  if (askKey(answer.ask) !== askKey(owed.ask) && !answerHolds(answer, owed.ask, Date.parse(answer.at))) return {};
+  if (owed.settled.note !== answeredNote(answer) && askKey(answer.ask) !== askKey(owed.ask)) return {};
   const { settled: _answered, ...open } = owed;
   return { result_report: { ...report, owed: open } };
 }

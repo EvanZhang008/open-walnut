@@ -35,7 +35,8 @@ import { createLateGather } from './session-channel/late-gather.js';
 import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
 import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportAsksUser, reportIsCurrent, reportWaitsOnUser, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
-import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, holdIsReportAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
+import { answerContextOf } from './ask-decision.js';
+import { answeredAbove, answerFor, answersOf, askKey, foldSameAsk, holdIsReportAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -1245,7 +1246,7 @@ function stillAsksOf(t: Task | undefined, ask: string, nowMs = Date.now(), held?
   const key = askKey(ask);
   // Answered there for the user (a lead, VP or Main, or the answer reached its own holder): it no
   // longer holds it, and the fold reads answered.
-  if (answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report, ask)) || answeredThereOf(t)) return false;
+  if (answeredAtOf(t, ask, nowMs, decision) || answeredThereOf(t)) return false;
   // On a needs thread of its own, where he answers it (org/thread-held-decision.ts).
   if (holdsOnThread(t, held, ask, decision)) return true;
   const r = t.status_report;
@@ -1281,9 +1282,9 @@ export function askCheckedAtOf(task: Pick<Task, 'recheck_watch'>, checks: Readon
   return best;
 }
 
-/** When a lead, VP or Main answered `ask` of that task for the user (Task.ask_answered), or null. */
-function answeredAtOf(t: Task | undefined, ask: string, nowMs = Date.now()): string | null {
-  return (t && answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report, ask))?.at) ?? null;
+/** When a lead, VP or Main answered `ask` of that task for the user (Task.ask_answered), or null: by the decision id a fold keeps (`decision`), whatever words it is asked in by now, else word for word. */
+function answeredAtOf(t: Task | undefined, ask: string, nowMs = Date.now(), decision?: string): string | null {
+  return (t && answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report, t.due_date, ask, decision))?.at) ?? null;
 }
 
 /** Its subtasks by parent id, for statusOf (task-tree-index.ts groupByParent). */
@@ -1413,7 +1414,7 @@ function shownOf(
     nowIso: new Date(nowMs).toISOString(),
     relatives: foldRelatives(task, facts, withAsks),
     selfCreatedAt: task.created_at,
-    answeredAt: (id, ask) => answeredAtOf(facts.tasksById?.get(id), ask, nowMs),
+    answeredAt: (id, ask, decision) => answeredAtOf(facts.tasksById?.get(id), ask, nowMs, decision),
     answeredThere: (id) => answeredThereOf(facts.tasksById?.get(id), true),
     withdrawnAt: (id, asks, decision) => withdrawnAtOf(facts.tasksById?.get(id)?.asks_withdrawn, asks, decision),
     isHold: (id, ask) => { const s = facts.tasksById?.get(id)?.user_status; return !!s?.heldAsk && s.ask === ask; },

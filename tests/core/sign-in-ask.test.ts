@@ -90,16 +90,13 @@ describe('an outside reminder owns sign-in only while it runs (readSignInOwner, 
   })
 })
 
-describe('askIsPartOf: one part of an answered ask, never a new decision', () => {
+describe('askIsPartOf: one part of an ask that was taken back', () => {
   it('a part in its own words and order is a part; another direction, target or order is not', async () => {
-    const { askIsPartOf, answerHolds } = await import('../../src/core/same-ask.js')
+    const { askIsPartOf } = await import('../../src/core/same-ask.js')
     const SIX = 'Decide for the review: the launch month, the owner team, the budget line and the rollback owner'
     expect(askIsPartOf('Decide the launch month for the review', SIX)).toBe(true)
     expect(askIsPartOf('Decide the launch month and the pricing', SIX)).toBe(false)
     expect(askIsPartOf('Approve migrating account records from production to staging', 'Approve migrating account records from staging to production')).toBe(false)
     expect(askIsPartOf('Approve deleting production database 1', 'Approve deleting staging database 1 and production database 2')).toBe(false)
-    const answer = { key: 'k', ask: 'Approve migrating account records from staging to production', text: 'Yes', by: 'lead', byTitle: 'Lead', at: new Date().toISOString() }
-    expect(answerHolds(answer, 'Approve migrating account records from production to staging')).toBe(false)
-    expect(answerHolds(answer, 'Please approve migrating the account records from staging to production now')).toBe(true)
   })
 })

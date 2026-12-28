@@ -1,6 +1,6 @@
 /**
  * A new Board choice is an ask of the user like a status question or a decision letter: one about a matter
- * another team already asks him about, or that was answered for its task, is refused the same way
+ * another team already asks him about or reported on is refused the same way
  * (same-ask-tree.ts refuseSameAsk), unless the write gives same_ask_reason. A choice already on the
  * Board, or one the user answered, is never checked again.
  */

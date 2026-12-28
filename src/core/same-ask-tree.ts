@@ -25,10 +25,10 @@ import type { Task } from './types.js';
 import { sameTaskArea } from './router/same-area.js';
 import { personInputAtOf, reportQuestionIds } from './sessions/person-inputs.js';
 import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-index.js';
-import { askDecisionQuestion } from './ask-decision.js';
+import { answerContextOf, askDecisionQuestion } from './ask-decision.js';
 import { askMatter, matterIndex, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
-  FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answerContextOf, answeredAskMessage, ownAskMessage, answerFor, answersOf, SameAskError, sameMatterMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
+  FOLDABLE_SOURCES, askByIds, askKey, outletVerb, taskNamed, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, answersToDecision, SameAskError, sameMatterMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';
 
 // The tree itself (who is above, below and beside a task) lives in task-tree-index.ts.
@@ -270,17 +270,17 @@ export const toldTo = (readerId: string | undefined, everything: readonly Task[]
 /**
  * Refuse a new ask of the user from `taskId` (409 `same_ask`), unless `input.same_ask_reason` says why it is a
  * different decision: another team asks him about the same ticket or reported on it, the task's own status asks him
- * already (a letter), one above it answered it for him, or it names by id a decision he answered. An ask of
- * another task in the same words is no reason: only an id, or the writer's own word (`same_as`), says that two are
- * one. Never throws anything else: a store Walnut cannot read lets the ask through.
+ * already (a letter), one above it answered the decision of its id for him, or it names by id a decision he
+ * answered. The same words are no reason, of another task or of its own answered ask: only an id, or the writer's
+ * own word (`same_as`), says that two are one. Never throws anything else: a store Walnut cannot read lets the ask through.
  */
 export async function refuseSameAsk(
   taskId: string | undefined, text: string | undefined, what: AskOutlet,
   input?: { same_ask_reason?: unknown; sameAskReason?: unknown } | null,
-  /** The parts of the ask beside `text` (a letter's numbered items), checked against what was answered. */
+  /** The parts of the ask beside `text` (a letter's numbered items): the matter they name is its matter too. */
   parts: readonly string[] = [],
-  /** The decision the ask carries as it will be stored (a report: ask-decision.ts), so an answer to it
-   *  holds or gives way as it does on the status (a new fact named since asks it again). */
+  /** The decision the ask carries as it will be stored (a report: ask-decision.ts): an answer refuses it by
+   *  that id alone, and holds or gives way as on the status (a new fact named since asks it again). */
   decision?: AnswerDecision | null,
   /** The task that reads the refusal, when it is not `taskId`: a Board's own, for a choice about another task; the writer of a report or a card for another. */
   readerId = taskId,
@@ -323,14 +323,13 @@ export async function refuseSameAsk(
     const said = await told(named) ? named : askByIds(named);
     throw new SameAskError(ownAskMessage(said.ask), said);
   }
-  // Answered already for the user by a lead, VP or Main: the whole ask, or one part of it again.
-  const answers = answersOf(self);
+  // The decision of this id was answered for the user by a lead, VP or Main.
+  const answers = answersToDecision(answersOf(self), decision?.id);
   if (answers.length) {
     // A withdrawal holds until the user writes in the task after it (same-ask.ts answerHolds).
     const personAt = answers.some((a) => a.withdrawn) ? await personInputAtOf(self!) : undefined;
-    for (const ask of [text, ...parts]) {
-      const answer = answerFor(answers, ask, Date.now(), { ...decision, ...(ask !== text ? { id: undefined, key: undefined, said: undefined } : {}), ...(personAt ? { personAt } : {}) });
-      if (!answer) continue;
+    const answer = answerFor(answers, text, Date.now(), { ...decision, ...(personAt ? { personAt } : {}) });
+    if (answer) {
       log.task.info('same-ask: refused, answered above', { taskId, by: answer.by, what });
       const named: TreeAsk = { taskId, title: self?.title ?? taskId, ask: answer.ask, where: 'status', relation: 'ancestor' };
       const may = await told(named);
@@ -360,7 +359,7 @@ export async function refuseSameAsk(
  * Needs you for their own ask. `personAt`: the person's last message in the task (ISO). Pure.
  */
 export function ownShownAsk(
-  self: Pick<Task, 'phase' | 'status' | 'org_role' | 'user_status' | 'status_report' | 'ask_answered' | 'asks_answered'> | undefined,
+  self: Pick<Task, 'phase' | 'status' | 'org_role' | 'user_status' | 'status_report' | 'ask_answered' | 'asks_answered' | 'due_date'> | undefined,
   opts: { personAt?: string; nowMs?: number } = {},
 ): string | null {
   if (!self || !open(self) || self.org_role) return null;
@@ -373,7 +372,7 @@ export function ownShownAsk(
   if (!notDerived && s?.state !== 'working') return null;
   if (s?.snoozed || s?.sameAsk || s?.answeredFor) return null;
   if (opts.personAt && Date.parse(opts.personAt) >= at) return null;
-  if (answerFor(answersOf(self), r.ask, opts.nowMs ?? Date.now(), answerContextOf(r))) return null;
+  if (answerFor(answersOf(self), r.ask, opts.nowMs ?? Date.now(), answerContextOf(r, self.due_date))) return null;
   return r.ask;
 }
 

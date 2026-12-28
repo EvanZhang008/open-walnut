@@ -4,9 +4,10 @@
  * Pure. Non-ASCII strings below are test data (CJK asks), written as \u escapes.
  */
 import { describe, it, expect } from 'vitest'
-import { answerContextOf, answerHolds, answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answerFor, answerHolds, answeredAbove, askContent, askIsPartOf, askKey, foldSameAsk, keptAnswers, withdrawnAtOf, sameAskReworded, sameAskText, sharesHalf, sameMatterMessage, sameAskReasonOf } from '../../src/core/same-ask.js'
+import { answerContextOf } from '../../src/core/ask-decision.js'
 import { relativeAsksIndex, teamKeysOf, teammatesIndex, treeAround, treeAsksOf } from '../../src/core/same-ask-tree.js'
-import { standsAbove } from '../../src/core/sessions/ask-answer.js'
+import { answeredHold, standsAbove, unansweredHold } from '../../src/core/sessions/ask-answer.js'
 import { readStatusReport } from '../../src/core/session-hooks/builtins.js'
 import type { RolledAsk, UserStatus } from '../../src/core/user-status.js'
 import type { Task } from '../../src/core/types.js'
@@ -180,7 +181,7 @@ describe('a fold stored by an older Walnut', () => {
 describe('an answer to one decision in the words of another', () => {
   const W = 'Merge the finished gate change into the main line now?'
   const answer = (askId?: string) => ({ key: askKey(W), ask: W, text: 'Yes', by: 'lead', byTitle: 'Lead', at: new Date().toISOString(), ...(askId ? { askId } : {}) })
-  it('two ids that differ: no words are read; an id missing on either side: the words count as before', () => {
+  it('two ids that differ: no words are read; an id missing on either side: the same words count', () => {
     expect(answerHolds(answer('ask-1111'), W, Date.now(), { id: 'ask-2222' })).toBe(false)
     expect(answerHolds(answer('ask-1111'), W, Date.now(), { id: 'ASK-1111' })).toBe(true)
     expect(answerHolds(answer('ask-1111'), W)).toBe(true)
@@ -189,11 +190,46 @@ describe('an answer to one decision in the words of another', () => {
   it('a report\'s id goes with its own question alone', () => {
     const report = { ask: W, ask_id: 'ask-2222' }
     expect(answerContextOf(report).id).toBe('ask-2222')
-    expect(answerContextOf(report, 'Paint the shed door green this week?').id).toBeUndefined()
+    expect(answerContextOf(report, undefined, 'Paint the shed door green this week?').id).toBeUndefined()
+  })
+  it('close words, a part of it, or the same words in another order are a question of their own', () => {
+    for (const [was, now] of [
+      [W, 'Please merge the finished gate change into the main line now?'],
+      [W, 'Merge the finished gate change?'],
+      ['Move the pots from the shed to the porch?', 'Move the pots to the shed from the porch?'],
+      ['Mend the gate, and paint the fence?', 'Paint the fence?'],
+    ]) {
+      const a = { ...answer(), ask: was!, key: askKey(was) }
+      expect(answerHolds(a, now), now).toBe(false)
+      expect(answerHolds({ ...a, askId: 'ask-1111' }, now, Date.now(), { id: 'ask-1111' }), `${now}: an id kept from the words`).toBe(false)
+    }
+    expect(answerHolds(answer(), `  ${W.toUpperCase().replace(' ', '\n ')}`)).toBe(true)
+  })
+  it('the id a session names, or a fold keeps, holds in any words, until a new fact is named', () => {
+    const asked = 'Shall the gate go in with the rest?'
+    const a = { ...answer('ask-1111'), decisionKey: 'ask-1111|r0|d|' }
+    const now = { state: 'needs', ask: asked, ask_id: 'ask-1111', at: a.at } as const
+    expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_said: true } as never))).toBe(a)
+    expect(answerFor([a], asked, Date.now(), answerContextOf(now as never))).toBeNull()
+    expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_said: true, ask_rev: 1 } as never))).toBeNull()
+    // The report asks something else by now: the id alone says it.
+    expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_id: 'ask-2222' } as never, undefined, asked, 'ask-1111'))).toBe(a)
+    expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_id: 'ask-2222' } as never, undefined, asked, 'ask-3333'))).toBeNull()
   })
   it('both answers are kept: the first is not pushed out by the second one\'s equal words', () => {
     expect(keptAnswers([answer('ask-1111')], answer('ask-2222')).map((a) => a.askId)).toEqual(['ask-1111', 'ask-2222'])
     expect(keptAnswers([answer('ask-1111')], answer('ask-1111'))).toHaveLength(1)
+    const close = { ...answer(), ask: 'Merge the finished gate change into this main line now?' }
+    expect(keptAnswers([close], answer())).toHaveLength(2)
+  })
+  it('it settles what a close left for him in the same words alone; one an older Walnut settled by close words opens again with it', () => {
+    const owedOf = (ask: string, settled?: object) => ({ owed: { at: '2026-12-28T09:00:00.000Z', ask, items: [ask], ...(settled ? { settled } : {}) } }) as never
+    expect(answeredHold(owedOf(W), answer())).toMatchObject({ result_report: { owed: { settled: { by: 'task:lead', how: 'taken' } } } })
+    const close = 'Merge the finished gate change into the main line now, before the rain?'
+    expect(answeredHold(owedOf(close), answer())).toEqual({})
+    const { settled } = (answeredHold(owedOf(W), answer()) as { result_report: { owed: { settled: object } } }).result_report.owed
+    expect(unansweredHold(owedOf(close, settled), answer())).toMatchObject({ result_report: { owed: expect.not.objectContaining({ settled: expect.anything() }) } })
+    expect(unansweredHold(owedOf(close, settled), { ...answer(), text: 'No' })).toEqual({})
   })
 })
 

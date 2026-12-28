@@ -307,9 +307,9 @@ async function saveTaskReport(
   // Nor one kept from the report before: it passed these when it was asked.
   if (report.state === 'needs' && by !== 'human' && !report.decision_owner && !open.kept) {
     const { refuseSameAsk } = await import('../same-ask-tree.js');
-    const { SameAskError, answerContextOf } = await import('../same-ask.js');
-    const { reportDecision } = await import('../ask-decision.js');
-    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...reportDecision(report, task.due_date), ...answerContextOf(report), ...(rest.ask_id ? { names: rest.ask_id } : {}) }, known?.taskId).catch((err) => {
+    const { SameAskError } = await import('../same-ask.js');
+    const { answerContextOf } = await import('../ask-decision.js');
+    await refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...answerContextOf(report, task.due_date), ...(rest.ask_id ? { names: rest.ask_id } : {}) }, known?.taskId).catch((err) => {
       throw err instanceof SameAskError ? new ReportChangeError(err.message, err.code, err.status) : err;
     });
     // Nor beside a card of its own that waits on him, unless it says which of the two it is (org/own-card-asks.ts).

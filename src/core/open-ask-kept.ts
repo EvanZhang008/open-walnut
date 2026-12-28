@@ -20,7 +20,7 @@
  */
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
-import { ASK_OVER, memoryOf, stampSaidDecision, type AskOver } from './ask-decision.js';
+import { answerContextOf, ASK_OVER, memoryOf, stampSaidDecision, type AskOver } from './ask-decision.js';
 import { besideQuestion } from './turn-said.js';
 import { closeWhyOf } from './org/thread-node-close.js';
 
@@ -70,15 +70,15 @@ export function askStamped(said: StatusReport, prev: StatusReport | null | undef
 }
 
 /** What he did about the question the task's report asks (`prev`), read from its card, the chat of each session the task had, and its answers. What cannot be read is no answer. */
-export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session_ids' | 'ask_answered' | 'asks_answered'>, prev: StatusReport & { ask: string }): Promise<AskFacts> {
-  const { answerContextOf, answerFor, answersOf } = await import('./same-ask.js');
+export async function askFactsOf(task: Pick<Task, 'id' | 'session_id' | 'session_ids' | 'ask_answered' | 'asks_answered' | 'due_date'>, prev: StatusReport & { ask: string }): Promise<AskFacts> {
+  const { answerFor, answersOf } = await import('./same-ask.js');
   const { isCardOfAsk, repliedSinceAsk } = await import('./org/ask-threads.js');
   const { closedOnHisWord } = await import('./org/thread-report-ask.js');
   const { listSessionsForTasks } = await import('./session-tracker.js');
   const { decisionSinceOf } = await import('./sessions/user-spoke.js');
   const { reportQuestionIds, spokeTimes } = await import('./sessions/person-inputs.js');
   const since = decisionSinceOf(prev) ?? prev.at;
-  const given = answerFor(answersOf(task), prev.ask, Date.now(), answerContextOf(prev));
+  const given = answerFor(answersOf(task), prev.ask, Date.now(), answerContextOf(prev, task.due_date));
   const { readThreads } = await import('./org/threads-store.js');
   const file = await readThreads(task.id).catch(() => null), threads = file?.threads ?? [];
   // What he typed on a card reaches the session too, about that card: only the chat's own input counts as said in the chat.

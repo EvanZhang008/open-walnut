@@ -26,6 +26,7 @@ import { isLiveSessionStatus, pickDeliverySession } from '../routines/session-ta
 import {
   ASKS_WITHDRAWN_MAX, answerFor, answerHolds, answersOf, askKey, type AskAnswer, type AskAnswerWithdrawal,
 } from '../same-ask.js';
+import { answerContextOf } from '../ask-decision.js';
 import { liveDelivery, liveSendGuard, notDeliveredLive, standsAbove, unansweredHold } from './ask-answer.js';
 
 export class AskWithdrawError extends Error {
@@ -45,7 +46,7 @@ export interface AskWithdrawResult {
 }
 
 /** The answer a withdrawal takes back: the one named by its ask, else the one the status shows, else the newest. Pure. */
-export function answerToWithdraw(t: Pick<Task, 'user_status' | 'status_report' | 'ask_answered' | 'asks_answered'>, ask?: string): AskAnswer | null {
+export function answerToWithdraw(t: Pick<Task, 'user_status' | 'status_report' | 'ask_answered' | 'asks_answered'> & Partial<Pick<Task, 'due_date'>>, ask?: string): AskAnswer | null {
   const answers = answersOf(t);
   if (!answers.length) return null;
   if (ask?.trim()) return answerFor(answers, ask) ?? answers.find((a) => a.key === askKey(ask)) ?? null;
@@ -54,14 +55,14 @@ export function answerToWithdraw(t: Pick<Task, 'user_status' | 'status_report' |
     const hit = answers.find((a) => a.at === shown.at && a.key === askKey(shown.ask));
     if (hit) return hit;
   }
-  return answerFor(answers, t.status_report?.ask) ?? answers[0];
+  return answerFor(answers, t.status_report?.ask, Date.now(), answerContextOf(t.status_report, t.due_date)) ?? answers[0];
 }
 
-/** Whether the task's own report still asks what `answer` answered (the hold's clock aside). Pure. */
-export function reportStillAsks(t: Pick<Task, 'phase' | 'status_report'>, answer: Pick<AskAnswer, 'key' | 'ask' | 'at'>): boolean {
+/** Whether the task's own report still asks what `answer` answered (the hold's clock aside), as the status reads it. Pure. */
+export function reportStillAsks(t: Pick<Task, 'phase' | 'status_report'> & Partial<Pick<Task, 'due_date'>>, answer: Pick<AskAnswer, 'key' | 'ask' | 'at' | 'askId' | 'decisionKey'>): boolean {
   const r = t.status_report;
   if (t.phase === 'COMPLETE' || r?.state !== 'needs' || !r.ask) return false;
-  return answerHolds(answer as AskAnswer, r.ask, Date.parse(answer.at));
+  return answerHolds(answer as AskAnswer, r.ask, Date.parse(answer.at), answerContextOf(r, t.due_date));
 }
 
 /**

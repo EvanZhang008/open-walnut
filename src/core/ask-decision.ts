@@ -18,7 +18,7 @@
  * org-follow.ts, threads-model.ts) compares that key; tests/core/ask-decision-news-guard.test.ts
  * lists them and runs the real rewordings through each. Pure.
  */
-import { askKey, askShape, sameAskReworded, sameAskText, sameDirections, SAME_ASK_MIN_WORDS } from './same-ask.js';
+import { askKey, askShape, sameAskReworded, sameAskText, sameDirections, SAME_ASK_MIN_WORDS, type AnswerDecision } from './same-ask.js';
 import { normalizeText } from './human-inbox/duplicate-letter.js';
 import type { AskKind, StatusReport, UserStatus } from './user-status.js';
 
@@ -107,6 +107,23 @@ export function reportDecision(r: StatusReport | null | undefined, dueDate?: str
     id: r.ask_id, key: `${r.ask_id}|${askFactsOf(r, dueDate)}`,
     ...(r.ask_rev ? { rev: r.ask_rev } : {}), ...(r.ask_new ? { new: r.ask_new } : {}),
     ...(r.ask_said ? { said: true as const } : {}),
+  };
+}
+
+/**
+ * What an answer given for him is held against (same-ask.ts answerHolds), wherever one is checked: the shape of the question
+ * the report asks and, while `ask` is that question, its decision with its facts and whether the session named it. `ask`: the
+ * question checked, when it may be another than the report's own; `decision`: the id it is known by there (a fold's), which
+ * says so by itself whatever the report asks by now. Pure.
+ */
+export function answerContextOf(
+  report: Pick<StatusReport, 'ask' | 'ask_id' | 'ask_more' | 'ask_kind' | 'ask_options'> | null | undefined, dueDate?: string | null,
+  ask = report?.ask, decision?: string,
+): AnswerDecision {
+  const own = !!report?.ask_id && (decision ? report.ask_id.toLowerCase() === decision.toLowerCase() : askKey(ask) === askKey(report.ask));
+  return {
+    more: report?.ask_more, kind: report?.ask_kind, options: report?.ask_options,
+    ...(own ? { id: report!.ask_id, ...reportDecision(report as StatusReport, dueDate) } : decision ? { id: decision, said: true } : {}),
   };
 }
 

@@ -362,7 +362,7 @@ describe('what is news is still news', () => {
 
 describe('an ask a lead answered for the user stays answered in other words', () => {
   // Hiding an ask needs more than keeping it quiet: the decision the session named itself, unchanged,
-  // or the strict word rules (same-ask.ts answerHolds). An id Walnut kept from the words alone never
+  // or its same words (same-ask.ts answerHolds). An id Walnut kept from the words alone never
   // hides one.
   const held = (t: Task, a: AskAnswer) => answeredAbove(t.user_status!, [a], NOW).state !== 'needs'
   for (const { name, asks } of REWORDINGS) {
@@ -377,15 +377,17 @@ describe('an ask a lead answered for the user stays answered in other words', ()
       }
     })
   }
-  it('the shape of 2026-11-10 holds by its words alone, with no id on either side', () => {
+  it('reworded with no word of the session on which decision it is: asked again', () => {
     const [was, now] = REWORDINGS.find((r) => r.name.startsWith('a Latin name'))!.asks
     const report = turn(answer(was!), null, NOW - 3_600_000)
-    expect(answerHolds(answerTo(taskOf(report), { noId: true }), now, NOW)).toBe(true)
+    expect(answerHolds(answerTo(taskOf(report), { noId: true }), was, NOW)).toBe(true)
+    expect(answerHolds(answerTo(taskOf(report), { noId: true }), now, NOW)).toBe(false)
     // And as the task reads after the turn that reworded it, said nothing: its kept id is not enough
-    // alone, its words are.
+    // alone, and neither are close words.
     const next = turn(answer(now!), report, NOW)
+    expect(next.ask_id).toBe(report.ask_id)
     expect(next.ask_said).toBeUndefined()
-    expect(held(taskOf(next), answerTo(taskOf(report)))).toBe(true)
+    expect(held(taskOf(next), answerTo(taskOf(report)))).toBe(false)
   })
   it('another ask of the same task sharing a word comes back, though Walnut kept its id', () => {
     const was = turn(answer('Should the deploy handler wait for the plugin rollout?'), null, NOW - 3_600_000)
@@ -395,7 +397,7 @@ describe('an ask a lead answered for the user stays answered in other words', ()
   it('another decision is asked again: said new, or another target, number or sign', () => {
     const was = turn(answer('Delete the staging database now that the move is done?'), null, NOW - 3_600_000)
     const a = answerTo(taskOf(was))
-    // Said new: the id differs (the strict word rules, the same words reworded, still hold it).
+    // Said new: the id differs.
     const said = turn(answer('Delete the old staging database now, the move being finished?', ['FOR_USER_ASK_ID: new']), was, NOW)
     expect(said.ask_id).not.toBe(was.ask_id)
     for (const ask of [
@@ -480,17 +482,14 @@ describe('an ask a lead answered for the user stays answered in other words', ()
     // A plain answer to the same ask replaces the plain one before it, as it did.
     expect(keptAnswers([{ ...gone, withdrawn: undefined }], { ...gone, withdrawn: undefined, text: 'b' }).map((a) => a.text)).toEqual(['b'])
   })
-  it('every place that judges an answer passes the decision, or says why words are enough there', () => {
+  it('every place that judges an answer passes the decision', () => {
     // A path judging an answer by its words alone ignores a new fact named since (2026-11-10 review:
     // the report gate refused a new revision of a withdrawn ask for good).
-    const WORDS_ENOUGH: Record<string, string> = {
-      'src/core/user-status-sync.ts': 'a teammate\'s ask folded under another task: its own status, judged with its decision, decides',
-    }
     const callers = filesWith(/\banswerFor\(/).filter((f) => f !== 'src/core/same-ask.ts' && /\banswerFor\b[^;]*from '\.\/same-ask\.js'/.test(code(f)))
     expect(callers.sort()).toEqual(['src/core/same-ask-tree.ts', 'src/core/user-status-sync.ts'])
-    for (const f of callers) if (!WORDS_ENOUGH[f]) expect(code(f), f).toMatch(/answerFor\([^\n]*decision/)
+    for (const f of callers) expect(code(f), f).toMatch(/answerFor\([^\n]*decision/)
     // Every report writer that asks the gate hands it the decision the report will be stored with.
-    for (const f of filesWith(/refuseSameAsk\([^\n]*'report'/)) expect(code(f), f).toMatch(/refuseSameAsk\([^\n]*'report'[^\n]*reportDecision\(/)
+    for (const f of filesWith(/refuseSameAsk\([^\n]*'report'/)) expect(code(f), f).toMatch(/refuseSameAsk\([^\n]*'report'[^\n]*answerContextOf\(report, task\.due_date\)/)
   })
   it('an answer records the decision it answered, and the status passes its decision in', () => {
     expect(code('src/core/sessions/ask-answer.ts')).toMatch(/askId: d\.id, decisionKey: d\.key/)

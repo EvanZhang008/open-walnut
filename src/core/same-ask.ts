@@ -20,8 +20,8 @@
  * itself (FOR_USER_ASK_SAME: <id>, `same_as`). Their words are never compared, by code or by a model: equal
  * words of two tasks are often two decisions ("Merge it now?"), and a question hidden or refused for them is
  * one he never sees (2026-12-27). With no id and no word, he sees both. The word readings below
- * (askWords, sameAskText, sameAskReworded) are for ONE task's own ask over time, and for which question
- * a message of his answers. Only a session's
+ * (askWords, sameAskText, sameAskReworded) are for ONE task's own ask over time: whether its id is kept
+ * and whether it is news. They never say that an ask is answered (answerHolds). Only a session's
  * own question and a Board choice fold; the fold outlives the deeper ask only while that task still
  * holds it, or on evidence the user answered it there (a person's message to it after the fold).
  * Pure functions here; the tree reads are in same-ask-tree.ts.
@@ -343,9 +343,9 @@ export interface FoldContext {
   relatives?: readonly RelativeAsk[];
   /** When this task was made (ISO): two teammates that both show the ask keep the older one's. */
   selfCreatedAt?: string;
-  /** When a lead, VP or Main answered that task's `ask` for the user (Task.ask_answered, ISO): like a
-   *  person's message, the evidence the answer reached it. */
-  answeredAt?: (taskId: string, ask: string) => string | null | undefined;
+  /** When a lead, VP or Main answered that task's `ask` for the user (Task.ask_answered, ISO; `decision` the
+   *  id the fold keeps, whatever words it was asked in): like a person's message, the evidence the answer reached it. */
+  answeredAt?: (taskId: string, ask: string, decision?: string) => string | null | undefined;
   /** That task's own status reads the ask answered (a fold of its own that was answered, or an answer
    *  above it): the answer travels along a chain of folds. */
   answeredThere?: (taskId: string) => boolean;
@@ -499,7 +499,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       // The answer reached that task: a person wrote to it, or a lead, VP or Main answered it there.
       const since = takenBack ? takenAt : Date.parse(prev.at);
       const reached = (...at: Array<string | null | undefined>) => at.some((v) => Date.parse(v ?? '') >= since);
-      const recorded = reached(ctx.answeredAt?.(prev.id, prev.ask), ctx.repliedThere?.(prev.id, prev.ask, prev.decision));
+      const recorded = reached(ctx.answeredAt?.(prev.id, prev.ask, prev.decision), ctx.repliedThere?.(prev.id, prev.ask, prev.decision));
       const stands = !!prev.answered && !takenBack;
       const words = stands || reached(ctx.personInputAt?.(prev.id, prev.decision)) || !!ctx.answeredThere?.(prev.id);
       // Told already (a pointer with no time: by an older Walnut), or its next ask was read as another decision.
@@ -629,21 +629,22 @@ function localDraftContext(ask: string, context?: AnswerDecision | null): boolea
     && (!context?.kind || context.kind === 'yes_no' || context.kind === 'text');
 }
 
-/** The current ask's shape, and its decision's id, accompany its words wherever a prior answer is checked. `ask`: the question checked, when it may be another than the report's own (the id is that one's alone). */
-export function answerContextOf(report: Pick<StatusReport, 'ask' | 'ask_id' | 'ask_more' | 'ask_kind' | 'ask_options'> | null | undefined, ask = report?.ask): AnswerDecision {
-  return { more: report?.ask_more, kind: report?.ask_kind, options: report?.ask_options, ...(report?.ask_id && askKey(ask) === askKey(report.ask) ? { id: report.ask_id } : {}) };
-}
-
 /** Both are there and name two decisions: whatever the words, one is not the other. */
 const idsDiffer = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && a.toLowerCase() !== b.toLowerCase();
+
+/** The same question word for word, once case and spaces are set aside. Pure. */
+export function askedInWords(a: string | null | undefined, b: string | null | undefined): boolean {
+  const plain = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return !!plain(a) && plain(a) === plain(b);
+}
 
 /**
  * Whether `answer` still answers `ask` now, inside the hold (past it, for an ask the user withdrew):
  * the decision the session itself named, unchanged (`said` with the id and decision key it had when it
  * was answered, so a new fact, deadline, option or link the session named is asked again: ask-decision.ts),
- * the same words, the same ask reworded (sameAskReworded), or one part of what it answered asked again
- * on its own (2026-11-05: Main answered six questions at once, and the task asked one of them again in
- * a letter of its own). An id Walnut kept from the words alone never holds it by itself: hiding an ask
+ * or the task's same question word for word (askedInWords). Other words are another question, however close,
+ * a part of the answered one too: he may be asked twice, and an answer to one matter never hides another
+ * (2026-12-28). An id Walnut kept from the words alone never holds it by itself: hiding an ask
  * needs more than keeping it quiet (2026-11-10, a review: a shared-word rule hid "delete production"
  * under an answer about staging). Two ids that differ are two decisions, and no words are read then
  * (2026-12-28: a lead answered "Merge it?" once, and the same question about a second change was hidden as answered). Pure.
@@ -665,9 +666,8 @@ export function answerHolds(
   // The same decision with a new fact since (a revision, deadline, option or link): asked again,
   // whatever its words.
   if (sameId && decision!.key && answer.decisionKey && decision!.key !== answer.decisionKey) return false;
-  if (sameId && decision!.said && decision!.key && decision!.key === answer.decisionKey) return true;
-  if (askKey(ask) === answer.key || sameAskReworded(answer.ask, ask)) return true;
-  return askIsPartOf(ask, answer.ask);
+  if (sameId && decision!.said && (!decision!.key || decision!.key === answer.decisionKey)) return true;
+  return askedInWords(answer.ask, ask);
 }
 
 /**
@@ -693,6 +693,10 @@ export function askIsPartOf(part: string, whole: string): boolean {
   return !p.links || !w.links || pointsWithin(p.links, w.links);
 }
 
+/** The answers recorded for the decision `id`; none with no id. Pure. */
+export const answersToDecision = (answers: readonly AskAnswer[], id: string | undefined): AskAnswer[] =>
+  (id ? answers.filter((a) => a.askId?.toLowerCase() === id.toLowerCase()) : []);
+
 /** The answer of `answers` that still answers `ask` now, or null. Pure. */
 export function answerFor(
   answers: readonly (AskAnswer | null | undefined)[], ask: string | null | undefined, nowMs = Date.now(),
@@ -709,7 +713,7 @@ export function answerFor(
  * nothing pushes it out (one per ask: a withdrawal of the same ask replaces it). Pure.
  */
 export function keptAnswers(prev: readonly AskAnswer[], answer: AskAnswer): AskAnswer[] {
-  const others = prev.filter((a) => a.key !== answer.key || idsDiffer(a.askId, answer.askId) || (a.withdrawn && !answer.withdrawn));
+  const others = prev.filter((a) => !askedInWords(a.ask, answer.ask) || idsDiffer(a.askId, answer.askId) || (a.withdrawn && !answer.withdrawn));
   const all = [...others, answer];
   const plain = all.filter((a) => !a.withdrawn).slice(-ASKS_ANSWERED_MAX);
   return all.filter((a) => a.withdrawn || plain.includes(a));
@@ -739,7 +743,7 @@ export function answeredWords(a: Pick<AskAnswer, 'byTitle' | 'text'>): string {
 /**
  * The status shown for a task whose own question a lead, VP or Main already answered for the user
  * (`answer`, Task.ask_answered): Waiting on itself to act on the answer, never Needs you, while it
- * asks the same in the same words. Any other status as derived; one that shows what it left for him at its close
+ * asks the same, by its id or word for word (answerHolds). Any other status as derived; one that shows what it left for him at its close
  * (heldAsk) only by an answer to those very words, never by one to a question it shares words with. Only the session's own question
  * (in its report, or an org node's in its chat): a Board choice, a letter and a prompt are settled
  * where they live (ask-answer.ts settles them there), so they leave by themselves. Pure.

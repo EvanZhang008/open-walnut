@@ -179,18 +179,22 @@ describe('the note about another team\'s news (matterNewsBody)', () => {
   })
 })
 
-describe('a Board choice about another task', () => {
-  it.each(PAIRS)('about what was answered for it is refused to the Board\'s own task as that one may be told: a task %s', async (_pair, over, told) => {
+describe('an ask written for another task', () => {
+  it.each(PAIRS)('of the decision answered for it is refused to the writer as that one may be told: a task %s', async (_pair, over, told) => {
     const board = await task('Garden board')
     // Its own ask in the same words is no reason: the choice is a decision of its own.
     const about = await task('Lower path', { ...asks(ASK), ...over })
     expect(await refusal(refuseSameAsk(about, ASK, 'choice', null, [], null, board))).toBe('')
     // An answer given to that task in the user's place is that task's too.
-    const answered = await task('Upper path', { ...over, ask_answered: { ask: ASK, text: 'Gravel, it drains', by: board, byTitle: 'Garden desk', at: now() } })
-    const again = await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, board))
+    const answered = await task('Upper path', { ...over, ask_answered: { ask: ASK, askId: 'ask-path01', text: 'Gravel, it drains', by: board, byTitle: 'Garden desk', at: now() } })
+    const again = await refusal(refuseSameAsk(answered, ASK, 'report', null, [], { id: 'ask-path01' }, board))
     expect(again).toContain('already answered')
     expect(again.includes('Gravel, it drains')).toBe(told)
     expect(again.includes(answered)).toBe(!told)
+    // Its words alone, with no id or under another, are a decision of their own.
+    expect(await refusal(refuseSameAsk(answered, ASK, 'choice', null, [], null, board))).toBe('')
+    expect(await refusal(refuseSameAsk(answered, ASK, 'letter', null, [ASK], null, board))).toBe('')
+    expect(await refusal(refuseSameAsk(answered, ASK, 'report', null, [], { id: 'ask-path02' }, board))).toBe('')
   })
 })
 

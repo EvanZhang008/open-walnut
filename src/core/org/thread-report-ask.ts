@@ -35,13 +35,13 @@ import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
 import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
-import { ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
+import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { choiceShapes } from './ask-card.js';
 import { declaresTaskDecision, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered } from './thread-return.js';
 import { ownItemOf } from '../action-needed.js';
-import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
+import { answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { mayPlaceAsk } from './ask-place-brake.js';
 import { askedElsewhere, askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
@@ -88,10 +88,10 @@ type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_ro
  * decision already answered back on his Needs you. A snooze is no answer: the card takes it. Pure.
  */
 export function askNotHisNow(
-  task: Pick<Task, 'user_status'> & Partial<Pick<Task, 'ask_answered' | 'asks_answered'>>, report: StatusReport | null | undefined, nowMs = Date.now(),
+  task: Pick<Task, 'user_status'> & Partial<Pick<Task, 'ask_answered' | 'asks_answered' | 'due_date'>>, report: StatusReport | null | undefined, nowMs = Date.now(),
 ): boolean {
   if (!report?.ask?.trim()) return false;
-  return !!task.user_status?.sameAsk || !!answerFor(answersOf(task), report.ask, nowMs, answerContextOf(report));
+  return !!task.user_status?.sameAsk || !!answerFor(answersOf(task), report.ask, nowMs, answerContextOf(report, task.due_date));
 }
 
 /**
