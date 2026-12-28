@@ -662,7 +662,7 @@ struct SessionQueuedMessageSheet: View {
                 ? "It sends by itself when the agent finishes this turn. Tap the words to change them until then."
                 : "About to go out."
         case "processing": return "This message is with the agent now."
-        case "parked": return "Not sent: you stopped the agent first. Edit it if you like, then send it."
+        case "parked": return "Not sent: the agent was stopped or interrupted first. Edit it if you like, then send it."
         case "held": return "Waiting for your Mac to come back online."
         default: return ""
         }

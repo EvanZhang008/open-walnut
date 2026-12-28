@@ -15,6 +15,9 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { getSessionByClaudeId, getSessionsForTask, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { waitForWsEvent } from '../helpers/ws-event-wait.js'
+import { getQueue } from '../../src/core/session-message-queue.js'
+import { STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
+import { sweepDeliveryRetries } from '../../src/core/sessions/delivery-retry.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 
@@ -520,6 +523,40 @@ describe('turn stop keeps the CLI process alive', () => {
       ws.close()
     }
   }, 40000)
+
+  it('words the phone sent behind the turn it stops stay in the queue as not sent, no resend clock sends them, and Send now runs them once', async () => {
+    const ws = await connectWs()
+    const v1 = async (method: string, route: string, body?: unknown) => {
+      const r = await fetch(`http://localhost:${port}/api/v1${route}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+      return { status: r.status, json: await r.json() as Record<string, unknown> }
+    }
+    try {
+      const sid = await startLongTurn(ws, 'int-alive-010b', 'snapshot-long-turn:60000:text')
+      await waitForStreamedText(sid, 1)
+      const results = collectWsEvents(ws, 'session:result', sid)
+      const ran = () => results.frames.filter((f) => String(f.data?.result ?? '').includes('said on a walk')).length
+      const messageId = 'qm-mobile-0a1b2c3d4e5f'
+      const sent = await v1('POST', `/sessions/${sid}/messages`, { text: 'snapshot-clean-turn:said on a walk', messageId })
+      expect(sent.status, JSON.stringify(sent.json)).toBe(202)
+      await waitUntil(() => daemonCmds(sid, 'send') >= 1, 10000, 'the phone message written to the CLI')
+      const stop = await v1('POST', `/sessions/${sid}/interrupt`, {})
+      expect(stop.status, JSON.stringify(stop.json)).toBe(200)
+      const row = async () => (await getQueue(sid)).find((r) => r.id === messageId)
+      await waitUntil(async () => (await row())?.status === 'parked', 10000, 'the phone message set aside')
+      expect((await row())?.parkedReason).toBe(STOP_PARKED_REASON)
+      await sweepDeliveryRetries(Date.now() + 10 * 60_000)
+      expect((await row())?.status).toBe('parked')
+      expect(ran()).toBe(0)
+      const now = await v1('POST', `/messages/${messageId}/send-now`, {})
+      expect(now.status, JSON.stringify(now.json)).toBe(200)
+      await waitUntil(() => ran() >= 1, 20000, 'the phone message answered')
+      await waitUntil(async () => !(await row()), 5000, 'its row gone')
+      expect(ran()).toBe(1)
+      results.stop()
+    } finally {
+      ws.close()
+    }
+  }, 60000)
 
   it('Stop on a settled turn whose background command still runs stops the process', async () => {
     const ws = await connectWs()

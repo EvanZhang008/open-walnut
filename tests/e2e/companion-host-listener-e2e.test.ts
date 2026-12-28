@@ -38,6 +38,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { IMAGES_ATTACHED_LINE } from '../../src/lib/attachment-headers.js'
+import { STOP_PARKED_REASON } from '../../src/core/relay-fates.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -226,6 +227,8 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect((await h.phone('POST', `/api/v1/sessions/${sid}/interrupt`, {})).status).toBe(200)
     await waitFor(async () => await row() === 'parked', 60_000, 'the cancelled words to be set aside').catch(fail)
     const listed = await h.phone('GET', `/api/v1/sessions/${sid}/queue`)
+    // Under a Stop's reason: no resend clock ever sends it (delivery-retry.ts HELD_REASONS).
+    expect(((await h.host(`/queue?sid=${sid}`)) as Array<{ id: string; parkedReason?: string }>).find((r) => r.id === behind)?.parkedReason).toBe(STOP_PARKED_REASON)
     expect((listed.json.messages as Array<{ id: string; status: string }>).filter((m) => m.id === behind).map((m) => m.status), JSON.stringify(listed.json)).toEqual(['parked'])
     // A later message runs, and the set-aside one still waits for him.
     expect((await h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: 'AFTER the stop', messageId: mid() })).status).toBe(202)

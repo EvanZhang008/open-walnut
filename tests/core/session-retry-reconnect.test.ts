@@ -1714,6 +1714,14 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       return { cancelled, completed, failed }
     }
 
+    const SENT_FROM = ['web', 'mobile'] as const
+    /** A cancelled row of his: the web's goes back to the composer, once; the phone's stays queued, not sent. */
+    async function expectSettled(from: typeof SENT_FROM[number], seen: { cancelled: string[][]; completed: string[][] }, id: string) {
+      expect(seen.cancelled).toEqual(from === 'web' ? [[id]] : [])
+      expect(seen.completed).toEqual([[id]])
+      expect(await fileRows()).toEqual(from === 'web' ? undefined : [[id, 'parked']])
+    }
+
     /** Queue file writes that fail while `state.failing` is set. */
     function queueWrites() {
       const rename = fsp.rename.bind(fsp)
@@ -1798,12 +1806,12 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       } finally { cold.release(); cold.clear() }
     })
 
-    it('a Stop while a resume prepares on an existing wrapper sends nothing and returns that exact batch once', async () => {
+    it.each(SENT_FROM)('a Stop while a resume prepares on an existing wrapper sends nothing and settles that exact batch once (sent from %s)', async (from) => {
       await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
       await poolDaemon({ ok: false })
       const wrapper = ClaudeCodeSession.forResume((await getSessionByClaudeId(SID))!, '/bin/true')
       runnerSessions().set(KEY, wrapper)
-      const row = await enqueueMessage(SID, 'stopped before the existing wrapper resumed', { id: 'qm-web-existing-stop' })
+      const row = await enqueueMessage(SID, 'stopped before the existing wrapper resumed', { id: `qm-${from}-existing-stop` })
       const seen = observeBatch()
       const cold = await coldResumeHeldAtPrompt()
       try {
@@ -1816,16 +1824,14 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
         await running
         expect(cold.send).not.toHaveBeenCalled()
         expect(cold.factory).not.toHaveBeenCalled()
-        await vi.waitFor(() => expect(seen.cancelled).toEqual([[row.id]]))
-        expect(seen.completed).toEqual([[row.id]])
-        expect(await fileRows()).toBeUndefined()
+        await vi.waitFor(() => expectSettled(from, seen, row.id))
       } finally { cold.release(); cold.clear() }
     })
 
-    it.each([false, true])('the runner Stop while a new wrapper prepares settles the batch only once its cancellation is durable (delete fails=%s)', async (fails) => {
+    it.each(SENT_FROM.flatMap((from) => [[false, from], [true, from]] as const))('the runner Stop while a new wrapper prepares settles the batch only once its cancellation is durable (delete fails=%s, sent from %s)', async (fails, from) => {
       await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
       await poolDaemon({ ok: false })
-      const row = await enqueueMessage(SID, 'stopped through the runner', { id: 'qm-web-runner-stop' })
+      const row = await enqueueMessage(SID, 'stopped through the runner', { id: `qm-${from}-runner-stop` })
       const seen = observeBatch()
       const cold = await coldResumeHeldAtPrompt()
       const writes = queueWrites()
@@ -1845,9 +1851,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
           expect(seen.completed).toEqual([])
           expect(await fileRows()).toEqual([[row.id, 'processing']])
         } else {
-          expect(seen.cancelled).toEqual([[row.id]])
-          expect(seen.completed).toEqual([[row.id]])
-          expect(await fileRows()).toBeUndefined()
+          await expectSettled(from, seen, row.id)
         }
       } finally { cold.release(); writes.fault.mockRestore(); cold.clear() }
     })
@@ -1975,11 +1979,11 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       } finally { cold.release(); cold.clear() }
     })
 
-    it.each(['unbound', 'no pipe'] as const)('a Stop before the write on a stale existing wrapper (%s) leaves the batch to the delivery, which cancels it durably and sends nothing', async (shape) => {
+    it.each(SENT_FROM.flatMap((from) => [['unbound', from], ['no pipe', from]] as const))('a Stop before the write on a stale existing wrapper (%s, sent from %s) leaves the batch to the delivery, which cancels it durably and sends nothing', async (shape, from) => {
       await createSessionRecord(SID, KEY, 'proj', CWD, { initialProcessStatus: 'stopped' })
       await poolDaemon({ ok: false })
       const stale = await staleWrapper(shape)
-      const row = await enqueueMessage(SID, `stopped before the write (${shape})`, { id: `qm-web-stale-stop-${shape.replace(' ', '-')}` })
+      const row = await enqueueMessage(SID, `stopped before the write (${shape})`, { id: `qm-${from}-stale-stop-${shape.replace(' ', '-')}` })
       const seen = observeBatch()
       const cold = await coldResumeHeldAtPrompt()
       const hold = holdBeforeWrite()
@@ -1999,9 +2003,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
         expect(stale.transport.stop).not.toHaveBeenCalled()
         expect(cold.send).not.toHaveBeenCalled()
         expect(cold.factory).not.toHaveBeenCalled()
-        await vi.waitFor(() => expect(seen.cancelled).toEqual([[row.id]]))
-        expect(seen.completed).toEqual([[row.id]])
-        expect(await fileRows()).toBeUndefined()
+        await vi.waitFor(() => expectSettled(from, seen, row.id))
       } finally { hold.open(); cold.release(); cold.clear() }
     })
 

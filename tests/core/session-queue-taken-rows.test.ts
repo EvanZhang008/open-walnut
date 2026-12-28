@@ -362,22 +362,44 @@ describe('rows whose line may be in a CLI', () => {
     expect((await cancelledRows(SID)).map((r) => r.id)).toEqual([batch[1].id]);
   });
 
-  it.each(['still waits', 'was withdrawn', 'ran on Send now'] as const)('a cancelled line the CLI never answered brings no second row back when its parked copy %s', async (ending) => {
-    const id = 'qm-mobile-0a1b2c3d4e5f';
-    await enqueueMessage(SID, 'said on a walk', { id, sentBy: 'person' });
+  const PHONE = 'qm-mobile-0a1b2c3d4e5f';
+  /** A phone message whose line a Stop cancelled: removed, and left queued as a parked copy. */
+  async function parkedCopy() {
+    await enqueueMessage(SID, 'said on a walk', { id: PHONE, sentBy: 'person' });
     const batch = await markProcessing(SID);
-    await removeTaken(SID, [id], { ran: false, rows: batch, keepParked: { ids: new Set([id]), reason: STOP_PARKED_REASON } });
+    await removeTaken(SID, [PHONE], { ran: false, rows: batch, keepParked: { ids: new Set([PHONE]), reason: STOP_PARKED_REASON } });
     const [copy] = await getQueue(SID);
-    expect(copy).toMatchObject({ id, status: 'parked', cancelledLine: batch[0].lineUuid });
-    if (ending === 'was withdrawn') await deleteMessage(SID, id);
-    if (ending === 'ran on Send now') {
-      await unparkMessage(SID, id);
-      const sent = await markProcessing(SID);
-      expect(sent[0].lineUuid).not.toBe(batch[0].lineUuid);
-      await removeTaken(SID, [id], { ran: true, rows: sent });
-    }
-    await repairCancelledTaken(SID, await cancelledRows(SID), false, true, { pending: true });
-    expect((await getQueue(SID)).map((r) => [r.id, r.status])).toEqual(ending === 'still waits' ? [[id, 'parked']] : []);
+    expect(copy).toMatchObject({ id: PHONE, status: 'parked', parkedReason: STOP_PARKED_REASON, cancelledLine: batch[0].lineUuid });
+    return { batch, copy };
+  }
+  const handled = {
+    'he withdrew': async () => { await deleteMessage(SID, PHONE, { discarded: true }); },
+    'that ran on his Send now': async () => {
+      await unparkMessage(SID, PHONE);
+      await removeTaken(SID, [PHONE], { ran: true, rows: await markProcessing(SID) });
+    },
+    'that is going out now': async () => { await unparkMessage(SID, PHONE); await markProcessing(SID); },
+    'he edited': async () => { await editMessage(SID, PHONE, 'said better'); },
+  };
+  const words = [['the CLI started it after all', false, {}], ['the CLI answered it after all', true, {}], ['it never ran', false, { pending: true }]] as const;
+
+  it.each(Object.keys(handled).flatMap((h) => words.map((w) => [h, ...w] as const)))('a cancelled line leaves alone the parked copy %s, when %s', async (how, _what, answered, opts) => {
+    await parkedCopy();
+    await handled[how as keyof typeof handled]();
+    const before = await getQueue(SID);
+    const fate = fateOf(await readQueueFileFresh(), PHONE);
+    await repairCancelledTaken(SID, await cancelledRows(SID), answered, true, opts);
+    expect(await getQueue(SID)).toEqual(before);
+    expect(fateOf(await readQueueFileFresh(), PHONE)).toBe(fate);
+    expect(await cancelledRows(SID)).toEqual([]);
+  });
+
+  it.each([['waits for his answer to it: the copy stays', false, { pending: true }, 'parked'], ['started: the copy is its row again', false, {}, 'processing'], ['answered: nothing is left to send', true, {}, undefined]] as const)('an untouched copy whose cancelled line %s', async (_what, answered, opts, status) => {
+    const { batch } = await parkedCopy();
+    await repairCancelledTaken(SID, await cancelledRows(SID), answered, true, opts);
+    expect((await getQueue(SID))[0]?.status).toBe(status);
+    if (status === 'processing') expect(await getQueue(SID)).toEqual(batch);
+    if (answered) expect(await settledLineUuid(PHONE)).toBe(batch[0].lineUuid);
     expect(await cancelledRows(SID)).toEqual([]);
   });
 

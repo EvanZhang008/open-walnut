@@ -124,17 +124,18 @@ export async function repairCancelledTaken(sessionId: string, rows: QueuedMessag
       const snapshot = requested.lineUuid ? lines?.[requested.lineUuid] : undefined;
       const saved = snapshot?.rows.find((r) => r.id === requested.id && r.lineUuid === requested.lineUuid);
       let current = queue.find((m) => m.id === requested.id);
-      // The line never ran, and its words are the parked copy's: he sends or withdraws that one (or has).
-      // Restored here they would run beside it, or after he gave them up.
-      if (opts?.pending && snapshot?.copied?.includes(requested.id)) {
-        snapshot.rows = snapshot.rows.filter((r) => r.id !== requested.id);
-        if (!snapshot.rows.length) delete lines![requested.lineUuid!];
-        continue;
-      }
-      // The copy this cancellation left parked (removeTaken keepParked), and not sent again since: the CLI
-      // has the cancelled line after all, so the row is as it went out.
-      if (saved && current && current.cancelledLine === requested.lineUuid && current.status !== 'processing' && !opts?.pending) {
-        queue[queue.indexOf(current)] = current = { ...saved };
+      // Its words stayed queued as a parked copy (removeTaken keepParked). The CLI has the line after all: an
+      // untouched copy is that line's row again. Once he withdrew, edited or sent the copy, or when the line never
+      // ran, the copy is what counts: the original brought back would run words he gave up, or run them twice.
+      if (snapshot?.copied?.includes(requested.id)) {
+        const untouched = saved && current && !opts?.pending && current.status !== 'processing'
+          && current.cancelledLine === requested.lineUuid && current.message === saved.message;
+        if (!untouched) {
+          snapshot.rows = snapshot.rows.filter((r) => r.id !== requested.id);
+          if (!snapshot.rows.length) delete lines![requested.lineUuid!];
+          continue;
+        }
+        queue[queue.indexOf(current!)] = current = { ...saved! };
       }
       // A reused id with another line belongs to its new delivery, not this cancellation.
       if (current && current.lineUuid !== requested.lineUuid) continue;
