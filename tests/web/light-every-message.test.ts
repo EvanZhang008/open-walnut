@@ -8,6 +8,7 @@
  *  4. The foot's number, the answers drawn as his to read and the record's own statuses are one.
  *  5. Enter of the bar's walk, on a card with something to read, presses a key that reads all of it.
  *  6. "No reply yet" is said where the record says an answer is owed, on this card and on today's.
+ *  7. After his Clear all nothing he is done with stands open, however it came to: the card is as a page just opened draws it.
  *
  * Real React on a DOM, no store: the thread as stored and as served. Invented garden data. A new shape goes into SHAPES.
  */
@@ -79,6 +80,7 @@ const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { LIGHT_HERE, sweepAckOf, unmarkedMany } = await import('../../web/src/components/org/thread-sweep-frame')
 const { RouteShownSignalContext } = await import('../../web/src/contexts/RouteShownContext')
 const { KEPT_ATTACHMENTS_PREFIX } = await import('../../web/src/utils/kept-attachments-key')
+const { foldAll } = await import('../../web/src/components/org/ack-stay-release')
 const { answerDraftKey, cardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { stopsOf } = await import('../../web/src/components/org/light-bar-land')
 const { asksOn } = await import('../../web/src/components/org/thread-light-count')
@@ -212,6 +214,27 @@ async function draw(t: Raw): Promise<void> {
   await settle()
 }
 const served = (t: Raw, old?: boolean): Raw => (old ? t : { ...t, status5: status5Of(t as never, NOW) })
+// A question asked under a sentence of his that itself answered an earlier question: it is of the Request that sentence is in (light-request.ts homeOf).
+const UNDER_ANSWER = 'a decision under words of his that answered another question'
+const D = (d: string) => `2026-12-${d}:00.000Z`
+const rp = (name: string, when: string, kind: string, text: string, more: Raw = {}): Raw => ({ name, at: D(when), filedAt: D(when), kind, from: kind === 'ask' ? 'ask' : 'answer', placed: true, id: `rp-${name}`, by: BY, text, ...more })
+const ack = (when: string, how = 'ack', more: Raw = {}) => ({ acted: { at: D(when), how, ...more } })
+const opts = (...l: string[]) => ({ choices: l.map((label, i) => ({ id: `o${i + 1}`, label })), options: l })
+SHAPES[UNDER_ANSWER] = { t: () => ({ id: ID, title: 'Garden access', titled: true, by: 'agent', state: 'needs', createdAt: D('01T21:42'), updatedAt: D('28T16:33'), latest: 'Waits', ask: 'Ask D?', askId: 'ask-d', needsAt: D('28T16:33'), reply: 'Four accounts are left.', replyAt: D('28T16:33'),
+  options: [{ id: 'o1', label: 'Agent asks' }, { id: 'o2', label: 'Do it later' }],
+  messages: [
+    { id: 'tm-1', at: D('01T21:42'), text: 'please sync the accounts', via: 'chat', req: 35, round: 'A', n: 1, asks: 'Sync the accounts', readAt: D('01T22:35'), replies: [rp('A1', '01T21:43', 'answer', 'It is planned.', ack('01T22:35', 'legacy')), rp('A2', '24T06:13', 'answer', 'This is what is left.', ack('24T17:08', 'reply'))] },
+    { id: 'tm-2', at: D('24T17:08'), text: 'and what about the access', via: 'follow-up', inBox: true, notLive: true, readsNothing: true, re: 'description', replyTo: { thread: ID, id: 'rp-A2' }, req: 692, round: 'B', n: 4, asks: 'Find the access to be cleaned', readAt: D('24T17:29'), replies: [
+      rp('B1', '24T17:09', 'update', 'I am looking.', { said: true, ...ack('28T16:32', 'done') }), rp('B2', '24T17:27', 'ask', 'Thirty six have it.', { ask: 'Ask B?', askId: 'ask-b', ...opts('Clean later', 'Clean all now'), ...ack('24T17:28', 'legacy') })] },
+    { id: 'tm-3', at: D('24T17:28'), text: 'why not do it now, tell me', via: 'follow-up', took: { ask: 'Ask B?', askId: 'ask-b', options: ['Clean later', 'Clean all now'] }, chose: true, notLive: true, readsNothing: true, req: 700, round: 'C', n: 7, asks: 'Say why', readAt: D('24T17:29'), replies: [
+      rp('C1', '24T17:29', 'update', 'I check each.', { told: true, said: true, ...ack('24T17:29') }), rp('C2', '24T17:35', 'ask', 'One can go.', { ask: 'Ask C?', askId: 'ask-c', ...opts('All but one', 'Only one', 'All'), ...ack('24T17:37', 'choice', { pick: { id: 'o2', label: 'Only one' } }) }),
+      rp('C3', '24T17:38', 'update', 'Doing it.', { told: true, said: true, ...ack('24T18:20') }), rp('C4', '24T17:41', 'ask', 'It is frozen.', { ask: 'Ask C4?', askId: 'ask-c4', ...opts('None now', 'On the 28th'), ...ack('24T17:51', 'legacy') }), rp('C5', '24T17:44', 'answer', 'It is scheduled.', { replaces: 'C3', ...ack('24T18:20') })] },
+    { id: 'tm-4', at: D('24T17:37'), text: 'Only one', via: 'follow-up', took: { ask: 'Ask C?', askId: 'ask-c', options: ['All but one', 'Only one', 'All'] }, reactsTo: { req: 700 }, picked: true, chose: true, notLive: true, readsNothing: true, n: 10, readAt: D('24T17:38'), replies: [] },
+    { id: 'tm-5', at: D('24T17:51'), text: 'ask when the freeze ends and do it then', via: 'follow-up', took: { ask: 'Ask C4?', askId: 'ask-c4', options: ['None now', 'On the 28th'] }, chose: true, notLive: true, readsNothing: true, req: 713, round: 'D', n: 14, asks: 'After the freeze', readAt: D('24T17:52'), replies: [
+      rp('D1', '24T17:52', 'update', 'I read the calendar.', { told: true, said: true, ...ack('24T19:56') }), rp('D2', '24T17:54', 'update', 'The freeze ends on the 27th.', { told: true, said: true, ...ack('24T19:56') }), rp('D3', '24T18:23', 'answer', 'It goes on the 28th.', ack('24T19:56')),
+      rp('D4', '28T16:33', 'ask', 'Four accounts are left.', { ask: 'Ask D?', askId: 'ask-d', ...opts('Agent asks', 'Do it later') })] },
+  ] }) } as never
+
 /** The shape `name` in view `v`, drawn for the first time. */
 async function show(v: View, name: string, over: (t: Raw) => Raw = (t) => t, /** What this browser kept of his, once the thread has its id. */ kept?: () => void): Promise<Raw> {
   await clear(); localStorage.clear(); view = v
@@ -299,6 +322,44 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
   })
 })
 
+it.each(['the List', 'By conversation'] as const)('%s: a decision asked under words that answered another question is drawn in their Request, with what he handled there in one line', async (v) => {
+  await show(v, UNDER_ANSWER)
+  const box = [...host.querySelectorAll('[data-testid="org-thread-entry"]')].find((x) => words(x.querySelector('[data-testid="org-request-asks"]')) === 'Find the access to be cleaned')!
+  expect(words(box), words(host)).toMatch(/10 handled.*Ask D\?.*Agent asks.*Do it later/)
+  expect(says('I am looking.')).toBe(0)
+})
+
+/** What he is done with that stands open: marked so (request-folds.tsx doneOpen), or a line's key turned. */
+const standsOpen = () => [...host.querySelectorAll('[data-done-open], [data-done-in], [data-testid="org-request-earlier"][aria-expanded="true"], [data-testid="org-thread-handled"][aria-expanded="true"], [data-testid="org-request-read"][aria-expanded="true"]')].map((x) => words(x).slice(0, 80))
+/** Every answer of `t` he had not handled, handled by now: here, on his phone or by the agent. */
+const allHandled = (t: Raw): Raw => ({ ...t, messages: t.messages.map((m: Raw) => ({ ...m, replies: (m.replies ?? []).map((r: Raw) => (r.kind === 'ask' || r.acted ? r : { ...r, ...READ })) })) })
+
+describe.each(['the List', 'By conversation'] as const)('%s, his Clear all', (v) => {
+  afterEach(() => { flags.threads_light_card = true })
+  const clearAll = async () => { await act(async () => { foldAll() }); await settle(); expect(standsOpen(), words(host)).toEqual([]) }
+  // Its one field stands where it stood, whatever is asked of him now.
+  const drawn = () => words(host).replace('Reply to thread\u2026', '')
+  const expandAll = async () => { const all = host.querySelector('[data-testid="org-request-all"]'); if (all && words(all) === 'Expand all') await press(all) }
+  // Each way what he is done with comes to stand open; a new one goes here.
+  it.each(Object.keys(SHAPES))('%s: nothing he is done with stands open after it, in both looks, whether he opened it, pressed Expand all, or it was handled in front of him', async (name) => {
+    for (const light of [true, false]) {
+      flags.threads_light_card = light
+      const old = !!SHAPES[name]!.old, look = light ? 'the lighter card' : "today's card"
+      const t = await show(v, name), first = drawn()
+      await openAll(); await clearAll()
+      if (v === 'the List') expect(drawn(), `${look}: he opened every line`).toBe(first)
+      await expandAll(); await clearAll()
+      if (v === 'the List') expect(drawn(), `${look}: Expand all`).toBe(first)
+      await draw(served(allHandled(t), old)); await openAll(); await clearAll()
+      if (v !== 'the List') continue
+      // As a page just opened draws it: whatever held it open, by any name, is over.
+      const left = drawn()
+      await show(v, name, allHandled)
+      expect(left, `${look}: handled while he looks`).toBe(drawn())
+    }
+  })
+})
+
 describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers', (v) => {
   it.each(Object.keys(SHAPES))('%s: as many are drawn to read as the foot, the bar and the record count', async (name) => {
     const t = await show(v, name)
@@ -308,7 +369,8 @@ describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers
       expect(n, 'the record').toBe(unreadOf(t).length)
       if (/\d/.test(foot)) expect(foot).toBe(`Acknowledge all ${n}`)
     }
-    for (const key of host.querySelectorAll('[data-testid="org-request-earlier"]')) {
+    // His answers stand under the questions they answered, in one part with them: they are counted, and are no part of their own.
+    if (name !== UNDER_ANSWER) for (const key of host.querySelectorAll('[data-testid="org-request-earlier"]')) {
       const many = () => host.querySelectorAll('[data-testid="org-request-response"], .org-request-asked').length
       const before = many(); await press(key)
       expect(many() - before, words(key)).toBe(Number.parseInt(words(key), 10))
@@ -338,7 +400,7 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
     const key = () => host.querySelector('[data-testid="org-request-earlier"]')
     await press(key()!)
     await act(async () => { keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })) })
-    expect(words(key()), 'its number does not change under his hand').toBe('1 handled')
+    expect(words(key()), 'its number does not change under his hand').toBe('1 handledCollapse')
     await press(key()!)
     expect(says('On Monday, at noon.')).toBe(1)
   })

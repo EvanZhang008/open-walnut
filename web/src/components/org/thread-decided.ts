@@ -9,7 +9,8 @@
  * (greyed, live again with news, acknowledged): what was drawn above it then is above it, and everything
  * else the card draws, however it is timed, is under it. The decision is drawn live again only when the
  * thread still asks that very question with no answer of his holding it (his send was refused). The stay
- * over (his Clear all, a card drawn anew), the card is what the thread says.
+ * over (his Clear all), the card is what the thread says; so it is in the next drawing of the card (drawn-open.ts; `over`), where the
+ * question is one line with his answer.
  *
  * Kept per drawn card, in its list (its store of stays): a card whose boxes are drawn anew in the stay finds it
  * again, and a thread drawn as many items (the Time view) has it only in the one he pressed in.
@@ -137,7 +138,7 @@ export const besidePictures = (placed: readonly Placed[], earlier: Box[], t: Org
  * `drawn` with the decisions he answered on the drawn card `card` of thread `t` in their places, and what came since on a message one was
  * asked under in boxes of its own (beside-decided.ts): no two of them have one key. `before`: what the card drew before this.
  */
-export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, stay: Stay | undefined, drawn: readonly Box[], parts: DecisionParts, before: LastDrawn | null): Placed[] {
+export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, stay: Stay | undefined, drawn: readonly Box[], parts: DecisionParts, before: LastDrawn | null, over: (d: Decided) => boolean = () => false): Placed[] {
   let cards = KEPT.get(store);
   if (!stay) cards?.delete(card);
   const said = !!stay && answersDecision(stay);
@@ -164,7 +165,7 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   }
   // Refused: the thread asks him that same question, and nothing of his answers it.
   const asks = !said && asksHim(t) && !t.closed ? questionOf(t) : null;
-  const shown = kept.filter((d) => questionOf(d.row) !== asks);
+  const shown = kept.filter((d) => questionOf(d.row) !== asks && (d === now || !over(d)));
   const open = drawn.find((b) => b.kind === 'decision' && !now);
   let out: Placed[] = drawn.flatMap((b) => besideDecided(b, shown, t)).flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
   for (const d of shown) {

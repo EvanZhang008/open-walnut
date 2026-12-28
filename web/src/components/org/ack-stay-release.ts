@@ -8,6 +8,7 @@
  * once. A greyed box of a card that stays (ack-stay.ts stayBoxes) is let go the same way: its box is
  * one of the close's rows, as one answer he acknowledged alone is (leave-motion.ts ownEntry).
  */
+import { useSyncExternalStore } from 'react';
 import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, LINE_LOOKS, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
 
 /**
@@ -70,6 +71,27 @@ export function noteBack(ids: readonly string[], now: number = performance.now()
 }
 /** His Clear all let this thread go just now: what he is done with on it folds. */
 export const justCleared = (threadId: string): boolean => performance.now() - (cleared.get(threadId) ?? -Infinity) <= RELEASE_MS;
+
+/** When it did, lately; else null. */
+export const clearedAt = (threadId: string): number | null => (justCleared(threadId) ? cleared.get(threadId)! : null);
+
+/** What stands on the page beside the presses his Clear all lets go: every card folds what he is done with on it, however that came to stand open (request-folds.tsx, ThreadTimeList.tsx). */
+const folds = new Set<() => void>();
+/** `fold` runs at each Clear all. Returns its stop. */
+export function onClearAll(fold: () => void): () => void { folds.add(fold); return () => { folds.delete(fold); }; }
+export const foldAll = (): void => { for (const fold of [...folds]) fold(); };
+let open = 0;
+const counts = new Set<() => void>();
+const count = (n: number): void => { const was = open > 0; open += n; if (open > 0 !== was) for (const tell of [...counts]) tell(); };
+/** Something he is done with stands open from now, till the end this returns. */
+export function standsOpen(): () => void { count(1); return () => count(-1); }
+const watchOpen = (tell: () => void): (() => void) => { counts.add(tell); return () => { counts.delete(tell); }; };
+/** Whether anything he is done with stands open on the page: a Clear all folds it. */
+export const useDoneOpen = (): boolean => useSyncExternalStore(watchOpen, () => open > 0);
+/** The mark of what he is done with that stands open now: what a Clear all folds. */
+export const DONE_OPEN = 'data-done-open';
+/** On a Request he is not done with: some of its messages he is. */
+export const DONE_IN = 'data-done-in';
 
 /** When the timer let this box of a card go lately, else null. */
 export function releasedBoxAt(threadId: string, ackId: string): number | null {

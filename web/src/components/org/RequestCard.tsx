@@ -30,12 +30,11 @@ import { StandReadyContext } from './card-field-slot';
 import { answeredLine, askedLine, isAnswered } from './answered-line';
 import { besidePick, isLastSaid, saidWith, standingIn } from './decision-answer';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
-import { RunFold, requestLine, requestsName, runName, useLine, useLineOpen, usePinnedTitle, useTitledItem, type Did } from './request-folds';
+import { COLLAPSE, DoneOpen, doneOpen, RunFold, requestLine, requestsName, runName, useHeld, useInLine, useLine, useLineOpen, usePinnedTitle, useTitledItem, type Did } from './request-folds';
 import { withoutPick } from './ConversationStatus';
 import { ownPart, type RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
-import { justCleared } from './ack-stay-release';
-import { answeredInFront, keepsRead, wasInLine } from './drawn-open';
+import { answeredInFront } from './drawn-open';
 import { besideOwn, ownWords } from './request-more-answers';
 import { waitsOn } from './waits-on';
 import { acksOf } from './request-one-answer';
@@ -119,6 +118,8 @@ interface RequestCardProps {
   fold: Turn | null;
   /** He opened it from its line: it stands where the line stood (thread-requests.css). */
   opened?: boolean;
+  /** He is done with it, and it stands whole: his Clear all folds it. */
+  doneHere?: boolean;
   /** It asks him nothing and waits for nothing: grey. */
   grey: boolean;
   /** The Acknowledge of the box these words were cut from, which reads them too. */
@@ -137,11 +138,11 @@ interface RequestCardProps {
 /** Folds or opens a Request by its name, `title`. */
 type Turn = (open: boolean, title: HTMLElement) => void;
 /** A Request's name as the line that folds it and opens it again, its status at the end (`more`: his words, where it has no title). */
-const FoldName = ({ open, turn, h, his, says, more }: { open: boolean; turn: Turn; h: RequestHead; his: boolean; says: ReactNode; more?: ReactNode }) => (
-  <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={(e) => turn(!open, e.currentTarget.parentElement!)} trailing={(says || open) && <span className="org-request-state">{says}</span>}><Name h={h} his={his} />{more}</DisclosureButton>
+const FoldName = ({ open, opened, turn, h, his, says, more }: { open: boolean; /** He opened it from its line: its key says how it closes. One he handled as it stood whole takes no new word over his words. */ opened?: boolean | undefined; turn: Turn; h: RequestHead; his: boolean; says: ReactNode; more?: ReactNode }) => (
+  <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={(e) => turn(!open, e.currentTarget.parentElement!)} trailing={(says || open) && <><span className="org-request-state">{says}</span>{opened && COLLAPSE}</>}><Name h={h} his={his} />{more}</DisclosureButton>
 );
 
-interface RequestRowProps extends Omit<RequestCardProps, 'fold' | 'opened'> {
+interface RequestRowProps extends Omit<RequestCardProps, 'fold' | 'opened' | 'doneHere'> {
   /** Nothing in it is for him, as the card was drawn: its name alone, and a press opens it where it stands. */
   rests: boolean;
   /** Nothing in it is for him now, his press of this visit counted: it stays as it is, and its name folds it whenever he wants. */
@@ -161,6 +162,8 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   // On the lighter card the name becomes a key that folds it only when it is opened from its line: one he handles while it stands whole changes nothing over his words.
   const light = useLightCard(), stood = useRef(!done);
   if (!whole) stood.current = false;
+  const held = useHeld();
+  if (whole && done) held.open = true;
   useTitledItem(titleRef, !whole && !!h.title);
   // Its name is pinned over the words he read down to: folded, it stays where he pressed it (2026-12-27: the list showed another card, his place gone).
   const pressedAt = useRef<Place | null>(null);
@@ -170,7 +173,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
     pressedAt.current = null;
     if (at && titleRef.current) keepAt(titleRef.current, at);
   });
-  if (whole) return <RequestCard {...card} fold={done && !(light && stood.current) ? turn : null} opened={done && rests} />;
+  if (whole) return <RequestCard {...card} fold={done && !(light && stood.current) ? turn : null} opened={done && rests} doneHere={done && !wrote} />;
   const last = run[run.length - 1]!.b;
   // With no title it is called by its first words, but one that says "No reply yet" by the words that wait: the first ones may be answered long since.
   const asked = run.flatMap(({ b }) => saidWith(b)).filter(waitsOn(t));
@@ -187,7 +190,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   );
 }
 
-export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, late, inside }: RequestCardProps) {
+export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, doneHere, late, inside }: RequestCardProps) {
   const beside = useChatBeside();
   const titleRef = useRef<HTMLDivElement>(null);
   const light = useLightCard();
@@ -241,6 +244,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // An item with nothing left for him is whole; with a decision in it that waits it is not such a one.
   const puts = !fold && (!alone || unread.length > 0 || open || (light && asking));
   const folded = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), stands);
+  const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && !folded(x) && !!x.p.text?.trim());
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
   const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || (!saidThere(m) && !b.inDecision?.includes(m.id));
@@ -290,7 +294,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // One he began a reply under stays in sight, whatever he does with the key.
   const draftOf = (x: Piece) => answerDraftKey(t.id, x.p, x.each.reply), begun = useBegunHere(new Map(light ? all.map((x) => [x.key, draftOf(x)]) : []));
   useState(() => { if (light) for (const x of all) takeAnswerDraft(t.id, x.p, x.each.reply); return null; });
-  const saidAway = useSaidAway(t.id, line, light && puts);
+  const saidAway = useSaidAway(line, light && puts);
   const away = (x: SaidAt, opened = false) => (x.his ? light && saidAway(x.id) : !!x.away && (opened || !begun(x.id))), earlier = useEarlier(t.id, id, (opened) => (light ? line.filter((x) => away(x, opened)).length : 0));
   const seen = line.filter((x) => earlier.open || !away(x)), shows = new Set(seen.map((x) => x.id));
   // What stands right under an answer or a decision in sight has a line over it.
@@ -302,13 +306,14 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   ) : undefined;
   const lastRow = !light || (!served && (!!key || done));
   return (
-    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
+    <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
+      {(doneHere || doneIn) && <DoneOpen />}
       <AtPressRoot scope={ENTRY_ROWS}>
         <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined}>
           {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again (2026-12-27: at 390 one word a row). */}
-          {light ? <LightTitle h={h} name={<Name h={h} his={hisOwn} />} earlier={earlier.key} fold={fold && <FoldName open turn={fold} h={h} his={hisOwn} says={null} />} />
+          {light ? <LightTitle h={h} name={<Name h={h} his={hisOwn} />} earlier={earlier.key} fold={fold && <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={null} />} />
             : fold
-            ? <FoldName open turn={fold} h={h} his={hisOwn} says={withoutPick(says)} />
+            ? <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={withoutPick(says)} />
             : <><h4 className="org-request-head"><Name h={h} his={hisOwn} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span></>}
         </div>
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
@@ -574,19 +579,14 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
  * Those he was through with when the card first drew them, in a Request that stands whole for something else (`holds`): a press of his folds
  * none under his eyes. Known by the message itself: the next answer moves its place in the card, and it is no new one for that
  * (2026-12-25: what he had just acknowledged folded, its Undo gone, the moment another answer came). One he did nothing on, or a
- * decision he answered, that comes while he looks stands whole till the card is drawn anew: it is news to him, or his own answer in front of him. His Clear all folds
- * every one he is done with, here too (2026-12-25: only whole Requests went), and its Undo brings back those his presses greyed (`greyed`)
- * and, made anew by it, every line that stood (wasInLine; 2026-12-26: "Acknowledged, 3" came back open).
+ * decision he answered, that comes while he looks stands whole till the card is drawn anew: it is news to him, or his own answer in front of him. In the
+ * next drawing (drawn-open.ts: his Clear all, or back from out of his sight) every one he is done with is in a line, his press of this visit on it or not.
  */
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean, waits: (x: Piece) => boolean): (x: Piece) => boolean {
-  const was = useRef(new Map<string, boolean>()), drawn = useRef(false);
-  const by = (x: Piece) => x.each.own?.id ?? x.key;
-  for (const x of pieces) {
-    if (greyed(x)) was.current.set(by(x), false);
-    else if (isThrough(x) && !waits(x) && justCleared(threadId)) was.current.set(by(x), true);
-    else if (!was.current.has(by(x))) was.current.set(by(x), wasInLine(threadId, by(x)) ?? (holds && isThrough(x) && !x.gave && !(drawn.current && (didOf(x.each).none || isAnswered(x))) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id)) && !waits(x)));
-  }
-  drawn.current = true;
-  useLayoutEffect(() => keepsRead(threadId, was.current));
-  return (x) => !!was.current.get(by(x));
+  const line = useInLine(), by = (x: Piece) => x.each.own?.id ?? x.key;
+  const news = (x: Piece): boolean => greyed(x) || !!x.gave || didOf(x.each).none === true || isAnswered(x);
+  for (const x of pieces) if (!line.has(by(x))) line.set(by(x), holds && isThrough(x) && !waits(x) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id)));
+  // Done with, and whole all the same: the next drawing is another one.
+  if (holds && pieces.some((x) => isThrough(x) && !waits(x) && !line.get(by(x)))) line.held.open = true;
+  return (x) => line.get(by(x));
 }

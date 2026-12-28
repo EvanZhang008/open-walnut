@@ -41,7 +41,7 @@ import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
 import { useKeysBelow } from './keys-below';
 import { useLightCard } from './light-card';
-import { cardFolds, startAnew, useDrawnOpen } from './drawn-open';
+import { cardFolds, isShown, noteShown, startAnew, useDrawnAnew, useDrawnOpen } from './drawn-open';
 import { InTimeContext } from './thread-by-time';
 import { treeBadgeOf, type HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
@@ -149,9 +149,11 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // In the Time view what he opened is open for this visit only: a Show from before it, there or in another view, opens nothing.
   const visit = useContext(InTimeContext);
   const [, drawShown] = useState(0);
-  const before = !!visit && !!starts && !fold.folded && !visit.opened.has(t.id);
+  // With threads_keys_below, in any view, for the drawing he opened it in (drawn-open.ts): grey, it is its line again once out of his sight, after a reload, and at his Clear all.
+  const stills = below && on && !treeRow && !place?.approval;
+  const before = !!starts && !fold.folded && (visit ? !visit.opened.has(t.id) : stills && !isShown(t.id));
   const byDefault = fold.byDefault || before;
-  const show = useLeanCallback(() => { fold.show(); if (visit) { visit.opened.add(t.id); drawShown((n) => n + 1); } }, [fold.show, visit, t.id]);
+  const show = useLeanCallback(() => { fold.show(); noteShown(t.id); visit?.opened.add(t.id); drawShown((n) => n + 1); }, [fold.show, visit, t.id]);
   // Open while he writes its title or description, whatever its word becomes.
   const writing = useWordsWritten(t.id);
   const folded = (fold.folded || before) && !stayHeld && !writing;
@@ -173,6 +175,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // With threads_keys_below a card drawn open stays open whatever its word becomes: only he folds it (drawn-open.ts).
   const still = below && !!id && !treeRow && !place?.approval;
   useDrawnOpen(still ? id : '');
+  useDrawnAnew(still ? id : '', useLeanCallback(() => { visit?.opened.delete(t.id); drawShown((n) => n + 1); }, [visit, t.id]));
   if (visit && still && !visit.drawn.has(id)) { visit.drawn.add(id); startAnew(id); }
   const drawnFolded = still ? cardFolds(id, byRule, !byDefault) : byRule;
   // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.

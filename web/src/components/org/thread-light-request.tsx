@@ -6,8 +6,7 @@ import { useRef, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { draftHolds } from '@/utils/drafts';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { justCleared } from './ack-stay-release';
-import { useLine } from './request-folds';
+import { COLLAPSE, DoneOpen, doneOpen, useHeld, useInLine, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
 
 /** One thing of a Request in the order it was said: a sentence of his by its id, or an answer, and whether that is put away. */
@@ -15,16 +14,15 @@ export interface SaidAt { id: string; his: boolean; /** Nothing answered this se
 
 /**
  * Which sentences of his are put away with what he is through with: those before the one the first answer in sight is under. As the
- * card first drew them, so nothing he looks at folds under his eyes; his Clear all makes it anew, as for the answers. Never one
+ * card first drew them, so nothing he looks at folds under his eyes; the next drawing makes it anew, as for the answers. Never one
  * that waits for its answer. Pure but for that record.
  */
-export function useSaidAway(threadId: string, all: readonly SaidAt[], holds: boolean): (id: string) => boolean {
-  const was = useRef(new Map<string, boolean>());
+export function useSaidAway(all: readonly SaidAt[], holds: boolean): (id: string) => boolean {
+  const line = useInLine();
   const first = all.findIndex((x) => !x.his && !x.away), until = first < 0 ? all.length : first;
   const last = all.slice(0, until).reduce((k, x, i) => (x.his ? i : k), -1);
-  const anew = justCleared(threadId);
-  all.forEach((x, i) => { if (x.his && (anew || !was.current.has(x.id))) was.current.set(x.id, holds && !x.waits && i < last); });
-  return (id) => !!was.current.get(id) && !all.find((x) => x.id === id)?.waits;
+  all.forEach((x, i) => { if (x.his && !line.has(x.id)) line.set(x.id, holds && !x.waits && i < last); });
+  return (id) => line.get(id) && !all.find((x) => x.id === id)?.waits;
 }
 
 /**
@@ -32,15 +30,16 @@ export function useSaidAway(threadId: string, all: readonly SaidAt[], holds: boo
  * is drawn: he may have emptied it with his caret in it.
  */
 export function useBegunHere(drafts: ReadonlyMap<string, string>): (id: string) => boolean {
-  const stood = useRef(new Set<string>());
-  return (id) => { const at = drafts.get(id); if (at && draftHolds(at)) stood.current.add(id); return stood.current.has(id); };
+  const held = useHeld(), stood = useRef({ of: held, ids: new Set<string>() });
+  if (stood.current.of !== held) stood.current = { of: held, ids: new Set() };
+  return (id) => { const at = drafts.get(id); if (at && draftHolds(at)) stood.current.ids.add(id); return stood.current.ids.has(id); };
 }
 
 /** The key of what is put away in a Request, and whether it is open. `count`: how many are, folded (`open` false) or opened. */
 export function useEarlier(threadId: string, id: string, count: (open: boolean) => number): { open: boolean; key: ReactNode } {
   const [open, setOpen] = useLine(`request-earlier\n${threadId}\n${id}`, count(true) > 0), n = count(open);
   return { open: open && n > 0, key: n > 0 && (
-    <DisclosureButton expanded={open} inline className="org-request-earlier" data-testid="org-request-earlier" {...STAY_LIVE} aria-label={`${n} handled in this request`} onClick={() => setOpen(!open)}>{n} handled</DisclosureButton>
+    <DisclosureButton expanded={open} inline className="org-request-earlier" data-testid="org-request-earlier" {...STAY_LIVE} aria-label={`${n} handled in this request`} onClick={() => setOpen(!open)} {...doneOpen(open)}>{n} handled{open && <>{COLLAPSE}<DoneOpen /></>}</DisclosureButton>
   ) };
 }
 

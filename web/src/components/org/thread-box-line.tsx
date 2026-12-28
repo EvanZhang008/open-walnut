@@ -9,7 +9,7 @@
 import { type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
-import { useRowDisclosure } from '@/components/sessions/row-disclosure';
+import { useTurned } from './request-folds';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { firstWords } from './card-field-target';
 import { repliesIn } from './thread-box-draft';
@@ -28,7 +28,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
 }) {
   const wrote = () => repliesIn(t, [b]).length > 0;
   const quiet = useStayHeld(t.id, isQuiet);
-  const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}`, false);
+  const [open, setOpen] = useTurned(`thread-box\n${b.key}`, false);
   if (!quiet) return children(null);
   const whole = open || wrote();
   const turn = () => setOpen(!whole);

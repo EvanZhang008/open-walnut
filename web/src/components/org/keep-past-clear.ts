@@ -6,10 +6,11 @@
  */
 import { holdInBox, keepAt, placeInList, scrollerOf } from '@/hooks/scroll-jump';
 import { CARD_ROWS } from './leave-motion-parts';
+import { DONE_OPEN } from './ack-stay-release';
 import { barEndOf, bringUnderBar, shownUnderBar } from './thread-focus';
 
 /** In the Time view one he answered or read before folds with this clear too, though no press of his greys it any more (ThreadTimeList.tsx keptOf). */
-const GREYED = '[data-ack-stay], [data-ack-stay-box], .thread-time-item.is-greyed';
+const GREYED = `[data-ack-stay], [data-ack-stay-box], .thread-time-item.is-greyed, [${DONE_OPEN}]`;
 /** Every message of a card, one with no Acknowledge too. */
 const MESSAGES = '[data-testid="org-thread-entry"]';
 

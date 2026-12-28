@@ -4,7 +4,8 @@
  * simple key that clears what he has dealt with, so what he works on is left). A card greyed whole leaves
  * the list; the greyed messages of a card that still needs him fold behind its Load earlier. Nothing he
  * has not dealt with is greyed, so nothing unread and no open decision goes. A card he is writing or dictating
- * in stays. One whose write is still on its way goes the moment it is answered: the key stands there from his
+ * in stays, and only the box his words are in stands open on it. Then every card folds what he is done with, his press of this visit or
+ * not (foldAll, 2026-12-28: read earlier, on the phone, or opened by himself, it stood grey and the key did nothing). One whose write is still on its way goes the moment it is answered: the key stands there from his
  * press on, so a press on it is never lost (2026-12-25: pressed at once it did nothing).
  *
  * It only lets go of what the page holds; the server had his presses already. So its Undo (`back`) puts
@@ -15,7 +16,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { greysSome, type AckStays } from './ack-stay';
 import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
-import { noteBack, noteCleared, type StayClear } from './ack-stay-release';
+import { DONE_IN, DONE_OPEN, foldAll, noteBack, noteCleared, type StayClear } from './ack-stay-release';
 import { drawnAtClear, keepAtClear } from './drawn-open';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
 import { cardsWithWords } from './stay-writing';
@@ -37,6 +38,13 @@ const goes = (m: AckStays, staying: ReadonlySet<string>) => {
   return { c, went: { ...m, stays: new Map([...m.stays].filter(([id]) => !c.next.stays.has(id))) } satisfies AckStays };
 };
 const but = (m: AckStays, staying: ReadonlySet<string>): AckStays => ({ ...m, stays: new Map([...m.stays].filter(([id]) => !staying.has(id))) });
+
+/** The cards on the page, but those of `stays`, with something he is done with standing open. */
+function cardsOpen(stays: ReadonlyMap<string, unknown>): number {
+  if (typeof document === 'undefined') return 0;
+  const ids = [...document.querySelectorAll<HTMLElement>(`[${DONE_OPEN}], [${DONE_IN}]`)].flatMap((x) => x.closest<HTMLElement>(CLEAR_ROWS)?.dataset.threadId ?? []);
+  return new Set(ids.filter((id) => !stays.has(id))).size;
+}
 
 type SetModel = (f: (m: AckStays) => AckStays) => void;
 /** One press of his that waits: the cards whose write is not answered yet, and the key he pressed with the card it stood on. */
@@ -84,7 +92,10 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     const writes = cardsWithWords(seen.stays.keys());
     const later = [...seen.stays].filter(([id, s]) => !writes.has(id) && (out.current.has(id) || s.pending)).map(([id]) => id);
     waits.current = later.length ? { ids: new Set(later), from, row: from?.closest<HTMLElement>(CLEAR_ROWS) ?? undefined } : null;
-    letGo(seen, new Set([...writes, ...later]), from, false);
+    const staying = new Set([...writes, ...later]);
+    if (!goes(seen, staying).went.stays.size) holdPastClear(from, new Set());
+    letGo(seen, staying, from, false);
+    foldAll();
   }, [letGo]);
   // Those that waited, once nothing of his on them is on its way: with nothing of them greyed any more (refused, or news that needs him) they stay.
   useLayoutEffect(() => {
@@ -98,7 +109,8 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     // The answer may have drawn the key anew: the card it stood on says where he pressed.
     letGo(m, new Set([...m.stays.keys()].filter((id) => !now.has(id))), [w.from, w.row].find((el) => el?.isConnected), true);
   });
-  const ready = useLeanCallback((): number => greyedCount(but(m, cardsWithWords(m.stays.keys()))), [m]);
+  // Beside them, the cards with something he is done with standing open.
+  const ready = useLeanCallback((): number => { const left = but(m, cardsWithWords(m.stays.keys())); return greyedCount(left) + cardsOpen(left.stays); }, [m]);
   const undo = useLeanCallback((): void => {
     if (!cleared) return;
     waits.current = null;

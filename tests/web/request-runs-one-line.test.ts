@@ -204,7 +204,7 @@ it('words he types in a Request inside the open line keep their field, and close
   await act(async () => { writeDraft(boxReplyDraftKey('th-0a1b2c3d4f08', card(2).getAttribute('data-entry')!), 'Water it please') })
   await draw(row(5))
   expect(card(2).querySelector('textarea') === field).toBe(true)
-  expect(lines()).toEqual(['Requests 1 to 4'])
+  expect(lines()).toEqual(['Requests 1 to 4Collapse'])
   await click(line())
   expect(card(2).querySelector('textarea') === field, 'shut, the line lets go of the words he did not send').toBe(true)
 })

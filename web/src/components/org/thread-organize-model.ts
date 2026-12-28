@@ -50,16 +50,20 @@ export const UNCOUNTED_WORDS = 'Could not count in time';
 /** The menu's and the confirm's line when any count was cut: a count above 0 is then "at least". */
 export const PARTIAL_NOTE = 'The server could not finish counting in time: more agents and cards than are listed here may be asked.';
 
+/** The server counts this ask in the numbers this page reads: a page opened before an update met another shape, and wrote "undefined threads" (2026-12-28). */
+const counted = (c: OrganizePreview[OrganizeAsk] | undefined): boolean => Number.isFinite(c?.agents) && Number.isFinite(c?.cards);
+
 /** The preview could not say whom this press would reach: it was cut short and answered 0 for all of it. Never for Compact while it is switched off (that 0 has its own reason). Pure. */
 export function uncounted(ask: OrganizeAsk, p: OrganizePreview, knows: MenuKnows = {}): boolean {
   const c = p[ask];
+  if (!counted(c)) return true;
   return !!p.partial && c.agents <= 0 && c.cards <= 0 && c.unreached <= 0 && !(ask === 'compact' && !!knows.compactOff);
 }
 
 /** Whom a press would ask, "2 agents · 7 cards", or null when that is nobody. Pure. */
 export function previewWords(ask: OrganizeAsk, p: OrganizePreview, knows: MenuKnows = {}): string | null {
   const c = p[ask];
-  if (c.agents <= 0 || (ask === 'compact' && knows.compactOff)) return null;
+  if (!counted(c) || c.agents <= 0 || (ask === 'compact' && knows.compactOff)) return null;
   return `${countOf(c.agents, 'agent', 'agents')} · ${countOf(c.cards, 'card', 'cards')}`;
 }
 
@@ -99,7 +103,7 @@ export function menuRows(actions: readonly OrganizeActionRow[], preview: Organiz
 
 /** Nobody to ask for any action: "Run all four…" cannot be pressed either. A count that was not finished is not nothing. Pure. */
 export function nothingAtAll(preview: OrganizePreview): boolean {
-  return preview.all.agents <= 0 && !uncounted('all', preview);
+  return !(preview.all?.agents > 0) && !uncounted('all', preview);
 }
 
 const titleOf = (title: string): string => title.trim() || 'an untitled task';

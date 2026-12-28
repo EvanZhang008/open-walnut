@@ -16,6 +16,7 @@ import { ICON_ARROW_DOWN } from '@/components/common/Icons';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { SWEEP_NOTHING, sweepDecideWords, sweepLostWords, sweepReadWords, sweepTurnWords } from '../../../../src/core/org/thread-sweep';
 import type { AskKind } from './light-bar-land';
+import { useDoneOpen } from './ack-stay-release';
 import { useListClear } from './stay-clear-all';
 import { UNDO_WORD } from './stay-words';
 import { SWEEP_RUN_KEY } from './thread-sweep-frame';
@@ -84,12 +85,12 @@ export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: React
 const cards = (n: number): string => `${n} card${n === 1 ? '' : 's'}`;
 
 function LightClear() {
-  const clear = useListClear(), ref = useRef<HTMLButtonElement>(null);
+  const clear = useListClear(), open = useDoneOpen(), ref = useRef<HTMLButtonElement>(null);
   if (!clear) return null;
-  const { back } = clear, undo = !clear.n && back;
+  const { back } = clear, undo = !clear.n && !open && back;
   return (
-    <button ref={ref} type="button" className="btn btn-sm btn-ghost thread-light-clear" data-testid="thread-light-clear" {...(clear.n || back ? {} : { 'data-seat': '', disabled: true, 'aria-hidden': true })} {...(undo ? { 'data-undo': '' } : {})}
-      title={undo ? `Put ${cards(undo.n)} back` : 'Takes only what you have handled off this list. What is not read stays.'} onClick={() => { if (undo) undo.run(); else clear.run(ref.current ?? undefined); }}>
+    <button ref={ref} type="button" className="btn btn-sm btn-ghost thread-light-clear" data-testid="thread-light-clear" {...(clear.n || open || back ? {} : { 'data-seat': '', disabled: true, 'aria-hidden': true })} {...(undo ? { 'data-undo': '' } : {})}
+      title={undo ? `Put ${cards(undo.n)} back` : 'Takes what you have handled off this list, and folds what is left of it. What is not read stays.'} onClick={() => { if (undo) undo.run(); else clear.run(ref.current ?? undefined); }}>
       <span className="thread-light-clear-words">{undo ? UNDO_WORD : 'Clear all'}</span>
       <small>{undo ? `${cards(undo.n)} cleared` : 'handled only'}</small>
     </button>

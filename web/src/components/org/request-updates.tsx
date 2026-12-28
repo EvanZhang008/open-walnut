@@ -7,7 +7,7 @@
 import { useId, useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
-import { useRowDisclosure } from '@/components/sessions/row-disclosure';
+import { useTurned } from './request-folds';
 import { fullTime } from '@/utils/time';
 import type { CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
@@ -63,7 +63,7 @@ export function MoreWords(p: More) {
 }
 
 function Updates({ list, t, now, draw }: { list: readonly Box[]; t: OrgThread; now: number; draw: (b: Box) => ReactNode }) {
-  const [open, setOpen] = useRowDisclosure(`request-updates\n${t.id}\n${list[0]!.key}\n${list[0]!.at}`, false);
+  const [open, setOpen] = useTurned(`request-updates\n${list[0]!.key}\n${list[0]!.at}`, false);
   const id = useId();
   const from = clock(list[0]!.at, now), to = clock(list[list.length - 1]!.at, now);
   return (<>

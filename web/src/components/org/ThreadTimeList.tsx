@@ -47,7 +47,8 @@ import { LIGHT_CARD, useLightCard } from './light-card';
 import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { useAtWork } from './at-work-hooks';
 import { BoxAloneContext } from './stay-label';
-import { justCleared } from './ack-stay-release';
+import { onClearAll } from './ack-stay-release';
+import { DoneOpen, doneOpen } from './request-folds';
 import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
@@ -184,8 +185,10 @@ const Item = memo(function Item(p: ItemProps & FieldProps & { whole: (t: OrgThre
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
   const line = isLine(c, { light, greyed, open, kept: p.kept, first: p.first });
+  const doneStands = !line && (c.read || greyed) && (open || p.kept);
   return (
-    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || c.read ? ' is-greyed' : ''}${open && !line ? ' is-open' : ''}${light && !line ? ` ${LIGHT_CARD}` : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind} {...(p.first ? { [THREAD_ITEM]: '' } : {})} {...sweepFrameAttrs(sweeps && !line)}>
+    <li {...doneOpen(doneStands)} className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || c.read ? ' is-greyed' : ''}${open && !line ? ' is-open' : ''}${light && !line ? ` ${LIGHT_CARD}` : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind} {...(p.first ? { [THREAD_ITEM]: '' } : {})} {...sweepFrameAttrs(sweeps && !line)}>
+      {doneStands && <DoneOpen />}
       {line && light ? <LightLine c={c} behind={p.behind} now={p.now} onOpen={() => p.onOpen(c.id, true)} /> : line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><ThreadCardId.Provider value={cardId}><OpenItem {...p} c={c} greyed={greyed} /></ThreadCardId.Provider></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
       <ThreadSweepFoot on={sweeps && !line} />
     </li>
@@ -193,14 +196,11 @@ const Item = memo(function Item(p: ItemProps & FieldProps & { whole: (t: OrgThre
 });
 
 /**
- * What was drawn whole (`whole`) stays whole while he is here, whoever read it and however long ago (a
- * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line at his
- * Clear all, or the next time he comes. Says whether `c` is one such.
+ * What was drawn whole (`whole`) stays whole while he has it in sight, whoever read it and however long ago (a
+ * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line once it is out of his
+ * sight, at his Clear all, or the next time he comes, opened by him or not. Says whether `c` is one such.
  */
-const keptOf = (whole: Set<string>, c: Conversation): boolean => {
-  if (c.read && justCleared(c.t.id)) whole.delete(c.id);
-  return whole.has(c.id);
-};
+const keptOf = (whole: ReadonlySet<string>, c: Conversation): boolean => whole.has(c.id);
 
 /** The conversation of each thread that a jump to it goes to: its decision, else its newest unread one, else its newest. One he is done with (`done`: greyed at his press, drawn as it stood) waits for nothing. */
 function firstsOf(list: readonly Conversation[], done: ReadonlySet<string>): ReadonlyMap<string, Conversation> {
@@ -314,6 +314,37 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     // Left at the top: by the time again when he is back.
     if (atListTop(root.current)) { was.current = null; setTurn((n) => n + 1); seenAll(); }
   }), [shown, root]);
+  // Those he is done with that are out of his sight (none: all of them, his Clear all) are lines again; what he sees stays where it is.
+  const [turnedAway, turnAway] = useState(0);
+  const foldOut = useLeanCallback((ids?: readonly string[]) => {
+    const gone = (id: string) => !ids || ids.includes(id), without = (s: ReadonlySet<string>) => (s.size ? new Set([...s].filter((id) => !gone(id))) : s);
+    for (const id of [...whole.current]) if (gone(id)) whole.current.delete(id);
+    if (ids) {
+      const box = scrollBoxOf(root.current), view = box?.getBoundingClientRect();
+      const el = view && [...root.current!.querySelectorAll<HTMLElement>(ITEM)].find((x) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom && !gone(x.dataset.group ?? ''); });
+      if (el?.dataset.group) pressed.current = { id: el.dataset.group, at: placeInList(el) };
+    }
+    setOpened(without);
+    setSpread((s) => (ids ? s : without(s)));
+    turnAway((n) => n + 1);
+  }, []);
+  useEffect(() => onClearAll(() => foldOut()), [foldOut]);
+  const doneOpenNow = [...drawn, ...under].filter((c) => c.b && (c.read || greyed.has(c.id)) && (opened.has(c.id) || whole.current.has(c.id))).map((c) => c.id).join('\n');
+  useEffect(() => {
+    if (!doneOpenNow || typeof IntersectionObserver === 'undefined') return undefined;
+    const seen = new Set<string>();
+    const look = new IntersectionObserver((entries) => {
+      const out: string[] = [];
+      for (const { target, isIntersecting } of entries) {
+        const id = (target as HTMLElement).dataset.group ?? '';
+        if (isIntersecting) seen.add(id);
+        else if (seen.delete(id) && target.isConnected && target.getClientRects().length && !target.contains(document.activeElement)) out.push(id);
+      }
+      if (out.length) foldOut(out);
+    }, { root: scrollBoxOf(root.current), threshold: 0 });
+    for (const id of doneOpenNow.split('\n')) { const el = itemOf(id); if (el) look.observe(el); }
+    return () => look.disconnect();
+  }, [doneOpenNow, foldOut, root]); // eslint-disable-line react-hooks/exhaustive-deps -- itemOf reads the page
   // Near the end more is drawn, until there is no more.
   useEffect(() => {
     const box = scrollBoxOf(root.current);
@@ -345,7 +376,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     const p = pressed.current, el = p && itemOf(p.id);
     pressed.current = null;
     if (el) keepAt(el, p!.at);
-  }, [opened]);
+  }, [opened, turnedAway]);
   const onOpen = useLeanCallback((id: string, open: boolean) => { if (!open) whole.current.delete(id); const el = itemOf(id); pressed.current = el ? { id, at: placeInList(el, placeInView(el)) } : null; setOpened((s) => { const next = new Set(s); if (open) next.add(id); else next.delete(id); return next; }); }, []);
 
   // A jump to a thread from outside (the count's next, a chat's thread line): its newest conversation for him, marked a moment.
