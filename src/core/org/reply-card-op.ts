@@ -23,6 +23,7 @@
 import type { OrgThread } from './threads-model.js';
 import type { Described } from './thread-reply-view.js';
 import { descriptionOf } from './thread-reply-view.js';
+import { validReplies } from './thread-requests.js';
 import { firstSentenceLatest } from '../../lib/thread-latest.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
@@ -93,6 +94,25 @@ export function opAskedThisTurn(t: Pick<OrgThread, 'id' | 'state' | 'needsAt' | 
   return op.since ? t.needsAt > op.since : opWroteThisTurn(t, op) && t.needsAt >= t.replyAt!;
 }
 
+/**
+ * The words that stand on `t` were put there in the turn whose line is read (`op`), by its op, whoever's call it was, or by an
+ * earlier line of it. Then the line's words join them; words of an earlier turn give way to the line's (reply-card-decision.ts
+ * standingNews, 2026-12-28). Told by the turn alone, never by the texts. A turn's end writes its lines after the turn's
+ * recorded end, so by their time they would read as the next turn's: this server's memory says which turn's they are, and after
+ * a restart the mark of the very write that asked, which holds its turn's end (turn-wrote.ts). Pure but for the memory.
+ */
+export function saidThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'reply_sid'> & Partial<Pick<OrgThread, 'turnWrites' | 'opener' | 'messages'>>, op?: TurnBound): boolean {
+  if (!op || !t.reply || !t.replyAt) return false;
+  const line = lineWrote.get(`${t.id}@${t.replyAt}`);
+  if (line) return line === turnOf(op);
+  // No turn before it known: the session's first turn, or all it holds is one turn's, as opWroteThisTurn reads it.
+  if (!op.since) return t.reply_sid === op.sid;
+  if (t.replyAt <= op.since) return false;
+  const asks = [t.opener, ...(t.messages ?? [])].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask' && !r.acted);
+  const write = asks.at(-1)?.write, mark = write ? t.turnWrites?.find((w) => (w.row ?? w.call) === write) : undefined;
+  return !mark || mark.at > op.since;
+}
+
 /** A decision a state line of its own turn leaves up, and the line's latest. */
 export interface StaysUp { thread: string; latest?: string }
 
@@ -122,14 +142,21 @@ export function opSummaryAsLatest(t: Pick<OrgThread, 'reply'>): string | undefin
  * again, 2026-12-02). Kept here instead of a stored mark, which every reader of `lineReplyAt` would
  * read as a status line's (a line may not write there once he acknowledged it). After a restart it
  * is gone: such a summary then reads as the op's for one turn, and that line is told it yielded.
+ * Each with the turn whose line put those words (saidThisTurn); '' where a line wrote the card and left its words as they were.
  */
-const lineWrote = new Set<string>();
+const lineWrote = new Map<string, string>();
 const LINE_WROTE_MAX = 2000;
+/** One turn of a session, by when the one before it ended. */
+const turnOf = (op: TurnBound): string => `${op.sid}@${op.since ?? ''}`;
 
-/** A decision line wrote these threads' summaries (their `replyAt` as stored). */
-export function noteLineWrote(threads: ReadonlyArray<Pick<OrgThread, 'id' | 'replyAt'> | null | undefined>): void {
-  for (const t of threads) if (t?.replyAt) lineWrote.add(`${t.id}@${t.replyAt}`);
-  while (lineWrote.size > LINE_WROTE_MAX) lineWrote.delete(lineWrote.values().next().value!);
+/** A decision line wrote these threads (their `replyAt` as stored). `op`: its turn; `was`: the `replyAt` of the words before, which stand where it is the same. */
+export function noteLineWrote(threads: ReadonlyArray<Pick<OrgThread, 'id' | 'replyAt'> | null | undefined>, op?: TurnBound, was?: string): void {
+  for (const t of threads) {
+    if (!t?.replyAt) continue;
+    const key = `${t.id}@${t.replyAt}`;
+    lineWrote.set(key, op && t.replyAt !== was ? turnOf(op) : lineWrote.get(key) ?? '');
+  }
+  while (lineWrote.size > LINE_WROTE_MAX) lineWrote.delete(lineWrote.keys().next().value!);
 }
 
 /** Tests only. */

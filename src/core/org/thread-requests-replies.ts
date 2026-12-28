@@ -874,8 +874,8 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, before?: Or
     const replies = head?.replies() ?? [];
     const over = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !apart(r) && !beside(r)
       && (r.askId && ev.askId ? k !== key || r.askId !== ev.askId : r.askId ? k !== key || !same(r.text, ev.text) : k !== key && same(r.ask ?? r.text, ev.ask ?? ev.text));
-    words ||= replies.some((r) => over(r) && takesWords(r, ev.text));
-    if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev.text) : r)) });
+    words ||= replies.some((r) => over(r) && takesWords(r, ev));
+    if (head && replies.some(over)) head.set({ replies: replies.map((r) => (over(r) ? wasAsked(r, at, ev) : r)) });
   }
   // One left open that is asked again is the thread's own question once more.
   const here = e.head(key), again = (x: ThreadReply) => x.kind === 'ask' && !!x.undecided && !apart(x);
@@ -886,12 +886,19 @@ function askedHere(e: Edit, key: string, ev: ReplyEvent, at: string, before?: Or
 /**
  * An asking that ended with no choice of his, taken over by a newer one or taken back: history, read. Words it came with
  * are settled by his own act on them alone, so they stay his to read whatever ended the question (2026-12-25); not when the
- * newer one says them all (`now`, its words): they are his to read there, once, and that one carries them from then on.
+ * newer one takes them (`now`: takesWords): they are his to read there, once, and that one carries them from then on.
  */
-export function wasAsked({ keptOpen: _open, undecided: _left, ...r }: ThreadReply, at: string, now?: string): ThreadReply { return carriesWords(r) && !takesWords(r, now) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
+export function wasAsked({ keptOpen: _open, undecided: _left, ...r }: ThreadReply, at: string, now?: Asking): ThreadReply { return carriesWords(r) && !takesWords(r, now) ? { ...r, kind: 'answer' } : { ...r, acted: { at, how: 'legacy' } }; }
 
-/** The newer question `now` says every word he has not read of `r`, which came with words to him: it carries them now (`from`: carriesWords). */
-const takesWords = (r: ThreadReply, now: string | undefined): boolean => carriesWords(r) && !r.acted && !!now && standsIn(r.text, now);
+type Asking = Pick<ReplyEvent, 'text' | 'ask' | 'askId'>;
+/** `now` is the decision `r` asks, by its id, put again under its very question: its words are the decision's now, whole, and `r` is what it said before. */
+const putAnew = (r: ThreadReply, now: Asking): boolean => !!r.askId && r.askId === now.askId && !!r.ask && norm(r.ask) === norm(now.ask ?? '');
+/**
+ * The newer question `now` carries the words he has not read of `r`, which came with words to him (`from`: carriesWords): it
+ * says every one of them, or it is that decision put anew (2026-12-28: a letter's first draft stayed his to read beside the
+ * second, which he was asked to approve).
+ */
+const takesWords = (r: ThreadReply, now: Asking | undefined): boolean => carriesWords(r) && !r.acted && !!now && (standsIn(r.text, now.text) || putAnew(r, now));
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
 export function holdsAsk(e: Edit): boolean {
@@ -1060,7 +1067,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     // or with other choices stands alone, the old asking read (history) behind it. Any other: a reply of its own.
     const open = findLast(replies, (r) => r.kind === 'ask' && !decisionSettled(r) && (!r.askId || !ev.askId || r.askId === ev.askId));
     const first = open < 0 && post ? replies.findIndex((r, i) => isOpenerCopy(r) && !actedOn(r) && (oneMessage(post, ev) || itsText(i))) : -1;
-    const was = replies[open], words = !!was && takesWords(was, ev.text);
+    const was = replies[open], words = !!was && takesWords(was, ev);
     // Put again with another id, while it still waits and nothing of his came since: the same message. So is one the same chat message or call puts twice, with the choices of the second.
     const again = findLast(replies, (r) => r.kind === 'ask' && !r.acted && !rewordsPost(r) && (asksSame(r, ev) || (sameDoor(r, ev) && sameQuestion(r, ev) && fits(r, ev))) && !his().some((x) => x > r.filedAt));
     if (first >= 0) {
@@ -1073,14 +1080,14 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     else if (was && (asksSame(was, ev) || (!rewordsPost(was) && sameDoor(was, ev) && keepsAsk(was, ev) && fits(was, ev)))) merge(open);
     else if (was && !rewordsPost(was) && asksMore(was, ev)) { merge(open); replies[open] = { ...replies[open]!, at: ev.at }; }
     else if (again >= 0 && !replies.slice(again + 1).some((r) => r.kind === 'answer')) {
-      if (was && open !== again) replies[open] = wasAsked(was, at, ev.text);
+      if (was && open !== again) replies[open] = wasAsked(was, at, ev);
       const before = replies[again]!;
       merge(again);
       if (!asksSame(before, ev)) { const { options: _before, choices: _whole, ...asked } = replies[again]!; replies[again] = { ...asked, ...(ev.options ? { options: ev.options } : {}), ...(ev.choices ? { choices: ev.choices } : {}) }; }
       if (words && open !== again) replies[again] = { ...replies[again]!, from: 'answer' };
     } else {
       const its = itsWords(), over = was && { replaces: was.name, ...(words ? { from: 'answer' as const } : {}) };
-      if (was) replies[open] = wasAsked(was, at, ev.text);
+      if (was) replies[open] = wasAsked(was, at, ev);
       if (its < 0) append(over && { ...over, at });
       else { merge(its); if (over) replies[its] = { ...replies[its]!, ...over }; }
     }

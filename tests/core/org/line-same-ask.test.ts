@@ -6,6 +6,8 @@
  * neither the link nor the choices' words. In the turn that put the decision, whoever wrote it, on this task's thread or
  * another's: one message, with every word of both. In a later turn the same choices alone are no sign: a new asking takes
  * its place, as before, but one he only wrote on is asked again whole. Through the turn end's own write, on both stores.
+ * 2026-12-28: a line of a later turn that asks the same decision with words of its own replaces the words that stand, which
+ * stay behind it as the earlier asking (two drafts of one letter stood in one message: he read the old and approved the new).
  * Garden data.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +22,8 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
+import { resetLineWrote } from '../../../src/core/org/reply-card-op.js'
+import { _setTranscriptReadForTesting } from '../../../src/core/org/turn-lines-durable.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
@@ -47,9 +51,10 @@ const waits = async (id: string) => {
 }
 const line = (id: string, more = '', options = LABELS) => `<walnut-card thread="${id}" needs="you" options="${options.join('; ')}" kind="user_own" why="The digger costs him money." latest="Clay: how to break it up"${more}/>`
 /** `prev`: when the session's turn before ended, minutes ago (none given: before his message). */
-const ends = (reply: string, o: { prev?: number; task?: string; min?: number } = {}) => {
-  vi.setSystemTime(NOW - (o.min ?? 1) * 60_000)
-  return applyReplyCards({ task: { id: o.task ?? NODE, title: 'Garden', threads_on: true } as never, sessionId: o.task ? OTHER : SID, reply, replies: [reply], endedAt: ago(o.min ?? 1), prevEndedAt: ago(o.prev ?? 70), turn: { after: ago(o.prev ?? 70), upTo: ago(o.min ?? 1) } as never })
+/** `row`: the turn's chat message. `late`: ms after the turn's recorded end at which its lines are written, as on a live server. */
+const ends = (reply: string, o: { prev?: number; task?: string; min?: number; late?: number; row?: string } = {}) => {
+  vi.setSystemTime(NOW - (o.min ?? 1) * 60_000 + (o.late ?? 0))
+  return applyReplyCards({ task: { id: o.task ?? NODE, title: 'Garden', threads_on: true } as never, sessionId: o.task ? OTHER : SID, reply, replies: [reply], ...(o.row ? { replyIds: [o.row] } : {}), endedAt: ago(o.min ?? 1), prevEndedAt: ago(o.prev ?? 70), turn: { after: ago(o.prev ?? 70), upTo: ago(o.min ?? 1) } as never })
 }
 
 afterAll(async () => {
@@ -100,10 +105,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       await put({}, 5, sid)
       await ends(`${words}\n\n${line(id)}`, turn)
       await whole(`${WHOLE}\n\n${words}`)
-      // Said again, in this turn or a later one, it adds nothing.
+      // Said again in this turn it adds nothing; a later turn's words are the decision's words, whole.
       await ends(`${words}\n\n${line(id)}`, turn)
-      await ends(`${words}\n\n${line(id)}`, { ...turn, prev: 1, min: 0 })
       await whole(`${WHOLE}\n\n${words}`)
+      await ends(`${words}\n\n${line(id)}`, { ...turn, prev: 1, min: 0 })
+      await whole(words, [{ text: `${WHOLE}\n\n${words}`, acted: 'legacy' }])
     })
   })
 
@@ -137,10 +143,80 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     expect(await asks(id)).toEqual([{ text: SHED, acted: 'legacy' }, { text: COMPOST, acted: null }])
   })
 
-  it('the very same question in a later turn is that decision: its new words stand in it', async () => {
-    await put()
-    await ends(`${NEWS}\n\n${line(id, ` ask="${ASK}"`)}`, { prev: 3 })
-    await whole(`${WHOLE}\n\n${NEWS}`)
+  describe('the same decision asked again in a later turn with another draft of the text he approves', () => {
+    const letter = (body: string) => `This goes to the neighbour in your name:\n\n> Dear Rosa, ${body}`
+    const OLD = letter('the pear bed floods into your garden after rain. We would like to dig a drain along the fence in May, on our side, at our cost.\n\n> It takes one day.'), NEW = letter('may we dig a drain along the fence in May?')
+    const SHORTER = OLD.split('\n\n').slice(0, 2).join('\n\n'), LONG = letter(Array.from({ length: 120 }, (_x, i) => `Row ${i} stands in water.`).join(' '))
+    const same = (more = ` ask="${ASK}"`) => line(id, more)
+    const idOf = async () => (await read(id)).askId
+    /** Only `now` is the message he decides on, whole; each earlier draft is behind it, read, and the next asking names it. */
+    const replaced = async (now: string, ...before: string[]) => {
+      const t = await read(id), rows = (await all(id)).filter((r) => r.kind === 'ask')
+      expect(t.replyWhole ?? t.reply).toBe(now)
+      expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([...before.map((text) => [text, 'legacy']), [now, null]])
+      expect(rows.slice(1).map((r) => r.replaces)).toEqual(rows.slice(0, -1).map((r) => r.name))
+      expect([t.state, t.ask, t.options?.map((o) => o.detail)]).toEqual(['needs', ASK, ['Two evenings, no cost.', 'One day, 90 euros.']])
+    }
+    it.each([['other words', NEW], ['the first draft with its end cut off', SHORTER], ['a draft longer than the card\'s head', LONG]])('put by a thread_update, then a line with %s: the new one alone, the old one behind it', async (_n, draft) => {
+      await put({ reply: OLD })
+      const was = await idOf()
+      await ends(`${draft}\n\n${same()}`, { prev: 3 })
+      await replaced(draft, OLD)
+      expect(await idOf()).toBe(was)
+      expect(await waits(id)).toEqual([draft])
+    })
+    it.each([['', false], [', the server restarted between them', true]])('put by a line, written just after its turn\'s recorded end, then a line of the next turn%s: the new one alone', async (_n, restart) => {
+      // The turn's own chat message names its write (no transcript here: the streamed one is taken).
+      _setTranscriptReadForTesting({ read: async () => null })
+      try {
+        await ends(`${OLD}\n\n${same()}`, { min: 4, late: 40, row: 'msg-1' })
+        if (restart) resetLineWrote()
+        await ends(`${NEW}\n\n${same()}`, { prev: 4, row: 'msg-2' })
+      } finally { _setTranscriptReadForTesting(null) }
+      const rows = (await all(id)).filter((r) => r.kind === 'ask')
+      expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([[OLD, 'legacy'], [NEW, null]])
+      expect((await read(id)).reply).toBe(NEW)
+    })
+    it('by its decision="same" alone, with no question and no words of the first', async () => {
+      await put({ reply: OLD })
+      await ends(`${NEW}\n\n${same(' decision="same"')}`, { prev: 3 })
+      expect((await asks(id)).map((r) => [r.text, r.acted])).toEqual([[OLD, 'legacy'], [NEW, null]])
+    })
+    it('three drafts, the last one the first again: that one alone, the two before it behind it', async () => {
+      await put({ reply: OLD }, 9)
+      await ends(`${NEW}\n\n${same()}`, { prev: 8, min: 6 })
+      await ends(`${OLD}\n\n${same()}`, { prev: 6, min: 3 })
+      await replaced(OLD, OLD, NEW)
+    })
+    it('a line with no words of its own, or its question alone, changes no words', async () => {
+      await put({ reply: OLD })
+      await ends(same(), { prev: 3, min: 2 })
+      await ends(`**${ASK}**\n\n${line(id)}`, { prev: 2 })
+      await replaced(OLD)
+    })
+    it('by a thread_update of a later turn: the new one alone', async () => {
+      await put({ reply: OLD })
+      await ends('Nothing new here.', { prev: 6, min: 4 })
+      await put({ reply: NEW }, 2)
+      await replaced(NEW, OLD)
+    })
+    it('a line, then a thread_update and a line of the next turn: the words of that turn join, the old draft is behind them', async () => {
+      await ends(`${OLD}\n\n${same()}`, { min: 6, late: 40 })
+      await put({ reply: NEW }, 3)
+      await ends(`${NEWS}\n\n${same()}`, { prev: 6 })
+      const rows = (await all(id)).filter((r) => r.kind === 'ask')
+      expect(rows.map((r) => [r.text, r.acted?.how ?? null])).toEqual([[OLD, 'legacy'], [`${NEW}\n\n${NEWS}`, null]])
+    })
+    it.each([[' ask="' + ASK + '"', ''], [' decision="same"', ''], ['', `\n\n**${ASK}**`]])('he asks for a shorter one, and the line names the decision (%s%s): the new draft alone', async (more, asked) => {
+      await put({ reply: OLD })
+      vi.setSystemTime(NOW - 4 * 60_000)
+      await store.fileThreadMessage(NODE, { text: 'Can the letter be shorter?', via: 'chat', at: ago(4), threadId: id })
+      await ends(`${NEW}${asked}\n\n${line(id, more)}`, { prev: 4.5 })
+      const t = await read(id)
+      expect([t.reply!.includes('Dear Rosa, may we dig'), t.reply!.includes('floods into your garden')]).toEqual([true, false])
+      expect([t.state, t.ask, t.options?.map((o) => o.detail)]).toEqual(['needs', ASK, ['Two evenings, no cost.', 'One day, 90 euros.']])
+      expect((await asks(id)).map((r) => r.text.includes('floods into your garden'))).toEqual([true, false])
+    })
   })
 
   describe.each([['this session', {}], ['another task', { task: 'node-other' }]] as const)('he asks about the decision, and the answer ends with the same line, by %s', (_name, turn) => {
@@ -158,8 +234,6 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       ['no question of its own', '', ANSWER],
       ['no question of its own, under his question said again', '', `You asked: ${HIS}\n\n${ANSWER}`],
       ['his own question in bold, answered', '', `**${HIS}** ${ANSWER}`],
-      ['the very same question', ` ask="${ASK}"`, ANSWER],
-      ['the very same question in its words', '', `${ANSWER}\n\n**${ASK}**`],
       ['what its choices lead to in its words', '', `${ANSWER}\n\n${LEADS}`],
     ])('it is asked again whole, its question and what each choice leads to with it, by a line with %s', async (_n, more, words) => {
       await put()

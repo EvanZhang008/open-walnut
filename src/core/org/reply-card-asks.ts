@@ -9,7 +9,7 @@ import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 
 /** What a decision line reads of its thread. */
-export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'askId'>>;
+export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'askId' | 'turnWrites'>>;
 
 /**
  * The decision this line asks is already up on its thread (the same question and choices): the
@@ -55,7 +55,10 @@ export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
   !!labels.length && JSON.stringify(asALineReads(labels).sort()) === JSON.stringify([...(c.options ?? [])].sort());
 
 /** The line says itself that it asks the decision that waits on `t`: decision="same", or that one's id. */
-const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
+export const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
+
+/** The line itself names the decision `t` asks, or asked last: by its question, in ask= or in its words, or by decision="same". Its words are that decision's, whole. */
+export const namesDecision = (t: DecisionThread, c: CardTag): boolean => saysSame(t, c) || (!!t.ask?.trim() && sameAskAs(t, c));
 
 /**
  * The question that waits on `t` has no choices, and the line gives it some: only when it says it is that question, by its text in
@@ -63,7 +66,7 @@ const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'sam
  * Yes was told as his answer to that, 2026-12-27). Pure.
  */
 export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
-  !!c.options?.length && !t.options?.length && c.decision !== 'new' && (saysSame(t, c) || (!!t.ask?.trim() && sameAskAs(t, c)));
+  !!c.options?.length && !t.options?.length && c.decision !== 'new' && namesDecision(t, c);
 
 /**
  * The line asks another decision than the one that waits on `t`, so it takes that one's place, in the turn whose op asked the
