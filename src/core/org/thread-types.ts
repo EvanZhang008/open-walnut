@@ -113,7 +113,7 @@ export interface ThreadSnoozed {
   over?: Omit<ThreadSnoozed, 'over'>;
   /** On one of his that he set by his words, not by the button (snooze-said.ts): when he wrote them. */
   wordsAt?: string;
-  /** Nobody chose this time: a session left the thread waiting without one (thread-wait-time.ts). How many such in a row: its wake leaves the next one. */
+  /** Nobody chose this time: a session left the thread waiting without one (thread-wait-time.ts). A number for what is stored: until 2026-12-27 it counted such times in a row, each longer. */
   byDefault?: number;
   /** With `byDefault`: the time is that of the clock its parked task comes back by, so it wakes nobody (thread-wait-settle.ts). */
   clock?: true;
@@ -392,8 +392,6 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   reportAskedAt?: string;
   /** Walnut woke the node about the overdue stretch that began at `since` (thread-recheck.ts): once per stretch. */
   recheck?: ThreadRecheck;
-  /** Its session was told that this thread says wip and nobody works on it (thread-wip-left.ts): once while his newest message is `on` and the state stays. */
-  wipTold?: ThreadWipTold;
   /** Closed here as `moved`: the node it went to (the open copy lives there now). */
   movedTo?: ThreadMove;
   /** Closed here as merged: the thread it went into (thread-merged-record.ts), its messages there. */
@@ -513,16 +511,6 @@ export interface ThreadRecheck {
   at: string;
   why: 'reply' | 'needs';
   /** His messages it was about (tm-...), with those told before; absent on an older mark: every one he had sent (thread-reminded.ts untold). */
-  named?: string[];
-  /** Recorded before the send and not confirmed after it: not delivered (yet). */
-  pending?: boolean;
-}
-
-/** The reminder of a wip nobody works on (thread-wip-left.ts): `on` is his newest message then, `at` when the note went. */
-export interface ThreadWipTold {
-  on: string;
-  at: string;
-  /** As ThreadRecheck.named. */
   named?: string[];
   /** Recorded before the send and not confirmed after it: not delivered (yet). */
   pending?: boolean;

@@ -94,7 +94,7 @@ const UNWRITTEN = 'unwritten:';
 /** Why a line's seen="yes" marked nothing (thread-goes-on.ts), in the session's words. */
 const GOES_ON_WHY: Record<GoesOnRefusal, string> = {
   not_his: 'no message he typed this turn is on that thread',
-  too_soon: 'your last answer there came too shortly before his message for him to have read it',
+  too_soon: 'your last answer there came less than 30 seconds before his message, so he may not have seen it',
   decides: 'the last thing you said there before his message is a question that waits on him, and only his answer settles that; nothing else there was left for him to read',
   his_to_read: 'your last answer there is one he must read himself',
 };
@@ -123,12 +123,12 @@ export const refusal = {
   stands: (thread: string): LineRefusal => ({ kind: 'stands', thread, key: `stands:${thread}`, reason: `${thread}: your decision there still waits for him, as your thread_update of this turn asked it; your line changed its latest line and left the decision up. To take it back: thread_update {"id":"${thread}","state":"wip"}.`, standing: true, notice: true }),
   /** A line's seen="yes" that marks nothing (thread-goes-on.ts): said once per thread, the rest of the line is written. */
   seen: (thread: string, why: GoesOnRefusal): LineRefusal => ({ kind: 'seen', thread, key: `seen:${thread}`, reason: `${thread}: seen="yes" marked nothing: ${GOES_ON_WHY[why]}.${why === 'decides' ? '' : ' That answer stays unread until he acts on it.'}`, standing: true, notice: true }),
-  /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
-  shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true, notice: true }),
   /** A snoozed line with a time on a thread he put aside himself (hisSnoozeNote): his time stands. */
   hisSnooze: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: `until:his:${c.thread}`, reason: `${c.thread}: ${words}`, standing: true }),
   /** A snoozed line with no time: said once per session (`standing`), its thread is only the first it happened on. */
-  noUntil: (c: CardTag, hours: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} to look at it again (a parked task: when its own wait ends), so nothing waits forgotten; each time nothing new came the next wait is longer. Say until="2d" on the line to choose.`, standing: true, notice: true }),
+  /** A snoozed line whose time is shorter than a session's snooze may be: the store made it longer (snoozeRaisedNote). */
+  shortUntil: (c: CardTag, words: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:short', reason: `${c.thread}: ${words}`, standing: true, notice: true }),
+  noUntil: (c: CardTag, hours: string): LineRefusal => ({ kind: 'until', thread: c.thread, key: 'until:none', reason: `${c.thread} is snoozed with no time given: you are woken in ${hours} to look at it again (a parked task: when its own wait ends), so nothing waits forgotten. Say until="2d" on the line to choose.`, standing: true, notice: true }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
   close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */

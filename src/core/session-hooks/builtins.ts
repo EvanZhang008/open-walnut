@@ -1065,6 +1065,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     let promptedTitle = '';
     let links: { kind: string; target: string; name: string; user: boolean }[] = [];
     let taskPhase = '';
+    let reportBefore: Task['status_report'];
     let selfReport = '';
     let uiLanguage: string | undefined;
     let mainAgent = false;
@@ -1088,6 +1089,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
         const auto = new Set(taskRow.auto_links ?? []);
         links = linkTagViews(taskRow.tags, taskRow.link_names).map((v) => ({ kind: v.kind, target: v.target, name: v.name, user: !auto.has(v.target) }));
         taskPhase = taskRow.phase;
+        reportBefore = taskRow.status_report;
         mainAgent = taskRow.org_role === 'main';
         localNote = (await import('../task-manager.js')).contentRuleSource(taskRow) === 'local';
         // Main, every lead and every leader keep their own MEMORY.md (sessions/agent-memory.ts).
@@ -1309,6 +1311,7 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
     // (a1b) The task's status for the user (FOR_USER_*): what the Board, the Org page and the
     // phone show, derived together with live facts in src/core/user-status.ts.
     let statusReport = statusOwned ? null : readStatusReport(selfReport);
+    if (statusReport && p.taskId) statusReport = (await import('../org/own-turns.js')).withSameWait(p.taskId, statusReport, reportBefore);
     // An ask put beside a card of its own threads that waits on him is asked once more, as the status question does (org/own-card-asks.ts).
     if (statusReport) {
       const [{ askAgainBesideOwnCard }, { buildStatusPrompt }] = await Promise.all([import('../org/own-card-asks.js'), import('../sessions/status-question.js')]);

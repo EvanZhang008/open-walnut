@@ -41,6 +41,9 @@ const below = (n: number, state: OrgThread['state'] = 'needs') => ({ ...thread(n
 /** What an own row with no TL;DR and no description carries after its title. */
 const MARKS = `: ${NO_TLDR} ${NO_DESCRIPTION}`
 
+/** The head of the WIP group: with what a WIP card reads as to him. */
+const WIP = 'WIP (he reads it as "wait for it": go on with each, or say it done or snoozed):'
+
 describe('the inventory text', () => {
   it('counts, then groups the open threads by the status his page shows, newest first, a task below marked', () => {
     const s = heldStateOf(NODE, [
@@ -58,7 +61,7 @@ describe('the inventory text', () => {
       `- ${thread(1).id} "Garden row 1"${MARKS}`,
       `- ${thread(7).id} "Garden row 7" (task "Fence repair" sub-task-1)`,
       `- ${thread(2).id} "Garden row 2"${MARKS}`,
-      'WIP:',
+      WIP,
       `- ${thread(3).id} "Garden row 3"${MARKS}`,
       'Snoozed:',
       `- ${thread(4).id} "Garden row 4"${MARKS}`,
@@ -82,7 +85,7 @@ describe('the inventory text', () => {
     ]
     const groups = (s: ThreadsHeldState) => threadsHeldText(s)!.split('\n').slice(1).filter((l) => !/ of yours to fix /.test(l)).map((l) => /^- (th-\w+)/.exec(l)?.[1] ?? l)
     const now = heldStateOf(NODE, threads, [], NOW)
-    expect(groups(now)).toEqual(['Needs you:', thread(1).id, 'WIP:', thread(3).id, 'Done (still open):', thread(2).id])
+    expect(groups(now)).toEqual(['Needs you:', thread(1).id, WIP, thread(3).id, 'Done (still open):', thread(2).id])
     expect(threadsHeldText(now)!).not.toMatch(/answered/i)
     // The same threads, judged as the page judges them, whoever works.
     for (const t of threads) expect(now.own.find((r) => r.id === t.id)!.status).toBe(status5Of(t, NOW).thread)

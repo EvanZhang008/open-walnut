@@ -20,7 +20,7 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => ({
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { _setLeadWaitClocksForTesting, startLeadWaits, stopLeadWaits } from '../../../src/core/org/lead-waits.js'
-import { _resetOwnTurnsForTesting, noteTurnInput, noteTurnStart, sameWaitQuestion, toldSameWait } from '../../../src/core/org/own-turns.js'
+import { _resetOwnTurnsForTesting, noteTurnInput, noteTurnStart, sameWaitQuestion, toldSameWait, withSameWait } from '../../../src/core/org/own-turns.js'
 import { _resetTeamNoteClaimsForTesting, _setTeamNoteGapMsForTesting, pendingTeamNote } from '../../../src/core/org/team-note.js'
 import { adoptOnInput } from '../../../src/core/phase.js'
 
@@ -212,9 +212,15 @@ it('the status question of its own turn shows the words its lead was told, and o
   await turn('wait-until')
   move({ phase: 'NEED_ACTION' })
   expect(sameWaitQuestion('w-1'), 'its turn ended, its report is not in').toContain('"Roll back or go on?"')
-  endOnLead({ ...ask, waiting_on: 'Roll back or go on?' })
+  expect(sameWaitQuestion('w-1')).toContain('FOR_USER_WAITING_ON: lead: same.')
+  // It says the wait is the same: the report keeps the words its lead was told.
+  const said = withSameWait('w-1', { ...ask, waiting_on: 'same', at: stamp() }, undefined)
+  expect(said.waiting_on).toBe('Roll back or go on?')
+  expect(withSameWait('w-1', { ...ask, at: 'x' }, undefined).waiting_on, 'its own words stay').toBe(ask.waiting_on)
+  expect(withSameWait('w-9', { ...ask, waiting_on: 'same', at: 'x' }, { ...ask, at: 'x' }).waiting_on, 'nothing known: the report before').toBe('Roll back or go on?')
+  endOnLead({ ...ask, waiting_on: said.waiting_on })
   expect(sameWaitQuestion('w-1'), 'its report is in').toBe('')
-  expect(await listed(), 'the words it was shown').toBe(false)
+  expect(await listed(), 'the same wait').toBe(false)
   await turn('peer')
   expect(sameWaitQuestion('w-1'), 'a turn another task opened').toBe('')
 })

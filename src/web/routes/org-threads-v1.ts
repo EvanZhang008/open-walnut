@@ -858,15 +858,6 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }
-  // threads_one_matter_open: an agent's open about what an open thread already names is written there (thread-one-object-join.ts).
-  const join = await import('../../core/org/thread-one-object-join.js')
-  // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
-  const joined = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), () => join.joinOnObject(task.id, input, by, source))
-  if (joined) {
-    const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(joined.thread.id, { title: joined.thread.title, description: joined.thread.description, latest: joined.thread.latest, latestCut: joined.thread.latestCut }) : null
-    res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) }, ...(toFix ? { to_fix: toFix } : {}) })
-    return
-  }
   const open = () => openNodeThread(task.id, input, by, source, { author: true, ...under })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })

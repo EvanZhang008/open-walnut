@@ -7,8 +7,9 @@
  *
  * THE one place that says which times are a default (ThreadSnoozed.byDefault) and what one is worth. A time
  * nobody chose costs its session a turn and says nothing of when the work can go on (2026-12-25), so:
+ *  - it is one fixed time, a day, whatever the thread says (three steps to choose from until 2026-12-27);
  *  - it goes on until something changes (his message, words for him, work on it, a time that was chosen): each
- *    wake, a chosen time's too, leaves the next one on the thread, a longer one (WAIT_STEPS), so a session with nothing new writes
+ *    wake, a chosen time's too, leaves the next one on the thread, so a session with nothing new writes
  *    nothing, and a thread it left without a word is not forgotten;
  *  - the defaults of one session end together, at the earliest of them: one wake, not one each, and none waits past
  *    its time (at the latest of them, new ones coming all day held the old ones for ever);
@@ -32,14 +33,11 @@ import { threadStatus, type Status5Thread } from './thread-status5.js';
 import { newsSince } from './thread-view.js';
 import type { OrgThread, ThreadPatch, ThreadSnoozed, ThreadWriter } from './threads-model.js';
 
-/** How many hours a default lasts: the first, and each one after a wake of which nothing came. It ends at a week, for one woken every day for ever costs a turn a day and says nothing. */
-export const WAIT_STEPS = [4, 12, 24, 72, 168] as const;
-const HOUR_MS = 60 * 60_000;
-/** How long the `n`th default in a row lasts. */
-export const defaultWaitHours = (n: number): number => WAIT_STEPS[Math.min(Math.max(n, 1), WAIT_STEPS.length) - 1]!;
-export const defaultWaitMs = (n: number): number => defaultWaitHours(n) * HOUR_MS;
+/** How long a default lasts. */
+export const DEFAULT_WAIT_HOURS = 24;
+export const DEFAULT_WAIT_MS = DEFAULT_WAIT_HOURS * 60 * 60_000;
 /** The same as the session is told it: the wake of an earlier one looks at this one too. */
-export const defaultWaitWords = (n: number): string => { const h = defaultWaitHours(n); return `at most ${h > 24 ? `${h / 24} days` : `${h} h`}`; };
+export const DEFAULT_WAIT_WORDS = `at most ${DEFAULT_WAIT_HOURS} h`;
 
 /** The time `t`'s snooze still has to run at `nowMs`, or null: none, over, or ended by news. Pure. */
 export function waitRuns(t: OrgThread, nowMs: number): string | null {
@@ -67,44 +65,37 @@ export function defaultWaitOf(t: OrgThread, by?: ThreadWriter): ThreadSnoozed | 
 }
 
 /**
- * What waiting `t` goes on with when its time came and the session `by` is woken at `nowMs`: a longer default after a
- * default, the first one after a time a session chose, so a wake left without a word is not the last. None after a
+ * What waiting `t` goes on with when its time came and the session `by` is woken at `nowMs`: a default, so a wake left without a word is not the last. None after a
  * snooze of his, whose end puts the card back in Needs you, nor once it is closed, no longer waits, or something came. Pure.
  */
 export function nextWait(t: OrgThread, by: ThreadWriter, nowMs: number): ThreadSnoozed | undefined {
   const s = t.snoozed;
   if (!s || s.by === 'human' || !itsWait(t) || newsSince(t, s)) return undefined;
-  const n = Math.min((s.byDefault ?? 0) + 1, WAIT_STEPS.length);
-  return { until: new Date(nowMs + defaultWaitMs(n)).toISOString(), at: new Date(nowMs).toISOString(), by, byDefault: n };
+  return firstWait(by, nowMs);
 }
 
-/** The first time nobody chose, for the session `by`, from `nowMs`. */
-export const firstWait = (by: ThreadWriter, nowMs: number): ThreadSnoozed => ({ until: new Date(nowMs + defaultWaitMs(1)).toISOString(), at: new Date(nowMs).toISOString(), by, byDefault: 1 });
+/** The time nobody chose, for the session `by`, from `nowMs`. */
+export const firstWait = (by: ThreadWriter, nowMs: number): ThreadSnoozed => ({ until: new Date(nowMs + DEFAULT_WAIT_MS).toISOString(), at: new Date(nowMs).toISOString(), by, byDefault: 1 });
 
-/** What the store knows of a write beside its result: the thread before it, and whether it has words for him. */
-export interface WaitWrite { was?: OrgThread | undefined; fresh?: boolean }
+/** What the store knows of a write beside its result: the thread before it. */
+export interface WaitWrite { was?: OrgThread | undefined }
 
 /**
  * `t` as a session's write at `at` leaves it. Waiting, it has a time. Back at work after a wait of the session's own,
  * that wait is over, else his page reads Snoozed while the work goes on. Itself when neither. Pure.
  */
-export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was, fresh = false }: WaitWrite = {}): OrgThread {
+export function withWaitTime(t: OrgThread, by: ThreadWriter, at: string, { was }: WaitWrite = {}): OrgThread {
   if (!by.startsWith('task:') || t.closed || t.movedTo || t.mergedInto) return t;
   if (was?.state === 'pending' && workGoesOn(t) && t.snoozed?.by === by && t.snoozed.at === was.snoozed?.at) {
     const { snoozed: _over, ...atWork } = t;
     return atWork;
   }
   if (!itsWait(t)) return t;
-  const running = waitRuns(t, Date.parse(at));
-  // One that runs stays, but a long default with words for him now is a short one again.
-  if (running && !(fresh && t.snoozed!.by === by && (t.snoozed!.byDefault ?? 0) > 1)) return t;
-  const s = t.snoozed;
-  const n = !fresh && s?.byDefault && s.by === by && !newsSince(t, s) ? s.byDefault : 1;
-  return { ...t, snoozed: { until: new Date(Date.parse(at) + defaultWaitMs(n)).toISOString(), at, by, byDefault: n } };
+  return waitRuns(t, Date.parse(at)) ? t : { ...t, snoozed: firstWait(by, Date.parse(at)) };
 }
 
 /** What the call that left `t` waiting with no time is answered (`patch`: what it asked), or none. Pure. */
 export function waitNote(t: OrgThread, patch: Pick<ThreadPatch, 'snooze'>, by: ThreadWriter): string | undefined {
   if (patch.snooze?.trim() || !t.snoozed?.byDefault || t.closed || t.snoozed.by !== by || t.snoozed.at !== t.updatedAt) return undefined;
-  return `No time given: you are woken in ${defaultWaitWords(t.snoozed.byDefault)} to look at it again, or when your task's own wait ends if it is parked. Give snooze ("2d") to choose the time.`;
+  return `No time given: you are woken in ${DEFAULT_WAIT_WORDS} to look at it again, or when your task's own wait ends if it is parked. Give snooze ("2d") to choose the time.`;
 }

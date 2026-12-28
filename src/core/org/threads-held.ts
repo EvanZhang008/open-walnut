@@ -140,7 +140,9 @@ const tldrAsk = (rows: readonly HeldRow[]): string => {
 };
 
 /** The list's groups, one per word of the page, most urgent first. Done here is one he read whose thread is still open. */
-const GROUPS = [...new Set(THREAD_STATUSES5.map((status) => STATUS5_WORDS[status]))].map((word) => ({ of: THREAD_STATUSES5.filter((s) => STATUS5_WORDS[s] === word), head: word === STATUS5_WORDS.done ? `${word} (still open)` : word }));
+const GROUPS = [...new Set(THREAD_STATUSES5.map((status) => STATUS5_WORDS[status]))].map((word) => ({ of: THREAD_STATUSES5.filter((s) => STATUS5_WORDS[s] === word), head: word === STATUS5_WORDS.done ? `${word} (still open)` : word,
+  // 2026-12-25: a card nobody worked on any more still said WIP, and he waited for nothing.
+  ...(word === STATUS5_WORDS.wip ? { say: ' (he reads it as "wait for it": go on with each, or say it done or snoozed)' } : {}) }));
 
 /** The node's own rows, below rows and counts from its threads file and the threads shown on it from below. Pure. */
 export function heldStateOf(node: string, threads: readonly OrgThread[], below: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>, now: number, tidy = false, held: (t: OrgThread) => boolean = heldAsChat, work: Work5 = {}): ThreadsHeldState {
@@ -187,7 +189,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const lines = GROUPS.flatMap((g) => {
     // A decision before what he only reads, under the one word.
     const rows = g.of.flatMap((s) => all.filter((r) => r.status === s).sort(newestFirst));
-    return rows.length ? [{ head: `${g.head}:` }, ...rows.map((r) => ({ row: r }))] : [];
+    return rows.length ? [{ head: `${g.head}${g.say ?? ''}:` }, ...rows.map((r) => ({ row: r }))] : [];
   });
   // An own thread whose label lacks a piece: the first LABEL_MARKS_MAX shown are marked, the ask's line counts all.
   const toFix = s.own;

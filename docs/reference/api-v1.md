@@ -1314,13 +1314,6 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - `POST .../threads/open` (since 2026-12-21) and a node's `PATCH .../threads/:thread` (since
   2026-12-26) leave the thread in the state they give, answered with nothing to read on it included;
   until then both answered `409 nothing_to_read`. A card line with no words is still not written.
-- **`threads_one_matter_open`** (experiment, default off): a session's `POST .../threads/open`
-  whose object (its `ref` when a link, letter id or key; a link, letter id or ticket key of its
-  title; its first post's only object) an open thread of the node already names, and that thread is
-  not waiting on the user's decision, opens nothing: its words are written on that thread as `PATCH` would, and the answer is
-  `200` with that `thread` and `joined: { into, object, words }` (`words` says which thread took
-  them); one in `needs`, and one with
-  `separate_reason`, opens as before. The user's own opens are never joined. Off: as before.
 - Threads under a parent (additive, 2026-12-02, experiment `threads_layers`): a thread may carry
   `branchOf: { id, name?, by, at, via? }` (stored): `id` the thread (`th-...`) or named parent
   (`tp-...`) it branched from, `name` a named parent's name (for a thread, its title then), `by` the
@@ -1638,20 +1631,17 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `keep`, by the mark an agent's `same="#57"` leaves (`sameAs`, `asksAgain`), under the title of `keep` or the given one; no number, word, time, read mark or reply moves, and what each was called is kept in the dry run's file. Taken back, a message
   that came since into the one Request stays with `keep`, but for a line that got the very number of `join`. The report adds `one_request`: `joined` (`into` and `from`, the numbers, and `messages`, how many of his are in it), `waits_no_more` (his messages the other's
   answer stands for now, all that `unanswered` may drop by), and `refused` with `why`: `no_thread`, `not_found`, `not_his`, `no_number`, `same_request`, `apart` (he took the two apart himself), `no_title`, `out_of_order`, `would_change_more`.
-- Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
-  `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
-  totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:
+- Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?totals=1][&at=<ISO time>]` answers
+  `{ at, nodes: [{ node, overdue, named: { overdue }, leftOver, target, wakes, unsettled }],
+  totals: { nodesWithThreads, nodesDue, nodesWoken, nodesUnsettled, overdue, leftOver } }`:
   what the thread reminder's next pass would send, counted and never sent (no note, no mark on a thread; ids and
-  counts only). `due` holds a count per reason beside the overdue clock (`unseen`: a thread with several
-  replies he has not read; `wip`: a thread that says wip and nobody works on; the `ended` reason and `named.alone` were removed 2026-12-21); `every` counts each reason as if its switch were on, for a look before a switch goes on; `totals` leaves
-  the rows out; `at` counts the pass as if it ran then (the threads are read as they are now); `target` is `none`,
-  `stopped`, `in_turn` or `between_turns`. `held` lines wait for the end of the node's turn, so on a copy of a home
-  (sessions as they were when copied) the nodes a switch would wake are `nodesWoken` plus `nodesHeld`. The overdue
-  count is not the pass's exactly: a node with `unsettled` has a hand-off the pass would first read as settled, and
-  its overdue count can be low; the pass's own skips and closes make it high. It answers on an ephemeral server
-  too, where the reminder itself never runs. Leader only (`503 primary_only` on a replica); `202 { running: true }`
-  past 20 s, and the next read of the same count within a minute answers it; `503 busy` while a count of another
-  kind runs.
+  counts only). `totals` leaves the rows out; `at` counts the pass as if it ran then (the threads are read as they are
+  now); `target` is `none`, `stopped`, `in_turn` or `between_turns`. The count is not the pass's exactly: a node with
+  `unsettled` has a hand-off the pass would first read as settled, and its count can be low; the pass's own skips and
+  closes make it high. It answers on an ephemeral server too, where the reminder itself never runs. Leader only
+  (`503 primary_only` on a replica); `202 { running: true }` past 20 s, and the next read of the same count within a
+  minute answers it; `503 busy` while a count of another time runs. `every`, `reasons`, `due`, `held` and `named.lines`,
+  of reminders beside the overdue one, were removed 2026-12-27 with the last of them.
 - Director (additive, 2026-11-20): `PATCH /api/v1/tasks/:id` also accepts `director`:
   `"yes"` makes the task a Director under its VP even with no team, `"no"` keeps a leader
   from being one, `"auto"` or `null` goes back to the default (the field is then absent;

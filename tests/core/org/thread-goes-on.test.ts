@@ -23,7 +23,7 @@ import { setAskThreads } from '../../../src/core/org/keeps-threads.js'
 import { placeAsk } from '../../../src/core/org/thread-report-ask.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { setReadsNothingRead } from '../../../src/core/org/thread-view.js'
-import { chatWordOf, readByHisWords } from '../../../src/core/org/thread-goes-on.js'
+import { chatWordOf, GOES_ON_AFTER_MS, readByHisWords } from '../../../src/core/org/thread-goes-on.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 let NODE = 'node-goes-on'
@@ -100,6 +100,18 @@ describe.each([
     const { id, his, t } = await goesOn(18.99)
     expect(await readByHisWords(NODE, [{ thread: id, his: his.id }], NOW)).toEqual([{ thread: id, why: 'too_soon' }])
     expect(await read(id)).toEqual(t)
+  })
+
+  it.each([['short', CAGE], ['long', 'The cage stands beside the bin. '.repeat(200)]])('one time for every answer, a %s one: 30 seconds and it is read, less and it is not', async (_n, text) => {
+    for (const [ms, how] of [[GOES_ON_AFTER_MS - 1000, null], [GOES_ON_AFTER_MS, 'reply']] as const) {
+      NODE = `node-goes-on-${++n}`
+      const q = await say('And the leaf cage?', 20)
+      await answer(q.message.id, text, 19)
+      const his = await say('How wide should it be?', 19 - ms / 60_000, q.thread.id)
+      then(0)
+      expect(await readByHisWords(NODE, [{ thread: q.thread.id, his: his.message.id }], NOW)).toEqual(how ? [] : [{ thread: q.thread.id, why: 'too_soon' }])
+      expect(acts(await read(q.thread.id)).map(([, x]) => x)).toEqual([how])
+    }
   })
 
   it('three questions typed before any answer came leave three answers to read', async () => {

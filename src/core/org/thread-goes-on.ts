@@ -7,8 +7,8 @@
  * card. The agent can, so its word makes one message a receipt for one answer, when all of these hold:
  *
  *   - the message is his own, typed in the chat, on this thread, in the turn that says so;
- *   - it came long enough after the answer for him to have read it (readAfter), so three questions typed
- *     before any answer came leave three answers to read;
+ *   - it came GOES_ON_AFTER_MS or more after the answer, one fixed time whatever the answer's length, so three
+ *     questions typed before any answer came leave three answers to read;
  *   - the answer is the last one before it. An earlier one he never opened stays his to read;
  *   - it holds no words only he may read (heldNamedOf).
  *
@@ -33,9 +33,15 @@ import { Edit } from './thread-requests-edit.js';
 import { waitingDecisions, type WaitingDecisions } from './thread-decision-waits.js';
 import { pressOlder } from './thread-sweep-batch.js';
 import { sweepUnseen } from './thread-sweep.js';
-import { exchangesOf, nodeShared, readAfter, seenFrom, summaryReadText } from './thread-view.js';
+import { exchangesOf, nodeShared, seenFrom } from './thread-view.js';
 import { heldNamedOf, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { sameWords, replyOfBox, wordsOf } from './thread-keep-one.js';
+
+/**
+ * An answer that came less than this before his message may have landed while he was typing: it stays his to read. One time for
+ * every length. 10 seconds is shorter than he often types; a minute would leave unread what he plainly answered in a live chat.
+ */
+export const GOES_ON_AFTER_MS = 30_000;
 
 /** Why the mark was left off. */
 export type GoesOnRefusal = 'not_his' | 'too_soon' | 'decides' | 'his_to_read';
@@ -100,7 +106,7 @@ export function goesOnFrom(t: OrgThread, his: string | undefined, by: ThreadWrit
   if (said.some((r) => r.at > u.at && !sameWords(r.text, word))) return none();
   const answer = exchangesOf(t).find((x) => x.messages.some((m) => m.id === u.id))?.answer;
   const filedAt = seenFrom(answer ?? replyOfBox(all, u, word) ?? { at: u.at });
-  if (!(u.id === 'description' ? readAfter({ at: u.at, text: summaryReadText(t), filedAt }, h.at) : readAfter({ at: u.at, text: word, filedAt }, h.at))) return { why: 'too_soon' };
+  if (!(Date.parse(h.at) - Date.parse(filedAt) >= GOES_ON_AFTER_MS)) return { why: 'too_soon' };
   if (heldNamedOf(t, { ack_answers: [u] }, by).length) return { why: 'his_to_read' };
   const next = pressOlder(t, [u], h.at, shared, by);
   return next === t ? t : byHisReply(t, next);

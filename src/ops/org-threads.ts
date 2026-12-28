@@ -302,7 +302,7 @@ const UPDATE_INPUT = {
   // `waiting` is the status question's word for pending (2026-11-23: agents told the line states sent it here and were refused).
   // One enum, not a union: a union's schema costs every load (tests/core/org/thread-op-size.test.ts).
   needs: NEEDS_ARG,
-  state: stateArg([...THREAD_STATES, 'waiting', 'done']).describe('wip, snoozed (on others or a time: snooze, or 4 h) or done (his to read)'),
+  state: stateArg([...THREAD_STATES, 'waiting', 'done']).describe('wip, snoozed (on others or a time: snooze, or 24 h) or done (his to read)'),
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task already asking him this decision: pending (askedIn) until that task stops asking; "" takes it off'),
   // As much as a message holds, stored whole (threads-model.ts setReply): cut at 2,000, a text he has to approve was given as a file path (2026-12-28).
@@ -475,15 +475,13 @@ defineOp({
     olderStateIn(open)
     if (open.state === 'waiting') open.state = 'pending'
     else if (open.state === 'done') open.state = 'answered'
-    let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string; joined?: { into: string; object: string; words: string } } & CardRead
+    let body: { thread: ThreadView; open_threads?: string[]; same_matter?: string } & CardRead
     try {
       body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads/open`, open) as typeof body
     } catch (err) { withCorrectedCall('thread_create', args as Record<string, unknown>, keysOf(CREATE_INPUT), err) }
     const chat = (body as { words?: unknown }).words
     // A thread for his chat (or the open one it went on), with what it took.
     if (typeof chat === 'string') return withOutcome(body, chat, 'No further action is required.')
-    // threads_one_matter_open: its words went on the open thread about the same object; nothing was opened.
-    if (body.joined) return withOutcome(body, body.joined.words, `Keep it current with thread_update on ${body.joined.into}.`)
     const long = body.card_note
     // After its receipt, the node's other open threads (open_threads): it judges itself whether the new one repeats one.
     const { same_matter: sameMatter, card_note: _note, ...opened } = body

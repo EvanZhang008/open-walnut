@@ -120,7 +120,7 @@ describe('a count of his questions with no answer is the rule\'s', () => {
 
   it('the refusals and the counts keep no judgement of their own: they ask the status rule', () => {
     expect(FILES.filter((f) => f !== JUDGE && /\bunansweredOf\(/.test(code(read(f)))).sort()).toEqual(Object.keys(ASKS_IT).sort())
-    for (const f of [RULE, 'src/core/org/thread-return.ts', 'src/core/org/thread-recheck.ts', 'src/core/org/thread-wip-left.ts']) {
+    for (const f of [RULE, 'src/core/org/thread-return.ts', 'src/core/org/thread-recheck.ts']) {
       expect(code(read(f)), f).not.toMatch(/\b(?:heldOpen|heldOwed|waitsForAnswer|answeredUpTo|answeredSince|summaryAnswers|pastHeld|outdatesSummary|replyStanding|hisLastUnanswered|stillWaits)\(/)
     }
     expect(body('src/core/org/thread-answer-ack.ts', 'owesHim')).not.toMatch(/\b(?:asks|waiting|heldOpen|cardView)\b/)

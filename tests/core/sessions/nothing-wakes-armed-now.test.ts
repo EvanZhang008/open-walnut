@@ -43,7 +43,7 @@ import { noteNothingWakes, _resetNothingWakesForTesting } from '../../../src/cor
 import { setReportPending, __resetReportPending } from '../../../src/core/sessions/report-pending.js'
 import { claimsWorkNothingWakes, deriveUserStatus, type StatusReport, type UserStatusInput } from '../../../src/core/user-status.js'
 import { noteSnoozes, onSnoozeSet, _resetSnoozesForTesting } from '../../../src/core/org/thread-snooze-times.js'
-import { tasksAtWork } from '../../../src/core/org/thread-wip-left.js'
+import { tasksAtWork } from '../../../src/core/org/thread-tasks-at-work.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import type { Task } from '../../../src/core/types.js'
 
@@ -271,7 +271,7 @@ describe('the note decides again on the triggers read now, by the status\'s own 
   })
 })
 
-describe('a thread\'s reminder asks the same rule who a trigger will wake (org/thread-wip-left.ts)', () => {
+describe('a thread\'s reminder asks the same rule who a trigger will wake (org/thread-tasks-at-work.ts)', () => {
   const now = Date.now()
   /** A task that asks him, with an idle session whose last turn ended a minute ago, under a lead. */
   const pair = (over: Partial<Task> = {}) => [

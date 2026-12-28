@@ -1017,9 +1017,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_one_matter_open',
-    name: 'One thread per matter: an agent writes on the open thread about the same thing',
-    description: 'When an agent, a cron job or a trigger opens a thread about something an open thread of its task already names (the same code review, pull request, ticket, letter or task), Walnut writes its words on that open thread as its update instead of opening a second one, and tells the agent which thread took them. A thread waiting on your decision takes nothing: beside one, the new thread opens as before. A reply written before your question is never filed as its answer. Your own new threads are never joined. Off: threads open as before.',
-    summary: 'An agent\'s new thread about something already open is written on the open thread instead.',
+    name: 'An answer older than your message is never filed as its answer',
+    description: 'A reply an agent wrote over a minute before your message is never filed as the answer to it: your message says "No reply yet" until a reply comes after it. A letter\'s answer goes by the time of its letter. Off: such a reply may be filed as the answer.',
+    summary: 'A reply written before your message is never filed as its answer.',
     default: false,
     inThreadsSet: true,
   },

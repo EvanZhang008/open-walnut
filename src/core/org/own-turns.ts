@@ -36,12 +36,11 @@ const onItsLead = (t: Row): boolean => {
 /**
  * What its report asks of the lead. A finished task asks for one look, whatever its words: they are
  * written anew each turn. A wait the report itself puts on the lead asks what it says: new words are
- * told, for they may be a new question. The session says which it is: the status question shows it the
- * words its lead was told and asks for the same ones when nothing changed (sameWaitQuestion).
+ * told, for they may be a new question. The session says which it is: `lead: same` (sameWaitQuestion, withSameWait).
  */
 function asksOf(t: Row): string {
   const r = workReportOf(t.status_report);
-  return [r?.state, r?.waiting_kind, questionKey(leadWords(t))].join('|');
+  return [r?.state, r?.waiting_kind, questionKey(leadWords(t.status_report))].join('|');
 }
 /**
  * Which question its report of this turn asks its lead (questionKey), '' for none (a finished task, or no report yet), as the told mark
@@ -49,12 +48,12 @@ function asksOf(t: Row): string {
  */
 export function leadQuestionOf(t: Pick<Row, 'phase_changed_at' | 'user_status' | 'status_report'>): string | undefined {
   if (!reportIsCurrent({ report: t.status_report, phaseChangedAt: t.phase_changed_at })) return '';
-  return t.user_status?.at === t.status_report?.at ? questionKey(leadWords(t)) : undefined;
+  return t.user_status?.at === t.status_report?.at ? questionKey(leadWords(t.status_report)) : undefined;
 }
-/** A question as one is told from another: its case, its end marks and its spaces are no other question. */
+/** A question as the told mark stores it: its case, its end marks and its spaces are no other question. */
 const questionKey = (words: string | undefined): string => (words ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[\p{P}\s]+$/u, '').trim();
-const leadWords = (t: Pick<Row, 'status_report'>): string | undefined => {
-  const r = workReportOf(t.status_report);
+const leadWords = (report: Row['status_report']): string | undefined => {
+  const r = workReportOf(report);
   return (r?.waiting_kind === 'lead' && r.waiting_on?.replace(/\s+/g, ' ').trim()) || undefined;
 };
 
@@ -64,7 +63,7 @@ function waitOf(task: Row, nowMs: number): OneWait | undefined {
   if (!time || !onItsLead(task)) return undefined;
   const before = known(task.id, nowMs);
   const same = before && (before.open || before.times.includes(time)) ? before : undefined;
-  return { times: [...(same?.times.filter((t) => t !== time) ?? []), time].slice(-MAX_TIMES), asks: same?.asks ?? asksOf(task), on: same ? same.on : leadWords(task),
+  return { times: [...(same?.times.filter((t) => t !== time) ?? []), time].slice(-MAX_TIMES), asks: same?.asks ?? asksOf(task), on: same ? same.on : leadWords(task.status_report),
     reportAt: same?.open ? same.reportAt : task.status_report?.at, open: true, at: nowMs };
 }
 
@@ -98,15 +97,22 @@ export function noteTurnStart(task: Row, nowMs = Date.now()): void {
 
 /**
  * What the turn-end status question adds after a turn the task's own trigger or clock opened: the words its
- * lead was told. Status words are written anew each turn, so the same wait read as a new question and woke
- * the lead again (2026-12-25: one decision, told at 16:40 and, reworded, at 20:41). '' when no such turn is open.
+ * lead was told, and the one word that says the wait is still that one. Status words are written anew each turn, so the same wait read as a new
+ * question and woke the lead again (2026-12-25: one decision, told at 16:40 and, reworded, at 20:41). '' when no such turn is open.
  */
 export function sameWaitQuestion(taskId: string, nowMs = Date.now()): string {
   const w = known(taskId, nowMs);
   if (!w?.open || !w.on) return '';
   return `\n\nYour own trigger or wait clock opened this turn. Before it you waited on your lead, which was told: "${w.on}"\n`
-    + 'If you still wait on it for that same thing, write FOR_USER_WAITING_ON: lead: followed by exactly those words, even if you would put it better now. '
-    + 'Why: other words are read as a new question, and your lead is woken to read what it already knows. Write other words only when what you need from it changed.';
+    + 'If you still wait on it for that same thing, write FOR_USER_WAITING_ON: lead: same. '
+    + 'Why: any other words wake your lead to read what it already knows, so write them only when what you need from it changed.';
+}
+
+/** `report` with the words its lead was told where it says `lead: same` (sameWaitQuestion), else the words of `before`, the report it takes the place of. */
+export function withSameWait<R extends NonNullable<Row['status_report']>>(taskId: string, report: R, before: Row['status_report'], nowMs = Date.now()): R {
+  if (report.waiting_kind !== 'lead' || !/^same\.?$/i.test(report.waiting_on ?? '')) return report;
+  const { waiting_on: _same, ...rest } = report, on = known(taskId, nowMs)?.on ?? leadWords(before);
+  return { ...rest, ...(on ? { waiting_on: on } : {}) } as R;
 }
 
 /** Was the lead told of this very wait, under the time `told`? `now`: the task's phase_changed_at. */

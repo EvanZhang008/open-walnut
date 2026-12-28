@@ -10,10 +10,8 @@
  * recorded as pending before the send and as sent after it, so a failed wake is tried again every
  * RETRY_MS, never every pass). Each message of his is named once, by any reason, and again only when a task
  * it was handed to since stopped or came back, never for what the node itself wrote (thread-reminded.ts toRemind).
- * The same pass finds the lines that are not overdue ones (NOTE_REASONS, one entry per reason, each
- * behind its own switch): a thread or request whose node last said wip while nobody works on it any
- * more (thread-wip-left.ts). Replies he has not read are never a reason (they were until 2026-12-26:
- * each message is his to read on its own, and each such reminder cost a whole turn). What the next pass would
+ * Replies he has not read are never a reason (they were until 2026-12-26: each message is his to read on its own, and each such reminder cost a whole turn), nor is a card that says wip with nobody at work: the list of its threads says that
+ * in its next turn (threads-held.ts). What the next pass would
  * send is counted, never sent, by thread-note-count.ts.
  *
  * A listed task's own progress (a turn end, a merged or deployed change, its completion) is never a
@@ -51,14 +49,14 @@ import type { HandedWorkOf } from './handed-work-read.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { THREADS_WRITE_END, THREADS_WRITE_END_SHORT } from '../../lib/turn-end-marker.js';
 import { standingLine } from '../hints/standing-lines.js';
-import { tasksAtWork, WIP_HEAD, WIP_HEAD_SHORT, wipLeftDue, wipLeftLine, wipToldMark, type WipLeft } from './thread-wip-left.js';
+import { tasksAtWork } from './thread-tasks-at-work.js';
 
 /** The send source of the threads reminder's notes (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_RECHECK_SOURCE = 'thread-recheck';
 /** How often the threads are looked at. */
 export const THREAD_RECHECK_SCAN_MS = 5 * 60_000;
 /** At most this many threads are named in one note (the rest come in the next pass). */
-const MAX_PER_NOTE = 8;
+export const MAX_PER_NOTE = 8;
 /** A note that did not go in (a failed send, a restart before it) is tried again after this. */
 export const RETRY_MS = 10 * 60_000;
 
@@ -113,112 +111,7 @@ const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slic
 /** Where a thread's line is written. One wording for every line of the note. */
 const LINE_WHERE = `in ${STATUS_QUESTION}`;
 
-/** What a reason reads beside the thread: the node whose Threads these are and the clock. */
-export interface NoteReasonContext {
-  node: { id: string }; nowMs: number;
-  /** The answers shared between the node's threads (thread-view.ts sharedAnswers; noteLinesDue reads them once). */
-  shared?: ReadonlySet<string>;
-  /** The tasks at work now, with every task above one (thread-wip-left.ts atWorkOrAbove). */
-  working?: WorkingTasks;
-  /** What each handed task does now (thread-at-work.ts handedWorkOf). */
-  handed?: HandedWorkOf;
-}
-
-/**
- * A line of the note that is not an overdue one: why a thread is named, what its line says, and how
- * it is recorded as told (pending before the send, confirmed after it, as `recheck` is). Each reason
- * keeps a mark of its own on the thread: two reasons writing one mark would re-arm each other every pass.
- */
-export interface NoteReason<F> {
-  /** The experiment that turns it on (off: the note is what it was, byte for byte). */
-  switch: ExperimentalFeatureId;
-  /** What else it needs to be in force, read once per pass with the switches (absent: nothing). */
-  ready?: () => Promise<boolean>;
-  /** What makes the line due for this thread now, or null. Pure. */
-  due(t: OrgThread, ctx: NoteReasonContext): F | null;
-  /** The line. */
-  line(t: OrgThread, fact: F, nowMs: number): string;
-  /** Its marks, written for the threads named: `at` when the note goes. */
-  mark(taskId: string, facts: ReadonlyMap<string, F>, at: string, pending: boolean): Promise<void>;
-  /** How long after the session's turn its line waits: Walnut's own question at the turn's end may still write the thread. */
-  afterTurnMs?: number;
-  /** What the note's head line says when it carries one of its lines, and the envelope's `note`. */
-  head: string;
-  about: string;
-}
-
-/** The reasons, in the order their lines stand in the note. The next reason is one entry here. */
-export const NOTE_REASONS = {
-  wip: {
-    // His page says WIP by this one rule only with it on.
-    switch: 'threads_conversation_status',
-    head: WIP_HEAD,
-    about: 'threads that say wip and nobody works on',
-    afterTurnMs: 60_000,
-    due: (t, ctx) => wipLeftDue(t, ctx.node.id, ctx.working, ctx.nowMs, RETRY_MS, ctx.handed),
-    line: (t, f, nowMs) => wipLeftLine(t, f, agoWords(nowMs - Date.parse(f.since))),
-    mark: async (taskId, facts, at, pending) => {
-      const { noteThreadsWipTold } = await import('./threads-store.js');
-      await noteThreadsWipTold(taskId, new Map([...facts].map(([id, f]) => [id, wipToldMark(f, at, pending)])));
-    },
-  } satisfies NoteReason<WipLeft>,
-} as const;
-export type NoteReasonName = keyof typeof NOTE_REASONS;
-const reasonOf = (name: NoteReasonName): NoteReason<unknown> => NOTE_REASONS[name] as unknown as NoteReason<unknown>;
-
-/** One such line: the thread, the reason that named it, what the reason found, and the line itself. */
-export interface NoteLine { thread: OrgThread; reason: NoteReasonName; fact: unknown; text: string }
-
-/** The lines due for these threads, one per thread (the first reason of `on` that names it), in thread order. Pure. */
-export function noteLinesDue(threads: readonly OrgThread[], ctx: NoteReasonContext, on: readonly NoteReasonName[]): NoteLine[] {
-  const out: NoteLine[] = [];
-  const full: NoteReasonContext = { ...ctx, shared: ctx.shared ?? sharedAnswers(threads) };
-  for (const t of threads) {
-    for (const name of on) {
-      const fact = reasonOf(name).due(t, full);
-      if (fact === null) continue;
-      out.push({ thread: t, reason: name, fact, text: reasonOf(name).line(t, fact, ctx.nowMs) });
-      break;
-    }
-  }
-  return out;
-}
-
-/**
- * What one note names, MAX_PER_NOTE threads in all, one line per thread: the lines of the other reasons
- * first (`lines`), then the overdue threads (`shown`), whose stretch this note records as woken. An overdue
- * thread owes him an answer, so no other reason's line stands in for its own: that line stays unmarked for
- * a later pass (it asks for something else); a thread past the cap waits for the next pass, unmarked. Pure.
- */
-export function noteNames(due: readonly DueThread[], extra: readonly NoteLine[]): { lines: NoteLine[]; shown: DueThread[] } {
-  const owed = new Set(due.map((d) => d.thread.id));
-  const lines = extra.filter((l) => !owed.has(l.thread.id)).slice(0, MAX_PER_NOTE);
-  return { lines, shown: due.slice(0, MAX_PER_NOTE - lines.length) };
-}
-
-/** The marks of these lines, each reason's in one write. */
-async function markNoteLines(taskId: string, lines: readonly NoteLine[], at: string, pending: boolean): Promise<void> {
-  for (const name of new Set(lines.map((l) => l.reason))) {
-    const facts = new Map(lines.filter((l) => l.reason === name).map((l) => [l.thread.id, l.fact] as const));
-    await reasonOf(name).mark(taskId, facts, at, pending).catch(() => {});
-  }
-}
-
-/** The reasons whose switch is on now, in the table's order: read once per pass. */
-export async function noteReasonsOn(): Promise<NoteReasonName[]> {
-  try {
-    const { getConfig } = await import('../config-manager.js');
-    const flags = (await getConfig()).experimental;
-    const on = (Object.keys(NOTE_REASONS) as NoteReasonName[]).filter((name) => experimentalEnabled(flags, NOTE_REASONS[name].switch));
-    const ready = await Promise.all(on.map((name) => (reasonOf(name).ready?.() ?? Promise.resolve(true)).catch(() => false)));
-    return on.filter((_name, i) => ready[i]);
-  } catch {
-    return [];
-  }
-}
-
 // The note's own standing sentences: whole once in a conversation, then short (hints/standing-lines.ts).
-standingLine('threads-wip-left', WIP_HEAD, WIP_HEAD_SHORT);
 standingLine('threads-write-end', THREADS_WRITE_END, THREADS_WRITE_END_SHORT);
 
 /** What the envelope says of the overdue lines, and the rest of their head line. */
@@ -228,9 +121,9 @@ const OVERDUE_HEAD = 'hold a message of his with no reply.';
 /**
  * The note: each thread, what is wrong with it, and what the node does about it. His message with no
  * reply is aged from when he wrote it (`hisAt`), never from the node's last write on the thread.
- * `extra`: the lines that are not overdue ones (NOTE_REASONS), which come first. Pure.
+ * Pure.
  */
-export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extra: readonly NoteLine[] = []): string {
+export function threadRecheckBody(due: readonly DueThread[], nowMs: number): string {
   // One he was answered on since it was picked is no line.
   const lines = due.map((d) => ({ ...d, his: d.named ? d.thread.messages.filter((m) => d.named!.includes(m.id)) : waitsOnNode(d.thread) })).filter((d) => d.his.length).map(({ thread: t, overdue: o, his }) => {
     const ago = agoWords(nowMs - Date.parse(o.since));
@@ -245,26 +138,19 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extr
     }
     return `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (${LINE_WHERE}) sets its summary and state (snoozed if a team has it); a decision for him is thread_update with needs you.`;
   });
-  // Each reason's head once, then the overdue lines' own; with no line of another reason, the head it always was.
-  const heads = [...new Set(extra.map((l) => l.reason))].map((name) => reasonOf(name).head);
-  if (lines.length || !extra.length) heads.push(`${extra.length ? 'The other threads' : 'These threads'} ${OVERDUE_HEAD}`);
   // How the turn ends: its result is on the threads, so his chat gets no line (2026-12-13).
-  // Each head on a line of its own: a standing line is swapped only as a whole line.
-  return `${heads.join('\n')}\n${[...extra.map((l) => l.text), ...lines].join('\n')}\n${THREADS_WRITE_END}`;
+  return `These threads ${OVERDUE_HEAD}\n${lines.join('\n')}\n${THREADS_WRITE_END}`;
 }
 
 /**
  * The note as it goes in. A notification, not a trigger: the node only gives words, so a wait it is
- * parked on stays (task-wait-resume.ts reads a trigger envelope as what the wait waited for). Its
- * source and outcome are the same with lines of another reason (`extra`): the queue, the wait and the
- * wake policy read it as the one note of the threads' own.
+ * parked on stays (task-wait-resume.ts reads a trigger envelope as what the wait waited for).
  */
-export function threadRecheckMessage(due: readonly DueThread[], nowMs: number, extra: readonly NoteLine[] = []): string {
-  const about = [...new Set(extra.map((l) => reasonOf(l.reason).about)), ...(due.length || !extra.length ? [OVERDUE_ABOUT] : [])];
+export function threadRecheckMessage(due: readonly DueThread[], nowMs: number): string {
   return buildWalnutMessage({
     kind: 'notification',
-    attrs: { from: 'Walnut: threads', outcome: 'threads-overdue', note: about.join(', and ') },
-    body: threadRecheckBody(due, nowMs, extra),
+    attrs: { from: 'Walnut: threads', outcome: 'threads-overdue', note: OVERDUE_ABOUT },
+    body: threadRecheckBody(due, nowMs),
   });
 }
 
@@ -344,8 +230,6 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     const settle = await import('./thread-handed-settle.js');
     // The request records are reached at most once in a pass, and only for a node with a hand-off row to read.
     const records = settle.recordsOnce();
-    // The reasons beside the overdue clock that are on (NOTE_REASONS): once per pass.
-    const reasons = await noteReasonsOn();
     const working = await tasksAtWork(all);
     for (const node of nodes) {
       let file = await store.readThreads(node.id).catch(() => null);
@@ -364,35 +248,20 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       await settleRun.settleActsWaitedOut(node.id, file, nowMs);
       const threads = (await (await import('./node-view.js')).nodeThreadsView(node.id, { reader: 'recheck' })).threads;
       const due = threadsDueRecheck(threads, nowMs, all, { node: node.id, working });
-      // The lines that are not overdue ones come first, and no skip of the overdue clock drops one.
-      let extra = reasons.length ? noteLinesDue(threads, { node, nowMs, working, handed: handedWorkOf(all) }, reasons) : [];
-      if (!due.length && !extra.length) continue;
+      if (!due.length) continue;
       const { target } = await tellTargetOf(node.id);
       if (!target) continue;
-      const sinceTurn = nowMs - Date.parse(target.last_status_change ?? '');
-      extra = extra.filter((l) => !(sinceTurn < (reasonOf(l.reason).afterTurnMs ?? 0)));
-      if (!due.length && !extra.length) continue;
-      // The node is in a turn now, often the one the same event started (a subtask's notice): that turn
-      // writes its threads at its end, and a note queued behind it would arrive stale and cost a turn
-      // more. Such a line waits, unmarked, for the first pass that finds the node between turns.
-      if (extra.length && await inTurnNow(target)) {
-        log.task.info('org threads: lines beside the overdue ones wait for the node\'s turn to end', { taskId: node.id, lines: extra.map((l) => `${l.reason}:${l.thread.id}`) });
-        extra = [];
-        if (!due.length) continue;
-      }
       const at = new Date(nowMs).toISOString();
-      const { lines, shown } = noteNames(due, extra);
+      const shown = due.slice(0, MAX_PER_NOTE);
       const mark = (pending: boolean) => new Map<string, ThreadRecheck>(shown.map((d) => [d.thread.id, { since: d.overdue.since, at, why: d.overdue.why, ...(d.told ? { named: d.told } : {}), ...(pending ? { pending: true } : {}) }]));
       // Recorded first, as on its way: a pass after a failed send (or a restart before it went in)
       // tries again once RETRY_MS passed, never every pass, and the card says "reminded" only once it went in.
       await store.noteThreadsRechecked(node.id, mark(true)).catch(() => {});
-      await markNoteLines(node.id, lines, at, true);
       try {
-        await sendThreadNote(target.claudeSessionId, threadRecheckMessage(shown, nowMs, lines), node.id);
+        await sendThreadNote(target.claudeSessionId, threadRecheckMessage(shown, nowMs), node.id);
         await store.noteThreadsRechecked(node.id, mark(false)).catch(() => {});
-        await markNoteLines(node.id, lines, at, false);
         woken.push(node.id);
-        log.task.info('org threads: overdue threads re-check sent', { taskId: node.id, sessionId: target.claudeSessionId, threads: shown.map((d) => d.thread.id), ...(lines.length ? { lines: lines.map((l) => `${l.reason}:${l.thread.id}`) } : {}) });
+        log.task.info('org threads: overdue threads re-check sent', { taskId: node.id, sessionId: target.claudeSessionId, threads: shown.map((d) => d.thread.id) });
       } catch (err) {
         log.task.warn('org threads: overdue re-check not delivered', { taskId: node.id, error: err instanceof Error ? err.message : String(err) });
       }

@@ -29,9 +29,9 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markWipTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
   type HandQuoteMark,
-  type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadWipTold, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
+  type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
 } from './threads-model.js';
 import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
@@ -749,7 +749,7 @@ export interface ThreadDoor {
   turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */
   unsnoozed?: true;
-  /** Only while the thread is still open here, decided under the lock (threads_one_matter_open: an open joined to it). */
+  /** Only while the thread is still open here, decided under the lock. */
   openOnly?: boolean;
   /**
    * The question a turn's report asks, put on that turn's reply (ask-on-reply.ts): the end of that turn (ms). Refused
@@ -1083,7 +1083,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // The session's own word that it waits: it has a time (thread-wait-time.ts).
     // A summary says nothing of how the work stands, so it sets no time for it.
     if (summary && !(before && coveredMod!.saidAlready(before, summary).length)) next = { ...next, updatedAt: at };
-    if (door.author && !(summary && rest.state === undefined)) next = withWaitTime(next, by, at, { was: before ?? undefined, fresh: !!rest.reply?.trim() });
+    if (door.author && !(summary && rest.state === undefined)) next = withWaitTime(next, by, at, { was: before ?? undefined });
     if (door.reportOf !== undefined && next.needsAt) next = { ...next, reportAskedAt: next.needsAt };
     const file = next === r.thread ? r.file : { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? next : t)) };
     // threads_layers: the thread it branched from, checked against the file as it is now;
@@ -1747,12 +1747,6 @@ export async function putDefaultWaits(taskId: string, next: (t: OrgThread) => Th
     return { file, out: file.threads.filter((t, i) => t !== cur.threads[i]).map((t) => t.id) };
   }, { keepsChatOnly: true });
   for (const threadId of moved) emit({ taskId, kind: 'updated', threadId });
-}
-
-/** The node was told these threads say wip and nobody works on them (thread-wip-left.ts). Quiet: nothing the user sees changed. */
-export async function noteThreadsWipTold(taskId: string, marks: ReadonlyMap<string, ThreadWipTold>): Promise<void> {
-  if (!marks.size || isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({ file: markWipTold(cur, marks), out: undefined }), { keepsChatOnly: true });
 }
 
 /**

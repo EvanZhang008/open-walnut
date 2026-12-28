@@ -46,7 +46,7 @@ import { type OrgThread } from './threads-model.js';
 import type { ThreadSnoozed } from './thread-types.js';
 import { holdSnoozes, noteSnoozes, putOffSnooze, putOffSnoozes, SNOOZE_RETRY_MS, snoozeDueAt, snoozesDueAt, takeUnsettled, unsettle } from './thread-snooze-times.js';
 import { parkClock, settleDefaultWaits } from './thread-wait-settle.js';
-import { defaultWaitWords, nextWait } from './thread-wait-time.js';
+import { DEFAULT_WAIT_WORDS, nextWait } from './thread-wait-time.js';
 import { sharedAnswers, shownToHim } from './thread-view.js';
 
 /** Every node's snoozes, read once at the start: the times a restart forgot. */
@@ -115,7 +115,7 @@ export interface EndedSnooze { node: string; thread: OrgThread; shown?: true }
 /** The note's line for one thread, as the session `target` reads it. Pure. */
 export function snoozeLine({ node, thread: t, shown }: EndedSnooze, target: string, nowMs: number): string {
   const s = t.snoozed!;
-  const next = s.byDefault ? defaultWaitWords(s.byDefault + 1) : '';
+  const next = s.byDefault ? DEFAULT_WAIT_WORDS : '';
   const who = s.by === `task:${target}` ? 'you' : s.by === 'human' ? 'he' : 'another task';
   const task = node === target ? '' : `"task":"${node}",`;
   const head = `- ${t.id} ${JSON.stringify(t.title)}${t.latest ? ` (${t.latest})` : ''}: ${s.byDefault ? `you left it snoozed ${agoWords(nowMs - Date.parse(s.at))} with no time` : `${who} put it aside ${agoWords(nowMs - Date.parse(s.at))}, until now`}. `;

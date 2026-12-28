@@ -13,7 +13,7 @@
 import type { SessionRecord, Task } from '../types.js';
 import type { OrgThread, ThreadSnoozed, ThreadWriter } from './threads-model.js';
 import { defaultNodes, unsettle } from './thread-snooze-times.js';
-import { defaultWaitMs, defaultWaitOf, firstWait, waitsUntimed } from './thread-wait-time.js';
+import { DEFAULT_WAIT_MS, defaultWaitOf, firstWait, waitsUntimed } from './thread-wait-time.js';
 
 const AGAIN_MS = 60_000;
 /** A default that is due while its task is parked with no clock is looked at again after this. */
@@ -38,7 +38,7 @@ export function settledWaits(waits: ReadonlyArray<{ id: string; s: ThreadSnoozed
   // The clock it had taken wakes its session now: the step gives it its next one (thread-snooze-wake.ts goOn).
   const live = waits.filter((w) => !(w.s.clock && Date.parse(w.s.until) <= nowMs));
   if (!live.length) return out;
-  const own = (w: { s: ThreadSnoozed }): number => (w.s.clock ? nowMs + defaultWaitMs(w.s.byDefault ?? 1) : Date.parse(w.s.until));
+  const own = (w: { s: ThreadSnoozed }): number => (w.s.clock ? nowMs + DEFAULT_WAIT_MS : Date.parse(w.s.until));
   const first = Math.min(...live.map(own));
   const until = park === null && first <= nowMs ? nowMs + PARKED_AGAIN_MS : first;
   for (const w of live) put(w, new Date(until).toISOString(), false);

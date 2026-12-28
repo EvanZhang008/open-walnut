@@ -17,9 +17,10 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-goes-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
+import { GOES_ON_AFTER_MS } from '../../src/core/org/thread-goes-on.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { requestsOf } from '../../src/core/org/thread-requests.js'
-import { cliStarts, cliTakes, flow, noticeTurnEnds, of, opensHisChat, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliStarts, cliTakes, flow, noticeTurnEnds, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000905e5'
 const NOTICE = '<task-notification><task-id>b9e0</task-id><status>completed</status></task-notification>'
@@ -37,7 +38,8 @@ async function asked(question: string, reply: string): Promise<string> {
   const id = await opensHisChat(question.slice(0, 24))
   await questionAfter(await turnEnds(rows, `${reply}\n\n<walnut-card thread="${id}" state="done" latest="Answered"/>`))
   await vi.waitFor(async () => { await settled(); expect((await acts(id)).map(([text]) => text)).toEqual([reply]) }, { timeout: 20_000, interval: 500 })
-  await readTime(reply)
+  // His next words come once the answer can have been on his screen.
+  await new Promise((r) => setTimeout(r, GOES_ON_AFTER_MS + 500))
   return id
 }
 

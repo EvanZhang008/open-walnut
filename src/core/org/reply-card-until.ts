@@ -9,7 +9,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { parseSnoozeUntil, type ThreadsFile } from './threads-model.js';
 import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
-import { defaultWaitWords, waitRuns, withWaitTime } from './thread-wait-time.js';
+import { DEFAULT_WAIT_WORDS, waitRuns, withWaitTime } from './thread-wait-time.js';
 
 /** Why the store would refuse `until`, counted from `at` (passed, over a year), or null. Pure. */
 export function untilError(until: string, at: string): unknown {
@@ -45,14 +45,13 @@ export async function writeUntil(taskId: string, cards: readonly CardTag[], spok
       const kept = t.snoozed?.at === before.threads.find((x) => x.id === c.thread)?.snoozed?.at;
       // None runs: the line changed nothing on a thread that waited with no time, or an answer of this turn, filed after the line's write, ended the one it set.
       const ran = waitRuns(t, Date.parse(now));
-      // Words for him on it are something new, so its default is the first one again.
-      const timed = withWaitTime(t, by, now, { fresh: !!c.aside });
+      const timed = withWaitTime(t, by, now);
       if (timed !== t) {
-        await putDefaultWaits(taskId, (x) => (x.id === c.thread ? withWaitTime(x, by, now, { fresh: !!c.aside }).snoozed : undefined));
+        await putDefaultWaits(taskId, (x) => (x.id === c.thread ? withWaitTime(x, by, now).snoozed : undefined));
         t = timed;
       } else if (!ran) continue; // Closed, moved, or no wait of the session's.
       if (wrong) told.push(refusal.until(c, wrong, t.snoozed!.until));
-      else if ((!ran || !kept) && t.snoozed!.byDefault) told.push(refusal.noUntil(c, defaultWaitWords(t.snoozed!.byDefault)));
+      else if ((!ran || !kept) && t.snoozed!.byDefault) told.push(refusal.noUntil(c, DEFAULT_WAIT_WORDS));
     } catch (err) {
       told.push(refusal.until(c, err));
     }

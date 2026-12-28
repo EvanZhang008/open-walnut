@@ -108,7 +108,7 @@ describe('Walnut\'s own faults, apart from the caller\'s side', () => {
   // same_ask") and thread_update on "new error code: disk_full", judged under the rule before this one.
   it('the thread watches that failed on designed refusals and a full disk pass, from the answers the routes give', () => {
     const shapes: Array<[number, string, number]> = [
-      [409, 'same_ask', 4], [409, 'user_kind', 9], [400, 'bad_input', 8], [409, 'other_open_asks', 7],
+      [409, 'same_ask', 4], [409, 'user_kind', 9], [400, 'bad_input', 8], [409, 'no_answer', 7],
       [409, 'returned_ask', 6], [409, 'same_subject', 4], [404, 'no_thread', 1], [507, 'disk_full', 1],
     ]
     calls('thread_update', 'ok', 160)

@@ -110,13 +110,12 @@ describe('a task listed on two threads of its lead', () => {
   });
 
   it('the count of a pass answers over its route, ids and counts only', async () => {
-    const asked = await fetch(`${root}/api/v1/thread-note-count?every=1`);
+    const asked = await fetch(`${root}/api/v1/thread-note-count`);
     expect(asked.status).toBe(200);
-    const body = await asked.json() as { reasons: string[]; nodes: Array<{ named: Record<string, number> }> };
-    expect(body.reasons).toEqual(['wip']);
-    for (const n of body.nodes) expect(Object.keys(n.named).sort()).toEqual(['lines', 'overdue']);
-    const totals = await (await fetch(`${root}/api/v1/thread-note-count?every=1&totals=1`)).json() as Record<string, unknown>;
-    expect(Object.keys(totals).sort()).toEqual(['at', 'reasons', 'totals']);
+    const body = await asked.json() as { nodes: Array<{ named: Record<string, number> }> };
+    for (const n of body.nodes) expect(Object.keys(n.named).sort()).toEqual(['overdue']);
+    const totals = await (await fetch(`${root}/api/v1/thread-note-count?totals=1`)).json() as Record<string, unknown>;
+    expect(Object.keys(totals).sort()).toEqual(['at', 'totals']);
     expect((await fetch(`${root}/api/v1/thread-note-count?at=soon`)).status).toBe(400);
   });
 });

@@ -129,11 +129,11 @@ describe('told once', () => {
   })
 
   it('a line that was written, with something to tell of it, only rides: never "not written" on its thread\'s row, never answered as refused', async () => {
-    const notices = [refusal.noUntil(card({ state: 'waiting' }), 'at most 4 h'), refusal.shortUntil(card({ thread: SHED, state: 'waiting', until: '1m' }), 'at least 5 minutes')]
+    const notices = [refusal.noUntil(card({ state: 'waiting' }), 'at most 24 h'), refusal.shortUntil(card({ thread: SHED, state: 'waiting', until: '1m' }), 'at least 5 minutes')]
     const wrong = refusal.until(card({ state: 'waiting', until: 'soon' }), new Error('not a time'))
     const told = await tellRefusals({ taskId: TASK, sessionId: SID, turnEnd: END, refusals: notices })
     expect(told.map((r) => r.told)).toContain(true)
-    expect(pendingRiding(SID)?.text).toContain('you are woken in at most 4 h')
+    expect(pendingRiding(SID)?.text).toContain('you are woken in at most 24 h')
     expect(refusedRowsFor(TASK, SID).size).toBe(0)
     const answers = lineAnswers([...notices, wrong])
     expect(answers.refused.map((r) => r.reason)).toEqual([wrong.reason])

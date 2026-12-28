@@ -398,7 +398,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     const { handedAsksOf, handedAskQuestion } = await import('../handed-asks.js');
     const handed = handedAskQuestion(await handedAsksOf(taskId));
     // After a turn its own trigger or clock opened: the wait its lead already knows (org/own-turns.ts).
-    const sameWait = (await import('../org/own-turns.js')).sameWaitQuestion(taskId);
+    const { sameWaitQuestion, withSameWait } = await import('../org/own-turns.js'), sameWait = sameWaitQuestion(taskId);
     const prompt = buildStatusPrompt(FOR_USER_PROMPT, task.title, lang ? uiLanguageName(lang) : undefined) + sameAsk + handed + sameWait + owed.block + threads.block;
     // A native session is asked a side question, which never enters its conversation (askSideQuestion).
     const sideOnly = !!sessionRunner.findSessionByClaudeId(sessionId);
@@ -413,6 +413,7 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
     }
     if (owed.listed.length) await applyOwedAnswer(taskId, owed.listed, answer);
     let read = readStatusReport(answer);
+    if (read) read = withSameWait(taskId, read, task.status_report);
     // What the session is told once its report is stored (ask-repeat.ts: an ask he answered, left out when asked again).
     let afterStore: (() => Promise<void>) | undefined;
     if (read) {

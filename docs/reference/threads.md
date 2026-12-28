@@ -811,41 +811,14 @@ The doors below are not behind that switch and stay, for the API and for session
   `thread-branch-v1` (`THREAD_BRANCH_CAP`) in its config's `sendCapabilities`. A session branches out
   from a point with thread_create `branch_of`.
 
-## One matter, one thread, by its object (`threads_one_matter_open`, 2026-12-08)
+## An answer older than his message (`threads_one_matter_open`, 2026-12-08)
 
-Agents kept opening a new thread for a matter already open (design note 28: a trigger's thread about
-a code review beside an agent's open thread on the same review, then made its sub-thread). The
-object a thread is about is what its words name exactly (`thread-one-object.ts`): its `ref` when
-that is a link, letter id or key (a task id or a mail's subject is no object of its own), the links
-(query kept, fragment dropped), letter ids (`lt-...`) and ticket keys (`ABC-1234`, never `AES-256`
-or `CVE-2024-1234`) of its title, and its first post's object when that post names only one. What
-the new open is ABOUT is matched against what an open thread NAMES (up to three objects; a digest
-naming more takes none). On his data copy of 12-08, joining on every link of both sides matched 16
-opens, 5 of them on one node by one shared link; this rule matches 3, the repeat that showed the
-bug among them, all three decisions opened beside an answered thread.
-
-- **Open.** An agent's, cron job's or trigger's `thread_create` whose object an open thread of the
-  node names opens nothing (`thread-one-object-join.ts joinOnObject`, before any other check). An
-  update or a result is written on that thread: its summary (or with none its first post) is the
-  node's update there, its state with it, and the route answers 200 with `joined: {into, object,
-  words}` and the thread (the `thread_create` op's receipt says so; a `branch_of` is not applied).
-  A decision (an open in needs) opens its own card. An open that says why it stands apart
-  (`separate_reason`) opens as before. A thread waiting on his decision, or holding a letter or a
-  topic, takes nothing (an update would stand in its card's place): beside one, the open goes on as
-  before. A thread closed or moved between the read and the write takes nothing either (checked
-  under the lock). His own opens are never joined.
-- **Old answers.** A reply written over a minute before his message is never filed as its answer
-  (`thread-answer-write.ts answerPredates`, inside `fileAnswer`, the one rule every answer write
-  passes): his message reads as unanswered until a reply after it. A letter's answer is dated by its
-  letter and is exempt. The data copy held one such answer (a reply of 12-03 under a follow-up of
-  12-07); what is already stored stays.
-- **Other doors.** A card line opening a new decision (`reply-card-decision.ts`) supersedes its own
-  thread on purpose, and Walnut's own letter and topic threads are no agent's opens: none of them is
-  joined.
-- **Not done.** Words that only resemble an open thread's are still the node's to see;
-  the 12-03 answer already stored is not moved; a reply the old-answer rule
-  keeps off his message is not logged; the first post of a joined open is not kept (only its
-  summary).
+A reply written over a minute before his message is never filed as its answer (`thread-answer-write.ts
+answerPredates`, inside `fileAnswer`, the one rule every answer write passes): his message reads as
+unanswered until a reply after it. A letter's answer is dated by its letter and is exempt. What is
+already stored stays. Until 2026-12-27 the same switch also wrote an agent's new thread on an open one that
+named the same link or ticket; two matters can name one link, so a new thread now opens as asked, and
+its answer lists the task's other open threads.
 
 ## Threads in search (`threads_search`, 2026-12-09)
 
@@ -1283,7 +1256,7 @@ words (working, waiting, update, answered, needs, and done with `words`) are sti
 `summary` (240 characters), `title` (an untitled thread) and `seen="yes"` (he reacted to the earlier
 answer) ride it under the same conditions that question's lines have. What he types in the chat reads nothing by itself;
 `seen="yes"` makes his chat message of this turn on that thread a receipt for the last answer before it, that one alone,
-when he had time to read it (`thread-goes-on.ts`, 2026-12-25): the answer is replied to, and the
+when it was there 30 seconds or more before he wrote, one time for every length (`thread-goes-on.ts` `GOES_ON_AFTER_MS`, 2026-12-27): the answer is replied to, and the
 card stays open for the new one. A decision that waits there, the thread's own or the task's, is a message of its own: it is
 neither read nor answered by it and holds back no other (2026-12-26); only when it was the last thing said and nothing else is left to read is the mark refused (`decides`). Left off, the session is told once why. `merge="th-..."` alone joins
 the thread to that open one; `state="done"` may ride it when the reply answers his question
@@ -1492,8 +1465,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   (`askedAgainWhole`); where the line names the decision itself (`namesDecision`: its question, or decision="same"), its words
   alone, for they are the decision's new words and two drafts never stand together. A line whose words ask him something may ask another decision with these choices: the
   older question, words and what its choices lead to then stand below as text, and no button says them.
-  A line's question is its `ask=`, else the bold question its words put to him (never "You asked: ..."), else its
-  `latest`, which is the card's newest line and names no question (`src/lib/card-question.ts`, one rule for the turn's
+  A line's question is its `ask=` and nothing else: its words are never searched for one (2026-12-27). With none the
+  card is headed by its `latest`, which names no question (`src/lib/card-question.ts`, one rule for the turn's
   end and the web's chat card).
   Known limits: two questions of one turn with the same choices, the second with no `ask=`, read as one; asked again in other words in a later turn, with nothing of his in between, the new asking replaces the fuller one.
 - **No thread bookkeeping in his chat.** Whatever a session writes after a hook sends its turn back
@@ -1853,30 +1826,22 @@ question of his is filed like any other message; no merge of a thread his questi
 reply, one card", `mergeOneReply`, is gone); and no prompt sentence, status question or hint treats
 a question's thread apart. What it brought and every node keeps:
 
-- **One predicate, by form** (`src/core/org/thread-question.ts` `asksQuestion`, no model): a question
-  mark; why, how, what, which or who wherever it stands, unless the word before makes it part of a
-  statement ("that is how it works"); when or where before an auxiliary and an auxiliary before its
-  subject at a clause start; a few auxiliary forms anywhere ("is there a way", "can we"); a closing
-  "right" or "correct" that is no agreement; or a Chinese question form; and at least 3 words or 4
-  CJK characters; never a plain reaction. It leans towards yes. Measured on a week of real chat
-  messages (2026-11-25): about 6 in 10 read as a question. Its readers now: the carry of his words
-  below, and the settle's read of a summary's last sentence (`thread-settle.ts`).
 - **His words about a thread go with it** (`carryHisWords` in `threads-model.ts`, called by the
   store's close and merge). When a node closes a thread, or merges into it, quoting words of his
   (`user_words`) that sit in a message filed on another open thread of that node, the message moves
   under the thread it speaks of: with its whole thread when it is alone there, else alone. The thread it leaves stays as it was. Only a
-  message that asks nothing moves; one that also asks something keeps its thread, where that
-  question is answered (2026-11-26, a trial with a real session, 7 runs of 7: "that first one is
+  message the agent quotes whole moves; one that says more keeps its thread, where the rest is
+  answered (2026-12-27: code read whether it asked something) (2026-11-26, a trial with a real session, 7 runs of 7: "that first one is
   done, close it" closed the right thread and stayed behind as a card of its own telling him so,
   waiting for his Acknowledge). Guard: `tests/core/org/thread-close-words.test.ts` reads the store
   and fails on a write that takes `user_words` without carrying them.
 - **Merging** (`mergeThreads`, every merge goes through it): a thread his question opened
-  (`ownQuestionOf`, its first message) merges like any thread (until 2026-12-19, one still waiting
+  merges like any thread (until 2026-12-19, one still waiting
   for its answer was refused `own_question`). When the reply that carries the merge answers his
   question (`mergedState`: a card line of the reply that ends the turn his question came in,
   `ReplyTurn`: his messages to that session after what its last ended turn read, up to this turn's
-  end; a question of an earlier turn with no answer is not this reply's), the target reads answered,
-  a decision waiting on him stays needs, and a question answered before leaves the target's state as
+  end; a question of an earlier turn with no answer is not this reply's), a target put aside reads answered,
+  any other keeps its state, and a question answered before leaves the target's state as
   it was (`mergedState`). His own words asking to combine them (`user_words` quoting a message of
   his on that node's threads, `askedToCombine`) still let his words join a card waiting on his
   decision (`joinRefusal`, under "His own messages" below).
@@ -1925,8 +1890,7 @@ a question's thread apart. What it brought and every node keeps:
   tapped an option on the report's ask, the answer reached the chat as `Answer to "<ask>": <label>`
   naming no thread, the quoted ask's question mark made it "his own question", and it opened a
   second card no merge could take while the letter stayed open). The frame is read where it is
-  written (`user-status.ts` `parseCardAnswer` beside `askAnswerText`); `asksQuestion` is false for
-  it whatever the ask or his words say. Such an answer finds its thread
+  written (`user-status.ts` `parseCardAnswer` beside `askAnswerText`). Such an answer finds its thread
   by what it says (`card-answer-thread.ts`): first the thread that asks the quoted question in the
   same content words, whatever he answered; failing that, the one whose own option he picked (its
   letter's or its needs choices) AND that asks the same question with less or more detail. An
@@ -3015,8 +2979,7 @@ The node already hears that task's news where it belongs: its subtask notice and
 worker's leader), or the reply to its request (a task it sent work to). Walnut's own closes take a
 thread whose tasks completed (`thread-ended.ts`, and `thread-follow.ts` with
 `threads_complete_task_closes`). What still names a thread in the thread reminder is
-the thread's own state: a word of his with no answer, a wip nobody works on (`NOTE_REASONS` in
-`thread-recheck.ts`, each of whose rules reads the thread, never a listed task's progress).
+the thread's own state: a word of his with no answer (`thread-recheck.ts`, which reads the thread, never a listed task's progress).
 The id is in `RETIRED_THREADS_EXPERIMENTS`; a stored `endedTold` mark or a change snapshot's `ends`
 stamp from an older version is left as it is and read by nothing.
 Test: `tests/e2e/thread-listed-task-quiet.test.ts`.
@@ -3059,8 +3022,7 @@ unread stayed under Waiting with nobody told.
   again after 10 minutes, with the same note and id: the queue takes an id once); a new snooze has none.
   Several due for one session are one note. It wakes a parked task for one turn: when that turn changed nothing on
   the task, its park comes back with the clock it had (`task-wait-resume.ts`), unless that clock is the same time. The reply reminder counts from that wake, so none follows on its heels.
-- **No crowd**: a step starts at most 5 sessions, the longest due first; the rest a minute later. A snooze a
-  session sets lasts at least 5 minutes, and its receipt says so when it asked for less; his own lasts what he says.
+- **No crowd**: a step starts at most 5 sessions, the longest due first; the rest a minute later.
 - **The card after**: the woken session's next write places it (a result or a question brings it to him,
   a new snooze starts over). When no session can go on, the card says so in a message of its own, unread, with what it said before still on it,
   so it stands with his other ended snoozes and never stays put aside unknown to anyone.
@@ -3076,16 +3038,16 @@ unread stayed under Waiting with nobody told.
   (`reply-card-until.ts`), on another task's thread too. "4h" counts from the turn's end. A time the store
   refuses (passed, over a year) is told to the session, and the thread gets the default.
 - **A session's wait always has a time** (`thread-wait-time.ts`): a thread a session writes as snoozed (`pending`),
-  by whatever door, keeps the time that runs, else ends in 4 hours, and the receipt says so (a card line's once a
-  session). Such a time is a default (`snoozed.byDefault`, how many in a row). It goes on: its wake leaves the next
-  one on the thread, 12 hours, then 24, 3 days and a week each, so a session with nothing new writes nothing, and one that said nothing
-  of the thread forgets nothing. The wake of a time a session chose leaves the first one (4 hours) on a thread
-  that still waits; the end of his own snooze leaves none, for the card is his then. It is 4 again once he wrote or there are words for him. Whatever else leaves a thread waiting with none (one from before this rule, his Acknowledge of the news on it), the step
-  of the snoozes finds and gives 4 hours (`waitsUntimed`), and each pass looks again at one whose session could not be woken.
+  by whatever door, keeps the time that runs, else ends in 24 hours, and the receipt says so (a card line's once a
+  session). Such a time is a default (`snoozed.byDefault`),
+  one fixed time (`DEFAULT_WAIT_HOURS`; 4, 12, 24, 72 and 168 hours by turns until 2026-12-27). It goes on: its wake leaves the next one on the thread, so a session
+  with nothing new writes nothing, and one that said nothing of the thread forgets nothing. The wake of a time a session chose leaves one
+  on a thread that still waits; the end of his own snooze leaves none, for the card is his then. Whatever else leaves a thread waiting with none (one from before this rule, his Acknowledge of the news on it), the step
+  of the snoozes finds and gives 24 hours (`waitsUntimed`), and each pass looks again at one whose session could not be woken.
   A wip line after its own snoozed line ends that wait.
 - **A default wakes nothing that has its own clock** (`thread-wait-settle.ts`): the defaults of one session end
   together, at the earliest of them: one wake looks at them all, none waits past its time, and the session is told
-  "in at most 4 h". While its task is parked they take the time the task
+  "in at most 24 h". While its task is parked they take the time the task
   comes back by (`snoozed.clock`), wake nobody, go on after it, and the park stays; a task parked on a trigger alone
   hears nothing of them. For a task that is complete or that he stopped a default ends in silence: no message to
   him, no other task woken; when the session failed or is gone the card says so. A time a session chose keeps the rules above.
@@ -3108,28 +3070,16 @@ front of him. Words that only tell how the work goes are no answer. It is due ha
 message handed to a task waits while that task works, and from when it stopped (the pass writes a hand-off's
 settle itself, `settleHandedHolds`, so it never waits for the card to be opened).
 
-**Each message once** (`untold`, for every reason of the note; `named` on the thread's mark): it is named again only
-when it went to a task after that and the task stopped or came back. A thread with nothing of his waiting is named once
-until he writes on it (`remindedAlready`). What the agent writes is no news here: 2026-12-26 one
+**Each message once** (`named` on the thread's mark): it is named again only
+when it went to a task after that and the task stopped or came back. What the agent writes is no news here: 2026-12-26 one
 thread was rewritten four times in 50 minutes, each answer to a reminder making the next one. A send that was
 not confirmed is tried again. Test: `tests/core/org/thread-reminder-once.test.ts` replays that day.
 
-### A wip nobody works on (2026-12-25)
+### A wip nobody works on (2026-12-25, a line of the list since 2026-12-27)
 
-He reads WIP as "wait for it". So a thread, or a request of one, whose agent last said wip (`status5Of`) and on
-which nobody works any more is told to its session: go on, write it done with the result, or snooze it to a time
-(`thread-wip-left.ts`, the reason `wip` of `NOTE_REASONS`; on with `threads_conversation_status`).
-
-- **Nobody works**: not the task that holds it, no task listed on it, and no task below either (`atWorkOrAbove`).
-  A task works while its status is Working, and also while it asks him something but its own background command,
-  subagent or watched build still runs, or while an armed trigger will wake it (`wakingTriggers`: not one that did its one job, a watch of his
-  own answer, or a watch of its own work with none in flight).
-- **When**: a minute after the session's turn at the earliest, for Walnut's own question at the turn's end may
-  still write the thread, and never during a turn.
-- **Once** (`wipTold`): the rule above, shared with the reminder of a message with no answer. While he waits on a message
-  the agent wrote nothing after, that reminder names the thread, not this one.
-- **Never beside the overdue reminder**: a message of his with no word under it is that one's, and "on it" words
-  one of the two named are not named by the other.
+He reads WIP as "wait for it". The list of its threads that a session gets every so many turns (`threads-held.ts`) says so
+over the ones that read WIP: go on with each, or say it done or snoozed. Until 2026-12-27 a reminder of its own
+started a turn for it; a job outside Walnut (a call, an order) read as nobody at work.
 
 ### threads_seen_check (removed)
 

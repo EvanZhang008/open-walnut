@@ -36,7 +36,7 @@ import { ownPlaces, writeAlso } from './thread-requests-also.js';
 import { carrierOf, placedOn } from './turn-words.js';
 import { untilError } from './reply-card-until.js';
 import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
-import { defaultWaitWords, waitNote } from './thread-wait-time.js';
+import { DEFAULT_WAIT_WORDS, waitNote } from './thread-wait-time.js';
 import type { Task } from '../types.js';
 
 /**
@@ -189,7 +189,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after], opts.op, t.replyAt);
         if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));
-        else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, defaultWaitWords(after.snoozed!.byDefault!)));
+        else if (waitNote(after, patch, by)) refuse(refusal.noUntil(c, DEFAULT_WAIT_WORDS));
         const raised = snoozeRaisedNote(after, patch.snooze, by);
         if (raised) refuse(refusal.shortUntil(c, raised));
         const his = hisSnoozeNote(after, patch.snooze, by);
