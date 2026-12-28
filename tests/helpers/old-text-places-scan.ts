@@ -43,6 +43,8 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
   const isThread = (t: ts.Type | undefined): boolean => has(t, 'title', 'state') || has(t, 'replyAt') || has(t, 'replyKey')
   /** The field `n` names was declared on a thread, in a type picked from one too. */
   const ofThread = (n: ts.Node): boolean => !!checker.getSymbolAtLocation(n)?.declarations?.some((d) => ts.isPropertySignature(d) && !ts.isTypeLiteralNode(d.parent) && isThread(checker.getTypeAtLocation(d.parent)))
+  /** What a write is asked to put (ThreadPatch) is no stored card: a door that looks at it reads none. */
+  const isAsked = (t: ts.Type | undefined): boolean => has(t, 'user_words')
   const isSummary = (name: string): boolean => name === 'reply' || name === 'replyWhole'
   const isText = (n: ts.Node): boolean => !!(checker.getNonNullableType(checker.getTypeAtLocation(n)).flags & ts.TypeFlags.StringLike)
   for (const sf of program.getSourceFiles()) {
@@ -62,11 +64,11 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
         // Handed on whole, or spread: whoever gets it reads its text.
         else if (name === 'answer' && ((ts.isCallExpression(n.parent) && n.parent.expression !== n) || ts.isSpreadAssignment(n.parent)) && isAnswer(checker.getTypeAtLocation(n))) add('answer_read', n)
         if (name === 'text' && !written && (isAnswer(on()) || (/\banswer[?!]*$/.test(n.expression.getText(sf)) && has(on(), 'at')))) add('answer_read', n)
-        if (isSummary(name) && (isThread(on()) || ofThread(n.name)) && isText(n)) add(written ? 'summary_written' : 'summary_read', n)
+        if (isSummary(name) && (isThread(on()) || ofThread(n.name)) && (written || !isAsked(on())) && isText(n)) add(written ? 'summary_written' : 'summary_read', n)
       } else if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && NAMES.has((n.propertyName ?? n.name).getText(sf))) {
         const name = (n.propertyName ?? n.name).getText(sf), on = checker.getTypeAtLocation(n.parent)
         if (name === 'text' && isAnswer(on)) add('answer_read', n)
-        if (isSummary(name) && isThread(on)) add('summary_read', n)
+        if (isSummary(name) && isThread(on) && !isAsked(on)) add('summary_read', n)
       } else if (ts.isCallExpression(n)) {
         const place = READERS.get(n.expression.getText(sf).split('.').pop()!)
         if (place) add(place, n)
