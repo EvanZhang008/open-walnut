@@ -50,7 +50,7 @@ extension VoicePanelStatus {
         case .sending: "Getting your words"
         case .working: "It reads the answer when it is ready."
         case .needsAnswer: "Open Walnut to answer."
-        case .speaking: "Talk over it to stop it."
+        case .speaking: "Listening too. Talk to stop it."
         case .paused: "Open Walnut to talk."
         case .stopped: "Open Walnut to go on."
         }

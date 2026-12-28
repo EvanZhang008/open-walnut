@@ -37,6 +37,13 @@ final class VoiceLiveActivity: VoiceCard {
         guard status != self.status else { return }
         self.status = status
         refresh()
+        // Told and drawn are two things: iOS draws the card when it likes, later on a dimmed lock screen.
+        let asked = Date(), inFront = WorkCardController.isInFront()
+        enqueue {
+            AppLog.info("voice-mode", "the card was told", [
+                "status": status.rawValue, "ms": String(Int(Date().timeIntervalSince(asked) * 1000)), "inFront": String(inFront),
+            ])
+        }
     }
 
     func end() {

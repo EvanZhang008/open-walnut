@@ -336,6 +336,26 @@ final class VoiceDuplexTests: XCTestCase {
 
     // MARK: - Where the voice is, on screen and in what is reported
 
+    /// The walk of 2026-12-28 showed "ange, run the tests" and "sts and report back" at the front.
+    func testTheWindowShowsWholeWords() {
+        let text = "Done. On your own computer I would make the change, run the tests and report back with a summary of it"
+        let words = Set(text.split(separator: " ").map(String.init))
+        for word in text.split(separator: " ") {
+            let r = VoiceReading(id: "r", text: text, spoken: NSRange(word.startIndex..<word.endIndex, in: text))
+            let w = r.window(back: 30, ahead: 25)
+            for shown in (w.said + w.saying + w.toSay).split(separator: " ") {
+                XCTAssertTrue(words.contains(String(shown)), "half a word at \(r.spoken.location): \(shown)")
+            }
+            XCTAssertEqual(w.saying, String(word))
+            XCTAssertLessThanOrEqual((w.said as NSString).length, 30)
+        }
+        // Chinese has no spaces: it still goes back as far as it may.
+        let chinese = String(repeating: "\u{6211}\u{770B}", count: 40)
+        let w = VoiceReading(id: "c", text: chinese, spoken: NSRange(location: 60, length: 2)).window(back: 30, ahead: 20)
+        XCTAssertEqual((w.said as NSString).length, 30)
+        XCTAssertEqual((w.toSay as NSString).length, 18)
+    }
+
     func testTheWindowNeverSplitsAnEmojiOrAChineseCharacter() {
         let text = "Done \u{1F44D}\u{1F3FD} now.\n\u{6211}\u{770B}\u{8FC7}\u{4E86}"
         let ns = text as NSString

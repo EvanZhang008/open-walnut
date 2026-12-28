@@ -368,7 +368,7 @@ extension SpeechOutput: AVSpeechSynthesizerDelegate {
 extension VoiceReading {
     /// What the voice box shows while an answer is read: the sentence being said
     /// (from its start, at most `back` characters before the word), the word being
-    /// said, and what comes after it (at most `ahead` characters).
+    /// said, and what comes after it (at most `ahead` characters). Both ends are whole words.
     struct Window: Equatable {
         let said: String
         let saying: String
@@ -382,6 +382,16 @@ extension VoiceReading {
         // an emoji or a surrogate pair is never split.
         func startOf(_ i: Int) -> Int { i >= ns.length ? ns.length : ns.rangeOfComposedCharacterSequence(at: i).location }
         func endOf(_ i: Int) -> Int { i <= 0 ? 0 : NSMaxRange(ns.rangeOfComposedCharacterSequence(at: min(i, ns.length) - 1)) }
+        // The characters on both sides of `i` are one word, or a word and its comma. Chinese and Japanese
+        // write no spaces: any character there starts a word.
+        func joined(_ i: Int) -> Bool {
+            guard i > 0, i < ns.length else { return false }
+            return [i - 1, i].allSatisfy { at in
+                ns.substring(with: ns.rangeOfComposedCharacterSequence(at: at)).unicodeScalars.allSatisfy {
+                    !CharacterSet.whitespacesAndNewlines.contains($0) && !(0x2E80...0xFFEF).contains($0.value)
+                }
+            }
+        }
         let location = startOf(min(spoken.location, ns.length))
         let end = max(location, endOf(min(ns.length, spoken.location + spoken.length)))
         // Back to where the current sentence starts, within `back`, a character at a time.
@@ -393,12 +403,15 @@ extension VoiceReading {
             if ns.substring(with: previous).unicodeScalars.contains(where: ends.contains) { break }
             start = previous.location
         }
+        // Cut short of the sentence's start: from a whole word on, never "ange, run the tests".
+        if start <= floor { while start < location, joined(start) { start = endOf(start + 1) } }
         while start < location, ns.substring(with: ns.rangeOfComposedCharacterSequence(at: start))
             .unicodeScalars.allSatisfy(CharacterSet.whitespaces.contains) {
             start = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: start))
         }
         start = startOf(start)
-        let aheadEnd = max(end, endOf(min(ns.length, end + ahead)))
+        var aheadEnd = max(end, endOf(min(ns.length, end + ahead)))
+        while aheadEnd > end, joined(aheadEnd) { aheadEnd = startOf(aheadEnd - 1) }
         func piece(_ from: Int, _ to: Int) -> String {
             to > from ? ns.substring(with: NSRange(location: from, length: to - from)) : ""
         }

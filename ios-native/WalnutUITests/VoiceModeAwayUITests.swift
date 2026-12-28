@@ -113,9 +113,10 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         let strip = element(app, "voicePanel.strip")
         let band = { [app = app!] in app.navigationBars.allElementsBoundByIndex.last!.frame.maxY...(strip.frame.minY - 8) }
         let last = element(app, "task.delete")
-        XCTAssertTrue(scrollList(app, last, band: band) { distanceIntoBand($0, band()) }, "the panel's last row does not come up over the strip")
+        // Beside the rows, which are menus.
+        XCTAssertTrue(scrollList(app, last, band: band, x: 8) { distanceIntoBand($0, band()) }, "the panel's last row does not come up over the strip")
         attach(app, "\(look)-task-last-row")
-        XCTAssertTrue(scrollList(app, project, up: true, band: band) { distanceIntoBand($0, band()) }, "no way back up to the project")
+        XCTAssertTrue(scrollList(app, project, up: true, band: band, x: 8) { distanceIntoBand($0, band()) }, "no way back up to the project")
         project.tap()
         let search = element(app, "task.project.search")
         XCTAssertTrue(search.waitForExistence(timeout: 10), "no project picker")
@@ -208,10 +209,13 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         app.activate()
         listen(timeout: 90)
         lock()
+        print("CARD locked and lit \(ISO8601DateFormatter().string(from: Date()))")
         XCTAssertTrue(onThePhone("Listening").waitForExistence(timeout: 10), "the lock screen does not say it listens")
+        print("CARD says Listening \(ISO8601DateFormatter().string(from: Date()))")
         shotOfThePhone("lock-1-listening")
         XCTAssertTrue(onThePhone("Speaking").waitForExistence(timeout: 25), "the answer was not read with the phone locked")
         shotOfThePhone("lock-2-reads-the-answer")
+        printWhatTheCardWasTold()
         turnOffOnTheCard("lock-3")
     }
 
@@ -251,6 +255,18 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         XCTAssertTrue(element(app, "chat.voiceMode").waitForExistence(timeout: 15), "voice mode is still on")
         XCTAssertFalse(status.exists)
         attach(app, "\(name)-back-off")
+    }
+
+    /// When Walnut told the card each thing, beside when the lock screen shows it: from its log, which stays on
+    /// the disk while Walnut is behind.
+    private func printWhatTheCardWasTold() {
+        let apps = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
+        let files = FileManager.default.enumerator(at: apps, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        for file in files where file.pathExtension == "jsonl" {
+            for line in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n") where line.contains("the card was told") {
+                print("CARD \(line)")
+            }
+        }
     }
 
     /// Locked, and its screen lit.
