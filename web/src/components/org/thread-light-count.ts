@@ -32,7 +32,8 @@ export function useAsksOn(t: OrgThread): SweepAsks {
 
 /**
  * The card is one answer of one Request: its Reply is that answer's own, so the card's foot has no "Reply to thread..." and its menu
- * has it. As he came to it: his press on that answer brings nothing.
+ * has it. As he came to it: no press of his brings the key or takes it (2026-12-28: he acknowledged one of two, the key went, and an
+ * empty row stood in its place); one more answer than he came to brings it.
  */
 export function useOneAnswer(t: OrgThread, boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open' | 'earlier'>): boolean {
   const { requests, asks } = useMemo(() => {
@@ -40,6 +41,6 @@ export function useOneAnswer(t: OrgThread, boxes: Pick<CardBoxes<OrgThreadMessag
     return { requests: new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => runOfBox(heads, b, homeOf(heads, t, b)))).size, asks: left.decide + left.read };
   }, [t, boxes]);
   const one = useRef<boolean | null>(null);
-  if (one.current === null || asks > 0 || requests > 1) one.current = requests === 1 && asks === 1;
+  if (one.current === null) one.current = requests === 1 && asks === 1; else if (asks > 1 || requests > 1) one.current = false;
   return one.current;
 }
