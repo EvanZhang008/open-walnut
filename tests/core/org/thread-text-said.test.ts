@@ -16,9 +16,14 @@ import { answerMark } from '../../../src/core/org/answer-mark.js'
 import { undoPress } from '../../../src/core/org/thread-ack-undo.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
 import { status5Of, type Status5Thread } from '../../../src/core/org/thread-status5.js'
+import { unrecordedOf } from '../../../src/core/org/thread-unrecorded.js'
+import { says, standsIn } from '../../../src/core/org/thread-text-stands.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
+import { groupThreads, threadsForHim } from '../../../src/core/org/thread-groups.js'
+import { hasThreadNews, hasUnreadReply } from '../../../src/core/org/thread-view.js'
+import { closedKept } from '../../../src/core/org/threads-model.js'
 import { patchThread, readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -85,14 +90,57 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(after.messages[mine.id]).toBe('acknowledged')
   })
 
-  it.each<[string, () => Raw]>([
-    ['his act on a later reply', () => ({ messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, READ)] })] })],
-    ['the word of the agent that a later one took its place', () => ({ messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, { acted: { at: at(41), how: 'done', in: at(40) } }), reply(12, 'B2', 40, NEWER)] })] })],
-  ])('one that reads as read by %s, with no mark of its own, is never stored read: it stays, named', async (_why, make) => {
+  it.each<[string, () => Raw, Raw, string]>([
+    ['his act on a later reply', () => ({ messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, READ)] })] }), { at: at(20), how: 'legacy' }, 'rule'],
+    ['the word of the agent that a later one took its place', () => ({ messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, { acted: { at: at(41), how: 'done', in: at(40) } }), reply(12, 'B2', 40, NEWER)] })] }), { at: at(41), how: 'done', in: at(40) }, 'newer'],
+  ])('one that reads as read by %s, with no mark of its own, is kept as read by that, never as an act of his', async (_why, make, acted, by) => {
     await put(card(1, make()))
-    const was = await stored(), { dry } = await run()
-    expect(dry.texts).toMatchObject({ put: { count: 0 }, left: { count: 1, why: { read_without_mark: 1 } } })
-    expect(await stored()).toEqual(was)
+    const before = await seen(), { wrote } = await run(), after = await seen(), mine = (await stored()).messages[0].replies.at(-1)
+    expect(wrote.texts).toMatchObject({ put: { count: 1 }, unread: 0, by: { [by]: 1 }, left: { count: 0 } })
+    expect([mine.text, mine.acted]).toEqual([OLD, acted])
+    expect([after.unread, after.thread, after.unanswered, after.messages[mine.id]]).toEqual([before.unread, before.thread, before.unanswered, 'acknowledged'])
+  })
+
+  const press = (more: Raw = {}): Raw => ({ ...his(5, 50, { text: 'ok', answer: answer(60, NEWER), ...more }), req: undefined, round: undefined, reactsTo: { req: 2 } })
+
+  it('one said under a press of his is of the Request he pressed on, under the message it can answer, and read as its box is', async () => {
+    await put(card(1, { messages: [his(1, 10, { replies: [reply(11, 'B1', 30, NEW, READ)] }), press({ readAt: at(70) }), { ...his(6, 80, { replies: [reply(13, 'B2', 85, 'The hose is in.', READ)] }), req: 2, round: 'B' }] }))
+    const before = await seen(), { wrote } = await run(), is = await stored(), after = await seen()
+    expect(wrote.texts).toMatchObject({ put: { count: 1 }, unread: 0, left: { count: 0 } })
+    expect(is.messages.map((m: Raw) => (m.replies ?? []).map((r: Raw) => [r.name, r.text, r.placed, r.acted?.how]))).toEqual([[['B1', NEW, true, 'ack'], ['B3', NEWER, undefined, 'legacy']], [], [['B2', 'The hose is in.', true, 'ack']]])
+    expect(is.messages[1].answerFiled).toBe(answerMark(is.messages[1].answer))
+    expect([after.unread, after.thread, after.unanswered]).toEqual([before.unread, before.thread, before.unanswered])
+    // The next write of the node files it no second time.
+    await patchThread(N, id(1), { title: 'The raised bed' } as never, BY)
+    expect((await stored()).messages.flatMap((m: Raw) => m.replies ?? []).filter((r: Raw) => r.text === NEWER)).toHaveLength(1)
+  })
+
+  it('one said under a press of his that the page says no status of, and counts nowhere, asks nothing of him after it either', async () => {
+    await put(card(1, { messages: [his(1, 10, { replies: [reply(11, 'B1', 30, NEW, READ)] }), press()] }))
+    const was = await seen(), silent = await run(), now = await seen()
+    expect(silent.wrote.texts).toMatchObject({ put: { count: 1, first: [{ by: 'no_status' }] }, unread: 0, by: { no_status: 1 } })
+    expect([now.unread, now.thread, now.unanswered]).toEqual([was.unread, was.thread, was.unanswered])
+  })
+
+  it.each<[string, Raw]>([
+    ['the agent that owns it, with its reason', { by: BY, why: 'Both beds are dug.' }], ['another agent', { by: 'task:bed-b', how: 'dropped' }], ['Walnut', { by: 'agent', settled: 'chat' }], ['a reaction of his elsewhere', { by: 'human', reacted: true }],
+  ])('one he has not read on a card closed by %s: the card stays closed, is done, and is in no count, then and after the next writes', async (who, by) => {
+    // Closed today: an old one with nothing kept for him is no longer in the list at all.
+    const shut = { at: new Date(Date.now() - 3600_000).toISOString(), how: 'acked', ...by }
+    await put(card(1, { closed: shut, opener: post(), messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW)] })] }), card(2, { title: 'Path', messages: [his(3, 10, { replies: [reply(12, 'D1', 20, NEW, READ)] })] }))
+    // Every count a page or a phone takes of the threads, the group it stands in, and what decides that it is kept.
+    const page = async () => {
+      const f = (await readThreads(N)).threads, t = f.find((x) => x.id === id(1))!
+      return { closed: f.map((x) => x.closed), counted: threadsForHim(f).some((x) => x.id === t.id), kept: closedKept(t), group: Object.entries(groupThreads([t])).filter(([, l]) => l.length).map(([g]) => g), left: [hasUnreadReply(t as never), hasThreadNews(t as never)], ...(({ thread, unread }) => ({ status: thread, unread }))(await seen()) }
+    }
+    const before = await page(), { wrote } = await run()
+    expect(wrote.texts).toMatchObject({ put: { count: 2 }, unread: 0, unread_closed: who.startsWith('a reaction') ? 0 : 1 })
+    expect(await page()).toEqual(before)
+    expect([before.closed.filter(Boolean).length, before.status, before.counted]).toEqual([1, 'done', false])
+    await patchThread(N, id(2), { title: 'The path' } as never, BY)
+    await patchThread(N, id(2), { reply: 'The path is laid.', state: 'answered' } as never, BY)
+    const after = await page()
+    expect({ ...after, closed: after.closed.map((c) => c?.at) }).toEqual({ ...before, closed: before.closed.map((c) => c?.at) })
   })
 
   it('one under a question that reads as waiting stays, named: the next write of the node files it as the answer it is, and the wait ends', async () => {
@@ -116,14 +164,14 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect((await stored()).messages[0]).toEqual({ ...his(1, 10, { answer: answer(20) }) })
   })
 
-  it('a closed card is counted apart; a text with no number, one under his answer to a letter and one under his press are named and stay', async () => {
-    const pressed = { ...his(5, 50, { answer: answer(60, NEWER) }), req: undefined, reactsTo: { req: 2 } }
+  it('a closed card is counted apart; a text with no number, one under his answer to a letter and one under a press on a Request that is elsewhere are named and stay', async () => {
+    const pressed = { ...his(5, 50, { answer: answer(60, NEWER) }), req: undefined, reactsTo: { req: 9 } }
     await put(card(1, { closed: { how: 'acked', at: at(100), by: 'human' }, messages: [his(1, 10, { answer: answer(20), replies: [reply(11, 'B1', 30, NEW, READ)] })] }))
     expect((await plan()).texts).toMatchObject({ put: { count: 1 }, open: 0, closed: 1 })
     await put(card(2, { messages: [his(1, 10, { via: 'letter', answer: answer(20) }), pressed] }), card(3, { messages: [{ ...his(7, 10, { answer: answer(20) }), req: undefined, round: undefined }] }))
     const was = [await stored(2), await stored(3)], { dry } = await run()
     expect(dry.texts!.put.count).toBe(0)
-    expect(dry.texts!.left.first.map(({ thread, under, why, length }) => [thread, under, why, length])).toEqual([[id(2), tm(1), 'letter', OLD.length], [id(2), tm(5), 'on_an_act', NEWER.length], [id(3), tm(7), 'no_number', OLD.length]])
+    expect(dry.texts!.left.first.map(({ thread, under, why, length }) => [thread, under, why, length])).toEqual([[id(2), tm(1), 'letter', OLD.length], [id(2), tm(5), 'no_request', NEWER.length], [id(3), tm(7), 'no_number', OLD.length]])
     expect([await stored(2), await stored(3)]).toEqual(was)
   })
 
@@ -136,15 +184,16 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(undone.messages[0].replies[0].acted).toBeUndefined()
   })
 
-  it('two copies of one message that say other words are listed by id and length, and stay', async () => {
-    const slot = answer(20), reworded = reply(11, 'B1', 20, 'The boards of larch come on Tuesday.')
-    await put(card(1, { opener: post({ replies: [{ ...reply(12, 'A1', 1, 'The beds are dug.', { from: 'opener', kind: 'update', ...READ }), id: undefined, n: undefined }] }), messages: [his(1, 10, { answer: slot, answerFiled: answerMark(slot as never), replies: [reworded] })] }))
-    const was = await stored(), { dry } = await run()
+  it('two copies of one message that are not alike are listed by kind and length, never by a word, and stay', async () => {
+    const LONG = 'The larch boards come on Monday at noon, on the cart from the mill.', two = (n: number, copy: string, now: string): Raw => { const slot = answer(20, copy); return card(n, { ...(n === 2 ? { closed: { how: 'dropped', at: at(100), by: 'agent' } } : {}), messages: [his(n, 10, { answer: slot, answerFiled: answerMark(slot as never), replies: [reply(10 + n, 'B1', 20, now)] })] }) }
+    const kinds: Array<[string, string, string]> = [['reworded', LONG, 'They come on Tuesday.'], ['copy_cut', `${LONG.slice(0, 50)}\u2026`, LONG], ['reply_has_more', LONG, `${LONG}\n\nThe bed stands.`], ['copy_has_more', `${LONG}\n\nThe bed stands.`, LONG]]
+    await put(...kinds.map(([, copy, now], i) => two(i + 1, copy, now)))
+    const was = await Promise.all(kinds.map((_k, i) => stored(i + 1))), { dry } = await run(), apart = dry.texts!.copies_apart
     expect(dry.texts!.put.count).toBe(0)
-    expect(dry.texts!.copies_apart.first.map(({ at: place, what }) => [place, what])).toEqual(expect.arrayContaining([[tm(1), 'answer']]))
-    expect(dry.texts!.copies_apart.first.every((x) => x.stored > 0 && x.drawn > 0)).toBe(true)
+    expect(apart.first.map((x) => [x.thread, x.at, x.copy, x.kind, x.copy_length, x.reply_length])).toEqual(kinds.map(([kind, copy, now], i) => [id(i + 1), `rp-${String(11 + i).padStart(12, '0')}`, 'answer', kind, copy.length, now.length]))
+    expect([apart.kinds, apart.kinds_open]).toEqual([{ reworded: 1, copy_cut: 1, reply_has_more: 1, copy_has_more: 1 }, { reworded: 1, reply_has_more: 1, copy_has_more: 1 }])
     expect(JSON.stringify(dry)).not.toMatch(/larch|beds/i)
-    expect(await stored()).toEqual(was)
+    expect(await Promise.all(kinds.map((_k, i) => stored(i + 1)))).toEqual(was)
   })
 
   it('his Acknowledge of the new message reads it alone, and it stays when the step is taken back', async () => {
@@ -170,6 +219,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
         const under = pick<Raw>({}, { answer: slot }, { answer: slot, answerFiled: answerMark(slot as never) }, { answer: slot, readAt: at(asked + 30) }, { answer: slot, replies: [reply(n, `${String.fromCharCode(66 + k)}1`, other, pick(...texts), pick<Raw>({}, {}, READ, { kind: 'update' }, { placed: undefined }))] })
         return { ...his(k + 1, asked, under), id: tm(n), round: String.fromCharCode(66 + k), ...pick<Raw>({}, {}, {}, { req: k + 1 }) }
       }).map((m, k, all) => (k && rnd(5) === 0 && all[k - 1]!.answer ? { ...m, answer: all[k - 1]!.answer, replies: undefined } : m))
+        .map((m, k, all) => (k && rnd(5) === 0 && all[k - 1]!.req !== undefined ? { ...m, text: 'ok', req: undefined, round: undefined, replies: undefined, reactsTo: { req: all[k - 1]!.req } } : m))
       const opener = pick<Raw>({}, { opener: post({ id: `rp-${String(9000 + i).padStart(12, '0')}` }) }, { opener: post({ id: `rp-${String(9000 + i).padStart(12, '0')}`, replies: [reply(5000 + i, 'A1', 30, pick(...texts), { kind: 'update', from: 'summary', ...pick({}, READ) })] }) })
       const summary = pick<Raw>({}, {}, { reply: pick(...texts, POST), replyAt: at(pick(1, 60, 95)), reply_by: BY }), mark = pick<Raw>({}, {}, {}, { ackedAt: at(120) }, { entriesRead: { opener: at(1) } }, { closed: { how: 'acked', at: at(190), by: 'human' } })
       return card(i + 1, { messages: JSON.parse(JSON.stringify(messages)), ...opener, ...summary, ...mark, state: pick('answered', 'answered', 'pending', 'working') })
@@ -181,14 +231,20 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const was = await all(), kept = JSON.parse(JSON.stringify((await storedThreads(N)).stored)) as Raw, { dry, wrote } = await run(), is = await all()
     expect(dry.not_adding_up).toMatchObject({ count: 0, first: [] })
     expect(wrote.texts!.put.count).toBeGreaterThan(80)
-    // What is stored read has a mark of his own behind it, and nothing is stored as answering nothing but a summary.
+    // Nothing is stored as answering nothing but a summary.
     expect(((await storedThreads(N)).stored as Raw).threads.flatMap((t: Raw) => t.messages.flatMap((m: Raw) => m.replies ?? [])).filter((r: Raw) => r.noAnswer && r.from !== 'summary')).toEqual([])
     for (const c of cards) {
       const [a, b] = [was[c.id]!, is[c.id]!]
       expect([b.thread, b.unanswered], c.id).toEqual([a.thread, a.unanswered])
       expect(b.messages, c.id).toMatchObject(a.messages)
     }
-    expect(Object.values(is).flatMap((x) => Object.keys(x.unrecorded ?? {})).filter((k) => k !== 'description').length).toBe(wrote.texts!.left.count)
+    // Those with none are named, each, with why.
+    const { stored: now, read } = await storedThreads(N), bare = (now as Raw).threads.flatMap((t: Raw) => {
+      const said = [t.opener, ...t.messages].flatMap((m: Raw) => m?.replies ?? []).map((r: Raw) => r.text)
+      return [...unrecordedOf(read(t) as never).map((u) => u.under), ...t.messages.filter((m: Raw) => m.reactsTo && m.answer && !said.some((x: string) => standsIn(m.answer.text, x) || says(m.answer.text, x)))]
+    })
+    expect(bare.length).toBe(wrote.texts!.left.count)
+    expect(wrote.texts!.by).toMatchObject({ rule: expect.any(Number), no_status: expect.any(Number) })
     expect((await plan()).texts!.put.count).toBe(0)
     await back(wrote.at)
     const plain = (f: Raw) => f.threads.map((t: Raw) => ({ ...t, nextN: 90 }))

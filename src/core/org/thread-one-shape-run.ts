@@ -60,7 +60,7 @@ import type { Rewording, RewordItem } from './thread-reworded-list.js';
 import type { OnePair, PairItem } from './thread-one-of-two.js';
 import { chatAnswerFor, type ChatAnswerFound, type ChatAnswerItem } from './thread-chat-answers.js';
 import type { OnePlaced, PlaceItem } from './thread-placed-list.js';
-import type { CopyApart, TextLeft } from './thread-text-said.js';
+import type { CopyApart, TextLeft, TextPut } from './thread-text-said.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
 import { itemAnswer } from './thread-item-answers.js';
@@ -148,10 +148,10 @@ export interface ShapeReport {
   summaries?: { put: Listed<MessageRef>; unread: number; unread_closed: number; open: number; closed: number; left: Listed<{ node: string; thread: string; why: string }> };
   /**
    * Messages `old_texts` makes of a first post or an answer no message says (`under`: the first post or his message it stands on): how many
-   * he has not read, on open and on closed threads; the texts left without one, with why and how long; and `copies_apart`, the
-   * messages two copies of which say other words: where, how long each is stored and how long a reader is given it.
+   * he has not read, on open and on closed threads, and how many are read by no mark of his own (`by`: TextPut); the texts left without one, with why and how long; and `copies_apart`, the messages whose two copies are not alike: by kind
+   * (thread-text-said.ts ApartKind), on all and on open threads, how long each is stored and how long a reader is given it.
    */
-  texts?: { put: Listed<MessageRef & { under: string; characters: number }>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> };
+  texts?: { put: Listed<MessageRef & Pick<TextPut, 'under' | 'characters' | 'by'>>; first_posts: number; answers: number; unread: number; unread_closed: number; open: number; closed: number; by: Record<string, number>; left: Listed<ThreadRef & TextLeft> & { why: Record<string, number> }; copies_apart: Listed<ThreadRef & CopyApart> & { places: number; kinds: Record<string, number>; kinds_open: Record<string, number> } };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
   questions_lost?: QuestionsReport; questions?: QuestionsPut;
   /** Threads no reader takes: they stay as stored. */
@@ -493,18 +493,20 @@ function answeredOf(threads: Worked['made'], nowhere: readonly AnsweredItem[]): 
 }
 
 /** The texts of these threads that got a message, and those that have none still. */
-export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape, 'texts' | 'apart'> }>): NonNullable<ShapeReport['texts']> {
+export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape, 'texts' | 'apart' | 'made'> }>): NonNullable<ShapeReport['texts']> {
   const put = threads.flatMap(({ at, is }) => (is.texts?.put ?? []).map((x) => ({ ...at, ...x }))), left = threads.flatMap(({ at, is }) => (is.texts?.left ?? []).map((x) => ({ ...at, ...x }))), count = (f: (x: (typeof put)[number]) => boolean): number => put.filter(f).length;
+  const apart = threads.flatMap(({ at, is }) => (is.apart ?? []).map((x) => ({ ...x, ...at, open: !isRaw(is.made.closed) })));
   return {
-    put: listed(put.map(({ node, thread, reply, under, characters }) => ({ node, thread, reply, under, characters }))), first_posts: count((x) => x.under === 'opener'), answers: count((x) => x.under !== 'opener'),
-    unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open),
-    left: { ...listed(left), why: whyOf(left) }, copies_apart: listed(threads.flatMap(({ at, is }) => (is.apart ?? []).map((x) => ({ ...x, ...at })))),
+    put: listed(put.map(({ node, thread, reply, under, characters, by }) => ({ node, thread, reply, under, characters, ...(by ? { by } : {}) }))), first_posts: count((x) => x.under === 'opener'), answers: count((x) => x.under !== 'opener'),
+    unread: count((x) => x.unread && x.open), unread_closed: count((x) => x.unread && !x.open), open: count((x) => x.open), closed: count((x) => !x.open), by: countOf(put.flatMap((x) => x.by ?? [])),
+    left: { ...listed(left), why: whyOf(left) },
+    copies_apart: { ...listed(apart.map(({ open: _open, ...x }) => x)), places: apart.reduce((n, x) => n + x.places, 0), kinds: countOf(apart.map((x) => x.kind)), kinds_open: countOf(apart.filter((x) => x.open).map((x) => x.kind)) },
   };
 }
 
 /** What came back of his decisions on these threads. */
 function questionsPut(threads: Worked['made']): QuestionsPut {
-  const each = threads.flatMap(({ at, is }) => (is.questions ? [{ at, q: is.questions, closed: isRaw(is.made.closed) }] : [])), count = (xs: readonly string[]) => xs.reduce<Record<string, number>>((n, x) => ({ ...n, [x]: (n[x] ?? 0) + 1 }), {});
+  const each = threads.flatMap(({ at, is }) => (is.questions ? [{ at, q: is.questions, closed: isRaw(is.made.closed) }] : [])), count = countOf;
   const left = each.flatMap(({ at, q }) => q.left.map((x) => ({ ...at, ...x })));
   return {
     asked: each.reduce((n, { q }) => n + q.put.length, 0), choices: each.reduce((n, { q }) => n + q.filled.length, 0), picks: each.reduce((n, { q }) => n + q.picked.length, 0), threads: each.filter(({ q }) => q.put.length || q.filled.length || q.picked.length).length,
@@ -529,7 +531,8 @@ function putIn(threads: Worked['made']): BackPut {
   return out;
 }
 
-const whyOf = (xs: ReadonlyArray<{ why: string }>): Record<string, number> => xs.reduce<Record<string, number>>((n, x) => ({ ...n, [x.why]: (n[x.why] ?? 0) + 1 }), {});
+const countOf = (xs: readonly string[]): Record<string, number> => xs.reduce<Record<string, number>>((n, x) => ({ ...n, [x]: (n[x] ?? 0) + 1 }), {});
+const whyOf = (xs: ReadonlyArray<{ why: string }>): Record<string, number> => countOf(xs.map((x) => x.why));
 const listedTwo = (two: ReadonlyArray<MessageRef & { why: string }>): Two => ({ ...listed(two), why: whyOf(two) });
 const noTwice = (): Twice => ({ joined: listed([]), joined_unread: 0, stay_two: listedTwo([]) });
 /** What the change made of these threads, by message. */

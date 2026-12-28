@@ -583,3 +583,44 @@ describe('the line under the title is never the question the card draws', () => 
     expect(headTldrOf({ title: 'Raised bed', state: 'needs', ask: Q } as never, { drawn: drawnOnFoldedRow() })).toBe(Q)
   })
 })
+
+const { runOneShape } = await import('../../src/core/org/thread-one-shape-run.js')
+describe('words with no message, given one by the step old_texts (thread-text-said.ts), are drawn as they were', () => {
+  const his = (n: number, min: number, more: Raw = {}): Raw => ({ id: `tm-00000000000${n}`, at: at(min), text: HIS, via: 'follow-up', req: 1, round: 'A', ...more })
+  const press = (more: Raw = {}): Raw => ({ id: 'tm-000000000007', at: at(150), text: 'ok', via: 'follow-up', reactsTo: { req: 1 }, answer: { text: OLD, at: at(140) }, ...more })
+  const SHAPES: Record<string, () => Raw> = {
+    'a first post nobody read': () => card({ opener: post({ replies: [reply('A2', NEW, 190)] }) }),
+    'a first post, read by his act on a later update': () => card({ opener: post({ replies: [reply('A2', NEW, 190, READ)] }) }),
+    'an answer he has not read': () => card({ opener: post({ replies: [reply('A1', POST, 300, { from: 'opener', ...READ })] }), messages: [kept([reply('A2', NEW, 180)])] }),
+    'an answer, read by his act on a later one': () => card({ opener: post({ replies: [reply('A1', POST, 300, { from: 'opener', ...READ })] }), messages: [kept([reply('A2', NEW, 180, READ)])] }),
+    'an answer, read by what he wrote after it': () => card({ opener: post({ replies: [reply('A1', POST, 300, { from: 'opener', ...READ })] }), messages: [kept([]), his(2, 170, { text: 'And the lid?', replies: [reply('A2', NEW, 160, READ)] })] }),
+    'an answer a newer one took the place of': () => card({ opener: post({ replies: [reply('A1', POST, 300, { from: 'opener', ...READ })] }), messages: [kept([reply('A2', NEW, 180, { acted: { at: at(170), how: 'done', in: at(171) } }), reply('A3', 'The lid is on.', 171)])] }),
+    'an answer, read by a later act, beside a Request that waits on him': () => card({ opener: post({ replies: [reply('A1', POST, 300, { from: 'opener', ...READ })] }), messages: [kept([reply('A2', NEW, 180, READ)]), his(3, 100, { req: 2, round: 'B', text: 'And the lid?', replies: [reply('B1', 'The lid is on.', 90)] })] }),
+  }
+  // Its box was one of its own; as each answer to a press said since, it is now in the Request he pressed on, at its time there.
+  const PRESSED: Record<string, [Raw, string]> = {
+    'marked read': [press({ readAt: at(130) }), ''], 'with no status: read by an old rule, it says so': [press(), ' \u00b7 Acknowledged'],
+  }
+  /** The card before the step and after it, folded and opened whole, in view `v`. */
+  const looks = async (v: View, t: Raw) => {
+    const look = async () => { await clear(); view = v; await draw(); const folded = words(host); await openAll(); return { folded, open: words(host), says: drawn().map(words), status: (await served()).status5.thread } }
+    await wipe(); await put(t)
+    const before = await look(), dry = await runOneShape({ dryRun: true, step: 'old_texts' })
+    expect(dry.texts).toMatchObject({ put: { count: 1 }, left: { count: 0 } })
+    await runOneShape({ dryRun: false, dryRunAt: dry.at, step: 'old_texts' })
+    return { before, after: await look() }
+  }
+  const WHOLE: View[] = ['list', 'by conversation', 'above a chat, opened whole']
+  it.each(Object.keys(SHAPES))('%s: every word, time and status of the card as before', async (name) => {
+    for (const v of WHOLE) { const { before, after } = await looks(v, SHAPES[name]!()); expect(after).toEqual(before) }
+  }, 60_000)
+  it.each(Object.keys(PRESSED))('an answer under a press of his, %s', async (name) => {
+    const [m, more] = PRESSED[name]!, t = card({ opener: post({ replies: [reply('A1', POST, 300, { from: 'opener', ...READ })] }), messages: [his(1, 200, { replies: [reply('A2', NEW, 180, READ)] }), m] })
+    for (const v of WHOLE) {
+      const { before, after } = await looks(v, t)
+      expect([after.status, after.says]).toEqual([before.status, before.says.map((x) => (x.startsWith(OLD) ? `${x}${more}` : x))])
+      // A card that is done is one folded row in the list by conversation.
+      if (v !== 'by conversation') expect(before.says.some((x) => x.startsWith(OLD))).toBe(true)
+    }
+  }, 60_000)
+})
