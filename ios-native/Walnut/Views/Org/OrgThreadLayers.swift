@@ -9,8 +9,8 @@ import Foundation
 /// `parentLines`): one level, a parent's name read from the whole node.
 enum OrgThreadLayers {
     static let experimentID = "threads_layers"
-    /// Walnut puts a thread under its parent by itself (server thread-layers-auto.ts); off, a thread
-    /// it placed carries no parent line (`drawn`).
+    /// An older server put a thread under its parent by itself; off, a thread it placed carries no
+    /// parent line (`drawn`). A server since 2026-12-28 places none and serves this on, so those made stay.
     static let autoExperimentID = "threads_layers_auto"
     /// Walnut's own writer (server threads-model.ts ThreadWriter 'agent').
     static let walnutWriter = "agent"

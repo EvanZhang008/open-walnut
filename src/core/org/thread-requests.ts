@@ -223,9 +223,9 @@ export interface RequestFields extends ItemFields {
    */
   answerFiled?: string;
   /**
-   * On a request's head only (threads_request_readable, thread-readable.ts): a readable title and
-   * summary of his words, for display; nothing else reads it. Shown only while `of` is the mark of the
-   * request's words as they are (wordsMark).
+   * On a request's head only: a title and summary of his words a small model wrote until 2026-12-28.
+   * None is made any more (the agent titles a request on its card line); a stored one still names a
+   * sub-thread branched out of it (thread-branch-out.ts branchTitleOf).
    */
   readable?: ReadableVersion;
 }

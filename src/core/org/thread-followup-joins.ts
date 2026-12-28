@@ -4,7 +4,7 @@
  * a day and a half his chat messages opened 92 threads; 35 stayed cards of their own and 24 of those
  * hung as sub-threads under 6 parents (8 under one). Every one of the 24 held only his chat words:
  * 21 were put under by the session's line or branch_of in the turn that answered the message, 2 by
- * Walnut's own grouping (thread-layers-auto.ts) right after, 1 by a session on a later turn. He read
+ * Walnut's own grouping right after (removed 2026-12-28), 1 by a session on a later turn. He read
  * them as the same thing talked about over and over. The rule, enforced here on the server:
  *
  *   A thread Walnut opened for his chat message (no opener, his words on it, no sub-threads of its
@@ -28,12 +28,9 @@
  *   1. a card line's under="th-..." (reply-card.ts writeCards: joinLines, right before the turn's
  *      merge lines are written; the line's words then move to the target, reply-card-merged.ts);
  *   2. thread_update branch_of (the PATCH route, as its merge_into: branchOfJoin).
- * Walnut's own reads are no door (2026-12-15: the turn end's judge reading BRANCH and Walnut's file
- * read of a new thread made this join too; one merged his question into an unrelated open thread
- * before the node's line placed it apart, and that line then landed on the thread it was merged
- * into). Neither read is the node's word, and "another question of that matter" is no "same": a
- * Walnut read places a branch at most (thread-layers-auto.ts), which the node's apart takes off. A
- * thread the node kept apart (`apart`) never joins by any door. Guard:
+ * No read of Walnut's own is a door (2026-12-15: two model reads made this join too; one merged his
+ * question into an unrelated open thread before the node's line placed it apart). A thread the node
+ * kept apart (`apart`) never joins by any door. Guard:
  * tests/core/org/thread-followup-joins-doors-guard.test.ts.
  * The session is told once, on its next message (status-riding.ts rideLine), with the thread_split
  * that undoes it. Each join writes one log row FOLLOW_UP_JOINED_LOG (node, thread, into, door).
@@ -44,11 +41,20 @@ import { worded } from './reply-card-merged.js';
 import { followUpJoinsFlag, threadsLayersOn } from './thread-layers-switch.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { apartOf, joinCandidates } from './thread-for-now.js';
-import { splitBackWords } from './thread-audit-merge.js';
 import { hasOpenSubCard, WALNUT_WRITER } from './thread-layers-view.js';
 import { threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { CardTag } from '../../lib/card-tag.js';
+
+const SPLIT_IDS_MAX = 3;
+
+/** How the node takes his messages back out of `into` after this join: the split of the first, the ids of the rest. Pure. */
+export function splitBackWords(into: string, messageIds: readonly string[]): string {
+  const ids = messageIds.slice(0, SPLIT_IDS_MAX);
+  return ids.length
+    ? ` If they are two matters, thread_split {"id":"${into}","message":"${ids[0]}"} takes his message back out${ids.length > 1 ? ` (also ${ids.slice(1).join(', ')})` : ''}.`
+    : ' If they are two matters, thread_split takes a message back out.';
+}
 
 export { followUpJoinsFlag, followUpJoinsNow } from './thread-layers-switch.js';
 

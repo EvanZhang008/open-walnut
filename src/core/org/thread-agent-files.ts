@@ -9,11 +9,7 @@
  * Every place where Walnut itself would put his words somewhere asks here:
  *  - threads-model.ts fileMessage: a bare "ok" goes to the node's newest answer only when that is the
  *    one answer in his sight he has not reacted to yet (`reactionHomeClear`).
- *  - thread-layers-auto-rules.ts mayAutoPlace: a thread holding his words is never put under a parent
- *    by Walnut's own read (`holdsHisWords`); threads with only the node's words still are.
- *  - Walnut's own merges never move a thread holding his words (`holdsHisWords`): one reply's cards
- *    (thread-one-reply.ts mergeOneReply). (The answered check, which also merged, was removed
- *    2026-12-19 with threads_each_question.)
+ *  - status-thread-title.ts: a thread holding his words is never merged by an answer's title (`hasHisMessage`).
  *  - The Stop check's exemption of his held chat (`owesNoLine`).
  * Guard: tests/core/org/thread-followup-joins-doors-guard.test.ts. No store import here: the model imports this.
  */
@@ -24,13 +20,10 @@ import { reactedSince } from './thread-reacted.js';
 /**
  * A thread holding a message of his, or one his message opened. Any message counts: a thread's
  * messages are only ever his words as filed (thread-capture.ts; an agent's reply on his card is his
- * action too), and the per-message rule (thread-readable.ts isHisMessage) needs the write's own
+ * action too), and the per-message rule (is it his) needs the write's own
  * `posted` ids, which a later read does not have. Pure.
  */
 export const hasHisMessage = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => t.messages.length > 0 || t.opened?.by === 'him';
-
-/** A thread of his words Walnut never places on its own read (mayAutoPlace). Pure. */
-export const holdsHisWords = (t: Pick<OrgThread, 'messages' | 'opened'>): boolean => hasHisMessage(t);
 
 /** A thread his view can show for what it holds: open, not snoozed, waiting on him or answered. Pure. */
 export function inHisSight(t: OrgThread, now: number): boolean {

@@ -336,7 +336,7 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
     ...plainBase, ...moveStands(movedFrom, kept?.home ?? cur.taskId), ...firstBack, messages: [...base.messages, ...back].sort((a, b) => a.at.localeCompare(b.at)), updatedAt: at, by,
     ...(marks?.length ? { turnWrites: marks } : {}),
     ...(notesGone ? { notesGone } : {}),
-    // He took it back out: its own matter by his word, so no check or follow-up puts it back (thread-audit-merge.ts cardRefusal).
+    // He took it back out: its own matter by his word, so no follow-up puts it back (thread-followup-joins.ts).
     splitOut: at,
   };
   // A record from before it kept the thread whole: the summary stayed in the kept thread's words, so a state of

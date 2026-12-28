@@ -30,7 +30,7 @@ export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWor
 // A thread's group is its status's group (experiment threads_conversation_status, thread-status5.ts).
 export { setStatusReads } from './reads-nothing.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).
-export { branchesDrawn, parentLines, parentTarget, threadParents, type BranchFrom, type BranchVia, type LayerParent, type ParentLine, type ParentTarget, type ThreadBranchOf } from './thread-layers-view.js';
+export { parentLines, parentTarget, threadParents, type BranchFrom, type BranchVia, type LayerParent, type ParentLine, type ParentTarget, type ThreadBranchOf } from './thread-layers-view.js';
 
 /**
  * The group a thread is drawn in, in his own words (2026-11-20, the user: "No Need you, Done,

@@ -328,7 +328,6 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const list = listKeyOf(node, surface);
   const switchOn = useExperimental('threads_cards_tree');
   const layersOn = useExperimental('threads_layers');
-  const walnutOn = useExperimental('threads_layers_auto');
   const on = switchOn && layersOn && !!owner;
   const [view, setView] = usePageViewOf<CardsView>(REQUEST_VIEW_PAGE, 'view', node, 'list', isView);
   const timeOn = useExperimental('threads_time_view') && !!owner;
@@ -336,7 +335,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const time = timeOn && view === 'time';
   const tree = on && view === 'tree';
   // Each sub-thread's parent, as the cards' "Parent:" line reads it; read only while the Tree shows.
-  const parents = useMemo(() => parentsHere(tree && all ? all : [], walnutOn), [tree, all, walnutOn]);
+  const parents = useMemo(() => parentsHere(tree && all ? all : []), [tree, all]);
   const families = useMemo(() => familiesFor(parents), [parents]);
   const shown: PlacedView = tree ? 'tree' : time ? `time-${way}` : 'list';
   // The views drawn as cards, a few a frame (cards-soon.tsx): each comes back at the card he read.

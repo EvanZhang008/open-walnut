@@ -36,8 +36,7 @@ export const LINE_FACTS = 'state: wip, snoozed (on others or a time; until="4h" 
 /**
  * What a thread's description is (2026-12-23, the user, on one that read "a review is written, send it?":
  * a thread is a task, and its description says what that task is). Said here once, with its reason; the
- * ops' field and the asks for a missing one say it short (thread-label-check.ts), and the prompt Walnut
- * writes earlier ones from says it to that model (thread-describe.ts).
+ * ops' field and the asks for a missing one say it short (thread-label-check.ts).
  */
 export const DESCRIPTION_RULE = 'description, as a task\'s: a line on what is to be done or chosen, on which product, and why; a line on what done looks like. He reads it alone weeks later: say what code names are, "you asked" only for his own ask; '
   + 'progress goes in tldr. Rewrite it when the matter changes. ';

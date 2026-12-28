@@ -30,22 +30,19 @@ import { ChangeBy, changeWords, splitOfParent, UndoKey, useTakeBack } from './Th
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-layers.css';
 
-/** The lines of one list of threads, read once per list and switch (every card of a list asks for its own). */
-const read = new WeakMap<readonly OrgThread[], [Map<string, ParentLine> | undefined, Map<string, ParentLine> | undefined]>();
+/** The lines of one list of threads, read once per list (every card of a list asks for its own). */
+const read = new WeakMap<readonly OrgThread[], Map<string, ParentLine>>();
 
-export function linesOf(all: readonly OrgThread[], walnutOn: boolean): Map<string, ParentLine> {
-  const slot = read.get(all) ?? [undefined, undefined];
-  const at = walnutOn ? 1 : 0;
-  slot[at] ??= parentLines(all, walnutOn);
-  read.set(all, slot);
-  return slot[at]!;
+export function linesOf(all: readonly OrgThread[]): Map<string, ParentLine> {
+  let lines = read.get(all);
+  if (!lines) read.set(all, lines = parentLines(all));
+  return lines;
 }
 
 /** The parent line `t` gets among `all`, or none: the switch is off, a task below keeps it, or it hangs under nothing. */
 export function useParentLine(t: OrgThread, all: readonly OrgThread[]): ParentLine | undefined {
   const on = useExperimental('threads_layers');
-  const walnutOn = useExperimental('threads_layers_auto');
-  return on && !t.owner ? linesOf(all, walnutOn).get(t.id) : undefined;
+  return on && !t.owner ? linesOf(all).get(t.id) : undefined;
 }
 
 export function ThreadParentLine({ t, all, state, node, liveLink = false }: {

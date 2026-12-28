@@ -23,7 +23,6 @@ import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setConversationStatus } from '../org/conversation-status-switch.js'
 import { requestResponseNow, setRequestResponse } from '../org/request-response-switch.js'
 import { setHeldNotesVisible } from './held-notes-switch.js'
-import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { setFollowUpJoins, setThreadsLayers } from '../org/thread-layers-switch.js'
 import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
@@ -55,7 +54,6 @@ async function readSwitches(): Promise<void> {
     setRequestResponse(experimentalEnabled(flags, 'threads_request_response'))
     // The chat's held-notes line (held-notices-store.ts heldChanged): off, no change is scanned or sent.
     setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'))
-    setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'))
     setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'))
     // Threads under a parent (org/thread-layers.ts): the per-turn hints and the thread check name them.
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))

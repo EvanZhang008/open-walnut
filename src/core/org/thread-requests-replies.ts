@@ -58,7 +58,6 @@ import { UNDO_SHOWN_MS } from './thread-undoable.js';
 import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
 import { TELLS, type SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
-import { numbersKept } from './thread-readable.js';
 import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
@@ -550,8 +549,18 @@ function sameAskRenamed(e: Edit, base: OrgThread, sameWords: boolean): boolean {
 }
 
 /**
+ * The numbers of two texts are the same (digit groups, leading zeros folded, read both ways: none
+ * lost, none added). "9:30" and "9.30" hold the same groups. Pure.
+ */
+export function numbersKept(a: string, b: string): boolean {
+  const nums = (s: string) => new Set((s.match(/\d+/g) ?? []).map((n) => n.replace(/^0+(?=\d)/, '')));
+  const [x, y] = [nums(a), nums(b)];
+  return x.size === y.size && [...x].every((n) => y.has(n));
+}
+
+/**
  * The node's unread answer that the description held before this write, when the new words state
- * the same result: the same numbers, at least one (thread-readable.ts numbersKept), AND most of the
+ * the same result: the same numbers, at least one (numbersKept), AND most of the
  * same words (sameWords: shared numbers alone, "Found 2 leaks" then "Fixed 2 leaks", are news; review
  * r1, M2). That answer said again, in a turn that answered no message of his there and named no place
  * (QA 2026-12-10: a corrected result re-sent in a later turn was filed as a second card under his

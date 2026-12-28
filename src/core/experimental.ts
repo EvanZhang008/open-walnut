@@ -549,15 +549,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_layers_auto',
-    name: 'Walnut puts threads of one matter under one parent',
-    description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line, with one Undo; a thread you undo is never placed by Walnut again, a thread an agent placed is never moved by it, and an agent\'s later word that a thread is another matter takes Walnut\'s placement off. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents put threads under a parent.',
-    summary: 'Walnut reads new and existing threads and puts the ones of one matter under one parent; one click takes one out.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_working_by_task',
     name: 'A thread is Working while its task works',
     description: 'A thread you handed to a task, and the thread of a task below, is drawn under Working while that task is working now, instead of under Waiting. It stays under Waiting when the task is parked, waiting on something outside or finished, when you snoozed it, when its decision is asked in a task, or when it was placed in Waiting after you acknowledged it. Counts of what needs you do not change. Off: every thread that was handed to a task stays under Waiting, as before.',
@@ -602,7 +593,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_compact',
     name: 'Several replies you have not seen on one thread become one card',
-    description: 'When a thread holds two or more replies you have not acknowledged, you can press Compact to combine them into one reply, and the agent can choose to: where it stands now first, then what changed on the way, newest first. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. Walnut never combines them by itself and never asks the agent to. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. The words are written by the small model from a prompt, and Walnut checks them: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, the newest reply is shown instead. Needs one other switch to be on: "A thread card is a stack of boxes, one per follow-up". Off: every reply is its own box, as before.',
+    description: 'When a thread holds two or more replies you have not acknowledged, the agent that keeps it can write one reply in their place: where it stands now first, then what changed on the way. Press Compact and it is asked to; until it answers, each reply stays as it is. Under it, a fold shows each original reply whole with its time, and one key acknowledges them all. Walnut never combines them by itself. Combining marks nothing read: the combined reply stays unread until you acknowledge it, a reply that comes later stays a reply of its own, a reply that asks your decision is never folded in, and Undo puts the replies back as they were. Walnut checks the agent\'s words: when a path, a link or a number of the newest reply is missing, or the words hold one that no reply gave, they are refused and the agent is told why. Needs one other switch to be on: "A thread card is a stack of boxes, one per follow-up". Off: every reply is its own box, as before.',
     summary: 'Compact combines the unread replies on one thread into one reply; nothing is marked read, and Undo puts them back.',
     default: false,
     inThreadsSet: true,
@@ -610,9 +601,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_organize',
-    name: 'Organize the Threads view: compact, merge, close and refresh from one key',
-    description: 'Adds an Organize key at the top of a Threads view with four actions you run one by one or all four in order: combine replies you have not seen under one question into one card, make one card of two threads that tell one subject twice (only a pair it is sure of, each merge with its own Undo), close threads whose every reply you have seen and that wait on no one, and ask each agent to bring cards that have not moved in 3 days up to date or flag them Outdated. Each action has a prompt you can read and change. Whatever the prompt says, the server never marks anything as seen, never closes a thread that holds words you have not seen, and never merges a thread that waits on your decision. The request to agents goes out only at the last step and is sent once. Off: no Organize key, and its routes refuse.',
-    summary: 'An Organize key on a Threads view: compact, merge, close and refresh, each from a prompt you can read and change.',
+    name: 'Organize the Threads view: ask the agents to compact, merge, close and refresh from one key',
+    description: 'Adds an Organize key at the top of a Threads view with four actions, pressed one by one or all at once. A press sends one message to each agent that keeps cards the action is about, naming the cards: write one reply in place of several you have not seen, make one card of two that tell one subject twice, close cards whose every reply you have seen and that wait on no one, and bring cards that have not moved in 3 days up to date or flag them Outdated. The agent, which did the work, decides on each. Each action has a prompt you can read and change. The press itself changes no card and marks nothing as seen, and what an agent combines, merges or closes can be undone on the card. Off: no Organize key, and its routes refuse.',
+    summary: 'An Organize key on a Threads view asks the agents to compact, merge, close and refresh their cards.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1008,14 +999,6 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
-    id: 'threads_request_readable',
-    name: 'A readable version of your long or other-language requests',
-    description: 'When a request of yours on a thread is long, or written in another language than your reply language, Walnut writes a short title and a one to three sentence summary of it in your reply language, about 20 seconds after your last line on it. Your words stay as you typed them and every agent reads them as typed; the version is only for reading. It keeps every negation, number, condition and how strongly you wished something, and adds nothing: every number of yours must be in it and a second read must find it faithful, or nothing is kept. At most 200 a day, on the small background model. Needs "Threads keep numbered requests and replies". Nothing on screen changes yet. Off: none is made; what was made is kept and ignored.',
-    summary: 'A short title and summary of your long or other-language requests, in your reply language.',
-    default: false,
-    inThreadsSet: true,
-  },
-  {
     id: 'threads_one_matter_open',
     name: 'An answer older than your message is never filed as its answer',
     description: 'A reply an agent wrote over a minute before your message is never filed as the answer to it: your message says "No reply yet" until a reply comes after it. A letter\'s answer goes by the time of its letter. Off: such a reply may be filed as the answer.',
@@ -1229,7 +1212,8 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
  * shown, each is his to read on its own, and
  * threads_card_check: no card an agent opens is refused for resembling another; 2026-12-27, threads_card_whole,
  * threads_card_full, threads_ask_is_needs and threads_done_has_result: no second model grades an agent's card or its
- * done line, what a good card holds is said once in its prompt): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * done line, what a good card holds is said once in its prompt; 2026-12-28, threads_request_readable: the agent titles each
+ * request itself on its card line, no second model writes it): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1240,6 +1224,7 @@ export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
   'threads_join_later', 'threads_decision_one_card', 'threads_compact_ask', 'threads_card_check',
   'threads_card_whole', 'threads_card_full', 'threads_ask_is_needs', 'threads_done_has_result',
+  'threads_request_readable',
 ];
 
 /**
@@ -1266,6 +1251,9 @@ export const GRADUATED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_agent_files', 'threads_chat_first', 'threads_explicit_open',
   // 2026-12-25: every install with Threads on had these on; the behavior without each is gone.
   'threads_done_group', 'threads_close_settled', 'threads_reply_said',
+  // 2026-12-28: Walnut puts no thread under a parent by itself any more (the agent says it). What clients read by
+  // this id is only whether to draw the parents it gave before, and those stay: told off, a phone would drop them.
+  'threads_layers_auto',
   ...THREADS_ALWAYS_PARTS,
 ];
 

@@ -23,8 +23,8 @@ export const isParentId = (id: unknown): id is string => typeof id === 'string' 
 
 /**
  * Who put a thread under its parent: `said` a session named it, `moved` the user moved it, `split` it
- * was split out of that thread, `walnut` Walnut read the meaning and put it there (experiment
- * threads_layers_auto, thread-layers-auto.ts): the only one the row offers to take out in one click.
+ * was split out of that thread, `walnut` Walnut read the meaning and put it there (it did until
+ * 2026-12-28; what it placed stays): the only one the row offers to take out in one click.
  */
 export const BRANCH_VIAS = ['said', 'moved', 'split', 'walnut'] as const;
 export type BranchVia = typeof BRANCH_VIAS[number];
@@ -61,23 +61,6 @@ export interface ThreadBranchOf {
 
 /** Where in its parent a sub-thread started: a request's number and, for a reply, its name (A1). */
 export interface BranchFrom { req: number; name?: string }
-
-/**
- * The threads as a list draws them, by the switch of Walnut's own placing (experiment
- * threads_layers_auto, read at view time): on, every parent as stored; off, a parent that reads as
- * Walnut's (`via` walnut, or none with Walnut's writer) is left out, so its thread is drawn as its own
- * card again, and switching on brings it back. Nothing is rewritten: the store keeps the placement,
- * and his take-out (`branchRefused`) stays final either way. A parent a session, he or a split gave
- * is drawn whatever the switch. Pure; the same array when nothing is left out.
- */
-export function branchesDrawn<T extends Linked>(all: readonly T[], walnutOn: boolean): readonly T[] {
-  if (walnutOn || !all.some((t) => t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut')) return all;
-  return all.map((t) => {
-    if (!t.branchOf || branchViaOf(t.branchOf.via, t.branchOf.by) !== 'walnut') return t;
-    const { branchOf: _walnuts, ...rest } = t;
-    return rest as T;
-  });
-}
 
 type Linked = { id: string; branchOf?: ThreadBranchOf };
 
@@ -345,21 +328,19 @@ export interface ParentLine {
 
 /**
  * The line each thread's card carries, by thread id: the parent it hangs under as the node reads it
- * now, drawn by the switch of Walnut's own placing (`branchesDrawn`: off, one it placed has no line).
- * A thread of a task below has none (its parent is that task's, never this node's). Pure.
+ * now. A thread of a task below has none (its parent is that task's, never this node's). Pure.
  */
-export function parentLines<T extends LayerThread>(all: readonly T[], walnutOn: boolean): Map<string, ParentLine> {
-  const drawn = branchesDrawn(all, walnutOn);
-  const cards = new Set(drawn.filter((t) => !t.owner && !(t.closed && t.mergedInto)).map((t) => t.id));
-  const parents = threadParents(drawn);
+export function parentLines<T extends LayerThread>(all: readonly T[]): Map<string, ParentLine> {
+  const cards = new Set(all.filter((t) => !t.owner && !(t.closed && t.mergedInto)).map((t) => t.id));
+  const parents = threadParents(all);
   const out = new Map<string, ParentLine>();
   // The cards under each parent, in the list's order.
   const under = new Map<string, string[]>();
-  for (const t of drawn) {
+  for (const t of all) {
     const p = parents.get(t.id);
     if (p && cards.has(t.id)) under.set(p.id, [...(under.get(p.id) ?? []), t.id]);
   }
-  for (const t of drawn) {
+  for (const t of all) {
     const p = parents.get(t.id);
     if (!p) continue;
     out.set(t.id, { ...p, held: !p.named && cards.has(p.id), siblings: (under.get(p.id) ?? []).filter((id) => id !== t.id), walnut: !!t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut' });

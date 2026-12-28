@@ -1,48 +1,31 @@
 /**
- * Organize, "Compact replies": every thread of the node that holds two or more replies he has not
- * seen gets them combined into one (thread-compact-run.ts compactNode, the asked threshold), written
- * from the prompt in force. Each compact is taken back on its own (the Compact routes' undo, named
- * by the `at` each `compacted` row carries, so an Undo of this run never takes off a newer record).
- * A run over the whole node is never his own ask for one thread: the replies of a compact he undid
- * stay a box each (`undone`), in the run and in the preview's count alike.
- *
- * With Compact not in force (experiment threads_compact, or the boxed card it draws on) the action
- * answers `{ off: 'threads_compact' }` and changes nothing.
+ * Organize, "Compact replies": the threads that hold two or more replies he has not seen, whose agent is
+ * asked to write the one reply that says them all (thread_compact with its own text). Until it answers,
+ * and for good when it leaves a card, each reply stays a box of its own. Replies of a compact he undid
+ * are left out (thread-compact.ts compactPlan). With Compact not in force (experiment threads_compact,
+ * or the boxed card it draws on) there is nothing to ask.
  */
-import { COMPACT_ASKED_MIN } from '../thread-compact.js';
-import { COMPACT_PROMPT_DEFAULT, compactNode, compactOn, compactRunCounts, type CompactRun } from '../thread-compact-run.js';
-import type { OrgThread } from '../threads-model.js';
-import { guardWrite } from './guards.js';
+import { compactOn } from '../thread-compact-run.js';
+import { COMPACT_ASKED_MIN, compactPlan } from '../thread-compact.js';
+import { sharedAnswers } from '../thread-view.js';
 import { NEVER_ALWAYS, type OrganizeAction } from './types.js';
 
-export type CompactResult = CompactRun | { off: 'threads_compact' };
-
-/**
- * What a run would combine now: the threads, and the replies in them, by the run's own rule
- * (thread-compact-run.ts compactRunCounts). A thread whose only replies to combine are ones he undid
- * is not counted, and the replies he undid are counted on no thread. Pure.
- */
-export function compactCounts(threads: readonly OrgThread[], now: number): { threads: number; replies: number } {
-  return compactRunCounts(threads, now, COMPACT_ASKED_MIN);
-}
+export const COMPACT_PROMPT_DEFAULT = [
+  'He has two or more unread replies of yours on each card below, and wants one to read instead of them.',
+  'Write that one: where it stands now first, then what changed on the way.',
+  'Keep every number, path, link and decision of the newest reply. Leave a card whose replies say separate things.',
+].join(' ');
 
 export const compactAction: OrganizeAction = {
   id: 'compact',
   name: 'Compact replies',
-  line: 'Turn 2 or more replies you have not seen under one question into one card. It stays yours to acknowledge.',
+  line: 'Ask each agent to write one reply in place of 2 or more you have not seen on one card.',
   promptDefault: COMPACT_PROMPT_DEFAULT,
-  never: [...NEVER_ALWAYS, 'Does not touch a reply you have seen.', 'Deletes no original reply.'],
-  undo: 'each',
-  counts: ['threads', 'replies'],
-  async preview(_node, shared) {
-    if (!(await compactOn())) return { threads: 0, replies: 0 };
-    return compactCounts((await shared.file()).threads, shared.now);
-  },
-  async run(node, input): Promise<CompactResult> {
-    if (!(await compactOn())) return { off: 'threads_compact' };
-    const now = input.now ?? Date.now();
-    // The three rules on each write, under the node's lock (a compact adds its record and nothing else).
-    // No `own`: a compact he undid stays undone.
-    return compactNode(node, { min: COMPACT_ASKED_MIN, by: input.by, prompt: input.prompt, now, guard: (before, after) => guardWrite(before, after, { now }) });
+  how: 'Call: thread_compact {"thread":"<th-...>","keep":"combined","text":"<your one reply>"}.',
+  never: [...NEVER_ALWAYS, 'No reply is deleted: the earlier ones stay in the card, with an Undo, and all of it is still yours to read.'],
+  on: compactOn,
+  cards(file, ctx) {
+    const shared = sharedAnswers(file.threads);
+    return file.threads.filter((t) => !t.closed && !t.movedTo && !compactPlan(t, shared, ctx.now, COMPACT_ASKED_MIN, false).why);
   },
 };

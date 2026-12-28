@@ -4,7 +4,7 @@
  * summary no reply says) stands on the card that stays as a message of its own, by its id where it has one, with the
  * same words and the same status (thread-status5.ts): words inside another message do not count, and unread stays unread,
  * read stays read, a decision that waits still waits. And the merge writes no words of its own: a text that is on neither
- * card and says what a kept message says is a copy. Asked before a merge Walnut makes (organize/guards.ts, thread-audit-merge.ts losesNothing). Pure.
+ * card and says what a kept message says is a copy. Asked before a merge Walnut makes (organize/guards.ts). Pure.
  */
 import { messageStatus, saysSummary, statusItemsOf, type MessageStatus5, type Status5Thread } from './thread-status5.js';
 import { descriptionOf, earlierNoteOf, splitEarlier } from './thread-reply-view.js';

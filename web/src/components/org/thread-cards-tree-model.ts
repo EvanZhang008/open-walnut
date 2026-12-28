@@ -38,8 +38,8 @@ import { decidesHere } from '@open-walnut/thread-view';
  * reads it) when the parent is a named parent or a live thread of this node (standsHere, the rule the
  * statuses read too); a parent no longer here leaves the thread at the top. Pure.
  */
-export function parentsHere(all: readonly OrgThread[], walnutOn: boolean): Map<string, ParentLine> {
-  const lines = parentLines(all, walnutOn);
+export function parentsHere(all: readonly OrgThread[]): Map<string, ParentLine> {
+  const lines = parentLines(all);
   const live = new Set(all.filter(standsHere).map((t) => t.id));
   const out = new Map<string, ParentLine>();
   for (const [id, line] of lines) if (live.has(id) && (line.named || live.has(line.id))) out.set(id, line);

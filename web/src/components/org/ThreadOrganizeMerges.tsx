@@ -1,7 +1,7 @@
 /**
  * The merges of a node's Threads (experiment threads_organize), a section of the Organize panel
- * (ThreadOrganizeRun.tsx): each merge that can still be undone, with both titles and its Undo. The AI
- * merges (a run, or a session); nothing here merges two threads. They are the server's list, so they are
+ * (ThreadOrganizeRun.tsx): each merge that can still be undone, with both titles and its Undo. An agent
+ * merges; nothing here merges two threads. They are the server's list, so they are
  * here after a reload too, and each merge has the same Undo on its card (ThreadUndoLine.tsx).
  *
  * An Undo the server refuses (the kept thread now waits on his decision) says the server's sentence
@@ -32,10 +32,10 @@ function Merge({ row, onUndo }: { row: MergeRow; onUndo: () => void }) {
   );
 }
 
-/** `m`: the node's merges, read by the panel that draws this (one read for the result's counts and this list). */
+/** `m`: the node's merges, read by the panel that draws this . */
 export function ThreadOrganizeMerges({ m }: { m: OrganizeMergesHandle }) {
   // The read after his Undo of the last one never puts "Loading" in place of what the list says.
-  const reading = m.loading && !m.rows.length && !m.undone.length;
+  const reading = m.loading && !m.loaded;
   return (
     <section className="org-organize-merges" aria-label="Merges" aria-busy={reading || undefined} data-testid="thread-organize-merges">
       <p className="org-organize-result-head"><strong>{mergesHeadWords(m.rows.length)}</strong></p>

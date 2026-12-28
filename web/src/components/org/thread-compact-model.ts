@@ -28,6 +28,7 @@
  *  - what the card's menu offers (compactMenuOf), and what a run that combined nothing says.
  */
 import type { ViewMessage } from '@open-walnut/thread-view';
+import type { ThreadsCompactRun } from '@/api/org-threads-compact';
 import { COMPACT_HOLD_MIN, sameParts, type CompactPartRef, type CompactRefusal, type ThreadCompact } from '../../../../src/core/org/thread-compact';
 import { boxFollowed, boxGreyed, type AckStays } from './ack-stay';
 import type { CardBox } from './thread-card-boxes-model';
@@ -262,8 +263,13 @@ export function compactMenuOf(x: { on: boolean; closed: boolean; refusal: Compac
 }
 
 /** A run that did not combine, said on the card. English UI text. */
-export const COMPACT_FAILED_WORDS = 'The replies were not combined. Try again.';
-export const COMPACT_CHANGED_WORDS = 'The replies changed while Walnut combined them. Try again.';
+export const COMPACT_FAILED_WORDS = 'Its agent was not asked. Try again.';
+/** Its agent was asked: the card's replies stay a box each until it writes one. English UI text. */
+export const COMPACT_ASKED_WORDS = 'Asked its agent to write one reply in their place. Until it does, they stay as they are.';
+export const COMPACT_ASKED_BEFORE_WORDS = 'Its agent was asked within the hour. Until it writes one reply, they stay as they are.';
+export const COMPACT_NO_SESSION_WORDS = 'Not asked: this task has no session. Start it, then try again.';
+export const COMPACT_STOPPED_WORDS = 'Not asked: its session is stopped. Resume it, then try again.';
+export const COMPACT_CHANGED_WORDS = 'The replies changed meanwhile. Try again.';
 export const COMPACT_NOTHING_WORDS = 'Nothing to combine here now.';
 export const UNDO_COMPACT_FAILED_WORDS = 'The compact was not undone. Try again.';
 export const UNDO_COMPACT_NOTHING_WORDS = 'There was no compact to undo.';
@@ -271,15 +277,19 @@ export const UNDO_COMPACT_NOTHING_WORDS = 'There was no compact to undo.';
 export const UNDO_COMPACT_STALE_WORDS = 'These replies were combined again since. The card now shows the newer version.';
 
 /**
- * What a run asked for ONE thread says when it did not combine it, or null when it did (the answer
- * names the thread as the node names it now, which a merge may have changed: one thread was asked, so
- * anything combined is it). Pure.
+ * What his Compact of ONE thread says: whom it asked (`said`), or why nobody was; null when the answer
+ * itself combined the replies. Pure.
  */
-export function compactRunWords(run: { compacted: ReadonlyArray<unknown>; skipped: ReadonlyArray<{ why: string }> }): string | null {
+export function compactRunWords(run: ThreadsCompactRun): { words: string; said?: true } | null {
   if (run.compacted.length > 0) return null;
+  const { asked } = run;
+  if (asked?.sent.length) return { words: COMPACT_ASKED_WORDS, said: true };
+  if (asked?.failed.length) return { words: COMPACT_FAILED_WORDS };
+  if (asked?.unsure?.length || asked?.askedBefore) return { words: COMPACT_ASKED_BEFORE_WORDS, said: true };
+  if (asked?.unreached.length) return { words: asked.unreached[0]!.why === 'stopped' ? COMPACT_STOPPED_WORDS : COMPACT_NO_SESSION_WORDS };
   const why = run.skipped[0]?.why;
-  if (why === 'changed') return COMPACT_CHANGED_WORDS;
-  // Nothing left to combine (he read one meanwhile, the thread closed, a record covers them already).
-  if (why === 'few' || why === 'closed' || why === 'compacted' || why === 'no_thread') return COMPACT_NOTHING_WORDS;
-  return COMPACT_FAILED_WORDS;
+  if (why === 'changed') return { words: COMPACT_CHANGED_WORDS };
+  // Nothing left to combine (he read one meanwhile, the thread closed, a record covers them already), or a card its agent is not asked about.
+  return { words: COMPACT_NOTHING_WORDS };
 }
+

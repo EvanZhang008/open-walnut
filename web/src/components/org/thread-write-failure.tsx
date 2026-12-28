@@ -28,7 +28,8 @@ import { readsOnly } from './thread-card-ack';
 export type WriteHow = LeaveHow | 'drop' | 'watch' | 'reopen' | 'split' | 'undo' | 'unread' | 'take-back' | 'other';
 
 /** A write of his on a thread that did not go: which control, why in plain words, and the box it was (a box's own Acknowledge). */
-export interface WriteFailure { how: WriteHow; why: string; box?: string }
+/** `said`: no failure but what a press did that the card itself does not show (Compact asked its agent): in the quiet colour. */
+export interface WriteFailure { how: WriteHow; why: string; box?: string; said?: true }
 
 /** The `box` a refused Undo of an agent's change is filed on: said on the line that holds it (ThreadUndoLine.tsx). */
 export const UNDO_LINE = 'undo-line';
@@ -122,5 +123,5 @@ export function failureHere(f: WriteFailure | null | undefined, box?: string): W
 export function CardWriteFailure({ failure, box }: { failure: WriteFailure | null | undefined; box?: string }) {
   const f = failureHere(failure, box);
   if (!f) return null;
-  return <span className="org-thread-error org-thread-write-failed" role="alert" data-testid="org-thread-write-failed" data-how={f.how}>{f.why}</span>;
+  return <span className={`${f.said ? '' : 'org-thread-error '}org-thread-write-failed`} role={f.said ? 'status' : 'alert'} data-said={f.said || undefined} data-testid="org-thread-write-failed" data-how={f.how}>{f.why}</span>;
 }

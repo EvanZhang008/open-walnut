@@ -1,27 +1,28 @@
 /**
  * Compact on one node's threads (experiment threads_compact; src/web/routes/org-threads-compact-v1.ts):
- * several replies he has not read on one thread, combined into one. Neither call marks anything read.
+ * several replies he has not read on one thread, combined into one by the agent that keeps it. Neither call marks anything read.
  * The page draws nothing from their answers: the record comes with the node's next read of its threads.
  */
 import { apiPost } from './client';
 import { ApiError } from './api-error';
 import { errorBodyCode } from './coming-back-codes';
 import { ownerField } from './thread-owner';
+import type { OrganizeSent } from './org-organize';
 
 /**
- * What a run did: the threads it combined, and the ones it left with why (`few`, `changed`, `later`, ...).
- * `at`: the time of the record the run wrote on that thread, which an Undo of it names (a server from
- * before it answers none).
+ * What a press did: whom it asked to combine the replies (`asked`; nothing is combined by the press
+ * itself), and the threads nobody was asked about, with why (`few`, `closed`, ...).
  */
 export interface ThreadsCompactRun {
   compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at?: string }>;
   skipped: Array<{ thread: string; why: string }>;
+  asked?: OrganizeSent;
 }
 
 const QUIET = { quietStatuses: [400, 404, 409, 501] };
 
 /**
- * Combine the unread replies of one thread of `node` (left out: every thread of the node that has some).
+ * Ask the agent that keeps it to combine the unread replies of one thread of `node` (left out: every thread of the node that has some).
  * `owner`: the task whose record the card drew (a card of a task below), so the server takes that
  * record and never the node's own by the same id (thread-owner.ts ownerField).
  */

@@ -1,6 +1,6 @@
 /**
  * A thread's message, its answer, its delivery to the owner's session, and who writes a change
- * (threads-model.ts, thread-answer-write.ts and thread-readable.ts hold the rules and re-export
+ * (threads-model.ts and thread-answer-write.ts hold the rules and re-export
  * them). Types and their plain constants only.
  */
 import type { ThreadAnswerOff } from './thread-answer-off.js';

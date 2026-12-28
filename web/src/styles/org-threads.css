@@ -285,6 +285,7 @@
    its own at the top of the controls he pressed, so nothing beside it moves; in a box's foot, before
    that box's Acknowledge. The same readable red as a Follow up's "Not sent". */
 .org-thread-write-failed { flex: 1 1 100%; margin: 4px 0 2px; color: var(--org-follow-error, var(--error)); }
+.org-thread-write-failed[data-said] { color: var(--fg-secondary); }
 .org-thread-box-end .org-thread-write-failed { flex: 0 1 auto; margin: 0 6px 0 0; }
 .org-thread-entry-meta .org-thread-write-failed { flex: 0 1 auto; margin: 0 6px 0 auto; }
 /* A Follow up's "Not sent" line: small red words, so in the light theme the error red a quarter of the

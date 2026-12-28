@@ -9,11 +9,10 @@
  *   treeStatus  the most urgent of itself and everything below it (thread-status5.ts statusTree), only when
  *             it differs: what its head says where the threads below are in sight (the web's Tree)
  * Who works now (Work5) is read as that serializer reads it: the node's own (thread-group-fields.ts entryInputsFor).
- * All additive; `branchOf` itself is the stored link, one level up. With threads_layers_auto off,
- * Walnut's own placements are left out (branchesDrawn): nothing is rewritten. Off: no field.
+ * All additive; `branchOf` itself is the stored link, one level up. Off: no field.
  */
 import { conversationStatusNow } from './conversation-status-switch.js';
-import { branchesDrawn, layerTree, linesOf, rootParents, type LayerParent } from './thread-layers-view.js';
+import { layerTree, linesOf, rootParents, type LayerParent } from './thread-layers-view.js';
 import { threadsLayersOn } from './thread-layers-switch.js';
 import { statusTree, type Status5, type ThreadStatus5 } from './thread-status5.js';
 import { status5Field } from './thread-status5-served.js';
@@ -45,9 +44,7 @@ async function ownStatuses(threads: readonly OrgThread[], judge: (t: OrgThread) 
  */
 export async function layerFields(taskId: string, mine: readonly OrgThread[], now: number = Date.now(), only?: readonly string[]): Promise<ReadonlyMap<string, LayerFields> | null> {
   if (!await threadsLayersOn()) return null;
-  const { layersAutoFlag } = await import('./thread-layers-auto.js');
-  const all = branchesDrawn(mine, await layersAutoFlag.on());
-  const drawn = only ? linesOf(all, only) : all;
+  const drawn = only ? linesOf(mine, only) : mine;
   const tree = layerTree(drawn);
   const roots = rootParents(drawn, tree);
   const work = conversationStatusNow() ? await entryInputsFor(taskId) : null;

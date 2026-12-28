@@ -10,7 +10,7 @@
  *
  *   walnut   Walnut closed it by itself as settled (thread-settle.ts, thread-done-kind.ts,
  *            thread-complete-close.ts: `by` agent with `settled`), or by rule when he ran Organize's
- *            close (organize/close.action.ts: `by` agent with `settled: 'organize'`, who pressed the
+ *            close (until 2026-12-28: `by` agent with `settled: 'organize'`, who pressed the
  *            key in `pressedBy`, never in `by`). His message on it opens it again (his Follow up, a join of it: merge),
  *            and so does news for him (opensForNews), at any age.
  *   session  any other close (a node's own close, dropped, Walnut's close for another reason, a close written for him
@@ -53,7 +53,7 @@ type Closable = Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>;
 export function closedBy(t: Closable): ClosedBy | null {
   if (!t.closed) return null;
   if (t.movedTo || t.mergedInto) return 'gone';
-  // The Organize key's close (organize/close.action.ts) is a close by rule too: `by` agent, `settled: 'organize'`.
+  // The Organize key's own close (until 2026-12-28) was a close by rule too: `by` agent, `settled: 'organize'`.
   if (t.closed.by === 'agent' && t.closed.settled) return 'walnut';
   // `reacted`: closed for him by a reaction he made elsewhere, never his own close of it (ThreadClosed.reacted).
   if ((t.closed.by === 'human' && !t.closed.reacted) || t.closed.onHisWord) return 'him';

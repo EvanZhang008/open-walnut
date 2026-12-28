@@ -57,8 +57,7 @@ function sameReads(a: readonly OrgThread[], b: readonly OrgThread[], prev: ItemP
   if (prev.t.follows !== next.t.follows) return false;
   if (next.t.follows && a.find((x) => x.id === next.t.follows)?.title !== b.find((x) => x.id === next.t.follows)?.title) return false;
   if (!experimentalOn('threads_layers')) return true;
-  const walnutOn = experimentalOn('threads_layers_auto');
-  return sameJson(linesOf(a, walnutOn).get(id), linesOf(b, walnutOn).get(id));
+  return sameJson(linesOf(a).get(id), linesOf(b).get(id));
 }
 
 /** The node's task as the card reads it: every field, its status only by its actions (heldItem). */

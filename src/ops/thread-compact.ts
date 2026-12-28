@@ -68,9 +68,7 @@ defineOp({
       return withOutcome(r, r.apart ? `Kept apart: each unread reply on ${args.thread} stays its own box.` : `Not changed: ${skipWords(skip?.why)}.`, 'No further action is required.')
     }
     if (done) {
-      const how = args.keep === 'latest' ? 'the newest reply'
-        : !args.text ? 'a combined reply Walnut wrote'
-          : 'your combined reply'
+      const how = args.keep === 'latest' ? 'the newest reply' : 'your combined reply'
       return withOutcome(r, `${args.thread}: ${done.parts} replies now show as one, ${how}; the others are in its fold, nothing marked read.`, 'No further action is required.')
     }
     if (skip?.why === 'words') return withOutcome(r, `Not changed: ${missWords(skip.miss)}.`, 'Call thread_compact again with the text fixed, or keep "latest" or "apart".')

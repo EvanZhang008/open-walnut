@@ -2,7 +2,7 @@
  * The Organize menu of a node's Threads (experiment threads_organize; the key is
  * ThreadOrganizeKey.tsx): one row per action of the server's registry, in its order. A row is TWO
  * controls, each its own stop for Tab and the arrow keys and each with its own name: the action
- * (its name, what a run would touch now) and "View prompt", a quiet icon key at the row's end. Under
+ * (its name, whom a press would ask now) and "View prompt", a quiet icon key at the row's end. Under
  * the rows "Run all four…", then "Merges" while the node has a merge to undo. A plain menu, one line a row (2026-12-23, his words on the menu with a two-line description
  * and a blue link in every row: "UI so ugly avoid this"): a row's one line of description is its
  * hover title and is still read with its name, and the one thing no action here does is said with
@@ -26,7 +26,7 @@
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { fetchOrganizeActions, fetchOrganizeMerges, fetchOrganizePreview, organizeServerWords, organizeUnreached, type OrganizeActionId, type OrganizeActionRow, type OrganizeMerged, type OrganizePreview } from '@/api/org-organize';
+import { fetchOrganizeActions, fetchOrganizeMerges, fetchOrganizePreview, organizeServerWords, organizeUnreached, type OrganizeActionRow, type OrganizeAsk, type OrganizeMerged, type OrganizePreview } from '@/api/org-organize';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -39,26 +39,26 @@ import { OrganizeClear } from './OrganizeClear';
 import { MERGES_ROW_LINE, MERGES_ROW_NAME, NONE_SEEN_WORDS, ORGANIZE_MENU_HEADING, PARTIAL_NOTE, RUN_ALL_LINE, VIEW_PROMPT_WORDS, menuRows, mergesRowWords, nothingAtAll, runAllWords, type MenuKnows } from './thread-organize-model';
 import '@/styles/thread-organize.css';
 
-/** What the menu read when it opened: the actions with their prompts, and what each would touch. */
+/** What the menu read when it opened: the actions with their prompts, and whom each would ask. */
 export interface OrganizeMenuData { actions: OrganizeActionRow[]; preview: OrganizePreview }
 
 export const MENU_FAILED_WORDS = 'Organize could not be read.';
 export const MENU_UNREACHED_WORDS = 'Organize could not be read: Walnut could not reach the server.';
-export const MENU_BUSY_WORDS = 'A run is on its way. Its steps are in the panel under the key.';
+export const MENU_BUSY_WORDS = 'The agents are being asked. The panel under the key says who.';
 
 /** The box's controls a key can land on, in the order they are drawn. A row with nothing to do is one of them: it is read, and does nothing. */
 const stops = (menu: HTMLElement): HTMLElement[] => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]'));
 
-export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll, onMerges, onPrompt, onClose }: {
+export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onMerges, onPrompt, onClose }: {
   node: string;
   /** The key it hangs from. */
   keyRef: RefObject<HTMLButtonElement | null>;
-  /** A run is on its way: no row starts another. */
+  /** A press is on its way: no row starts another. */
   busy: boolean;
   /** What the page knows beside the preview (Compact switched off). */
   knows?: MenuKnows;
-  onRun: (id: OrganizeActionId, data: OrganizeMenuData) => void;
-  onRunAll: (data: OrganizeMenuData) => void;
+  /** A row, or `all` of them. */
+  onRun: (id: OrganizeAsk, data: OrganizeMenuData) => void;
   /** Open the node's merges (the ones that can be undone). */
   onMerges?: () => void;
   onPrompt: (action: OrganizeActionRow) => void;
@@ -123,7 +123,7 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
   };
 
   const rows = data ? menuRows(data.actions, data.preview, knows) : [];
-  const nothing = data ? nothingAtAll(data.actions, data.preview, knows) : true;
+  const nothing = data ? nothingAtAll(data.preview) : true;
   const mergesCount = mergesRowWords(merges);
   const headId = `${dom}-head`;
   const footId = `${dom}-foot`;
@@ -174,7 +174,7 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
             );
           })}
           <div className="org-organize-row is-all" role="presentation" data-organize-row="all" data-nothing={nothing ? 'true' : undefined}>
-            <Act name={runAllWords(data.actions.length)} line={RUN_ALL_LINE} off={nothing || busy} testId="thread-organize-run-all" onPress={() => onRunAll(data)} />
+            <Act name={runAllWords(data.actions.length)} line={RUN_ALL_LINE} off={nothing || busy} testId="thread-organize-run-all" onPress={() => onRun('all', data)} />
           </div>
           {mergesCount && onMerges && (
             <div className="org-organize-row" role="presentation" data-organize-row="merges">

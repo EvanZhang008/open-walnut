@@ -18,7 +18,7 @@ const ICON_UNDO_COMPACT = <svg width="14" height="14" viewBox="0 0 16 16" fill="
 export function compactMenuItems(c: Pick<CompactMenuState, 'menu' | 'busy' | 'run' | 'undo'>): ContextMenuItem[] {
   const busy = c.busy ? { disabled: true, value: 'Working…' } : {};
   return [
-    ...(c.menu.compact ? [{ key: 'compact-replies', label: COMPACT_WORDS, icon: ICON_COMPACT, title: 'Draw the replies you have not read on this thread as one. Nothing is marked read.', onSelect: c.run, ...busy }] : []),
+    ...(c.menu.compact ? [{ key: 'compact-replies', label: COMPACT_WORDS, icon: ICON_COMPACT, title: 'Ask the agent that keeps this thread to write one reply in place of those you have not read. Nothing is marked read.', onSelect: c.run, ...busy }] : []),
     ...(c.menu.undo ? [{ key: 'undo-compact', label: UNDO_COMPACT_WORDS, icon: ICON_UNDO_COMPACT, title: 'Draw each reply as its own box again', onSelect: c.undo, ...busy }] : []),
   ];
 }

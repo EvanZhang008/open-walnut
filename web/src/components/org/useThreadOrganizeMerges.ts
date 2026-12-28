@@ -1,12 +1,11 @@
 /**
  * The merges of one node's Threads (experiment threads_organize), as the merges section reads them
  * (ThreadOrganizeMerges.tsx): the merges that can still be undone, newest first. Threads are merged by
- * the AI alone (a run merges the pairs its read is sure of); his one press here is Undo, one call each.
+ * the agents alone; his one press here is Undo, one call each.
  *
  * The list is the SERVER's (`GET merges`), read again after every call that changes it, so a merge
- * reads with its Undo after a reload too and none is kept from an earlier run. The page keeps only
- * what an Undo of his said when it did not go (the kept thread now waits on his decision), on that
- * merge, in the server's words, and which merges he undid since the run started (`undone`).
+ * reads with its Undo after a reload too. The page keeps only what an Undo of his said when it did not
+ * go (the kept thread now waits on his decision), on that merge, in the server's words.
  */
 import { useMemo, useSyncExternalStore } from 'react';
 import { fetchOrganizeMerges, organizeServerWords, organizeUnreached, type OrganizeMerged } from '@/api/org-organize';
@@ -26,11 +25,9 @@ export interface MergesState {
   loaded: boolean;
   error: string | null;
   rows: readonly MergeRow[];
-  /** The merges he undid since the run started, by key: the run's head and steps say so (thread-organize-undo.ts doneNow). */
-  undone: readonly string[];
 }
 
-const EMPTY: MergesState = { loading: false, loaded: false, error: null, rows: [], undone: [] };
+const EMPTY: MergesState = { loading: false, loaded: false, error: null, rows: [] };
 const lists = new Map<string, MergesState>();
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
@@ -77,31 +74,15 @@ async function load(node: string): Promise<void> {
   }
 }
 
-/** A new run starts: the merges undone before it are no part of its result. */
-export function forgetOrganizeUndone(node: string): void {
-  if (lists.get(node)?.undone.length) put(node, { undone: [] });
-}
-
-/** Read the node's merges again when the page holds them (a list never opened is not read for nothing). */
-export function rereadOrganizeMerges(node: string): void {
-  if (lists.get(node)?.loaded) void load(node);
-}
-
-/** The node's merges as the page holds them now, for the run's words and its "Undo all" (thread-organize-undo.ts MergesNow). */
-export function mergesNowOf(m: MergesState): { rows: readonly MergeRow[] | null; undone: readonly string[] } {
-  return { rows: m.loaded ? m.rows : null, undone: m.undone };
-}
-export const organizeMergesNow = (node: string): ReturnType<typeof mergesNowOf> => mergesNowOf(stateOf(node));
-
-/** His Undo of one merge (its own key, or "Undo all" of a run): two threads again. A refusal is said on its row, which stays. */
-export async function undoMerge(node: string, key: string): Promise<void> {
+/** His Undo of one merge: two threads again. A refusal is said on its row, which stays. */
+async function undoMerge(node: string, key: string): Promise<void> {
   const row = stateOf(node).rows.find((r) => pairKey(r.pair) === key);
   if (!row || row.busy) return;
   putRow(node, key, { busy: true, why: undefined });
   try {
     // The card's own door (ThreadUndoLine.tsx), on the merged thread's record: it goes whatever became of the kept one.
     await undoOrgThreadChange(node, row.pair.from, { kind: 'merge', at: row.m.at, thread: row.pair.from });
-    put(node, { rows: stateOf(node).rows.filter((r) => pairKey(r.pair) !== key), undone: [...stateOf(node).undone.filter((k) => k !== key), key] });
+    put(node, { rows: stateOf(node).rows.filter((r) => pairKey(r.pair) !== key) });
     await load(node);
   } catch (err) {
     log.warn('org-threads', 'organize merge not undone', { taskId: node, from: row.pair.from, into: row.pair.into, error: err instanceof Error ? err.message : String(err) });

@@ -3747,7 +3747,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/thread-one-shape-v1.js')).threadOneShapeV1Router)
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
-  app.use('/api/v1', (await import('./routes/thread-unfinished-v1.js')).threadUnfinishedV1Router)
   // A thread's message fields set by id: a reply's TL;DR, reply-to, snooze, the artifacts (core/org/thread-message-numbers.ts).
   app.use('/api/v1', (await import('./routes/thread-items-v1.js')).threadItemsV1Router)
   // The plain line of a question asked before threads_request_response, added later (core/org/request-asks-fill.ts).
@@ -9693,8 +9692,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     // Sends the close drained may have left a Threads filing (core/org/thread-filings.ts): written before the last export.
     await shutdownStep('thread filings, last', async () => (await import('../core/org/thread-filings.js')).allFilingsSettled(), { budgetMs: 800, afterClose: true })
     await shutdownStep('threads files, last', async () => (await import('../core/org/threads-sync.js')).flushThreadsExports(), { budgetMs: 800, afterClose: true })
-    // The changes of the pair reads' record since its file was last written (core/org/thread-audit-store.ts).
-    await shutdownStep('thread check counts', async () => { await (await import('../core/org/thread-audit-store.js')).flushAuditWrites(true) }, { budgetMs: 800, afterClose: true })
     // The newest task and session lists and the conversation views still waiting for their files (core/projection-cache.ts
     // PROJECTION_FILE_GAP_MS, core/history-view-snapshot.ts VIEW_WRITE_GAP_MS): rebuildable, written so the next start reads what this one last had.
     await shutdownStep('projection files', async () => (await import('../core/projection-cache.js')).flushProjectionFiles(), { budgetMs: 800, afterClose: true })

@@ -1,7 +1,7 @@
 /**
  * The prompt of one Organize action (experiment threads_organize), opened from "View prompt" on its
  * row of the menu: the action's name, the prompt in force, whether that is Walnut's default or his
- * own version (with when), and, read-only, what the server never lets this action do, whatever the
+ * own version (with when), and, read-only, what holds of this action whatever the
  * prompt says.
  *
  * "Edit" turns the words into a field with the composer's mic, as every box where words are written.

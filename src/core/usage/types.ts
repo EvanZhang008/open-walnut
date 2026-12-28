@@ -37,8 +37,8 @@ export type UsageSource =
   | 'same-ask-meaning' // whether a new ask of the user is a decision his team already asks him, in other words (core/same-ask-meaning.ts)
   | 'thread-answered-check' // past kind: whether a node's reply answered a question of his (the answered check, removed 2026-12-19 with threads_each_question); old usage records carry it
   | 'thread-seen-check' // retired: older rows only (whether his words since an answer were about it)
-  | 'thread-readable' // a readable title and summary of a long or other-language request of his (core/org/thread-readable-write.ts, experiment threads_request_readable)
-  | 'thread-audit' // Walnut's small-model reads of thread cards (core/org/thread-audit-call.ts auditRead: card reads, one-matter checks, Organize)
+  | 'thread-readable' // retired: older rows only (a readable title and summary of a request of his, removed 2026-12-28)
+  | 'thread-audit' // retired: older rows only (small-model reads of thread cards, removed 2026-12-28)
   | 'thread-benchmark' // retired: older rows only (the Threads benchmark's model read of a day, removed 2026-12-18)
   | 'thread-done-check' // retired: older rows only (whether a Done card held something for him, removed 2026-12-27)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)

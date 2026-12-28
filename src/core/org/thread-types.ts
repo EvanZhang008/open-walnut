@@ -91,7 +91,7 @@ export interface ThreadClosed {
    */
   unread?: string[];
   /**
-   * Who ran the Organize action that closed it (organize/close.action.ts; only with
+   * Who ran the Organize action that closed it (it closed cards itself until 2026-12-28; only with
    * `settled: 'organize'`). Never in `by`: a close `by: 'human'` is his Acknowledge to every reader
    * of the close, and a close by rule acknowledges nothing. An older build keeps it (normalizeThread
    * spreads the close) and reads a close by Walnut.
@@ -225,10 +225,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
    * thread-reply-view.ts descriptionOf). Additive: an older version keeps it unread.
    */
   description?: string;
-  /** He wrote the description himself: no node's write and no run of Walnut's replaces it. Absent: a node's. */
+  /** He wrote the description himself: no node's write replaces it. Absent: a node's. */
   descriptionBy?: 'human';
-  /** Walnut wrote its description (and title) again (thread-describe.ts): what it wrote, and what stood there before, for the undo. */
-  describeWas?: { at: string; by: ThreadWriter; wrote: { description: string; title?: string }; was: { title: string; titled?: boolean; description?: string } };
   /**
    * Who opened it for his chat with thread_create (threads_explicit_open, thread-explicit-open.ts): a
    * thread his message made holds no opener, so the open-thread list reads here that it is the node's
@@ -324,10 +322,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   holds?: true;
   /** Closed, when the last thread under it left (parentsKept): its week runs from then, so an Undo of that finds it. */
   heldUntil?: string;
-  /** He took it out of a parent or moved it elsewhere, or anyone did so with a parent Walnut placed (thread-layers.ts withBranch): Walnut never places it again, nor groups it with `apart` (thread-layers-auto-rules.ts). An older version keeps it unread. */
+  /** He took it out of a parent or moved it elsewhere, or anyone did so with a parent Walnut placed (thread-layers.ts withBranch): what it was taken from (`apart`). A release that still places threads by itself (until 2026-12-28) never puts it back there. */
   branchRefused?: ThreadBranchRefused;
-  /** When Walnut's reading judged this one (experiment threads_layers_auto, thread-layers-auto.ts: the read of a new thread, or of the node's open threads for groups): a set it judged is not read again. An older version keeps it unread. */
-  layersRead?: string;
   /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */
   wordsOver?: ThreadWordsOver;
   /**

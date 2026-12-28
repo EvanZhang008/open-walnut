@@ -1,7 +1,8 @@
 /**
- * The three rules the server holds every Organize action to (experiment threads_organize), on the
- * file as the action's own locked write leaves it. They are code, never the prompt: a wrong answer of
- * the model, or a prompt he edited, cannot get past them. A write that breaks one throws
+ * The three rules a write that moves or closes a node's cards is held to, on the file as its own locked
+ * write leaves it (thread-merge-back.ts splitBack asks it; no Organize action writes a card itself since
+ * 2026-12-28: the agent's own ops do, held by thread-node-close.ts, threads-model.ts mergeThreads and
+ * thread-compact-run.ts). A write that breaks one throws
  * (OrganizeGuardError) and nothing is written.
  *
  *   1. Nothing is marked seen. Every read mark of the file is the same after the write as before it:
@@ -20,9 +21,7 @@
  *      holds, a letter, a Board choice, a decision asked in a task (askedIn, what the node's view
  *      adds: thread-settle-run.ts extrasOf), and what the settled rule reads as a decision.
  *
- * guardWrite checks all three on any write, whichever action made it, so an action cannot forget one.
- * Pure but for the switches the card's view reads. tests/core/org/organize-guards.test.ts walks every
- * action of the registry with a model that answers the worst thing.
+ * Pure but for the switches the card's view reads. Tests: tests/core/org/organize-guards.test.ts.
  */
 import { sweepUnseen } from '../thread-sweep.js';
 import { waitsOnHim } from '../thread-settle.js';
@@ -334,22 +333,4 @@ function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: Readon
   const cutOf = (p: string, w: string): boolean => !!u.cutAt?.includes(p) && w.startsWith(p.endsWith('\u2026') ? p.slice(0, -1).trimEnd() : p);
   const same = (w: string, p: string): boolean => sameParagraph(w, p) || cutOf(p, w);
   return (u.parts ?? paragraphs(withoutEarlier(u.words))).every((p) => named.some((w) => same(w, p)) || held.some((w) => same(w, p)));
-}
-
-/** What an action's write hands back, as threads-store.ts writeThreadsFor takes it. */
-type Written<R> = { file: ThreadsFile; out: R; changed?: { kind: 'opened' | 'updated' | 'merged'; threadId: string } | { kind: 'swept' } };
-
-/**
- * An action's write of a node's threads, under the node's lock, held to the three rules on the file
- * as it is then: `mutate` runs on the current file and what it returns is checked before it is
- * written. Throws OrganizeGuardError, nothing written, when a rule is broken.
- */
-export async function guardedWrite<R>(taskId: string, ctx: GuardContext, mutate: (cur: ThreadsFile) => Written<R>): Promise<R> {
-  const { writeThreadsFor } = await import('../threads-store.js');
-  return writeThreadsFor(taskId, (cur) => {
-    const r = mutate(cur);
-    guardWrite(cur, r.file, ctx);
-    // What the action's write tells the pages (`changed`) goes on as the action said it.
-    return { file: r.file, out: r.out, ...(r.changed ? { changed: r.changed } : {}) };
-  });
 }

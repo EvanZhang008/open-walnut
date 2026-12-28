@@ -94,7 +94,7 @@ export const NOTICE_WAKES: Readonly<Record<string, string>> = {
   'snooze-ended': 'the time a thread was put aside until has come: its session goes on with it (org/thread-snooze-wake.ts)',
   'thread-work-ended': 'older queued rows only: the retired notice that a listed task of a thread ended (threads_work_ended_tell); nothing sends it now',
   'threads-audit': 'older queued rows only: the retired thread check found two cards on one subject, or a decision for him outside his Needs you: what he sees is wrong until the node fixes it',
-  'threads-stale': 'the user asked for stale cards to be brought up to date: their agent updates each or flags it outdated',
+  'threads-stale': 'the user pressed Organize or Compact: the agent that keeps the cards combines, closes, merges or updates them, and nobody else does',
   'card-line-late': 'a decision line of the node\'s last reply was not written: he does not see the decision until the node gives the line again',
   vp: 'the session was made a VP: it takes up the role',
   handover: 'a project was handed to this lead: it takes up the work',

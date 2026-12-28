@@ -1,9 +1,9 @@
 /**
- * Walnut's own bookkeeping on a card, never part of a read: what stood before its description was written
- * (thread-describe.ts), and the marks of the card reads removed on 2026-12-27, which a card in the database
- * keeps until it is next written.
+ * Marks an earlier release left on a card, never part of a read: those of the reads that graded a card (removed
+ * 2026-12-27) and that placed or described one (removed 2026-12-28). A card in the database keeps them until
+ * it is next written.
  */
-const OWN_MARKS: ReadonlySet<string> = new Set(['describeWas', 'fullTold', 'askRead']);
+const OWN_MARKS: ReadonlySet<string> = new Set(['describeWas', 'layersRead', 'fullTold', 'askRead']);
 
 /**
  * `body` without any card's OWN_MARKS (the /api/v1 thread reads and the agents' thread_get and

@@ -582,8 +582,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.holds !== undefined && next.holds !== true) delete next.holds;
   if (next.heldUntil !== undefined && !(isStr(next.heldUntil) && Number.isFinite(Date.parse(next.heldUntil)))) delete next.heldUntil;
   if (next.branchRefused !== undefined) { const r = normalizeBranchRefused(next.branchRefused); if (r) next.branchRefused = r; else delete next.branchRefused; }
-  if (next.layersRead !== undefined && !(isStr(next.layersRead) && Number.isFinite(Date.parse(next.layersRead)))) delete next.layersRead;
-  // The marks of the reads that graded a card (gone since 2026-12-27): off the thread with its next write.
+  // The marks of the reads that graded a card (gone since 2026-12-27), or placed or described it (gone since 2026-12-28): off the thread with its next write.
+  delete (next as { layersRead?: unknown }).layersRead;
+  delete (next as { describeWas?: unknown }).describeWas;
   delete (next as { fullTold?: unknown }).fullTold;
   delete (next as { askRead?: unknown }).askRead;
   if (next.handQuoted !== undefined) { const q = normalizeHandQuoted(next.handQuoted); if (q.length) next.handQuoted = q; else delete next.handQuoted; }
@@ -850,7 +851,7 @@ export interface FileMessageInput {
   text: string;
   /** What his press answers, as the page drew it: the question and the option (box-ref.ts PressRef; read by pressed-question.ts alone). */
   press?: PressRef;
-  /** Who wrote it when not he (an agent posting on a node's own Threads): no words of his (thread-below-heard.ts). */
+  /** Who wrote it when not he (an agent posting on a node's own Threads): no words of his. */
   writer?: ThreadWriter;
   images?: string[];
   via: ThreadVia;

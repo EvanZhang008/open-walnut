@@ -1,50 +1,54 @@
 /**
  * Compact (experiment threads_compact, core/org/thread-compact.ts): several replies of a node he has
- * not read, on one thread, combined into one. When he asks, from two replies.
+ * not read, on one thread, combined into one.
  *
- *   POST /api/v1/org/threads-compact/run   { node, thread?, keep?, text? } -> { compacted: [{ thread, title, parts, model, at }], skipped: [{ thread, why }], apart? }
+ *   POST /api/v1/org/threads-compact/run   { node, thread, keep, text? } -> { compacted: [{ thread, title, parts, model, at }], skipped: [{ thread, why }], apart? }
+ *   POST /api/v1/org/threads-compact/run   { node, thread?, run? }       -> { compacted: [], skipped, asked?: AskSent }
  *   POST /api/v1/org/threads-compact/undo  { node, thread, at? }  -> { undone: boolean }
  *
- * `node`: the task that keeps the threads (Main, a lead, a task with Threads on). `thread`: only that
- * one; left out, every thread of the node that has something to combine. The user and a session call
- * them alike; the record says who asked (`by`). A thread of a task below that the node lists (a
- * task's thread above it, threads_pop_up) is combined on the one
- * record where it lives, as his reply and Acknowledge on that card are (org-threads-v1.ts
- * elsewhereThread): the page names the node whose list he reads, so a task below that keeps no
- * Threads of its own is never refused for it. One difference, and it is not a refusal: a compact he
- * undid stays undone for every caller but him asking for that one thread (`{ node, thread }` from a
- * person); a session, and any run of the whole node, combines only the replies outside the ones he
- * undid and skips a thread that has no others with `undone`. Each `compacted` row carries the `at`
- * of the record it wrote, which an undo of exactly that compact names. Nothing is marked read by either. `at` (optional): the
- * `at` of the record the caller saw drawn; when the thread's record is another one by now (more
- * replies were combined since), the undo answers 409 `stale` and changes nothing. With the experiment
- * off both answer 409 `compact_off` naming the switches to turn on. Both answer 501 on a replica (it holds no
- * threads). Every handler runs under its caller's deadline (`route`): the model reads carry a cap, and
- * a run that is out of time answers with the threads it did not reach as `later`.
+ * With `keep` the caller says how the thread's unread replies show (the op thread_compact, whose caller
+ * is the agent that keeps the thread; any caller may send it):
+ *   `latest` combines with the newest reply's own words; `combined` with `text`, the caller's own words,
+ *   checked against the replies: words that leave out a fact of the newest reply, name one no reply gave
+ *   or run too long are refused as `skipped: [{ thread, why: 'words', miss }]` (miss:
+ *   thread-compact-facts.ts CompactMiss, with the facts) and nothing is written; `apart` keeps each
+ *   unread reply a box of its own (thread-compact-run.ts keepApart) and answers `apart: true|false`; a
+ *   combined reply he asked for himself stays (skipped `his`). Each `compacted` row carries the `at` of
+ *   the record it wrote, which an undo of exactly that compact names.
  *
- * `keep` (with `thread`; how a node's op thread_compact asks, any caller may send it):
- * `latest` combines with the newest reply's own words, no model read; `combined` with `text`, the
- * caller's own words, checked against the replies: words that leave out a fact of the newest reply,
- * name one no reply gave or run too long are refused as `skipped: [{ thread, why: 'words', miss }]`
- * (miss: thread-compact-facts.ts CompactMiss, with the facts) and nothing is written; `combined` without `text` is the plain run;
- * `apart` keeps each unread reply a box of its own (thread-compact-run.ts keepApart) and answers
- * `{ compacted: [], skipped: [], apart: true|false }`; a combined reply he asked for himself stays
- * (skipped `his`). A node's `latest` or `combined` goes over a combined reply Walnut made by itself (it did until 2026-12-26).
+ * Without `keep` it is a press of Compact: nothing is combined here. The agent that keeps the thread (left
+ * out: each agent of the node's Threads with replies to combine) is asked once to do it
+ * (core/org/organize/ask.ts: `asked` says who was, who could not be reached and what was asked within the
+ * hour already), and until it answers the replies stay as they are. `run` is the press's own id; the same
+ * id again asks nobody twice. A thread with nothing to combine is `skipped` with why. No model reads or
+ * writes a reply here (one did until 2026-12-28).
+ *
+ * `node`: the task that keeps the threads (Main, a lead, a task with Threads on). The user and a session
+ * call them alike; the record says who asked (`by`). A thread of a task below that the node lists (a
+ * task's thread above it, threads_pop_up) is combined on the one record where it lives, as his reply and
+ * Acknowledge on that card are (org-threads-v1.ts elsewhereThread): the page names the node whose list he
+ * reads, so a task below that keeps no Threads of its own is never refused for it. One difference, and it
+ * is not a refusal: a compact he undid stays undone for every caller but him asking for that one thread.
+ * Nothing is marked read by either. `at` (optional): the `at` of the record the caller saw drawn; when
+ * the thread's record is another one by now, the undo answers 409 `stale` and changes nothing. With the
+ * experiment off both answer 409 `compact_off` naming the switches to turn on. Both answer 501 on a
+ * replica (it holds no threads). Every handler runs under its caller's deadline (`route`).
  */
+import { randomUUID } from 'node:crypto'
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE, threadIdNow } from '../../core/org/threads-model.js'
 import { readThreads } from '../../core/org/threads-store.js'
-import { COMPACT_ASKED_MIN } from '../../core/org/thread-compact.js'
-import { compactNode, compactOffWhy, keepApart, undoCompact } from '../../core/org/thread-compact-run.js'
+import { compactAskStay, compactOffWhy, compactThread, forgetUndo, keepApart, undoCompact } from '../../core/org/thread-compact-run.js'
 import { COMPACT_TEXT_MAX } from '../../core/org/thread-compact-facts.js'
-
-const KEEPS = ['latest', 'combined', 'apart'] as const
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
 import { elsewhereThread, viewerIdsOf } from '../../core/org/thread-popup.js'
 import { namedPlace } from '../../core/org/thread-id-place.js'
+import { askAgents, AskError, runIdOf } from '../../core/org/organize/ask.js'
+
+const KEEPS = ['latest', 'combined', 'apart'] as const
 
 export const orgThreadsCompactV1Router = Router()
 
@@ -92,8 +96,8 @@ orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res
   const keep = b.keep === undefined ? undefined : KEEPS.find((k) => k === b.keep)
   if (b.keep !== undefined && !keep) throw new RouteError(400, 'bad_request', 'keep must be "latest", "combined" or "apart"')
   if (keep && !only) throw new RouteError(400, 'bad_request', 'keep needs thread (the th-... it is for)')
-  // `text` is read only with keep "combined" (a body that carried it before `keep` existed is answered as it was).
-  if (keep === 'combined' && b.text !== undefined && (typeof b.text !== 'string' || !b.text.trim() || b.text.length > COMPACT_TEXT_MAX)) throw new RouteError(400, 'bad_request', `text must be your combined words, at most ${COMPACT_TEXT_MAX} characters`)
+  // `text` is read only with keep "combined".
+  if (keep === 'combined' && (typeof b.text !== 'string' || !b.text.trim() || b.text.length > COMPACT_TEXT_MAX)) throw new RouteError(400, 'bad_request', `keep "combined" needs text: your one reply that stands for them, at most ${COMPACT_TEXT_MAX} characters`)
   const { by } = await callerOf(req)
   if (keep === 'apart') {
     // On the record where the thread lives, as a Compact of it is.
@@ -102,13 +106,34 @@ orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res
     res.json({ compacted: [], skipped: apart === 'his' ? [{ thread: only!.id, why: 'his' }] : [], apart: apart === 'apart' })
     return
   }
-  const words = keep === 'latest' ? { words: { text: null } } : keep === 'combined' && typeof b.text === 'string' ? { words: { text: b.text } } : {}
-  // Only his own ask for one thread goes over a compact he undid: a session's ask and a run of the whole node leave those replies apart.
-  const node = only?.node ?? task.id
-  const out = await compactNode(node, { min: COMPACT_ASKED_MIN, by, ...(only ? { only: only.id, own: by === 'human' } : {}), ...words })
-  log.task.info('org threads compact: asked', { taskId: task.id, ...(node !== task.id ? { owner: node } : {}), by, threadId: only?.id, compacted: out.compacted.length, skipped: out.skipped.length })
+  if (!keep) {
+    res.json(await askToCompact(task.id, only, by, runIdOf(b.run)))
+    return
+  }
+  // Only his own word on one thread goes over a compact he undid.
+  const out = await compactThread(only!.node, only!.id, { by, own: by === 'human', text: keep === 'combined' ? b.text as string : null })
+  log.task.info('org threads compact: written', { taskId: task.id, ...(only!.node !== task.id ? { owner: only!.node } : {}), by, threadId: only!.id, keep, compacted: out.compacted.length, skipped: out.skipped.length })
   res.json(out)
 }))
+
+/** A press of Compact: the agent that keeps the thread (or every agent of the node) is asked to combine; nothing is written here but an Undo of his taken off the thread he now asks for. */
+async function askToCompact(taskId: string, only: { node: string; id: string } | undefined, by: string, run: string | null) {
+  const own = by === 'human'
+  if (only) {
+    const why = await compactAskStay(only.node, only.id, own)
+    if (why) return { compacted: [], skipped: [{ thread: only.id, why }] }
+  }
+  // Replies he took apart after an earlier ask: that ask was answered, so this one goes out.
+  const since = only && own ? await forgetUndo(only.node, only.id) : undefined
+  const id = run ?? `compact-${randomUUID()}`
+  try {
+    const asked = await askAgents(only?.node ?? taskId, 'compact', id, { by, ...(only ? { card: { task: only.node, thread: only.id, ...(since ? { since } : {}) } } : {}) })
+    return { compacted: [], skipped: [], asked }
+  } catch (err) {
+    if (err instanceof AskError) throw new RouteError(err.status, err.code, err.message)
+    throw err
+  }
+}
 
 orgThreadsCompactV1Router.post('/org/threads-compact/undo', route(async (req, res) => {
   const b = body(req)
