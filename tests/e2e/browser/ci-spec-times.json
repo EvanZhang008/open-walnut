@@ -1159,6 +1159,7 @@
   "thread-layers.spec.ts": 71,
   "thread-leave-stay.spec.ts": 178,
   "thread-leaves-at-once.spec.ts": 92,
+  "thread-light-after.spec.ts": 110,
   "thread-light-chat.spec.ts": 110,
   "thread-light-decision.spec.ts": 80,
   "thread-light-use.spec.ts": 110,
