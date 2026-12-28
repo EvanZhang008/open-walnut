@@ -412,8 +412,9 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * the text is to be written in that language. That second read of the stop word is its only
  * caller: a language named without it is a hint, which this server's Linux engine leaves to the
  * model as a dictation's is (the Mac's engine writes in any language named). It goes to this
- * server's own engine and rides the relay to the Mac's; a Mac whose Walnut is older drops it,
- * and its engine, the Mac's, writes in the language named all the same.
+ * server's own engine and rides the relay to the primary's; a primary whose Walnut is older drops
+ * it: a Mac's engine writes in the language named all the same, a Linux one reads the clip as it
+ * did the first time, so the second read adds nothing there until that Walnut updates.
  * `final` (the phone's voice mode hears a take while its closing pause is waited out, as the
  * web's /api/stt/draft): the text may be the message itself, so every check of a finished take
  * runs, none a preview skips. The answer says `final: true`; one without it is from a server
