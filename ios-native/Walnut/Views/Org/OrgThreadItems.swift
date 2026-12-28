@@ -72,10 +72,11 @@ enum OrgThreadItems {
         // name: they stand here too, read by the old marks. With no reply at all the old boxes draw it.
         func own(_ text: String) -> String { OrgThreadEntries.flat(OrgThreadEntries.splitEarlier(text).head) }
         let said = ([t.opener?.replies] + t.messages.map(\.replies)).flatMap { $0?.list ?? [] }.map { own($0.text) }
-        func recorded(_ text: String, cut: Bool = false) -> Bool {
+        // `whole`: only a reply with every word of it counts, never one that says a sentence of it.
+        func recorded(_ text: String, cut: Bool = false, whole: Bool = false) -> Bool {
             var words = own(text)
             if cut, words.hasSuffix("\u{2026}") { words.removeLast() }
-            return words.isEmpty || said.contains { $0.contains(words) || (!$0.isEmpty && words.contains($0)) }
+            return words.isEmpty || said.contains { $0.contains(words) || (!whole && !$0.isEmpty && words.contains($0)) }
         }
         // A server that lists those words (`status5.unrecorded`) says which they are and how each stands: they are
         // drawn, and nothing it does not name.
@@ -119,7 +120,7 @@ enum OrgThreadItems {
         if let status = listed == nil && t.state != "needs" ? t.status5?.boxes?["description"] : listed?["description"] {
             out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description",
                                unread: listed == nil ? OrgThreadEntries.descriptionUnread(t) : status == "read"))
-        } else if unlisted, listed == nil, t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t)) {
+        } else if unlisted, listed == nil, t.state != "needs", !recorded(summary, cut: OrgThreadEntries.descriptionCut(t), whole: true) {
             // Such a server names them no more once he has read them: they are kept as words he read.
             out.append(unnamed(summary, at: OrgThreadEntries.describedAt(t) ?? t.createdAt, kind: "update", from: "summary", head: "description", unread: false))
         }

@@ -112,7 +112,8 @@ final class MarkdownTableOnePassTests: XCTestCase {
             let days = i % 3 == 0 ? "Every day" : "Saturday and Sunday", bikes = i % 2 == 0 ? "Yes" : "On the lower deck only"
             return "| \(boats[i % 4]) | \(leaves) | \(lands) | \(days) | \(bikes) | \(8 + i % 4 * 2).50 |"
         }
-        return (["| Boat | Leaves | Lands | Days | Bikes | Fare |", "|---|---|---|---|---|---:|"] + rows).joined(separator: "\n")
+        // The last row is one line in every column: a taller cell off to the side would be room under the words that show.
+        return (["| Boat | Leaves | Lands | Days | Bikes | Fare |", "|---|---|---|---|---|---:|"] + rows + ["| Heron | 19:00 | 20:15 | Daily | Yes | 8.50 |"]).joined(separator: "\n")
     }
 
     /// A page of cards with the table on one, and a red line right under it.
@@ -150,7 +151,8 @@ final class MarkdownTableOnePassTests: XCTestCase {
             }
         }
         XCTAssertEqual(host.view.bounds.width, widths.last)
-        XCTAssertNotNil(scroller(in: host.view), "it scrolls sideways")
+        // Its indicator, shown for a moment, is no word of the table.
+        try XCTUnwrap(scroller(in: host.view), "it scrolls sideways").showsHorizontalScrollIndicator = false
         let page = try XCTUnwrap(tallest(in: host.view), "no page")
         page.contentOffset.y = max(0, page.contentSize.height - page.bounds.height)
         host.view.layoutIfNeeded()
