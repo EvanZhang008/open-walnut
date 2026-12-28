@@ -253,15 +253,14 @@ export interface ThreadHeldAsk {
  * read that finds it shows the thread as `pending` (a state every client, an older phone included,
  * already keeps out of his sight, out of the counts and off the overdue clock) with this pointer on
  * it; the stored state stays needs, so it waits on him again the moment that task stops asking.
- * `via`: the node named the task (`owner`), or the thread and a linked task ask it in the same
- * words or reworded (`words`).
+ * `via`: the node named the task (`owner`).
  */
 export interface ThreadAskedIn {
   task: string;
   title: string;
   ask: string;
   /** `thread`: this thread is a result that task's own thread (`thread`) holds: it asks him on its subject, or he answered it there. */
-  via: 'owner' | 'words' | 'thread';
+  via: 'owner' | 'thread';
   thread?: string;
   decision?: string;
   /** That decision was answered there (by a lead, VP or Main for him) or withdrawn: nothing is asked, the thread stays quiet. */

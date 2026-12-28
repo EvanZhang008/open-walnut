@@ -94,9 +94,12 @@ afterAll(async () => {
 
 describe('a thread whose decision a task asks him', () => {
   it('reads pending with askedIn, out of shown and the count, while the file keeps needs', async () => {
+    // Its words alone, linked to the task that asks them: two decisions, both on him, until the node says they are one.
+    expect((await list()).threads.find((t) => t.id === 'th-b00001')).toMatchObject({ state: 'needs', shown: true })
+    expect((await patch('th-b00001', { ask_owner: owner })).status).toBe(200)
     const r = await list()
     const byId = new Map(r.threads.map((t) => [t.id, t]))
-    expect(byId.get('th-b00001')).toMatchObject({ state: 'pending', shown: false, askedIn: { task: owner, via: 'words' } })
+    expect(byId.get('th-b00001')).toMatchObject({ state: 'pending', shown: false, askedIn: { task: owner, via: 'owner' } })
     expect(byId.get('th-b00002')).toMatchObject({ state: 'needs', shown: true })
     expect(byId.get('th-b00002')!.askedIn).toBeUndefined()
     expect(byId.get('th-b00003')).toMatchObject({ state: 'needs', shown: true })
@@ -143,9 +146,8 @@ describe('a thread whose decision a task asks him', () => {
   it('a new decision there, then no ask at all: every pointer is his own ask again, conversation kept', async () => {
     await asks(owner, ASK, 'ask-bbbbbb')
     let r = await list()
-    // The words still match, the named decision does not: the owner pointer drops, the word pointer holds.
-    expect(r.threads.find((t) => t.id === 'th-b00003')).toMatchObject({ state: 'needs', shown: true })
-    expect(r.threads.find((t) => t.id === 'th-b00001')).toMatchObject({ state: 'pending' })
+    // The words are the same, the named decision is not: both pointers drop.
+    for (const id of ['th-b00001', 'th-b00003']) expect(r.threads.find((t) => t.id === id), id).toMatchObject({ state: 'needs', shown: true })
     await asks(owner, null)
     r = await list()
     for (const id of ['th-b00001', 'th-b00002', 'th-b00003']) expect(r.threads.find((t) => t.id === id), id).toMatchObject({ state: 'needs', shown: true })
@@ -171,7 +173,8 @@ describe('a thread whose decision a task asks him', () => {
     const file = JSON.parse(await fs.readFile(path.join(dir, `${lead}.json`), 'utf8')) as { threads: OrgThread[] }
     file.threads.push(thread('th-b00004', { title: 'Rollout', ask: ROLL, tasks: [other], messages: [{ id: 'tm-b0000401', at: iso(60), text: 'rollout?', via: 'chat' }] }))
     await fs.writeFile(path.join(dir, `${lead}.json`), JSON.stringify(file))
-    expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'pending', askedIn: { task: other, via: 'words' } })
+    expect((await patch('th-b00004', { ask_owner: other })).status).toBe(200)
+    expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'pending', askedIn: { task: other, via: 'owner' } })
     // Its turn ran on his answer: the report remembers the decision it asked, and asks nothing now.
     const askedAt = new Date(Date.now() - 60_000).toISOString()
     await updateTaskRaw(other, {
@@ -185,7 +188,7 @@ describe('a thread whose decision a task asks him', () => {
     const sid = 'eeeeeeee-1111-4aaa-8bbb-cccccccccccc'
     await createSessionRecord(sid, other, PROJECT, WALNUT_HOME)
     await updateSessionRecord(sid, { humanInputAt: new Date(Date.now() - 30_000).toISOString() } as never)
-    expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'pending', shown: false, askedIn: { task: other, via: 'words', answered: true } })
+    expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'pending', shown: false, askedIn: { task: other, via: 'owner', answered: true } })
     await updateTaskRaw(other, { phase: 'COMPLETE', status: 'done', user_status: { state: 'done' } }, { source: 'test' })
     expect((await list()).threads.find((t) => t.id === 'th-b00004')).toMatchObject({ state: 'pending', shown: false, askedIn: { task: other, answered: true } })
   })
@@ -194,9 +197,10 @@ describe('a thread whose decision a task asks him', () => {
     await asks(owner, ASK, 'ask-dddddd')
     expect((await patch('th-b00002', { ask_owner: owner })).status).toBe(200)
     expect((await readThreads(lead)).threads.find((t) => t.id === 'th-b00002')!.askOwner?.task).toBe(owner)
-    expect((await patch('th-b00002', { ask: 'Pick the build budget for the next two quarters' })).status).toBe(200)
+    expect((await patch('th-b00002', { ask: 'Pick the build budget  for next Quarter' })).status).toBe(200)
     expect((await readThreads(lead)).threads.find((t) => t.id === 'th-b00002')!.askOwner?.task).toBe(owner)
-    expect((await patch('th-b00002', { ask: 'Roll back the Talos node image' })).status).toBe(200)
+    // One reworded is another ask until the node names the task again.
+    expect((await patch('th-b00002', { ask: 'Pick the build budget for the next two quarters' })).status).toBe(200)
     expect((await readThreads(lead)).threads.find((t) => t.id === 'th-b00002')!.askOwner).toBeUndefined()
     expect((await list()).threads.find((t) => t.id === 'th-b00002')).toMatchObject({ state: 'needs', shown: true })
   })
@@ -221,11 +225,11 @@ describe('a plain line of the lead on a card that only points at a task\'s quest
     setAnswerBeforeAsk(true)
   })
 
-  it.each([['its words', false], ['the owner the lead named', true]] as const)('leaves no question there, before he answers and after: known by %s', async (_how, named) => {
+  it.each([['the task\'s own words', ASK], ['words of the lead', 'Can you look at the Talos thing before Friday?']])('leaves no question there, before he answers and after: the lead named the task, on a card in %s', async (_how, words) => {
     for (const answered of [false, true]) {
       await asks(owner, ASK, 'ask-cccccc')
-      const { id } = await open(`Talos ${named} ${answered}`, named ? 'Can you look at the Talos thing before Friday?' : ASK, ['Approve', 'Not yet'])
-      if (named) expect((await patch(id, { ask_owner: owner })).status).toBe(200)
+      const { id } = await open(`Talos ${words.length} ${answered}`, words, ['Approve', 'Not yet'])
+      expect((await patch(id, { ask_owner: owner })).status).toBe(200)
       expect((await list()).threads.find((t) => t.id === id)).toMatchObject({ state: 'pending', askedIn: { task: owner } })
       const at = new Date().toISOString()
       if (answered) await updateTaskRaw(owner, {
@@ -240,10 +244,12 @@ describe('a plain line of the lead on a card that only points at a task\'s quest
     }
   })
 
-  it('keeps a decision of its own, beside a task that asks another', async () => {
+  it('keeps a decision of its own, beside a task that asks another or the very same words', async () => {
     await asks(owner, ASK, 'ask-dddddd')
-    const { id } = await open('Pots', 'Clay or tin pots for the shelf?', ['Clay', 'Tin'])
-    await line(id, { state: 'answered', done: true, reply: 'The shelf is up.' })
-    expect(await waits(id)).toBe(true)
+    for (const [title, ask, options] of [['Pots', 'Clay or tin pots for the shelf?', ['Clay', 'Tin']], ['Talos once more', ASK, ['Approve', 'Not yet']]] as const) {
+      const { id } = await open(title, ask, [...options])
+      await line(id, { state: 'answered', done: true, reply: 'The shelf is up.' })
+      expect(await waits(id), title).toBe(true)
+    }
   })
 })

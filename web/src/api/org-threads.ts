@@ -175,7 +175,7 @@ export interface OrgThread {
   askOwner?: { task: string; decision?: string; ask?: string; at: string; by: string };
   /** Projected by the server on every read, never stored: a task asks him this decision now, so the
    *  thread points there instead of asking twice (core/org/thread-task-ask.ts). */
-  askedIn?: { task: string; title: string; ask: string; via: 'owner' | 'words' | 'thread'; thread?: string; decision?: string; answered?: true; result?: true };
+  askedIn?: { task: string; title: string; ask: string; via: 'owner' | 'thread'; thread?: string; decision?: string; answered?: true; result?: true };
   /** A thread of a task below this node, listed here while it waits on him (experiment threads_pop_up, src/core/org/thread-popup.ts). */
   owner?: { task_id: string; title: string };
   /** With `owner`: the only reasons it may be listed here for (a completed task's: core/org/thread-view.ts aboveReasonsOf); absent: every reason. Additive. */

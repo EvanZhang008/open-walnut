@@ -222,7 +222,7 @@ export async function pointersOf(taskId: string, threads: readonly OrgThread[]):
     return (t, r) => {
       // The owner it named is of the question the card itself asks, never of an older one left open beside it.
       const own = !r.askId || !t.askId || r.askId === t.askId;
-      return !!threadAskedIn({ state: 'needs', closed: t.closed, tasks: t.tasks, ask: r.ask ?? r.text, reply: undefined, askOwner: own ? t.askOwner : undefined }, node, byId, { personAt });
+      return own && !!threadAskedIn({ state: 'needs', closed: t.closed, askOwner: t.askOwner }, node, byId, { personAt });
     };
   } catch (err) {
     rethrowFrozenWrite(err);

@@ -261,8 +261,9 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   const by = `task:${closer.taskId}`;
   const closerWriter: Writer = { by, ...(closer.sessionId ? { sessionId: closer.sessionId } : {}) };
   const texts = items.map((i) => i.text);
-  // A thread's own words when one asks it, so that thread reads as a pointer to this task's ask
-  // (thread-task-ask.ts) and the user sees the decision once, where his answer reaches the work.
+  // A thread's own words when one asks it: he reads the same question here, where his answer reaches the
+  // work. That thread asks him too until its node names this task (ask_owner) or the close is settled
+  // (owed-waits.ts quietSettledThreads).
   // Only when nothing else is owed: another item of the user stays in the ask (2026-11-16 review).
   const ask = cut(items.length === 1 && items[0].source !== 'progress' && items[0].source !== 'held'
       ? items[0].text

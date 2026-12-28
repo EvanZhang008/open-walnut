@@ -71,7 +71,7 @@ function board(r: Rng, seed: number): Task[] {
 
 function threadsFor(r: Rng, list: readonly Task[], node: string): OrgThread[] {
   const others = list.filter((t) => t.id !== node)
-  // Tasks under the node that ask him: a needs thread of the node names one and asks its ask.
+  // Tasks under the node that ask him: a needs thread of the node names one as the task that asks its decision (askOwner).
   const below = (t: Task): boolean => { let up = t.parent_task_id; for (let h = 0; up && h < 12; h++) { if (up === node) return true; up = list.find((x) => x.id === up)?.parent_task_id } return false }
   const askers = others.filter((t) => t.user_status?.state === 'needs' && (below(t) || r.chance(0.3)))
   return Array.from({ length: 1 + r.int(4) }, (_, k) => {
@@ -83,6 +83,7 @@ function threadsFor(r: Rng, list: readonly Task[], node: string): OrgThread[] {
       messages: [{ id: `m-${node}-${k}`, at: AT, text: 'About this.', via: 'chat' }], createdAt: AT, updatedAt: r.chance(0.5) ? LATER : AT,
     }
     if (state === 'needs') th.needsAt = AT
+    if (asker) th.askOwner = { task: asker.id, ask: asker.user_status!.ask, at: AT, by: `task:${node}` }
     if (r.chance(0.15)) th.closed = { how: 'acked', at: LATER, by: 'human' }
     return th as unknown as OrgThread
   })

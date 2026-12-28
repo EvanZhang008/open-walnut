@@ -58,8 +58,8 @@ beforeAll(async () => {
     thread('th-a00001', 'pending', { tasks: [ids.busy] }),
     thread('th-a00002', 'working', { tasks: [ids.parked1, ids.parked2] }),
     thread('th-a00003', 'needs', { needsAt: iso(HOUR), ask: 'Which size?', options: [{ id: 'a', label: 'Small' }, { id: 'b', label: 'Large' }] } as Partial<OrgThread>),
-    // A task asks the same decision: the thread waits here, and says which task asks (askedIn).
-    thread('th-a00005', 'needs', { needsAt: iso(HOUR), ask: 'Which size should the trays be?', tasks: [ids.asker] } as Partial<OrgThread>),
+    // The lead said that a task asks this decision: the thread waits here, and says which task asks (askedIn).
+    thread('th-a00005', 'needs', { needsAt: iso(HOUR), ask: 'Which size should the trays be?', tasks: [ids.asker], askOwner: { task: ids.asker, ask: 'Which size should the trays be?', at: iso(HOUR), by: `task:${ids.lead}` } } as Partial<OrgThread>),
     thread('th-a00004', 'answered', { closed: { how: 'acked', at: iso(HOUR), by: 'human' } } as Partial<OrgThread>),
   ]
   const dir = path.join(WALNUT_HOME, 'org', 'threads')
@@ -149,7 +149,7 @@ describe('the group and atWork fields of a thread', () => {
 
   it('a thread whose decision a task asks carries askedIn, and waits here (the v1 answers already carry it)', async () => {
     const t = (await list()).find((x) => x.id === 'th-a00005')!
-    expect(t.askedIn).toMatchObject({ task: ids.asker, via: 'words' })
+    expect(t.askedIn).toMatchObject({ task: ids.asker, via: 'owner' })
     expect(t.group).toBe('waiting')
     const single = await one('th-a00005')
     expect(single.askedIn).toMatchObject({ task: ids.asker })

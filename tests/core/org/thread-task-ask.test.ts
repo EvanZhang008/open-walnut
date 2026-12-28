@@ -9,7 +9,7 @@
  * results. Chinese test data is written with \u escapes (the two titles of his 2026-11-24 report).
  */
 import { describe, it, expect } from 'vitest'
-import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, sameThreadDecision, threadAskedIn } from '../../../src/core/org/thread-task-ask.js'
+import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, threadAskedIn } from '../../../src/core/org/thread-task-ask.js'
 import { ownThreadTaskIds } from '../../../src/core/org/thread-subject-pairs.js'
 import { askKey } from '../../../src/core/same-ask.js'
 import { shownToHim, threadOverdue, watchingOf } from '../../../src/core/org/thread-view.js'
@@ -46,58 +46,35 @@ function thread(over: Partial<OrgThread> = {}): OrgThread {
 
 const byId = (...ts: Task[]) => new Map(ts.map((t) => [t.id, t] as const))
 
-describe('words: a linked task asking the same decision', () => {
-  it('the summary asking what its linked task asks makes the thread a pointer', () => {
-    const p = threadAskedIn(thread(), NODE, byId(task('t-owner')))
-    expect(p).toMatchObject({ task: 't-owner', title: 'Task t-owner', ask: REVIEW_ASK, via: 'words', decision: 'ask-aaaaaa' })
-  })
+/** The node named that task's question on the thread (`ask_owner`), with the id and words it had then. */
+const OWNER = { task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(5), by: 'task:lead-1' as const }
+const pointed = (over: Partial<OrgThread> = {}): OrgThread => thread({ askOwner: OWNER, ...over })
 
-  it('its ask reworded with more detail is still the same decision', () => {
-    const t = thread({ ask: 'Please approve the Talos node image design review for the rollout', reply: undefined })
-    expect(threadAskedIn(t, NODE, byId(task('t-owner')))?.via).toBe('words')
-  })
-
+describe('words: a linked task asking the same, with no word of the node', () => {
   it.each([
-    ['another target', 'Approve the Bottlerocket node image design review'],
-    ['the opposite', 'Do not approve the Talos node image design review'],
-    ['another decision of the same task', 'Merge the Talos node image change into mainline'],
-  ])('a linked task asking %s never hides the thread', (_name, ask) => {
-    const t = thread({ ask: REVIEW_ASK, reply: undefined, title: 'Talos' })
-    expect(threadAskedIn(t, NODE, byId(task('t-owner', { user_status: { state: 'needs', source: 'session', ask } } as Partial<Task>)))).toBeNull()
+    ['its summary asks it', {}],
+    ['its ask is the very same words', { ask: REVIEW_ASK, reply: undefined }],
+    ['its ask says it with more detail', { ask: 'Please approve the Talos node image design review for the rollout', reply: undefined }],
+    ['its title says it', { ask: undefined, reply: undefined, title: REVIEW_ASK }],
+  ] as const)('%s: he sees both', (_name, over) => {
+    expect(threadAskedIn(thread(over), NODE, byId(task('t-owner')))).toBeNull()
+    const [read] = withAskPointers(NODE, [thread(over)], [task('t-owner')])
+    expect(read).toMatchObject({ state: 'needs' })
+    expect(read.askedIn).toBeUndefined()
   })
+})
 
-  it('the same words from a task the thread is not linked to are no evidence', () => {
-    expect(threadAskedIn(thread({ tasks: [] }), NODE, byId(task('t-owner')))).toBeNull()
-  })
-
-  it('only a foldable question (its session, a Board choice), never a live prompt or a failure', () => {
+describe('the node named the task: where it points', () => {
+  it('only at a foldable question (its session, a Board choice), never a live prompt or a failure', () => {
     for (const source of ['prompt', 'error', 'letter'] as const) {
-      expect(threadAskedIn(thread(), NODE, byId(task('t-owner', { user_status: { state: 'needs', source, ask: REVIEW_ASK } } as Partial<Task>))), source).toBeNull()
+      expect(threadAskedIn(pointed(), NODE, byId(task('t-owner', { user_status: { state: 'needs', source, ask: REVIEW_ASK } } as Partial<Task>))), source).toBeNull()
     }
-    expect(threadAskedIn(thread(), NODE, byId(task('t-owner', { user_status: { state: 'needs', source: 'choice', ask: REVIEW_ASK } } as Partial<Task>)))?.via).toBe('words')
+    expect(threadAskedIn(pointed(), NODE, byId(task('t-owner', { user_status: { state: 'needs', source: 'choice', ask: REVIEW_ASK } } as Partial<Task>)))?.via).toBe('owner')
   })
 
-  it('a task in another incoming-item area never points a thread at it', () => {
-    expect(threadAskedIn(thread(), NODE, byId(task('t-owner', { router_area_id: 'area-x' })))).toBeNull()
-    expect(threadAskedIn(thread(), { id: 'lead-1', router_area_id: 'area-x' }, byId(task('t-owner', { router_area_id: 'area-x' })))?.task).toBe('t-owner')
-  })
-
-  it('with an ask, only the ask counts: a matching title or summary never hides another decision', () => {
-    const t = thread({ ask: 'Upgrade the Talos node image to the new kernel', title: REVIEW_ASK, reply: REVIEW_ASK })
-    expect(threadAskedIn(t, NODE, byId(task('t-owner')))).toBeNull()
-  })
-
-  it('a short topic title is no decision: "Talos node image" never hides roll back against upgrade', () => {
-    const rollback = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Roll back the Talos node image' } } as Partial<Task>)
-    expect(threadAskedIn(thread({ ask: undefined, reply: undefined, title: 'Talos node image' }), NODE, byId(rollback))).toBeNull()
-    expect(threadAskedIn(thread({ ask: 'Upgrade the Talos node image', reply: undefined, title: 'Talos node image' }), NODE, byId(rollback))).toBeNull()
-    expect(sameThreadDecision('Talos node image', 'Roll back the Talos node image')).toBe(false)
-    expect(sameThreadDecision('Upgrade the Talos node image', 'Roll back the Talos node image')).toBe(false)
-  })
-
-  it('a known miss stays a miss: one connecting word swapped is not trusted as the same decision', () => {
-    // The strict matcher reads one replaced word as another target; the node names the owner instead (askOwner).
-    expect(sameThreadDecision('Approve the Talos node image design review so the rollout can start?', 'Approve the Talos node image design review before the rollout starts?')).toBe(false)
+  it('never at a task in another incoming-item area', () => {
+    expect(threadAskedIn(pointed(), NODE, byId(task('t-owner', { router_area_id: 'area-x' })))).toBeNull()
+    expect(threadAskedIn(pointed(), { id: 'lead-1', router_area_id: 'area-x' }, byId(task('t-owner', { router_area_id: 'area-x' })))?.task).toBe('t-owner')
   })
 })
 
@@ -109,15 +86,15 @@ describe('restored the moment the task stops asking it', () => {
     ['asks another decision', { user_status: { state: 'needs', source: 'session', ask: 'Delete the old Talos staging cluster' } }],
   ] as const)('%s', (_name, over) => {
     const tasks = [task('t-owner', over as Partial<Task>)]
-    expect(threadAskedIn(thread(), NODE, byId(...tasks))).toBeNull()
-    const [read] = withAskPointers(NODE, [thread()], tasks)
+    expect(threadAskedIn(pointed(), NODE, byId(...tasks))).toBeNull()
+    const [read] = withAskPointers(NODE, [pointed()], tasks)
     expect(read.state).toBe('needs')
     expect(read.askedIn).toBeUndefined()
   })
 
   it('a closed thread or one not waiting on him is never a pointer', () => {
-    expect(threadAskedIn(thread({ closed: { how: 'acked', at: iso(1), by: 'human' } }), NODE, byId(task('t-owner')))).toBeNull()
-    expect(threadAskedIn(thread({ state: 'answered' }), NODE, byId(task('t-owner')))).toBeNull()
+    expect(threadAskedIn(pointed({ closed: { how: 'acked', at: iso(1), by: 'human' } }), NODE, byId(task('t-owner')))).toBeNull()
+    expect(threadAskedIn(pointed({ state: 'answered' }), NODE, byId(task('t-owner')))).toBeNull()
   })
 })
 
@@ -135,12 +112,16 @@ describe('owner: the node named the task', () => {
     expect(threadAskedIn({ ...unlike, askOwner: owner }, NODE, byId(other))).toBeNull()
   })
 
-  it('with no decision id, only the same words as named hold it', () => {
+  it('with no decision id, only its question word for word as named holds it', () => {
     const noId = { ...owner, decision: undefined }
     const same = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: REVIEW_ASK } } as Partial<Task>)
     const diff = task('t-owner', { user_status: { state: 'needs', source: 'session', ask: 'Delete the Talos staging cluster' } } as Partial<Task>)
     expect(threadAskedIn({ ...unlike, askOwner: noId }, NODE, byId(same))?.via).toBe('owner')
     expect(threadAskedIn({ ...unlike, askOwner: noId }, NODE, byId(diff))).toBeNull()
+    for (const ask of [`${REVIEW_ASK} for the rollout`, 'Please approve this Talos node image design review']) {
+      const close = task('t-owner', { user_status: { state: 'needs', source: 'session', ask } } as Partial<Task>)
+      expect(threadAskedIn({ ...unlike, askOwner: noId }, NODE, byId(close)), ask).toBeNull()
+    }
   })
 
   it('an owner whose ask does not fold (a live prompt, a failure, a letter) is never a pointer, and cannot be named', () => {
@@ -197,6 +178,11 @@ describe('owner: a decision settled there stays settled', () => {
     const [read] = withAskPointers(NODE, [unlike], [t], { nowMs: NOW })
     expect(read.state).toBe('pending')
     expect(threadCounts([read], NOW)).toMatchObject({ shown: 0, needs: 0 })
+    // Asked there in other words by then: the id says it, for an answer given since the node named the task.
+    const reworded = { key: askKey('Sign off on the Talos image doc?'), ask: 'Sign off on the Talos image doc?' }
+    expect(threadAskedIn(unlike, NODE, byId(settled({ ask_answered: answer(reworded) } as Partial<Task>)), { nowMs: NOW })?.answered).toBe(true)
+    expect(threadAskedIn(unlike, NODE, byId(settled({ ask_answered: answer({ ...reworded, at: iso(4) }) } as Partial<Task>)), { nowMs: NOW })).toBeNull()
+    expect(threadAskedIn(unlike, NODE, byId(settled({ ask_answered: answer({ ...reworded, askId: undefined }) } as Partial<Task>)), { nowMs: NOW })).toBeNull()
   })
 
   it('withdrawn by him for good: quiet too, past the answer hold', () => {
@@ -226,6 +212,7 @@ describe('owner: a decision settled there stays settled', () => {
 describe('his own word in the task after it asked: settled there, never asked again', () => {
   const owner = { task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(5), by: 'task:lead-1' as const }
   const named = thread({ tasks: ['t-owner'], ask: 'Can you look at the Talos thing before Friday?', askOwner: owner })
+  /** Only linked, in the very words of the task's ask: his own word there settles nothing here. */
   const linked = thread({ tasks: ['t-owner'], ask: REVIEW_ASK })
   const stopped = (memory: { id: string; ask: string; at: string } | null, over: Partial<Task> = {}) => task('t-owner', {
     phase: 'IN_PROGRESS', user_status: { state: 'working' },
@@ -242,8 +229,8 @@ describe('his own word in the task after it asked: settled there, never asked ag
     expect(threadAskedIn(named, NODE, byId(stopped(lastAsk, { phase: 'COMPLETE' })), wrote(iso(2)))?.answered).toBe(true)
   })
 
-  it('a linked task by words: the same evidence, the decision its report last asked', () => {
-    expect(threadAskedIn(linked, NODE, byId(stopped(lastAsk)), wrote(iso(2)))).toMatchObject({ task: 't-owner', via: 'words', answered: true, decision: 'ask-aaaaaa' })
+  it('a task it is only linked to: he answered there, and this thread still asks him', () => {
+    expect(threadAskedIn(linked, NODE, byId(stopped(lastAsk)), wrote(iso(2)))).toBeNull()
   })
 
   it.each([
@@ -258,7 +245,7 @@ describe('his own word in the task after it asked: settled there, never asked ag
     expect(threadAskedIn(linked, NODE, byId(t), facts)).toBeNull()
   })
 
-  it('a report that remembers nothing: the named owner counts from when it was named; words need the memory', () => {
+  it('a report that remembers nothing: the named owner counts from when it was named', () => {
     expect(threadAskedIn(named, NODE, byId(stopped(null)), wrote(iso(4)))?.answered).toBe(true)
     expect(threadAskedIn(named, NODE, byId(stopped(null)), wrote(iso(6)))).toBeNull()
     expect(threadAskedIn(linked, NODE, byId(stopped(null)), wrote(iso(4)))).toBeNull()
@@ -271,7 +258,6 @@ describe('his own word in the task after it asked: settled there, never asked ag
         status_report: { state: 'needs', ask: REVIEW_ASK, ask_id: 'ask-aaaaaa', at: iso(2) },
       } as Partial<Task>)
       expect(threadAskedIn(named, NODE, byId(t), wrote(iso(1))), source).toEqual({ task: 't-owner', title: 'Task t-owner', ask: REVIEW_ASK, via: 'owner', decision: 'ask-aaaaaa' })
-      expect(threadAskedIn(linked, NODE, byId(t), wrote(iso(1))), source).toEqual({ task: 't-owner', title: 'Task t-owner', ask: REVIEW_ASK, via: 'words', decision: 'ask-aaaaaa' })
       // Its report asks another decision behind the prompt: the thread is his own ask.
       const other = task('t-owner', {
         user_status: { state: 'needs', source, ask: 'Allow Bash?' },
@@ -287,11 +273,13 @@ describe('the owner over a write that does not name it again (askOwnerKept)', ()
   const askOwner = { task: 't-owner', decision: 'ask-aaaaaa', ask: REVIEW_ASK, at: iso(1), by: 'task:lead-1' as const }
   it.each([
     ['nothing it asks changed', { ask: 'Approve the review', title: 'T' }, { ask: 'Approve the review', title: 'T', reply: 'new summary' }, true],
-    ['its ask said again with detail', { ask: REVIEW_ASK, title: 'T' }, { ask: `${REVIEW_ASK} for the rollout`, title: 'T' }, true],
+    ['its ask said again word for word', { ask: REVIEW_ASK, title: 'T' }, { ask: ` ${REVIEW_ASK.toUpperCase()}`, title: 'T' }, true],
+    ['its ask said again with detail', { ask: REVIEW_ASK, title: 'T' }, { ask: `${REVIEW_ASK} for the rollout`, title: 'T' }, false],
     ['its ask now another decision', { ask: REVIEW_ASK, title: 'T' }, { ask: 'Roll back the Talos node image', title: 'T' }, false],
     ['an ask where there was none', { ask: undefined, title: 'T' }, { ask: REVIEW_ASK, title: 'T' }, false],
     ['its ask cleared', { ask: REVIEW_ASK, title: 'T' }, { ask: undefined, title: 'T' }, false],
-    ['a new title, no ask, words still that decision', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Review', reply: `Needs you: ${REVIEW_ASK}.` }, true],
+    ['a new title, no ask, the owner\'s question as its words', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Review', reply: REVIEW_ASK }, true],
+    ['a new title, no ask, the owner\'s question in close words', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Review', reply: `Please ${REVIEW_ASK.toLowerCase()} today.` }, false],
     ['a new title, no ask, words of another', { ask: undefined, title: 'T' }, { ask: undefined, title: 'Rollback', reply: 'Roll back the Talos node image now.' }, false],
   ] as const)('%s', (_name, before, next, kept) => {
     expect(askOwnerKept(before as Partial<OrgThread> as OrgThread, { ...next, askOwner } as Partial<OrgThread> as OrgThread)).toBe(kept)
@@ -300,7 +288,7 @@ describe('the owner over a write that does not name it again (askOwnerKept)', ()
 
 describe('the read every surface shares', () => {
   it('reads pending with askedIn (an older phone keeps it out of sight too); the stored thread is untouched', () => {
-    const stored = thread()
+    const stored = pointed()
     const [read] = withAskPointers(NODE, [stored], [task('t-owner')])
     expect(read.state).toBe('pending')
     expect(read.askedIn?.task).toBe('t-owner')
@@ -314,11 +302,11 @@ describe('the read every surface shares', () => {
   it('counts: the pointer is no needs and not shown; the raw needs thread was; a watched pointer is in Watching, never listed or counted', () => {
     const other = thread({ id: 'th-000002', tasks: [], title: 'Budget', reply: 'Pick a budget.' })
     const tasks = [task('t-owner')]
-    expect(threadCounts([thread(), other], NOW)).toMatchObject({ shown: 2, needs: 2 })
-    const read = withAskPointers(NODE, [thread(), other], tasks)
+    expect(threadCounts([pointed(), other], NOW)).toMatchObject({ shown: 2, needs: 2 })
+    const read = withAskPointers(NODE, [pointed(), other], tasks)
     expect(threadCounts(read, NOW)).toMatchObject({ shown: 1, needs: 1, id: 'th-000002' })
     expect(shownToHim(read[0], new Set(), NOW)).toBe(false)
-    const watched = withAskPointers(NODE, [thread({ watched: { at: iso(1), by: 'human' } })], tasks)
+    const watched = withAskPointers(NODE, [pointed({ watched: { at: iso(1), by: 'human' } })], tasks)
     // Watched, it is on his Watching list; its decision is asked in a task, so it waits here and lights nothing up.
     expect(watchingOf(watched).map((t) => t.id)).toEqual([watched[0].id])
     expect(shownToHim(watched[0], new Set(), NOW)).toBe(false)
@@ -326,8 +314,8 @@ describe('the read every surface shares', () => {
   })
 
   it('no overdue ask on the pointer: the task asking it is checked on its own clock', () => {
-    expect(threadOverdue(thread(), NOW)?.why).toBe('needs')
-    expect(threadOverdue(withAskPointers(NODE, [thread()], [task('t-owner')])[0], NOW)).toBeNull()
+    expect(threadOverdue(pointed(), NOW)?.why).toBe('needs')
+    expect(threadOverdue(withAskPointers(NODE, [pointed()], [task('t-owner')])[0], NOW)).toBeNull()
   })
 })
 

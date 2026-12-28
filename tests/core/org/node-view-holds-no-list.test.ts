@@ -48,7 +48,7 @@ const row = (id: string, extra: Record<string, unknown>) => ({ id, title: `Task 
 
 async function threadOn(node: string, task: string, ask: string): Promise<void> {
   await writeThreadsFor(node, (cur) => ({
-    file: { ...cur, threads: [{ id: `th-${node}`, title: ask, state: 'needs', ask, tasks: [task], messages: [{ id: `tm-${node}`, at: AT, text: ask, via: 'chat' }], createdAt: AT, updatedAt: AT }] as never },
+    file: { ...cur, threads: [{ id: `th-${node}`, title: ask, state: 'needs', ask, tasks: [task], askOwner: { task, ask, at: AT, by: `task:${node}` }, messages: [{ id: `tm-${node}`, at: AT, text: ask, via: 'chat' }], createdAt: AT, updatedAt: AT }] as never },
     out: null,
   }))
 }

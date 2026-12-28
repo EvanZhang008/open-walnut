@@ -10,14 +10,11 @@
  * conversation, so it reads waiting on him again the moment that task completes, stops asking, or
  * asks another decision. The phone push skips it the same way (threads-store.ts).
  *
- * Two kinds of evidence, both strict, because a pointer hides an ask:
- *  - `owner`: the node named the task (patch `ask_owner`, stored as `askOwner` with that task's
- *    decision id and words then); it holds while that task asks the same decision (the same
- *    decision id, else the same words as named);
- *  - `words`: a task the thread is linked to (`tasks`) asks what the thread asks (its `ask`, else
- *    its summary's first sentence; never its title, a topic and no decision) in the same words or
- *    reworded with detail added (sameThreadDecision). A linked task asking something else never
- *    hides the thread.
+ * Only the node says so, because a pointer hides an ask: it named the task (patch `ask_owner`, stored as
+ * `askOwner` with that task's decision id and words then), and that holds while that task asks the same
+ * decision (the same decision id, else its question word for word as named). The words of the thread and of
+ * a task it is linked to are never compared (2026-12-28): "Go ahead?" of a lead and of its subtask are two
+ * decisions until the lead says they are one, and with no word both show.
  * A thread whose result waits to be read (answered) asks nothing, so holding it hides no ask
  * (thread-subject-pairs.ts, `via: 'thread'`): 2026-11-24, the user: "why the fuck there are so many dupciated
  * thread". His VP's card was his own request with the designs' result on it, beside the card of the
@@ -25,7 +22,7 @@
  * waiting. While a linked task asks him on a thread of its own Threads, the node's result nearest
  * that thread's title waits behind it, and stays there once he answered it there, until the node
  * writes it again. Two asks never hide one another this way: both show.
- * Either kind stays a quiet pointer (`answered`) once the decision was settled in that task and it
+ * Such a pointer stays, quiet (`answered`) once the decision was settled in that task and it
  * asks nothing now (settledThere: an answer given for him there, his withdrawal, or his own message
  * to the task after it last asked it), so the thread never asks again what he already answered
  * there; with no such fact, or a new decision asked there, the thread is his own ask again.
@@ -36,7 +33,7 @@
 import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
-import { answersOf, askWords, FOLDABLE_SOURCES, sameAskReworded, sameAskText, withdrawnAtOf } from '../same-ask.js';
+import { answersOf, askedInWords, FOLDABLE_SOURCES, withdrawnAtOf } from '../same-ask.js';
 import { memoryOf, statusDecision } from '../ask-decision.js';
 import { threadAskText, type ThreadAskedIn } from './thread-view.js';
 import type { OrgThread, ThreadAskOwner } from './threads-model.js';
@@ -64,27 +61,6 @@ export interface AskPointerFacts {
   carry?: boolean;
 }
 
-/**
- * Whether two asks, one a thread's and one a task's, are one decision by their words: word for word
- * (sameAskText), or one of them is the other with detail added after it: the same first word (what
- * is to be done), every content word of the shorter in the longer, and the same order, numbers,
- * "not" and directions (sameAskReworded). Stricter than sameAskReworded alone, which is for one
- * task's ask over time: across two writers shared words ("the Talos node image") are no evidence of
- * one decision, and "Roll back the Talos node image" is not "Upgrade the Talos node image". The
- * identity of two writers' asks, never news: whether an ask changed is its decision key
- * (ask-decision.ts). The one matcher threads use.
- */
-export function sameThreadDecision(a: string | undefined | null, b: string | undefined | null): boolean {
-  if (!a?.trim() || !b?.trim()) return false;
-  if (sameAskText(a, b)) return true;
-  if (!sameAskReworded(a, b)) return false;
-  const wa = askWords(a);
-  const wb = askWords(b);
-  const [small, big] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
-  const inBig = new Set(big);
-  return small[0] === big[0] && small.every((w) => inBig.has(w));
-}
-
 /** The task's ask shown to him now, one that folds (its session's own question, a Board choice): open, needs, with words. */
 function askOf(t: AskTask | undefined): string | null {
   if (!t || t.phase === 'COMPLETE' || t.status === 'done') return null;
@@ -99,9 +75,8 @@ const decisionOf = (t: AskTask): string | undefined => statusDecision(t.user_sta
 function ownerHolds(owner: ThreadAskOwner, task: AskTask, ask: string): boolean {
   const now = statusDecision(task.user_status)?.id;
   if (owner.decision && now) return owner.decision === now;
-  if (owner.ask) return owner.ask === ask || sameThreadDecision(owner.ask, ask);
   // An incomplete hand edit proves no shared decision. Never hide an ask without its identity.
-  return false;
+  return askedInWords(owner.ask, ask);
 }
 
 /** What the thread asks, as the node wrote it (thread-view.ts, where every reader takes it from). */
@@ -122,23 +97,24 @@ function askBehindPrompt(task: AskTask): { id?: string; ask: string } | null {
 
 /**
  * The decision (`decision` id, else its words `ask`) was settled in that task, which asks him
- * nothing now: answered for him there by a lead, VP or Main or withdrawn by him for good, and not
+ * nothing now: answered for him there by a lead, VP or Main since the node named it (`since`; by its id
+ * whatever its words by then, else word for word) or withdrawn by him for good, and not
  * taken back since (same-ask.ts answerFor, withdrawnAtOf); or he wrote to the task himself after its
  * last report asking that decision (its report's memory of it, ask-decision.ts memoryOf; `since` for
  * a report that remembers none; never when it remembers another decision). Facts only, never a
  * guess: a task that stopped asking with none of them puts the ask back on the thread. Pure.
  */
-function settledThere(task: AskTask, ask: string, decision: string | undefined, since: string | undefined, facts: AskPointerFacts): boolean {
+function settledThere(task: AskTask, ask: string, decision: string | undefined, since: string, facts: AskPointerFacts): boolean {
   if (task.user_status?.state === 'needs') return false;
-  const answer = (facts.clock ?? clockAt(facts.nowMs ?? Date.now())).answer(answersOf(task), ask, decision ? { id: decision } : null);
-  const back = answer ? withdrawnAtOf(task.asks_withdrawn, ask) : null;
+  const answer = (facts.clock ?? clockAt(facts.nowMs ?? Date.now())).answer(answersOf(task).filter((a) => a.withdrawn || a.at >= since), ask, decision ? { id: decision, said: true } : null);
+  const back = answer ? withdrawnAtOf(task.asks_withdrawn, ask, decision) : null;
   if (answer && (!back || back < answer.at)) return true;
   const memory = memoryOf(task.status_report);
   // A report that remembers another decision since: what he wrote may be about that one.
-  if (memory && !(decision && memory.id ? memory.id.toLowerCase() === decision.toLowerCase() : sameThreadDecision(memory.ask, ask))) return false;
+  if (memory && !(decision && memory.id ? memory.id.toLowerCase() === decision.toLowerCase() : askedInWords(memory.ask, ask))) return false;
   const id = memory?.id ?? decision, person = facts.personAt?.(task.id, id ? { ask_id: id, ask: memory?.ask ?? ask } : undefined);
   const asked = memory ? memory.at : since;
-  return !!person && !!asked && person > asked;
+  return !!person && person > asked;
 }
 
 /**
@@ -146,48 +122,22 @@ function settledThere(task: AskTask, ask: string, decision: string | undefined, 
  * `node` is the thread's node (its area bounds every task read here).
  */
 export function threadAskedIn(
-  t: Pick<OrgThread, 'state' | 'closed' | 'askOwner' | 'tasks' | 'ask' | 'reply'>,
+  t: Pick<OrgThread, 'state' | 'closed' | 'askOwner'>,
   node: AreaScoped,
   byId: ReadonlyMap<string, AskTask>,
   facts: AskPointerFacts = {},
 ): ThreadAskedIn | null {
-  if (t.closed || t.state !== 'needs') return null;
-  const point = (task: AskTask, ask: string, via: ThreadAskedIn['via'], decision = decisionOf(task)): ThreadAskedIn => ({
-    task: task.id, title: task.title, ask, via, ...(decision ? { decision } : {}),
-  });
-  const inScope = (task: AskTask | undefined): task is AskTask => !!task && task.id !== node.id && sameTaskArea(node, task);
   const o = t.askOwner;
-  if (o) {
-    const task = byId.get(o.task);
-    const ask = askOf(task);
-    if (inScope(task)) {
-      if (ask && ownerHolds(o, task, ask)) return point(task, ask, 'owner');
-      const held = askBehindPrompt(task);
-      if (held && o.ask && (o.decision && held.id ? held.id.toLowerCase() === o.decision.toLowerCase() : sameThreadDecision(o.ask, held.ask))) {
-        return point(task, held.ask, 'owner', held.id);
-      }
-      // Settled there: a quiet pointer, unless the task now asks him another decision.
-      if (!ask && o.ask && settledThere(task, o.ask, o.decision, o.at, facts)) {
-        return { task: task.id, title: task.title, ask: o.ask, via: 'owner', ...(o.decision ? { decision: o.decision } : {}), answered: true };
-      }
-    }
-  }
-  const mine = threadAskText(t);
-  if (!mine) return null;
-  for (const id of t.tasks ?? []) {
-    const task = byId.get(id);
-    if (!inScope(task)) continue;
-    const ask = askOf(task);
-    if (ask && sameThreadDecision(mine, ask)) return point(task, ask, 'words');
-    const held = askBehindPrompt(task);
-    if (held && sameThreadDecision(mine, held.ask)) return point(task, held.ask, 'words', held.id);
-    // It stopped asking: settled there only on the same evidence, the decision its report last asked.
-    const memory = ask ? null : memoryOf(task.status_report);
-    if (memory && sameThreadDecision(mine, memory.ask) && settledThere(task, memory.ask, memory.id, undefined, facts)) {
-      return { task: task.id, title: task.title, ask: memory.ask, via: 'words', ...(memory.id ? { decision: memory.id } : {}), answered: true };
-    }
-  }
-  return null;
+  if (t.closed || t.state !== 'needs' || !o) return null;
+  const task = byId.get(o.task);
+  if (!task || task.id === node.id || !sameTaskArea(node, task)) return null;
+  const point = (ask: string, decision?: string): ThreadAskedIn => ({ task: task.id, title: task.title, ask, via: 'owner', ...(decision ? { decision } : {}) });
+  const ask = askOf(task);
+  if (ask) return ownerHolds(o, task, ask) ? point(ask, decisionOf(task)) : null;
+  const held = askBehindPrompt(task);
+  if (held && o.ask && (o.decision && held.id ? held.id.toLowerCase() === o.decision.toLowerCase() : askedInWords(o.ask, held.ask))) return point(held.ask, held.id);
+  // Settled there: a quiet pointer. It asks him nothing now (another decision there is his own ask here).
+  return o.ask && settledThere(task, o.ask, o.decision, o.at, facts) ? { ...point(o.ask, o.decision), answered: true } : null;
 }
 
 /**
@@ -206,30 +156,23 @@ export function askPointerView<T extends OrgThread>(node: AreaScoped, threads: r
   return { threads: out, carried };
 }
 
-/** The tasks a pointer of these threads may name: each open needs thread's owner and linked tasks. Pure. */
-export function pointerTaskIds(threads: readonly Pick<OrgThread, 'closed' | 'state' | 'askOwner' | 'tasks'>[]): Set<string> {
-  const ids = new Set<string>();
-  for (const t of threads) {
-    if (t.closed || t.state !== 'needs') continue;
-    if (t.askOwner) ids.add(t.askOwner.task);
-    for (const id of t.tasks ?? []) ids.add(id);
-  }
-  return ids;
+/** The tasks a pointer of these threads may name: each open needs thread's owner. Pure. */
+export function pointerTaskIds(threads: readonly Pick<OrgThread, 'closed' | 'state' | 'askOwner'>[]): Set<string> {
+  return new Set(threads.flatMap((t) => (!t.closed && t.state === 'needs' && t.askOwner ? [t.askOwner.task] : [])));
 }
 
 /**
  * Whether the owner the node named still stands after a write that did not name it again
- * (threads-store.ts patchThread): the thread's ask unchanged or said again in other words; a thread
- * with no ask keeps it over a new title only while its words still ask the owner's decision. A new
- * ask where there was none, or another decision, drops it: the words rule (`tasks`) still finds a
- * linked task that asks the same. Pure.
+ * (threads-store.ts patchThread): the thread's ask is the same word for word; a thread with no ask keeps
+ * it over a new title only while its words are the owner's question. Any other ask drops it, one reworded
+ * too: the node names the owner again when it is still that task's decision, else he sees the thread. Pure.
  */
 export function askOwnerKept(before: Pick<OrgThread, 'ask' | 'title'>, next: Pick<OrgThread, 'ask' | 'title' | 'reply' | 'askOwner'>): boolean {
   if (!next.askOwner) return false;
   const was = before.ask?.trim() ?? '';
   const now = next.ask?.trim() ?? '';
-  if (was !== now) return !!was && !!now && sameThreadDecision(was, now);
-  if (!now && before.title !== next.title) return sameThreadDecision(threadAskText(next), next.askOwner.ask);
+  if (was !== now) return askedInWords(was, now);
+  if (!now && before.title !== next.title) return askedInWords(threadAskText(next), next.askOwner.ask);
   return true;
 }
 

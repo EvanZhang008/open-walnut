@@ -168,7 +168,8 @@ function newThread(r: ReturnType<typeof rng>, node: string): OrgThread {
   if (state === 'needs' || r.chance(0.3)) t.ask = r.pick(ASKS)
   if (state === 'answered') Object.assign(t, { reply: `Done: ${title.toLowerCase()}.`, reply_by: `task:${node}`, replyAt: t.updatedAt })
   if (r.chance(0.15)) t.snoozed = { until: iso(now() + (r.int(5) - 1) * DAY), at: iso(now() - DAY), by: 'human' }
-  if (r.chance(0.15)) t.askOwner = { task: r.pick(TREE), ask: r.pick(ASKS), at: iso(now()), by: `task:${node}` }
+  // Only the task the node named makes a pointer, so most asks name one.
+  if (r.chance(state === 'needs' ? 0.8 : 0.15)) t.askOwner = { task: r.pick(TREE), ask: r.pick(ASKS), at: iso(now()), by: `task:${node}` }
   if (r.chance(0.1)) t.reportAsk = { id: `ask-${r.int(4)}`, at: iso(now() - DAY) }
   return t as unknown as OrgThread
 }
@@ -520,7 +521,7 @@ describe('each input: a change of it makes the view again, a change of anything 
     await updateTaskRaw('scene-c', { title: 'Task orchard-c', phase: 'IN_PROGRESS', status: 'todo', user_status: { state: 'working', source: 'session', at: iso(now() - DAY) } } as never)
     await updateTaskRaw('scene-e', { title: 'Task orchard-e', phase: 'IN_PROGRESS', status: 'todo', user_status: { state: 'working', source: 'session', at: iso(now() - 3 * DAY) } } as never)
     await setThreads(ids.vp, () => [
-      { id: 'th-pointer', title: 'Supplier pick', state: 'needs', ask: ASKS[0], tasks: ['scene-b'], messages: m('pointer', at), createdAt: at, updatedAt: at },
+      { id: 'th-pointer', title: 'Supplier pick', state: 'needs', ask: ASKS[0], tasks: ['scene-b'], askOwner: { task: 'scene-b', ask: ASKS[0], at, by: `task:${ids.vp}` }, messages: m('pointer', at), createdAt: at, updatedAt: at },
       { id: 'th-carry', title: TITLES[0], state: 'pending', tasks: ['scene-c'], messages: m('carry', at), createdAt: at, updatedAt: at },
       { id: 'th-held', title: TITLES[3], state: 'answered', reply: 'The roof is repaired.', reply_by: `task:${ids.vp}`, replyAt: heldAt, tasks: ['scene-d'], messages: m('held', at), createdAt: heldAt, updatedAt: heldAt },
       { id: 'th-old', title: TITLES[4], state: 'working', tasks: ['scene-c'], messages: m('old', oldAt), createdAt: oldAt, updatedAt: oldAt },

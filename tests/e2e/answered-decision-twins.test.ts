@@ -1295,7 +1295,7 @@ describe('a report that says it asks what a card of the task above asks', () => 
     }
     console.info(`ONE PLACE, ${how}: ${took.join(', ')} ms`)
   }, 90_000)
-  it('a card above that lists the task only retells its question: the task asks it, and the two never leave it to each other', async () => {
+  it('a card above in the same words asks beside the task it lists, until its lead says the task asks it: then the task does, and the two never leave it to each other', async () => {
     const D: Decision = { ask: 'Which hose waters the far bed?', picks: ['The red hose', 'The long hose'] }
     const shed = await node('Shed'), hose = await node('Hose', shed.id)
     const above = await asking(shed, 'The far bed', D)
@@ -1304,10 +1304,17 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await applyStatusAnswer(hose.id, hose.sid, { state: 'needs', ask: D.ask, ask_kind: 'single', ask_options: D.picks.map((label) => ({ label })), at: now, turn_ended_at: now } as never, Date.now())
     const own = await reportCard(hose, D)
     expect((await getTask(hose.id)).status_report?.decision_owner).toBeUndefined()
+    await passed()
+    expect((await cardOf(shed, above)).state).toBe('needs')
+    went(await call('PATCH', `/api/v1/tasks/${shed.id}/threads/${above}`, { ask_owner: hose.id }, shed.sid))
     await vi.waitFor(async () => expect((await cardOf(shed, above)) as unknown as { state: string; askedIn?: { task: string } }).toMatchObject({ state: 'pending', askedIn: { task: hose.id } }), SOON)
-    await shareDecision([hose.id, own.id], [shed.id, above])
+    await passed()
+    expect((await waits(hose, own.id)), 'the task goes on asking').toBe(true)
     await says(hose, own.id, D.picks[0]!)
-    await vi.waitFor(async () => expect((await question(shed, above, D)).acted?.pick?.label).toBe(D.picks[0]), SOON)
+    await passed()
+    expect((await cardOf(shed, above)).state, 'he answered it at the task').toBe('pending')
+    went(await call('PUT', `/api/v1/tasks/${hose.id}/report`, { state: 'working', next: 'Water the far bed with it' }, hose.sid))
+    await vi.waitFor(async () => expect((await cardOf(shed, above)) as unknown as { state: string; askedIn?: { answered?: true } }).toMatchObject({ state: 'pending', askedIn: { task: hose.id, answered: true } }), SOON)
   })
   it('one that says it is another decision is asked beside it, though it names the id', async () => {
     const D: Decision = { ask: 'Which bulb goes in the porch lamp?', picks: ['The warm one', 'The bright one'] }

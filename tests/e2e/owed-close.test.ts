@@ -666,11 +666,13 @@ describe('the case that showed it: a look that found an invoice to pay', () => {
     // Its turn ends: what the user reads now.
     await updateSessionRecord(sid, { process_status: 'idle' })
     await syncUserStatuses(null)
-    // Asked once: on the task, in the thread's own words; the lead's thread reads as a pointer to it.
+    // On the task, in the thread's own words. The lead's thread asks him too, until the lead says that the task asks it.
     const st = (await getTask(task.id)).user_status
     expect(st, JSON.stringify(st)).toMatchObject({ state: 'needs', ask })
-    const shown = await withTaskAsks(lead.id, (await readThreads(lead.id)).threads)
-    expect(shown.find((t) => t.id === thread)?.askedIn?.task).toBe(task.id)
+    const onLead = async () => (await withTaskAsks(lead.id, (await readThreads(lead.id)).threads)).find((t) => t.id === thread)
+    expect(await onLead()).toMatchObject({ state: 'needs' })
+    await patchThread(lead.id, thread, { ask_owner: task.id }, `task:${lead.id}`)
+    expect(await onLead()).toMatchObject({ state: 'pending', askedIn: { task: task.id, via: 'owner' } })
     // Its own session cannot force past it without his words.
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { force: true, reason: 'Handed the payment decision to the lead' }, sid)).status).toBe(409)
     expect((await getTask(task.id)).phase).toBe('NEED_ACTION')

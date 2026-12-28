@@ -28,7 +28,7 @@ beforeAll(async () => {
     { id: 'vp-grove', title: 'Grove VP', org_role: 'lead', project: 'Grove', phase: 'IN_PROGRESS', status: 'todo', created_at: AT },
     { id: 'grove-a', title: 'Prune the pear trees', project: 'Grove', parent_task_id: 'vp-grove', phase: 'IN_PROGRESS', status: 'todo', created_at: AT, user_status: { state: 'needs', source: 'session', ask: 'Prune the pears this week?', at: AT } },
   ] as never)
-  await writeThreadsFor('vp-grove', (cur) => ({ file: { ...cur, threads: [{ id: 'th-prune', title: 'Pear pruning', state: 'needs', ask: 'Prune the pears this week?', tasks: ['grove-a'], messages: [{ id: 'tm-prune', at: AT, text: 'Prune the pears?', via: 'chat' }], createdAt: AT, updatedAt: AT }] as never }, out: null }))
+  await writeThreadsFor('vp-grove', (cur) => ({ file: { ...cur, threads: [{ id: 'th-prune', title: 'Pear pruning', state: 'needs', ask: 'Prune the pears this week?', tasks: ['grove-a'], askOwner: { task: 'grove-a', ask: 'Prune the pears this week?', at: AT, by: 'task:vp-grove' }, messages: [{ id: 'tm-prune', at: AT, text: 'Prune the pears?', via: 'chat' }], createdAt: AT, updatedAt: AT }] as never }, out: null }))
 })
 afterAll(async () => { _setRacyMsForTest(null); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
