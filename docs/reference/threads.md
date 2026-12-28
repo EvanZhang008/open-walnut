@@ -1552,7 +1552,7 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   its id (`resolveDecisionOwner`, also at a later hop of a chain of pointers), and a fold keeps the
   id of the decision it folded under (`SameAskFold.decision`), so it stays folded while a thread
   carries that id. With no id on one side (a thread or a fold an older build wrote), only the same
-  content words count (`oneDecision`, the rule of every fold between two tasks). His message on the
+  question word for word counts (`askedInWords`). His message on the
   thread that carries the decision is his answer to it (`repliedOnThread`); one on another thread
   of the holder is not. A change of the holder's Threads re-derives the tasks folded under it.
   A card an older version left with the last report's words on its place alone is served to him, and read by the next report's write,

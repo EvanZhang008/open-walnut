@@ -10,8 +10,8 @@
  * a report's `ask-...` id: the task's own when the line asked it, a new one otherwise;
  * card-decision.ts cardDecision, thread-report-ask.ts markThreadDecision), and a fold keeps the id of the
  * decision it folded under (SameAskFold.decision). With no id on one side (a thread an older build
- * wrote, a fold made before), only the same words in other words count (ask-decision.ts
- * oneDecision), never shared words: two decisions on one subject stay two. The rules, read by every fold:
+ * wrote, a fold made before), only the same question word for word counts (same-ask.ts askedInWords),
+ * never close words: two decisions on one subject stay two. The rules, read by every fold:
  *  - the holder still holds the decision while an open needs thread of its own carries it
  *    (decision-owner.ts holds and resolveDecisionOwner, user-status-sync.ts stillAsksOf), whether or
  *    not its report ever asked it or asks another decision now;
@@ -22,8 +22,8 @@
  * Off with the experiment: nothing is read and every fold is as before, but for the one card a
  * pointer names (card-pointer.ts).
  */
-import { isDecisionId, memoryOf, oneDecision } from '../ask-decision.js';
-import { askKey, type RelativeAsk } from '../same-ask.js';
+import { isDecisionId, memoryOf } from '../ask-decision.js';
+import { askedInWords, askKey, type RelativeAsk } from '../same-ask.js';
 import type { Task } from '../types.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -46,10 +46,10 @@ type HolderTask = Pick<Task, 'id' | 'status_report' | 'phase' | 'status'>;
 
 const closed = (t: Pick<Task, 'phase' | 'status'>) => t.phase === 'COMPLETE' || t.status === 'done';
 
-/** Whether this thread decision is the one named: by id when both have one, else its words (oneDecision) or their key. */
+/** Whether this thread decision is the one named: by id when both have one, else its very words (askedInWords), or their key where a pointer keeps no more. */
 function carries(d: ThreadDecision, want: DecisionRef): boolean {
   if (d.id && isDecisionId(want.id)) return d.id.toLowerCase() === want.id.toLowerCase();
-  if (want.ask) return oneDecision({ ask: d.ask }, { ask: want.ask });
+  if (want.ask) return askedInWords(d.ask, want.ask);
   return !!want.key && askKey(d.ask) === want.key;
 }
 

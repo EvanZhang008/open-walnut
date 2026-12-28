@@ -35,6 +35,7 @@ import { _dropNodeThreadsForTesting, childrenByParent, completeStatusFacts, read
 import { askKey, FOLDABLE_SOURCES } from '../../src/core/same-ask.js'
 import { bindDecisionOwnerNow } from '../../src/core/decision-owner.js'
 import { cardDecision } from '../../src/core/org/card-decision.js'
+import { repliedOnThread } from '../../src/core/org/thread-held-decision.js'
 import { keepThreadDecisions } from '../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
@@ -256,6 +257,21 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     holderThreads(thread(TH, { state: 'working', ask: EN.onThread, askId: D, messages: [his(REPLIED)] }), thread(TH_B, { title: 'Orchard gate' }))
     const there = await settle(tasks, LATER)
     expect(of(there, 'mate').user_status).toMatchObject({ state: 'waiting', sameAsk: { id: 'holder', answered: true } })
+  })
+
+  it('a card an older version left with no decision id holds the question in its own words alone: a close question is asked beside it, and his words there are none on it', async () => {
+    let tasks = await foldedFirst('session (its id)', EN)
+    tasks = swap(tasks, (t) => moved(t, EN.ask))
+    const CLOSE = 'Please: the orchard fence, two metres tall or three?'
+    const beside = async (ask: string) => {
+      holderThreads(thread(TH, { state: 'needs', ask }))
+      return of(await settle(tasks, NOW + 60_000), 'mate').user_status
+    }
+    expect(await beside(CLOSE)).toMatchObject({ state: 'needs', ask: EN.ask })
+    expect(await beside(EN.ask.toUpperCase())).toMatchObject({ state: 'waiting', sameAsk: { id: 'holder' } })
+    const held = (ask: string) => ({ decisions: [{ thread: TH, ask, open: true, heAt: REPLIED }], threads: [] })
+    expect(repliedOnThread(of(tasks, 'holder'), held(CLOSE), EN.ask)).toBeUndefined()
+    expect(repliedOnThread(of(tasks, 'holder'), held(EN.ask), EN.ask)).toBe(REPLIED)
   })
 
   it('B1 through same_as: a pointer to a holder binds to the decision on its thread that lists the asker, never on its only one, and to its report\'s own while that asks another, whatever the words', async () => {

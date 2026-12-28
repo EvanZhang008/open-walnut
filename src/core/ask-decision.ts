@@ -254,10 +254,8 @@ export interface DecisionWords {
 }
 
 /**
- * Whether two asks are one decision across tasks or places that only share it (a teammate's fold
- * under a decision its holder carries on a thread, org/thread-held-decision.ts): by their ids when
- * both have one; else only by the same content words in the same order (same-ask.ts sameAskText,
- * the rule every fold between two tasks uses), never by shared words (review 2026-11-25: "Should
+ * Whether two of ONE task's asks are one decision by their ids when both have one, else by the same
+ * content words in the same order (same-ask.ts sameAskText; sameOwnDecision's first rule), never by shared words (review 2026-11-25: "Should
  * the orchard fence be two metres tall or three?" and "Should the orchard fence gate be painted
  * green or brown?" share 40% of their words, and the Chinese for "turn the sync toggle on by
  * default?" and "shorten the sync toggle's description?" pass even sameAskReworded: two decisions
