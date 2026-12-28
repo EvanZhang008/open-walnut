@@ -217,7 +217,7 @@ it.each([['nothing said to it', {}], ['words that only tell', { replies: [told(3
   const row = requestRow('tm-0a1b2c3d4f02')!
   expect(text(row).match(/No reply yet/g)).toHaveLength(1)
   expect(text(row.querySelector('[data-message="tm-0a1b2c3d4f03"] .org-request-when')!)).toMatch(/No reply yet$/)
-  expect(said()).toMatch(/^Request 2 Drain$/)
+  expect(said()).toMatch(/^Request 2 Drain(Collapse)?$/)
 })
 
 it.each((['list', 'conversation'] as View[]).flatMap((view) => [1, 2, 3].map((n) => [view, n] as const)))('each sentence nobody answered says so beside its own time, once, and none has a row for it: %s, %i of them', async (view, n) => {

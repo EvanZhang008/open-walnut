@@ -603,7 +603,7 @@ describe('words with no message, given one by the step old_texts (thread-text-sa
   }
   /** The card before the step and after it, folded and opened whole, in view `v`. */
   const looks = async (v: View, t: Raw) => {
-    const look = async () => { await clear(); view = v; await draw(); const folded = words(host); await openAll(); return { folded, open: words(host), says: drawn().map(words), status: (await served()).status5.thread } }
+    const look = async () => { await clear(); await new Promise((r) => { setTimeout(r, 0) }); /* what a card was drawn as goes a tick after it */ view = v; await draw(); const folded = words(host); await openAll(); return { folded, open: words(host), says: drawn().map(words), status: (await served()).status5.thread } }
     await wipe(); await put(t)
     const before = await look(), dry = await runOneShape({ dryRun: true, step: 'old_texts' })
     expect(dry.texts).toMatchObject({ put: { count: 1 }, left: { count: 0 } })

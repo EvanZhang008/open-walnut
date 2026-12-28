@@ -112,7 +112,7 @@ import { answersOver, waitsIn } from './waits-on';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
-import { DoneOpen, doneOpen, RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
+import { doneOpen, useStandsDone, RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
@@ -713,6 +713,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   if (heldWas.current && heldWas.current !== turns) holdsMore.current = true;
   heldWas.current = lines.value.held = turns;
   if (placed?.some(isPast)) turns.open = true;
+  useStandsDone(!!placed?.some(isPast));
   const turned = turns.turns.get(HANDLED) ?? false, handledOpen = turned !== (holdsMore.current === false);
   if (handledOpen) turns.open = true;
   if (first?.merges && mergesWithLine(t).length !== first.merges.length) first.behind = true;
@@ -776,7 +777,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       <ol className="org-thread-boxes" {...(whole && earlierOpen ? { id: earlierId } : {})}>
         {main}
       </ol>
-      {placed?.some(isPast) && <DoneOpen />}
       {late.length > 0 && <FoldLate id={t.id} ground={groundRef} late={late.join('\n\n')} fold={foldThese} />}
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}

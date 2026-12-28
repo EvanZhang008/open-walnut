@@ -19,6 +19,7 @@ import { insideAwayHome } from '@/utils/home-away';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { DONE_OPEN, onClearAll, standsOpen } from './ack-stay-release';
 import { drawAnew, drawsOther, foldBoxes, heldNow, type Held } from './drawn-open';
+import { MIC_AT_WORK } from './stay-writing';
 import { holdTall, letLineGo, linesUnder, lineRow, sawTall, tallOf, wrapAnew } from './pinned-line';
 
 interface Line { open: boolean; /** Drawn as a line, and opened. */ opened: boolean; set: (open: boolean) => void }
@@ -115,8 +116,8 @@ export function useLines(): { value: Lines; key: ReactNode } {
   ) };
 }
 
-/** Drawn while something he is done with stands open: Clear all has something to fold (ack-stay-release.ts useDoneOpen). */
-export const DoneOpen = (): null => { useEffect(standsOpen, []); return null; };
+/** Something he is done with stands open here while `on`: Clear all has something to fold (ack-stay-release.ts useDoneOpen). */
+export function useStandsDone(on: boolean): void { useEffect(() => (on ? standsOpen() : undefined), [on]); }
 /** On what he is done with while it stands open (ack-stay-release.ts DONE_OPEN). */
 export const doneOpen = (open: boolean): Record<string, string> => (open ? { [DONE_OPEN]: '' } : {});
 /** At the end of an open line: the key that folds it says so in a word (2026-12-28, the user: "there should be a button to collapse it back"). */
@@ -153,12 +154,12 @@ export function requestsName(numbers: readonly number[], updates: number, messag
 /** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */
 export function RunLine({ id, name, says, from }: { id: string; name: string; /** The status they all have. */ says?: string | undefined; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
   const [open, setOpen] = useLine(id, true);
+  useStandsDone(open);
   return (
     <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : says && <span className="org-request-state">{says}</span>}>
         <span className="org-request-fold-name">{ICON_MORE}{name}</span>
       </DisclosureButton>
-      {open && <DoneOpen />}
     </li>
   );
 }
@@ -166,6 +167,7 @@ export function RunLine({ id, name, says, from }: { id: string; name: string; /*
 /** Messages he handled, side by side: one line, open in place. `answer`: it is one decision, `name` its question, and this what he answered, at the line's end till it is open. */
 export function RunFold({ id, name, span, answer, onTurn, children }: { /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answer?: string; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
+  useStandsDone(open);
   const body = useId(), turn = useRef(onTurn);
   turn.current = onTurn;
   useLayoutEffect(() => turn.current?.(), [open]);
@@ -174,7 +176,7 @@ export function RunFold({ id, name, span, answer, onTurn, children }: { /** Told
       <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : answer ? <span className="org-request-state">{answer}</span> : span && <span className="org-request-when">{span}</span>}>
         {answer ? name : <span className="org-request-fold-name">{ICON_MORE}{name}</span>}
       </DisclosureButton>
-      {open && <div id={body} className="org-request-fold-body">{children}<DoneOpen /></div>}
+      {open && <div id={body} className="org-request-fold-body">{children}</div>}
     </div>
   );
 }
@@ -184,7 +186,9 @@ const CARDS = '.org-thread, .thread-time-item';
 const FIELDS = 'textarea, [contenteditable="true"]';
 /** He types or speaks here. Words he left keep the box they are in open, and that alone (thread-box-draft.ts repliesIn). */
 const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIELDS) && card.contains(document.activeElement))
-  || !!card.querySelector('[aria-pressed="true"][data-testid*="mic"], [data-recording]');
+  || speaks(card);
+/** What he says goes with its field. */
+const speaks = (card: Element | null | undefined): boolean => !!card?.querySelector(MIC_AT_WORK);
 
 /**
  * What can stand still in `card` as others of it fold, best first: the rows he sees that ask him or are not done with, then
@@ -232,7 +236,8 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
     redraw((n) => n + 1);
   }, [turn]);
   // His Clear all: what he looks at is held by the list (keep-past-clear.ts), and nothing keeps a card from it.
-  useEffect(() => (on ? onClearAll(() => { if (drawn.current.ends()) fold([]); }) : undefined), [on, fold]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `ground` is a ref
+  useEffect(() => (on ? onClearAll(() => { if (drawn.current.ends() && !speaks(ground.current?.closest(CARDS))) fold([]); }) : undefined), [on, fold]);
   useEffect(() => {
     const card = ground.current?.closest<HTMLElement>(CARDS);
     if (!on || !card || typeof IntersectionObserver === 'undefined') return undefined;
@@ -259,7 +264,8 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
       if (!seen) return;
       seen = false;
       // Hidden with its page, it has no size. As the observer measured it: a read of the page here would lay it all out again, at each card he scrolls past.
-      if (!now.boundingClientRect.height && !now.boundingClientRect.width) away = true;
+      const size = now.boundingClientRect;
+      if (size ? !size.height && !size.width : !card.getClientRects().length) away = true;
       else outOfSight();
     }, { root: box, threshold: 0 });
     // Out of his sight: not under his caret, then once that leaves it.

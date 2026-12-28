@@ -48,7 +48,8 @@ import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { useAtWork } from './at-work-hooks';
 import { BoxAloneContext } from './stay-label';
 import { onClearAll } from './ack-stay-release';
-import { DoneOpen, doneOpen } from './request-folds';
+import { MIC_AT_WORK } from './stay-writing';
+import { doneOpen, useStandsDone } from './request-folds';
 import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
@@ -167,7 +168,7 @@ function pressedAll(m: AckStays, c: Conversation): boolean {
 }
 
 /** One he is through with is a line, but while it is what he had in front of him. */
-const isLine = (c: Conversation, at: { light: boolean; greyed: boolean; open: boolean; kept: boolean; first: boolean }): boolean => (c.read || at.greyed) && !at.open && !at.kept && !(at.first && leftWords(c.t)) && !(at.light && wroteIn(c, at.first));
+const isLine = (c: Conversation, at: { light: boolean; greyed: boolean; open: boolean; kept: boolean; first: boolean }): boolean => (c.read || at.greyed) && !at.open && !at.kept && !(at.first && leftWords(c.t)) && !wroteIn(c, at.first);
 
 const Item = memo(function Item(p: ItemProps & FieldProps & { whole: (t: OrgThread) => ReactNode; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
   const { open } = p;
@@ -182,13 +183,12 @@ const Item = memo(function Item(p: ItemProps & FieldProps & { whole: (t: OrgThre
   // What its menu says of a call is kept by this item (useThreadCompact.ts), as by a card.
   const cardId = useId();
   const greyed = useAckStaysOf((m) => greyedIn(m, c));
+  const line = !!c.b && isLine(c, { light, greyed, open, kept: p.kept, first: p.first }), doneStands = !!c.b && !line && (c.read || greyed) && (open || p.kept) && !wroteIn(c, p.first);
+  useStandsDone(doneStands);
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
-  const line = isLine(c, { light, greyed, open, kept: p.kept, first: p.first });
-  const doneStands = !line && (c.read || greyed) && (open || p.kept);
   return (
     <li {...doneOpen(doneStands)} className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || c.read ? ' is-greyed' : ''}${open && !line ? ' is-open' : ''}${light && !line ? ` ${LIGHT_CARD}` : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind} {...(p.first ? { [THREAD_ITEM]: '' } : {})} {...sweepFrameAttrs(sweeps && !line)}>
-      {doneStands && <DoneOpen />}
       {line && light ? <LightLine c={c} behind={p.behind} now={p.now} onOpen={() => p.onOpen(c.id, true)} /> : line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><ThreadCardId.Provider value={cardId}><OpenItem {...p} c={c} greyed={greyed} /></ThreadCardId.Provider></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
       <ThreadSweepFoot on={sweeps && !line} />
     </li>
@@ -317,11 +317,12 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   // Those he is done with that are out of his sight (none: all of them, his Clear all) are lines again; what he sees stays where it is.
   const [turnedAway, turnAway] = useState(0);
   const foldOut = useLeanCallback((ids?: readonly string[]) => {
-    const gone = (id: string) => !ids || ids.includes(id), without = (s: ReadonlySet<string>) => (s.size ? new Set([...s].filter((id) => !gone(id))) : s);
+    const itemsNow = [...(root.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])], speaks = new Set(itemsNow.filter((x) => x.querySelector(MIC_AT_WORK)).map((x) => x.dataset.group ?? ''));
+    const gone = (id: string) => (!ids || ids.includes(id)) && !speaks.has(id), without = (s: ReadonlySet<string>) => (s.size ? new Set([...s].filter((id) => !gone(id))) : s);
     for (const id of [...whole.current]) if (gone(id)) whole.current.delete(id);
     if (ids) {
       const box = scrollBoxOf(root.current), view = box?.getBoundingClientRect();
-      const el = view && [...root.current!.querySelectorAll<HTMLElement>(ITEM)].find((x) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom && !gone(x.dataset.group ?? ''); });
+      const el = view && itemsNow.find((x) => { const r = x.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom && !gone(x.dataset.group ?? ''); });
       if (el?.dataset.group) pressed.current = { id: el.dataset.group, at: placeInList(el) };
     }
     setOpened(without);
@@ -338,13 +339,14 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
       for (const { target, isIntersecting } of entries) {
         const id = (target as HTMLElement).dataset.group ?? '';
         if (isIntersecting) seen.add(id);
-        else if (seen.delete(id) && target.isConnected && target.getClientRects().length && !target.contains(document.activeElement)) out.push(id);
+        else if ((seen.delete(id) || !opened.has(id)) && target.isConnected && target.getClientRects().length && !target.contains(document.activeElement)) out.push(id);
       }
       if (out.length) foldOut(out);
     }, { root: scrollBoxOf(root.current), threshold: 0 });
-    for (const id of doneOpenNow.split('\n')) { const el = itemOf(id); if (el) look.observe(el); }
+    const ids = new Set(doneOpenNow.split('\n'));
+    root.current?.querySelectorAll<HTMLElement>(ITEM).forEach((x) => { if (ids.has(x.dataset.group ?? '')) look.observe(x); });
     return () => look.disconnect();
-  }, [doneOpenNow, foldOut, root]); // eslint-disable-line react-hooks/exhaustive-deps -- itemOf reads the page
+  }, [doneOpenNow, foldOut, root]); // eslint-disable-line react-hooks/exhaustive-deps -- which are open now is in `doneOpenNow`
   // Near the end more is drawn, until there is no more.
   useEffect(() => {
     const box = scrollBoxOf(root.current);

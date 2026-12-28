@@ -102,7 +102,7 @@ export function keepAtClear(ids: Iterable<string>, more: boolean): void {
   if (!more) atClear.clear();
   for (const id of ids) {
     const d = drawn.get(id);
-    if (d) atClear.set(id, { open: d.open, first: d.first, folds: d.folds, foldsOf: d.foldsOf, shown: d.shown });
+    if (d && !(more && atClear.has(id))) atClear.set(id, { open: d.open, first: d.first, folds: d.folds, foldsOf: d.foldsOf, shown: d.shown });
   }
 }
 /** Its Undo, for the cards it brings back: each is drawn as it was, what was whole whole and what was a line a line (2026-12-26: a Request he had acknowledged came back as its line). */
@@ -177,7 +177,8 @@ export function firstDrawn<B extends { key: string; ackId?: string; messages?: R
   const at = [clearedAt(id), releasedAt([id]), ...boxes.map((b) => (b.ackId ? releasedBoxAt(id, b.ackId) : null))].reduce<number>((x, y) => Math.max(x, y ?? 0), 0);
   if (!d.first || at > (d.released ?? 0)) {
     d.released = at || d.released;
-    d.first = { held: (d.first || !d.next ? null : d.next) ?? heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [b.key, runOf(b)])) };
+    d.first = { held: (!d.first && d.next) || heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [b.key, runOf(b)])) };
+    d.next = undefined;
     d.first.past = new Set(past());
   } else {
     const { runs } = d.first;

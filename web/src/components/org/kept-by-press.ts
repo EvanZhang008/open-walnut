@@ -5,7 +5,7 @@
  * and its foot too (2026-12-28). So it is kept here, by name, as long as a press on the thread stands; a card drawn with none starts anew.
  */
 import { useContext, useEffect, useRef, type MutableRefObject } from 'react';
-import { AckStaysStoreContext } from './ack-stay-store';
+import { useAckStaysList } from './ack-stay-store';
 
 /** Per list, as its presses are. */
 const KEPT = new WeakMap<object, Map<string, MutableRefObject<unknown>>>();
@@ -14,7 +14,7 @@ const keptIn = (store: object): Map<string, MutableRefObject<unknown>> => { let 
 /** A ref that a card drawn again finds as it left it, while a press of his on `threadId` stands. `name`: what it is of; none: this drawing's alone. */
 export function useKeptByPress<T>(threadId: string, name: string | undefined, first: T): MutableRefObject<T> {
   // Read as it is drawn first and as it goes, never listened to: his press draws no more of the card for it.
-  const store = useContext(AckStaysStoreContext), stands = () => store.get().stays.has(threadId);
+  const store = useAckStaysList(), stands = () => store.get().stays.has(threadId);
   const key = name === undefined ? undefined : `${threadId}\n${name}`, own = useRef<MutableRefObject<T> | null>(null);
   own.current ??= (key !== undefined && stands() && (keptIn(store).get(key) as MutableRefObject<T> | undefined)) || { current: first };
   const ref = own.current;

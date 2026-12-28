@@ -95,6 +95,7 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     const staying = new Set([...writes, ...later]);
     if (!goes(seen, staying).went.stays.size) holdPastClear(from, new Set());
     letGo(seen, staying, from, false);
+    if (later.length) keepAtClear(later, true);
     foldAll();
   }, [letGo]);
   // Those that waited, once nothing of his on them is on its way: with nothing of them greyed any more (refused, or news that needs him) they stay.

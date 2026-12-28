@@ -73,7 +73,7 @@ export function cardsWithWords(ids: Iterable<string>, doc: Document | null = typ
   return cardsWhere(ids, doc, (c) => writingIn(c, null) || !!c.querySelector(MIC_AT_WORK));
 }
 /** A mic that records or writes down what it heard (MicButton.tsx). */
-const MIC_AT_WORK = '.mic-recording, .mic-starting, .mic-transcribing';
+export const MIC_AT_WORK = '.mic-recording, .mic-starting, .mic-transcribing';
 
 /** The threads among `ids` whose card on the page holds a field he is writing in (writingIn). None outside a page. */
 export function cardsWriting(ids: Iterable<string>, doc: Document | null = typeof document === 'undefined' ? null : document): Set<string> {

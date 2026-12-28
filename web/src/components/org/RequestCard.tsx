@@ -30,7 +30,7 @@ import { StandReadyContext } from './card-field-slot';
 import { answeredLine, askedLine, isAnswered } from './answered-line';
 import { besidePick, isLastSaid, saidWith, standingIn } from './decision-answer';
 import { askedIn, eachOf, eachWord, type Each } from './request-each';
-import { COLLAPSE, DoneOpen, doneOpen, RunFold, requestLine, requestsName, runName, useHeld, useInLine, useLine, useLineOpen, usePinnedTitle, useTitledItem, type Did } from './request-folds';
+import { COLLAPSE, doneOpen, RunFold, requestLine, requestsName, runName, useHeld, useInLine, useLine, useLineOpen, useStandsDone, usePinnedTitle, useTitledItem, type Did } from './request-folds';
 import { withoutPick } from './ConversationStatus';
 import { ownPart, type RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
@@ -245,6 +245,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const puts = !fold && (!alone || unread.length > 0 || open || (light && asking));
   const folded = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), stands);
   const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && !folded(x) && !!x.p.text?.trim());
+  useStandsDone(!!doneHere || doneIn);
   const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
   const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || (!saidThere(m) && !b.inDecision?.includes(m.id));
@@ -307,7 +308,6 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const lastRow = !light || (!served && (!!key || done));
   return (
     <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
-      {(doneHere || doneIn) && <DoneOpen />}
       <AtPressRoot scope={ENTRY_ROWS}>
         <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined}>
           {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again (2026-12-27: at 390 one word a row). */}
@@ -585,7 +585,12 @@ const isThrough = (x: Piece): boolean => x.each.status === 'acknowledged' || !!x
 function useReadAsDrawn(threadId: string, pieces: readonly Piece[], holds: boolean, greyed: (x: Piece) => boolean, waits: (x: Piece) => boolean): (x: Piece) => boolean {
   const line = useInLine(), by = (x: Piece) => x.each.own?.id ?? x.key;
   const news = (x: Piece): boolean => greyed(x) || !!x.gave || didOf(x.each).none === true || isAnswered(x);
-  for (const x of pieces) if (!line.has(by(x))) line.set(by(x), holds && isThrough(x) && !waits(x) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id)));
+  for (const x of pieces) {
+    const at = by(x), read = `pressed ${at}`;
+    if (!line.has(at)) { line.set(at, holds && isThrough(x) && !waits(x) && !(line.drawn && news(x)) && !x.p.answered?.some((m) => answeredInFront(threadId, m.id))); line.set(read, greyed(x)); }
+    // His press reads it in this drawing (he had marked it unread, in a line he opened): it greys where it stands.
+    else if (greyed(x) && !line.get(read)) line.set(at, false);
+  }
   // Done with, and whole all the same: the next drawing is another one.
   if (holds && pieces.some((x) => isThrough(x) && !waits(x) && !line.get(by(x)))) line.held.open = true;
   return (x) => line.get(by(x));
