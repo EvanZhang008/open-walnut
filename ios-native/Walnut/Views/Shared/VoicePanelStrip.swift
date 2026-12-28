@@ -58,6 +58,11 @@ final class VoiceOnAir {
         VoiceLiveActivity.endLeftovers()
     }
 
+    /// Read aloud on the card.
+    func readAloud() async {
+        for live in lives { await live.voice.readAloud(why: "the card") }
+    }
+
     /// The newest voice mode `panel` covers.
     func covered(by panel: UUID) -> Live? {
         lives.last { !$0.inside.contains(panel) }
@@ -147,7 +152,7 @@ private struct VoicePanelStripModifier: ViewModifier {
                 .environment(\.voiceStripHeight, shown ? max(height, 1) : 0)
                 .environment(\.panelFoot, foot)
             if shown {
-                VoicePanelStrip(status: live?.status) {
+                VoicePanelStrip(status: live?.status, notAloud: live?.voice.notAloud ?? false) {
                     wentOff = true
                     live?.turnOff()
                 }
@@ -209,6 +214,8 @@ private struct FillsPanel: ViewModifier {
 struct VoicePanelStrip: View {
     /// nil: it was turned off here.
     let status: VoicePanelStatus?
+    /// The earphones are out: a second, small line in the same row says so.
+    var notAloud = false
     let turnOff: () -> Void
 
     private static let offWords = "Voice is off"
@@ -237,12 +244,14 @@ struct VoicePanelStrip: View {
     private func row(key: String) -> some View {
         HStack(spacing: 10) {
             words.accessibilityShowsLargeContentViewer {
-                Label(status?.words ?? Self.offWords, systemImage: status?.icon ?? Self.offIcon)
+                Label([status?.words ?? Self.offWords, says].compactMap(\.self).joined(separator: "\n"), systemImage: status?.icon ?? Self.offIcon)
             }
             Spacer(minLength: 0)
             offKey(key)
         }
     }
+
+    private var says: String? { notAloud && status != nil ? VoiceNotAloud.words : nil }
 
     private var words: some View {
         HStack(spacing: 10) {
@@ -250,11 +259,20 @@ struct VoicePanelStrip: View {
                 .foregroundStyle(status == .listening ? Theme.danger : Color.secondary)
                 .frame(minWidth: 22)
                 .accessibilityHidden(true)
-            ZStack(alignment: .leading) {
-                ForEach(VoicePanelStatus.longest, id: \.self) { Text($0).hidden().accessibilityHidden(true) }
-                Text(status?.words ?? Self.offWords)
-                    .foregroundStyle(status == nil ? Color.secondary : Color.primary)
-                    .accessibilityIdentifier("voicePanel.status")
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack(alignment: .leading) {
+                    ForEach(VoicePanelStatus.longest, id: \.self) { Text($0).hidden().accessibilityHidden(true) }
+                    Text(status?.words ?? Self.offWords)
+                        .foregroundStyle(status == nil ? Color.secondary : Color.primary)
+                        .accessibilityIdentifier("voicePanel.status")
+                }
+                if let says {
+                    Text(says)
+                        .font(.caption)
+                        .fontWeight(.regular)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("voicePanel.notAloud")
+                }
             }
             .fontWeight(.semibold)
             .lineLimit(1)

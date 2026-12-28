@@ -248,9 +248,7 @@ final class VoiceModeGoesOnAwayTests: XCTestCase {
         await listen(p)
         p.answer("The lights are on, and the heating is set to come on at seven.")
         await waitUntil("reading") { p.room.voices == 1 }
-        NotificationCenter.default.post(
-            name: AVAudioSession.routeChangeNotification, object: nil,
-            userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        SilentRoom.earphones(out: true)
         XCTAssertFalse(p.voice.speaker.isSpeaking)
         await waitUntil("listening") { p.voice.phase == .listening }
     }

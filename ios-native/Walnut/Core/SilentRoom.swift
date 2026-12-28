@@ -32,6 +32,8 @@ final class SilentRoom: DuplexStandIn {
     var refuses = false
     /// Said over the voice, this long after it began to sound; once.
     var talksOver: (after: TimeInterval, sound: [Float])?
+    /// The earphones are taken out this long after the voice began to sound; once.
+    var earphonesOut: TimeInterval?
     /// Said whenever listening begins, in turn.
     var turns: [[Float]] = []
 
@@ -172,10 +174,21 @@ final class SilentRoom: DuplexStandIn {
         }
         voiceUntil = now
         heardUntil = self.now
+        if let after = earphonesOut, let from = heardFrom, self.now.timeIntervalSince(from) >= after {
+            earphonesOut = nil
+            Self.earphones(out: true)
+        }
         if let over = talksOver, let from = heardFrom, self.now.timeIntervalSince(from) >= over.after {
             talksOver = nil
             talk(over.sound)
         }
+    }
+
+    /// As iOS says it.
+    static func earphones(out: Bool) {
+        let why: AVAudioSession.RouteChangeReason = out ? .oldDeviceUnavailable : .newDeviceAvailable
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil,
+                                        userInfo: [AVAudioSessionRouteChangeReasonKey: why.rawValue])
     }
 
     private func noteListening(_ now: Bool) {
@@ -217,7 +230,8 @@ final class SilentRoom: DuplexStandIn {
 
     /// `-walnut.debug.silentRoom <sound file>`: the person says it
     /// `-walnut.debug.silentRoomTalksOver <seconds>` into the first thing the voice says, or
-    /// `-walnut.debug.silentRoomSaysLeft <seconds>` after Walnut is left. The words
+    /// `-walnut.debug.silentRoomSaysLeft <seconds>` after Walnut is left; the earphones are taken out
+    /// `-walnut.debug.silentRoomEarphonesOut <seconds>` into the first thing the voice says. The words
     /// that launch the session come before this engine is on: `talkReplayFile` says those.
     static func asked() -> SilentRoom? {
         let defaults = UserDefaults.standard
@@ -228,6 +242,8 @@ final class SilentRoom: DuplexStandIn {
         if after > 0 { room.talksOver = (after, sound) }
         let left = defaults.double(forKey: "walnut.debug.silentRoomSaysLeft")
         if left > 0 { room.says(sound, afterLeaving: left) }
+        let out = defaults.double(forKey: "walnut.debug.silentRoomEarphonesOut")
+        if out > 0 { room.earphonesOut = out }
         return room
     }
 

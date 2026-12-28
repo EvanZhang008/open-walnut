@@ -39,6 +39,8 @@ enum VoicePanelStatus: String, Codable, Hashable {
 struct VoiceActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var status: VoicePanelStatus
+        /// The earphones are out, and answers wait for Read aloud; nil in a card of an older build.
+        var notAloud: Bool?
     }
 }
 
@@ -57,7 +59,27 @@ extension VoicePanelStatus {
     }
 }
 
-/// The card's one button. iOS runs it in the app's process, with Walnut still left.
+/// Said while the earphones are out and answers wait (`VoiceModeController.notAloud`).
+enum VoiceNotAloud {
+    static let words = "Not reading aloud"
+    static let line = "Not reading aloud: earphones are out"
+    static let button = "Read aloud"
+}
+
+/// Beside the button below while the earphones are out.
+struct VoiceReadAloudIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Read Aloud"
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        #if !WIDGET_EXTENSION
+        await VoiceOnAir.shared.readAloud()
+        #endif
+        return .result()
+    }
+}
+
+/// The card's button that is always there. iOS runs it in the app's process, with Walnut still left.
 struct VoiceModeOffIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Turn Off Voice"
     static let isDiscoverable = false

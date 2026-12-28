@@ -226,6 +226,15 @@ final class VoiceModeController {
     @ObservationIgnored var heldCut: (id: String, heard: String)?
     /// The answer that came during the take, not read for it.
     @ObservationIgnored var leftForTake: ChatMessage?
+    /// Where the voice was in that answer when the earphones left; nil: none of it was said.
+    @ObservationIgnored var leftAt: VoiceReading?
+    /// The turn they stopped it in, once another one began.
+    @ObservationIgnored var leftTurn: StreamTurn?
+    /// The earphones left while voice mode was on: nothing is read aloud (VoiceModeController+Earphones.swift).
+    var notAloud = false
+    /// Read aloud was tapped, and what waits is about to be read.
+    @ObservationIgnored var aloudSoon = false
+    @ObservationIgnored var earphones: EarphoneWatch?
     /// Readings whose cut was reported: a later tap reports nothing again.
     @ObservationIgnored var reportedCuts: Set<String> = []
     /// The reading Walnut ended with its line that the rest is on screen, and that line:
@@ -466,6 +475,7 @@ final class VoiceModeController {
         guard over != nil, stopsOnAPhrase(), StopPhrase.matches(text) else { return false }
         tellHeldCut()
         stopWholeTurn()
+        forgetWhatItBegan()
         AppLog.info("voice-mode", "only asked the voice to stop", [:])
         return true
     }
@@ -481,6 +491,9 @@ final class VoiceModeController {
     func awaitNoMoreOfTheCut() {
         if let turn = streamTurn, turn.cut || turn.cutAt != nil, !turn.over { awaitingAnswer = false }
     }
+
+    /// The answer is there, and not read aloud: it listens.
+    func awaitNoMore() { awaitingAnswer = false }
 
     /// A saved take the person retried from the notice rows.
     func deliverRecovered(_ text: String) async {
@@ -503,6 +516,7 @@ final class VoiceModeController {
         tellHeldCut()
         // What they cut to say this is not read on.
         stopWholeTurn()
+        forgetWhatItBegan()
         if savesSends { sending = trimmed }
         saveUnsent()
         awaitingAnswer = true
@@ -597,14 +611,14 @@ final class VoiceModeController {
         if !handsFree { announcedRequests.formUnion(waitingCards) }
         // Not while Walnut is away and nothing is read there. The card and
         // the status line are on the page when the person is back.
-        guard let first = fresh.first, isPresent, !speaker.isSpeaking, !takeOpens else { return }
+        guard let first = fresh.first, isPresent, !notAloud, !speaker.isSpeaking, !takeOpens else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
         if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
         guard recorder.state == .idle else { return }
         announcedRequests.formUnion(waitingCards)
         speakingSoon = true
         stoppedReading = nil
-        await speaker.speak(Self.needsAnswerLine, language: "en-US", id: "needs-answer-\(first)")
+        await say(Self.needsAnswerLine, language: "en-US", id: "needs-answer-\(first)")
         followSpeaking()
     }
 
@@ -641,6 +655,11 @@ final class VoiceModeController {
     /// Read the newest answer again, or for the first time if it arrived while
     /// the person was recording.
     func replay() async {
+        // It asks for the voice too: what is unread first.
+        if notAloud {
+            await readAloud(why: "replay")
+            guard !speaker.isSpeaking, !speakingSoon else { return }
+        }
         guard let answer = lastAnswer, !takeOpens else { return }
         await speak(answer)
     }
@@ -672,6 +691,7 @@ final class VoiceModeController {
             notifications.removeObserver(resignObserver)
             self.resignObserver = nil
         }
+        earphones = nil
         cutHeldAnswer()
         noteCut()
         enqueueChain?.cancel()
@@ -766,10 +786,10 @@ final class VoiceModeController {
             lastAnswer = row
             awaitingAnswer = false
             // A hands-free take nobody spoke into yet gives way to the answer.
-            if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to an answer") }
+            if handsFree, !notAloud, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to an answer") }
             // Never over a take: the person is talking. Replay reads it later.
-            guard recorder.state == .idle else {
-                leftForTake = row
+            guard recorder.state == .idle, !notAloud else {
+                leave(row)
                 return
             }
             speakingSoon = true
@@ -777,11 +797,24 @@ final class VoiceModeController {
         }
     }
 
-    func speak(_ row: ChatMessage) async {
+    /// Not read now: the newest one that waits.
+    private func leave(_ row: ChatMessage, at reading: VoiceReading? = nil) {
+        leftForTake = row
+        leftAt = reading
+        leftTurn = nil
+    }
+
+    /// `reading`: where the voice was in it when the earphones left; it goes on from that sentence.
+    func speak(_ row: ChatMessage, goingOn reading: VoiceReading? = nil) async {
         speakingSoon = true
         // Left Walnut as it was about to be read: read on return, as any new answer.
         if !isPresent, row.id == lastAnswer?.id, takeAsUnread(row) {
             // Also closes an open mic (`followSpeaking`).
+            followSpeaking()
+            return
+        }
+        guard !notAloud else {
+            leave(row, at: reading)
             followSpeaking()
             return
         }
@@ -792,11 +825,21 @@ final class VoiceModeController {
             return
         }
         if handsFree, recorder.state == .recording { yieldTake(reason: "gave way to a reading") }
-        restSaid = prepared.rest.map { (row.id, $0) }
         stoppedReading = nil
         dropHeldCut()
-        ReadAloudRows.shared.note(prepared.text, in: scope)
-        await speaker.speak(prepared.text, language: prepared.language, id: row.id)
+        let id = reading?.id ?? row.id
+        if let reading {
+            if duplex?.speaker.readOn(id: id, from: reading.sentenceStart) != true {
+                let rest = (reading.text as NSString).substring(from: reading.sentenceStart)
+                await speaker.speak(rest, language: prepared.language, id: id)
+            }
+        } else {
+            restSaid = prepared.rest.map { (id, $0) }
+            ReadAloudRows.shared.note(prepared.text, in: scope)
+            await speaker.speak(prepared.text, language: prepared.language, id: id)
+        }
+        // The earphones left before its first word.
+        if notAloud, leftForTake == nil, speaker.reading?.id != id { leave(row, at: reading) }
         followSpeaking()
     }
 

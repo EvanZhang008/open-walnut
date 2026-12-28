@@ -38,8 +38,14 @@ extension VoiceModeController {
     /// There were no words: read what the sound stopped, or what came while it was recorded and is newer.
     /// False: there is nothing to read.
     func readWhatTheSoundStopped() -> Bool {
-        let row = leftForTake
+        // It waits for Read aloud.
+        guard !notAloud else { return false }
+        let row = leftForTake, at = leftAt
         leftForTake = nil
+        leftAt = nil
+        // A turn after it said nothing: the one before is still the newest.
+        if let left = leftTurn, row == nil, streamTurn?.heldForTake != true { streamTurn = left }
+        leftTurn = nil
         if let turn = streamTurn, turn.heldForTake, row == nil || !turn.over {
             heldAnswer = nil
             streamTurn?.held = false
@@ -57,7 +63,7 @@ extension VoiceModeController {
                 return false
             }
             speakingSoon = true
-            Task { await speak(row) }
+            Task { await speak(row, goingOn: at) }
             return true
         }
         guard let held = heldAnswer else { return false }

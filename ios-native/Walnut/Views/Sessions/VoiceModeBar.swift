@@ -62,6 +62,7 @@ struct VoiceModeBar: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("voiceMode.status")
+            if voice.notAloud { notAloudRow }
             if showsWordsBox { wordsBox }
             if let reading = shownReading ?? stoppedReading { readingBox(reading) }
             if let notice = voice.notice {
@@ -138,6 +139,29 @@ struct VoiceModeBar: View {
             }
             return "Listening…"
         }
+    }
+
+    /// The earphones are out: what waits is read with one tap. The key goes under the words where they fill the row.
+    private var notAloudRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { notAloudWords; readAloudKey }
+            VStack(spacing: 6) { notAloudWords; readAloudKey }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private var notAloudWords: some View {
+        Text(VoiceNotAloud.line)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .accessibilityIdentifier("voiceMode.notAloud")
+    }
+
+    private var readAloudKey: some View {
+        Button(VoiceNotAloud.button) { Task { await voice.readAloud(why: "the voice bar") } }
+            .buttonStyle(.walnut(.secondary, size: .small))
+            .accessibilityIdentifier("voiceMode.readAloud")
     }
 
     /// The input box of voice mode: the words heard so far (hands-free).

@@ -219,6 +219,47 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         turnOffOnTheCard("lock-3")
     }
 
+    /// Earphones taken out while the answer is read: the page says it is not read aloud, and one tap reads on.
+    @MainActor
+    func testEarphonesOutIsSaidOnThePageAndOneTapReadsOn() throws {
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "1", "-walnut.debug.silentRoomEarphonesOut", "1"])
+        listen()
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        let key = app.buttons["voiceMode.readAloud"]
+        XCTAssertTrue(key.waitForExistence(timeout: 60), "nothing says it is not read aloud: \(status.label)")
+        listen()
+        attach(app, "earphones-1-out-on-the-page")
+        XCTAssertEqual(element(app, "voiceMode.notAloud").label, "Not reading aloud: earphones are out")
+        openPanel("session.controls")
+        XCTAssertTrue(element(app, "voicePanel.notAloud").waitForExistence(timeout: 5), "the strip does not say it")
+        assertStrip("earphones-2-out-under-a-panel")
+        closePanel()
+        key.tap()
+        XCTAssertNotNil(waitForLabel(status, containing: ["Reading the answer"], timeout: 10), "it did not read on: \(status.label)")
+        XCTAssertTrue(key.waitForNonExistence(timeout: 5), "it still says it is not read aloud")
+        attach(app, "earphones-3-reads-on")
+    }
+
+    /// The same with the phone locked, on the card.
+    @MainActor
+    func testEarphonesOutIsSaidOnTheLockScreenAndOneTapReadsOn() throws {
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "8", "-walnut.debug.silentRoomEarphonesOut", "1"])
+        listen()
+        lock()
+        let key = springboard.buttons["Read aloud"]
+        XCTAssertTrue(key.waitForExistence(timeout: 60), "the lock screen does not offer Read aloud")
+        let allow = springboard.buttons["Allow"]
+        if allow.exists, allow.isHittable { allow.tap() }
+        XCTAssertTrue(onThePhone("Not reading aloud").exists, "the lock screen does not say why it is silent")
+        shotOfThePhone("earphones-lock-1-out")
+        key.tap()
+        XCTAssertTrue(onThePhone("Speaking").waitForExistence(timeout: 15), "it did not read on")
+        XCTAssertFalse(key.exists)
+        shotOfThePhone("earphones-lock-2-reads-on")
+    }
+
     /// The same button with another app in front: the card is in the list pulled down from the top.
     @MainActor
     func testWithAnotherAppInFrontTheCardTurnsItOff() throws {

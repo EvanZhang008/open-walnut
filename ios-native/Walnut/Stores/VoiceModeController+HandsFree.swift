@@ -27,6 +27,7 @@ extension VoiceModeController {
     func begin() {
         guard handsFree else { return }
         listensOnItsOwn = true
+        followEarphones()
         // Known before anything is lost to it.
         link.start()
         // Before the microphone: iOS keeps one open with Walnut left only under a card that shows.
@@ -170,8 +171,13 @@ extension VoiceModeController {
             if spokeBefore { evaluate(now: Date()) }
             return
         }
-        leftForTake = nil
-        forgetHeldTurn()
+        // With the earphones out, what is unread waits through every take.
+        if !notAloud, !aloudSoon {
+            leftForTake = nil
+            leftAt = nil
+            leftTurn = nil
+            forgetHeldTurn()
+        }
         startingTake = true
         defer { startingTake = false }
         speaker.stop(handoff: true)

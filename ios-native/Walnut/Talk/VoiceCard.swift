@@ -9,7 +9,7 @@ protocol VoiceCard: AnyObject {
     /// The person lets Walnut show one (iOS Settings).
     var isAllowed: Bool { get }
     /// Put it up or change it; it can only be put up with Walnut in front.
-    func show(_ status: VoicePanelStatus)
+    func show(_ state: VoiceActivityAttributes.ContentState)
     func end()
     /// It went without `end`: they swiped it away, or iOS ended it (8 hours at most).
     var onGone: (() -> Void)? { get set }
@@ -19,7 +19,7 @@ protocol VoiceCard: AnyObject {
 final class VoiceLiveActivity: VoiceCard {
     private typealias Card = Activity<VoiceActivityAttributes>
     private var activity: Card?
-    private var status: VoicePanelStatus?
+    private var state: VoiceActivityAttributes.ContentState?
     /// Every change waits for the one before.
     private var queue: Task<Void, Never>?
     private var watch: Task<Void, Never>?
@@ -32,10 +32,10 @@ final class VoiceLiveActivity: VoiceCard {
     var isShowing: Bool { activity.map { $0.activityState == .active || $0.activityState == .stale } ?? false }
     var isAllowed: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
 
-    func show(_ status: VoicePanelStatus) {
-        guard isShowing else { return putUp(status) }
-        guard status != self.status else { return }
-        self.status = status
+    func show(_ state: VoiceActivityAttributes.ContentState) {
+        guard isShowing else { return putUp(state) }
+        guard state != self.state else { return }
+        self.state = state
         refresh()
         // Told and drawn are two things: iOS draws the card when it likes, later on a dimmed lock screen.
         let asked = Date(), inFront = WorkCardController.isInFront()
@@ -59,13 +59,13 @@ final class VoiceLiveActivity: VoiceCard {
         Task { for old in Card.activities { await old.end(nil, dismissalPolicy: .immediate) } }
     }
 
-    private func putUp(_ status: VoicePanelStatus) {
+    private func putUp(_ state: VoiceActivityAttributes.ContentState) {
         guard WorkCardController.isInFront(), isAllowed else { return }
         for old in Card.activities { enqueue { await old.end(nil, dismissalPolicy: .immediate) } }
         do {
-            let card = try Card.request(attributes: VoiceActivityAttributes(), content: Self.content(status), pushType: nil)
+            let card = try Card.request(attributes: VoiceActivityAttributes(), content: Self.content(state), pushType: nil)
             activity = card
-            self.status = status
+            self.state = state
             follow(card)
         } catch {
             AppLog.warn("voice-mode", "no card on the Lock Screen", ["error": String(describing: error)])
@@ -94,14 +94,14 @@ final class VoiceLiveActivity: VoiceCard {
     }
 
     private func refresh() {
-        guard let activity, let status else { return }
-        enqueue { await activity.update(Self.content(status)) }
+        guard let activity, let state else { return }
+        enqueue { await activity.update(Self.content(state)) }
     }
 
-    private nonisolated static func content(_ status: VoicePanelStatus) -> ActivityContent<VoiceActivityAttributes.ContentState> {
+    private nonisolated static func content(_ state: VoiceActivityAttributes.ContentState) -> ActivityContent<VoiceActivityAttributes.ContentState> {
         // With the microphone closed iOS puts Walnut to sleep, and what the card says stays true.
-        let sleeps = status == .paused || status == .stopped
-        return ActivityContent(state: .init(status: status), staleDate: sleeps ? nil : Date().addingTimeInterval(staleAfter))
+        let sleeps = state.status == .paused || state.status == .stopped
+        return ActivityContent(state: state, staleDate: sleeps ? nil : Date().addingTimeInterval(staleAfter))
     }
 
     private func enqueue(_ work: @escaping @Sendable () async -> Void) {

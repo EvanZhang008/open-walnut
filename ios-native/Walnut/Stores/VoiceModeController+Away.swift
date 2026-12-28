@@ -32,10 +32,14 @@ extension VoiceModeController {
             working: working, needsAnswer: needsAnswer)
     }
 
+    func cardState(working: Bool, needsAnswer: Bool) -> VoiceActivityAttributes.ContentState {
+        .init(status: status(working: working, needsAnswer: needsAnswer), notAloud: notAloud ? true : nil)
+    }
+
     func putUpCard() {
         guard let card else { return }
         card.onGone = { [weak self] in self?.cardWent() }
-        card.show(status(working: false, needsAnswer: false))
+        card.show(cardState(working: false, needsAnswer: false))
     }
 
     func endCard() {
@@ -86,16 +90,6 @@ extension VoiceModeController {
             self.awayChanged()
         }
         duplex.onGivenBack = { [weak self] in Task { await self?.goOnAgain() } }
-        // As iOS does for music: the answer does not go on aloud for everyone around. It listens on, and
-        // Replay reads it.
-        duplex.onEarphonesGone = { [weak self] in
-            guard let self else { return }
-            // Stopped for a sound: it is not read on out loud either.
-            if self.heldAnswer != nil { return self.cutHeldAnswer() }
-            // Also between two sentences of an answer still being written.
-            guard self.speaker.isSpeaking || self.speakingSoon || self.streamTurn?.read == true && self.streamTurnBeingRead else { return }
-            self.stopSpeaking()
-        }
     }
 
     private func goOnAgain() async {
@@ -112,6 +106,8 @@ extension VoiceModeController {
         listensOnItsOwn = true
         awayChanged()
         evaluate(now: Date())
+        // Earphones put in during the call: what waited for them.
+        if !speakingSoon, readWhatTheSoundStopped() { return }
         resumeIfQuiet()
     }
 
@@ -147,8 +143,9 @@ extension VoiceModeController {
     /// in front, where the page says it.
     func sayFromBehind(_ line: String, chinese: String, said words: String? = nil) -> Bool {
         guard !isAppActive(), goesOnAway else { return false }
-        // With no network and wind on the microphone, not after every gust.
-        guard Date() >= troubleSaidAgainFrom else {
+        // With no network and wind on the microphone, not after every gust. Never out loud with the earphones
+        // out: the page has the words with why.
+        guard !notAloud, Date() >= troubleSaidAgainFrom else {
             resumeIfQuiet()
             return true
         }
@@ -156,8 +153,8 @@ extension VoiceModeController {
         let language = SpokenText.language(of: words ?? lastAnswer?.text ?? "")
         speakingSoon = true
         Task {
-            await speaker.speak(SpokenText.isChinese(language) ? chinese : line, language: language,
-                                id: "needs-answer-not-sent-\(UUID().uuidString)")
+            await say(SpokenText.isChinese(language) ? chinese : line, language: language,
+                      id: "needs-answer-not-sent-\(UUID().uuidString)")
             followSpeaking()
         }
         return true

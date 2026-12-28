@@ -143,6 +143,7 @@ extension VoiceModeController {
         sending = nil
         saveUnsent()
         handedOver = true
+        if notAloud { Self.notAloudGoesOnIn = TimelineScope.sanitize(sessionID) }
         let store = recorder.store, from = recorder.surface, to = Self.surface(sessionID)
         let takes = await VoicePendingScans.shared.pending(in: store)
         await Task.detached(priority: .userInitiated) { store.moveUnsent(takes, from: from, to: to) }.value

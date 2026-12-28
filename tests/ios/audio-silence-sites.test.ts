@@ -326,6 +326,8 @@ const AUDIO_IMPORTERS = [
   'ios-native/Walnut/Core/AudioSessionHandoff.swift',
   'ios-native/Walnut/Core/AudioSilence.swift',
   'ios-native/Walnut/Core/DuplexSpeaker.swift',
+  // Listens to route changes only: it opens nothing.
+  'ios-native/Walnut/Core/EarphoneWatch.swift',
   'ios-native/Walnut/Core/SilentRoom.swift',
   'ios-native/Walnut/Core/SilentVoiceTake.swift',
   'ios-native/Walnut/Core/SpeechOutput.swift',

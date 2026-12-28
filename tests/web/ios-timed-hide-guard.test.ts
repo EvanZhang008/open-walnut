@@ -75,7 +75,7 @@ const KNOWN: KnownHide[] = [
   k('Core/VoiceLiveUploader.swift', 'advanced = false', 'the live upload\'s own step flag, not shown'),
   k('Core/SilentVoiceTake.swift', 'failOnce = false', 'a debug dictation fixture'),
   k('Core/VoiceSpeed.swift', 'since asked', 'how often the server is asked for the reading speed; nothing is shown'),
-  k('Core/SilentRoom.swift', 'since from', 'a debug room with no audio hardware: when its made-up person begins to talk over the voice; nothing shown goes'),
+  k('Core/SilentRoom.swift', 'since from', 'a debug room with no audio hardware: when its made-up person begins to talk over the voice or takes the earphones out; nothing shown goes', 2),
   k('Views/Org/OrgThreadTriage.swift', 'since mark', 'a forNow mark past its life (the web\'s FOR_NOW_MAX_MS) reads as placed, from the server\'s times; the thread stays in its group'),
   k('Views/Org/OrgThreadTriage.swift', 'since at', 'an Acknowledge nobody placed waits in Pending triage for the same life, from the server\'s ackedAt; the card stays in its group'),
   k('Views/Org/OrgThreadTriage.swift', 'since made', 'whether a merge came while the thread still waited to be placed, from the server\'s times; nothing shown goes'),

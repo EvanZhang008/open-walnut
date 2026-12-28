@@ -9,11 +9,13 @@ final class SilentCard: VoiceCard {
     var isShowing = false
     var isAllowed = true
     var said: [VoicePanelStatus] = []
+    var notAloud = false
     var onGone: (() -> Void)?
-    func show(_ status: VoicePanelStatus) {
+    func show(_ state: VoiceActivityAttributes.ContentState) {
         guard isAllowed else { return }
         isShowing = true
-        said.append(status)
+        said.append(state.status)
+        notAloud = state.notAloud == true
     }
     func end() { isShowing = false }
     func swipeAway() {

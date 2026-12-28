@@ -8,12 +8,12 @@ struct VoiceLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: VoiceActivityAttributes.self) { context in
             // Dark whatever the wallpaper, as Talk to Walnut's card.
-            VoiceLockScreenView(status: context.state.status, gone: context.isStale)
+            VoiceLockScreenView(state: context.state, gone: context.isStale)
                 .environment(\.colorScheme, .dark)
                 .activityBackgroundTint(Color.black.opacity(0.82)) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
                 .activitySystemActionForegroundColor(.white) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
         } dynamicIsland: { context in
-            let look = VoiceCardLook(status: context.state.status, gone: context.isStale)
+            let look = VoiceCardLook(state: context.state, gone: context.isStale)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: look.icon).font(.title2).foregroundStyle(look.tint).padding(.leading, 4)
@@ -22,7 +22,7 @@ struct VoiceLiveActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
                         Text(look.line).font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
-                        VoiceOffButton()
+                        VoiceCardButtons(notAloud: look.notAloud)
                     }
                 }
             } compactLeading: {
@@ -38,12 +38,14 @@ struct VoiceLiveActivityWidget: Widget {
 
 /// `gone`: Walnut stopped saying it is there (iOS ended its process), so the card must not say Listening.
 struct VoiceCardLook {
-    let status: VoicePanelStatus
+    let state: VoiceActivityAttributes.ContentState
     let gone: Bool
 
-    private var shown: VoicePanelStatus { gone ? .stopped : status }
+    private var shown: VoicePanelStatus { gone ? .stopped : state.status }
+    /// Paused or stopped, its microphone is closed, and iOS lets it read nothing from behind.
+    var notAloud: Bool { state.notAloud == true && shown != .paused && shown != .stopped }
     var title: String { shown.words }
-    var line: String { shown.cardLine }
+    var line: String { notAloud ? VoiceNotAloud.line : shown.cardLine }
     var icon: String { shown.icon }
     var tint: Color {
         switch shown {
@@ -58,7 +60,7 @@ struct VoiceCardLook {
 struct VoiceLockScreenView: View {
     let look: VoiceCardLook
 
-    init(status: VoicePanelStatus, gone: Bool) { look = VoiceCardLook(status: status, gone: gone) }
+    init(state: VoiceActivityAttributes.ContentState, gone: Bool) { look = VoiceCardLook(state: state, gone: gone) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -70,22 +72,36 @@ struct VoiceLockScreenView: View {
                 }
                 Spacer(minLength: 0)
             }
-            VoiceOffButton()
+            VoiceCardButtons(notAloud: look.notAloud)
         }
         .padding(14)
     }
 }
 
-/// As wide as the card: it is pressed without looking.
-struct VoiceOffButton: View {
+/// As wide as the card: they are pressed without looking.
+struct VoiceCardButtons: View {
+    let notAloud: Bool
+
     var body: some View {
-        Button(intent: VoiceModeOffIntent()) {
-            Label("Turn off voice", systemImage: "mic.slash")
-                .font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 30)
+        HStack(spacing: 8) {
+            if notAloud {
+                Button(intent: VoiceReadAloudIntent()) { face(VoiceNotAloud.button, icon: "speaker.wave.2").frame(minHeight: 30) }
+            }
+            Button(intent: VoiceModeOffIntent()) { face("Turn off voice", icon: "mic.slash").frame(minHeight: 30) }
         }
         .tint(.gray) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
         .buttonStyle(.borderedProminent) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
         .buttonBorderShape(.roundedRectangle(radius: 14)) // ui-standard-ok: a Live Activity is drawn outside the app, without its tokens
+    }
+
+    private func face(_ words: String, icon: String) -> some View {
+        Group {
+            // Side by side there is room for the words alone.
+            if notAloud { Text(words) } else { Label(words, systemImage: icon) }
+        }
+        .font(.title3.weight(.semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity)
     }
 }

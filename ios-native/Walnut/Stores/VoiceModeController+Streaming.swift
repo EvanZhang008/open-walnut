@@ -76,6 +76,15 @@ extension StreamTurn {
         guard end > 0, !partEnds.contains(end) else { return }
         partEnds = (partEnds + [end]).sorted()
     }
+
+    /// The turn is read from `place` on, as a new reading.
+    @MainActor
+    mutating func readAgain(from place: Int) {
+        id = "turn-\(UUID().uuidString)"
+        readFrom = place
+        let shown = VoiceModeController.joined(earlier, TimelineTurnMarker.strip(seen, listHidden: ServerClientSettings.shared.listHidden))
+        queue = VoiceReadQueue(after: place, in: shown, language: queue.language)
+    }
 }
 
 extension VoiceModeController {
@@ -128,6 +137,11 @@ extension VoiceModeController {
 
     /// A turn started writing.
     func beginStreamTurn(skippingShown: Bool) {
+        // The rest of the one before waits for Read aloud: this one may have nothing to read.
+        if notAloud, var left = streamTurn, left.heldForTake, left.read {
+            left.over = true
+            leftTurn = left
+        }
         // Voice mode came on while this turn ran: what it had shown is not read.
         let shown = skippingShown ? TimelineTurnMarker.stripLive(latestLiveText, listHidden: ServerClientSettings.shared.listHidden) : ""
         var turn = StreamTurn(
@@ -195,7 +209,7 @@ extension VoiceModeController {
     }
 
     /// Where the voice is in the turn: nothing of a reading that has not begun to sound was heard.
-    private func place(of reading: VoiceReading?, in turn: StreamTurn) -> Int {
+    func place(of reading: VoiceReading?, in turn: StreamTurn) -> Int {
         guard let reading, reading.id == turn.id else { return turn.readFrom }
         let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
         return turn.readFrom + VoiceReadQueue.letters([reading.heard(leavingOut: rest)]).count
@@ -206,10 +220,7 @@ extension VoiceModeController {
     private func readPastTheCut() -> Bool {
         guard var turn = streamTurn, let at = turn.cutAt, turn.stopped, !turn.endedBySend,
               let next = turn.partEnds.first(where: { $0 >= at }) else { return false }
-        turn.id = "turn-\(UUID().uuidString)"
-        let shown = Self.joined(turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: ServerClientSettings.shared.listHidden))
-        turn.queue = VoiceReadQueue(after: next, in: shown, language: turn.queue.language)
-        turn.readFrom = next
+        turn.readAgain(from: next)
         turn.stopped = false
         turn.cut = false
         // A take they paused kept it from being read.
@@ -277,18 +288,17 @@ extension VoiceModeController {
         }
         var queue = turn.queue
         let pieces = queue.next(text, final: final)
-        if recorder.state == .recording, !pieces.isEmpty {
-            // A take nobody spoke into gives way; one with words holds the turn.
-            if takeMayHoldWords {
-                // What is left of it is kept for Replay.
-                turn.held = true
-                turn.heldForTake = true
-                turn.done = final
-                streamTurn = turn
-                return
-            }
-            yieldTake(reason: "gave way to an answer")
+        // A take nobody spoke into gives way; one with words holds the turn, and so do earphones taken out.
+        if !pieces.isEmpty, notAloud || recorder.state == .recording && takeMayHoldWords {
+            // What is left of it is kept for Replay.
+            turn.held = true
+            turn.heldForTake = true
+            turn.done = final
+            streamTurn = turn
+            if notAloud { awaitNoMore() }
+            return
         }
+        if recorder.state == .recording, !pieces.isEmpty { yieldTake(reason: "gave way to an answer") }
         guard recorder.state == .idle else {
             streamTurn = turn
             return
@@ -315,6 +325,10 @@ extension VoiceModeController {
             defer { self.followSpeaking() }
             for piece in pieces {
                 guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped, !now.held else { return }
+                guard !self.notAloud else {
+                    self.streamTurn = self.waiting(now, from: self.speaker.reading)
+                    return
+                }
                 if piece.isRest { self.restSaid = (id, piece.text) }
                 self.stoppedReading = nil
                 self.dropHeldCut()
@@ -401,7 +415,8 @@ extension VoiceModeController {
         let reading = speaker.reading
         let reads = speaker.isSpeaking || speakingSoon
         let turn = streamTurn
-        let writing = latestStreaming && turn?.read == true && turn?.over == false
+        // Nothing of it is read with the earphones out: it waits as it is.
+        let writing = !notAloud && latestStreaming && turn?.read == true && turn?.over == false
         // A later part of it waits since they paused: this tap resumes.
         let waits = goesOn && !reads && turn?.cutAt != nil && turn?.heldForTake == true
         guard reads || writing || waits else { return false }

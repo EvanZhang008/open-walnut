@@ -233,8 +233,12 @@ message on agent `general`).
   sent, and it listens again on the way back, with a line that says how to turn the card on.
 - A call or Siri takes the microphone: the card says **Voice stopped**. It goes on by itself when iOS
   gives the microphone back, or when Walnut is opened. Earphones put in or taken out change the
-  hardware under one running engine (`VoiceDuplex.changeOver`); taken out, the answer stops being read
-  aloud and it listens on.
+  hardware under one running engine (`VoiceDuplex.changeOver`).
+- Earphones taken out: nothing more is read through the phone's speaker, and it listens and sends on
+  (`VoiceModeController+Earphones.swift`). The voice bar and the card say **Not reading aloud: earphones
+  are out** with **Read aloud**, and a panel's strip says it too. That button, or earphones put in, reads on
+  from the sentence it was in, or a newer answer instead. The mic and talking leave it so. Voice mode
+  turned on with no earphones reads through the speaker.
 - With Walnut left only the session's page and the connection stay awake (`LifecycleHub`,
   `staysAwake`), fed to voice mode by `VoicePageLink`, never by a view: iOS draws none then. A take
   goes to the server while it is recorded only once someone talks in it.

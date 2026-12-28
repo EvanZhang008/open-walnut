@@ -48,8 +48,6 @@ final class VoiceDuplex {
     /// iOS took the audio (a call, Siri) and it is off now; and it can be had again.
     var onTaken: (() -> Void)?
     var onGivenBack: (() -> Void)?
-    /// What the voice came out of went away (earphones taken out).
-    var onEarphonesGone: (() -> Void)?
 
     private let engine = AVAudioEngine()
     private let input = DuplexInput()
@@ -81,7 +79,7 @@ final class VoiceDuplex {
         let center = NotificationCenter.default
         let names: [Notification.Name] = [
             AVAudioSession.interruptionNotification, .AVAudioEngineConfigurationChange,
-            AVAudioSession.mediaServicesWereResetNotification, AVAudioSession.routeChangeNotification,
+            AVAudioSession.mediaServicesWereResetNotification,
         ]
         for name in names {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -111,10 +109,6 @@ final class VoiceDuplex {
             // The engine stops itself on a change it cannot carry (a route change);
             // one it carries leaves it running.
             if running, !engine.isRunning, changingOver == nil { changeOver() }
-            return
-        case AVAudioSession.routeChangeNotification:
-            let why = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
-            if running, why == .oldDeviceUnavailable { onEarphonesGone?() }
             return
         default: break
         }

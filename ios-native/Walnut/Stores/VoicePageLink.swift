@@ -49,7 +49,7 @@ final class VoicePageLink {
                 Task { await voice.announceWaitingOnYou(requestIDs: ids) }
             },
             VoiceFollow {
-                voice.status(working: store.streaming, needsAnswer: !lifecycle.pendingPermissions.isEmpty)
+                voice.cardState(working: store.streaming, needsAnswer: !lifecycle.pendingPermissions.isEmpty)
             } changed: { voice.card?.show($0) },
         ]
         // A turn that runs already: where its newest part begins.

@@ -163,12 +163,12 @@ final class VoiceReadOnTests: XCTestCase {
     func testEarphonesTakenOutDuringTheSoundLeaveItUnread() async {
         let p = await soundOverTheAnswer(hears: "")
         defer { p.end() }
-        p.duplex.onEarphonesGone?()
-        await waitUntil("heard, and listening again") {
-            p.takes.count == 1 && p.voice.heldAnswer == nil && p.voice.phase == .listening
-        }
+        SilentRoom.earphones(out: true)
+        await waitUntil("heard, and listening again") { p.takes.count == 1 && p.voice.phase == .listening }
         XCTAssertEqual(p.room.said.count, 1, "it went on out loud")
-        XCTAssertEqual(p.cuts.count, 1)
+        XCTAssertEqual(p.cuts, [], "the session was told of a cut nobody made")
+        await p.voice.readAloud(why: "test")
+        await waitUntil("reading on") { p.room.said.count == 2 }
     }
 
     /// A call ends the take under it: nobody learns what the sound was.
