@@ -848,7 +848,9 @@ while IFS=$'\t' read -r H NOTE; do
     # The GitHub half needs only its own script from the sources there.
     SCRIPT="D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" ios-native/tests/fleet/github-run.sh && exec /bin/bash \"\$D/src/ios-native/tests/fleet/github-run.sh\" \"\$D\" $(q "$GH_SHA" "$MODE" ${GH_FLAGS[@]+"${GH_FLAGS[@]}"} -- ${ARGS[@]+"${ARGS[@]}"})"
   else
-    SCRIPT="${HERE_BECAUSE:+export SIM_LANE_B_HERE=$(q "$HERE_BECAUSE"); }D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" && exec /bin/bash \"\$D/src/ios-native/tests/fleet/remote-run.sh\" \"\$D\" $(q "$MODE" ${FLAGS[@]+"${FLAGS[@]}"} --min-idle "$MIN_IDLE" --max-load "$MAX_LOAD" -- ${ARGS[@]+"${ARGS[@]}"})"
+    # Unpacked once for a run: one that waits for a free Mac asks again every minute, and unpacking the same
+    # 1,450 files for each ask was most of a Mac's file changes (2026-12-28: 4,360 of 7,700 in a minute).
+    SCRIPT="${HERE_BECAUSE:+export SIM_LANE_B_HERE=$(q "$HERE_BECAUSE"); }D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && { [ -f \"\$D/src/.unpacked\" ] || { tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" && : > \"\$D/src/.unpacked\"; }; } && exec /bin/bash \"\$D/src/ios-native/tests/fleet/remote-run.sh\" \"\$D\" $(q "$MODE" ${FLAGS[@]+"${FLAGS[@]}"} --min-idle "$MIN_IDLE" --max-load "$MAX_LOAD" -- ${ARGS[@]+"${ARGS[@]}"})"
   fi
   START_ARGS=$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "background": True, "timeout_ms": 7200000}))' "$H" "$SCRIPT")
   # A start Walnut never received (hub_unreachable: "nothing ran"; needs_leader: this host's

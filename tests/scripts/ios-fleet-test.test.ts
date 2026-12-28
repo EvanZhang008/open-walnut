@@ -548,6 +548,24 @@ describe('ios-fleet-test.sh', () => {
     expect(r.calls.filter((c) => c.op === 'host_copy' && c.args.from_host).map((c) => c.args.from_host)).toEqual(['mac-two'])
   })
 
+  it('a Mac asked again after it was busy keeps the sources it unpacked; a half unpacked folder is unpacked again', () => {
+    const r = run(['unit'], fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.1 }], outTgz()))
+    const line = (r.calls.find((c) => c.op === 'host_exec' && c.args.background)!.args.argv as string[])[2]
+    // The start line itself, run twice against a run folder whose own remote-run.sh says busy.
+    const home = path.join(dir, 'mac-home'), runDir = path.join(home, line.match(/\$HOME\/([^"]+)/)![1])
+    const pack = path.join(dir, 'pack'), script = 'ios-native/tests/fleet/remote-run.sh'
+    fs.mkdirSync(path.join(pack, path.dirname(script)), { recursive: true }); fs.mkdirSync(path.join(runDir, 'src'), { recursive: true })
+    fs.writeFileSync(path.join(pack, script), 'exit 75\n'); fs.writeFileSync(path.join(pack, 'a.swift'), 'whole')
+    spawnSync('tar', ['-czf', path.join(runDir, 'src.tgz'), '-C', pack, '.'])
+    const start = () => spawnSync('/bin/bash', ['-c', line], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
+    const swift = path.join(runDir, 'src/a.swift'); fs.writeFileSync(swift, 'ha')
+    expect(start().status).toBe(75)
+    expect(fs.readFileSync(swift, 'utf8')).toBe('whole')
+    const before = fs.statSync(swift, { bigint: true }).ctimeNs
+    expect(start().status).toBe(75)
+    expect(fs.statSync(swift, { bigint: true }).ctimeNs).toBe(before)
+  })
+
   it('a fetch Walnut drops under load is asked again; the results arrive and the Mac is cleaned', () => {
     // 2026-11-03: the Mac ran at load 106, host_copy of the 44 MB out.tgz answered hub_timeout,
     // and the run's folder on the other Mac was removed with the results still in it.
