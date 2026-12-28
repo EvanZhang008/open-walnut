@@ -146,8 +146,10 @@ describe('an answer taken back on the task it left its question to', () => {
   // Once the status still holds the answered fold, then with that fold gone: one answer both times.
   const AGAIN = 'Which of the seed trays should go on the kitchen sill now?'
   it.each<[string, string, object, object, boolean]>([
-    ['in other words, no id', AGAIN, {}, { decisionId: 'ask-bbbb' }, true],
-    ['in other words, no id on the pointer', AGAIN, { askId: 'ask-bbbb' }, {}, true],
+    // With an id missing on one side (taken back before 2026-12-28), only the same words say it is that question.
+    ['in other words, no id', AGAIN, {}, { decisionId: 'ask-bbbb' }, false],
+    ['in other words, no id on the pointer', AGAIN, { askId: 'ask-bbbb' }, {}, false],
+    ['in the same words, no id on the pointer', ASK, { askId: 'ask-bbbb' }, {}, true],
     ['in other words, its id in other letters', AGAIN, { askId: 'ASK-BBBB' }, { decisionId: 'ask-bbbb' }, true],
     ['in the same words, no id', ASK, {}, { decisionId: 'ask-bbbb' }, true],
     ['in the same words, another id', ASK, { askId: 'ask-cccc' }, { decisionId: 'ask-bbbb' }, false],
