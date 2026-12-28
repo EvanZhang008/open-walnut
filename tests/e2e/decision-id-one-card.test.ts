@@ -112,9 +112,9 @@ async function writesOn(id: string, words: string): Promise<void> {
   await vi.waitFor(async () => expect((await stored(id)).messages.map((m) => m.text)).toContain(words), SOON)
   expect((await stored(id)).state).not.toBe('needs')
 }
-/** A turn that has not read his words yet ends (another task's note started it), and its status answer asks `ask`. */
-async function statusAsksMeanwhile(ask: string): Promise<void> {
-  flow.statusAnswer = asksAtTheEnd(ask)
+/** A turn that has not read his words yet ends (another task's note started it), and its status answer asks `ask`; `more`: lines it adds. */
+async function statusAsksMeanwhile(ask: string, more = ''): Promise<void> {
+  flow.statusAnswer = asksAtTheEnd(ask) + more
   await questionAfter(await noticeTurnEnds('The tool task wrote: the ladder is free.', 'The ladder is free.'))
 }
 /** The report left its question to that card, under the id the card holds: his answer to it is one to both. */
@@ -280,6 +280,49 @@ describe('a question he answered on a card, asked again in exactly the same word
     await goesOn(cards[n]!)
     await stillAsks(cards[1 - n]!)
     expect((await waiting()).map((t) => t.id)).toEqual([cards[1 - n]])
+  }, 90_000)
+})
+
+describe('a question he answered on a card, asked in the same words by a report that says it is another decision', () => {
+  /** One card waits on him, with the second question: the report's own, under another id than the one the card's question had. */
+  const secondAsks = async (first: string, ask: string): Promise<void> => {
+    const answered = (await stored(first)).askId
+    await vi.waitFor(async () => expect((await waiting()).map((t) => asAsked(t as never).ask), 'one card asks him the second question').toEqual([ask]), SOON)
+    expect((await report())?.ask).toBe(ask)
+    expect((await report())?.ask_id).toMatch(/^ask-/)
+    expect((await report())?.ask_id, 'the second is a decision of its own').not.toBe(answered)
+  }
+  const nothingAsked = async (): Promise<void> => {
+    await vi.waitFor(async () => expect((await report())?.ask).toBeUndefined(), SOON)
+    await vi.waitFor(async () => expect(await waiting()).toEqual([]), SOON)
+  }
+
+  it('said by its own report: he is asked, still is once his answer to the first is read, and his answer to the second ends it', async () => {
+    const ask = 'Buy the pump now?', first = await subject('The pump')
+    await turnWith(first, [line(first, ask, 'One pump.')])
+    await picks(first, 'Yes')
+    await reportAsks(ask, { same_ask_reason: 'This one is about the second pump, another order' })
+    await secondAsks(first, ask)
+    await goesOn(first)
+    await secondAsks(first, ask)
+    const second = (await waiting())[0]!.id
+    await picks(second, 'No')
+    await goesOn(second)
+    await nothingAsked()
+  }, 90_000)
+
+  it('said by the status answer at a turn\'s end: he is asked, a report that only says it works on loses nothing, and the session ends it with a reason', async () => {
+    const ask = 'Buy the hose now?', first = await subject('The hose')
+    await turnWith(first, [line(first, ask, 'One hose.')])
+    await picks(first, 'Yes')
+    await statusAsksMeanwhile(ask, '\nFOR_USER_ASK_SAME: different')
+    await secondAsks(first, ask)
+    await goesOn(first)
+    // He has not answered the second one: it outlives a report that asks nothing (src/core/open-ask-kept.ts).
+    await secondAsks(first, ask)
+    flow.statusAnswer = `${WORKING}\nFOR_USER_ASK_CLOSE_WHY: The old hose was mended, so no second one is needed.`
+    await questionAfter(await noticeTurnEnds('The tool task wrote: the old hose is mended.', 'The old hose is mended.'))
+    await nothingAsked()
   }, 90_000)
 })
 

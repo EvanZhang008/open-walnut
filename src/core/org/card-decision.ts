@@ -45,7 +45,7 @@ import { askIdHow, holdsDecisionId, replyAsksDecision, shownAskId, type AskIdHow
 export { asksHim, inNeeds } from './ask-alike.js';
 
 /** A report's ask as the threads compare it: its decision id, its words, its choices. */
-export const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}) });
+export const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}), ...(r.ask_distinct ? { distinct: true } : {}) });
 
 /** The task's own session wrote what thread `t` asks (its summary's writer, else its last writer). Pure. */
 export const putUpByTask = (t: Pick<OrgThread, 'reply_by' | 'by'>, taskId: string): boolean => (t.reply_by ?? t.by) === `task:${taskId}`;
@@ -74,7 +74,7 @@ export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | n
   if (own) return own;
   const card = threads
     // His reply there ended this decision and has no answer yet: the task's own question never puts it back first, by its id or in the very same words with the same choices (askedExactly). A question that only reads like it is another one, and he sees it.
-    .find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || askedExactly(t, ask)));
+    .find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || (!ask.distinct && askedExactly(t, ask))));
   return card ? { card, as: card } : null;
 }
 

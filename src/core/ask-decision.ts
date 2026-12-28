@@ -230,7 +230,11 @@ export function pointsElsewhere(a: string, b: string): boolean {
 }
 
 /** One decision as two places read it: its id when it has one, its words, its choices. */
-export interface DecisionWords { id?: string | null; ask?: string | null; options?: readonly string[] }
+export interface DecisionWords {
+  id?: string | null; ask?: string | null; options?: readonly string[];
+  /** The asker's own word that this is another decision than any it was told of. */
+  distinct?: true;
+}
 
 /**
  * Whether two asks are one decision across tasks or places that only share it (a teammate's fold
