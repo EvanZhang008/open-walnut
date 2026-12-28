@@ -114,7 +114,7 @@ export function reportDecision(r: StatusReport | null | undefined, dueDate?: str
  * What an answer given for him is held against (same-ask.ts answerHolds), wherever one is checked: the shape of the question
  * the report asks and, while `ask` is that question, its decision with its facts and whether the session named it. `ask`: the
  * question checked, when it may be another than the report's own; `decision`: the id it is known by there (a fold's), which
- * says so by itself whatever the report asks by now. Pure.
+ * says so by itself whatever the report asks by now, with the facts of the report while that still carries the id. Pure.
  */
 export function answerContextOf(
   report: Pick<StatusReport, 'ask' | 'ask_id' | 'ask_more' | 'ask_kind' | 'ask_options'> | null | undefined, dueDate?: string | null,
@@ -123,7 +123,7 @@ export function answerContextOf(
   const own = !!report?.ask_id && (decision ? report.ask_id.toLowerCase() === decision.toLowerCase() : askKey(ask) === askKey(report.ask));
   return {
     more: report?.ask_more, kind: report?.ask_kind, options: report?.ask_options,
-    ...(own ? { id: report!.ask_id, ...reportDecision(report as StatusReport, dueDate) } : decision ? { id: decision, said: true } : {}),
+    ...(own ? { id: report!.ask_id, ...reportDecision(report as StatusReport, dueDate), ...(decision ? { said: true } : {}) } : decision ? { id: decision, said: true } : {}),
   };
 }
 

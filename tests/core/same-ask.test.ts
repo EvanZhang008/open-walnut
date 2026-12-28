@@ -198,6 +198,13 @@ describe('an answer to one decision in the words of another', () => {
     expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_id: 'ask-2222' } as never, undefined, asked, 'ask-1111'))).toBe(a)
     expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_id: 'ask-2222' } as never, undefined, asked, 'ask-3333'))).toBeNull()
   })
+  it('a decision named by its id holds by it while the report still carries that id, until a new fact is named', () => {
+    const asked = 'Shall the gate go in with the rest?'
+    const a = { ...answer('ask-1111'), decisionKey: 'ask-1111|r0|d|' }
+    const now = { state: 'needs', ask: asked, ask_id: 'ask-1111', at: a.at } as const
+    expect(answerFor([a], asked, Date.now(), answerContextOf(now as never, undefined, asked, 'ask-1111'))).toBe(a)
+    expect(answerFor([a], asked, Date.now(), answerContextOf({ ...now, ask_rev: 1 } as never, undefined, asked, 'ask-1111'))).toBeNull()
+  })
   it('both answers are kept: the first is not pushed out by the second one\'s equal words', () => {
     expect(keptAnswers([answer('ask-1111')], answer('ask-2222')).map((a) => a.askId)).toEqual(['ask-1111', 'ask-2222'])
     expect(keptAnswers([answer('ask-1111')], answer('ask-1111'))).toHaveLength(1)
