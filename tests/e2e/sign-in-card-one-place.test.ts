@@ -182,7 +182,7 @@ describe('the card\'s id is another name for its letter', () => {
     await toldOnce(s, l)
   })
 
-  it('named at a turn\'s end, or asked in the card\'s own words with the main agent\'s id: the same', async () => {
+  it('named at a turn\'s end: the same; with the main agent\'s id alone it is refused with the card\'s id, though its only one and in its own words', async () => {
     const l = await codeLetter()
     const card = await cardOf(l)
     const a = await worker('Bean upload')
@@ -190,7 +190,10 @@ describe('the card\'s id is another name for its letter', () => {
     await waitsOnLetter(a, l)
     const b = await worker('Pumpkin upload')
     const r = await report(b, { same_as: main, ask: card.title })
-    expect(r.status, r.text).toBe(200)
+    expect(r.status, r.text).toBe(409)
+    expect(r.text).toContain(card.id)
+    expect((await getTask(b.id)).status_report?.decision_owner).toBeUndefined()
+    expect((await report(b, { same_as: card.id, ask: card.title })).status).toBe(200)
     await waitsOnLetter(b, l)
   })
 
