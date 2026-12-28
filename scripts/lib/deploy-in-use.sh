@@ -40,6 +40,38 @@ DQ_USE_IDLE="${WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600}"
 DQ_USE_SETTLE="${WALNUT_DEPLOY_IN_USE_SETTLE_SECS:-90}"
 [[ "$DQ_USE_SETTLE" =~ ^[0-9]+$ ]] || DQ_USE_SETTLE=90
 
+# While someone works at the machine production runs on (a key or the mouse in the last DQ_USE_IDLE s, in
+# any app), everything that would go live waits and goes together: one deploy per WALNUT_DEPLOY_MAC_USE_GAP_SECS
+# (3600), a swap of the web app too, since its build costs that person the same. 2026-12-28: 45 starts of the
+# server in 10 hours, each with a build on that machine, made it lag under its user. Away for DQ_USE_IDLE: what waited goes at once, on the gaps above. Use from a phone or a
+# remote page alone keeps DQ_USE_GAP. A Deploy-Urgent commit waits for none of it.
+DQ_MAC_GAP="${WALNUT_DEPLOY_MAC_USE_GAP_SECS:-3600}"
+[[ "$DQ_MAC_GAP" =~ ^[0-9]+$ ]] && DQ_MAC_GAP=$(( 10#$DQ_MAC_GAP )) || DQ_MAC_GAP=3600
+DQ_USE_GAP_ANY=$DQ_USE_GAP; DQ_USE_MAX_ANY=$DQ_USE_MAX
+# Seconds since the last key or mouse move on this Mac, the system's own count (it asks for no permission and
+# reads no screen), else nothing. A test's own queue, data dir or reading never sees the machine's:
+# WALNUT_DEPLOY_MAC_IDLE_TEST stands in (seconds, or a file holding them).
+dq_mac_idle() {
+  local t="${WALNUT_DEPLOY_MAC_IDLE_TEST-}"
+  if [[ -n "$t" ]]; then [[ -f "$t" ]] && t="$(cat "$t" 2>/dev/null || true)"
+  elif [[ -z "${WALNUT_DEPLOY_QUEUE_DIR-}${WALNUT_DEPLOY_DATA_DIR_TEST-}${WALNUT_DEPLOY_IN_USE_TEST-}" && "$(uname -s)" == Darwin ]]; then
+    t="$(ioreg -c IOHIDSystem -r -d 1 2>/dev/null | awk '/"HIDIdleTime"/ && !n++ { printf "%d", $NF / 1000000000 }' || true)"
+  fi
+  [[ "$t" =~ ^[0-9]+$ ]] && printf '%s' "$(( 10#$t ))"
+  return 0
+}
+# Who is at it now (DQ_USE_NOW, as dq_in_use says it, or empty) and the gap that keeps (DQ_USE_GAP,
+# DQ_USE_MAX); DQ_USE_MAC=1 for someone at this Mac. Never in $( ): it sets them.
+dq_use_read() {
+  local idle; idle="$(dq_mac_idle)"
+  DQ_USE_GAP=$DQ_USE_GAP_ANY; DQ_USE_MAX=$DQ_USE_MAX_ANY; DQ_USE_MAC=0
+  if [[ -n "$idle" ]] && (( idle <= DQ_USE_IDLE && DQ_MAC_GAP > DQ_USE_GAP )); then
+    # No cap from the commit's own request: the hour counts from the last deploy (a crash's start holds one gap at most).
+    DQ_USE_MAC=1; DQ_USE_GAP=$DQ_MAC_GAP; DQ_USE_MAX=$(( DQ_MAC_GAP * 2 ))
+    DQ_USE_NOW="someone works at this Mac, $(( idle / 60 )) min ago"
+  else DQ_USE_NOW="$(dq_in_use)"; fi
+}
+
 # "<seconds> <source>": how long ago the newest window of a person's input in Walnut ended, else
 # nothing (no such window in the files). Read from production's time tracking (<data home>/time-tracking/
 # <local date>.jsonl: one line per banked window of a person's attention, where a click, key or scroll
@@ -198,6 +230,7 @@ dq_wait_quiet() {
   DQ_QUIET_TARGET="${WALNUT_DEPLOY_TARGET:-${DQ_QUIET_TARGET-}}"; unset WALNUT_DEPLOY_TARGET
   dq_wait_quiet_for "$(dq_quiet_left "${1:-$DQ_QUIET_MAX}")" "${1:+again}"
   if dq_use_back; then
+    [[ -n "${1:-}" ]] || dq_use_defer
     dq_use_wait "${1:+again}"
     dq_wait_quiet_for "$(dq_quiet_left "$DQ_QUIET_MAX")" "${1:+again}"
     DQ_QUIET_HELD=1
@@ -236,7 +269,7 @@ dq_wait_quiet_for() {
     fi
     # An urgent commit that landed since this build began: the queue builds again with it at once (exit 76,
     # as dq_hold_in_use), or, right before the switch, this restart waits no more.
-    if (( held == 1 )) && [[ -n "${DQ_QUIET_TARGET-}" ]] && fix="$(dq_urgent "$DQ_QUIET_TARGET" HEAD)" && [[ -n "$fix" ]]; then
+    if (( held == 1 )) && [[ -n "${DQ_QUIET_TARGET-}" ]] && fix="$(dq_urgent "$DQ_QUIET_TARGET" HEAD)" && [[ -n "$fix" ]] && ! { [[ -n "${2-}" ]] && dq_asked "$fix"; }; then
       dq_hold_clear
       if [[ -n "${2-}" ]]; then echo "An urgent commit waits (${fix}): the restart goes now." >&2; return 0; fi
       echo "Deploy deferred: an urgent commit landed while the restart waited for a pause (${fix}); the queue builds again with it now." >&2
@@ -296,12 +329,16 @@ dq_quiet_recheck() {
   dq_wait_quiet "$left"
 }
 
-# "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing.
+# "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing. One whose
+# why starts "asked" (the user waits for it in a chat) only when no other is there: it still waits for a pause.
 dq_urgent() {
   [[ -n "${1:-}" && -n "${2:-}" ]] || return 0
   git -C "$SERVE_ROOT" log --format='%h %(trailers:key=Deploy-Urgent,valueonly,separator=%x3B )' "$1..$2" 2>/dev/null \
-    | awk 'NF > 1 { print; exit }' || true
+    | awk 'NF > 1 && $2 != "asked" { print; f = 1; exit } NF > 1 && !a { a = $0 } END { if (!f && a) print a }' || true
 }
+# $1, as dq_urgent says it, is a fix the user waits for in a chat: it skips the gap, never a pause in what they
+# type, and a restart that lacks it does not hurry for it.
+dq_asked() { [[ "${1#* }" == asked || "${1#* }" == asked\ * ]]; }
 
 # Right before the stop (dev-prod.sh), for a build the runner began while nobody used Walnut
 # (WALNUT_DEPLOY_IN_USE_UNTIL, the in-use gap's end): someone who began using it since defers the
@@ -319,10 +356,12 @@ dq_use_back() {
   local now last
   (( ${DQ_USE_UNTIL:-0} > 0 )) || return 1
   dq_gap_pick 0   # a crash's restart counts for the whole gap (dq_last_start), not the shorter one
+  dq_use_read
   now="$(date +%s)"; last="$(dq_last_start "$now")"
+  (( ${DQ_USE_FROM:-0} <= last )) || last=$DQ_USE_FROM   # the restart the runner counted from
   (( last == 0 || last + DQ_USE_GAP <= DQ_USE_UNTIL )) || DQ_USE_UNTIL=$(( last + DQ_USE_GAP ))
   (( DQ_USE_UNTIL > now )) || return 1
-  DQ_USE_WHO="$(dq_in_use)"
+  DQ_USE_WHO="$DQ_USE_NOW"
   [[ -n "$DQ_USE_WHO" ]]
 }
 # Waits that end out. $1 = again: right before the switch, where an urgent commit lets this restart go
@@ -334,7 +373,7 @@ dq_use_wait() {
   echo "Walnut came into use while it built ($DQ_USE_WHO): the restart waits until $(dq_clock "$DQ_USE_UNTIL"), $(( DQ_USE_GAP / 60 )) min after the last one; the running server keeps serving." >&2
   dq_hold_set "for the gap of a Walnut in use to end at $(dq_utc "$DQ_USE_UNTIL") (at most one restart per $(( DQ_USE_GAP / 60 )) min while Walnut is in use)"
   while (( SECONDS - start < DQ_USE_GAP )) && dq_use_back; do
-    if [[ -n "$target" ]] && fix="$(dq_urgent "$target" HEAD)" && [[ -n "$fix" ]]; then
+    if [[ -n "$target" ]] && fix="$(dq_urgent "$target" HEAD)" && [[ -n "$fix" ]] && ! { [[ -n "${1-}" ]] && dq_asked "$fix"; }; then
       dq_hold_clear
       if [[ -n "${1-}" ]]; then DQ_USE_UNTIL=0; echo "An urgent commit waits (${fix}): the restart goes now." >&2; return 0; fi
       echo "Deploy deferred: an urgent commit landed while the restart waited for the gap (${fix}); the queue builds again with it now." >&2
@@ -346,10 +385,15 @@ dq_use_wait() {
 }
 dq_hold_in_use() {
   DQ_USE_UNTIL="${WALNUT_DEPLOY_IN_USE_UNTIL:-0}"; DQ_USE_HELD=0
-  unset WALNUT_DEPLOY_IN_USE_UNTIL
+  DQ_USE_FROM="${WALNUT_DEPLOY_LAST_RESTART:-0}"; [[ "$DQ_USE_FROM" =~ ^[0-9]+$ ]] || DQ_USE_FROM=0
+  unset WALNUT_DEPLOY_IN_USE_UNTIL WALNUT_DEPLOY_LAST_RESTART
   [[ "$DQ_USE_UNTIL" =~ ^[0-9]+$ ]] || DQ_USE_UNTIL=0
   dq_use_back || return 0
-  if (( DQ_USE_UNTIL - $(date +%s) <= DQ_USE_KEEP )); then dq_use_wait; return 0; fi
+  dq_use_defer; dq_use_wait
+}
+# More than DQ_USE_KEEP of the gap left: the restart is off (exit 76), so the runner is free for what lands.
+dq_use_defer() {
+  (( DQ_USE_UNTIL - $(date +%s) > DQ_USE_KEEP )) || return 0
   echo "Deploy deferred: Walnut came into use while it built ($DQ_USE_WHO). While it is in use production restarts at most once per $(( DQ_USE_GAP / 60 )) min, so it keeps serving; the queue builds again, with the newest commit then, once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, at $(dq_clock "$DQ_USE_UNTIL") at the latest." >&2
   exit 76
 }

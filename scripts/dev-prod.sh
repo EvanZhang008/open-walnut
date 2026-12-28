@@ -1824,7 +1824,7 @@ if [[ "${DQ_USE_HELD:-0}" == "1" ]]; then
   if declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
   wait_for_full_wake
 fi
-unset WALNUT_DEPLOY_IN_USE_UNTIL
+unset WALNUT_DEPLOY_IN_USE_UNTIL WALNUT_DEPLOY_LAST_RESTART
 # Then the stop waits for a pause: nobody typing, clicking or dictating in Walnut for about a minute, three minutes
 # at most, or until 15 minutes after the last restart when that is later; a dictation holds it until it ends, 30 at most
 # (dq_wait_quiet; a Deploy-Urgent commit and a forced deploy go at once).

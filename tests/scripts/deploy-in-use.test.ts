@@ -35,6 +35,28 @@ function inUse(dataDir: string, env: Record<string, string> = {}): string {
 }
 
 describe('Walnut in use holds restarts apart', () => {
+  it('the gap is an hour while someone works at the Mac, and the reading of a test never comes from the machine', () => {
+    const h = home()
+    const read = (env: Record<string, string>) => {
+      const out = spawnSync('bash', ['-c', `source "${LIB}"; dq_use_read; echo "$DQ_USE_GAP $DQ_USE_MAC [$DQ_USE_NOW]"`], {
+        encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_DATA_DIR_TEST: h, ...env },
+      })
+      expect(out.stderr).toBe('')
+      return out.stdout.trim()
+    }
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '125' })).toBe('3600 1 [someone works at this Mac, 2 min ago]')
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '600' })).toMatch(/^3600 1 /)
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '601' })).toBe('600 0 []')
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '601', WALNUT_DEPLOY_IN_USE_TEST: 'input in the phone app, 1 min ago' })).toBe('600 0 [input in the phone app, 1 min ago]')
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: 'nonsense' })).toBe('600 0 []')
+    expect(read({})).toBe('600 0 []')
+  })
+
+  it('a fix the user waits for in a chat is told apart from a security or data fix, which comes first', () => {
+    const asked = (fix: string) => spawnSync('bash', ['-c', `source "${LIB}"; dq_asked "$1"`, 'x', fix], { env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home() } }).status === 0
+    expect(['abc1234 asked m-123', 'abc1234 asked', 'abc1234 a data fix he asked for', 'abc1234 asked-for', ''].map(asked)).toEqual([true, true, false, false, false])
+  })
+
   it('counts the phone and a remote page from their last call, and reads the newer of that and time tracking', () => {
     const h = home()
     const now = Date.now()

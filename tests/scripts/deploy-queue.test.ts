@@ -539,6 +539,88 @@ describe.concurrent('the deploy queue', () => {
     await runnerGone(f)
   }, 120_000)
 
+  describe('someone works at the Mac production runs on (2026-12-28: 45 starts of the server in ten hours, each with a build on it)', () => {
+    const knobs = { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_AWAY_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '2', WALNUT_DEPLOY_IN_USE_FLOOR_SECS: '1', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '0', WALNUT_DEPLOY_MAC_USE_GAP_SECS: '900' }
+    const at = (f: Fixture, secs: number) => { const p = path.join(f.root, 'mac-idle'); fs.writeFileSync(p, `${secs}\n`); return p }
+    const runnerLog = (f: Fixture) => fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')
+
+    it('what lands waits together for the hour, and goes at once when they have been away ten minutes', async () => {
+      const f = fixture()
+      stampNow(f)
+      const idle = at(f, 5)
+      const c = call(f, { ...knobs, WALNUT_DEPLOY_MAC_IDLE_TEST: idle })
+      await until(() => fs.existsSync(path.join(f.queue, 'in-use')), 20_000, 'the in-use wait')
+      const second = commit(f, 'second')
+      const c2 = call(f, { ...knobs, WALNUT_DEPLOY_MAC_IDLE_TEST: idle })
+      await sleep(4_000)
+      expect(deploys(f)).toEqual([])
+      expect(runnerLog(f)).toMatch(/someone works at this Mac, 0 min ago.*at most one restart per 15 min/)
+      at(f, 601)
+      for (const r of [await c.done, await c2.done]) expect(r.code, r.stderr).toBe(0)
+      expect(deploys(f).filter((d) => d.kind === 'stop').map((d) => d.sha)).toEqual([second])
+      await runnerGone(f)
+    }, 120_000)
+
+    it('a key pressed again while the build of an idle Mac runs keeps the restart back', async () => {
+      const f = fixture()
+      stampNow(f)
+      const idle = at(f, 601)
+      const c = call(f, { ...knobs, WALNUT_DEPLOY_MAC_IDLE_TEST: idle, STUB_SECS: '3' })
+      await until(() => deploys(f).some((d) => d.kind === 'start'), 30_000, 'the build')
+      at(f, 1)
+      await until(() => /came into use while/.test(runnerLog(f)), 30_000, 'the restart held back')
+      expect(deploys(f).filter((d) => d.kind === 'stop')).toEqual([])
+      at(f, 700)
+      const r = await c.done
+      expect(r.code, r.stderr).toBe(0)
+      expect(deploys(f).filter((d) => d.kind === 'stop')).toHaveLength(1)
+      await runnerGone(f)
+    }, 120_000)
+
+    it('one who was on the phone as the build began and then sits down at the Mac has the hour too', async () => {
+      const f = fixture()
+      stampNow(f)
+      const idle = at(f, 700)
+      const phone = path.join(f.root, 'in-use')
+      fs.writeFileSync(phone, 'input in the phone app, 0 min ago')
+      // The build starts inside the phone's gap of 20 s, and its stop would wait for that gap's end only.
+      const c = call(f, { ...knobs, WALNUT_DEPLOY_IN_USE_GAP_SECS: '20', WALNUT_DEPLOY_PREBUILD_SECS: '20', WALNUT_DEPLOY_IN_USE_TEST: phone, WALNUT_DEPLOY_MAC_IDLE_TEST: idle })
+      await until(() => deploys(f).some((d) => d.kind === 'start'), 30_000, 'the build')
+      at(f, 1)
+      await until(() => /came into use while/.test(runnerLog(f)), 40_000, 'the restart held back')
+      expect(deploys(f).filter((d) => d.kind === 'stop')).toEqual([])
+      at(f, 700); fs.writeFileSync(phone, 'idle')
+      expect((await c.done).code).toBe(0)
+      expect(deploys(f).filter((d) => d.kind === 'stop')).toHaveLength(1)
+      await runnerGone(f)
+    }, 120_000)
+
+    it('a swap of the web app waits with the rest, and a fix the user waits for in a chat goes now', async () => {
+      const { f, webCommit } = webFixture()
+      stampNow(f)
+      const web = webCommit('panel')
+      const idle = at(f, 5)
+      const c = call(f, { ...knobs, WALNUT_DEPLOY_MAC_IDLE_TEST: idle })
+      await until(() => fs.existsSync(path.join(f.queue, 'in-use')), 20_000, 'the in-use wait')
+      expect(deploys(f)).toEqual([])
+      at(f, 601)
+      expect((await c.done).code).toBe(0)
+      expect(deploys(f).map((x) => `${x.kind} ${x.sha}`)).toEqual([`web ${web}`])
+      expect(Number(fs.readFileSync(path.join(f.queue, 'last-swap'), 'utf8'))).toBeGreaterThan(0)
+      await runnerGone(f)
+      // The hour counts from that swap too; an asked-for fix does not wait for it.
+      at(f, 5)
+      fs.rmSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), { force: true })
+      fs.writeFileSync(path.join(f.repo, 'fix.txt'), 'fix\n')
+      git(f.repo, 'add', 'fix.txt')
+      git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'fix: the list opens', '-m', 'Deploy-Urgent: asked m-123')
+      const r = await call(f, { ...knobs, WALNUT_DEPLOY_MAC_IDLE_TEST: idle }).done
+      expect(r.code, r.stderr).toBe(0)
+      expect(runnerLog(f)).toMatch(/is urgent \(asked m-123\): the deploy does not wait/)
+      await runnerGone(f)
+    }, 120_000)
+  })
+
   it('takes the newest commit another machine has prepared, and the ones after it with the next deploy (2026-12-23)', async () => {
     const f = fixture()
     const tsc = path.join(f.root, 'tsc-done')

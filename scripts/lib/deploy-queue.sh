@@ -136,7 +136,7 @@ if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh" ]]; then
   . "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh"
 else
   DQ_USE_GAP=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0; DQ_USE_FLOOR=0; DQ_USE_MAX=0; DQ_QUIET=0; DQ_QUIET_MAX=0; DQ_QUIET_SETTLE=0
-  dq_in_use() { :; }; dq_urgent() { :; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }; dq_quiet_recheck() { :; }; dq_quiet_back() { return 1; }
+  dq_in_use() { :; }; dq_use_read() { DQ_USE_NOW=; DQ_USE_MAC=0; }; dq_urgent() { :; }; dq_asked() { return 1; }; dq_hold_in_use() { :; }; dq_wait_quiet() { :; }; dq_quiet_recheck() { :; }; dq_quiet_back() { return 1; }
 fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4
@@ -908,7 +908,7 @@ dq_runner() {
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-attempt")"
     now="$(date +%s)"
     # Nobody has used Walnut for DQ_USE_IDLE, by readings that lasted DQ_USE_SETTLE: the shorter gap.
-    use="$(dq_in_use)"; [[ -z "$use" ]] || { use_seen=$now; use_where="${use%%,*}"; }
+    dq_use_read; use="$DQ_USE_NOW"; [[ -z "$use" || "$DQ_USE_MAC" == 1 ]] || { use_seen=$now; use_where="${use%%,*}"; }   # this Mac's own idle time needs no settling
     away=0; [[ -n "$use" ]] || (( ${use_seen:-0} + DQ_USE_SETTLE > now )) || away=1
     dq_gap_pick "$away"
     dq_prebuild_fit
@@ -928,6 +928,8 @@ dq_runner() {
     # the next post, 30 s later): idle counts once no reading was in use for DQ_USE_SETTLE seconds.
     inuse=0; urgent=""
     use_end=$(( last + DQ_USE_GAP ))
+    # At this Mac a swap of the web app waits too, and counts as the hour's deploy (its build costs the same).
+    if (( DQ_USE_MAC == 1 )); then at="$(dq_num "$q/last-swap")"; (( at <= now && at + DQ_USE_GAP > use_end )) && use_end=$(( at + DQ_USE_GAP )); fi
     # The oldest request (ids start with their epoch): no commit waits over DQ_USE_MAX for this, so
     # restarts the launcher makes (a crash) never hold it for good. A land filed while the last deploy
     # built is older than that restart, so the next one comes a build earlier than the gap (about 50
@@ -941,22 +943,24 @@ dq_runner() {
     # hours after the last restart, in the middle of his work). Not the whole gap: each commit then
     # waited the gap from itself (12-10, half an hour), however long ago the last restart was.
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_FLOOR > use_end )) && use_end=$(( req_at + DQ_USE_FLOOR ))
-    if [[ "$nogap" != "1" ]] && (( use_end > now )); then
+    if [[ "$nogap" != "1" ]] || (( web == 1 && DQ_USE_MAC == 1 )) && (( use_end > now )); then
       urgent="$(dq_urgent "$served_sha" "$head")"
-      use=""; [[ -n "$urgent" ]] || use="$(dq_in_use)"
-      if [[ -n "$use" ]]; then use_seen=$now; use_where="${use%%,*}"
+      use=""; [[ -n "$urgent" ]] || use="$DQ_USE_NOW"
+      if [[ -n "$use" ]]; then (( DQ_USE_MAC == 1 )) || { use_seen=$now; use_where="${use%%,*}"; }
       elif [[ -z "$urgent" ]] && (( ${use_seen:-0} + DQ_USE_SETTLE > now )); then use="${use_where:-input}, moments ago"; fi
-      if [[ -n "$use" ]] && (( use_end - DQ_PREBUILD > now )); then
-        [[ -n "${use_said:-}" ]] || dq_log "Walnut is in use ($use): the deploy waits for nobody to use it for $(( DQ_USE_IDLE / 60 )) min, until $(dq_clock "$use_end") at the latest (at most one restart per $(( DQ_USE_GAP / 60 )) min while it is in use)"
-        use_said=1
+      # A swap has no stop to hold, so its build waits for the whole gap.
+      early=$DQ_PREBUILD; (( web == 0 )) || early=0
+      if [[ -n "$use" ]] && (( use_end - early > now )); then
+        [[ "${use_said:-}" == "$DQ_USE_GAP" ]] || dq_log "Walnut is in use ($use): the deploy waits for nobody to use it for $(( DQ_USE_IDLE / 60 )) min, until $(dq_clock "$use_end") at the latest (at most one restart per $(( DQ_USE_GAP / 60 )) min while it is in use)"
+        use_said=$DQ_USE_GAP
         # Where, not how long ago: a caller is told again only when its line changes.
         dq_put "$q/next-at" "$use_end"; dq_put "$q/in-use" "${use%%,*}"
-        wait=$(( use_end - DQ_PREBUILD - now )); (( wait < 10 )) || wait=10
+        wait=$(( use_end - early - now )); (( wait < 10 )) || wait=10
         held_at=$(( now + wait ))
         sleep "$wait"
         continue
       fi
-      [[ -z "$use" ]] || { inuse=1; away=0; dq_gap_pick 0; }
+      [[ -z "$use" || "$web" == 1 ]] || { inuse=1; away=0; dq_gap_pick 0; }
       [[ -z "$urgent" || "${urgent_said:-}" == "$urgent" ]] || { urgent_said=$urgent; dq_log "${urgent%% *} is urgent (${urgent#* }): the deploy does not wait for Walnut to be out of use"; }
     fi
     # The in-use wait is over: said once the busy hold below lets the build go too (a busy Mac holds
@@ -1136,9 +1140,11 @@ dq_runner() {
     rm -f "$q/stop-in-use" "$q/stop-away"; (( inuse == 0 )) || dq_put "$q/stop-in-use" "1"
     (( away == 0 || inuse == 1 )) || dq_put "$q/stop-away" "1"
     [[ "$nogap" == "1" ]] || (( stop <= $(date +%s) )) || dq_put "$q/stop-at" "$stop"
-    # Nobody used Walnut as the build began (and nothing urgent waits): whether someone does by its
-    # stop is read again there (dq_hold_in_use).
-    use_until=0; [[ "$nogap" == "1" || $away == 0 || $inuse == 1 || -n "$urgent" ]] || use_until=$use_end
+    # Nobody used Walnut as the build began (and nothing urgent waits), or the gap of its use was over:
+    # who is at it by its stop is read again there (dq_hold_in_use), and a person back at this Mac has the
+    # hour (a key pressed 10 min 5 s after the last one, or by who was on the phone as the build began).
+    # Not for a build begun with them at this Mac: its hour, or the commit's longest wait, was over then.
+    use_until=0; [[ "$nogap" == "1" || "$DQ_USE_MAC" == 1 || -n "$urgent" ]] || use_until=$use_end
     # The shorter gap was for nobody there: whoever comes back has the whole one from the last restart.
     (( use_until == 0 || last + DQ_USE_GAP <= use_until )) || use_until=$(( last + DQ_USE_GAP ))
     dq_put "$q/current" "$target $(date +%s) $log"
@@ -1147,16 +1153,19 @@ dq_runner() {
     before="$built"
     code=0
     # A Deploy-Urgent commit's stop waits for no pause in the input either (dq_wait_quiet).
+    # One the user waits for in a chat (Deploy-Urgent: asked <the message's id>) goes now too, but never into
+    # what they are typing or dictating.
     urgent_now="$(dq_urgent "$served_sha" "$target")"
+    ! dq_asked "$urgent_now" || urgent_now=""
     # What the pause compares with HEAD for an urgent commit that lands meanwhile: only a build the next one
     # would follow with HEAD (under a ceiling it would build the same again, and wait again).
     on_head="$target"; [[ -z "$(dq_ceiling)" ]] && git -C "$SERVE_ROOT" merge-base --is-ancestor "$target" HEAD 2>/dev/null || on_head=""
-    WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" WALNUT_DEPLOY_IN_USE_UNTIL="$use_until" WALNUT_DEPLOY_TARGET="$on_head" WALNUT_DEPLOY_URGENT="$urgent_now" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
+    WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" WALNUT_DEPLOY_IN_USE_UNTIL="$use_until" WALNUT_DEPLOY_LAST_RESTART="$last" WALNUT_DEPLOY_TARGET="$on_head" WALNUT_DEPLOY_URGENT="$urgent_now" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
     rm -f "$q/current" "$q/stop-at" "$q/stop-in-use" "$q/stop-away" "$q/holding"
     if (( code == 76 )) && grep -q '^Deploy deferred: Walnut came into use' "$log"; then
       # Someone began using Walnut while it built (dq_hold_in_use): nothing went out, and the waits above
       # hold the next build, with the newest commit then.
-      dq_log "Walnut came into use while ${target:0:12} built: no restart now; it builds again once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, at $(dq_clock "$use_until") at the latest"
+      dq_log "Walnut came into use while ${target:0:12} built: no restart now; it builds again once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, or once the gap of a Walnut in use is over"
       # A hold too (the build it threw away ran meanwhile): a busy Mac holds the next build after it.
       held_at=$(date +%s)
       continue
@@ -1187,6 +1196,7 @@ dq_runner() {
     if (( code == 0 )); then
       # A restart is a new build (its built-at); a skip that changed nothing production runs is none.
       [[ "$built" != "$before" ]] && { dq_put "$q/last-restart" "$(date +%s)"; rm -f "$q/start-hold-since"; }
+      (( web == 0 )) || dq_put "$q/last-swap" "$(date +%s)"
       dq_log "deployed ${target:0:12} (production serves ${served_sha:0:12})"
     else
       dq_log "deploy of ${target:0:12} failed (exit $code)"
