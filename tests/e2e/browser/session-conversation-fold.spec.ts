@@ -19,6 +19,7 @@ import fs from 'node:fs/promises'
 import {
   centreInHistory, openThreadsSession, passageRects, resetThreadsFixture, selectPassage, switchView, test,
 } from './threads-helpers'
+import { atRest } from './chat-jump-helpers'
 import { buildMapSession, MAP_SESSION, MAP_TITLES } from './threads-fixture'
 
 const MAP_TASK = 'pw-task-threads-map'
@@ -86,6 +87,46 @@ test.describe('Conversation Mode folds questions in the main chat', () => {
       // One line, one row's height: about 30px, not a whole exchange.
       expect((await q1.boundingBox())!.height).toBeLessThan(44)
       await shot(page, 'folded')
+    })
+
+    // The row on screen was kept by its place in the history while the folds changed, and the older rows count every place
+    // anew: an earlier question that came with them took the chat to another row, some 10,000 px up in a long one.
+    test('earlier turns that come with earlier questions leave the row he reads where it is', async ({ page, request }) => {
+      // He hid it: it comes as a fold and is plain rows a pass later, so the folds change twice.
+      const hid = await request.patch(`/api/sessions/${MAP_SESSION}`, { data: { thread_meta: [{ headId: IDS.Q1.u, hidden: true }] } })
+      expect(hid.ok(), await hid.text()).toBe(true)
+      /** From Q2 on: Q1 is not loaded, and R2 stands at the place R1 has once it is. */
+      const TAIL = 16
+      await page.route(`**/api/sessions/${MAP_SESSION}/history**`, async (route) => {
+        const q = new URL(route.request().url()).searchParams
+        const res = await route.fetch()
+        if (q.has('since') || !(q.has('tail') || q.get('source') === 'streams')) { await route.fulfill({ response: res }); return }
+        const json = await res.json()
+        await route.fulfill({ response: res, json: { ...json, messages: json.messages.slice(-TAIL) } })
+      })
+      const panel = await open(page, MAP_SESSION, MAP_TASK, MAP_READY)
+      await expect(foldLine(panel, MAP_TITLES.Q4)).toHaveCount(1)
+      await expect(row(panel, IDS.R0.a)).toHaveCount(0)
+      // R2 at the top of the screen, and he is not at the end.
+      await page.setViewportSize({ width: 1280, height: 600 })
+      const read = row(panel, IDS.R2.a)
+      await centreInHistory(page, panel, read, { at: 0.1 })
+      await atRest(history(panel))
+      // In every frame: a later pass can put a row back, and then he saw the chat go and come.
+      await read.evaluate((el) => {
+        const was = el.getBoundingClientRect().top
+        const w = window as unknown as { __off: number }
+        w.__off = 0
+        const look = () => { w.__off = Math.max(w.__off, Math.abs(el.getBoundingClientRect().top - was)); requestAnimationFrame(look) }
+        look()
+      })
+      // They come for a jump and for the find as well, with the button far above: he does not scroll to it here.
+      await history(panel).getByRole('button', { name: 'Load earlier turns' }).dispatchEvent('click')
+      await expect(row(panel, IDS.R0.a)).toBeAttached()
+      await atRest(history(panel))
+      await expect(read).toBeVisible()
+      expect(await page.evaluate(() => (window as unknown as { __off: number }).__off), 'px off, at the most').toBeLessThanOrEqual(2)
+      await shot(page, 'earlier-questions-loaded')
     })
 
     test('the chevron shows the turns and folds them again; nothing becomes the target', async ({ page }) => {

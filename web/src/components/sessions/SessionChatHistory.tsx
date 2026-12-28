@@ -71,7 +71,7 @@ import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
-import { cutClampOf, placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
+import { cutClampOf, indexOfRowId, placeAfterScroll, placeIn, placeToPut, putPlaceBack, rowIdOf, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
 import { LIVE_ROW_CLASS, useReaderAnchor } from './reader-anchor';
 import { ROWS_HELD_EVENT } from './line-anchor';
@@ -5596,11 +5596,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // (Following the bottom, the follow-bottom paths keep the tail instead.)
   // A mode switch changes it too, and each mode lands its own scroll: only a
   // change inside Conversation Mode is anchored here.
+  // Kept by its message, not by its index: the older rows that bring an older question's fold count every index anew
+  // (2026-12-27: "Load earlier turns", or a jump that loads them, left the chat 9,985 px higher up).
   const foldSig = convMode
     ? `c:${threadTree.threads.filter((n) => n.depth === 1 && groupFolded(n.key)).map((n) => n.key).join('\n')}`
     : '';
   const foldSigSeen = useRef(foldSig);
-  const foldAnchor = useRef<{ index: string; top: number } | null>(null);
+  const foldAnchor = useRef<{ el: HTMLElement; id?: string; index: number; top: number } | null>(null);
   const foldMoved = foldSigSeen.current !== foldSig && !!foldSig && !!foldSigSeen.current;
   if (foldMoved && foldAnchor.current === null) {
     // Render time, so the DOM is still the one the reader sees.
@@ -5609,7 +5611,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const viewTop = box.getBoundingClientRect().top;
       for (const el of Array.from(box.querySelectorAll<HTMLElement>('[data-msg-index]:not(.session-msg--threaded)'))) {
         const r = el.getBoundingClientRect();
-        if (r.bottom > viewTop && el.dataset.msgIndex) { foldAnchor.current = { index: el.dataset.msgIndex, top: r.top }; break; }
+        if (r.bottom > viewTop && el.dataset.msgIndex) {
+          const index = Number(el.dataset.msgIndex);
+          foldAnchor.current = { el, id: rowIdOf(windowEnd.domRows.current?.[index]), index, top: r.top };
+          break;
+        }
       }
     }
   }
@@ -5620,7 +5626,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     foldAnchor.current = null;
     const box = containerRef.current;
     if (!anchor || !box || isAtBottom.current) return;
-    const el = box.querySelector<HTMLElement>(`[data-msg-index="${anchor.index}"]:not(.session-msg--threaded)`);
+    const index = anchor.id ? indexOfRowId(messages, anchor.id) : anchor.index;
+    // The row itself while it is drawn: a message's words and its calls wear the same index.
+    const el = box.contains(anchor.el) && Number(anchor.el.dataset.msgIndex) === index ? anchor.el
+      : box.querySelector<HTMLElement>(`[data-msg-index="${index}"]:not(.session-msg--threaded)`);
     if (!el) return;
     const delta = el.getBoundingClientRect().top - anchor.top;
     // The one place first (reader-anchor.ts `put`): this row is kept only when it holds none.
