@@ -146,7 +146,7 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     }
     // Two sent this close may share one turn: the order is read in the answers' text, whole.
     const order = (await hostFacts()).recs.filter((r) => r.sid === sid && r.name === 'session:result').map((r) => String(r.data?.result ?? '')).filter((t) => t.includes('ROUND asleep'))
-    expect(order.join('\n').indexOf(words[0]!)).toBeLessThan(order.join('\n').indexOf(words[1]!))
+    expect(order.join('\n')).toMatch(/ROUND asleep first[^]*ROUND asleep second/)
     expect((await h.phone('GET', `/api/v1/sessions/${sid}/messages/${ids[0]}`)).json).toMatchObject({ state: 'delivered' })
   }, 400_000)
 
