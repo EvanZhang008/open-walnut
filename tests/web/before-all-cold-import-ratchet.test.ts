@@ -6,7 +6,8 @@
  * any document the import needs), where no hook limit applies.
  *
  * The class: a beforeAll in tests/web that awaits a dynamic import. Files that still do it are
- * counted; the count only goes down (move one to the top level when you touch it).
+ * counted; the count only goes down (move one to the top level when you touch it). A module of the
+ * runtime's own (`node:`) is loaded already and costs nothing.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -15,6 +16,7 @@ import path from 'node:path'
 const ROOT = path.join(__dirname)
 /** Files that still import cold in a beforeAll (2026-12-23). Lower it when one moves; never raise it. */
 const MAX = 60
+const COLD_IMPORT = /\bawait import\((?!\s*['"]node:)/
 
 function testFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -42,14 +44,15 @@ export function beforeAllBodies(src: string): string[] {
 
 describe('no web test imports the app cold inside a beforeAll', () => {
   it('finds a dynamic import inside a beforeAll, and none at the top level', () => {
-    expect(beforeAllBodies("beforeAll(async () => {\n  if (x) { y() }\n  ;({ A } = await import('./a'))\n})").some((b) => /\bawait import\(/.test(b))).toBe(true)
-    expect(beforeAllBodies("const { A } = await import('./a')\nbeforeAll(async () => { await setup() })").some((b) => /\bawait import\(/.test(b))).toBe(false)
+    expect(beforeAllBodies("beforeAll(async () => {\n  if (x) { y() }\n  ;({ A } = await import('./a'))\n})").some((b) => COLD_IMPORT.test(b))).toBe(true)
+    expect(beforeAllBodies("const { A } = await import('./a')\nbeforeAll(async () => { await setup() })").some((b) => COLD_IMPORT.test(b))).toBe(false)
+    expect(beforeAllBodies("beforeAll(async () => {\n  const { AsyncResource } = await import('node:async_hooks')\n})").some((b) => COLD_IMPORT.test(b))).toBe(false)
   })
 
   it('the files that still do it only get fewer', () => {
     const self = path.join(ROOT, 'before-all-cold-import-ratchet.test.ts')
     const doing = testFiles(ROOT).filter((f) => f !== self)
-      .filter((f) => beforeAllBodies(fs.readFileSync(f, 'utf8')).some((b) => /\bawait import\(/.test(b)))
+      .filter((f) => beforeAllBodies(fs.readFileSync(f, 'utf8')).some((b) => COLD_IMPORT.test(b)))
       .map((f) => path.relative(ROOT, f))
     expect(doing).not.toContain('chat-message-text-source.test.ts')
     expect(doing).not.toContain('session-text-image-source.test.ts')
