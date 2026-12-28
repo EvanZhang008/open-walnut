@@ -11,15 +11,14 @@
  * own asks are read: his own threads and other teams' asks are same-ask.ts's. A write that goes through is told of
  * its other asks and the call that takes one off (`other_asks`, otherAsksNote).
  *
- * Every id `supersedes` names is acted on or refused, never dropped without a word (2026-11-25, the
+ * Every id `supersedes` names is acted on, or the answer says it took nothing off, never dropped without a word (2026-11-25, the
  * user, of two cards asking one decision, a task's and its lead's, "two threads for the same thing"; the task
  * had named its lead's card as replaced, the id was no ask of its own, so it was ignored and the write
  * still answered that `supersedes` changed). A thread named beyond the writer's own asks is found on
  * the Threads around it (namedElsewhere): one that waits on him and is the writer's to take off
  * ends its question there the same way (setAsideNamed); one that asks him nothing
- * now is left; anything else, a card with something of his on it included, is a 409 naming it. After
- * a write that named an ask, that ask does not wait on him. `supersedes` goes only with a thread
- * that waits on him: on any other write it is refused, never ignored.
+ * now is left; a card with something of his on it is a 409 naming it. An id that is no open ask, or
+ * any id on a write that asks him nothing, takes nothing off: the write goes through and says so (tookNothingOff).
  */
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, ThreadError } from './threads-model.js';
@@ -167,20 +166,17 @@ const HELD_WORDS: Record<HeldWhy, string> = {
 };
 
 /** Why a write naming `id` in supersedes was refused. Pure. */
-export function namedRefusal(id: string, why: 'unknown' | 'letter' | 'no_ask' | NamedRefusedWhy, at?: { node: string; nodeTitle?: string; title?: string }): string {
+export function namedRefusal(id: string, why: NamedRefusedWhy, at: { node: string; nodeTitle?: string; title?: string }): string {
   const head = `Not written: supersedes names ${id}, which `;
-  if (why === 'no_ask') {
-    return 'Not written: supersedes names the asks this thread replaces, so it goes only with a thread that waits on the user (needs you). '
-      + `For a result on the subject of ${id}, write it on that thread, or leave supersedes out.`;
-  }
-  if (why === 'letter') return `${head}is no decision letter of your task. Name only letters your task sent, or leave it out.`;
-  if (why === 'unknown') {
-    return `${head}is no open thread of any task: nothing would leave the user's `
-      + 'Needs you. Check the id (thread_list, with task for another node), or leave it out.';
-  }
-  const place = `waits on the user on "${at?.nodeTitle ?? at?.node}" (${at?.node})${at?.title ? ` as "${at.title.slice(0, 80)}"` : ''}`;
-  const ask = `Ask that node (task_send ${at?.node})`;
+  const place = `waits on the user on "${at.nodeTitle ?? at.node}" (${at.node})${at.title ? ` as "${at.title.slice(0, 80)}"` : ''}`;
+  const ask = `Ask that node (task_send ${at.node})`;
   return `${head}${place}, and ${HELD_WORDS[why]}: taking it off now would hide that from him. ${ask} to settle that first, or leave it out of supersedes.`;
+}
+
+/** What a write says of the ids in its `supersedes` that took nothing off (`off`: those that did; `asks`: it waits on him itself); undefined: none. Pure. */
+export function tookNothingOff(supersedes: unknown, off: ReadonlyArray<{ id: string }>, asks: boolean): string | undefined {
+  const left = namedIds(supersedes).filter((id) => !off.some((o) => o.id === id));
+  return left.length ? `supersedes took nothing off for ${left.join(', ')}: ${asks ? 'it asks the user nothing now, or he wrote there and waits for your answer (then answer him there first)' : 'this thread asks the user nothing'}.` : undefined;
 }
 
 /** Files read at most to find the named threads: the tasks nearest the writer first. */
@@ -189,27 +185,14 @@ const NAMED_TREE_MAX = 80;
 /**
  * The asks `supersedes` names beyond the writer's own (`own`: otherOpenAsks), found on the Threads
  * around the writer first (the file it writes, its own, the open tasks above it, below it and beside
- * it), then on whichever node holds the id. Returns the threads to take off; throws 409 for an id no
- * node holds, a thread that is not the writer's to take off (namedVerdict: something of his on it),
- * or a letter that is not the writer's. `except`: the thread being written. The user's own writes name none.
+ * it), then on whichever node holds the id. Returns the threads to take off; throws 409 for a thread
+ * that is not the writer's to take off (namedVerdict: something of his on it). `except`: the thread being written. The user's own writes name none.
  */
 export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, supersedes: unknown, own: readonly OpenAsk[], except?: string): Promise<ElsewhereAsk[]> {
   const writer = writerTask(by);
   const mine = new Set(own.map((o) => o.id));
   const ids = namedIds(supersedes).filter((id) => !mine.has(id) && id !== except);
   if (!writer || !ids.length) return [];
-  const refuse = (id: string, why: Parameters<typeof namedRefusal>[1], at?: Parameters<typeof namedRefusal>[2]): never => {
-    throw new ThreadError('bad_input', 409, namedRefusal(id, why, at));
-  };
-  // A letter beyond the open ones: the writer's own, answered or settled already, asks nothing now.
-  const letters = ids.filter((id) => id.startsWith('lt-'));
-  if (letters.length) {
-    const { getLetter } = await import('../human-inbox/store.js');
-    for (const id of letters) {
-      const l = await getLetter(id).catch(() => null);
-      if (!l || l.sender?.taskId !== writer) refuse(id, 'letter');
-    }
-  }
   const left = new Set(ids.filter((id) => id.startsWith('th-')));
   if (!left.size) return [];
   const [{ readThreads }, { listTasks }, { treeAround }, { keepsThreads, leaderThreadsOff }] = await Promise.all([
@@ -226,7 +209,7 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
   const out: ElsewhereAsk[] = [];
   const judge = (t: OrgThread, node: string): void => {
     const v = namedVerdict(t, writer, now);
-    if (v.verdict === 'refuse') refuse(t.id, v.why, { node, nodeTitle: byId.get(node)?.title, title: t.title });
+    if (v.verdict === 'refuse') throw new ThreadError('bad_input', 409, namedRefusal(t.id, v.why, { node, nodeTitle: byId.get(node)?.title, title: t.title }));
     if (v.verdict === 'replace') out.push({ id: t.id, node, title: t.title });
   };
   for (const node of places) {
@@ -246,7 +229,6 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
       if (hit) { left.delete(id); judge(hit.thread, hit.node); }
     }
   }
-  for (const id of left) refuse(id, 'unknown');
   return out;
 }
 

@@ -849,8 +849,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
   const described = by !== 'human'
   // threads_layers: the thread it branched from, checked before anything is opened (thread-layers.ts).
   const branchTo = str(b, 'branch_of')
-  if (branchTo) await checkBranchTarget(task.id, branchTo, by)
-  const under = branchTo ? { branchUnder: await threadIdNowOrBelow(task.id, branchTo) } : {}
+  const notUnder = branchTo ? await checkBranchTarget(task.id, branchTo, by).then(() => undefined, (err: Error) => `Not under ${branchTo}: ${err.message}`) : undefined
+  const under = branchTo && !notUnder ? { branchUnder: await threadIdNowOrBelow(task.id, branchTo) } : {}
   const input: OpenThreadInput = {
     // Its summary alone is its one message: nobody has to write a first post beside it.
     title: str(b, 'title') ?? '', text: str(b, 'text')?.trim() ? str(b, 'text')! : str(b, 'reply') ?? '', from: (str(b, 'from') ?? 'node') as ThreadSource,
@@ -868,14 +868,15 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req,
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }
-  const open = () => openNodeThread(task.id, input, by, source, { author: true, ...under })
+  const places: string[] = []
+  const open = () => openNodeThread(task.id, input, by, source, { author: true, placesOut: places, ...under })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
   const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest, latestCut: thread.latestCut }) : null
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...cardNote(waitNote(thread, {}, by)), ...(toFix ? { to_fix: toFix } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...cardNote(waitNote(thread, {}, by), notUnder, ...places), ...(toFix ? { to_fix: toFix } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
@@ -962,14 +963,14 @@ function branchWasOf(v: unknown): ThreadPatch['branch_was'] {
   return { by: x.by as ThreadWriter, at: x.at, ...(via ? { via } : {}) }
 }
 
-/** A branch_of a new thread may take: refused (as a write of it would be) before the thread is opened, and while threads_layers is off. */
+/** A branch_of a new thread may take: throws as a write of it would, and while threads_layers is off; the thread then opens with no parent and says why. */
 async function checkBranchTarget(taskId: string, target: string, by: ThreadWriter): Promise<void> {
   const { branchFor, withLayerErrors, threadsLayersOn, THREADS_LAYERS_OFF } = await import('../../core/org/thread-layers.js')
   if (!await threadsLayersOn()) throw new RouteError(409, 'bad_input', THREADS_LAYERS_OFF)
   const file = await readThreads(taskId)
   const id = THREAD_ID_RE.test(target) ? await threadIdNowOrBelow(taskId, target) : target
   // Checked as for a thread not on the node yet: any id of its own cannot be named.
-  withLayerErrors(() => branchFor(file, 'th-000000', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
+  withLayerErrors(() => branchFor(file, 'this thread', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
 
 /** The node's own session asked with this write: the reply of the same turn he has not read beside it (core/org/ask-beside-reply.ts). */

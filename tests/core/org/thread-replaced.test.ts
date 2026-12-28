@@ -12,7 +12,7 @@
  * write is refused by name; never a fourth outcome.
  */
 import { describe, expect, it } from 'vitest'
-import { closeReplaced, namedRefusal, namedVerdict, otherAsksWords, ownNeedsThreads, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
+import { closeReplaced, namedRefusal, namedVerdict, otherAsksWords, ownNeedsThreads, setAsideNamed, tookNothingOff } from '../../../src/core/org/thread-supersede.js'
 import { askedNowOn, heldWhy, holdsHim, HOLDS, replacedLine } from '../../../src/core/org/thread-ended.js'
 import { threadStatus, type Status5Thread } from '../../../src/core/org/thread-status5.js'
 import { THREAD_STATES, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -263,8 +263,12 @@ describe('a card named as replaced that is no ask of the writer\'s own', () => {
   it('a refusal names the id, the reason and the way on', () => {
     const where = { node: LEAD, nodeTitle: 'Orchard lead', title: 'Fence posts' }
     expect(namedRefusal('th-lead0001', 'word', where)).toMatch(/supersedes names th-lead0001.*waits on the user on "Orchard lead" \(lead-1\) as "Fence posts".*a word of his on it has no answer yet.*task_send lead-1/)
-    expect(namedRefusal('th-none0001', 'unknown')).toMatch(/supersedes names th-none0001.*no open thread of any task/)
-    expect(namedRefusal('lt-none0001', 'letter')).toMatch(/supersedes names lt-none0001.*no decision letter of your task/)
-    expect(namedRefusal('th-lead0001', 'no_ask')).toMatch(/goes only with a thread that waits on the user/)
+  })
+
+  it('ids that took nothing off are said, those that did are not', () => {
+    expect(tookNothingOff(['th-lead0001', 'th-none0001', 'lt-none0001'], [{ id: 'th-lead0001' }], true)).toMatch(/took nothing off for th-none0001, lt-none0001: .*answer him there first/)
+    expect(tookNothingOff(['th-lead0001'], [], false)).toBe('supersedes took nothing off for th-lead0001: this thread asks the user nothing.')
+    expect(tookNothingOff(['th-lead0001'], [{ id: 'th-lead0001' }], true)).toBeUndefined()
+    expect(tookNothingOff(undefined, [], true)).toBeUndefined()
   })
 })

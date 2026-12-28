@@ -90,9 +90,9 @@ describe('Threads under a parent', () => {
     expect(JSON.stringify(refused.json)).toMatch(/threads_layers/)
     expect((await byId(soil.id)).branchOf).toBeUndefined()
     expect((await api('POST', `/api/v1/tasks/${leadId}/thread-parents`, { name: 'Beds', threads: [soil.id] }, LEAD_SID)).status).toBe(409)
-    const count = (await list()).threads.length
-    expect((await api('POST', `${threadsPath()}/open`, { title: 'Bed trellis', text: 'The trellis for the beds is up.', reply: 'The trellis for the beds is up.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)).status).toBe(409)
-    expect((await list()).threads.length).toBe(count)
+    // A new thread opens all the same, with no parent, and its answer says so (2026-12-28).
+    const trellis = await api('POST', `${threadsPath()}/open`, { title: 'Bed trellis', text: 'The trellis for the beds is up.', reply: 'The trellis for the beds is up.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)
+    expect([trellis.status, trellis.json.thread.branchOf, trellis.json.card_note]).toEqual([201, undefined, expect.stringMatching(/^Not under th-.*threads_layers/)])
     // Written while on, then off: kept, never read.
     await setLayers(true)
     const r = await patch(soil.id, { branch_of: beds.id })
@@ -145,12 +145,9 @@ describe('Threads under a parent', () => {
     expect((await patch(shedDoor.id, { branch_of: '' })).status).toBe(200)
     expect((await patch(shedDoor.id, { branch_of: shed.id })).status).toBe(409)
     expect((await patch(shedDoor.id, { branch_of: shed.id, branch_was: { by: door.by, at: door.at, via: door.via } })).json.thread.branchOf).toEqual(door)
-    const before = (await list()).threads.length
     const hinges = (target: string) => api('POST', `${threadsPath()}/open`, { title: 'Shed hinges', text: 'The shed hinges are in.', reply: 'The shed hinges are in.', from: 'node', state: 'answered', branch_of: target }, LEAD_SID)
     const r = await hinges(shed.id)
-    expect(r.status).toBe(409)
-    expect(JSON.stringify(r.json)).toMatch(/closed/)
-    expect((await list()).threads.length).toBe(before)
+    expect([r.status, r.json.thread.branchOf, r.json.card_note]).toEqual([201, undefined, expect.stringContaining('is closed')])
     expect((await hinges(shedDoor.id)).json.thread.branchOf.id).toBe(shedDoor.id)
     // A parent named over two siblings of one matter.
     const seeds = await ask('Order the tomato seeds')

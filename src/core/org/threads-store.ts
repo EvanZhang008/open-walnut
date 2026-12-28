@@ -778,13 +778,14 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // Words it cites as his are in his record (cited-words.ts).
   if (dry) await refuseCitedWords(taskId, input);
   // The task's other asks it names as replaced (thread-supersede.ts).
-  const { ownSuperseded, namedElsewhere, namedRefusal, refuseOverHisReply } = await import('./thread-supersede.js');
+  const { ownSuperseded, namedElsewhere, tookNothingOff, refuseOverHisReply } = await import('./thread-supersede.js');
   if (dry) await refuseOverHisReply(taskId, by, dry, opts.answers);
   if (dry && !opts.checked) await (await import('../ask-repeat.js')).refuseAnsweredOnCard(taskId, dry, by, input);
   const replaced = needs ? await ownSuperseded(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
-  if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
+  const idle = tookNothingOff(input.supersedes, [...replaced, ...elsewhere], needs);
+  if (idle) opts.placesOut?.push(idle);
   return { replaced, elsewhere };
 }
 
@@ -967,10 +968,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (cur && rest.supersedes?.length) {
       const mod = await import('./thread-supersede.js');
       const waits = hands || (!cur.closed && !rest.close && (rest.state ?? cur.state) === 'needs');
-      // Named on a write that leaves the thread asking nothing: refused, never ignored.
-      if (!waits) throw new ThreadError('bad_input', 409, mod.namedRefusal(rest.supersedes[0]!, 'no_ask'));
-      if (!hands) replaced = await mod.ownSuperseded(taskId, by, rest, id);
-      elsewhere = await mod.namedElsewhere(taskId, by, rest.supersedes, replaced, id);
+      if (waits && !hands) replaced = await mod.ownSuperseded(taskId, by, rest, id);
+      if (waits) elsewhere = await mod.namedElsewhere(taskId, by, rest.supersedes, replaced, id);
+      const idle = mod.tookNothingOff(rest.supersedes, [...replaced, ...elsewhere], waits);
+      if (idle) door.placesOut?.push(idle);
     }
   }
   // His Acknowledge alone (experiment ack_means_known): read the open tasks it lists before the lock.

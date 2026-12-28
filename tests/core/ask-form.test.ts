@@ -148,14 +148,13 @@ describe('a change from its lead, VP, Main or a person', () => {
     expect(reportOfChange({ state: 'waiting', waiting_on: 'CI', ask_kind: 'yes_no' }, 'human', undefined, NOW)).not.toHaveProperty('ask_kind')
   })
 
-  it('refuses a bad kind, a choice without 1 to 5 options, options on yes_no, duplicate ids', () => {
+  it('refuses a bad kind, a choice without 1 to 5 options, options on yes_no', () => {
     const bad = (c: Record<string, unknown>) => () => reportOfChange({ state: 'needs', ask: 'Pick one', ...c }, 'human', undefined, NOW)
     expect(bad({ ask_kind: 'maybe' })).toThrow(ReportChangeError)
     expect(bad({ ask_kind: 'single', ask_options: [] })).toThrow(/1 to 5/)
     expect(bad({ ask_kind: 'single' })).toThrow(/1 to 5/)
     expect(bad({ ask_kind: 'multi', ask_options: ['a', 'b', 'c', 'd', 'e', 'f'] })).toThrow(/1 to 5/)
     expect(bad({ ask_kind: 'yes_no', ask_options: ['a', 'b'] })).toThrow(/only with ask_kind single or multi/)
-    expect(bad({ ask_kind: 'single', ask_options: [{ id: 'x', label: 'a' }, { id: 'x', label: 'b' }] })).toThrow(/unique/)
     expect(bad({ ask_more: 'x'.repeat(2001) })).toThrow(/2000/)
   })
 })

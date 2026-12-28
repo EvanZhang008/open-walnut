@@ -383,8 +383,11 @@ describe('a line aimed at a closed thread', () => {
         return
       }
       if (op) {
-        expect(op.ok).toBe(false)
-        expect(op.message ?? '').toMatch(/closed|merged|moved/i)
+        // A new thread that would hang under it opens on its own, and its answer says why; any other write is refused.
+        const opens = kind === 'thread_create', words = opens ? JSON.stringify(op.result) : op.message ?? ''
+        expect(op.ok, words).toBe(opens)
+        expect(words).toMatch(/closed|merged|moved/i)
+        if (opens) expect(words).toContain(`Not under ${p}: `)
         expect(P.reply ?? '').toBe(before.reply ?? '')
         return
       }

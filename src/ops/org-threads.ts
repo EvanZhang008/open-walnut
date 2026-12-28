@@ -464,7 +464,7 @@ defineOp({
 /** Thread_create's arguments, named here so a refusal can list them. */
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words naming the matter, in the user\'s language, never a question (that is ask): it stays once he decided'),
-  text: z.string().min(1).max(16000).optional().describe('Its first message, an update like any other (not with chat): what is new for him, Markdown; leave it out when you give reply'),
+  text: z.string().min(1).max(16000).optional().describe('Give this or reply (not with chat): its first message, what is new for him, Markdown'),
   reply: z.string().max(THREAD_ANSWER_MAX).optional().describe('The card\'s summary, with evidence paths. Give it with answered too; a needs card without it shows text\'s first line'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands, no cause the replies did not give`),

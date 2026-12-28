@@ -2529,14 +2529,15 @@ function optionsOf(raw: unknown): AskOption[] {
 /** The node opens a thread itself (thread_create): its title, TLDR and description say what it is, and its first message is one like any other. */
 export function openThread(file: ThreadsFile, input: OpenThreadInput, by: ThreadWriter, at: string, source?: ThreadTextSource): { file: ThreadsFile; thread: OrgThread } {
   if (typeof input.title !== 'string' || !input.title.trim()) throw new ThreadError('bad_input', 400, 'title must be a few words.');
-  if (typeof input.text !== 'string' || !input.text.trim()) throw new ThreadError('bad_input', 400, 'text (what reached you, for him) is required, or reply (the card\'s summary).');
+  const text = [input.text, input.tldr, input.description].find((x) => isStr(x) && x.trim());
+  if (!text) throw new ThreadError('bad_input', 400, 'text (what reached you, for him) is required, or reply (the card\'s summary).');
   if (!THREAD_SOURCES.includes(input.from)) throw new ThreadError('bad_input', 400, `from must be one of ${THREAD_SOURCES.join(', ')}.`);
   if (input.state !== undefined && !THREAD_STATES.includes(input.state)) throw new ThreadError('bad_input', 400, `state must be one of ${THREAD_STATES.join(', ')}.`);
   const quiet = isStr(input.quiet_summary) && input.quiet_summary.trim() ? clip(input.quiet_summary, THREAD_ANSWER_MAX) : undefined;
   if (quiet && input.state !== undefined && input.state !== 'pending') throw new ThreadError('bad_input', 400, 'A quiet thread opens pending.');
   const options = optionsOf(input.options);
   if (!quiet && waitsOnUser(input.state ?? 'needs')) {
-    checkHandedToUser(by, input, [input.title, input.ask, input.text].filter(isStr).join('\n'));
+    checkHandedToUser(by, input, [input.title, input.ask, text].filter(isStr).join('\n'));
   }
   if (options.length && !waitsOnUser(input.state ?? 'needs')) throw new ThreadError('bad_input', 400, 'options go with needs you: he picks one while it waits on him.');
   const tasks = taskList(input.tasks ?? []);
@@ -2544,9 +2545,9 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   const s = by === 'human' ? undefined : verifiedSource(source);
   const thread: OrgThread = {
     id: input.id && THREAD_ID_RE.test(input.id) ? input.id : newThreadId(),
-    title: clip(credentialFreeTitle(input.title, input.text), THREAD_TITLE_MAX), titled: true, state: quiet ? 'pending' : input.state ?? 'needs', messages: [],
+    title: clip(credentialFreeTitle(input.title, text), THREAD_TITLE_MAX), titled: true, state: quiet ? 'pending' : input.state ?? 'needs', messages: [],
     opener: {
-      text: clip(input.text, THREAD_ANSWER_MAX), at, from: input.from, by,
+      text: clip(text, THREAD_ANSWER_MAX), at, from: input.from, by,
       ...(input.ref?.trim() ? { ref: clip(input.ref, THREAD_TITLE_MAX) } : {}),
       ...(s ? { sid: s.sid, ...(s.host ? { host: s.host } : {}) } : {}),
     },

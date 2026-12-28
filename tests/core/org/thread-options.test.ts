@@ -42,9 +42,13 @@ describe('the one reader of a choice\'s options', () => {
   })
 
   it('refuses what it cannot show as a button', () => {
-    for (const bad of ['A', [{ label: '' }], [{ label: 'x'.repeat(81) }], [{ id: 'a', label: 'One' }, { id: 'a', label: 'Two' }]]) {
+    for (const bad of ['A', [{ label: '' }], [{ label: 'x'.repeat(81) }]]) {
       expect(() => readAskOptions(bad, 'options'), JSON.stringify(bad)).toThrow(AskOptionsError)
     }
+  })
+
+  it('one id on two choices names neither: all are numbered anew', () => {
+    expect(readAskOptions([{ id: 'a', label: 'One' }, { id: 'a', label: 'Two', recommended: true }], 'options')).toEqual([{ id: 'o2', label: 'Two', recommended: true }, { id: 'o1', label: 'One' }])
   })
 
   it('a line of detail is cut to 200, and one that is no string is dropped (a report took none before)', () => {
@@ -84,6 +88,10 @@ describe('a thread\'s options', () => {
     expect(moved.options).toBeUndefined()
     const input = { title: 'Notes and artifacts', text: 'Where should notes and artifacts live?\nBoth places are backed up.', state: 'needs' as const, from: 'task' as const, ...KIND }
     expect(openThread(emptyThreads('lead-1'), input, 'task:lead-1', at(0)).thread.state).toBe('needs')
+    // No message given: its one line is it, else its description; with none of them there is nothing for him (2026-12-28).
+    const first = (over: object) => openThread(emptyThreads('lead-1'), { ...input, text: '', ...over }, 'task:lead-1', at(0)).thread.opener!.text
+    expect([first({ tldr: 'The vault is full', description: 'Where notes live.' }), first({ tldr: ' ', description: 'Where notes live.' })]).toEqual(['The vault is full', 'Where notes live.'])
+    expect(refused(() => first({})).message).toMatch(/text .* is required/)
     expect(openThread(emptyThreads('lead-1'), { ...input, options: AB }, 'task:lead-1', at(0)).thread.options).toHaveLength(2)
     expect(refused(() => openThread(emptyThreads('lead-1'), { ...input, state: 'answered', options: AB }, 'task:lead-1', at(0))).status).toBe(400)
   })

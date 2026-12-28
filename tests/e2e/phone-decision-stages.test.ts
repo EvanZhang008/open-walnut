@@ -334,9 +334,9 @@ describe('what he has not read yet', () => {
   it('8: a card whose one message is the line under its title is his to read by that message', async () => {
     const NETS = 'The nets are in and hold.'
     const n = await withSession('Hang the nets')
-    // A card with the line alone is refused: what is his to read is always a message.
-    const alone = await fetch(`${base}/api/v1/tasks/${n.id}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': n.sid }, body: JSON.stringify({ title: 'Nets', tldr: NETS, from: 'node', state: 'answered' }) })
-    expect([alone.status, JSON.stringify(await alone.json())]).toEqual([400, expect.stringContaining('text (what reached you, for him) is required')])
+    // A card with the line alone: that line is its message too, for what is his to read is always a message.
+    const alone = await fetch(`${base}/api/v1/tasks/${n.id}/threads/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': n.sid }, body: JSON.stringify({ title: 'Nets', tldr: 'The nets came.', from: 'node', state: 'answered' }) })
+    expect([alone.status, (await alone.json()).thread.opener.text]).toEqual([201, 'The nets came.'])
     const card = await opens(n, 'Bean nets', NETS, { state: 'answered', tldr: NETS })
     expect((await cardOf(n, card)).latest).toBe(NETS)
     const save = await start('8', n, 'Hang the nets', { reads: card })

@@ -48,7 +48,7 @@ export { threadsLayersFlag, threadsLayersNow, threadsLayersOn };
 export const PARENT_NAME_MAX = 120;
 
 /** The refusal of a parent's write while the experiment is off: the stored parents stay as they are. */
-export const THREADS_LAYERS_OFF = 'Threads under a parent are off (experiment threads_layers): leave branch_of out; nothing was written.';
+export const THREADS_LAYERS_OFF = 'Threads under a parent are off (experiment threads_layers): leave branch_of out.';
 
 /** `branchOf` read from disk: kept only whole, else dropped. Pure. */
 export function normalizeBranchOf(v: unknown, selfId: string): ThreadBranchOf | undefined {

@@ -34,8 +34,8 @@ export function readAskOptions(raw: unknown, field: string): AskOption[] {
     const detail = typeof obj.detail === 'string' ? obj.detail.replace(/\s+/g, ' ').trim().slice(0, ASK_OPTION_DETAIL_MAX) : '';
     return { id, label, ...(detail ? { detail } : {}), ...(obj.recommended === true ? { recommended: true } : {}) };
   });
-  if (new Set(options.map((o) => o.id)).size !== options.length) throw new AskOptionsError(`${field} ids are unique`);
-  return recommendedFirst(options);
+  // One id given twice names neither: all are numbered anew.
+  return recommendedFirst(new Set(options.map((o) => o.id)).size === options.length ? options : options.map((o, i) => ({ ...o, id: `o${i + 1}` })));
 }
 
 /** A choice offers ASK_OPTIONS_MIN to ASK_OPTIONS_MAX options. Throws AskOptionsError. */

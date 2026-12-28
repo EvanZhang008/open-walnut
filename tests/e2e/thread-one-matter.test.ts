@@ -229,14 +229,14 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     expect((await onLead(others)).state).toBe('needs')
   })
 
-  it('an id that names nothing refuses the whole write by name (another node\'s card waiting on him steps aside since 2026-12-21)', async () => {
-    const draft = { ...HEDGE, from: 'task', text: 'Trim the hedge now or after the frost? I recommend after.', ...APART }
-    const unknown = await op('thread_create', { ...draft, supersedes: ['th-0123456789ab'] })
-    expect(unknown.ok).toBe(false)
-    expect((unknown as { message: string }).message).toMatch(/supersedes names th-0123456789ab.*no open thread/)
-    // Nothing was written: no hedge card of the task, and the lead's cards still wait on him.
-    expect((await readThreads(taskId)).threads.some((t) => t.title === HEDGE.title)).toBe(false)
+  it('an id that names nothing takes nothing off and the answer says so; the card opens and every other card waits on', async () => {
+    const out = await op('thread_create', { title: 'Hedge: which shears?', ...KIND, from: 'task', text: 'The long shears or the short ones? I recommend the long ones.', ...APART, supersedes: ['th-0123456789ab'] })
+    expect(out.ok, JSON.stringify(out)).toBe(true)
+    expect(JSON.stringify(out)).toContain('supersedes took nothing off for th-0123456789ab')
+    const id = (out as { result: { thread: { id: string } } }).result.thread.id
+    expect((await thread(id)).state).toBe('needs')
     expect((await onLead(leads)).state).toBe('needs')
+    await (await import('../../src/core/org/threads-store.js')).patchThread(taskId, id, { close: 'dropped' }, 'human')
   })
 
   it('named, the lead\'s card closes on the lead\'s Threads, marked with the card that asks now, and one card asks the decision', async () => {
@@ -277,6 +277,7 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     // His message took it off Needs you (working): the lead owes him an answer there, and nothing closes it.
     const out = await op('thread_update', { id: mine, supersedes: [third] })
     expect(out.ok, JSON.stringify(out)).toBe(true)
+    expect(JSON.stringify(out), 'the agent is told why it still stands').toContain('he wrote there and waits for your answer')
     const kept = await onLead(third)
     expect(kept.state).toBe('working')
     expect(kept.closed).toBeUndefined()
@@ -284,10 +285,10 @@ describe('a task\'s card replaces its lead\'s card for the same decision (2026-1
     expect(kept.messages.at(-1)?.text).toMatch(/nesting birds/)
   })
 
-  it('supersedes on a write that asks him nothing is refused, never ignored', async () => {
+  it('supersedes on a write that asks him nothing takes nothing off, and the answer says so', async () => {
     const result = await op('thread_create', { title: 'Hedge: trimmed on Tuesday', from: 'task', state: 'answered', text: 'The hedge was trimmed on Tuesday.', reply: 'The hedge was trimmed on Tuesday after the frost; the cuttings went to the compost heap behind the shed.', ...APART, supersedes: [others] })
-    expect(result.ok).toBe(false)
-    expect((result as { message: string }).message).toMatch(/goes only with a thread that waits on the user/)
+    expect(result.ok, JSON.stringify(result)).toBe(true)
+    expect(JSON.stringify(result)).toContain(`supersedes took nothing off for ${others}`)
     expect((await onLead(others)).state).toBe('needs')
   })
 
