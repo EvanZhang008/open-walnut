@@ -105,7 +105,7 @@ const otherSubject = (k: string) => `Where should the new compost bin of row ${k
 /**
  * His request card, the task's question on it, then the turn going on past the report: the phase
  * moves a minute after the report was written, so the status reads the question as a standing ask
- * (its item's id is the words' hash, no choices) while the request card still holds its place.
+ * (its item's id is the words' hash; it keeps its choices while it stands) while the request card still holds its place.
  */
 async function standingQuestion(k: string, id: string, sid: string, crop: string, ask = question(k, crop)): Promise<{ request: string; askId: string }> {
   const request = `th-5${k}5${k}5${k}5${k}`.slice(0, 11)
@@ -127,7 +127,7 @@ async function standingQuestion(k: string, id: string, sid: string, crop: string
     const item = askItem(await getTask(id))
     // The standing ask of QA's bad rounds: the item's id is the words' hash, not the decision id.
     expect(item?.id, JSON.stringify(item)).toMatch(/^ask:/)
-    expect(item?.options, JSON.stringify(item)).toBeUndefined()
+    expect(item?.options?.map((o) => o.label), JSON.stringify(item)).toEqual([...BEDS])
   }, { timeout: 8000 })
   await deriveSettled(id)
   await vi.waitFor(async () => expect(await waiting(id)).toEqual([request]), { timeout: 5000 })
