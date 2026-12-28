@@ -6399,21 +6399,20 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   };
   // Each row's turn (turn-shape.ts); a turn an Asked-from list hangs off renders open.
   const turnOfIndex = new Map<number, TurnShape>();
-  for (const t of turnShapes) for (const g of turnRows(t)) turnOfIndex.set(g, t);
-  // Where a person's own message first comes in each turn: the session's words from there on answer them.
+  // Where a person's own message first comes in each turn: the session's words from there on answer them. Of the turn's own
+  // rows, drawn or not: read off the drawn ones, the words were shut in a fold until his message was drawn above them and
+  // stood in the open from then on, which took a jump to one of them out of view (2026-12-27).
   const personAt = new Map<TurnShape, number>();
   // The rows from a message the person said by voice to their next one, or the turn's end: read aloud.
   const answersSpoken = new Set<number>();
-  const spokenTurns = new Set<TurnShape>();
-  for (const part of visibleHistoryParts) {
-    const g = headOf(part).globalIndex;
-    const t = turnOfIndex.get(g);
-    for (const m of rowsOf(part)) {
-      if (m.role !== 'user' || !isHistoryUserTurn(m)) continue;
-      if (t && !personAt.has(t)) personAt.set(t, g);
-      if (t) { if (saidByVoice(m)) spokenTurns.add(t); else spokenTurns.delete(t); }
+  for (const t of turnShapes) {
+    let spoken = false;
+    for (const g of turnRows(t)) {
+      turnOfIndex.set(g, t);
+      const m = messages[g];
+      if (m && isHistoryUserTurn(m)) { if (!personAt.has(t)) personAt.set(t, g); spoken = saidByVoice(m); }
+      if (spoken) answersSpoken.add(g);
     }
-    if (t && spokenTurns.has(t)) answersSpoken.add(g);
   }
   // The turn running now holds the newest row (questions' turns interleave, so it may
   // not be the last one listed).

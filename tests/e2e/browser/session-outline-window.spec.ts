@@ -335,6 +335,71 @@ test.describe('Outline over a lazy tail', () => {
     await expect(step).toHaveCount(0)
   })
 
+  /** The chat draws its first rows and no older one until told, or until he presses a row of the outline: it takes none up
+   *  while his wheel is on it, here a wheel that asks for no scroll, in every frame. */
+  const holdOlderRows = async (page: Page) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { __holdOlder: boolean }
+      w.__holdOlder = true
+      document.addEventListener('pointerdown', (e) => { if ((e.target as Element).closest('.session-toc-item')) w.__holdOlder = false }, true)
+      const next = () => {
+        if (!w.__holdOlder) return
+        for (const box of document.querySelectorAll('.session-history')) box.dispatchEvent(new WheelEvent('wheel', { deltaY: 0 }))
+        requestAnimationFrame(next)
+      }
+      next()
+    })
+    return () => page.evaluate(() => { (window as unknown as { __holdOlder: boolean }).__holdOlder = false })
+  }
+
+  // A turn of words alone, just opened: with his message not drawn yet its words were in a fold, and they stood in the open
+  // once it was, all of them above the one he had jumped to: that one went out of view, and nothing said so.
+  test('a jump to words of a turn with no step, on a chat just opened: they are on screen once it is still', async ({ page, request }) => {
+    const code = (n: number) => `\n\n\`\`\`ts\n${Array.from({ length: 5 + n % 14 }, (_, i) => `const page${i} = queue[${i}] // ${n}`).join('\n')}\n\`\`\``
+    const rows: Message[] = Array.from({ length: 480 }, (_, n) => (n % 40 === 0
+      ? { role: 'user', text: `words question ${n}`, msgId: `words-${n}` }
+      : { role: 'assistant', text: `words line ${n} keeps the oldest first. ${'the queue writes page after index and '.repeat(1 + (n * 5) % 20)}${n % 9 === 4 ? code(n) : ''}`, msgId: `words-${n}` }
+    )).map((m, i) => ({ ...m, timestamp: at(i) }))
+    await serve(page, () => rows)
+    await pin(request, 'words-350')
+    await holdOlderRows(page)
+    await page.goto('/')
+    const panel = await openSession(page, 'words line 479')
+    const history = panel.locator('.session-history')
+    const words = history.locator('[data-message-id="words-350"]')
+    await expect(words, 'not drawn yet').toHaveCount(0)
+    await openOutline(panel.locator('.session-toc'))
+    await panel.locator('.session-toc-item').first().click()
+    await expect(words).toBeInViewport({ timeout: 20_000 })
+    // Till every row the chat opens by itself is drawn: his message, and the turns above.
+    await expect(history.locator('[data-message-id="words-240"]')).toBeAttached({ timeout: 40_000 })
+    await atRest(history)
+    await expect(words).toBeInViewport({ ratio: 0.5 })
+    await expect(page.locator('.thread-toast')).toHaveCount(0)
+  })
+
+  // Which of the session's words answer what he said by voice was read off the drawn rows too: the short words of a long
+  // turn stood in a fold until his message was drawn above them, and in the open from then on.
+  test('short words that answer what he said by voice stand in the open before his message is drawn', async ({ page }) => {
+    const rows: Message[] = Array.from({ length: 240 }, (_, n) => (n === 0 ? { role: 'user', text: 'said by voice', hints: [{ kind: 'voice-reply' }] }
+      : n === 239 ? { role: 'assistant', text: `said answer\n\n${LONG}` }
+        : n % 2 ? { role: 'assistant', text: `said line ${n}` } : { role: 'assistant', text: '', tools: [bash(n)] }
+    )).map((m, n) => ({ ...m, msgId: `said-${n}`, timestamp: at(n) }))
+    await serve(page, () => rows)
+    const letGo = await holdOlderRows(page)
+    await page.goto('/')
+    const panel = await openSession(page, 'said answer')
+    const history = panel.locator('.session-history')
+    const his = history.locator('[data-message-id="said-0"]')
+    const line = history.locator('[data-message-id="said-233"]')
+    await expect(line).toBeVisible()
+    await expect(his, 'his message is not drawn').toHaveCount(0)
+
+    await letGo()
+    await expect(his).toBeAttached({ timeout: 40_000 })
+    await expect(line).toBeVisible()
+  })
+
   /** Where the call's line is in the box, px from its top. */
   const topOf = (call: Locator) => call.evaluate((el) => el.getBoundingClientRect().top - el.closest('.session-history')!.getBoundingClientRect().top)
   /** Up into the middle of the calls: only calls on screen, no row with a message id. Then the outline opens. */

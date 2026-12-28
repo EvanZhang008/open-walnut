@@ -263,7 +263,13 @@ describe('words answering the person are never folded', () => {
     expect(HISTORY.match(/joinsQuiet\(/g)).toHaveLength(1)
     expect(calls[0][1]).toMatch(/personAt: t \? personAt\.get\(t\) : undefined/)
     expect(read('web/src/components/sessions/fold-rows.ts')).toMatch(/afterPerson: f\.personAt !== undefined && g >= f\.personAt/)
-    expect(HISTORY).toMatch(/isHistoryUserTurn\(m\)[\s\S]{0,200}personAt\.set\(t, g\)/)
+    // Of the turn's own rows, never of the drawn ones: where the drawing begins must not move a row in or out of a fold.
+    // The rows that answer what he said by voice (they stay open) are told in the same pass.
+    expect(HISTORY.match(/personAt\.set\(/g)).toHaveLength(1)
+    expect(HISTORY.match(/answersSpoken\.add\(/g)).toHaveLength(1)
+    const pass = /for \(const g of turnRows\(t\)\) \{\n([\s\S]*?)\n    \}/.exec(HISTORY)?.[1]
+    expect(pass).toMatch(/isHistoryUserTurn\(m\)\) \{ if \(!personAt\.has\(t\)\) personAt\.set\(t, g\); spoken = saidByVoice\(m\); \}/)
+    expect(pass).toMatch(/if \(spoken\) answersSpoken\.add\(g\)/)
   })
 
   it('the phone folds before an answer only up to the person\'s message', () => {
