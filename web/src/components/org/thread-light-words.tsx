@@ -3,6 +3,9 @@
  * them on the same line, and, past two lines, "... More". What is cut is measured before the first paint (one watch for all of
  * them) and only ever told to the page's CSS, so it draws nothing anew. A picture is never cut (2026-12-28: a strip of a few pixels
  * of it stood under his words): shut they are left out and counted beside the key, "1 picture", and open they stand whole.
+ *
+ * A press anywhere on words that go on opens them, and a second one shuts them. The way to the chat is "Show in chat" in the menu
+ * of the answer under them; words nothing answered yet have no such menu, so theirs stands at their end once they are open.
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -25,7 +28,7 @@ const watchCuts = (): ResizeObserver => (cuts ??= new ResizeObserver((all) => {
   for (const { el, cut } of read) el.closest('.org-request-mine')?.toggleAttribute('data-cut', cut);
 }));
 
-export function LightSaid({ m, t, onShow, lead, children }: { m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; lead: ReactNode; children?: ReactNode }) {
+export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** Nothing answered it yet. */ waits?: boolean; /** He just sent it: its place has a key of its own for the rest (sent-whole.tsx). */ sent?: boolean; m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; lead: ReactNode; children?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), [whole, setWhole] = useState(false), [pictures, setPictures] = useState(0);
   // As drawn: those sent with it, those his words name by their place, and those on their way.
   useLayoutEffect(() => { setPictures(ref.current?.querySelectorAll('.org-thread-q img').length ?? 0); }, [m, children]);
@@ -38,15 +41,20 @@ export function LightSaid({ m, t, onShow, lead, children }: { m: OrgThreadMessag
     watchCuts().observe(words);
     return () => watchCuts().unobserve(words);
   }, []);
+  const toChat = !!waits && !!onShow;
+  // Words that are all in sight have nothing to open: a press on them changes nothing.
+  const turn = () => { if (whole || toChat || pictures || ref.current?.hasAttribute('data-cut')) setWhole(!whole); };
   return (
-    <div ref={ref} className="org-request-mine" data-whole={whole ? '' : undefined} data-pictures={pictures || undefined}>
-      <Bubble m={m} t={t} onShow={onShow} lead={lead}>{children}</Bubble>
-      {!whole && (
-        <span className="org-request-more">
-          {says && <>{dots}<span className="org-request-pictures">{says}</span></>}
-          <button type="button" className="btn btn-link btn-sm btn-link-strong" data-testid="org-request-more" aria-label="Show all of what you wrote" {...STAY_LIVE} onClick={() => setWhole(true)}>{!says && dots}More</button>
-        </span>
-      )}
+    <div ref={ref} className="org-request-mine" data-whole={whole ? '' : undefined} data-pictures={pictures || undefined} data-to-chat={toChat ? '' : undefined}>
+      <Bubble m={m} t={t} onShow={null} {...(sent ? {} : { onTurn: turn })} lead={lead}>
+        {children}
+        {whole && toChat && <button type="button" className="btn btn-link btn-sm btn-link-strong org-request-to-chat" data-testid="org-request-to-chat" title="Show this message in the chat" {...STAY_LIVE} onClick={() => onShow(m)}>Show in chat</button>}
+      </Bubble>
+      {/* Open, it is the keyboard's way back alone: a press on the words is the pointer's. */}
+      <span className="org-request-more">
+        {!whole && says && <>{dots}<span className="org-request-pictures">{says}</span></>}
+        <button type="button" className="btn btn-link btn-sm btn-link-strong" data-testid="org-request-more" aria-expanded={whole} aria-label={whole ? 'Show less of what you wrote' : 'Show all of what you wrote'} {...STAY_LIVE} onClick={() => setWhole(!whole)}>{whole ? 'Less' : <>{!says && dots}More</>}</button>
+      </span>
     </div>
   );
 }

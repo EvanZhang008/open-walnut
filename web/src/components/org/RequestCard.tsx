@@ -97,7 +97,7 @@ export function RequestAsked({ bubbles, heads, shown, t, now, onShow, pictures, 
     return (
       <div key={m.id} className="org-request-top">
         {starts && <h4 className="org-request-head"><Name h={h} his /></h4>}
-        {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} lead={<LightTime at={m.at} now={now} you waits={waits(m)} rest={rest} />}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
+        {light ? <div className="org-request-said" data-message={m.id}><LightSaid m={m} t={t} onShow={onShow} waits={waits(m)} sent={rest !== undefined} lead={<LightTime at={m.at} now={now} you waits={waits(m)} rest={rest} />}>{pictures && <Pictures images={pictures} />}</LightSaid></div> : <div className="org-request-said" data-message={m.id}>
           <Bubble m={m} t={t} onShow={onShow}>{pictures && <Pictures images={pictures} />}</Bubble>
           <span className="org-request-when" title={fullTime(m.at)}>{clock(m.at, now)}{waits(m) && <> {'\u00b7'} <span className="org-request-says">{NO_REPLY}</span></>}{rest}</span>
         </div>}
@@ -290,7 +290,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const inSight = (x: Item): boolean => ('m' in x ? shows.has(x.m.id) : x.pieces.some((y) => shows.has(y.key)));
   const lightAnswer: LightAnswerOf | undefined = light ? (x, children) => (
     <LightAnswer key={x.key} t={t} each={x.each} leave={leave} now={now} b={x.b} p={x.p} request={id} to={filed(x.b) ? to : null} read={readAs(x)} lone={inRow(x) && mark ? { acks, id: mark.id, stay } : null} asks={!!askedIn(t, x.b, x.p)} live={x.own && !!x.b.live} follows={follows.has(x.key)}
-      onShow={beside && x.b.messages.length > 0 ? () => onShow(x.b.messages[x.b.messages.length - 1]!, x.b) : null} snooze={all.length === 1 ? snooze : null}>{children}</LightAnswer>
+      onShow={beside && x.b.messages.length > 0 ? () => onShow(hisOver(x.b, x.p.at)!, x.b) : null} snooze={all.length === 1 ? snooze : null}>{children}</LightAnswer>
   ) : undefined;
   const lastRow = !light || (!served && (!!key || done));
   return (
@@ -337,6 +337,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
 
 /** Exactly as tall as the field he sent it from, before it is filed and after, till he opens the rest of longer words (sent-whole.tsx). */
 const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: number }; 'data-in-room'?: '' } => (s === room ? { style: { height: s.height + (s.more ?? 0) }, 'data-in-room': '' } : {});
+
+/** The words of his an answer said at `at` stands under, which its menu shows in the chat: the last he said before it, else the last there are. Pure. */
+export const hisOver = (b: Box, at: string): OrgThreadMessage | undefined => [...b.messages].reverse().find((m) => m.at <= at) ?? b.messages[b.messages.length - 1];
 
 /** What he sent, as the message it is filed as (`m`), or will be. */
 const asSaid = (s: SentInPlace, m?: OrgThreadMessage): OrgThreadMessage => ({ id: m?.id ?? s.filed ?? s.key, at: m?.at ?? s.at, via: 'follow-up', text: s.words });
