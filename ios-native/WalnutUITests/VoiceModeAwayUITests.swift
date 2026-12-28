@@ -78,10 +78,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
 
     @MainActor
     func testEveryPanelSaysItIsOnInTheDark() throws {
-        // XCUIDevice's own switch leaves the app light (runs 52178369387 and 52184151192), so the
-        // simulator is dark before the run: ios-fleet-test.sh run -- bash tests/fleet/run-dark.sh.
-        try XCTSkipUnless(UIScreen.main.traitCollection.userInterfaceStyle == .dark, "the simulator is light: run this through tests/fleet/run-dark.sh")
-        try openTheSession(handsFree: true)
+        try openTheSession(handsFree: true, ["-walnut.debug.dark", "YES"])
         try walkThePanels("dark")
     }
 
@@ -266,7 +263,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     private func openTheSession(handsFree: Bool, _ arguments: [String] = []) throws {
         let audio = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "talk-en", ofType: "caf"))
         app = UITestLaunch.launch([
-            UITestLaunch.serverURLArgument, Self.demoURL, "-walnut.deviceToken", Self.demoToken,
+            UITestLaunch.serverURLArgument, Self.demoURL, "-walnut.deviceToken", Self.demoToken, "-walnut.debug.showTouches", "YES",
         ] + (handsFree ? ["-walnut.debug.demoExperiments", "voice_conversation", "-walnut.debug.talkReplayFile", audio] : []) + arguments)
         XCTAssertTrue(app.tab(.tasks).waitForExistence(timeout: 60), "the demo never opened")
         app.tab(.tasks).tap()

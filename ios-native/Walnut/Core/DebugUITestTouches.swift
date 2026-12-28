@@ -3,7 +3,8 @@ import SwiftUI
 import UIKit
 
 /// Proof-video touch marks for isolated UI tests only. It observes touches,
-/// never recognizes, and never takes them from the real controls.
+/// never recognizes, and never takes them from the real controls. `-walnut.debug.dark YES` draws the
+/// window, its panels included, in dark: XCUIDevice's own switch leaves the app light on GitHub's runners.
 struct DebugUITestTouches: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView { Installer() }
     func updateUIView(_ uiView: UIView, context: Context) {}
@@ -13,8 +14,9 @@ struct DebugUITestTouches: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard let window,
-                  ProcessInfo.processInfo.arguments.contains("-walnut.uiTestKeychain"),
-                  UserDefaults.standard.bool(forKey: "walnut.debug.showTouches"),
+                  ProcessInfo.processInfo.arguments.contains("-walnut.uiTestKeychain") else { return }
+            if UserDefaults.standard.bool(forKey: "walnut.debug.dark") { window.overrideUserInterfaceStyle = .dark }
+            guard UserDefaults.standard.bool(forKey: "walnut.debug.showTouches"),
                   !Self.installed.contains(window) else { return }
             Self.installed.add(window)
             let probe = TouchProbe(target: nil, action: nil)
