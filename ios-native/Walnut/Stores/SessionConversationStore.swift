@@ -158,6 +158,10 @@ final class SessionConversationStore {
     /// Where each bubble is drawn relative to the turn that was running when it
     /// was sent (see `SessionSentRuns`).
     private var sentRuns = SessionSentRuns()
+    /// What the session said beside its running step, not in the transcript yet.
+    private var saidBeside: [SaidBeside] = []
+    /// The newest spoken message: the one an answer beside the step is asked for.
+    @ObservationIgnored private var lastSpoken: (text: String, bubbleID: String, messageID: String?)?
     /// Mints run and tail ids: unique on the page, so no two timeline rows share one.
     @ObservationIgnored private var tailSeq = 0
     /// A turn has ended and the transcript read that carries its rows has not landed
@@ -599,10 +603,16 @@ final class SessionConversationStore {
 
     /// History + still-pending optimistic bubbles, each after the part of the
     /// running turn that was on screen when it was sent (`SessionSentRuns`).
-    var messages: [ChatMessage] { sentRuns.ordered(history: historyMessages, pending: pendingUser) }
+    /// Words the session said beside its step stand right after the message they answer (`SaidBeside`).
+    var messages: [ChatMessage] {
+        SaidBeside.placed(saidBeside, in: sentRuns.ordered(history: historyMessages, pending: pendingUser))
+    }
 
     /// Bubbles the timeline draws below the live region (`SessionSentRuns.reseeded`).
-    var afterLiveMessageIDs: Set<String> { sentRuns.afterLiveIDs }
+    var afterLiveMessageIDs: Set<String> {
+        let ids = sentRuns.afterLiveIDs
+        return ids.isEmpty ? ids : ids.union(saidBeside.filter { ids.contains($0.bubbleID) }.map(\.row.id))
+    }
 
     var statusKind: SessionStatus { SessionStatus(processStatus) }
 
@@ -1190,6 +1200,10 @@ final class SessionConversationStore {
         // full-page invalidation. ChatMessage is Equatable.
         if next != historyMessages {
             historyMessages = next
+            if !saidBeside.isEmpty {
+                let left = SaidBeside.notIn(next, saidBeside)
+                if left.count != saidBeside.count { saidBeside = left }
+            }
         }
         let shownIDs = Set(next.lazy.compactMap(\.walnutMessageId))
         if shownIDs != transcriptMessageIDs {
@@ -1855,6 +1869,30 @@ final class SessionConversationStore {
 
     // MARK: - Send
 
+    /// Voice mode: what the session says beside its running step to `text`, which was just sent. nil when it
+    /// says nothing there, or could not be asked: then the message is answered once the step ends, as before.
+    func answerBeside(_ text: String) async -> String? {
+        guard let sent = lastSpoken, sent.text == text, let id = sent.messageID else { return nil }
+        do {
+            return try await api.voiceAnswerBeside(id: sessionId, text: text, messageId: id)
+        } catch {
+            if !Task.isCancelled {
+                AppLog.info("voice-mode", "no answer beside the step", ["error": String(describing: error)])
+            }
+            return nil
+        }
+    }
+
+    /// Those words are being read aloud: the page shows them at once. The transcript has them only once the step
+    /// ends, and its row then takes this one's place.
+    func showSaidBeside(_ words: String, to text: String) {
+        guard let sent = lastSpoken, sent.text == text, let id = sent.messageID else { return }
+        saidBeside.removeAll { $0.messageID == id }
+        saidBeside.append(SaidBeside(
+            words: words, bubbleID: sent.bubbleID, messageID: id,
+            createdAt: ISO8601DateFormatter().string(from: AppClock.now())))
+    }
+
     /// Voice mode: the person cut a reading short after hearing `heard`. Best effort.
     func reportVoiceCut(heard: String) async {
         do {
@@ -1900,7 +1938,10 @@ final class SessionConversationStore {
         optimistic.clientMessageId = SendRetryPolicy.newMessageId()
         // Spoken (voice mode): every attempt of this bubble, retries included,
         // goes out with `voice: true`.
-        if voice { voiceBubbleIDs.insert(optimistic.id) }
+        if voice {
+            voiceBubbleIDs.insert(optimistic.id)
+            lastSpoken = (text, optimistic.id, optimistic.clientMessageId)
+        }
         if interrupt { interruptBubbleIDs.insert(optimistic.id) }
         if let savedClaim { savedClaims[optimistic.id] = savedClaim }
         // Carry thumbnails so the bubble shows them at once and a failed send

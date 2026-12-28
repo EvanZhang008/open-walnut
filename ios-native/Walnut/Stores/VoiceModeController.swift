@@ -92,6 +92,8 @@ final class VoiceModeController {
     private let send: (String) async -> Bool
     /// Tells the server the words heard of a reading the person cut short (best effort).
     let reportCut: (String) async -> Void
+    /// How the session is asked for an answer beside its running step (VoiceModeController+Beside.swift); nil: never.
+    let beside: VoiceBeside?
     /// Whether the owner shows these words as a failed message of its own (a
     /// session page's failed bubble, with Retry). Words that could not be sent
     /// and are not shown there are kept here (`unsentText`).
@@ -239,6 +241,17 @@ final class VoiceModeController {
     /// Read aloud was tapped, and what waits is about to be read.
     @ObservationIgnored var aloudSoon = false
     @ObservationIgnored var earphones: EarphoneWatch?
+    // The session answers beside its running step, and is listened to while it works (VoiceModeController+Beside.swift).
+    @ObservationIgnored var besideAsk: Task<Void, Never>?
+    /// Those words are about to be read (the speaker has not begun).
+    @ObservationIgnored var besideSoon = false
+    /// The microphone listens while the session works: its next words take the take's place.
+    @ObservationIgnored var takeStandsBy = false
+    /// When the session last wrote or the voice last read something.
+    @ObservationIgnored var lastWord = Date.distantPast
+    @ObservationIgnored var listenOnceQuiet: Task<Void, Never>?
+    /// How long both are silent before it listens while the session works.
+    @ObservationIgnored var workQuietSeconds: TimeInterval = 2
     /// Readings whose cut was reported: a later tap reports nothing again.
     @ObservationIgnored var reportedCuts: Set<String> = []
     /// The reading Walnut ended with its line that the rest is on screen, and that line:
@@ -292,6 +305,7 @@ final class VoiceModeController {
         notifications: NotificationCenter = .default,
         streamingNow: Bool = false,
         duplex: VoiceDuplex? = nil,
+        beside: VoiceBeside? = nil,
         reportCut: @escaping (String) async -> Void = { _ in },
         send: @escaping (String) async -> Bool
     ) {
@@ -303,6 +317,7 @@ final class VoiceModeController {
         self.hearAhead = hearAhead ?? VoiceHearAhead()
         self.send = send
         self.reportCut = reportCut
+        self.beside = beside
         self.midTurnAtStart = streamingNow
         self.ownerShowsUnsent = ownerShowsUnsent
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
@@ -528,12 +543,16 @@ final class VoiceModeController {
             stopWholeTurn()
             forgetWhatItBegan()
         }
+        hangUpBeside()
         if savesSends { sending = trimmed }
         saveUnsent()
         awaitingAnswer = true
         sawTurnSinceSend = false
         sendsOut += 1
-        defer { sendsOut -= 1 }
+        defer {
+            sendsOut -= 1
+            listenWhenTheWorkIsQuiet()
+        }
         let sent = await withBackgroundTime("voice-send") {
             await awaitPendingCut()
             streamTurnSentDuring()
@@ -545,6 +564,8 @@ final class VoiceModeController {
             waitForTheirTap(said: trimmed)
             if !ownerShowsUnsent(trimmed) { keepUnsent(trimmed) }
         }
+        lastWord = Date()
+        if sent { askBeside(trimmed) }
         sending = nil
         saveUnsent()
     }
@@ -590,6 +611,7 @@ final class VoiceModeController {
     ) {
         if streaming { sawTurnSinceSend = true }
         let wasStreaming = latestStreaming
+        if liveText != latestLiveText { lastWord = Date() }
         // Before an answer that comes whole.
         if streaming != wasStreaming { VoiceSpeed.learn() }
         latestRows = rows
@@ -613,6 +635,8 @@ final class VoiceModeController {
     func announceWaitingOnYou(requestIDs: [String]) async {
         waitingCards = requestIDs
         await sayWaitingCard()
+        // It did not listen for them meanwhile (`listensWhileItWorks`).
+        if requestIDs.isEmpty { resumeIfQuiet() }
     }
 
     var hasCardToSay: Bool { !Self.newRequests(waitingCards, announced: announcedRequests).isEmpty }
@@ -639,6 +663,7 @@ final class VoiceModeController {
 
     /// Stop the voice (the person tapped Stop).
     func stopSpeaking() {
+        hangUpBeside()
         let cutTheTurn = noteCut()
         speakingSoon = false
         // Hands-free listens right after: the recorder takes the session, so the
@@ -692,6 +717,8 @@ final class VoiceModeController {
         }
         stopMonitor()
         speakingFollow?.cancel()
+        hangUpBeside()
+        listenOnceQuiet?.cancel()
         listensOnItsOwn = false
         forgetTakeWords()
         if let activeObserver {
@@ -791,6 +818,8 @@ final class VoiceModeController {
             guard isPresent else { return }
             // A take is opening: decided once it is open (`startTake` asks again).
             guard !takeOpens else { return }
+            // After the words beside the step (`followSpeaking` asks again).
+            guard !saysBeside else { return }
             provisionalSince = nil
             spokenIDs.insert(row.id)
             if Self.isProvisional(row) { provisionalTexts.insert(Self.textKey(row.text)) }

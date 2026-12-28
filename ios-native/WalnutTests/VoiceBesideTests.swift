@@ -1,0 +1,174 @@
+import XCTest
+@testable import Walnut
+
+/// The session answers beside its running step (`VoiceModeController+Beside.swift`), and is listened to while it
+/// works: the real engine, speaker, take and controller in a room made of numbers.
+@MainActor
+final class VoiceBesideTests: XCTestCase {
+    private var tempDir: URL!
+    private let beside = "The build is still running, about two minutes more."
+
+    override func setUp() async throws {
+        try await super.setUp()
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("voice-beside-\(UUID().uuidString)", isDirectory: true)
+        VoiceRecordingStore._testResetDrainGate()
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: tempDir)
+        VoiceRecordingStore._testResetDrainGate()
+        try await super.tearDown()
+    }
+
+    private func waitUntil(_ what: String, seconds: Double = 20, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    /// The session has read its first sentence aloud and runs a step.
+    private func working(says: String??) async -> SilentPhone {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        p.besideSays = says
+        p.voice.workQuietSeconds = 0.4
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("sent") { p.sent.count == 1 }
+        p.writes("I am building it now. ")
+        await waitUntil("the first sentence") { p.room.said.count == 1 && !p.voice.speaker.isSpeaking }
+        return p
+    }
+
+    private func talk(_ p: SilentPhone) async {
+        let before = p.sent.count
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("sent") { p.sent.count == before + 1 }
+    }
+
+    func testSaidDuringAStepItIsAnsweredBesideItAndTheAnswerComesAfter() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        await talk(p)
+        await waitUntil("the words beside the step") { p.room.said.last == self.beside }
+        XCTAssertEqual(p.besideAsked.last, "turn on the lights")
+        XCTAssertEqual(p.besideShown.last, "turn on the lights > \(beside)")
+        await waitUntil("listening again") { p.voice.phase == .listening }
+        p.answer("The build is done.")
+        await waitUntil("the answer") { p.room.said.last == "The build is done." }
+        XCTAssertEqual(p.room.said.filter { $0 == beside }.count, 1)
+        XCTAssertEqual(p.cuts, [])
+    }
+
+    /// The take that stands by gives way to the session's next words, all of them.
+    func testWhatTheSessionSaysNextIsReadWhole() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        await waitUntil("listening while it works") { p.voice.phase == .listening }
+        XCTAssertEqual(p.voice.cardState(working: true, needsAnswer: false).works, true)
+        p.writes("I am building it now. The build is done. ")
+        await waitUntil("the next sentence") { p.room.said.last?.contains("The build is done") == true }
+        await waitUntil("listening again") { p.voice.phase == .listening }
+        p.answer("I am building it now. The build is done. All tests passed.")
+        await waitUntil("the last one") { p.room.said.last?.contains("All tests passed") == true }
+        XCTAssertEqual(p.room.said.joined(separator: "|").components(separatedBy: "The build is done").count - 1, 1)
+        XCTAssertNil(p.voice.keptNote, "a take nobody spoke into was kept")
+    }
+
+    /// Its own answer lands while the words beside the step are read: after them, not over them.
+    func testTheAnswerWaitsForTheWordsBesideTheStep() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        await talk(p)
+        await waitUntil("the words beside the step") { p.room.said.last == self.beside }
+        p.answer("The build is done.")
+        await waitUntil("the answer") { p.room.said.last == "The build is done." }
+        XCTAssertEqual(p.cuts, [])
+    }
+
+    func testNotReadOverTheirTalkingAndTheSessionIsTold() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        p.besideHolds = true
+        await talk(p)
+        await waitUntil("listening on") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 3))
+        await waitUntil("hearing them") { p.voice.takeHeardSpeech }
+        p.besideHolds = false
+        await waitUntil("told") { p.cuts == [""] }
+        XCTAssertFalse(p.room.said.contains(beside))
+        XCTAssertEqual(p.besideShown.count, 0)
+    }
+
+    /// A newer sentence, Stop and voice mode off end the wait for the one before.
+    func testANewerSentenceAndTurningItOffHangUp() async {
+        let p = await working(says: beside)
+        p.besideHolds = true
+        await talk(p)
+        await talk(p)
+        await waitUntil("the first hung up") { p.besideHungUp == 1 }
+        p.end()
+        await waitUntil("the second too") { p.besideHungUp == 2 }
+        XCTAssertFalse(p.room.said.contains(beside))
+    }
+
+    /// Nothing to say, or no answer from the server: it goes on waiting, and listens.
+    func testNoAnswerIsAsIfItHadNotAsked() async {
+        let p = await working(says: .some(nil))
+        defer { p.end() }
+        await talk(p)
+        await waitUntil("listening on") { p.voice.phase == .listening }
+        XCTAssertEqual(p.cuts, [])
+        p.answer("The build is done.")
+        await waitUntil("the answer") { p.room.said.last == "The build is done." }
+    }
+
+    func testWithTheExperimentOffItWaitsAsBefore() async {
+        let p = await working(says: nil)
+        defer { p.end() }
+        try? await Task.sleep(for: .milliseconds(900))
+        XCTAssertNotEqual(p.voice.phase, .listening)
+        XCTAssertEqual(p.besideAsked, [])
+    }
+
+    /// A card on the screen waits for them: it does not stand by over it.
+    func testItDoesNotStandByOverACard() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        await p.voice.announceWaitingOnYou(requestIDs: ["r1"])
+        await waitUntil("the line") { p.room.said.last == VoiceModeController.needsAnswerLine && !p.voice.speaker.isSpeaking }
+        try? await Task.sleep(for: .milliseconds(900))
+        XCTAssertNotEqual(p.voice.phase, .listening)
+        await p.voice.announceWaitingOnYou(requestIDs: [])
+        await waitUntil("listening again") { p.voice.phase == .listening }
+    }
+
+    // MARK: - Their place on the page
+
+    private func row(_ id: String, _ role: String, _ message: String? = nil) -> ChatMessage {
+        var row = ChatMessage(id: id, role: role, text: id, createdAt: "2026-12-28T10:00:00Z", kind: nil)
+        row.walnutMessageId = message
+        return row
+    }
+
+    func testTheWordsStandAfterTheirMessageUntilTheirOwnRowComes() {
+        let said = [
+            SaidBeside(words: "one", bubbleID: "pending-1", messageID: "qm-1", createdAt: "2026-12-28T10:00:01Z"),
+            SaidBeside(words: "two", bubbleID: "pending-2", messageID: "qm-2", createdAt: "2026-12-28T10:00:02Z"),
+        ]
+        let ids = { (rows: [ChatMessage]) in SaidBeside.placed(said, in: rows).map(\.id) }
+        XCTAssertEqual(ids([row("a", "assistant"), row("pending-1", "user"), row("b", "assistant"), row("pending-2", "user")]),
+                       ["a", "pending-1", "beside-qm-1", "b", "pending-2", "beside-qm-2"])
+        let landed = [row("u1", "user", "qm-1"), row("s1", "aside"), row("pending-2", "user")]
+        XCTAssertEqual(ids(landed), ["u1", "s1", "pending-2", "beside-qm-2"])
+        XCTAssertEqual(SaidBeside.notIn(landed, said).map(\.messageID), ["qm-2"])
+        XCTAssertEqual(ids([row("a", "assistant")]), ["a"])
+        // Both read at the step's end: theirs first, the session's after.
+        let both = [row("u1", "user", "qm-1"), row("u2", "user", "qm-2"), row("s1", "aside"), row("s2", "aside")]
+        XCTAssertEqual(ids(both), ["u1", "u2", "s1", "s2"])
+    }
+}

@@ -42,6 +42,12 @@ final class SilentPhone {
     var loses = 0
     /// How long the server takes to hear a take.
     var hearsAfter: Duration = .zero
+    /// The session answers beside its step (nil: the experiment is off), once `besideHolds` lets it.
+    var besideSays: String??
+    var besideHolds = false
+    var besideAsked: [String] = []
+    var besideShown: [String] = []
+    var besideHungUp = 0
     /// A message to the session stays on its way.
     var holdsSends = false
     /// The phone's network as the test says it: up when voice mode begins.
@@ -58,6 +64,12 @@ final class SilentPhone {
             sessionID: "goes-on", rows: [], recorder: recorder, handsFree: true,
             liveWords: VoiceLiveWords(draft: { _ in "" }), hearAhead: VoiceHearAhead { _ in nil },
             isAppActive: { [weak self] in self?.active ?? false }, notifications: center, duplex: duplex,
+            beside: VoiceBeside(isOn: { [weak self] in self?.besideSays != nil }, ask: { [weak self] in
+                self?.besideAsked.append($0)
+                while self?.besideHolds == true, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+                if Task.isCancelled { self?.besideHungUp += 1 }
+                return self?.besideSays ?? nil
+            }, show: { [weak self] words, to in self?.besideShown.append("\(to) > \(words)") }),
             reportCut: { [weak self] in self?.cuts.append($0) }
         ) { [weak self] words in
             guard let self else { return false }

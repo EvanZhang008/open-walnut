@@ -282,7 +282,8 @@ extension VoiceModeController {
         }
         // Away, or a take opening: nothing new starts speaking. The text waits; it is
         // read from where the voice was on return (`evaluate`).
-        guard isPresent, !takeOpens else {
+        // Nor over the words beside the step.
+        guard isPresent, !takeOpens, !saysBeside else {
             streamTurn = turn
             return
         }

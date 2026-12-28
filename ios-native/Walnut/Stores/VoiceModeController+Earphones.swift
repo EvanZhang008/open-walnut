@@ -49,7 +49,7 @@ extension VoiceModeController {
         if let turn, turn.read, reading?.id == turn.id || !turn.over && !turn.stopped {
             streamTurn = waiting(turn, from: reading)
             awaitNoMore()
-        } else if let reading, sound != nil || speaker.isSpeaking, !reading.isDone, !Self.isOwnLine(reading.id), leftForTake == nil {
+        } else if let reading, sound != nil || speaker.isSpeaking, !reading.isDone, !Self.isOwnLine(reading.id), !Self.isBeside(reading.id), leftForTake == nil {
             leftForTake = lastAnswer
             leftAt = reading
         }

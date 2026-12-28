@@ -45,7 +45,10 @@ struct VoiceCardLook {
     /// Paused or stopped, its microphone is closed, and iOS lets it read nothing from behind.
     var notAloud: Bool { state.notAloud == true && shown != .paused && shown != .stopped }
     var title: String { shown.words }
-    var line: String { notAloud ? VoiceNotAloud.line : shown.cardLine }
+    var line: String {
+        if notAloud { return VoiceNotAloud.line }
+        return shown == .listening && state.works == true ? VoiceWorks.line : shown.cardLine
+    }
     var icon: String { shown.icon }
     var tint: Color {
         switch shown {

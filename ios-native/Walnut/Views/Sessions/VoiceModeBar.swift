@@ -124,7 +124,7 @@ struct VoiceModeBar: View {
         case .listening:
             return voice.takeHeardSpeech
                 ? "Listening \(Self.clock(voice.recorder.elapsed)). Pause and it sends."
-                : "Listening. Just talk."
+                : working ? VoiceWorks.line : "Listening. Just talk."
         case .transcribing:
             return "Sending what you said…"
         case .speaking:

@@ -41,6 +41,8 @@ struct VoiceActivityAttributes: ActivityAttributes {
         var status: VoicePanelStatus
         /// The earphones are out, and answers wait for Read aloud; nil in a card of an older build.
         var notAloud: Bool?
+        /// It listens while the session works; nil in a card of an older build.
+        var works: Bool?
     }
 }
 
@@ -57,6 +59,11 @@ extension VoicePanelStatus {
         case .stopped: "Open Walnut to go on."
         }
     }
+}
+
+/// Said where it listens while the session works.
+enum VoiceWorks {
+    static let line = "Still working. You can talk."
 }
 
 /// Said while the earphones are out and answers wait (`VoiceModeController.notAloud`).

@@ -47,6 +47,20 @@ extension WalnutAPI {
         )
     }
 
+    /// The session runs a step and reads the message once it ends: what it says meanwhile, beside that step
+    /// (`POST /sessions/:id/voice/aside`, the `voice_answer_beside` experiment; src/core/sessions/voice-aside.ts).
+    /// The server waits up to 20 s for it, tells the session what it said, and stops when this request ends.
+    /// nil: the session answers the message itself, or an older server knows of no such thing.
+    func voiceAnswerBeside(id: String, text: String, messageId: String) async throws -> String? {
+        struct Body: Encodable { let text: String; let messageId: String }
+        struct Answer: Decodable { let words: String? }
+        let answer: Answer = try await send(
+            "POST", "/sessions/\(escape(id))/voice/aside",
+            body: Body(text: String(text.prefix(Self.voiceCutMaxChars)), messageId: messageId), timeout: 25
+        )
+        return answer.words
+    }
+
     /// The most of the heard words the server takes.
     static let voiceCutMaxChars = 4000
 

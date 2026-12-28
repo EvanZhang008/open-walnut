@@ -35,7 +35,8 @@ extension VoiceModeController {
     }
 
     func cardState(working: Bool, needsAnswer: Bool) -> VoiceActivityAttributes.ContentState {
-        .init(status: status(working: working, needsAnswer: needsAnswer), notAloud: notAloud ? true : nil)
+        let status = status(working: working, needsAnswer: needsAnswer)
+        return .init(status: status, notAloud: notAloud ? true : nil, works: working && status == .listening ? true : nil)
     }
 
     func putUpCard() {

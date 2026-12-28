@@ -55,13 +55,15 @@ extension VoiceModeController {
     /// mode closing): kept with Retry when it may hold words, else it goes.
     func yieldTake(reason: String) {
         // One that never was listened to has no readings: those of the take before say nothing of it.
-        endTake(reason, keep: takePreRoll >= Self.bargeInPreRoll || takeStartedAt != nil && (takeMayHoldWords || takeHeldASound))
+        // One that stood by while the session worked gives way many times a day: a street's steady noise is not kept.
+        let held = takeStandsBy ? takeRoseOverRoom : takeHeldASound
+        endTake(reason, keep: takePreRoll >= Self.bargeInPreRoll || takeStartedAt != nil && (takeMayHoldWords || held))
     }
 
     /// A minute with no speech heard: kept when there was a sound, never sent on its own (an
     /// engine can find words in a quiet room).
     func endQuietTake() {
-        endTake("quiet minute", keep: takeHeldASound || takePreRoll >= Self.bargeInPreRoll)
+        endTake("quiet minute", keep: (takeStandsBy ? takeRoseOverRoom : takeHeldASound) || takePreRoll >= Self.bargeInPreRoll)
     }
 
     /// The take's sound stopped under it: kept, and it listens again on a tap.

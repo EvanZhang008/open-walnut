@@ -66,7 +66,10 @@ extension VoiceModeController {
             }
             return
         }
-        guard mayListenOnItsOwn, recorder.state == .idle, !takeOpens else { return }
+        guard mayListenOnItsOwn, recorder.state == .idle, !takeOpens else {
+            listenWhenTheWorkIsQuiet()
+            return
+        }
         Task { await startTake(fromTap: false) }
     }
 
@@ -76,7 +79,7 @@ extension VoiceModeController {
     /// the person cut it, it listens.
     private var mayListenOnItsOwn: Bool {
         handsFree && listensOnItsOwn && !retrying && !pausedForAway && isPresent
-            && !speaker.isSpeaking && !speakingSoon && !awaitingAnswer && !streamTurnBeingRead
+            && !speaker.isSpeaking && !speakingSoon && (!answerIsDue || listensWhileItWorks && workIsQuiet)
     }
 
     /// Listen now, as a tap of the mic does (after Stop).
@@ -113,6 +116,7 @@ extension VoiceModeController {
             }
         case .idle:
             forgetPausesOfLostTakes()
+            hangUpBeside()
             listensOnItsOwn = true
             isQuiet = false
             if noteCut(goesOn: true) || speaker.isSpeaking || speakingSoon { saidOver = "" }
@@ -180,9 +184,11 @@ extension VoiceModeController {
         }
         startingTake = true
         defer { startingTake = false }
-        speaker.stop(handoff: true)
+        let standsBy = !fromTap && answerIsDue
+        // The turn is read on once it says more, and the speaker reads no more of what it was stopped in.
+        if !standsBy { speaker.stop(handoff: true) }
         AppLog.info("voice-mode", "listening", [
-            "source": preRoll >= Self.bargeInPreRoll ? "talked over the voice" : fromTap ? "tap" : "on its own",
+            "source": preRoll >= Self.bargeInPreRoll ? "talked over the voice" : fromTap ? "tap" : standsBy ? "while it works" : "on its own",
         ])
         let started = await openMic(preRoll: preRoll)
         takePreRoll = duplex != nil ? preRoll : 0
@@ -199,7 +205,9 @@ extension VoiceModeController {
             yieldTake(reason: "opened too late")
             return
         }
-        if !isQuiet { WalnutAPI.wakeVoiceEngine() }
+        takeStandsBy = standsBy
+        // Standing by, the first word wakes it.
+        if !isQuiet, !standsBy { WalnutAPI.wakeVoiceEngine() }
         var detector = TalkPauseDetector()
         detector.sendsOnPause = true
         detector.pauseToSend = pauseToSendSeconds
@@ -363,6 +371,9 @@ extension VoiceModeController {
             }
             guard !Task.isCancelled, let self else { return }
             self.speakingSoon = false
+            self.lastWord = Date()
+            // What the session wrote while the words beside its step were read.
+            if Self.isBeside(self.speaker.reading?.id ?? "") { self.evaluate(now: Date()) }
             // Read to its end with Walnut away: the open mic closes (nothing is listened
             // to away); a take reopens it on return.
             if self.pausedForAway || !self.isPresent, self.recorder.state != .recording {
