@@ -19,6 +19,7 @@ vi.mock('../../src/web/sse-channels.js', () => ({
 }))
 vi.mock('../../src/core/reply-language-gate-setting.js', async (orig) => ({ ...await orig<object>(), liveHoldScript: () => 'han' }))
 
+import { LiveReplyHold } from '../../src/lib/reply-language-live.js'
 import { emitSessionEventSse } from '../../src/web/session-event-sse.js'
 import { forwardJsonlLine } from '../../src/web/ws/bridge-registry.js'
 
@@ -54,6 +55,13 @@ describe('words before a tool call go out when the call begins', () => {
     await send('session:text-delta', { msgId: 'b', delta: `${long}\n` })
     await send('session:tool-starting', { msgId: 'b' })
     expect(drawn()).toBe(`${long}\n`)
+  })
+
+  it('a reply sent back before any of it showed leaves nothing to close: no blank row', () => {
+    const hold = new LiveReplyHold()
+    hold.text('a', EN, 'han')
+    hold.sentBack(['a'])
+    expect(hold.stepEnds('han')).toBe('')
   })
 
   it('a progress line in another language still never shows', async () => {

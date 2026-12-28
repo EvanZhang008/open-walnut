@@ -296,7 +296,8 @@ export class LiveReplyHold {
   stepEnds(script: Script | null | undefined): string {
     const out = this.toolStarts(script)
     const c = this.cur
-    if (!c || !c.text.trim() || c.text.endsWith('\n')) return out
+    // Words the check sent back never went out, so nothing is there to close.
+    if (!c || !c.text.trim() || c.text.endsWith('\n') || this.isSentBack(c.id)) return out
     c.text += '\n\n'
     return `${out}\n\n`
   }
