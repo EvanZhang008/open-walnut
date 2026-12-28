@@ -245,7 +245,7 @@ export function gatewayCall(d: LiveDaemon, sid: string, name: string, args: Reco
     const s = net.connect(d.sock)
     let buf = ''
     const t = setTimeout(() => { s.destroy(); reject(new Error(`gateway ${name} timeout`)) }, 30_000)
-    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args, ...(testRun ? { testRun } : {}) } }) + '\n'))
+    s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args, ...(testRun !== undefined ? { testRun } : {}) } }) + '\n'))
     s.on('data', (c) => {
       buf += c.toString('utf8')
       const nl = buf.indexOf('\n')

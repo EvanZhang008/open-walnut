@@ -81,6 +81,7 @@ import { memoryLiveLimit } from '../lib/memory-live-limit.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
+import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
@@ -3045,6 +3046,8 @@ const hostJournal = createHostJournal({
     replica: hostReplica,
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
+    // Which calls are a test run's: the server's own reading of the label.
+    testRunLabel: parseTestRunLabel,
     requestIdOf: requestIdOfMessage,
     openedRequests: createOpenedRequests,
     openItems: createOpenItemsText(),

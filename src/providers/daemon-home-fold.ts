@@ -31,6 +31,7 @@ export const DAEMON_HOME_FOLD_STATE: Readonly<Record<string, { fold: string } | 
   featureSockets: { stays: 'keyed by socket' },
   cutReplyIds: { stays: 'keyed by socket: the request ids a shutdown already answered, so their late answers are dropped' },
   socketGone: { stays: 'keyed by socket: its close as a signal, which ends the host_exec waits it asked for' },
+  namedReadOps: { stays: 'op names: the last server\'s own list of reads, the same for every home' },
   readsAsked: { stays: 'keyed by socket: its open exec.read calls by request id, so a cut one ends its wait' },
   linkRoomByWs: { stays: 'keyed by socket: the link window of its port-forward and terminal streams, dropped when the socket closes' },
   wsClients: { stays: 'the sockets; their per-home fields are folded by foldAliasedHome' },

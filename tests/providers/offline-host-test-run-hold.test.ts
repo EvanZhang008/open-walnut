@@ -3,7 +3,6 @@
  * the Mac's replay would make an ordinary one on the user's own Walnut (read 2026-12-28).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -54,12 +53,33 @@ describe("a test run's write on a host whose Mac is away", () => {
     expect(await w.submit('task_update', { id: TASK_A })).toMatchObject({ kind: 'applied' })
   })
 
-  it('only the two guarded writers send follower.op, and a replayed task makes its project through asItsTestRun', () => {
-    const files = execFileSync('git', ['ls-files', 'src'], { encoding: 'utf8' }).split('\n').filter((f) => f.endsWith('.ts') && fs.existsSync(f))
+  it('the real process manager gives its host every rule the test factory fills in', () => {
+    // 2026-12-28: testRunLabel had a default in createOfflineHost alone, so these tests passed and a real host read the label another way.
+    const core = fs.readFileSync('src/providers/offline-host-core.ts', 'utf8')
+    const filled = [...core.slice(core.indexOf('export function createOfflineHost(')).matchAll(/^ {4}(\w+): deps\.\1 \?\?/gm)].map((m) => m[1]!).filter((k) => k !== 'journal')
+    expect(filled).toEqual(expect.arrayContaining(['hostActs', 'testRunLabel']))
+    const daemon = fs.readFileSync('src/providers/daemon-standalone.ts', 'utf8')
+    const from = daemon.indexOf('= createHostJournal({')
+    const wiring = daemon.slice(from, daemon.indexOf('\nconst offlineHost = ', from))
+    expect(filled.filter((k) => !new RegExp(`^ {4}${k}: `, 'm').test(wiring)), 'pass it in the host block of createHostJournal (daemon-standalone.ts)').toEqual([])
+  })
+
+  it('only the listed callers ask the process manager to take a write, and a replayed task makes its project through asItsTestRun', () => {
+    // Read from the disk, so a file not yet in git counts too.
+    const files = (fs.readdirSync('src', { recursive: true }) as string[]).map((f) => `src/${f}`).filter((f) => f.endsWith('.ts')).sort()
     const code = (f: string): string[] => fs.readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l))
-    const senders = files.filter((f) => f.startsWith('src/replica/') && code(f).some((l) => /\brun\('follower\.op'/.test(l)))
-    expect(senders).toEqual(['src/replica/dispatch.ts', 'src/replica/ws-writes.ts'])
-    const replay = files.filter((f) => f.startsWith('src/core/offline-merge/') || ['src/core/task-outbox.ts', 'src/core/offline-handover.ts'].includes(f))
+    // The process manager and the in-process link receive these; everyone else sends them, whatever the call is named.
+    const senders = Object.fromEntries(files.filter((f) => !f.startsWith('src/providers/') && !f.startsWith('src/core/link/'))
+      .map((f) => [f, code(f).filter((l) => /['"`]follower\.(op|send)['"`]/.test(l)).length] as const).filter(([, n]) => n > 0))
+    expect(senders, 'a new sender must refuse a test run first: the record it makes has no label (core/test-run.ts)').toEqual({
+      'src/host-server/alone-api.ts': 1, // after its own label check
+      'src/replica/dispatch.ts': 2, // guarded in run()
+      'src/replica/front.ts': 1, // the link dispatch.ts asks through
+      'src/replica/write-port.ts': 1, // through the guarded ReplicaWrite
+      'src/replica/ws-writes.ts': 1, // guarded in run()
+    })
+    const replay = files.filter((f) => f.startsWith('src/core/offline-merge/') || ['src/core/task-outbox.ts', 'src/core/offline-handover.ts', 'src/core/companion-journal-drain.ts'].includes(f))
+    expect(replay).toContain('src/core/companion-journal-drain.ts')
     const bare = replay.flatMap((f) => code(f).filter((l) => /\bensureProject\(/.test(l) && !l.includes('asItsTestRun(')).map((l) => `${f}: ${l.trim()}`))
     expect(bare, 'a test task replayed here would bring an ordinary project: wrap it in asItsTestRun').toEqual([])
   })

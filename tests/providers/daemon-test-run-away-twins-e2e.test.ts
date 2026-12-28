@@ -82,6 +82,10 @@ describe.skipIf(!BUN)('a test run on a host whose leader is away', () => {
     expect(await call('task_get', { id: TASK_A }, RUN)).toMatchObject({ ok: true })
     // A read only the leader's hello named, answered by the own server.
     expect(await call('folder_list', {}, RUN)).toMatchObject({ ok: true, result: { by: 'own server' } })
+    // A value that is no label is an ordinary write on the real process too (lib/test-run-label.ts).
+    for (const none of ['', '0', 'false', ' ']) {
+      expect(await call('task_create', { title: 'Ordinary too', record_only: true }, none), JSON.stringify(none)).toMatchObject({ ok: true, result: { by: 'own server' } })
+    }
     const before = [...asked]
     expect(before).toContain('task_create')
     for (const [name, args] of [

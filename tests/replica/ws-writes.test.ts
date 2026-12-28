@@ -128,15 +128,15 @@ describe('a /ws session:send while the Mac is away', () => {
     expect(r.delivered.map((d) => d.body)).toEqual(['Ship it after the drill', 'And tag the build'])
   })
 
-  it('a test window\'s send is handed on without the person\'s mark; the same window without a label keeps it', async () => {
+  it('a test window\'s send is refused and reaches nothing; the same window without a label sends as the person', async () => {
     // A throwaway server marks no test runs unless told to (core/test-run.ts).
     process.env.WALNUT_TEST_RUN_MARK = '1'
     try {
       const r = rig()
       const ws = await connect()
-      expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Check the drill' }, 'op-ws-send-test01', 'garden-check')).toMatchObject({ ok: true })
+      expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Check the drill' }, 'op-ws-send-test01', 'garden-check')).toMatchObject({ ok: false, error: expect.stringContaining('test_run') })
       expect(await rpc(ws, 'session:send', { sessionId: SID_A, message: 'My own words' }, 'op-ws-send-test02')).toMatchObject({ ok: true })
-      expect(r.calls.map((c) => [c.params.text, c.params.person])).toEqual([['Check the drill', undefined], ['My own words', true]])
+      expect(r.calls.map((c) => [c.params.text, c.params.person])).toEqual([['My own words', true]])
     } finally { delete process.env.WALNUT_TEST_RUN_MARK }
   })
 

@@ -150,6 +150,18 @@ describe('what reaches the daemon', () => {
     }
   })
 
+  it('on the user\'s own install a test run\'s write reaches nothing, whatever its label; its read does', async () => {
+    process.env.WALNUT_TEST_RUN_GUARD = '1'
+    try {
+      answer = () => ({ ok: true, delivered: true, messageId: 'qm-alone-2' })
+      const send = (label: string) => ask('POST', `/_alone/sessions/${SID}/messages`, { body: { text: 'Count the gulls' }, headers: { 'x-walnut-test-run': label } })
+      expect(await send('garden-check')).toMatchObject({ status: 409, json: { error: { code: 'test_run' } } })
+      expect(await send('production:gulls')).toMatchObject({ status: 503, json: { error: { code: 'needs_leader' } } })
+      expect(calls).toEqual([])
+      expect((await send('0')).status).toBe(200)
+    } finally { delete process.env.WALNUT_TEST_RUN_GUARD }
+  })
+
   it('a permission answer, every field as given', async () => {
     answer = (_c, p) => ({ ok: true, status: 'resolved', requestId: p.requestId, allow: p.allow })
     const r = await ask('POST', `/_alone/sessions/${SID}/permission`, { body: { requestId: 'perm-1', allow: true, answers: { 'Which one?': 'A' } } })
