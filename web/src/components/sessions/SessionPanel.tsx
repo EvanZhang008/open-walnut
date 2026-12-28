@@ -1228,8 +1228,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEvent('session:status-changed', (data) => {
     const d = data as { sessionId?: string; threadMeta?: SessionThreadMeta[] };
     if (d.sessionId === sessionId) {
-      // The background AI named a question, judged it answered or wrote its
-      // takeaway: the event carries the stored list, adopt it in place (the
+      // The server named a question or filled in its takeaway: the event carries the stored list, adopt it in place (the
       // record is refetched only on result, error and reconnect).
       if (Array.isArray(d.threadMeta)) {
         const meta = d.threadMeta;

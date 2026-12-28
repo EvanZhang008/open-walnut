@@ -69,6 +69,19 @@ describe('useSessionThreadMeta settles per entry and per session', () => {
     return { box, render, unmount: () => act(() => { root.unmount(); }) };
   }
 
+  it('a server list that came while the Archive was in flight is shown once it settles', async () => {
+    const m = mount({ sessionId: 's1', meta: [entry('h1', 'open', T1)] });
+    await m.render({ sessionId: 's1', meta: [entry('h1', 'open', T1)] });
+    let done!: ReturnType<ThreadMetaStore['stage']>;
+    await act(() => { done = m.box.store!.stage([{ headId: 'h1', status: 'resolved' }]); });
+    // The server filled in the takeaway and told the page before the Archive's own reply arrived.
+    await m.render({ sessionId: 's1', meta: [entry('h1', 'resolved', T3, { takeaway: 'It warms on boot.' })] });
+    expect(m.box.store!.list[0].takeaway).toBeUndefined();
+    await act(() => { done.confirm({ threadMeta: [entry('h1', 'resolved', T2)] }); });
+    expect(m.box.store!.list).toEqual([entry('h1', 'resolved', T3, { takeaway: 'It warms on boot.' })]);
+    await m.unmount();
+  });
+
   it('(a) a lazy-naming response that lands after the Done keeps the Done', async () => {
     const m = mount({ sessionId: 's1', meta: [entry('h1', 'open', T1)] });
     await m.render({ sessionId: 's1', meta: [entry('h1', 'open', T1)] });

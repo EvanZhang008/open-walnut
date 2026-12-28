@@ -75,6 +75,10 @@ export function useSessionThreadMeta(
   const listRef = useRef<SessionThreadMeta[]>(serverMeta ?? []);
   const confirmed = useRef<SessionThreadMeta[]>(serverMeta ?? []);
   const inFlight = useRef(0);
+  /** A server list came while a write of ours was in flight: it is read again once that settles
+   *  (the server fills in a takeaway in the same instant as the Archive that asks for it). */
+  const passedOver = useRef(false);
+  const [settledAt, setSettledAt] = useState(0);
   const wroteLocally = useRef(false);
   const anchorsRef = useRef<SessionThreadAnchor[] | undefined>(serverAnchors);
   anchorsRef.current = serverAnchors;
@@ -105,7 +109,8 @@ export function useSessionThreadMeta(
   });
 
   useEffect(() => {
-    if (inFlight.current > 0) return;
+    if (inFlight.current > 0) { passedOver.current = true; return; }
+    passedOver.current = false;
     const next = serverMeta ?? [];
     if (sameMetaList(next, confirmed.current)) return;
     if (!shouldAdoptServerMeta(next, confirmed.current, wroteLocally.current, anchorsRef.current ?? [])) {
@@ -117,7 +122,7 @@ export function useSessionThreadMeta(
     confirmed.current = next;
     adopt(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionId only labels the log line
-  }, [serverMeta, adopt]);
+  }, [serverMeta, adopt, settledAt]);
 
   const settle = useCallback((record: { threadMeta?: SessionThreadMeta[] }, forSession: string) => {
     if (forSession !== sessionRef.current) {
@@ -144,6 +149,7 @@ export function useSessionThreadMeta(
       settled = true;
       // A switch reset the count; a write of the old session must not eat the new one's.
       if (forSession === sessionRef.current) inFlight.current = Math.max(0, inFlight.current - 1);
+      if (inFlight.current === 0 && passedOver.current) setSettledAt((n) => n + 1);
       return true;
     };
     log.info('threads', 'meta write staged', { sessionId, headIds: [...heads] });
