@@ -531,6 +531,52 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     }
   })
 
+  // A Mac that just fell asleep was handed the words too, and the host took them meanwhile (leader/mac-heard.ts):
+  // awake again, it reads that relay and drains the companion's record of the same message, in either order.
+  describe.each(['relay first', 'record first'] as const)('the same words by the relay a sleeping Mac was handed and by the record: %s', (order) => {
+    const n = order === 'relay first' ? 1 : 2
+    const both = async (relay: () => Promise<unknown>) => {
+      if (n === 1) await relay()
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+      if (n === 2) await relay()
+    }
+
+    it('a Follow up is in its thread once', async () => {
+      const text = `water them twice a day ${n}`
+      const messageId = `qm-mobile-sd00000000a${n}`
+      const thread = await answered(`Plant the leeks ${n}`)
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId, text, threadId: thread, madeAt: Date.now() - 60_000, how: 'host', person: true })
+      const { prepareHintedSend } = await import('../../../src/core/hints/hint-send.js')
+      await both(async () => {
+        const send = await prepareHintedSend(SID, (await mac.sessions.getSessionByClaudeId(SID))!, text, { sentBy: 'person', threadKey: messageId, threadId: thread } as never)
+        await send.commit()
+      })
+      expect((await leadThreads()).flatMap((x) => x.messages).filter((m) => m.text === text)).toHaveLength(1)
+    })
+
+    it('a decision is answered once', async () => {
+      await mac.config.updateConfig({ experimental: { letters_as_threads: true, threads_one_card: true } } as never)
+      try {
+        const letter = await mac.letters.sendLetter({
+          subject: `Prune the pear tree now? ${n}`, type: 'action_required', markdown: 'It is dormant. I recommend pruning it this week.',
+          actions: [{ id: 'now', label: 'Prune it now', recommended: true }, { id: 'later', label: 'Leave it for spring' }],
+          sender: { sessionId: SID, taskId: leadId },
+        } as never)
+        await mac.letterThreads.syncLetterThread(letter)
+        const threadId = mac.letterModel.letterThreadId(letter.id)
+        const messageId = `qm-mobile-sd00000000b${n}`
+        await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId, text: 'Prune it now', threadId, madeAt: Date.now(), how: 'host', person: true })
+        const { answerFollowUp } = await import('../../../src/core/org/follow-up-answer.js')
+        await both(() => answerFollowUp({ taskId: leadId, text: 'Prune it now', person: true, clientId: messageId, threadId, relayed: { messageId, sessionId: SID, stopFence: null } }))
+        const after = (await mac.letters.getLetter(letter.id))!
+        expect(after.thread.filter((t) => t.from === 'human').map((t) => t.text)).toEqual(['Prune it now'])
+        expect(mac.decision.awaitsUserDecision(after)).toBe(false)
+      } finally {
+        await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)
+      }
+    })
+  })
+
   it('words that settle a letter with no recommended option: the node is told how to read them, never told not to ask', async () => {
     await mac.config.updateConfig({ experimental: { letters_as_threads: true, threads_one_card: true } } as never)
     try {

@@ -82,10 +82,20 @@ describe('a send by its id once (onceById)', () => {
   it('a phone\'s words a person gave up before they ran are not brought back by the Mac\'s later copy of them', async () => {
     const phone = 'qm-mobile-0a1b2c3d4e5f'
     await sendMessageToSession(SID, 'buy the seeds', { source: 'mobile', messageId: phone, onceById: true })
-    expect(await deleteMessage(SID, phone)).toBe(true)
+    expect(await deleteMessage(SID, phone, { discarded: true })).toBe(true)
     resetCache()
     await sendMessageToSession(SID, 'buy the seeds', { source: 'mobile', messageId: phone, onceById: true })
     expect(await getQueue(SID)).toEqual([])
+  })
+
+  it('a page\'s own id is given up the same way; a row a Stop took out is not, and its Retry queues it', async () => {
+    for (const [id, discarded] of [['qm-0a1b2c3d', true], ['qm-mobile-ffeeddccbbaa', false]] as const) {
+      await sendMessageToSession(SID, 'words', { source: 'mobile', messageId: id, onceById: true })
+      expect(await deleteMessage(SID, id, { discarded })).toBe(true)
+      resetCache()
+      await sendMessageToSession(SID, 'words', { source: 'mobile', messageId: id, onceById: true })
+      expect((await getQueue(SID)).map((m) => m.id)).toEqual(discarded ? [] : [id])
+    }
   })
 
   it('without onceById nothing changes: a row that ran is queued again by the same id', async () => {

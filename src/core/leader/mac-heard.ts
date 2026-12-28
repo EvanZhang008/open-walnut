@@ -25,20 +25,39 @@ let silentSince: number | null = null
 let probing: Promise<boolean> | null = null
 
 export async function macAnswersNow(): Promise<boolean> {
+  return await macNow() === 'answers'
+}
+
+/** `silent`: linked, and a ping goes unanswered (asleep). `unlinked`: its bridge is gone, which a blip or a restart does too. */
+export async function macNow(): Promise<'answers' | 'silent' | 'unlinked'> {
   try {
     const { bridgeForHost, bridgeLastInbound } = await import('../../web/ws/bridge-registry.js')
-    if (!bridgeForHost(MAC_ALIAS).connected) return false
+    if (!bridgeForHost(MAC_ALIAS).connected) return 'unlinked'
     const heard = bridgeLastInbound(MAC_ALIAS)
-    if (heard === null) return false
-    if (silentSince === heard) return false
-    if (Date.now() - heard <= MAC_RECENT_MS) return true
+    if (heard === null) return 'unlinked'
+    if (silentSince === heard) return 'silent'
+    if (Date.now() - heard <= MAC_RECENT_MS) return 'answers'
     probing ??= probe(heard).finally(() => { probing = null })
-    return await probing
+    return await probing ? 'answers' : 'silent'
   } catch (err) {
     // Not known: the Mac is asked as before.
     log.web.warn('companion: could not tell whether the Mac answers', { error: err instanceof Error ? err.message : String(err) })
-    return true
+    return 'answers'
   }
+}
+
+/** Under this, a byte after a relay went out says nothing of what a person did on the Mac since. */
+const ACTED_MS = 3_000
+
+/**
+ * Could a person have removed or stopped on the Mac a message relayed to it at `relayedAt`? Only if
+ * the Mac was up after that: one asleep since, whose copy waits unread on its socket, could not.
+ * Bytes heard before this server started are not known, so a relay from before then counts as yes.
+ */
+export async function macUpSince(relayedAt: number): Promise<boolean> {
+  const { bridgeHeardAt } = await import('../../web/ws/bridge-registry.js')
+  const heard = bridgeHeardAt(MAC_ALIAS)
+  return heard === null ? relayedAt < Date.now() - process.uptime() * 1_000 : heard > relayedAt + ACTED_MS
 }
 
 async function probe(heard: number): Promise<boolean> {

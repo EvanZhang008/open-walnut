@@ -35,7 +35,7 @@ import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import { noteLinesTaken } from '../providers/lines-taken-since.js';
 import {
-  fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, PERSON_STOP_REASON, STOP_PARKED_REASON,
+  discardedByPerson, fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, PERSON_STOP_REASON, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
 } from './relay-fates.js';
 import { parkRow } from './queue-held-spans.js';
@@ -223,10 +223,11 @@ export async function enqueueMessage(
     if (opts?.onceById && opts.id && fateOf(s, opts.id) === 'taken' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
-    // A row a person removed before it ran, or a trigger fire's Walnut set aside unrun: a replay of it is not
-    // queued again. A phone's words reach a host's queue by two roads (the companion, and the Mac once it
-    // wakes): the later copy must not bring back what he gave up.
-    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) || isPhoneMessageId(opts.id)) && fateOf(s, opts.id) === 'removed' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
+    // A trigger fire's row a person removed, or Walnut set aside unrun, before it ran, and any row a person
+    // discarded: a replay of it is not queued again. Words reach a host's queue by two roads (the companion,
+    // and the Mac once it wakes): the later copy must not bring back what he gave up. A row a Stop or a
+    // failed start took out is not given up: its Retry queues it again.
+    if (opts?.onceById && opts.id && (isTriggerFireMessageId(opts.id) ? fateOf(s, opts.id) === 'removed' : discardedByPerson(s, opts.id)) && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
     // A phone message the companion relayed, a row taken once: its fate is written with its row.
@@ -1260,7 +1261,7 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
     // A relayed phone message a person removed: the companion is told so, never
     // "delivered", and never "not received" either (gate r3, M6: a row an older
     // Mac took carries no fate, and "not received" let the companion run it).
-    if (fateOf(s, messageId) || isPhoneMessageId(messageId)) setFate(s, messageId, 'removed');
+    if (fateOf(s, messageId) || isPhoneMessageId(messageId)) setFate(s, messageId, 'removed', Date.now(), opts?.discarded ? 'discarded' : undefined);
     return true;
   }, false, true);
   if (deleted && keep && !keptEarly) await keepSwitchContext(sessionId, keep);

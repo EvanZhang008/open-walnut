@@ -24,7 +24,7 @@ const KNOWN: Record<string, { count: number; why: string }> = {
     count: 1, why: 'an earlier try of the same id is still out: it settles in seconds and the retry reads its outcome',
   },
   "sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)": {
-    count: 4, why: 'the companion could not write its own record of the send (a disk error): it holds nothing',
+    count: 6, why: 'the companion could not write its own record of the send (a disk error): it holds nothing',
   },
   "sendError(ctx.res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)": {
     count: 1, why: 'the hold itself could not be stored',

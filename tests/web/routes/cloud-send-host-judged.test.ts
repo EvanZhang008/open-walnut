@@ -45,6 +45,7 @@ vi.mock('../../../src/core/session-projection.js', async (orig) => ({
 vi.mock('../../../src/core/session-channel/companion-host-ops.js', async (orig) => ({
   ...(await orig<object>()),
   hostRoute: async () => k.route,
+  hostForSend: async () => (k.route.kind === 'operated' ? k.route.t : null),
   // The same answer for a caller that asks only whether the host operates it.
   hostOperated: async () => (k.route.kind === 'operated' ? k.route.t : null),
   sendViaHost: async (_t: unknown, o: { text: string; messageId: string; images?: unknown[] }) => {

@@ -387,6 +387,18 @@ async function cloudSendOnce(
     if (raced !== 'deadline' && 'takenBy' in raced) {
       // Out to a Mac asleep: whatever it does with it later, the host's queue holds the id already.
       void relayPromise.catch(() => {})
+      // An earlier try's relay may have reached a Mac that was up since (he may have given it up there): held for its word.
+      const { macSaysOfSend } = await import('../../core/send-direct-gate.js')
+      const said = relayedBefore ? await macSaysOfSend({ sessionId, messageId }) : 'free'
+      if (said !== 'free' && said !== 'unreachable') {
+        if (!(await holdIt('the Mac has a word on it'))) {
+          sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)
+          return
+        }
+        res.status(202).json(await held())
+        void drainBankedSends()
+        return
+      }
       const a = await queueOnHost(raced.takenBy as OperatedSession, { sessionId, text, images: [], messageId, answerBy: order.answerBy, acceptedAt, ...heard })
       if (a.status !== 202 && await holdIt('the Mac is silent and its host did not take it yet')) {
         await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
@@ -507,7 +519,12 @@ async function cloudSendOnce(
       // The Mac may be up, only its link to the host down: what it holds or ended is the sweep's to settle.
       const { macSaysOfSend } = await import('../../core/send-direct-gate.js')
       const said = await macSaysOfSend({ sessionId, messageId })
-      if (said !== 'free' && said !== 'unreachable' && await holdIt('the Mac has a word on it', { provablyUnsent: !relayedBefore, macLinkDown: true })) {
+      if (said !== 'free' && said !== 'unreachable') {
+        // Never on to the host past that word, stored here or not.
+        if (!(await holdIt('the Mac has a word on it', { provablyUnsent: !relayedBefore, macLinkDown: true }))) {
+          sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)
+          return
+        }
         res.status(202).json(await held())
         void drainBankedSends()
         return
@@ -578,6 +595,8 @@ async function sendThroughHost(
   if (order.behind || await queue.sessionHasBankedSend(sessionId)) return false
   // A direct delivery of it may have run (send-direct-gate.ts): sending it again could run it twice.
   if (prior === 'direct-intent') { sendError(res, 409, 'delivery_unknown', queue.unknownFateMessage('the session\'s host')); return true }
+  // Relayed before, and the Mac up since: he may have given it up there. Held for the Mac's word (the sweep asks).
+  if (prior === 'maybe-relayed' && !['free', 'unreachable'].includes(await (await import('../../core/send-direct-gate.js')).macSaysOfSend({ sessionId, messageId }))) return false
   const a = await queueOnHost(route.t, { sessionId, text, images, messageId, answerBy: order.answerBy, ...sent })
   res.status(a.status).json(a.body)
   return true
@@ -589,9 +608,9 @@ async function hostWhileMacSleeps(sessionId: string, over: () => boolean): Promi
   const never = new Promise<never>(() => {})
   if (over()) return never
   try {
-    const { hostRoute } = await import('../../core/session-channel/companion-host-ops.js')
-    const route = await hostRoute(sessionId)
-    return route.kind === 'operated' && !over() ? { takenBy: route.t } : never
+    const { hostForSend } = await import('../../core/session-channel/companion-host-ops.js')
+    const t = await hostForSend(sessionId)
+    return t && !over() ? { takenBy: t } : never
   } catch { return never }
 }
 

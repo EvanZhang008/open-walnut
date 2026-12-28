@@ -4832,6 +4832,12 @@ export class DaemonConnection {
     framed: { threadId?: unknown; person?: unknown; threadRe?: unknown; threadReAt?: unknown; threadReplies?: unknown; threadReply?: unknown; threadAsk?: unknown; threadPick?: unknown; sentFrom?: unknown; sentAt?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
+    // A frame this Mac slept on for longer than a fate is kept: whether its words ran or were given up
+    // meanwhile is forgotten everywhere, and the companion told him by then. Never run on a guess.
+    if (typeof framed.sentAt === 'number' && Date.now() - framed.sentAt > (await import('../core/relay-fates.js')).FATE_HORIZON_MS) {
+      log.session.warn('DaemonConnection: message relay refused (older than a day)', { host: this.hostKey, relayId, sessionId, messageId })
+      return { relayId, error: 'it waited more than a day', errorKind: 'send_expired' }
+    }
     const fate = await (await mobileRelayLedger()).relayFate(messageId)
     if (fate === 'withdrawn' || fate === 'fenced') {
       // The companion asked for this id back (or about it before any relay of

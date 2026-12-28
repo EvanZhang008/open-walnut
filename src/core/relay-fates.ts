@@ -24,7 +24,8 @@
  */
 
 export type RelayFate = 'taken' | 'removed' | 'withdrawn' | 'fenced';
-export type RelayFates = Record<string, [RelayFate, number]>;
+/** What became of an id and when; a third entry marks a 'removed' one a person gave up themselves (their Discard). */
+export type RelayFates = Record<string, [RelayFate, number] | [RelayFate, number, 'discarded']>;
 
 /**
  * The companion's answer for one message (mobile-relay-ledger.ts):
@@ -119,11 +120,16 @@ export function fateOf(s: FateStore, id: string, now = Date.now()): RelayFate | 
   return entry[0];
 }
 
+/** A person gave up this message before it ran: no later copy of it, whichever way it comes, may run. */
+export function discardedByPerson(s: FateStore, id: string, now = Date.now()): boolean {
+  return fateOf(s, id, now) === 'removed' && s.relay?.[id]?.[2] === 'discarded';
+}
+
 /** Record a fate (newest last, so the oldest is dropped first). */
-export function setFate(s: FateStore, id: string, fate: RelayFate, now = Date.now()): void {
+export function setFate(s: FateStore, id: string, fate: RelayFate, now = Date.now(), by?: 'discarded'): void {
   const relay = (s.relay ??= {});
   delete relay[id];
-  relay[id] = [fate, now];
+  relay[id] = by ? [fate, now, by] : [fate, now];
   pruneFates(s, now);
 }
 

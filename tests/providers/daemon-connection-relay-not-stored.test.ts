@@ -119,6 +119,18 @@ describe('a relayed message the Mac could not store (r4c F2)', () => {
     expect(await onDisk()).toEqual([mid])
   })
 
+  it('a frame it slept on for more than a day is refused: by then nobody knows whether its words ran or were given up', async () => {
+    const { conn, sent } = makeConn()
+    const at = (relayId: number, messageId: string, hours: number) =>
+      (conn as unknown as { handleMessageRequest: (e: Record<string, unknown>) => Promise<void> })
+        .handleMessageRequest({ ev: 'message-request', relayId, sessionId: SID, message: 'from the phone', messageId, person: true, sentAt: Date.now() - hours * 3_600_000 })
+    await at(1, 'qm-mobile-old-1', 25)
+    expect(sent[0]).toMatchObject({ relayId: 1, errorKind: 'send_expired' })
+    await at(2, 'qm-mobile-old-2', 9)
+    expect(sent[1]).toMatchObject({ relayId: 2, result: { messageId: 'qm-mobile-old-2' } })
+    expect(await onDisk()).toEqual(['qm-mobile-old-2'])
+  })
+
   // 2026-11-23, the user: a message is never lost, a restart or crash included. A row kept only
   // in memory for a later flush was lost by a crash in that window, its sender told "queued".
   it('a message that was not relayed goes to the spool when the queue cannot be written: on disk, never only in memory', async () => {

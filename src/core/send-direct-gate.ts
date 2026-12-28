@@ -23,7 +23,7 @@
  */
 
 import { log } from '../logging/index.js';
-import { markSendOutcome } from './send-outcomes.js';
+import { markSendOutcome, readSendOutcome } from './send-outcomes.js';
 import { confirmSessionRelays, unconfirmedSessionRelays } from './send-relay-index.js';
 
 /** Asking the Mac whether its queue holds a message (one control relay over the Mac's own bridge). */
@@ -92,13 +92,18 @@ export async function askMacToWithdraw(
 }
 
 /**
- * The Mac's word on a send about to go to its host's own queue instead: asked only while the Mac
- * answers (leader/mac-heard.ts), so a Mac asleep costs nothing and one that is up, its link to the
- * host down, still says that he removed the message there or that an earlier one waits.
+ * The Mac's word on a send about to go to its host's own queue instead. A Mac that answers is asked:
+ * it says that he removed the message there, or that an earlier one waits. One that does not answer
+ * costs nothing when it slept since the relay went out (nobody acted on it there); when it was up
+ * since, he may have given the message up there, so the send waits for its word ('hold').
  */
 export async function macSaysOfSend(op: { opId?: string; sessionId: string; messageId: string }, timeoutMs = 3_000): Promise<MacVerdict> {
-  const { macAnswersNow } = await import('./leader/mac-heard.js');
-  return await macAnswersNow() ? askMacToWithdraw(op, timeoutMs) : 'unreachable';
+  const { macAnswersNow, macUpSince } = await import('./leader/mac-heard.js');
+  const said = await macAnswersNow() ? await askMacToWithdraw(op, timeoutMs) : 'unreachable';
+  if (said !== 'unreachable') return said;
+  const prior = await readSendOutcome(op.sessionId, op.messageId);
+  if (prior?.state !== 'maybe-relayed') return said;
+  return await macUpSince(Date.parse(prior.relayedAt ?? prior.at)) ? 'hold' : said;
 }
 
 /**

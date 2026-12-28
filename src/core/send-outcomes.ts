@@ -85,6 +85,8 @@ export interface SendOutcome {
   prev?: SendOutcomeState;
   /** maybe-relayed written right before a relay went out (markRelayIntent), not after an answer was lost. */
   relayIntent?: boolean;
+  /** When its first relay went out (kept through every later state that is not final). */
+  relayedAt?: string;
   /** direct-intent: its marker rides inside the delivery (send-markers-v1), so no marker proves it never ran. */
   ordered?: boolean;
 }
@@ -102,12 +104,15 @@ export async function markSendOutcome(
 ): Promise<void> {
   if (!CLOUD_MODE) return;
   try {
+    let relayedAt: string | undefined;
     if (!isFinalOutcome(state)) {
       const prior = await readSendOutcome(sessionId, messageId);
       if (prior && isFinalOutcome(prior.state)) return;
+      relayedAt = prior?.relayedAt ?? (state === 'maybe-relayed' ? new Date().toISOString() : undefined);
     }
     await writeJsonFile(outcomeFile(sessionId, messageId), {
       sessionId, messageId, state, at: new Date().toISOString(),
+      ...(relayedAt ? { relayedAt } : {}),
       ...(detail.code ? { code: detail.code } : {}),
       ...(detail.message ? { message: detail.message } : {}),
       ...(detail.prev ? { prev: detail.prev } : {}),
@@ -153,6 +158,8 @@ export async function markRelayIntent(sessionId: string, messageId: string): Pro
   const prev: SendOutcomeState | undefined = prior?.relayIntent ? 'maybe-relayed' : prior?.state;
   await writeJsonFile(outcomeFile(sessionId, messageId), {
     sessionId, messageId, state: 'maybe-relayed', relayIntent: true, at: new Date().toISOString(),
+    // Of this attempt, unless an earlier one may have arrived.
+    relayedAt: (prior?.state === 'maybe-relayed' && prior.relayedAt) || new Date().toISOString(),
     ...(prev ? { prev } : {}),
   }, { durable: true });
   const { noteSessionRelay } = await import('./send-relay-index.js');
@@ -171,6 +178,7 @@ export async function clearRelayIntent(sessionId: string, messageId: string): Pr
     if (current.prev) {
       await writeJsonFile(outcomeFile(sessionId, messageId), {
         sessionId, messageId, state: current.prev, at: new Date().toISOString(),
+        ...(current.prev === 'maybe-relayed' && current.relayedAt ? { relayedAt: current.relayedAt } : {}),
       }, { durable: true });
     } else {
       await fsp.rm(outcomeFile(sessionId, messageId), { force: true });
@@ -216,6 +224,7 @@ export async function readSendOutcome(sessionId: string, messageId: string): Pro
       ...(typeof saved.message === 'string' ? { message: saved.message } : {}),
       ...(typeof saved.prev === 'string' && OUTCOME_STATES.has(saved.prev) ? { prev: saved.prev as SendOutcomeState } : {}),
       ...(saved.relayIntent === true ? { relayIntent: true } : {}),
+      ...(typeof (saved as { relayedAt?: unknown }).relayedAt === 'string' ? { relayedAt: (saved as { relayedAt: string }).relayedAt } : {}),
       ...((saved as { ordered?: unknown }).ordered === true ? { ordered: true } : {}),
     };
   } catch {

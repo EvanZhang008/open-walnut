@@ -15,6 +15,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-send-just
 const k = vi.hoisted(() => ({
   /** When the Mac's bridge last brought anything; `awake` answers a ping. */
   heardAt: 0, awake: true,
+  /** Its bridge is up (a blip or a restart drops it). */
+  linked: true,
   /** What the host's relay to the Mac answers ('never': the Mac was handed it and sleeps). */
   relay: 'never' as 'never' | Record<string, unknown>,
   relayed: [] as string[], other: [] as string[],
@@ -33,7 +35,7 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
     k.other.push(cmd)
     return { ok: false, error: 'not in this test' }
   },
-  bridgeForHost: () => ({ connected: true }), bridgeLastInbound: () => k.heardAt, bridgeHasCapability: () => true, bridgeHosts: () => [],
+  bridgeForHost: () => ({ connected: k.linked }), bridgeLastInbound: () => (k.linked ? k.heardAt : null), bridgeHeardAt: () => k.heardAt, bridgeHasCapability: () => true, bridgeHosts: () => [],
   bridgeAttachSession: async () => {}, bridgeDetachSession: () => {}, attachBridge: () => {}, closeAllBridges: () => {}, setMobileEventHandler: () => {},
   addPrimaryBridgeConnectedHandler: () => () => {}, addBridgeConnectedHandler: () => () => {},
 }))
@@ -52,6 +54,8 @@ vi.mock('../../../src/core/leader/backup-leader.js', async (orig) => ({
 import express from 'express'
 import request from 'supertest'
 import { WALNUT_HOME } from '../../../src/constants.js'
+import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js'
+import { sessionExtrasV1Router } from '../../../src/web/routes/session-extras-v1.js'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
 import { hostRoute, macAway } from '../../../src/core/session-channel/companion-host-ops.js'
@@ -62,17 +66,30 @@ import { enqueueSessionSend, flushSendQueue, listBankedSends, markSendOutcome, r
 const app = express()
 app.use(express.json())
 app.use('/api/v1', sessionStreamV1Router)
+app.use('/api/v1', sessionLifecycleV1Router)
+app.use('/api/v1', sessionExtrasV1Router)
 const send = (text: string, messageId: string) => request(app).post(`/api/v1/sessions/${SID}/messages`).send({ text, messageId })
 
 /** The host's end of the listener link: its queue takes an id once. */
 const queue: string[] = []
+/** The other calls it got, as path and member; and what it answers a send with when it refuses. */
+const hostCalls: string[] = []
+let hostSays: null | { status: number; body: unknown } = null
 async function linkHost(): Promise<void> {
   const h = attachHostListener('devbox', 'ab'.repeat(16), {
     send: (text: string) => {
       const f = JSON.parse(text) as { id?: unknown; path?: string; body?: { queued?: Array<{ id: string }> } } & Record<string, unknown>
-      if (f.path !== '/host-api/sessions/send') return
+      const reply = (status: number, body: unknown) => setImmediate(() => h.onText(JSON.stringify({ ch: 'door', op: 'reply', id: f.id, status, body })))
+      if (f.path !== '/host-api/sessions/send') {
+        const member = (f.body as { member?: string } | undefined)?.member
+        if (!f.path) return
+        hostCalls.push(member ?? f.path)
+        reply(200, { ok: true, value: member === 'changeSessionModeOf' ? { mode: 'plan' } : member === 'discardQueuedRow' || member === 'resolvePermissionRequest' ? true : member === 'terminateSession' ? { status: 'stopped' } : {} })
+        return
+      }
+      if (hostSays) { reply(hostSays.status, hostSays.body); return }
       for (const q of f.body?.queued ?? []) if (!queue.includes(q.id)) queue.push(q.id)
-      setImmediate(() => h.onText(JSON.stringify({ ch: 'door', op: 'reply', id: f.id, status: 200, body: { ok: true } })))
+      reply(200, { ok: true })
     },
     close: () => {},
   })
@@ -86,7 +103,7 @@ beforeEach(async () => {
   _resetCompanionListenerForTesting()
   _resetMacHeardForTesting(50)
   queue.length = 0; k.relayed.length = 0; k.other.length = 0; k.asked.length = 0; k.withdraw = 'not-received'; k.onRelay = null
-  k.awake = true; k.relay = 'never'
+  k.awake = true; k.linked = true; k.relay = 'never'; hostSays = null; hostCalls.length = 0
   k.heardAt = Date.now() - 10_000
   await linkHost()
 })
@@ -186,4 +203,59 @@ describe('words held here from before', () => {
     expect(queue).toEqual(['qm-mobile-h3'])
     expect(await listBankedSends()).toEqual([])
   }, 20_000)
+})
+
+describe('what he gave up on the Mac', () => {
+  it('relayed to a Mac that was up for a while after, then asleep: it waits for the Mac\'s word, and goes nowhere when he removed it', async () => {
+    await enqueueSessionSend(SID, 'devbox', 'first', 'qm-mobile-g1', null, { acceptedAt: Date.now() - 60_000 })
+    await markSendOutcome(SID, 'qm-mobile-g1', 'maybe-relayed')
+    k.heardAt = Date.now() + 10_000
+    k.awake = false
+    _resetMacHeardForTesting(50)
+    // Asleep now: linked, and no answer to the ping.
+    vi.spyOn(Date, 'now').mockReturnValue(k.heardAt + 5_000)
+    try {
+      await flushOnce()
+      expect(queue, 'he may have removed it on the Mac: held').toEqual([])
+      expect((await listBankedSends()).map((op) => op.messageId)).toEqual(['qm-mobile-g1'])
+      k.awake = true
+      k.heardAt = Date.now()
+      k.withdraw = 'removed'
+      k.relay = { ok: false, error: 'session.message: no primary server connected' }
+      await flushOnce()
+    } finally { vi.restoreAllMocks() }
+    expect(queue).toEqual([])
+    expect(await listBankedSends()).toEqual([])
+  }, 20_000)
+
+  it('a final no from its host is told, and the next message goes on', async () => {
+    k.awake = false
+    await enqueueSessionSend(SID, 'devbox', 'first', 'qm-mobile-r1', null, { acceptedAt: Date.now() - 5_000, provablyUnsent: true })
+    hostSays = { status: 409, body: { ok: false, error: 'the session is archived', code: 'archived' } }
+    await flushOnce()
+    expect(await listBankedSends()).toEqual([])
+    expect((await readSendOutcome(SID, 'qm-mobile-r1'))).toMatchObject({ state: 'not-sent', code: 'archived' })
+  }, 20_000)
+})
+
+describe('his other operations while the Mac does not answer', () => {
+  const ops: Array<[string, () => request.Test, string]> = [
+    ['stop the turn', () => request(app).post(`/api/v1/sessions/${SID}/interrupt`).send({}), '/host-api/sessions/interrupt'],
+    ['stop the session', () => request(app).post(`/api/v1/sessions/${SID}/terminate`).send({}), 'terminateSession'],
+    ['change the mode', () => request(app).post(`/api/v1/sessions/${SID}/controls`).send({ id: 'mode', value: 'plan' }), 'changeSessionModeOf'],
+    ['answer a prompt', () => request(app).post(`/api/v1/sessions/${SID}/permission`).send({ requestId: 'perm-1', allow: true }), 'resolvePermissionRequest'],
+    ['discard a waiting message', () => request(app).delete(`/api/v1/sessions/${SID}/queue/qm-mobile-w1`), 'discardQueuedRow'],
+  ]
+  it.each(ops)('%s: the host does it once while the Mac sleeps, and the Mac is not asked', async (_what, act, call) => {
+    k.awake = false
+    const r = await act()
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(hostCalls.filter((c) => c === call)).toHaveLength(1)
+    expect(k.other).toEqual([])
+  })
+  it.each(ops)('%s: a blip of the Mac\'s bridge leaves it the Mac\'s, and the host is not asked', async (_what, act, call) => {
+    k.linked = false
+    await act()
+    expect(hostCalls.filter((c) => c === call)).toEqual([])
+  })
 })

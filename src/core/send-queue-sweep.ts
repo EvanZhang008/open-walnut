@@ -177,9 +177,8 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       continue;
     }
     // The session's own host takes it now (it runs the session, and the Mac does not answer).
-    const { hostRoute } = await import('./session-channel/companion-host-ops.js');
-    const route = await hostRoute(op.sessionId);
-    const viaHost = route.kind === 'operated' ? route.t : null;
+    const { hostForSend } = await import('./session-channel/companion-host-ops.js');
+    const viaHost = await hostForSend(op.sessionId);
     // What holds the host's other rows (a relay the Mac never answers) is not in this one's way.
     if (!viaHost && heldHosts.has(op.host)) { heldSessions.add(op.sessionId); continue; }
     // The route's own relay of it is still out: never a second one beside it. The host's queue is
@@ -456,6 +455,13 @@ async function deliverBankedThroughHost(
   if (said !== 'free' && said !== 'unreachable') return settleByMac(op, file, said);
   const { sendViaHost } = await import('./session-channel/companion-host-ops.js');
   const a = await sendViaHost(t, { text: op.message, messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
+  // The host's final no to words no other road carries: told, so nothing behind it waits on them.
+  if (a.status >= 400 && a.status < 500 && !a.maybeTaken && op.provablyUnsent === true) {
+    const e = (a.body.error ?? {}) as { code?: unknown; message?: unknown };
+    const why = typeof e.message === 'string' ? e.message : `its host answered ${a.status}`;
+    await settleUnsendable(op, file, typeof e.code === 'string' ? e.code : 'send_refused', `Not sent: ${op.hostName ?? op.host} refused it (${why}).`, why);
+    return 'dropped';
+  }
   if (a.status !== 202) {
     if (a.maybeTaken) await markRowMaybeRelayed(op);
     log.session.info('send-queue: the host did not take a held send into its queue; it stays held', {

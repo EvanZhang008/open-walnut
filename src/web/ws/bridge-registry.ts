@@ -913,6 +913,7 @@ function dropBridge(conn: BridgeConn, reason: string): void {
   const wasRegistered = bridges.get(conn.hostAlias) === conn
   if (wasRegistered) {
     bridges.delete(conn.hostAlias)
+    heardBefore.set(conn.hostAlias, conn.lastInbound)
     // Stamp the loss for lastBridgeLossAt(). A 'replaced' drop stamps too and is
     // cleared by the registration that replaced it a moment later, so a redial
     // never reads as an outage.
@@ -953,6 +954,13 @@ export function bridgeHasCapability(hostAlias: string, cap: string): boolean {
 /** When the host's bridge last sent a frame (ms epoch), or null with no bridge (core/link/bridge-link.ts heard()). */
 export function bridgeLastInbound(hostAlias: string): number | null {
   return bridges.get(hostAlias)?.lastInbound ?? null
+}
+
+/** Each host's last inbound byte on the bridge it lost: one number per host. */
+const heardBefore = new Map<string, number>()
+/** When anything last came from this host's bridge, the live one or the one it lost. Null: not since this server started. */
+export function bridgeHeardAt(hostAlias: string): number | null {
+  return bridgeLastInbound(hostAlias) ?? heardBefore.get(hostAlias) ?? null
 }
 
 /** A byte stream to `to` through the host's daemon (its bridge socket); rejects when the host has no bridge. */

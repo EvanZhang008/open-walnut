@@ -43,7 +43,7 @@ import { listenerLinked, callListenedHost, ListenerNotLinked, standingRow, stand
 import { hostJudgedAlias, hostUnreachableSentence } from './host-judged-direct.js'
 import { LEADER_HEARTBEAT_MS } from '../leader/protocol.js'
 import { primarySuspect } from '../leader/primary-answers.js'
-import { macAnswersNow } from '../leader/mac-heard.js'
+import { macNow } from '../leader/mac-heard.js'
 import { callArgsOut } from './host-calls.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
@@ -53,9 +53,7 @@ import type { StoppedBy } from '../sessions/person-stop.js'
 const MAC_ALIAS = '__local__'
 /**
  * How long the Mac's own bridge may be gone (counted from its last heartbeat) before the Mac reads
- * as away: a bridge blip or a deploy's restart does not hand over what the companion then does as the
- * one in charge (review L4). An operation of a session its host runs itself does go to that host in a
- * blip (hostRoute): the host is the one that carries it out either way, once. A restart the
+ * as away: a bridge blip or a deploy's restart does not flip the paths (review L4). A restart the
  * Mac announced (its heartbeat's restartingMs) holds it longer, to that window's end.
  */
 export const MAC_BLIP_MS = 15_000
@@ -154,6 +152,17 @@ export async function hostTakesNow(sid: string): Promise<OperatedSession | null>
 }
 
 /**
+ * The host that takes a send of `sid` a relay to the Mac did not deliver: as hostRoute, and in a blip
+ * of the Mac's bridge too, since the host's queue takes the id once whichever road brings it. Null:
+ * the Mac answers, or no host takes it.
+ */
+export async function hostForSend(sid: string): Promise<OperatedSession | null> {
+  const route = await hostRoute(sid)
+  if (route.kind === 'operated') return route.t
+  return route.kind === 'none' && await macNow() !== 'answers' ? hostTakesNow(sid) : null
+}
+
+/**
  * Where an operation of `sid` goes: `none` (not a host's own, or the Mac answers: today's path),
  * `operated` (through the host's link), or `refuse` (a host's own, the Mac away, and its link down
  * or sessions off here). A host-judged session never takes the daemon's direct path (review M2).
@@ -164,7 +173,8 @@ export async function hostRoute(sid: string): Promise<HostRoute> {
   const alias = await hostJudgedAlias(sid)
   if (!alias) return { kind: 'none' }
   if (!(await macAway())) {
-    if (await macAnswersNow()) return { kind: 'none' }
+    // Its bridge gone is no sleep yet: a blip or a restart does not flip the paths (MAC_BLIP_MS, review L4).
+    if (await macNow() !== 'silent') return { kind: 'none' }
     const t = await hostTakesNow(sid)
     return t ? { kind: 'operated', t } : { kind: 'none' }
   }
