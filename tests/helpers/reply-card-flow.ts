@@ -56,6 +56,11 @@ export const flow = {
  */
 export const SHORT_SETTLE_MS = 1_000
 let flowSettleMs = STATUS_SETTLE_MS
+/** The settle time from now on, for a file only some of whose cases may take SHORT_SETTLE_MS. */
+export function settleAfter(ms: number = STATUS_SETTLE_MS): void {
+  flowSettleMs = ms
+  _setStatusSettleForTesting(ms)
+}
 
 /** The questions questionAfter gave to a test already. */
 const handedOut = new WeakSet<Asked>()
@@ -66,8 +71,7 @@ let seq = 0
 /** `task`: the chat's task made on the started server (its base URL), as the walk needs it (a project's lead, a task below it); a plain task of the project by default. */
 export async function startFlow(opts: { sid: string; title: string; project: string; task?: (base: string) => Promise<string>; settleMs?: number }): Promise<void> {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
-  flowSettleMs = opts.settleMs ?? STATUS_SETTLE_MS
-  _setStatusSettleForTesting(flowSettleMs)
+  settleAfter(opts.settleMs)
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   vi.spyOn(sessionRunner as unknown as { processNext(sessionId: string, mode?: string): Promise<void> }, 'processNext').mockResolvedValue(undefined)
   const server = await startServer({ port: 0, dev: true })

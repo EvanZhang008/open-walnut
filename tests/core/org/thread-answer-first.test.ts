@@ -141,16 +141,19 @@ describe('the same decision in another place, while his reply has no answer', ()
     return mine ? file : { ...file, threads: file.threads.map(({ opener: _o, ...t }) => t as typeof file.threads[number]) }
   }
 
-  it('the task\'s own question of it is not put to him, by its id; answered, it may be; one in the same words under another id is put to him', () => {
+  it('the task\'s own question of it is not put to him, by its id or in exactly its words with its choices; answered, it may be; one only alike is put to him', () => {
     const D = 'ask-draft5', report = { id: D, ask: ASK, options: OPTIONS.map((o) => o.label) }
     const holding = (answered: boolean) => card(answered).threads.map((t) => ({ ...t, askId: D }))
     const open = holding(false)
     expect(endedUnanswered(open[0]!)).toBe(true)
     expect(needsThreadOf(open, report)?.id).toBe(open[0]!.id)
     expect(needsThreadOf(open, { ...report, ask: 'Which of the drafts goes to the neighbour?' })?.id, 'in other words, by the id').toBe(open[0]!.id)
-    // Only words say these are that decision: he sees them (2026-12-28).
-    expect(needsThreadOf(open, { ask: ASK, options: report.options })).toBeNull()
-    expect(needsThreadOf(open, { ...report, id: 'ask-0ther5' })).toBeNull()
+    // The very same words with the same choices are that decision, whatever id the report gave them; one word or one choice else is another, and he sees it (2026-12-28).
+    expect(needsThreadOf(open, { ask: ASK, options: report.options })?.id).toBe(open[0]!.id)
+    expect(needsThreadOf(open, { ...report, id: 'ask-0ther5' })?.id).toBe(open[0]!.id)
+    expect(needsThreadOf(open, { ask: `${ASK} Please.`, options: report.options })).toBeNull()
+    expect(needsThreadOf(open, { ask: ASK, options: report.options.slice(1) })).toBeNull()
+    expect(needsThreadOf(open, { ask: ASK })).toBeNull()
     expect(needsThreadOf(holding(true), report)).toBeNull()
     expect(endedPart(endedOnThreads({ threads_on: true }, open))).toContain(`"${ASK}"`)
     expect(endedPart(endedOnThreads({ threads_on: true }, card(true).threads))).toBe('')

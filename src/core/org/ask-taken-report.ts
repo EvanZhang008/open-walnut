@@ -12,9 +12,9 @@
  */
 import type { StatusReport } from '../user-status.js';
 import { ASK_FIELDS, besideQuestion, workReportOf } from '../turn-said.js';
-import { memoryOf, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, memoryOf, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread } from './threads-model.js';
-import { holdsDecisionId, shownAskId } from './ask-id-words.js';
+import { certainAskId, holdsDecisionId, shownAskId } from './ask-id-words.js';
 
 /**
  * The most decisions a task's report keeps taken at once. A take past it is refused (takenFull): the
@@ -169,6 +169,19 @@ export function stampedAsCardHolds(stamped: StatusReport, card: Pick<OrgThread, 
   const id = shownAskId(card);
   if (!id || !holdsDecisionId(card, declared) || stamped.ask_id === id) return stamped;
   return { ...stamped, ask_id: id, ask_said: true };
+}
+
+/**
+ * The ask a card takes because it asks it word for word, under the id that card holds for certain: one decision has one id at
+ * both, so his answer to it on the card is his answer to the report's (2026-12-28: each kept its own, he pressed Yes, and a turn
+ * that had not read it asked the same words again under a third). What the report's own id was counted by (its revision, what
+ * was new) stays behind with it. Unchanged when the card holds none for certain. Pure.
+ */
+export function underCardsId(stamped: StatusReport, card: Pick<OrgThread, 'askId' | 'askIdByWords'>): StatusReport {
+  const id = certainAskId(card);
+  if (!isDecisionId(id) || stamped.ask_id === id) return stamped;
+  const { ask_rev: _rev, ask_new: _new, ask_legacy_key: _legacy, ask_said: _said, ...rest } = stamped;
+  return { ...rest, ask_id: id };
 }
 
 /** `next` (the report asking nothing of its own) remembering the ask of `was` that card `thread` took, beside the ones `was` kept (the same decision taken again replaces its older take). Pure. */

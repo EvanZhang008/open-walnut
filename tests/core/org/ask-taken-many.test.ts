@@ -96,6 +96,10 @@ describe('the stored shape', () => {
 describe('his word is judged per decision', () => {
   const leftNeeds = () => [leekCard({ state: 'pending' }), compostCard({ state: 'pending' })]
 
+  const BEDS = [{ id: 'o1', label: 'South bed' }, { id: 'o2', label: 'East bed' }]
+  /** A later card of the task that asks in A's words under an id of its own, which he answered at :40. */
+  const again = (over: Partial<OrgThread>) => card('th-1eek5b01', LEEKS, 'ask-0wn1d1', { state: 'working', title: 'Leeks again', ask: LEEKS, options: BEDS, needsAt: T(30), messages: [his('tm-l1', T(40), 'South bed')], ...over } as Partial<OrgThread>)
+
   it('his answer on B\'s card never settles A; on A\'s card it does', () => {
     const onB = [leekCard({ state: 'pending' }), compostCard({ state: 'working', messages: [his('tm-b1', T(30), 'Two bags now', 'ask-c0mp0st')] })]
     expect(takenAskHeld(taskOf(two), onB, A)).toBeNull()
@@ -131,17 +135,29 @@ describe('his word is judged per decision', () => {
     expect(inputAnswers(takenAsksOf(oneTaken)[0]!, T(50), oneTaken.at)).toBe(true)
   })
 
-  it('a card that asks in A\'s words, or in words like them, is another decision: his word there leaves A; one holding A\'s id settles it', () => {
-    // By the id a card holds for certain alone (ask-taken.ts cardsOf, 2026-12-28): ids by likeness and words, equal ones too, join nothing.
+  it('a card that asks in words like A\'s is another decision: his word there leaves A; one holding A\'s id settles it', () => {
+    // By the id a card holds for certain, or the very same words (ask-taken.ts cardsOf, 2026-12-28): an id by likeness, and likeness, join nothing.
     const REWORDED = 'In which bed should the leeks go, the south bed or the east bed?'
-    const BEDS = [{ id: 'o1', label: 'South bed' }, { id: 'o2', label: 'East bed' }]
     expect(sameTaskDecision({ ask: REWORDED, options: ['South bed', 'East bed'] }, takenWords(A))).toBe(true)
-    const alike = (over: Partial<OrgThread>) => [...leftNeeds(), request({ id: 'th-1eek5b01', title: 'Leeks again', ask: REWORDED, options: BEDS, messages: [his('tm-l1', T(30), 'South bed')], ...over } as Partial<OrgThread>)]
+    const alike = (over: Partial<OrgThread>) => [...leftNeeds(), again({ ask: REWORDED, ...over })]
     expect(takenAskHeld(taskOf(two), alike({}), A)).toBeNull()
     expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5', askIdByWords: 'apart:ask-1eek5' }), A)).toBeNull()
     expect(takenAskHeld(taskOf(two), alike({ askId: 'ask-1eek5' }), A)).toBe('his_word')
-    expect(takenAskHeld(taskOf(two), alike({ ask: LEEKS }), A)).toBeNull()
-    expect(takenAskHeld(taskOf(two), alike({ ask: LEEKS, askId: 'ask-0wn1d1' }), A)).toBeNull()
+  })
+
+  it('A\'s card stopped asking unanswered and one new card asks A in the same words: it carries A while it asks, and his answer there settles A', () => {
+    const asks = again({ state: 'needs', messages: [] })
+    expect(takenAskHeld(taskOf(two), [...leftNeeds(), asks], A)).toBe('carried')
+    expect(takenAskHeld(taskOf(two), [...leftNeeds(), again({})], A), 'its choices still on it').toBe('his_word')
+    // As the store files his press: the choices leave the card, and his message keeps them.
+    const pressed = { ...(his('tm-l2', T(40), 'South bed') as object), took: { ask: LEEKS, options: BEDS, askId: 'ask-0wn1d1', needsAt: T(30) } } as never
+    expect(takenAskHeld(taskOf(two), [...leftNeeds(), again({ options: undefined, messages: [pressed] })], A), 'its choices taken by his press').toBe('his_word')
+    expect(takenAskHeld(taskOf(two), [...leftNeeds(), again({ options: BEDS.slice(0, 1) })], A), 'other choices').toBeNull()
+  })
+
+  it('two cards ask A\'s words, or one that asked them before A\'s card took it: nothing says his answer there is to A, and A is asked again', () => {
+    expect(takenAskHeld(taskOf(two), [...leftNeeds(), again({}), again({ id: 'th-1eek5b02', askId: 'ask-0wn1d2', messages: [] })], A)).toBeNull()
+    expect(takenAskHeld(taskOf(two), [...leftNeeds(), again({ needsAt: T(4) })], A)).toBeNull()
   })
 
   it('a card still asking carries its own decision only', () => {

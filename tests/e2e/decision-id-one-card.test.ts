@@ -20,11 +20,12 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { getTask } from '../../src/core/task-manager.js'
 import { patchThread, readThreads } from '../../src/core/org/threads-store.js'
+import { askTakenOf } from '../../src/core/org/ask-taken-report.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { boxWire } from '../../src/core/org/box-ref.js'
 import { repickOn, type RepickThread } from '../../src/core/org/thread-repick.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
-import { cardOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { SHORT_SETTLE_MS, cardOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, settleAfter, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SWITCHES = {
   ask_threads: true, task_threads: true, threads_one_card: true, threads_card_boxes: true, threads_ask_is_needs: true,
@@ -104,6 +105,27 @@ async function picks(id: string, choice: string): Promise<void> {
   expect(shown.state, 'the card asks him').toBe('needs')
   await send(choice, { threadId: id, ...boxWire(keptQuestionOf(shown)?.box) })
   await vi.waitFor(async () => expect((await stored(id)).messages.at(-1)?.text).toBe(choice), SOON)
+}
+/** Words of his that pick nothing, sent to the question the card asks him: they end it there, and wait for their answer. */
+async function writesOn(id: string, words: string): Promise<void> {
+  await send(words, { threadId: id, ...boxWire(keptQuestionOf(asAsked((await waiting()).find((t) => t.id === id) as never))?.box) })
+  await vi.waitFor(async () => expect((await stored(id)).messages.map((m) => m.text)).toContain(words), SOON)
+  expect((await stored(id)).state).not.toBe('needs')
+}
+/** A turn that has not read his words yet ends (another task's note started it), and its status answer asks `ask`. */
+async function statusAsksMeanwhile(ask: string): Promise<void> {
+  flow.statusAnswer = asksAtTheEnd(ask)
+  await questionAfter(await noticeTurnEnds('The tool task wrote: the ladder is free.', 'The ladder is free.'))
+}
+/** The report left its question to that card, under the id the card holds: his answer to it is one to both. */
+async function leftTo(id: string): Promise<void> {
+  const askId = (await stored(id)).askId
+  expect(askId).toMatch(/^ask-/)
+  await vi.waitFor(async () => {
+    const r = await report()
+    expect(r?.ask, 'the report asks him nothing itself').toBeUndefined()
+    expect(askTakenOf(r)).toMatchObject({ thread: id, ask: { ask_id: askId } })
+  }, SOON)
 }
 /** He presses another choice of the decision he answered on that card: he can until the task writes there again. */
 async function picksAgain(id: string, choice: string): Promise<void> {
@@ -194,6 +216,7 @@ describe('the report asked it first, then two cards of the task ask the same wor
     await stillAsks(hedge)
     expect((await stored(hedge)).askId).toMatch(/^ask-/)
     expect((await stored(hedge)).askId).not.toBe(id)
+    await leftTo(hedge)
     await picks(hedge, 'Yes')
     await goesOn(hedge)
   }, 120_000)
@@ -204,6 +227,7 @@ describe('one question of the task, in its report and on one card', () => {
     const ask = 'Sow the beans this week?', beans = await subject('The bean bed')
     await turnWith(beans, [line(beans, ask, 'The soil is warm.')], asksAtTheEnd(ask))
     expect((await waiting()).map((t) => t.id)).toEqual([beans])
+    await leftTo(beans)
     expect((await report())?.ask).toBeUndefined()
     await picks(beans, 'Yes')
     await goesOn(beans)
@@ -225,16 +249,46 @@ describe('one question of the task, in its report and on one card', () => {
   }, 90_000)
 })
 
+describe('a question he answered on a card, asked again in exactly the same words before his words are read', () => {
+  // No report of its own route here, which the settle time tells apart from a later turn's (own-ask-write.ts ownWriteOfTurn).
+  beforeAll(() => settleAfter(SHORT_SETTLE_MS))
+  afterAll(() => settleAfter())
+  const ANSWERS: ReadonlyArray<[string, (id: string) => Promise<void>]> = [['a press', (id) => picks(id, 'Yes')], ['words of his', (id) => writesOn(id, 'Not from that yard please.')]]
+  /** `both`: the turn that put it on the card asked it in its status answer too. */
+  const CASES = [true, false].flatMap((both) => ANSWERS.map(([how, answers]) => ({ both, how, answers })))
+
+  it.each(CASES)('answered by $how, its report asked it before: $both: no card waits on him, then nor once his words are read', async ({ both, how, answers }) => {
+    const ask = `Order the ${both ? 'gravel' : 'slabs'} ${how === 'a press' ? 'today' : 'this week'}?`, card = await subject(`Stones ${both} ${how}`)
+    await turnWith(card, [line(card, ask, 'The yard closes at six.')], both ? asksAtTheEnd(ask) : WORKING)
+    expect((await waiting()).map((t) => t.id)).toEqual([card])
+    await answers(card)
+    await statusAsksMeanwhile(ask)
+    await leftTo(card)
+    expect(await waiting()).toEqual([])
+    await goesOn(card)
+    await vi.waitFor(async () => expect(askTakenOf(await report()), 'his answer settled it').toBeNull(), SOON)
+    expect((await report())?.ask).toBeUndefined()
+    expect(await waiting()).toEqual([])
+  }, 90_000)
+
+  it.each([0, 1])('two cards ask it and the report too: his pick on card %s leaves the other asking', async (n) => {
+    const ask = `Carry on with it ${n ? 'today' : 'tomorrow'}?`, cards = [await subject(`The pond ${n}`), await subject(`The path ${n}`)]
+    await turnWith(cards[0]!, [line(cards[0]!, ask, 'The pond is empty.'), line(cards[1]!, ask, 'The path is flat.')], asksAtTheEnd(ask))
+    await picks(cards[n]!, 'Yes')
+    await statusAsksMeanwhile(ask)
+    await stillAsks(cards[1 - n]!)
+    await goesOn(cards[n]!)
+    await stillAsks(cards[1 - n]!)
+    expect((await waiting()).map((t) => t.id)).toEqual([cards[1 - n]])
+  }, 90_000)
+})
+
 describe('a question of the report that reads like one his reply ended on a card', () => {
   it('is another decision, and he sees it', async () => {
     const ask = 'Order the boards for the shed today?', alike = 'Order the boards for the shed, today?!', shed = await subject('The shed boards')
     await turnWith(shed, [line(shed, ask, 'The yard closes at six.')])
-    // Words of his that pick nothing: they end the question on the card, and wait for their answer.
-    await send('The old boards are in the way.', { threadId: shed, ...boxWire(keptQuestionOf(asAsked((await waiting()).find((t) => t.id === shed) as never))?.box) })
-    await vi.waitFor(async () => expect((await stored(shed)).messages.map((m) => m.text)).toContain('The old boards are in the way.'), SOON)
-    expect((await stored(shed)).state).not.toBe('needs')
-    flow.statusAnswer = asksAtTheEnd(alike)
-    await questionAfter(await noticeTurnEnds('The tool task wrote: the ladder is free.', 'The ladder is free.'))
+    await writesOn(shed, 'The old boards are in the way.')
+    await statusAsksMeanwhile(alike)
     expect((await report())?.ask).toBe(alike)
     await vi.waitFor(async () => expect((await waiting()).filter((t) => t.id !== shed && t.ask === alike), 'a card shows him the report\'s question').toHaveLength(1), SOON)
   }, 90_000)

@@ -54,6 +54,15 @@ export function decisionsAsked(t: OrgThread): OrgThread[] {
 /** The decision a thread waits on him for, as a line or the task's own ask is compared with it. */
 export const threadWords = (t: OrgThread): DecisionWords => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 
+/**
+ * The decision card `t` asks him, or asked last, is `ask` word for word (sameDecisionExactly). His answer takes the choices off
+ * the card and his message keeps them (ThreadMessage.took), so they are read there once he answered. Pure.
+ */
+export function askedExactly(t: OrgThread, ask: DecisionWords): boolean {
+  const took = t.options?.length ? undefined : t.messages.filter((m) => m.took && m.took.needsAt === t.needsAt).at(-1)?.took;
+  return sameDecisionExactly(threadWords(took?.options ? { ...t, options: took.options } : t), ask);
+}
+
 /** The line asks again the decision its card `t` waits on him for (card-decision.ts cardDecision keeps that card's id by it). Pure. */
 export function asksItsOwnAgain(t: OrgThread, c: DecisionLine): boolean {
   return inNeeds(t) && sameOwnDecision(lineWords(c), threadWords(t));

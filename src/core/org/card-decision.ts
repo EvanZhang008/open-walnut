@@ -31,7 +31,7 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { ASK_MEMORY_MS, isDecisionId, memoryOf, mintAskId, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, askedExactly, asksItsOwnAgain, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { snoozedNow } from './thread-view.js';
@@ -73,8 +73,8 @@ export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | n
   const own = asked.find(({ card, as }) => holdsDecisionId(as, ask.id) && (as === card || !offersMore(ask, threadWords(as)))) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
   if (own) return own;
   const card = threads
-    // His reply there ended this decision and has no answer yet: the task's own question never puts it back first. By its id alone: a question that only reads like it is another one, and he sees it.
-    .find((t) => endedUnanswered(t, true) && holdsDecisionId(t, ask.id));
+    // His reply there ended this decision and has no answer yet: the task's own question never puts it back first, by its id or in the very same words with the same choices (askedExactly). A question that only reads like it is another one, and he sees it.
+    .find((t) => endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || askedExactly(t, ask)));
   return card ? { card, as: card } : null;
 }
 

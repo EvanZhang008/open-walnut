@@ -60,6 +60,7 @@ import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-ta
 import { asideNotByHim, asksHim, asksOwn, needsThreadOf } from './card-decision.js';
 import { isDecisionId } from '../ask-decision.js';
 import { holdsDecisionId } from './ask-id-words.js';
+import { askedExactly } from './ask-alike.js';
 
 export { takenWords };
 
@@ -129,8 +130,10 @@ function hisWordOn(taken: AskTaken, all: readonly AskTaken[], threads: readonly 
 
 /**
  * The cards of a taken decision: the one that took it, the one it was merged into, the one that
- * replaced it, and any that holds its id (holdsDecisionId). A card that asks in the same words, or in
- * words alike, under an id of its own is another decision: his word there settles nothing here. Pure.
+ * replaced it, any that holds its id (holdsDecisionId), and the one card that asked it since then in
+ * exactly its words with its choices (askedExactly): the card needsThreadOf says asks it while it does.
+ * Of two such cards nothing says which one asks it, and one that asked before the take stood beside the
+ * card that took it, as another decision: his word there settles nothing here, nor on words only alike. Pure.
  */
 function cardsOf(taken: AskTaken, threads: readonly OrgThread[], card: OrgThread | undefined): Set<string> {
   const out = new Set<string>([taken.thread]);
@@ -138,6 +141,8 @@ function cardsOf(taken: AskTaken, threads: readonly OrgThread[], card: OrgThread
   const by = replacedBy(card, threads);
   if (by) out.add(by.id);
   for (const t of threads) if (holdsDecisionId(t, taken.ask.ask_id)) out.add(t.id);
+  const again = threads.filter((t) => !out.has(t.id) && (t.needsAt ?? '') > taken.at && askedExactly(t, takenWords(taken)));
+  if (again.length === 1) out.add(again[0]!.id);
   return out;
 }
 
