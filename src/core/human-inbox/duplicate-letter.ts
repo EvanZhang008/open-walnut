@@ -58,12 +58,10 @@ export function findDuplicateLetter(
   return hit;
 }
 
-/** The sender's newest decision letter still waiting for his answer, or null. */
-export function findOpenAsk(sender: LetterSender, letters: readonly LetterRecord[]): LetterRecord | null {
+/** The sender's decision letters still waiting for his answer, newest first. */
+export function findOpenAsks(sender: LetterSender, letters: readonly LetterRecord[]): LetterRecord[] {
   const key = senderKey(sender);
-  if (!key) return null;
-  return letters.filter((l) => senderKey(l.sender) === key && awaitsUserDecision(l))
-    .reduce<LetterRecord | null>((best, l) => (!best || l.createdAt > best.createdAt ? l : best), null);
+  return key ? letters.filter((l) => senderKey(l.sender) === key && awaitsUserDecision(l)).sort((a, b) => b.createdAt - a.createdAt) : [];
 }
 
 /** The letter's latest agent turn when `text` repeats it inside the window, or null. */
@@ -110,13 +108,17 @@ export interface OpenAskHint {
   hint: string;
 }
 
-export function openAskHint(open: Pick<LetterRecord, 'id' | 'subject' | 'createdAt'>): OpenAskHint {
+/** How many open letters the hint names. */
+const OPEN_ASKS_NAMED = 5;
+
+/** `open`: findOpenAsks, at least one. The fields name the newest; the hint names them all, up to OPEN_ASKS_NAMED. */
+export function openAskHint([open, ...more]: ReadonlyArray<Pick<LetterRecord, 'id' | 'subject' | 'createdAt'>>): OpenAskHint {
   const sentAt = new Date(open.createdAt).toISOString();
   return {
     letterId: open.id,
     subject: open.subject,
     sentAt,
-    hint: `This task's decision letter "${open.subject}" (${open.id}), sent ${sentAt}, is still unanswered. `
-      + `When the new one asks the same thing or replaces it, settle the older (human_inbox_mark settled), else he answers it twice.`,
+    hint: `Still unanswered from this task: ${[open, ...more].slice(0, OPEN_ASKS_NAMED).map((l) => `"${l.subject}" (${l.id})`).join(', ')}${more.length >= OPEN_ASKS_NAMED ? ` and ${more.length + 1 - OPEN_ASKS_NAMED} more` : ''}. `
+      + 'One that asks what the new letter asks: settle it (human_inbox_mark settled), else he answers twice. Another question stays open.',
   };
 }

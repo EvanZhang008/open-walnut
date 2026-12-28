@@ -19,6 +19,8 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadState } from '../org/threads-model.js';
+import { clipTo } from '../org/thread-answer-max.js';
+import { THREAD_TITLE_MAX } from '../org/threads-model-facts.js';
 import { normalizeText } from './duplicate-letter.js';
 import type { LetterSender, LetterType, NewLetter } from './types.js';
 
@@ -101,7 +103,8 @@ export function threadForUpdate(
   const open = threads.filter((t) => !t.closed && !t.movedTo);
   const hit = named ? open.find((t) => t.id === named) : undefined;
   if (hit) return hit;
-  const title = normalizeText(subject);
+  // A long subject is cut as the store cuts a title.
+  const title = normalizeText(clipTo(subject, THREAD_TITLE_MAX));
   if (!title) return null;
   return open.filter((t) => normalizeText(t.title) === title)
     .reduce<OrgThread | null>((best, t) => (!best || t.updatedAt > best.updatedAt ? t : best), null);

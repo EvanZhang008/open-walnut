@@ -114,7 +114,7 @@ describe('duplicate letters from one sender', () => {
     expect(again.letterId).not.toBe(old.id);
     expect(again.openAsk).toMatchObject({ letterId: old.id, subject: DELETE });
     expect(again.instruction).toContain(old.id);
-    expect(again.instruction).toMatch(/still unanswered[\s\S]*settle/);
+    expect(again.instruction).toMatch(/Still unanswered[\s\S]*settle/);
     // The newest one waiting, through the route as well: which of them asks the same is the sender's to say.
     const other = await post('/human-inbox', decision(ACCESS), sid);
     expect(other.status).toBe(201);

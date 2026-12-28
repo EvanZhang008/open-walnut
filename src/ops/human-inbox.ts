@@ -41,7 +41,7 @@ import { DEFERRED_READ_BYTES, compactEnvelope, envelope, readLetter, type Letter
 import { joinedInstruction, type JoinedLetter } from '../core/human-inbox/joined-letter.js'
 import { ALSO_MAX, CREDENTIAL_KINDS } from '../core/human-inbox/credential-ask.js'
 
-/** The sender's open decision letter asking the same thing, from the send's answer (duplicate-letter.ts). */
+/** The sender's newest unanswered decision letter and the words naming them all, from the send's answer (duplicate-letter.ts). */
 function openAskOf(body: unknown): { letterId: string; subject: string; sentAt: string; hint: string } | undefined {
   const o = (body as { openAsk?: unknown } | undefined)?.openAsk as Record<string, unknown> | undefined
   return o && typeof o.letterId === 'string' && typeof o.hint === 'string'
@@ -103,7 +103,7 @@ defineOp({
     + 'snooze_reason says why it cannot wait for that date. '
     + 'One letter per question: the same subject again within 10 minutes is refused (409 duplicate_letter, '
     + 'the first letter named; reply in its thread instead, or pass resend_reason), and a decision letter '
-    + 'sent while another of yours is unanswered comes back with openAsk naming that one: settle it when the new one asks the same. '
+    + 'sent while others of yours are unanswered comes back with openAsk naming them: settle one the new letter repeats. '
     + 'The user sees one decision once: an action_required letter asking what a task above or below yours (or in your team) '
     + 'already asks the user, in its status or its open decision letter, is refused (409 same_ask, that task named): leave the ask to it. '
     + 'An action_required letter is for a decision that is the user\'s own, and says which kind with user_kind and '

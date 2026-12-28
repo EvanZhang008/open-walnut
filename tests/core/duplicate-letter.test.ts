@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  DUPLICATE_WINDOW_MS, findDuplicateLetter, findDuplicateReply, findOpenAsk, normalizeText, resendReasonOf, senderKey,
+  DUPLICATE_WINDOW_MS, findDuplicateLetter, findDuplicateReply, findOpenAsks, normalizeText, openAskHint, resendReasonOf, senderKey,
 } from '../../src/core/human-inbox/duplicate-letter.js';
 import type { LetterRecord, LetterSender } from '../../src/core/human-inbox/types.js';
 
@@ -50,12 +50,17 @@ describe('duplicate letters: the pure rules', () => {
     expect(findDuplicateLetter({ subject: DELETE, sender: { sessionId: 'external', host: 'local' } }, [letter({ sender: { sessionId: 'external', host: 'local' } })], NOW)).toBeNull();
   });
 
-  it('the sender\'s newest unanswered decision letter is found, whatever it asks; an answered, settled or archived one is not', () => {
+  it('the sender\'s unanswered decision letters are found, whatever they ask, newest first; an answered, settled or archived one is not', () => {
     const [old, newer] = [letter({ createdAt: NOW - 3 * 60 * 60_000 }), letter({ createdAt: NOW - 60_000, subject: ACCESS })]
-    expect(findOpenAsk(LEAD, [newer, old])?.id).toBe(newer.id);
-    expect(findOpenAsk({ ...LEAD, taskId: 't-main' }, [old])).toBeNull();
+    expect(findOpenAsks(LEAD, [old, newer]).map((l) => l.id)).toEqual([newer.id, old.id]);
+    // The note names every one: which of them the new letter repeats is the sender's to say.
+    const { letterId, hint } = openAskHint([newer, old]);
+    expect(letterId).toBe(newer.id);
+    for (const id of [newer.id, old.id]) expect(hint).toContain(id);
+    expect(openAskHint(Array.from({ length: 7 }, () => letter())).hint).toContain('and 2 more');
+    expect(findOpenAsks({ ...LEAD, taskId: 't-main' }, [old])).toEqual([]);
     for (const over of [{ answered: { actionId: 'a', label: 'A', at: NOW } }, { settled: { reason: 'done', at: NOW } as never }, { archived: true }, { type: 'info' as const }]) {
-      expect(findOpenAsk(LEAD, [letter(over)])).toBeNull();
+      expect(findOpenAsks(LEAD, [letter(over)])).toEqual([]);
     }
   });
 

@@ -14,7 +14,7 @@ import {
 import { createLetterCheck } from '../../../src/core/human-inbox/letter-check.js'
 import { letterThreadSkip } from '../../../src/core/human-inbox/letter-threads.js'
 import { keepsThreads } from '../../../src/core/org/keeps-threads.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 
 const read = (f: string) => fs.readFileSync(path.resolve(f), 'utf8')
 const quoted = (s: string) => [...s.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort()
@@ -101,6 +101,11 @@ describe('which thread an update belongs to', () => {
     expect(pick(threads, 'Order the seed trays: shipped')).toBeNull()
     expect(pick(threads, 'Greenhouse vent fixed')).toBeNull()
     expect(pick(threads, 'Compost delivery booked')).toBeNull()
+    // A subject longer than a title is the title it was cut to.
+    const long = `Seed trays ${'and more seed trays '.repeat(12)}`.trim()
+    const cut = updateThread({ version: 1, taskId: 'x', threads } as never, 'th-aaaaaa', { title: long }, 'task:x', at(3)).thread
+    expect(cut.title.length).toBeLessThan(long.length)
+    expect(pick([cut], long)).toBe('th-aaaaaa')
   })
 
   it('never a closed or moved thread, and the newest of two with one title', () => {

@@ -24,7 +24,7 @@ import { pressedOnLetter } from '../org/thread-pressed.js';
 import { pressedButtonLine } from '../pressed-button.js';
 import { admitSnoozedLetter } from './snooze-letter.js';
 import {
-  duplicateLetterMessage, findDuplicateLetter, findOpenAsk, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
+  duplicateLetterMessage, findDuplicateLetter, findOpenAsks, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
 } from './duplicate-letter.js';
 import { truncatePreview } from './preview.js';
 import { joinedInstruction } from './joined-letter.js';
@@ -255,16 +255,15 @@ export async function sendLetterAsCallerOnce(
     });
   }
   let openAsk: OpenAskHint | undefined;
-  if (guarded) {
-    // The duplicate itself is refused where the letter would be written: in the away thread a
-    // same-subject update folds into the thread instead (away-thread.ts), and the store checks
-    // again under its lock (refuseDuplicate) so concurrent sends make one letter.
-    const open = input.type === 'action_required' ? findOpenAsk(sender, await lettersOfSender(sender)) : null;
-    if (open) openAsk = openAskHint(open);
-  } else if (resendReason && !opts.opKey) {
-    log.notif.info('human-inbox: letter resent on purpose', { taskId: sender.taskId, senderSessionId: sender.sessionId, reason: resendReason });
+  if (!opts.opKey && input.type === 'action_required') {
+    const open = findOpenAsks(sender, await lettersOfSender(sender));
+    if (open.length) openAsk = openAskHint(open);
   }
+  // The duplicate itself is refused where the letter would be written: in the away thread a
+  // same-subject update folds into the thread instead (away-thread.ts), and the store checks
+  // again under its lock (refuseDuplicate) so concurrent sends make one letter.
   if (guarded) opts = { ...opts, refuseDuplicate: true };
+  else if (resendReason && !opts.opKey) log.notif.info('human-inbox: letter resent on purpose', { taskId: sender.taskId, senderSessionId: sender.sessionId, reason: resendReason });
   const hinted = <T extends object>(out: T): T & { openAsk?: OpenAskHint } => ({ ...out, ...(openAsk ? { openAsk } : {}) });
   // A decision letter from Main or a lead names which of the user's kinds it is (user-kind-letter.ts).
   // A host's journal op is never refused on the way in, as above; its kind fields are dropped.
