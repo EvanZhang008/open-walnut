@@ -559,7 +559,7 @@ describe('a lead files its card again, and nothing links the new one to the old'
     })
   }
 
-  it('settled days ago by a status line with no words, closed today by Organize, and another matter filed: the question stays his and nobody is told', async () => {
+  it('settled days ago by a status line with no words, closed today when Organize asked, and another matter filed: the question stays his and nobody is told', async () => {
     const { th, follower } = await pair('Settled by its line, then organized')
     const days = 3 * 24 * 60
     const { reply: _r, replyAt: _a, reply_by: _b, description: _d, ...bare } = (await rowOf(lead, th))!
@@ -578,9 +578,10 @@ describe('a lead files its card again, and nothing links the new one to the old'
     const control = await worker('Hen house')
     await turnEnd(control, 'The hens stay hungry on Sunday until you name someone.', hens)
     await behind(control, lead, cameUp.length)
-    const done = await closeAction.run(lead, { prompt: '', by: 'human' } as never) as { closed: Array<{ thread: string }> }
-    expect(done.closed.map((c) => c.thread)).toEqual([th])
-    expect(await rowOf(lead, th)).toMatchObject({ state: 'answered', closed: { settled: 'organize' } })
+    // Organize asks the lead about that card alone, and the lead closes it as it was asked to.
+    expect(closeAction.cards(await readThreads(lead), { now: Date.now() } as never).map((t) => t.id)).toEqual([th])
+    await update(th, { close: 'acked' }, 0)
+    expect(await rowOf(lead, th)).toMatchObject({ state: 'answered', closed: { how: 'acked' } })
     await closeCard(lead, hens)
     const since = cameUp.length
     await pause()
