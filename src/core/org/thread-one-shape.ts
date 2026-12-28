@@ -23,7 +23,7 @@ export const added = (a: ShapeCounts, b: ShapeCounts): ShapeCounts => Object.fro
 export type Raw = Record<string, unknown>;
 export const isRaw = (x: unknown): x is Raw => !!x && typeof x === 'object' && !Array.isArray(x);
 type Head = { replies?: unknown; answer?: { text?: string; at?: string }; text?: string; at?: string; readAt?: string };
-const headsOf = (t: unknown): Head[] => { const x = t as { opener?: unknown; messages?: readonly unknown[] } | null; return [x?.opener, ...(Array.isArray(x?.messages) ? x.messages : [])].filter((h): h is Head => !!h && typeof h === 'object'); };
+export const headsOf = (t: unknown): Head[] => { const x = t as { opener?: unknown; messages?: readonly unknown[] } | null; return [x?.opener, ...(Array.isArray(x?.messages) ? x.messages : [])].filter((h): h is Head => !!h && typeof h === 'object'); };
 /** A thread's messages of the node as the store holds them, whatever build wrote them. */
 export const storedReplies = (t: unknown): Raw[] => headsOf(t).flatMap((h) => (Array.isArray(h.replies) ? h.replies as Raw[] : [])).filter((r) => !!r && typeof r === 'object');
 

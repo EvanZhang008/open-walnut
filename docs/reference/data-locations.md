@@ -179,6 +179,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/task-queue/` | machine | no | A follower's task ops waiting for the leader |
 | `~/.open-walnut/cache/control-queue/` | machine | no | A follower's session metadata patches waiting for the leader |
 | `~/.open-walnut/cache/send-queue/` | machine | no | A follower's session messages waiting for their host |
+| `~/.open-walnut/cache/threads-before-wip-here/` | machine | no | Threads of the tasks whose change was told in counts alone, as stored before it, and the only way back (never empty it by hand): they stay on this machine, in no backup and no standby copy |
 | `~/.open-walnut/cache/human-inbox-queue/` | machine | no | A follower's letter changes waiting for the leader |
 | `~/.open-walnut/cache/cloud-chat-outbox/` | machine | no | A follower's chat turns waiting for the leader |
 | `~/.open-walnut/cache/journal/` | machine | no | A follower's offline journal waiting to drain |

@@ -26,6 +26,7 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Each code line that names the field, by file, with what it does. */
 const NAMED: Record<string, string> = {
+  'src/core/org/thread-one-shape-counts.ts': 'the check of the repair steps in counts alone: the lines a card holds are the same after them; only compared, never handed on or logged',
   'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, stored whole, so a copied one is found',
   'src/core/org/thread-one-body.ts': 'writes it, with its digest, for a question opened with one text longer than a reply holds; reads it only through descriptionOf',
@@ -164,6 +165,7 @@ describe('the readers of the description are listed, and no answer carries the w
  * result he has not read; dropped by setReply on any other write, drawn by the card view only. A new writer or reader fails here until it is listed.
  */
 const EARLIER: Record<string, string> = {
+  'src/core/org/thread-one-shape-counts.ts': 'the check of the repair steps in counts alone: the lines a card holds are the same after them; only compared, never handed on or logged',
   'src/core/org/thread-copies-joined.ts': 'the check of a repair step: each line the card keeps there stays, there or in a message; only compared, never handed on',
   'src/core/org/thread-covered.ts': 'a note is filed as a message before a summary takes the place of the card\'s own words, so it is never dropped',
   'src/core/org/thread-merge-keeps.ts': 'the check of a merge: every text a card holds, as stored, so a copied note is found',

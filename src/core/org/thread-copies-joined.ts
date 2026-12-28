@@ -62,7 +62,7 @@ export type CopiesLeft = 'not_as_served' | 'would_lose' | 'still_apart' | 'would
 export interface CopiesJoined { made: Raw; joined: CopyApart[]; lines: number; lost: number; characters: number; left?: CopiesLeft; /** With `left`: its messages still in two copies. */ apart?: number }
 
 /** The card as it is served to him. */
-const served = (t: OrgThread): OrgThread => newestWords(saidNewest(t));
+export const served = (t: OrgThread): OrgThread => newestWords(saidNewest(t));
 /** Each stored text of `t`, in one order. */
 const textsIn = (t: Raw): string[] => [...(isRaw(t.opener) ? [t.opener] : []), ...(Array.isArray(t.messages) ? t.messages as Raw[] : [])].flatMap((h) => [h.text, (h.answer as Raw | undefined)?.text, ...repliesIn(h).map((r) => r.text)]).concat(t.reply).map((x) => String(x ?? ''));
 /** The lines of a text's own words and of each earlier note under them, without the head the note is put under. */

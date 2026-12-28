@@ -103,6 +103,7 @@ const NOT_OWED: Record<string, string> = {
   'src/ops/org-answer-shapes.ts > repliesShownWhole': 'which of his lines this read is the first to show the caller whole: a message with any answer, holding words too, was in front of the session that wrote it',
   'src/ops/org-threads.ts > threadMessageAnswer': 'no message\'s answer: `caller.answer` in thread_get, the op under it, is the room the caller has for what it reads back',
   'src/core/org/thread-requests-replies.ts > placedUnder': 'the step `placed`, by hand: finds the copy of a moved reply\'s words, and a slot that is free for it. Holding words keep their slot: the reply moved there is what answers the message, and it is owed no more',
+  'src/core/org/thread-one-shape-counts.ts > factsOf': 'the lines a card holds before and after a repair step, holding words too, so that none is lost: only compared',
   'src/core/org/thread-one-shape.ts > countThread': 'counts the texts a thread stores before and after the change, holding words too, so that none is lost',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',

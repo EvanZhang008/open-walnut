@@ -187,6 +187,11 @@ export function entryMeta(meta?: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+let unnamed: readonly string[] = [];
+const withoutNames = (text: string): string => unnamed.reduce((s, name) => s.replaceAll(name, 'a task kept unnamed'), text);
+/** Ids no log line of this server says from now on, whoever writes it: of tasks the user keeps from every agent. */
+export const keepUnnamed = (ids: readonly string[]): void => { unnamed = [...new Set([...unnamed, ...ids])]; };
+
 function emit(
   level: LogLevel,
   subsystem: string,
@@ -207,6 +212,8 @@ function emit(
   }
   if (!shouldLog(level)) return;
   if (repeatOf) meta = { ...meta, outageRepeat: repeatOf };
+
+  if (unnamed.length) { message = withoutNames(message); if (meta) meta = JSON.parse(withoutNames(JSON.stringify(meta, (_k, v) => (v instanceof Error ? String(v) : v)))) as Record<string, unknown>; }
 
   const now = new Date();
 

@@ -47,6 +47,12 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/recent-touch-history.ts': [['short', 'readHistory: reads each node\'s threads for his own messages, in batches']],
   'src/core/org/thread-popup.ts': [['short', 'keepersOfEachViewer: each holder\'s viewers, in memory, nothing awaited'], ['short', 'watchedBelow: reads the threads of each task below for the ones he watches'], ['short', 'findThreadOwner: reads only']],
   'src/core/org/thread-one-shape-run.ts': [['short', 'leaveOut: looks for the cards a run is to leave out, reads only, asked before each node'], ['short', 'takeOneShapeBack: looks for messages missing on their node on every other one, reads only, asked before each node']],
+  'src/core/org/thread-one-shape-counts.ts': [
+    ['short', 'cardsOf: a hash of each card of the few nodes a run in counts alone was given, reads only'],
+    ['short', 'tasksNamed: the names it was given, trimmed, in memory'],
+    ['short', 'tasksNamed: each looked up in the list of nodes, in memory'],
+    ['short', 'stepsBack: its way back, node after node, each asked of takeOneShapeBack, which stops at a stop; what is left the next call takes back (under-way.json)'],
+  ],
   'src/core/org/thread-holder-find.ts': [['short', 'findThreadHolder: reads only, the nodes whose stored text names the id']],
   'src/core/org/threads-store.ts': [['short', 'sweepClosedThreads: deletes closed threads past their week, a store write a node']],
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],

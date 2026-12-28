@@ -37,6 +37,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   mach('cache.task-queue', 'cache/task-queue', 'dir', 'A follower\'s task ops waiting for the leader'),
   mach('cache.control-queue', 'cache/control-queue', 'dir', 'A follower\'s session metadata patches waiting for the leader'),
   mach('cache.send-queue', 'cache/send-queue', 'dir', 'A follower\'s session messages waiting for their host'),
+  mach('cache.threads-before-wip-here', 'cache/threads-before-wip-here', 'dir', 'Threads of the tasks whose change was told in counts alone, as stored before it, and the only way back (never empty it by hand): they stay on this machine, in no backup and no standby copy'),
   mach('cache.human-inbox-queue', 'cache/human-inbox-queue', 'dir', 'A follower\'s letter changes waiting for the leader'),
   mach('cache.cloud-chat-outbox', 'cache/cloud-chat-outbox', 'dir', 'A follower\'s chat turns waiting for the leader'),
   mach('cache.journal', 'cache/journal', 'dir', 'A follower\'s offline journal waiting to drain'),

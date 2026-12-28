@@ -52,7 +52,7 @@ export function initLogging(): void {
 
 // ── Re-exports ──
 
-export { createSubsystemLogger } from './subsystem.js';
+export { createSubsystemLogger, keepUnnamed } from './subsystem.js';
 export type { SubsystemLogger } from './subsystem.js';
 export type { LogLevel } from './levels.js';
 export { shouldLog, LOG_LEVEL_ORDER } from './levels.js';

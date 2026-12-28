@@ -76,7 +76,7 @@ export const CONVERSATION_STORES: readonly ConversationStore[] = [
   { id: 'walnut-user-asks', re: `${W}/(user-asks|side-questions)` },
   // Voice: the user's spoken words, as audio and text (stt-debug and recordings: older places).
   { id: 'walnut-voice', re: `${W}/(voice-archive|tmp/stt-recordings|tmp/stt-takes|tmp/recordings|recordings|stt-debug)` },
-  { id: 'walnut-history-caches', re: `${W}/cache/(transcripts|history|projections|host-answers)`, namePrefix: true },
+  { id: 'walnut-history-caches', re: `${W}/cache/(transcripts|history|projections|host-answers|threads-before-wip-here)`, namePrefix: true },
   { id: 'walnut-host-journals', re: `${W}(/tmp)?/offline-host` },
   // Copies of a whole Walnut's stores: a follower's, a host's, another machine's.
   { id: 'walnut-replicas', re: `${W}/(cache/replica|tmp/host-replica)` },
@@ -86,4 +86,4 @@ export const CONVERSATION_STORES: readonly ConversationStore[] = [
  * The first path component of each store as it reads from inside its parent (`cd ~/.claude`, then
  * `grep -r x projects`): a word starting with one of these, inside a parent, names a store.
  */
-export const STORE_TAILS = String.raw`^([.]/)?(projects|history[.]jsonl|sessions|archived_sessions|streams|tmp/streams|turn-snapshots|org/threads|conversation|chat-history|memory/sessions|cache/(transcripts|history|projections|host-answers|thread-search|replica|search)|search[.]sqlite|user-asks|side-questions|voice-archive|local/ai|offline-host|tmp/(streams|stt-recordings|recordings|offline-host|host-replica)|walnuts)`
+export const STORE_TAILS = String.raw`^([.]/)?(projects|history[.]jsonl|sessions|archived_sessions|streams|tmp/streams|turn-snapshots|org/threads|conversation|chat-history|memory/sessions|cache/(transcripts|history|projections|host-answers|threads-before-wip-here|thread-search|replica|search)|search[.]sqlite|user-asks|side-questions|voice-archive|local/ai|offline-host|tmp/(streams|stt-recordings|recordings|offline-host|host-replica)|walnuts)`

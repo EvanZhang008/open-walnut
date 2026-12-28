@@ -56,6 +56,14 @@
  *     { step: "merges_said", dry_run: true }     merges made before each wrote a message on the thread that stays, by the message
  *                                                each gets, at its own time and handled; then with dry_run_at; made only when
  *                                                named, that step alone, again whenever there are more
+ *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
+ *                                                asks_filed and merges_said in one run, answered in counts alone, never an id;
+ *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,
+ *                                                waits for his choice, is closed or put aside is not the same after it, or the
+ *                                                counts are not the dry run's, all of it is taken back: { ok: false, failed,
+ *                                                taken_back }. `tasks`: by id or its first 8 characters or more. Its copies stay
+ *                                                on this machine (cache/threads-before-wip-here). { counts_only: true, restore:
+ *                                                "all" } takes back all it wrote
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
@@ -94,6 +102,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { isFollower } from '../../core/server-role.js'
 import { taskDirRoot } from '../../lib/task-dir.js'
 import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
+import { countsOnly } from '../../core/org/thread-one-shape-counts.js'
 import { oneShapeState, runOneShape, ShapeRefused, SKIP_MIN, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
 import type { AnsweredItem } from '../../core/org/thread-answered-list.js'
 import type { GivenItem } from '../../core/org/thread-question-given.js'
@@ -143,6 +152,19 @@ function badList(b: Record<string, unknown>): string | null {
   return b.no_answer !== undefined && !(dryOf('answered_by') && named(b.no_answer, ['thread', 'message'])) ? 'no_answer' : null
 }
 
+/** The run whose answer, and every error, is counts alone (thread-one-shape-counts.ts). */
+async function inCounts(b: Record<string, unknown>, req: Request, res: Response): Promise<void> {
+  const { counts_only, tasks, dry_run, dry_run_at, restore, ...more } = b, back = restore === 'all'
+  if (counts_only !== true || Object.keys(more).length || (back ? [tasks, dry_run, dry_run_at].some((x) => x !== undefined)
+    : restore !== undefined || !ids(tasks) || (dry_run_at === undefined ? dry_run !== true : dry_run !== undefined || typeof dry_run_at !== 'string'))) {
+    sendV1Error(res, 400, 'bad_input', 'Send { counts_only: true, tasks: [ids], dry_run: true }, then the same with dry_run_at in its place, or { counts_only: true, restore: "all" }.')
+    return
+  }
+  const run = countsOnly(back ? { restore: true } : { tasks: tasks as string[], dryRunAt: dry_run_at as string | undefined }), report = await within(run, runHoldMs(req))
+  if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
+  res.json(report)
+}
+
 threadOneShapeV1Router.get('/org/threads-one-shape', (_req: Request, res: Response) => {
   if (isFollower()) { primaryOnly(res); return }
   res.json(oneShapeState())
@@ -152,6 +174,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
   try {
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
+    if (b.counts_only !== undefined) { await inCounts(b, req, res); return }
     const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'did_ask', 'not_by', 'reword', 'asks', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.skip !== undefined && (!ids(b.skip) || b.skip.some((x) => x.trim().length < SKIP_MIN) || b.restore !== undefined) ? 'skip' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'

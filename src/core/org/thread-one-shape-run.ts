@@ -72,6 +72,7 @@ import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
 import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
 import type { AskLeft, AskPut } from './thread-ask-said.js';
 import type { MergesSaid } from './thread-merges-said.js';
+import type { ReadBy } from './thread-one-shape-once.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
@@ -97,7 +98,9 @@ const TRIES = 5;
 const LISTED = 50;
 const SLICE_MS = 20;
 
-const dir = (): string => path.join(WALNUT_HOME, BEFORE_DIR);
+/** Where the run under way keeps its copies, its way back and its notes (onItsOwn). */
+let place: string = BEFORE_DIR;
+const dir = (): string => path.join(WALNUT_HOME, place);
 const runFile = (): string => path.join(dir(), 'run.json');
 const hashOf = (stored: unknown): string => crypto.createHash('sha256').update(JSON.stringify(stored)).digest('hex');
 
@@ -259,8 +262,10 @@ async function leaveOut(names: readonly string[] | undefined, every: readonly st
   return list;
 }
 
+/** What of a card is not as it was with the steps' change, by its name; none when all is. */
+export type Holds = (kept: Raw, made: Raw, read: ReadBy, now: number) => string | undefined;
 /** One node brought to today's shape, in memory: the stored threads, those that change put anew. null: its file or rows cannot be read. */
-async function work(node: string, now: number, steps: readonly string[], given?: Given, skip?: readonly string[]): Promise<Worked | null> {
+async function work(node: string, now: number, steps: readonly string[], given?: Given, skip?: readonly string[], holds?: Holds): Promise<Worked | null> {
   let is: StoredThreads;
   // Why is never told: a parser's own words can hold a piece of the text.
   try { is = await storedThreads(node); } catch { return null; }
@@ -282,7 +287,8 @@ async function work(node: string, now: number, steps: readonly string[], given?:
     const at = { node, thread: idOf(kept) }, x = inShape(kept, (t) => readBy(is.read, t), now, steps, on);
     out.made.push({ at, is: x });
     if (x.changes) ids.add(at.thread);
-    out.faults.push(...x.faults.map((f) => ({ ...at, ...f })));
+    const not = x.changes ? holds?.(kept, x.made, (t) => readBy(is.read, t), now) : undefined;
+    out.faults.push(...x.faults.map((f) => ({ ...at, ...f })), ...(not ? [{ ...at, what: not }] : []));
     out.before = added(out.before, x.before); out.after = added(out.after, x.after);
     threads.push(x.made);
   });
@@ -317,9 +323,9 @@ let atWrite: ((side: 'before' | 'after', node: string) => Promise<void>) | null 
 export const _atNodeWriteForTesting = (fn: typeof atWrite): void => { atWrite = fn; };
 
 /** One node copied, written and read back; what it was and is, or why it was left as it is. */
-async function writeOne(node: string, now: number, todo: readonly string[], given: Given | undefined, skip: readonly string[] | undefined, noted: (copy: string) => Promise<void>): Promise<Worked | string> {
+async function writeOne(node: string, now: number, todo: readonly string[], given: Given | undefined, skip: readonly string[] | undefined, holds: Holds | undefined, noted: (copy: string) => Promise<void>): Promise<Worked | string> {
   for (let i = 0; i < TRIES; i++) {
-    const w = await work(node, now, todo, given, skip);
+    const w = await work(node, now, todo, given, skip, holds);
     if (!w) return UNREADABLE;
     if (threadsIn(w.stored).length) {
       const name = await copied(node, w.stored, w.hash);
@@ -352,20 +358,24 @@ async function writeOne(node: string, now: number, todo: readonly string[], give
 const UNREADABLE = 'its threads cannot be read';
 
 let running: Promise<unknown> | null = null;
-let last: ShapeReport | BackReport | { failed: string } | null = null;
+let last: object | null = null;
 /** One at a time; `last` is kept for a caller whose wait ran out. */
-function alone<T extends ShapeReport | BackReport>(run: () => Promise<T>): Promise<T> {
+function alone<T extends object>(run: () => Promise<T>): Promise<T> {
   if (running) throw new ShapeRefused(409, 'running', 'A run is under way: GET /api/v1/org/threads-one-shape says when it is done.');
   const p = run().then((r) => { last = r; return r; }, (err: unknown) => { last = { failed: err instanceof Error ? err.message : String(err) }; throw err; }).finally(() => { running = null; });
   running = p.catch(() => undefined);
   return p;
 }
+/** A run made of these, under the one lock, with its copies in `folder`: what it answers is all that is kept of it. */
+export const onItsOwn = <T extends object>(folder: string, run: (its: { run: typeof shapeRun; back: typeof shapeBack; /** The tasks its folder has a copy of. */ nodes: () => Promise<string[]> }) => Promise<T>): Promise<T> => alone(async () => { place = folder; try { return await run({ run: shapeRun, back: shapeBack, nodes: async () => Object.keys((await readKept()).nodes) }); } finally { place = BEFORE_DIR; } });
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
-export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** For the dry run of `reword`. */ reword?: readonly RewordItem[]; /** For the dry run of `question_given`. */ asks?: readonly GivenItem[]; /** For the dry run of `one_of_two`. */ pairs?: readonly PairItem[]; /** For the dry run of `chat_answers`. */ chat?: readonly ChatAnswerItem[]; /** For the dry run of `placed`. */ place?: readonly PlaceItem[]; /** For the dry run of `one_request`. */ join?: readonly JoinItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** Only these, as a build before the others had them (a test). */ steps?: readonly ShapeStep[]; /** Tasks and threads to leave out (inList); the write takes its dry run's. */ skip?: readonly string[] } = {}): Promise<ShapeReport> => alone(async () => {
+type ShapeRun = { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** For the dry run of `reword`. */ reword?: readonly RewordItem[]; /** For the dry run of `question_given`. */ asks?: readonly GivenItem[]; /** For the dry run of `one_of_two`. */ pairs?: readonly PairItem[]; /** For the dry run of `chat_answers`. */ chat?: readonly ChatAnswerItem[]; /** For the dry run of `placed`. */ place?: readonly PlaceItem[]; /** For the dry run of `one_request`. */ join?: readonly JoinItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** These together, named steps too, in one write. */ steps?: readonly ShapeStep[]; /** Tasks and threads to leave out (inList); the write takes its dry run's. */ skip?: readonly string[]; /** When it is made; now, when none is given. */ now?: number; /** What must be the same on a card, asked before anything is written; a card it names something of is not adding up. */ holds?: Holds; /** Waited for before each task is written, once `holds` was asked of every card of it that will be. */ noted?: () => Promise<void> };
+export const runOneShape = (o: ShapeRun = {}): Promise<ShapeReport> => alone(() => shapeRun(o));
+async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (o.step && !stillMade(o.step)) throw new ShapeRefused(409, 'step_is_over', `The step ${o.step} is made no more: it can only be taken back.`);
   const asked = o.steps ?? (isByName(o.step) ? [o.step!] : STEPS.slice(0, o.step ? STEPS.indexOf(o.step) + 1 : undefined).filter((s) => stillMade(s) && !isByName(s)));
-  const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
+  const t0 = o.now ?? Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
   const every = (await threadTaskIds()).sort(), skip = await leaveOut(o.dryRun ? o.skip : kept.dry?.skip, every), all = every.filter((n) => !inList(skip, n));
   if (!o.dryRun && o.skip && !same(await leaveOut(o.skip, every), skip)) throw dryRunFirst();
   let nodes = o.nodes?.length ? all.filter((n) => o.nodes!.includes(n)) : all;
@@ -427,7 +437,8 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
     const made = Object.fromEntries(copies.map((c) => [c, madeOn(again!, c)]));
     const had = again?.steps ?? [], todo = asked.filter((s) => isByName(s) || !had.includes(s));
     const over = !todo.length;
-    const w = over || o.dryRun ? await work(n, t0, todo, given, skip) : await writeOne(n, t0, todo, given, skip, async (c) => {
+    const w = over || o.dryRun ? await work(n, t0, todo, given, skip, o.holds) : await writeOne(n, t0, todo, given, skip, o.holds, async (c) => {
+      await o.noted?.();
       if (copies.includes(c) && made[c]?.at === at) return;
       if (!copies.includes(c)) copies.push(c);
       // A copy an earlier step changed nothing on is this one's too: both are made on it again.
@@ -522,7 +533,7 @@ export const runOneShape = (o: { dryRun?: boolean; dryRunAt?: string; nodes?: re
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
   log.task.info('org threads: brought to one shape', { by: o.by, dryRun: out.dry_run, ...out.nodes, joined: out.joined.count, notAdding: faults.length, ms: out.ms });
   return out;
-});
+}
 
 /** The list by the node and thread each is on now, each item as `f` keeps it; `nowhere`: those of a thread no node has. */
 async function onTheirNodes<T extends { thread: string }>(list: readonly T[], nodes: readonly string[], f: (t: Raw, x: T) => T, skip?: readonly string[]): Promise<{ by: Record<string, Record<string, T[]>>; nowhere: T[] }> {
@@ -708,7 +719,9 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
  * `written` (with its `step`): only what the write that answered this `at` did, and no other write of any step.
  * A message is known by how it reads: one a later write brought back to just what this one had made of it goes back too.
  */
-export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?: boolean; dryRunAt?: string; step?: ShapeStep; written?: string; by?: string } = {}): Promise<BackReport> => alone(async () => {
+interface ShapeBack { dryRun?: boolean; dryRunAt?: string; step?: ShapeStep; written?: string; by?: string }
+export const takeOneShapeBack = (which: readonly string[] | 'all', o: ShapeBack = {}): Promise<BackReport> => alone(() => shapeBack(which, o));
+async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promise<BackReport> {
   const t0 = Date.now(), at = new Date(t0).toISOString(), kept = await readKept();
   const last = [...STEPS].reverse().find((s) => Object.values(kept.nodes).some((d) => stands(d, s)));
   // Asked again without a name it would go one step further back than the caller may think.
@@ -803,7 +816,7 @@ export const takeOneShapeBack = (which: readonly string[] | 'all', o: { dryRun?:
   out.ms = Date.now() - t0;
   log.task.info('org threads: one shape taken back', { by: o.by, dryRun: out.dry_run, step, written, ...out.nodes, ...out.messages, ms: out.ms });
   return out;
-});
+}
 
 /** How long a look for what is gone may take, all in all. */
 const LOOK_MS = 15 * 60_000;
