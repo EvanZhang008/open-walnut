@@ -15,7 +15,7 @@ import { firstWords } from './card-field-target';
 import { repliesIn } from './thread-box-draft';
 import type { CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
-import { fromThreads } from './thread-merged-in-model';
+import { fromThreads } from './thread-merged-show';
 import { useStayHeld } from './ConversationStatus';
 
 /** More words than any line holds: the line cuts them itself. */

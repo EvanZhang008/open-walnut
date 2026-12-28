@@ -699,10 +699,9 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   the head says at once what it says when the card is drawn anew ("WIP", "Done"): at the right, on a narrow card where "1 to decide"
   stood. That room stays while he looks and is gone when he is back (`useJustNow`). Nothing of the
   card stays pinned, so a jump to it starts at its own top; the bar says where he is instead (below).
-- **The quiet lines around the Requests** ("Merged in: ...", "Nothing new from ... on this", the question of a thread shown
-  under its lead) start where the name does. On a card of 640 px and less each kind is one line: "3 merged in" opens to the
-  three (`thread-merged-in.tsx` `MergedInLines`), and the rest of the second is behind the latest line, with what else the
-  head holds (`LightOverdue`). `tests/e2e/browser/thread-light-narrow.spec.ts` reads both widths.
+- **The quiet lines around the Requests** ("Nothing new from ... on this", the question of a thread shown under its lead)
+  start where the name does. On a card of 640 px and less the rest of the first is behind the latest line, with what else
+  the head holds (`LightOverdue`). `tests/e2e/browser/thread-light-narrow.spec.ts` reads both widths.
 - **A Request** (`thread-light-request.tsx`): number, title and plain line; what he is through with, said
   before what still waits, opens in place from "N handled". An answer he began a reply under is never behind it.
 - **Nothing the record holds is left out.** Every message of the thread is drawn, or counted in a line that opens it, and
@@ -1084,12 +1083,10 @@ going on) was known only to the session, and the title he would look for left hi
   place on top, and what joins is a message beside it (`thread-merge-carry.ts` `leftUnread`).
   It is a write after the merge, not part of it (a move files no reply); when it fails, the answer
   says so with the words. The task that holds the kept card, when another merged, is told.
-- **The card names every thread merged into it** (web, 2026-12-25, the user's pick): a merge that left
-  something ends that message with the old title; any other is a grey line of the card's time line,
-  `Merged in: <old title> · Undo` (`thread-merged-in.tsx`), which is no message and never unread. The title is a
-  link: it brings what came from that thread into view on the same card and marks it (`thread-merged-show.ts`).
-  A merge made while the card is open adds its line when the card is next drawn. The line under the card's
-  title names only a change no such line has.
+- **The card draws no line for a merge** (web, 2026-12-28, the user's words: a card holds only messages). Until then a
+  merge that left nothing open was a grey line of its own there. Its Undo is on the merged thread's own row among the closed
+  ones (`MergedThreadRow.tsx`), and the line under the card's title never names it. A link to a merged thread, clicked on the
+  card it went into, brings what came from it into view there and marks it (`thread-merged-show.ts`).
 - **"none"** writes nothing. The old title is still found (below), and Closed keeps the record that
   says where it went for a week.
 - **Not covered**: a card line's `merge=` that quotes his words asking for it, Organize's merge and

@@ -6,8 +6,11 @@
  */
 import { CARD_HEAD, FOCUS_MARK_MS, bringUnderBar } from './thread-focus';
 
-/** On a box of the card whose messages came with a merge: the threads they were in (thread-merged-in-model.ts fromThreads). */
+/** On a box of the card whose messages came with a merge: the threads they were in (fromThreads). */
 export const FROM_THREAD = 'data-merged-from';
+/** The threads the messages of these boxes came from by a merge, as that attribute's words. Pure. */
+export const fromThreads = (boxes: ReadonlyArray<{ messages: ReadonlyArray<{ mergedFrom?: string }> }>): string | undefined =>
+  [...new Set(boxes.flatMap((b) => b.messages.flatMap((m) => m.mergedFrom ?? [])))].join(' ') || undefined;
 const GAP = 8;
 let unmark: (() => void) | null = null;
 

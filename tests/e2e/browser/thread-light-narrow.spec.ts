@@ -2,7 +2,7 @@
  * The lighter thread card at a phone's width and at a desk's (threads_light_card), what stands around its Requests (2026-12-28, seen
  * on real cards), on made-up threads, real server:
  *  1. Every quiet line of a card, and the question in the head of a card of a task below, starts on the title's own edge.
- *  2. Three threads merged into it are one line on a phone, "3 merged in", which opens them; "Nothing new from ..." is one line there.
+ *  2. Three threads merged into it have no line on the card; "Nothing new from ..." is one line on a phone.
  *  3. A decision by itself, with no Request of his, stands in the card and in no box of its own, at both widths.
  *  4. "9 handled" stands in the line of the title it is beside, in the List and in By conversation.
  *  5. A decision that opens "Hello Mrs. Reed," says all its words in its box.
@@ -96,27 +96,18 @@ for (const width of [1510, 390]) {
     expect(Math.abs(await wordsLeft(late) - await edge('late')), 'the line that it waits long').toBeLessThanOrEqual(1)
 
     // 2. One line each on a phone; all of it at a desk.
-    const many = of('late').getByTestId('org-thread-merged-in-many'), lines = of('late').getByTestId('org-thread-merged-in').filter({ visible: true })
+    // Three threads were merged into it: no line of the card says so.
+    for (const title of MERGED) await expect(of('late').getByText(title)).toHaveCount(0)
+    await expect(of('late').getByText(/merged in/i)).toHaveCount(0)
     await expect(late).toHaveText(phone ? /Nothing new/ : /^Nothing new from .* on this/)
     await expect(late.getByText('from', { exact: false })).toBeVisible({ visible: !phone })
     expect(await rowsOf(late)).toBe(1)
     const line = await box(late), whole = await box(of('late'))
     expect(line.x + line.width, 'inside the card').toBeLessThanOrEqual(whole.x + whole.width - 15)
     if (phone) {
-      await expect(many).toHaveText('3 merged in')
-      await expect(lines).toHaveCount(0)
-      expect(Math.abs(await wordsLeft(many) - await edge('late'))).toBeLessThanOrEqual(1 + 20)
-      await many.click()
-      await expect(lines).toHaveCount(3)
-      await shot(of('late'), `narrow-${width}-late-open`)
-      await many.click()
-      await expect(lines).toHaveCount(0)
       await of('late').getByTestId('org-thread-details-key').click()
       await expect(of('late').getByTestId('org-thread-overdue-whole')).toContainText('last activity')
       await of('late').getByTestId('org-thread-details-key').click()
-    } else {
-      await expect(many).toBeHidden()
-      await expect(lines).toHaveCount(3)
     }
 
     // 3. No box in the card round a decision, its options on the title's edge.

@@ -75,7 +75,7 @@ export function runsOf<X extends { b: { key: string } }>(line: readonly X[], run
 }
 
 /** When a run stands on the card's time line: its question's asking, else when its words came. Pure. */
-export function runAt<X extends { b: { kind?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string {
+function runAt<X extends { b: { kind?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string {
   const { b } = run[0]!;
   return b.kind === 'decision' ? b.at : b.messages[0]?.at ?? b.asked ?? b.at;
 }

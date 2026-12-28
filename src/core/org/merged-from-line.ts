@@ -1,7 +1,6 @@
 /**
  * The line that names a merged thread in the words saying what its merge left open: written by
- * thread-merge-left.ts, read by the next merge (thread-merge-carry.ts) and by the web card, which gives
- * every other merge a line of its own (web thread-merged-in-model.ts). Browser-safe and pure.
+ * thread-merge-left.ts, read by the next merge (thread-merge-carry.ts). Pure.
  */
 export interface LeftFrom { id: string; title?: string }
 

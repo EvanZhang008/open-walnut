@@ -132,11 +132,9 @@ test('on the Threads page', async ({ page }) => {
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
   const of = (k: State) => pane.locator(`[data-testid="org-thread"][data-thread-id="${id('th', STATES[k].n)}"]:not([data-copy])`).first()
   const cards = Object.fromEntries(names.map((k) => [k, of(k)]))
-  await expect(of('merged').getByTestId('org-thread-merged-in')).toBeVisible({ timeout: 60_000 })
+  await expect(of('merged').locator('.org-request-head').first()).toBeVisible({ timeout: 60_000 })
+  await expect(of('merged').getByText(/merged in/i)).toHaveCount(0)
   expect(await walk(page, cards), 'before he acts').toEqual([])
-  // What says a thread was merged in stands on the text's own edges.
-  const [line, name, foot] = await Promise.all([of('merged').getByTestId('org-thread-merged-in').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return [b.left, b.right] }), of('merged').locator('.org-request-head').first().boundingBox(), of('merged').locator('.org-request-foot').first().boundingBox()])
-  expect([line[0]! - name!.x, line[1]! - foot!.x - foot!.width].map(Math.round)).toEqual([0, 0])
   await press(page, of)
   await key(of('replied'), 'Reply').first().click()
   await page.keyboard.type('Thank you, and please put the old ones in the cellar')

@@ -51,7 +51,7 @@ import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import { filed, flat, opening, type CardBox } from './thread-card-boxes-model';
 import { clock, hisWords } from './thread-card-text';
 import { useChatBeside } from './thread-chat-beside';
-import { fromThreads } from './thread-merged-in-model';
+import { fromThreads } from './thread-merged-show';
 import { bodyWithoutTitle } from './thread-tldr';
 import { HandedTo } from './thread-handed-to';
 import { CardWriteFailure } from './thread-write-failure';

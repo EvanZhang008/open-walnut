@@ -72,15 +72,13 @@
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-answer:empty { display: none; }
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .org-thread-stand-in-note { padding: 0; }
 /* What a wide card alone says, and what a narrow one does (the container rules at the end). */
-.light-narrow, .light-merged { display: none; }
+.light-narrow { display: none; }
 
 /* --- its Requests, a line between two */
 .org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests { margin: 0 0 calc(var(--land-room, 0px) - var(--pin-room, 0px)); padding: 0 0 8px; border-top: 1px solid var(--border); }
 .org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests > .org-thread-boxes { gap: 0; }
 .org-thread.thread-light.is-keys-below .org-thread-box.is-request { --foot-under: 0px; padding: 0 0 4px; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box:not(.is-line, :first-child) { border-top: 1px solid var(--border); }
-.org-thread.thread-light.is-keys-below .org-thread-merged-in { margin: 0; padding: 8px var(--request-edge, 0px) 0; }
-.org-thread.thread-light.is-keys-below .org-thread-merged-in:has(+ :not(.org-thread-merged-in)) { padding-bottom: 8px; }
 .thread-light .org-request-title {
   position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-height: 0; margin: 0; padding: var(--title-over) var(--request-edge, 0px) 0; background: none; clip-path: none;
 }
@@ -187,12 +185,9 @@
   .thread-light .org-request-about { display: block; margin: 0; line-height: 20px; }
   .wn-disclosure.org-request-earlier { position: absolute; top: var(--title-over); right: calc(var(--request-edge, 0px) - 4px); margin: 0; }
   .thread-light .org-request-title:has(> .org-request-earlier) > .org-request-head { padding-inline-end: 72px; }
-  .org-request-clock, .light-wide, .org-thread-merged-in[data-behind] { display: none; }
+  .org-request-clock, .light-wide { display: none; }
   .light-narrow { display: inline; }
   p.light-narrow { display: block; }
-  .light-merged { display: list-item; list-style: none; padding: 8px var(--request-edge, 0px) 0; }
-  .wn-disclosure.light-merged-key { min-height: 20px; margin: 0 -4px; padding: 0 4px; font-size: var(--font-size-sm); line-height: 18px; font-weight: 400; color: var(--fg-muted); }
-  .org-thread.thread-light.is-keys-below .light-merged ~ .org-thread-merged-in { padding-top: 4px; }
   .thread-light .org-request-foot { gap: 0 4px; }
   .thread-light .org-request-response[data-read]::after { inset-inline: -8px; }
 }

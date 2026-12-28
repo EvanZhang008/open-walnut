@@ -17,7 +17,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { call } from './threads-hold-changes'
+import { call, undoMerge } from './threads-hold-changes'
 import { pastePicture } from './paste-picture'
 import { pinPageFlags } from './page-flags'
 import { PROD, cardSel, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
@@ -40,8 +40,8 @@ const row = async (r: APIRequestContext, x: string) => ((await (await r.get(`/ap
 const url = (x: string) => `/api/v1/tasks/${lead}/threads/${x}`
 const merge = (r: APIRequestContext, from: string, into: string) => call(r, 'patch', url(from), { merge_into: into, left_open: 'none' }, sid)
 
-/** The kept card's line of the merge of the thread named `title`: its own, or the one under the card's title. */
-const mergeLine = (card: Locator, title: string) => card.locator('[data-testid="org-thread-merged-in"], [data-testid="org-thread-undo-line"]').filter({ hasText: title })
+/** Its Undo. */
+const unmerge = (r: APIRequestContext, from: string, into: string) => undoMerge(r, `/api/v1/tasks/${lead}/threads`, from, into)
 
 test.setTimeout(240_000)
 test.use({ viewport: { width: V.width, height: V.height } })
@@ -69,8 +69,6 @@ test.beforeAll(async ({ request }) => {
     th('c2', 'Plum harvest', [q(420, 'Are the plums in?', 'Two crates are in.')]),
     th('d1', 'Cherry net', [q(410, 'Is the net on?', 'The net is on.')]),
     th('d2', 'Cherry birds', [q(400, 'Are birds in?', 'Two blackbirds came.')]),
-    th('e1', 'Fig fence', [q(390, 'Is the fence up?', 'Since Friday.')]),
-    th('e2', 'Fig shade', [q(380, 'Is there shade?', 'After two.')]),
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: seed }))
@@ -169,7 +167,7 @@ test('3 and 4. a picture goes with the words; after the Undo both are on their o
   await expect(replyOf(kept, /How much jam/).locator('textarea')).toHaveValue('Label the jars', { timeout: 30_000 })
   await expect(picture(id('c2'))).toHaveCount(1)
   await shot(page, id('c2'), 'picture')
-  await kept.getByTestId('org-thread-undo-change').click()
+  await unmerge(request, id('c1'), id('c2'))
   await expect(page.locator(cardSel(id('c1')))).toBeVisible({ timeout: 30_000 })
   await openCard(page, id('c1'))
   await expect.poll(() => shows(page, id('c1')), { timeout: 30_000 }).toEqual(['Label the jars'])
@@ -205,26 +203,7 @@ test('5. another window with his caret in the words keeps them', async ({ page, 
   await expect.poll(() => shows(other, id('d2')), { timeout: 30_000 }).toEqual(['Buy wire and nails'])
 })
 
-test('6. his Undo moves nothing under its line', async ({ page, request }) => {
-  await merge(request, id('e1'), id('e2'))
-  await open(page, id('e2'))
-  const card = await openCard(page, id('e2'))
-  const line = mergeLine(card, 'Fig fence')
-  // Narrow, so the line takes two rows and the words after it one.
-  await page.setViewportSize({ width: 390, height: 844 })
-  await framesDrawn(page, 10)
-  await page.getByTestId('org-rail-fullscreen').click()
-  await line.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await framesDrawn(page, 10)
-  const under = async () => (await line.evaluate((el) => el.getBoundingClientRect().bottom))
-  const before = await under()
-  await line.getByTestId('org-thread-undo-change').click()
-  await expect(line).toHaveAttribute('data-undone', '')
-  await framesDrawn(page, 10)
-  expect(Math.abs((await under()) - before)).toBeLessThanOrEqual(1)
-})
-
-test('7. threads the agent opened: his words, a Reply and a picture alone are all on the kept card, and on their own again after the Undo', async ({ page, request }) => {
+test('6. threads the agent opened: his words, a Reply and a picture alone are all on the kept card, and on their own again after the Undo', async ({ page, request }) => {
   const a = await opened(request, 'Barrel level', 'The barrel is half full.'), b = await opened(request, 'Barrel lid', 'The lid is tight.')
   const c = await opened(request, 'Barrel tap', 'The tap drips.')
   await open(page, a)
@@ -259,10 +238,8 @@ test('7. threads the agent opened: his words, a Reply and a picture alone are al
   await framesDrawn(page, 10)
   await shot(page, b, 'agent-opened-sent')
   // The Undo of the last merge: the picture is on its own card, the words of the other one are still here.
-  await mergeLine(page.locator(cardSel(b)), 'Barrel tap').getByTestId('org-thread-undo-change').click()
-  // The merged card stands grey till then, with his words: the Undo is over once its line says so.
-  await expect(mergeLine(page.locator(cardSel(b)), 'Barrel tap')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
-  // The Undo is pressed at the card's end, so the thread that comes back would stand in what he sees: it waits behind the list's dot.
+  await unmerge(request, c, b)
+  // The list stands at the card's end, so the thread that comes back would stand in what he sees: it waits behind the list's dot.
   const back = page.locator(`[data-testid="thread-feed-dot"][data-ids*="${c}"]`)
   await expect(page.locator(cardSel(c)).or(back).first()).toBeVisible({ timeout: 30_000 })
   if (await back.count()) await back.first().click()
@@ -273,16 +250,14 @@ test('7. threads the agent opened: his words, a Reply and a picture alone are al
   expect(await all()).toEqual(['Paint the shed'])
 })
 
-test('8. two threads the agent opened, merged and undone: his words are back on their own card, after a reload too', async ({ page, request }) => {
+test('7. two threads the agent opened, merged and undone: his words are back on their own card, after a reload too', async ({ page, request }) => {
   const a = await opened(request, 'Well level', 'The well is half full.'), b = await opened(request, 'Well lid', 'The well lid is tight.')
   await open(page, a)
   await (await typeOnCard(page, a, 'Lower the bucket')).blur()
   await merge(request, a, b)
   await openCard(page, b)
   await expect.poll(() => shows(page, b), { timeout: 30_000 }).toEqual(['Lower the bucket'])
-  await mergeLine(page.locator(cardSel(b)), 'Well level').getByTestId('org-thread-undo-change').click()
-  // The merged card stands grey till then, with his words: the Undo is over once its line says so.
-  await expect(mergeLine(page.locator(cardSel(b)), 'Well level')).toHaveAttribute('data-undone', '', { timeout: 30_000 })
+  await unmerge(request, a, b)
   await expect(page.locator(cardSel(a))).toBeVisible({ timeout: 30_000 })
   await openCard(page, a)
   await expect.poll(() => shows(page, a), { timeout: 30_000 }).toEqual(['Lower the bucket'])
@@ -293,7 +268,7 @@ test('8. two threads the agent opened, merged and undone: his words are back on 
   await shot(page, a, 'agent-opened-undone')
 })
 
-test('9. words at a card\'s end stand on the white of its own field, and stay in sight as the whole card greys', async ({ page, request }) => {
+test('8. words at a card\'s end stand on the white of its own field, and stay in sight as the whole card greys', async ({ page, request }) => {
   const a = await opened(request, 'Hedge height', 'The hedge is two metres.'), b = await opened(request, 'Hedge trim', 'Trimmed on Monday.'), c = await opened(request, 'Hedge gap', 'One gap by the gate.')
   await open(page, a)
   await (await typeOnCard(page, a, 'Plant one more')).blur()

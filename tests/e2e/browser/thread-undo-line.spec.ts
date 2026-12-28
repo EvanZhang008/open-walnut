@@ -2,8 +2,8 @@
  * Only the AI merges, splits and moves threads, and each has one Undo on the card that says who did it
  * (web/src/components/org/ThreadUndoLine.tsx, ThreadParentLine.tsx). A lead's session merges one
  * garden card into another, splits a message out and puts a card under a parent, each through its own
- * write; he presses Undo on each, at 1440 and at 390 px wide: of two merges into one card the other's
- * Undo is there at once, and his unsent words on a card merged away are in the kept card's field. The
+ * write; he presses Undo on the split and the move, at 1440 and at 390 px wide. No line names the two
+ * merges into one card, and his unsent words on a card merged away are in the kept card's field. The
  * card's ⋯ menu holds no row that
  * merges, splits or moves. THREAD_UNDO_SHOTS=<dir> is where the pictures go.
  */
@@ -13,7 +13,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { call } from './threads-hold-changes'
+import { call, undoMerge } from './threads-hold-changes'
 import { pinPageFlags } from './page-flags'
 import { PROD, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 
@@ -134,8 +134,6 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   const undo = async (card: Locator, line: Locator, name: string, said: string | RegExp) => {
     await expect(line).toBeVisible({ timeout: 30_000 })
     await atTop(card)
-    // A merge's own line stands after the messages, further down than the line under the title.
-    await line.evaluate((el) => { if (el.matches('[data-testid="org-thread-merged-in"]')) el.scrollIntoView({ block: 'center' }) })
     await framesDrawn(page, 6)
     const c = (await card.boundingBox())!
     const l = (await line.boundingBox())!
@@ -158,19 +156,10 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
   }
 
   const into = await openCard(page, tid(w.key, '1'))
-  // Each merge that left nothing open is a line of its own on the card, its Undo on it; none is named a second time under the title.
-  const merged = (title: string) => into.getByTestId('org-thread-merged-in').filter({ hasText: title })
-  const paint = `Fence paint ${w.no}`, posts = `Fence posts ${w.no}`
-  await expect(into.getByTestId('org-thread-merged-in')).toHaveCount(2, { timeout: 30_000 })
-  await expect(merged(paint)).toContainText(`Merged in: ${paint} \u00b7 Undo`)
+  // No line of the card names a merge: each one's Undo is on the merged thread's own row (thread-merged-row.spec.ts).
+  await expect(into.getByText(/merged in/i)).toHaveCount(0)
   await expect(into.getByTestId('org-thread-undo-line')).toHaveCount(0)
-  // Its title shows what came from it, on this card: nothing opens over it, and the mark goes by itself.
-  await merged(paint).getByTestId('org-thread-merged-in-open').click()
-  await expect(into.locator('.org-thread-box.is-focused')).toHaveCount(1)
-  await expect(into.locator('.org-thread-box.is-focused')).toHaveAttribute('data-merged-from', tid(w.key, '6'))
-  await expect(into.locator('.org-thread-box.is-focused')).toHaveCount(0, { timeout: 10_000 })
-  await undo(into, merged(paint), 'merge', new RegExp(`^\u201c${paint}\u201d is its own thread again`))
-  await undo(into, merged(posts), 'merge-two', new RegExp(`^\u201c${posts}\u201d is its own thread again`))
+  for (const k of ['2', '6']) await undoMerge(request, `/api/v1/tasks/${lead}/threads`, tid(w.key, k), tid(w.key, '1'))
   for (const k of ['2', '6']) expect((await row(request, tid(w.key, k)))?.closed).toBeUndefined()
   expect((await row(request, tid(w.key, '1')))?.messages).toHaveLength(1)
 

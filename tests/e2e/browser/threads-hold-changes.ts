@@ -58,6 +58,12 @@ export async function call<T>(request: APIRequestContext, method: 'post' | 'put'
   return (await res.json()) as T
 }
 
+/** The Undo of a merge, as the merged thread's own row sends it. `threads`: the node's threads route. */
+export async function undoMerge(request: APIRequestContext, threads: string, from: string, into: string): Promise<void> {
+  const list = ((await (await request.get(threads)).json()) as { threads: Array<{ id: string; undoable?: Array<{ kind: string; at: string; thread?: string }> }> }).threads
+  const merge = list.find((t) => t.id === into)?.undoable?.find((c) => c.kind === 'merge' && c.thread === from)
+  await call(request, 'post', `${threads}/${into}/undo`, { kind: 'merge', at: merge?.at, thread: from })
+}
 export const longReply = (k: number, lines = 4) => Array.from({ length: lines }, (_, i) => `Row ${k}, check ${i + 1}: the soil is moist, the seedlings are up and the netting holds against the birds.`).join('\n')
 
 /** The node opens a thread for him: answered (his to read), needs (his to decide) or working. */

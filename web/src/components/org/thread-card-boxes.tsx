@@ -63,8 +63,7 @@ import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom, useOtherWriter } from './thread-opener-from';
 import { DECISION_HEAD, EARLIER_UPDATE_HEAD, UPDATE_HEAD, openerHeadOf } from './thread-box-head';
-import { MergedInLines } from './thread-merged-in';
-import { fromThreads, mergesWithLine, type MergedIn } from './thread-merged-in-model';
+import { fromThreads } from './thread-merged-show';
 import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu, menuPlaceOf, type BoxSnooze } from './thread-card-box-menu';
@@ -113,7 +112,7 @@ import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
 import { doneOpen, useStandsDone, RunLine, requestLine, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
-import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf, runAt } from './request-runs';
+import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
 import { ChoiceStatus, ConversationWord, ConversationWordKept, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
@@ -369,7 +368,6 @@ const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlie
 /** Its replies have no id yet: the menu's key keeps its place (boxSnoozeSoon). */
 const NOT_YET: BoxSnooze = { waits: false, soon: true, onSelect: () => {} };
 const NO_SHARED: ReadonlySet<string> = new Set();
-const NO_MERGES: readonly MergedIn[] = [];
 
 /**
  * A boxed card's own Acknowledge, kept while no box carries one (cardAckKept): the box's Acknowledge
@@ -634,14 +632,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).
   const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !run.map((x) => x.b).some(waitsIn(t)) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
   const handled: Line[][] = [];
-  const rows = (line: Line[], merges: readonly MergedIn[] = []): ReactNode[] => {
+  const rows = (line: Line[]): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
-    let next = 0;
-    const mergesTo = (at?: string) => {
-      const from = next;
-      while (next < merges.length && (at === undefined || merges[next]!.at < at)) next++;
-      if (next > from) out.push(<MergedInLines key={`merged/${merges[from]!.id}`} list={merges.slice(from, next)} light={lighter} t={t} state={state} now={now} />);
-    };
     // What he is done with, side by side, is one line where it stands, however many Requests; open, they stand after it.
     const lineKey = (key: string) => `thread-run\n${t.id}\n${key}`;
     const behind = inPlace ? foldsOf(t.id, runs.map((run) => ({ key: runKey(run[0]!.b), rests: rested(run) })), (line) => (atFoot ? handledOpen : lines.value.isOpen(lineKey(line))), (key) => lines.value.isOpen(requestLine(t.id, key)), atFoot) : null;
@@ -650,7 +642,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     for (const run of runs) {
       const fold = lineOf(run);
       if (fold === HANDLED) { handled.push(run); continue; }
-      if (fold === undefined || !said.has(fold)) mergesTo(runAt(run));
       if (fold !== undefined && !said.has(fold)) {
         said.add(fold);
         const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
@@ -660,7 +651,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
       out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
     }
-    mergesTo();
     return out;
   };
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
@@ -706,7 +696,6 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
   if (folds) first = firstDrawn(t.id, { open: drawn, earlier: before }, quiet, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b, homeOn(b)));
   readRuns();
-  // The threads merged into it, each where the merge was made; one made while he looks waits for the next drawing.
   if (first && over.size) first.over = over;
   const turns = first?.held ?? alone;
   // A card that held nothing else as he came to it (above) is so in that drawing alone.
@@ -716,10 +705,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useStandsDone(!!placed?.some(isPast));
   const turned = turns.turns.get(HANDLED) ?? false, handledOpen = turned !== (holdsMore.current === false);
   if (handledOpen) turns.open = true;
-  if (first?.merges && mergesWithLine(t).length !== first.merges.length) first.behind = true;
-  if (first) first.merges ??= mergesWithLine(t);
   if (first) first.answers ??= answersOver(t, drawn.some((b) => b.live));
-  const merges = first?.merges ?? NO_MERGES;
   const stays = (b: Box): boolean => !!first && !first.past.has(b.key);
   const whole = byStatus ? doneLineOf(drawn, before, done, (b) => stays(b) || mates(b).some((x) => stays(x.b))) : null;
   const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, before) : { hidden: before, shown: drawn.map((b) => ({ b, earlier: false })) });
@@ -745,7 +731,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // Its room is there from the start: the key comes with the first he is done with, under his own press.
   // A box that holds only his answer to a decision that stands greyed here is no Request to open: its room came over what he reads as the reply did.
   const all = inPlace && !atFoot && inLine.some((x) => x.b.kind !== 'decision' && (!pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b)) ? lines.key || <></> : null;
-  const main = rows(inLine, merges), through = handled.flat();
+  const main = rows(inLine), through = handled.flat();
   if (holdsMore.current === null) holdsMore.current = main.length > 0 || !handled.length;
   const showsHandled = turned !== !holdsMore.current;
   const footRow = foot && !compact ? <>

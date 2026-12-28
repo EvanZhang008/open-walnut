@@ -301,7 +301,7 @@ describe('every surface draws the formal thread', () => {
     expect(boxes).toMatch(/before = \(placed \? besidePictures.*besideDecided/)
     expect(ground).toContain('{rows(above.map((b) => ({ b, earlier: true })))}')
     expect(ground).toContain('{main}')
-    expect(boxes).toContain('const main = rows(inLine, merges)')
+    expect(boxes).toContain('const main = rows(inLine)')
     // The control stays, so his focus stays on it: nothing moves it to a box loaded (P2 held by the control itself).
     const press = boxes.slice(boxes.indexOf('const keep = useRef'), boxes.indexOf('}, [earlierOpen]);'))
     expect(press).toContain('const foldEarlier = ')

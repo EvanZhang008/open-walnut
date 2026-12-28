@@ -16,7 +16,6 @@
  */
 import { useEffect } from 'react';
 import { clearedAt, releasedAt, releasedBoxAt } from './ack-stay-release';
-import { mergesWithLine, type MergedIn } from './thread-merged-in-model';
 import { sendOf } from './sent-in-place';
 
 /** What he turned in one drawing: each line he opened or folded (ALL_LINES: Expand all), and which handled messages stand in a line. */
@@ -24,7 +23,7 @@ export interface Held { turns: Map<string, boolean>; read: Map<string, boolean>;
 export const heldNow = (): Held => ({ turns: new Map(), read: new Map() });
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The merges the card says on a line (thread-merged-in.tsx): one made later has its line the next time. */ merges?: readonly MergedIn[]; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card that nothing was awaited on (answeredInFront). */ answers?: ReadonlySet<string>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
+export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card that nothing was awaited on (answeredInFront). */ answers?: ReadonlySet<string>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { /** Its rule folds it now, and it stands open since it was drawn so. */ outlived?: boolean | undefined; /** He opened the card itself from its line. */ shown?: boolean | undefined; /** The release (his Clear all, a clock's) this drawing was made for. */ released?: number | undefined; /** What the next drawing goes on with. */ next?: Held | undefined; cards: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
@@ -190,7 +189,3 @@ export function firstDrawn<B extends { key: string; ackId?: string; messages?: R
   }
   return d.first;
 }
-
-/** The merges a card that draws its whole time line (`on`) says on a line there, by id: as it was drawn, so one made while he looks at it is said, with its Undo, under its title till then. */
-export const mergeIds = (t: Parameters<typeof mergesWithLine>[0] & { id: string }, on: boolean): ReadonlySet<string> | undefined =>
-  (on ? new Set((drawn.get(t.id)?.first?.merges ?? mergesWithLine(t)).map((m) => m.id)) : undefined);
