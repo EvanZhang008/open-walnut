@@ -175,13 +175,14 @@ export const coversNow = (t: OrgThread, now: number): string => unreadHere(t, no
 /**
  * Why a reply written now may not say it `covers` what is unread on `t` up to that time, or null. A
  * result came after it, which the writer has not read, so its reply cannot hold it; or the time is no
- * reply's here (the time of the call, say), which would cover one the writer never saw. Pure.
+ * reply's here (the time of the call, say), which would cover one the writer never saw. The time a reader is
+ * told to name (coversNow) is always one of them, words with no time of their own too. Pure.
  */
 export function coversRefusal(t: OrgThread, now: number, covers: string, reply: string): { stale: boolean; message: string } | null {
   if (!ISO_TIME.test(covers) || !Number.isFinite(Date.parse(covers))) return { stale: false, message: 'covers is the time of the newest reply here your reply holds, as thread_get gives it (its `at`, or reply_at), like "2026-01-02T03:04:05.678Z".' };
   const upTo = Date.parse(covers);
   const all = repliesOf(t);
-  const newestHere = [...all.map((r) => r.at), ...t.messages.map((m) => m.answer?.at), t.replyAt, t.opener?.at].reduce<string>((a, x) => (x && x > a ? x : a), '');
+  const newestHere = [...all.map((r) => r.at), ...t.messages.map((m) => m.answer?.at), t.replyAt, t.opener?.at, coversNow(t, now)].reduce<string>((a, x) => (x && x > a ? x : a), '');
   if (!newestHere || upTo > Date.parse(newestHere)) return { stale: false, message: `Not written: covers ${covers} is the time of no reply here${newestHere ? `, the newest is of ${newestHere}` : ''}. Read the thread (thread_get {"id":"${t.id}"}) and name the newest reply yours holds.` };
   // Its words stand in the new reply (never the other way round: a piece of a result does not hold it).
   const news = unreadHere(t, now).read.filter((x) => Date.parse(x.at) > upTo && !standsIn(splitEarlier(x.text).head, reply));

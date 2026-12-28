@@ -13,7 +13,7 @@ import { ownWordsOf, splitEarlier } from './thread-reply-view.js';
 import { answerTo, cardSays } from './thread-said.js';
 import { messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Status5Thread } from './thread-status5.js';
 import { unrecordedOf } from './thread-unrecorded.js';
-import type { OrgThread } from './threads-model.js';
+import { legacySummaryAt, type OrgThread } from './threads-model.js';
 
 /** One unread message: its id (the reply's; words no reply records: his message's, `opener` or `description`), when, its words whole, and where it stands (`under`: his message; none: the card's first post). */
 export interface UnreadWords { id: string; at: string; text: string; under?: string }
@@ -37,7 +37,7 @@ export function unreadHere(t: OrgThread, now: number): { read: UnreadWords[]; to
     }
     // Words no reply records, by an older version: the summary, the first post, or an answer kept on his message.
     const key = boxes?.[0] ?? '';
-    if (key === SUMMARY_KEY) { read.push({ id: SUMMARY_KEY, at: cardSays(t)?.at || t.updatedAt, text: splitEarlier(ownWordsOf(t)).head }); continue; }
+    if (key === SUMMARY_KEY) { const says = cardSays(t); read.push({ id: SUMMARY_KEY, at: says?.at || (says ? legacySummaryAt(t) : t.updatedAt), text: splitEarlier(ownWordsOf(t)).head }); continue; }
     const u = unrecordedOf(t as unknown as Status5Thread).find((x) => x.under === key);
     if (u) read.push({ id: key, at: u.at, text: u.text, ...(key === OPENER_KEY ? {} : { under: key }) });
   }

@@ -691,9 +691,10 @@ export function stampLegacyReplyAt(file: ThreadsFile): ThreadsFile {
  * The best time Walnut can still tell for a summary written before `replyAt` existed. The node's last
  * change stands in only while it is older than his last message: one after it may have been only a
  * state or a title, and stamped it would read as the reply to him (thread-reply-standing.ts), so the
- * node's newest word before his message stands in then (he is reminded once more at worst).
+ * node's newest word before his message stands in then (he is reminded once more at worst). Every write stamps this one, so a reader
+ * that names the time of such words names it too (unread-here.ts): the store refused the time the hint gave.
  */
-function legacySummaryAt(t: OrgThread): string {
+export function legacySummaryAt(t: OrgThread): string {
   const lastHis = hisLastAt(t);
   if (t.by && t.by !== 'human' && t.updatedAt && (!lastHis || t.updatedAt < lastHis)) return t.updatedAt;
   const said = [t.opener?.at, ...t.messages.map((m) => m.answer?.at)]
