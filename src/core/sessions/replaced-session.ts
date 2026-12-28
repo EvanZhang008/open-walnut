@@ -111,7 +111,9 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
   let stopId: string | undefined;
   try {
     const { terminateSession } = await import('./session-lifecycle.js');
-    const res = await terminateSession(sid, { force: true, ...(opts.by ? { by: opts.by } : {}) });
+    // He asked for the switch, not for a Stop: named as his, the stop would keep this session waiting for a word of his
+    // (person-stop.ts) when the switch fails and the task goes on here (2026-12-28).
+    const res = await terminateSession(sid, { force: true, ...(opts.by ? { by: opts.by === 'human' ? 'walnut' : opts.by } : {}) });
     if (res?.status === 'terminated') return { confirmed: true, ...(res.hostLost ? { hostLost: true } : {}) };
     stopId = res?.stopRequest?.state === 'pending' ? res.stopRequest.id : undefined;
     why = refusedStop(res) ?? 'its host did not confirm the stop yet';

@@ -90,10 +90,11 @@ describe('one live session after a move or switch: every path goes through the o
   });
 });
 
-const term = vi.hoisted(() => ({ result: null as unknown, throws: null as Error | null, calls: [] as string[] }));
+const term = vi.hoisted(() => ({ result: null as unknown, throws: null as Error | null, calls: [] as string[], by: [] as Array<string | undefined> }));
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
-  terminateSession: async (sid: string) => {
+  terminateSession: async (sid: string, opts: { by?: string }) => {
     term.calls.push(sid);
+    term.by.push(opts.by);
     if (term.throws) throw term.throws;
     return term.result;
   },
@@ -112,13 +113,20 @@ import { endReplacedSession, ownerView, __setOwnerViewForTesting, ReplacedSessio
 
 describe('endReplacedSession', () => {
   const rec = { claudeSessionId: 'old-sid', host: 'cloud' };
-  beforeEach(() => { term.result = null; term.throws = null; term.calls.length = 0; });
+  beforeEach(() => { term.result = null; term.throws = null; term.calls.length = 0; term.by.length = 0; });
   afterEach(() => { __setOwnerViewForTesting(null); });
 
   it('always asks the owner to stop it, and returns once that stop is confirmed', async () => {
     term.result = { status: 'terminated', sessionId: 'old-sid' };
     await expect(endReplacedSession(rec)).resolves.toEqual({ confirmed: true });
     expect(term.calls).toEqual(['old-sid']);
+  });
+
+  it('a switch he asked for is no Stop of his: a task back on this session after a failed switch waits for no word of his', async () => {
+    term.result = { status: 'terminated', sessionId: 'old-sid' };
+    for (const by of ['human', 'task:mt-1', undefined]) await endReplacedSession(rec, { by });
+    // 'human' is what makes terminateSession mark a person's Stop (person-stop.ts).
+    expect(term.by).toEqual(['walnut', 'task:mt-1', undefined]);
   });
 
   it('a lost host: the stop stands here and its host ends the CLI on return', async () => {
