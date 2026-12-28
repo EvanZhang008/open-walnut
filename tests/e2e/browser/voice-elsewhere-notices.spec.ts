@@ -12,7 +12,8 @@
  *   4. the window narrowed to a phone's, which mounts one session column: the other panel goes
  *      and its conversation ends with it, so one microphone is open and one row says so.
  *
- * The fakes are the voice card spec's own (voice-elsewhere-helpers.ts).
+ * The fakes are the voice card spec's own (voice-elsewhere-helpers.ts). The cases WebKit runs too
+ * are in voice-elsewhere-scenarios.ts.
  */
 import { expect, test } from '@playwright/test'
 import { MOCK_SESSION_ID } from './mock-session-harness'
@@ -20,15 +21,14 @@ import { dropFakes } from './route-teardown'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import {
-  bar, BESIDE, besideOf, boxOf, card, columnOf, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectWhole, go,
-  openSession, openVoice, raiseToast, SHOTS, TITLE, waitingCards, watchCardAndKeys,
+  bar, BESIDE, besideOf, card, columnOf, expectInFront, expectOn, expectOnRow, expectPressable, expectWhole, go,
+  openSession, openVoice, raiseToast, SHOTS, TITLE, watchCardAndKeys,
 } from './voice-elsewhere-helpers'
+import { registerAloneUnderDialogScenario, registerTwoVoicesScenario } from './voice-elsewhere-scenarios'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the synthetic mic needs MediaRecorder')
 test.use({ viewport: { width: 1440, height: 900 } })
 
-/** The title the header of the fixture's second session shows (its task's). */
-const BESIDE_TITLE = 'Change status fixture task'
 /** A window's width at which a toast of the corner reaches over the voice keys of the first of two columns. */
 const NARROW = 1100
 
@@ -70,98 +70,9 @@ test('a toast over the voice keys brings the voice card, which stays still while
   await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
 })
 
-test('under a dialog the voice card stands alone: a card that waits for an answer is not drawn over the mask', async ({ page }) => {
-  test.setTimeout(90_000)
-  const waiting = await waitingCards(page)
-  await openSession(page)
-  await openVoice(page)
-  await waiting.show('apr-voice-mask')
-  const stack = page.getByTestId('corner-stack')
-  const waitingCard = stack.locator('[data-testid="approval-card"]')
-  await expect(waitingCard).toBeVisible({ timeout: 15_000 })
-  // In a wide window it lies clear of the keys: no voice card.
-  await framesDrawn(page, 60)
-  await expectInFront(page)
-  await expect(card(page)).toHaveCount(0)
+registerAloneUnderDialogScenario()
 
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await page.keyboard.press('?')
-  const help = page.locator('.shortcuts-help')
-  await expect(help).toBeVisible()
-  await expectOnRow(page, 'Listening')
-  await expectOverCovers(page)
-  // The voice card's keys are the only ones of the corner a press can reach past the dialog.
-  await expect(waitingCard).toBeHidden()
-  const drawn = () => stack.getByRole('button').evaluateAll((keys) => keys.filter((key) => key.getClientRects().length > 0).map((key) => (key.textContent ?? '').trim()))
-  expect(await drawn()).toEqual(['Back', 'Turn off'])
-  await page.screenshot({ path: `${SHOTS}/r2-desktop-dialog-alone.png` })
-
-  // The dialog closed: the voice card goes, and the waiting card is back where it stood.
-  await page.keyboard.press('Escape')
-  await expect(help).toHaveCount(0)
-  await expect(card(page)).toHaveCount(0)
-  await expect(waitingCard).toBeVisible()
-  await waiting.clear('apr-voice-mask')
-  await expect(waitingCard).toHaveCount(0, { timeout: 15_000 })
-})
-
-test('voice opened in a second session while one is open: both stay on, each shown by its own keys or its own card', async ({ page }) => {
-  test.setTimeout(120_000)
-  await openSession(page, { columns: [MOCK_SESSION_ID, BESIDE] })
-  await openVoice(page)
-  const second = besideOf(page)
-  const secondBar = second.getByTestId('voice-bar')
-  await second.getByTestId('voice-talk-entry').click()
-  await expect(secondBar).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
-  // Nothing closes the first: two conversations are open, each with its keys in sight, so no card.
-  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
-  await framesDrawn(page, 60)
-  await expect(card(page)).toHaveCount(0)
-  await page.screenshot({ path: `${SHOTS}/r2-two-voices-keys.png` })
-
-  // Away: one card for each, and each names its own session.
-  await go(page, 'settings')
-  const of = (sessionId: string) => page.locator(`[data-testid="voice-elsewhere"][data-session-id="${sessionId}"]`)
-  await expect(card(page)).toHaveCount(2)
-  await expect(of(MOCK_SESSION_ID)).toContainText(`Microphone on \u00b7 ${TITLE}`)
-  await expect(of(BESIDE)).toContainText(`Microphone on \u00b7 ${BESIDE_TITLE}`)
-  // Both drawn in full (their entrance over), one above the other.
-  const [one, other] = [await boxOf(of(MOCK_SESSION_ID)), await boxOf(of(BESIDE))]
-  expect(one.y + one.h <= other.y || other.y + other.h <= one.y, JSON.stringify([one, other])).toBe(true)
-  await page.screenshot({ path: `${SHOTS}/r2-two-voices-cards.png` })
-
-  // Under a dialog: two rows, and what tells them apart (each one's task) is whole.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await page.keyboard.press('?')
-  await expect(page.locator('.shortcuts-help')).toBeVisible()
-  for (const [sessionId, task] of [[MOCK_SESSION_ID, TITLE], [BESIDE, BESIDE_TITLE]] as const) {
-    await expect(of(sessionId)).toHaveClass(/(?:^|\s)is-row(?:\s|$)/)
-    const line = of(sessionId).locator('.voice-elsewhere-line')
-    await expect(line).toHaveText(task)
-    expect(await line.evaluate((el) => {
-      const width = Math.round(el.getBoundingClientRect().width)
-      return width > 0 && el.scrollWidth <= el.clientWidth + 1 ? '' : `${el.className}: ${width}px wide, ${el.clientWidth} of ${el.scrollWidth} shown, ${getComputedStyle(el).display}`
-    }), `${task} is whole`).toBe('')
-    await of(sessionId).getByTestId('voice-elsewhere-off').click({ trial: true, timeout: 5_000 })
-  }
-  const rows = [await boxOf(of(MOCK_SESSION_ID)), await boxOf(of(BESIDE))]
-  expect(rows[0]!.y + rows[0]!.h <= rows[1]!.y || rows[1]!.y + rows[1]!.h <= rows[0]!.y, JSON.stringify(rows)).toBe(true)
-  await page.screenshot({ path: `${SHOTS}/r2-two-voices-rows.png` })
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.shortcuts-help')).toHaveCount(0)
-  await expect(of(MOCK_SESSION_ID)).not.toHaveClass(/(?:^|\s)is-row(?:\s|$)/)
-
-  // Turn off on the first's card turns off the first, and the second is as it was.
-  await of(MOCK_SESSION_ID).getByTestId('voice-elsewhere-off').click()
-  await expect(of(MOCK_SESSION_ID)).toHaveAttribute('data-state', 'off')
-  await expect(of(BESIDE)).toHaveAttribute('data-state', 'on')
-  // Back on the second's card: Home, the second still listening, the first with Talk again, no card left.
-  await of(BESIDE).getByTestId('voice-elsewhere-back').click()
-  await expect(secondBar).toHaveAttribute('data-phase', 'listening')
-  await expect(bar(page)).toHaveCount(0)
-  await expect(columnOf(page).getByTestId('voice-talk-entry')).toBeVisible()
-  await expect(card(page)).toHaveCount(0)
-})
+registerTwoVoicesScenario()
 
 test('a window narrowed to a phone\'s keeps one session on screen: the other\'s conversation ends with its panel, and the one that goes on has its row', async ({ page }) => {
   test.setTimeout(120_000)

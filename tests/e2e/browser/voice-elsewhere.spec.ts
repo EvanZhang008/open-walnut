@@ -6,6 +6,7 @@
  * The fakes are the voice specs' own (voice-conversation-helpers.ts): the synthetic mic, the
  * mocked speech routes and the mock session, so nothing reaches a real speech engine. A PW_VIDEO
  * run holds each step for a moment, so the clip can be read; any other run does not wait.
+ * The case WebKit runs too is in voice-elsewhere-scenarios.ts.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { leadForPage, openSessionBoard, openSubtaskRow } from './board-view-helpers'
@@ -16,138 +17,20 @@ import { pinPageFlags } from './page-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { answer, sends, setup, talkAndPause } from './voice-conversation-helpers'
 import {
-  bar, beat, BESIDE, besideOf, boxOf, card, caughtByCard, columnOf, expectGreyed, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectPressable, expectWhole, go, keysInFront,
+  bar, BESIDE, besideOf, boxOf, card, caughtByCard, columnOf, expectGreyed, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectPressable, expectWhole, go, keysInFront,
   openSession, openVoice, SHOTS, TITLE, voiceClose, watchCardAndKeys,
 } from './voice-elsewhere-helpers'
+import { registerLeftOnScenario } from './voice-elsewhere-scenarios'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the synthetic mic needs MediaRecorder')
 test.use({ viewport: { width: 1440, height: 900 } })
 
 const LONG_TITLE = 'Fix the login redirect after sign in on the phone and the Mac app, and keep the filters of the page it came from'
-const SAID = 'Does it work in the phone app too?'
 const menuKey = (page: Page) => page.getByRole('button', { name: 'Menu', exact: true })
-
-/** The transcription waits until `release`: the take stays "Sending". */
-async function holdTranscription(page: Page) {
-  let release!: () => void
-  const held = new Promise<void>((done) => { release = done })
-  const seen = { asked: 0, answered: 0 }
-  await page.route('**/api/stt/transcribe**', async (route) => {
-    seen.asked++
-    await held
-    await route.fulfill({ json: { text: SAID, durationMs: 900, recordingId: 'rec-voice-held' } }).catch(() => {})
-    seen.answered++
-  })
-  return { release, seen }
-}
 
 test.afterEach(async ({ page }) => { await dropFakes(page) })
 
-test('voice left on shows its card on the other pages: back, off, off while a take is sent, cleared by its key or by going back, and under another session full screen', async ({ page }) => {
-  test.setTimeout(180_000)
-  await openSession(page, { beside: true })
-
-  // 1. On the session's page there is no card.
-  await openVoice(page)
-  await expect(card(page)).toHaveCount(0)
-  await beat(page, 1_500)
-
-  // 2. Away: the card.
-  await go(page, 'calendar')
-  await expectOn(page, 'Listening')
-  const at = await boxOf(card(page))
-  await beat(page, 2_000)
-  await page.screenshot({ path: `${SHOTS}/card-on.png` })
-
-  // 3. Back: the session, voice as it was, no card.
-  await page.getByTestId('voice-elsewhere-back').click()
-  await expect(columnOf(page)).toBeVisible()
-  await expect(columnOf(page)).toHaveCount(1)
-  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
-  await expect(card(page)).toHaveCount(0)
-  // The key pressed is gone: the focus is on the keys' own close key.
-  await expect(voiceClose(page)).toBeFocused()
-  await beat(page, 1_500)
-
-  // 4. Away again, turned off from the card: greyed where it stands.
-  await go(page, 'calendar')
-  await expectOn(page, 'Listening')
-  await beat(page)
-  await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyed(page)
-  expect(await boxOf(card(page))).toEqual(at)
-  await beat(page, 2_000)
-  await page.screenshot({ path: `${SHOTS}/card-greyed.png` })
-  await page.getByTestId('voice-elsewhere-back').click()
-  await expect(columnOf(page)).toBeVisible()
-  await expect(bar(page)).toHaveCount(0)
-  await expect(columnOf(page).getByTestId('voice-talk-entry')).toBeVisible()
-  await expect(card(page)).toHaveCount(0)
-  await beat(page, 1_500)
-
-  // 5. Turned off while a take is being sent.
-  const held = await holdTranscription(page)
-  await openVoice(page)
-  await talkAndPause(page)
-  await expect(bar(page)).toHaveAttribute('data-phase', 'transcribing', { timeout: 20_000 })
-  expect(held.seen.asked).toBeGreaterThan(0)
-  await beat(page)
-  await go(page, 'settings')
-  await expectOn(page, 'Sending')
-  await beat(page, 1_500)
-  await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyed(page)
-  held.release()
-  await expect.poll(() => held.seen.answered).toBeGreaterThan(0)
-  await framesDrawn(page, 120)
-  expect(await sends(page)).toEqual([])
-  await expectGreyed(page)
-
-  // 6a. Its close key clears it.
-  await page.getByTestId('voice-elsewhere-dismiss').click()
-  await expect(card(page)).toHaveCount(0)
-  await beat(page)
-  await go(page, 'home')
-  await expect(bar(page)).toHaveCount(0)
-  // The words heard after voice was off wait in the box, unsent.
-  await expect(columnOf(page).locator('textarea').first()).toHaveValue(SAID)
-  expect(await sends(page)).toEqual([])
-  await beat(page, 2_000)
-
-  // 6b. A greyed card goes by itself on the session's page, by the page's own link.
-  await columnOf(page).locator('textarea').first().fill('')
-  await openVoice(page)
-  await go(page, 'settings')
-  await expectOn(page, 'Listening')
-  await beat(page)
-  await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyed(page)
-  await beat(page, 1_500)
-  await go(page, 'home')
-  await expect(columnOf(page)).toBeVisible()
-  await expect(card(page)).toHaveCount(0)
-  await beat(page, 1_500)
-  // It is gone for good: the next page has none.
-  await go(page, 'settings')
-  await expect(card(page)).toHaveCount(0)
-  await go(page, 'home')
-
-  // 7. The session beside, full screen over it: the page is the same, the keys are not in sight.
-  await openVoice(page)
-  await expect(card(page)).toHaveCount(0)
-  await beat(page)
-  await besideOf(page).getByRole('button', { name: 'Expand session to full screen' }).click()
-  await expectOn(page, 'Listening')
-  await expectWhole(page)
-  await beat(page, 2_000)
-  await page.screenshot({ path: `${SHOTS}/fullscreen-cover.png` })
-  await page.getByTestId('voice-elsewhere-back').click()
-  await expect(card(page)).toHaveCount(0)
-  await expectInFront(page)
-  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
-  await expect(voiceClose(page)).toBeFocused()
-  await beat(page, 1_500)
-})
+registerLeftOnScenario()
 
 test('turned off while the session works on what was sent: that message stands, its answer is not read, nothing else goes', async ({ page }) => {
   test.setTimeout(90_000)

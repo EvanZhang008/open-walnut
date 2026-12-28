@@ -92,6 +92,19 @@ export async function openVoice(page: Page) {
   await expect(bar(page)).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
 }
 
+/** A phone's window. */
+export const PHONE = { width: 390, height: 844 }
+export const topBar = (page: Page) => page.locator('.phone-topbar')
+
+/** The session open as the phone draws it, voice on, its keys in front: no card. */
+export async function sessionPage(page: Page, opts: { picture?: boolean; taskId?: string } = {}) {
+  await openSession(page, opts)
+  await openVoice(page)
+  await expect(topBar(page)).toHaveAttribute('data-layer', 'session')
+  await expectInFront(page)
+  await expect(card(page)).toHaveCount(0)
+}
+
 /** The card, as a desktop page with no mask over it shows it. `back: false`: its session is in front under a notice, so it has no way back to draw. */
 export async function expectOn(page: Page, word: string | RegExp, title = TITLE, { back = true } = {}) {
   await expect(card(page)).toHaveCount(1)

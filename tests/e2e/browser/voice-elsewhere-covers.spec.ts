@@ -14,6 +14,7 @@
  * 2026-12-27: each of the four was the other way. The phone's covers and layers are in
  * voice-elsewhere-phone.spec.ts, the other notices of the corner in voice-elsewhere-notices.spec.ts. The fakes are the voice card spec's own
  * (voice-elsewhere-helpers.ts); the mail attachment is read on the mail specs' own fixture server.
+ * The cases WebKit runs too are in voice-elsewhere-scenarios.ts.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { folderRow, MailFixtureServer, PANE, showAllMail, warmMail } from './mail-review-helpers'
@@ -22,9 +23,10 @@ import { dropFakes } from './route-teardown'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import {
-  bar, BESIDE, boxOf, card, caughtByCard, columnOf, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectWhole, go, keysInFront,
+  BESIDE, card, columnOf, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectWhole, keysInFront,
   openSession, openVoice, SHOTS, TITLE, underCard, waitingCards, watchCardAndKeys,
 } from './voice-elsewhere-helpers'
+import { registerDialogScenario, registerPhoneWindowScenario, registerPictureScenario, registerUnsavedDialogScenario } from './voice-elsewhere-scenarios'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the synthetic mic needs MediaRecorder')
 test.use({ viewport: { width: 1440, height: 900 } })
@@ -75,187 +77,13 @@ test('a card that waits for an answer over the voice keys brings the voice card,
   await expect(columnOf(page).getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening')
 })
 
-test('a dialog open over the session: the voice card is one row over its mask, Back closes the dialog, and Turn off takes the press', async ({ page }) => {
-  test.setTimeout(90_000)
-  await openSession(page)
-  await openVoice(page)
-  const help = page.locator('.shortcuts-help')
-  const openHelp = async () => {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await page.keyboard.press('?')
-    await expect(help).toBeVisible()
-    await expectOnRow(page, 'Listening')
-  }
-  await openHelp()
-  await expectWhole(page)
-  await expectOverCovers(page)
-  await expectPressable(page)
-  // The dialog is still the dialog: over the page, and its own close key takes a press.
-  await help.getByRole('button', { name: 'Close keyboard shortcuts' }).click({ trial: true, timeout: 5_000 })
-  await page.screenshot({ path: `${SHOTS}/r2-desktop-dialog.png` })
-  // One mark between the row's words, the same before the status's word and before the task
-  // (it read "Listening Fix the login redirect").
-  const marks = await card(page).evaluate((el) => ['.wn-notice-row-word', '.wn-notice-line'].map((part) => getComputedStyle(el.querySelector(part)!, '::before').content))
-  expect(marks[0]).toMatch(/\u00b7/)
-  expect(marks[1]).toBe(marks[0])
-  await card(page).screenshot({ path: `${SHOTS}/r3-desktop-row-separator.png` })
-  // Back, pressed for real: the dialog closes, and the session is in front with voice as it was.
-  await page.getByTestId('voice-elsewhere-back').click()
-  await expect(help).toHaveCount(0)
-  await expect(card(page)).toHaveCount(0)
-  await expectInFront(page)
-  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
+registerDialogScenario()
 
-  // Turn off, pressed for real: the row greys where it stands, the dialog still open.
-  await openHelp()
-  const at = await boxOf(card(page))
-  await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyedRow(page)
-  await expectOverCovers(page)
-  const greyed = await boxOf(card(page))
-  expect({ x: greyed.x, y: greyed.y, h: greyed.h }).toEqual({ x: at.x, y: at.y, h: at.h })
-  await expect(help).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(help).toHaveCount(0)
-  await expect(card(page)).toHaveCount(0)
-})
+registerUnsavedDialogScenario()
 
-test('Back with a dialog that keeps itself open for unsaved words: the words, the dialog and its page stay, and Back again once it is closed goes to the session', async ({ page, request }) => {
-  // 2026-12-28: Back asked every dialog to close and then went to the session whatever they answered.
-  // A node's Memory & instructions keeps itself open while its words are not saved: the app went
-  // Home all the same, the Org page was taken down and the words with it, with no question.
-  test.setTimeout(180_000)
-  // The fixture is shared: an Org node of this test's own, removed at its end.
-  const stamp = `${Date.now().toString(36)}${process.pid.toString(36)}`
-  const name = `Heron ${stamp}`
-  const made = await request.post('/api/v1/org/vps', { data: { name } })
-  expect(made.ok(), await made.text()).toBe(true)
-  const nodeId = ((await made.json()) as { task: { id: string } }).task.id
-  try {
-    // What the Org page keeps of its view stays on this page: the shared server's UI prefs never see it.
-    await isolateUiPrefs(page)
-    await openSession(page)
-    await openVoice(page)
-    await page.getByTestId('sidebar-org').click()
-    await expect(page.getByTestId('org-page')).toBeVisible({ timeout: 30_000 })
-    await expectOn(page, 'Listening')
-    await page.getByTestId('org-search').fill(stamp)
-    const channel = page.getByTestId('org-channel').filter({ hasText: stamp }).first()
-    await channel.click()
-    await expect(channel).toHaveAttribute('aria-selected', 'true')
-    await page.getByTestId('org-detail-chat-tools').locator('.task-kebab-btn').click()
-    await page.locator('.task-kebab-menu').getByTestId('kebab-memory-instructions').click()
-    const panel = page.getByTestId('agent-memory-panel')
-    await expect(panel).toBeVisible()
-    // Read from the server before it is typed into.
-    await expect(panel.getByTestId('am-instructions-source')).toBeVisible({ timeout: 30_000 })
-    const WORDS = 'Water the herbs before nine, and say which bed was dry.'
-    const box = panel.getByTestId('am-instructions')
-    await box.fill(WORDS)
-    await expect(panel.getByTestId('am-save')).toBeEnabled()
-    await expectOnRow(page, 'Listening')
-    await expectOverCovers(page)
+registerPictureScenario()
 
-    // Back, pressed for real: the dialog keeps itself open, so nothing goes anywhere.
-    await page.getByTestId('voice-elsewhere-back').click()
-    await framesDrawn(page, 90)
-    await expect(panel).toBeVisible()
-    await expect(box).toHaveValue(WORDS)
-    await expect(page.getByTestId('org-page')).toBeVisible()
-    await expectOnRow(page, 'Listening')
-    await expectPressable(page)
-    await page.screenshot({ path: `${SHOTS}/r3-back-keeps-dirty-dialog.png` })
-
-    // The dialog's own Cancel drops the words, as it says. The Back pressed before does not go on
-    // by itself: the page stays, and the card is the card again.
-    await panel.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(panel).toHaveCount(0)
-    await framesDrawn(page, 90)
-    await expect(page.getByTestId('org-page')).toBeVisible()
-    await expectOn(page, 'Listening')
-    // Back again, nothing in its way: the session, voice as it was.
-    await page.getByTestId('voice-elsewhere-back').click()
-    await expect(card(page)).toHaveCount(0)
-    await expectInFront(page)
-    await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
-  } finally {
-    for (let i = 0; i < 10; i++) {
-      const gone = await request.delete(`/api/tasks/${nodeId}?force=true`)
-      if (gone.ok() || gone.status() === 404) break
-      await framesDrawn(page, 30).catch(() => undefined)
-    }
-    await request.delete(`/api/v1/projects/${encodeURIComponent(name)}`).catch(() => undefined)
-  }
-})
-
-test('a picture shown large over the session: the voice card stands over the viewer, and Back closes it', async ({ page }) => {
-  test.setTimeout(90_000)
-  await openSession(page, { picture: true })
-  await openVoice(page)
-  const picture = columnOf(page).locator('img[data-lightbox-src]').first()
-  await expect(picture).toBeVisible({ timeout: 20_000 })
-  const viewer = page.locator('.lightbox-overlay')
-  await picture.click()
-  await expect(viewer).toBeVisible()
-  await expectOnRow(page, 'Listening')
-  await expectWhole(page)
-  await expectOverCovers(page)
-  await expectPressable(page)
-  await page.screenshot({ path: `${SHOTS}/cover-picture.png` })
-  // The viewer closes as before, and takes the card with it.
-  await page.keyboard.press('Escape')
-  await expect(viewer).toHaveCount(0)
-  await expect(card(page)).toHaveCount(0)
-  await expectInFront(page)
-  // Open again, and Back pressed for real: the viewer closes and the session is in front.
-  await picture.click()
-  await expect(viewer).toBeVisible()
-  await expectOnRow(page, 'Listening')
-  await page.getByTestId('voice-elsewhere-back').click()
-  await expect(viewer).toHaveCount(0)
-  await expect(card(page)).toHaveCount(0)
-  await expectInFront(page)
-  await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
-})
-
-test('a 390px window: the page and the notification center start below the card, and come back up when it goes', async ({ page }) => {
-  test.setTimeout(90_000)
-  await openSession(page)
-  await openVoice(page)
-  await go(page, 'settings')
-  await expectOn(page, 'Listening')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expectWhole(page)
-  // Nothing of the page is under the card, and the bar over it stays in reach.
-  await expect.poll(() => underCard(page)).toEqual([])
-  expect(await caughtByCard(page, '.phone-topbar button')).toEqual([])
-  const row = await boxOf(card(page))
-  const pageTop = () => page.locator('.app-shell-navigation .main-content').evaluate((el) => Math.round(parseFloat(getComputedStyle(el).paddingTop)))
-  expect(await pageTop()).toBeGreaterThanOrEqual(row.y + row.h)
-  await page.screenshot({ path: `${SHOTS}/phone-page.png` })
-
-  // The notification center: its sections and its first rows are below the card too.
-  await page.locator('.phone-topbar').getByRole('button', { name: /^Notifications/ }).click()
-  const center = page.locator('.notification-panel')
-  await expect(center).toBeVisible()
-  await expectWhole(page)
-  await expectPressable(page)
-  expect(await boxOf(card(page))).toEqual(row)
-  await expect.poll(() => underCard(page)).toEqual([])
-  expect((await center.boundingBox())!.y).toBeGreaterThanOrEqual(row.y + row.h)
-  await page.screenshot({ path: `${SHOTS}/phone-center.png` })
-  await page.keyboard.press('Escape')
-  await expect(center).toBeHidden()
-
-  // Turned off, the card greys in the same row; cleared, its row goes and the page starts under the bar again.
-  await page.getByTestId('voice-elsewhere-off').click()
-  await expectGreyedRow(page)
-  expect(await boxOf(card(page))).toEqual(row)
-  await page.getByTestId('voice-elsewhere-dismiss').click()
-  await expect(card(page)).toHaveCount(0)
-  const barEnd = await page.locator('.phone-topbar').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-  await expect.poll(pageTop).toBe(barEnd)
-})
+registerPhoneWindowScenario()
 
 test.describe('a mail attachment opened in Walnut', () => {
   const WRITER = 'fixture:ctx-writer@example.invalid'

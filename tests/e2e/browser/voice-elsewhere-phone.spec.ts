@@ -15,7 +15,8 @@
  *      its own (a task's status sheet) is dimmed whole: a tap on the bar's strip closes it.
  *
  * A mail attachment's viewer at this width is in voice-elsewhere-covers.spec.ts (the mail fixture
- * server). The fakes are the voice card spec's own (voice-elsewhere-helpers.ts).
+ * server). The fakes are the voice card spec's own (voice-elsewhere-helpers.ts). The case WebKit
+ * runs too is in voice-elsewhere-scenarios.ts.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { dropFakes } from './route-teardown'
@@ -23,30 +24,20 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import {
   bar, boxOf, card, columnOf, expectFingerKeys, expectGreyedRow, expectInFront, expectOn, expectOnRow, expectOverCovers, expectPressable, expectStill, expectWhole, go,
-  openSession, openVoice, overlapsCard, raiseToast, SHOTS, watchTop,
+  openSession, openVoice, overlapsCard, PHONE, raiseToast, sessionPage, SHOTS, topBar, watchTop,
 } from './voice-elsewhere-helpers'
+import { registerPhoneTallDialogScenario } from './voice-elsewhere-scenarios'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'the synthetic mic needs MediaRecorder')
 
 test.afterEach(async ({ page }) => { await dropFakes(page) })
 
-const PHONE = { width: 390, height: 844 }
 /** The session's own layer on the phone: the one column the phone draws. */
 const LAYER = '.main-page-session-column.is-mobile-active'
-const topBar = (page: Page) => page.locator('.phone-topbar')
 const layerTop = (page: Page) => page.locator(LAYER).evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
 test.describe('from the session\'s own page', () => {
   test.use({ viewport: PHONE })
-
-  /** The session open as the phone draws it, voice on, its keys in front: no card. */
-  async function sessionPage(page: Page, opts: { picture?: boolean; taskId?: string } = {}) {
-    await openSession(page, opts)
-    await openVoice(page)
-    await expect(topBar(page)).toHaveAttribute('data-layer', 'session')
-    await expectInFront(page)
-    await expect(card(page)).toHaveCount(0)
-  }
 
   test('one of the session\'s views opened over the chat is drawn with the row there, and Back takes both in one frame', async ({ page }) => {
     test.setTimeout(120_000)
@@ -83,36 +74,7 @@ test.describe('from the session\'s own page', () => {
     await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
   })
 
-  test('a tall dialog starts below the row from its first frame: its title and close key are in reach, and it ends inside the window', async ({ page }) => {
-    test.setTimeout(120_000)
-    await sessionPage(page)
-    const help = page.locator('.shortcuts-help')
-    const frames = await watchTop(page, '.shortcuts-help')
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await page.keyboard.press('?')
-    await expect(help).toBeVisible()
-    await expectOnRow(page, 'Listening')
-    await framesDrawn(page, 60)
-    expectStill(await frames.drawn(), 'the dialog')
-    const row = await boxOf(card(page))
-    const box = await boxOf(help)
-    expect(box.y, 'the dialog starts below the row').toBeGreaterThanOrEqual(row.y + row.h)
-    expect(box.y + box.h, 'and ends inside the window').toBeLessThanOrEqual(PHONE.height)
-    const close = help.getByRole('button', { name: 'Close keyboard shortcuts' })
-    expect(await overlapsCard(page, help.getByRole('heading').first())).toBe(false)
-    expect(await overlapsCard(page, close)).toBe(false)
-    await expectWhole(page)
-    await expectOverCovers(page)
-    await expectPressable(page)
-    await expectFingerKeys(page)
-    await page.screenshot({ path: `${SHOTS}/r2-phone-dialog.png` })
-    // Its own close key takes the press: the dialog and the row go, and the keys are in front.
-    await close.click()
-    await expect(help).toHaveCount(0)
-    await expect(card(page)).toHaveCount(0)
-    await expectInFront(page)
-    await expect(bar(page)).toHaveAttribute('data-phase', 'listening')
-  })
+  registerPhoneTallDialogScenario()
 
   test('a picture shown large starts below the row from its first frame, and Back closes it', async ({ page }) => {
     test.setTimeout(120_000)

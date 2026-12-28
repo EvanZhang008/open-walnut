@@ -283,6 +283,7 @@ describe('the WebKit voice specs, the one place a test browser may make an Audio
     'tests/e2e/browser/stt-live-draft-recorder.webkit.spec.ts': 'the live draft while recording, from a synthetic mic',
     'tests/e2e/browser/stt-long-take.webkit.spec.ts': 'a take of any length and its live text, from a synthetic mic',
     'tests/e2e/browser/voice-conversation.webkit.spec.ts': 'voice conversation turns in WebKit, from a synthetic mic; the answer is a silent clip into the muted sink',
+    'tests/e2e/browser/voice-elsewhere.webkit.spec.ts': 'the card that says voice is on in WebKit: voice conversation is open under it, from a synthetic mic',
   };
   const DIRS = ['tests', 'web', 'src', 'scripts', 'plugin-store', 'packages'];
   const CODE = /\.(ts|tsx|js|mjs|cjs)$/;

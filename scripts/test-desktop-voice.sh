@@ -2,6 +2,7 @@
 # Voice mode's recording in the Mac app's engine, on a CI Mac only: no real microphone, no sound.
 #  1. The recorder in the system's own WKWebView: is a take asked for in the middle whole?
 #  2. Voice mode's page in Playwright's WebKit: every scenario the engine can run.
+#  3. The card that says voice is on, in the same WebKit: its essential cases.
 set -euo pipefail
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
     echo "test-desktop-voice: runs on a CI Mac only, never on a Mac a person uses"
@@ -33,4 +34,10 @@ PW_WEBKIT=1 PW_IGNORE_LOAD=1 bun x playwright test tests/e2e/browser/voice-conve
     --grep-invert "a noise over the answer only holds it|a noise over a streaming answer|a short sound over the answer never cuts it" | tee "$OUT/pages.log" || failed=1
 # A scenario that was skipped proved nothing.
 if grep -qE '[0-9]+ skipped' "$OUT/pages.log"; then echo "voice pages: a scenario was skipped"; failed=1; fi
+# The card that says voice is on, where this engine's layers, hit testing and layout may differ: on
+# another page, over a dialog's mask and a picture shown large, two at once, the row in a phone's window.
+PW_WEBKIT=1 PW_IGNORE_LOAD=1 bun x playwright test tests/e2e/browser/voice-elsewhere.webkit.spec.ts --project webkit \
+    --workers=1 --retries=0 --reporter=list --output=test-results/desktop-voice-card | tee "$OUT/card.log" || failed=1
+# A scenario that was skipped proved nothing.
+if grep -qE '[0-9]+ skipped' "$OUT/card.log"; then echo "voice card: a scenario was skipped"; failed=1; fi
 exit "$failed"
