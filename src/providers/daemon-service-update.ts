@@ -393,9 +393,12 @@ export async function updateRemoteDaemonService(
   }
 }
 
-/** The mode's words on the update line (service-entry.ts): the service only under the launcher, which starts it. */
+/**
+ * The mode's words on the update line (service-entry.ts): the service only under the launcher, which starts it.
+ * `--handover` goes with no mode named too: a leader that just restarted knows none yet (updateHandsOver).
+ */
 function serveWords(serve: { home: string; on: boolean } | undefined, launcher: boolean, handover: boolean): string {
-  if (!serve || !serve.home.startsWith('/') || /[\u0000-\u001f]/.test(serve.home)) return ''
+  if (!serve || !serve.home.startsWith('/') || /[\u0000-\u001f]/.test(serve.home)) return launcher && handover ? ' --handover' : ''
   if (serve.on && !launcher) return ''
   return ` ${serve.on ? '--serve' : '--no-serve'} ${shq(serve.home)}${serve.on && handover ? ' --handover' : ''}`
 }

@@ -54,6 +54,8 @@ export interface DaemonServiceCliOptions {
    * Unset: the mode stays as it is, carried over to the new version.
    */
   serve?: { home: string; on: boolean; /** That service hands over to its next version, started beside it (`--handover`, the experiment host_update_handover, src/web/handover/). */ handover?: true }
+  /** update: hand over to the new version when the service here can (`--handover`, beside `--serve` or alone: updateHandsOver). */
+  handover?: true
   /**
    * install, update, status, uninstall, restart, handback: the Walnut (its walnut id) the service is for,
    * which picks its service set on this host (service-set-choice.ts). Unset: the default set, as before.
@@ -361,7 +363,7 @@ export const LAUNCHER_FLAG = '--launcher'
 /** The leader of `<home>` switches this host to its one Walnut service, or back (service-mode.ts). */
 export const SERVE_FLAG = '--serve'
 export const NO_SERVE_FLAG = '--no-serve'
-/** After `--serve`: that service hands over to its next version (the leader's experiment host_update_handover, service-launcher-flag.ts). */
+/** The leader's experiment host_update_handover is on (service-launcher-flag.ts): this update hands over (updateHandsOver), and after `--serve` the next one can too. */
 export const HANDOVER_FLAG = '--handover'
 export { WALNUT_FLAG, WALNUT_HOME_FLAG } from './service-set-choice.js'
 
@@ -373,17 +375,26 @@ export async function runDaemonServiceArgs(args: string[]): Promise<number> {
   return runDaemonServiceCli(action, options)
 }
 
+/**
+ * May this update hand over? Its line asks for it (`--handover`), and the mode it wrote says the service here
+ * can. The word counts without `--serve`: a leader that just restarted does not know the host's mode yet
+ * (daemon-connection.ts serviceModeNow) and names none, and the mode is carried over. While the word went only
+ * with `--serve`, each update begun seconds after the leader's restart cut commands off again (2026-12-28).
+ */
+export function updateHandsOver(o: Pick<DaemonServiceCliOptions, 'serve' | 'handover'>, written: ServiceMode | null): boolean {
+  return o.handover === true && o.serve?.on !== false && written?.handover === true && written.role !== 'leader'
+}
+
 /** `walnut daemon <action> [options]` as words, read the one way (the leader writes them: daemon-service-update.ts). */
 export function parseDaemonServiceArgs(args: string[]): { action: string; options: DaemonServiceCliOptions } {
   const action = args[0] ?? 'status'
   const options: DaemonServiceCliOptions = {}
-  let handover = false
   for (let i = 1; i < args.length; i++) {
     if (args[i] === '--yes') options.yes = true
     else if (args[i] === '--sudo') options.sudo = true
     else if (args[i] === OVER_BUSY_FLAG) options.overBusy = true
     else if (args[i] === LAUNCHER_FLAG) options.launcher = true
-    else if (args[i] === HANDOVER_FLAG) handover = true
+    else if (args[i] === HANDOVER_FLAG) options.handover = true
     else if (args[i] === SERVE_FLAG || args[i] === NO_SERVE_FLAG) {
       const home = args[i + 1]
       if (!home || !path.isAbsolute(home)) throw new Error(`${args[i]} requires the absolute data dir of the Walnut it is for`)
@@ -403,7 +414,7 @@ export function parseDaemonServiceArgs(args: string[]): { action: string; option
     }
     else throw new Error(`Unknown \`walnut daemon\` option: ${args[i]}`)
   }
-  if (handover && options.serve?.on) options.serve.handover = true
+  if (options.handover && options.serve?.on) options.serve.handover = true
   return { action, options }
 }
 
@@ -511,7 +522,7 @@ export async function runDaemonServiceCli(action: string, options: DaemonService
       },
       prepareUpdate: (o?: { handover?: boolean }) => requestDaemonServiceUpdate(runtimeDir, root, { ...(options.overBusy ? { busyMs: OVER_BUSY_WAIT_MS, force: true } : {}), ...(o?.handover ? { handover: true } : {}) }),
       // Only a follower service hands over (service-entry.ts): the mode this update wrote says it is one, and may.
-      handsOver: () => options.serve?.handover === true && modeWritten?.handover === true && modeWritten.role !== 'leader',
+      handsOver: () => updateHandsOver(options, modeWritten),
       prepareExecutable: async () => {
         if (!options.executable) throw new Error('No standalone Walnut build supplied; build one before installing')
         const staged = await stageDaemonServiceArtifact({ sourceExecutable: options.executable, installRoot: root, clearQuarantine: quarantineClearer(execFile) })

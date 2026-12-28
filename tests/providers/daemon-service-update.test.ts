@@ -633,6 +633,17 @@ describe('the host\'s mode on the update line', () => {
     expect([SERVE_FLAG, NO_SERVE_FLAG, HANDOVER_FLAG]).toEqual(['--serve', '--no-serve', '--handover'])
   })
 
+  // A leader that just restarted knows no host's mode yet (2026-12-28: such updates cut the host's commands off).
+  it.each([['1', ' --handover'], ['0', '']] as const)('with no mode named yet, the handover word still goes (host_update_handover %s)', async (on, word) => {
+    process.env.WALNUT_SERVICE_LAUNCHER = '1'
+    vi.stubEnv('WALNUT_HOST_UPDATE_HANDOVER', on)
+    try {
+      const l = lab(undefined, 'user', 'serving', ` --launcher${word}`)
+      await updateRemoteDaemonService({ binary }, version, l, 'user', {})
+      expect(l.host.updates).toEqual([`${staged} walnut daemon update --yes --scope user --executable ${staged} --launcher${word}`])
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('under the launcher, --serve names this Walnut\'s data dir, quoted for the shell', async () => {
     process.env.WALNUT_SERVICE_LAUNCHER = '1'
     const l = lab(undefined, 'user', 'serving', ` --launcher --serve ${quoted}`)

@@ -1815,7 +1815,8 @@ for a command named like a read that holds an update with no reason. Only a Waln
 change judges so: the update into it is judged by the one it replaces.
 
 **A host's update can hand over** (experiment `host_update_handover`, default off, a host that runs as
-one Walnut service). The leader's update line says `--serve <home> --handover`, and the update writes
+one Walnut service). The leader's update line says `--serve <home> --handover` (`--handover` alone while a
+leader that just restarted does not know the host's mode yet: the kept mode counts), and the update writes
 `handover` into the host's `service-mode.json`: the version it starts opens a handover door
 (`src/web/handover/`, as `restart_handover` does on the Mac), so the first update after the switch is
 still stop, then start, and the ones after it hand over. Then `service.update` with `handover` only

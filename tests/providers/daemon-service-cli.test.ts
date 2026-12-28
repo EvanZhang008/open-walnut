@@ -10,7 +10,8 @@ const { run } = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock('node:child_process', async (importOriginal) => ({ ...await importOriginal<typeof import('node:child_process')>(), execFile: run }))
 
 import { spawn } from 'node:child_process'
-import { daemonReady, daemonStays, forgetRestartMark, runDaemonServiceArgs, runDaemonServiceCli, runDaemonServiceCommand } from '../../src/providers/daemon-service-cli.js'
+import { nextServiceMode, type ServiceMode } from '../../src/binary/service-mode.js'
+import { daemonReady, daemonStays, forgetRestartMark, parseDaemonServiceArgs, updateHandsOver, runDaemonServiceArgs, runDaemonServiceCli, runDaemonServiceCommand } from '../../src/providers/daemon-service-cli.js'
 import { RESTART_MARK_NAME } from '../../src/providers/daemon-restart-mark.js'
 import { MAX_SELF_RESTARTS_IN_STAY, SELF_RESTART_NOTE, selfRestartNoteText } from '../../src/providers/daemon-self-restart.js'
 import { EventEmitter } from 'node:events'
@@ -36,6 +37,37 @@ describe('daemon service CLI mutation boundary', () => {
   it('refuses host mutation from a test process even with confirmation', async () => {
     await expect(runDaemonServiceCli('install', { yes: true })).rejects.toThrow('not a test or isolated home')
     expect(run).not.toHaveBeenCalled()
+  })
+})
+
+// From the update line's words to whether that update hands over, through the mode file it writes. A leader that
+// restarted seconds before does not know the host's mode yet and sends no `--serve`, only `--handover` (2026-12-28: two of five
+// updates of one host cut its commands off, each begun before the leader had heard from the host).
+describe('an update hands over by the mode the host keeps', () => {
+  const HOME = '/leader/walnut-home'
+  const kept: ServiceMode = { v: 1, home: HOME, exe: '/old', handover: true }
+  const goes = (words: string[], before: ServiceMode | null) => {
+    const { options } = parseDaemonServiceArgs(['update', '--yes', '--launcher', ...words])
+    return updateHandsOver(options, nextServiceMode(before, options.serve, '/new').mode)
+  }
+
+  it('a line that names no mode hands over when it asks and the mode carried over can', () => {
+    expect(goes(['--handover'], kept)).toBe(true)
+    expect(goes(['--handover'], { v: 1, home: HOME, exe: '/old' })).toBe(false)
+    expect(goes(['--handover'], null)).toBe(false)
+    // The experiment switched off since: no word, though the mode still carries it.
+    expect(goes([], kept)).toBe(false)
+  })
+
+  it('a line that names the mode decides it, on and off', () => {
+    expect(goes(['--serve', HOME, '--handover'], kept)).toBe(true)
+    expect(goes(['--serve', HOME, '--handover'], null)).toBe(true)
+    expect(goes(['--serve', HOME], kept)).toBe(false)
+    expect(goes(['--no-serve', HOME, '--handover'], kept)).toBe(false)
+  })
+
+  it('a service that leads never does', () => {
+    expect(goes(['--handover'], { ...kept, role: 'leader' } as ServiceMode)).toBe(false)
   })
 })
 
