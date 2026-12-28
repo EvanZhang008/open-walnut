@@ -4,7 +4,7 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { tellOnChange } from '../extensions/tell-on-change';
 
 export interface WikiLinkRange {
@@ -58,6 +58,21 @@ export function findWikiLinkTrigger(text: string, after = ''): number {
   return idx;
 }
 
+/**
+ * The [[ being typed at the caret, as the document is now. A pick from the list reads it anew: a range told
+ * before another writer's change came in stood for other words by the time Enter was pressed, and a piece of
+ * the next line was deleted (2026-12-28).
+ */
+export function wikiLinkAt({ selection }: EditorState): Extract<WikiLinkState, { range: WikiLinkRange }> | null {
+  if (!selection.empty) return null; // only a cursor, never a range
+  const pos = selection.$from;
+  const textBefore = pos.parent.textBetween(0, pos.parentOffset, undefined, '\ufffc');
+  const textAfter = pos.parent.textBetween(pos.parentOffset, pos.parent.content.size, undefined, '\ufffc');
+  const at = findWikiLinkTrigger(textBefore, textAfter);
+  if (at < 0) return null;
+  return { phase: 'searching', range: { from: pos.start() + at, to: pos.pos }, query: textBefore.slice(at + 2) };
+}
+
 export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
   name: 'wikiLink',
 
@@ -75,36 +90,7 @@ export const WikiLinkExtension = Extension.create<WikiLinkOptions>({
         key: WIKI_LINK_KEY,
         view() {
           return {
-            update(view) {
-              const { state } = view;
-              const { selection } = state;
-
-              // Only handle cursor selections (not ranges)
-              if (!selection.empty) {
-                tell({ phase: 'closed' });
-                return;
-              }
-
-              const pos = selection.$from;
-              const textBefore = pos.parent.textBetween(0, pos.parentOffset, undefined, '\ufffc');
-              const textAfter = pos.parent.textBetween(pos.parentOffset, pos.parent.content.size, undefined, '\ufffc');
-              const triggerIdx = findWikiLinkTrigger(textBefore, textAfter);
-
-              if (triggerIdx < 0) {
-                tell({ phase: 'closed' });
-                return;
-              }
-
-              const query = textBefore.slice(triggerIdx + 2); // Text after [[
-              const absoluteFrom = pos.start() + triggerIdx;
-              const absoluteTo = pos.start() + pos.parentOffset;
-
-              tell({
-                phase: 'searching',
-                range: { from: absoluteFrom, to: absoluteTo },
-                query,
-              });
-            },
+            update(view) { tell(wikiLinkAt(view.state) ?? { phase: 'closed' }); },
           };
         },
       }),

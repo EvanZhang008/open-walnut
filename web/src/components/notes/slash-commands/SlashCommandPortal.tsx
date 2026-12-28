@@ -12,6 +12,7 @@ import { resolveWikiLinkTarget } from '../wiki-link/resolve-wiki-link';
 import type { NotesList } from '@/api/notes-v2';
 import { listIsCurrent, NO_NOTES_LIST_YET } from '@/stores/notes-corpus-store';
 import type { SlashCommandState, NoteSlashCommand, SlashRange } from './types';
+import { slashAt } from './SlashCommandExtension';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import { TaskSearchPanel } from './TaskSearchPanel';
 import { NoteLinkPanel } from './NoteLinkPanel';
@@ -59,13 +60,8 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
   const handleCommandSelect = useCallback((cmd: NoteSlashCommand) => {
     // Block-insert commands run immediately as one transaction, then close.
     if (cmd.run) {
-      const range = rangeRef.current;
-      if (range) {
-        const docSize = editor.state.doc.content.size;
-        if (range.from < docSize && range.to <= docSize) {
-          cmd.run(editor, range);
-        }
-      }
+      const now = slashAt(editor.state);
+      if (now) cmd.run(editor, now.range);
       onClose();
       return;
     }
@@ -74,20 +70,17 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
     else if (cmd.subPanel === 'note-link') setSubPanel('note-link');
   }, [editor, onClose]);
 
-  // Handle task selection — validate range, insert link, close
+  // Handle task selection: insert link, close
   const handleTaskSelect = useCallback((task: Task) => {
-    const range = rangeRef.current;
-    if (!range) { onClose(); return; }
-
-    const docSize = editor.state.doc.content.size;
-    if (range.from >= docSize || range.to > docSize) { onClose(); return; }
+    const now = slashAt(editor.state);
+    if (!now) { onClose(); return; }
 
     const label = taskReferenceLabel(task);
 
     editor
       .chain()
       .focus()
-      .deleteRange(range)
+      .deleteRange(now.range)
       .insertContent([
         {
           type: 'text',
@@ -103,15 +96,13 @@ export function SlashCommandPortal({ editor, state, tasks, focusedTaskId, wikiLi
 
   // Handle note-link selection — insert Obsidian-native [[Title]] (plain text).
   const handleNoteLinkSelect = useCallback((noteName: string) => {
-    const range = rangeRef.current;
-    if (!range) { onClose(); return; }
-    const docSize = editor.state.doc.content.size;
-    if (range.from >= docSize || range.to > docSize) { onClose(); return; }
+    const now = slashAt(editor.state);
+    if (!now) { onClose(); return; }
 
     editor
       .chain()
       .focus()
-      .deleteRange(range)
+      .deleteRange(now.range)
       .insertContent(`[[${noteName}]] `)
       .run();
 

@@ -24,7 +24,7 @@ import { SlashCommandExtension } from './slash-commands/SlashCommandExtension';
 import { SlashCommandPortal } from './slash-commands/SlashCommandPortal';
 import type { SlashCommandState } from './slash-commands/types';
 import type { WikiLinkState } from './wiki-link/WikiLinkExtension';
-import { WikiLinkExtension } from './wiki-link/WikiLinkExtension';
+import { WikiLinkExtension, wikiLinkAt } from './wiki-link/WikiLinkExtension';
 import { WikiLinkAutocomplete } from './wiki-link/WikiLinkAutocomplete';
 import { WikiLinkClickExtension, WIKI_LINK_REFRESH } from './wiki-link/WikiLinkClickExtension';
 import { WikiLinkDisambiguation } from './wiki-link/WikiLinkDisambiguation';
@@ -37,6 +37,7 @@ import { EmptyAwareTaskItem } from './extensions/empty-task-item';
 import { FenceCodeBlock } from './extensions/fence-code-block';
 import { LiteralText } from './extensions/literal-text';
 import { MarkdownCopy } from './extensions/markdown-copy';
+import { KeysAtCaret } from './extensions/keys-at-caret';
 import { findListItemType, indentListItem, outdentListItem } from './extensions/list-indent';
 import { imageFileOf, insertImageFile } from './image-insert';
 import { normalizeForEditor } from './notes-content-preprocess';
@@ -44,7 +45,7 @@ import { TagNode } from './extensions/tag-node';
 import { Callout } from './extensions/callout-node';
 import { WikiEmbedNode } from './extensions/wiki-embed-node';
 import { MathRender } from './extensions/math-render';
-import { TagTrigger } from './extensions/tag-trigger';
+import { TagTrigger, tagAt } from './extensions/tag-trigger';
 import type { TagTriggerState } from './extensions/tag-trigger';
 import { ResolvedImage } from './extensions/resolved-image';
 import { ImageClipboard } from './extensions/image-clipboard';
@@ -342,6 +343,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
         transformCopiedText: false,
       }),
       MarkdownCopy,
+      KeysAtCaret,
       TaskAwareLink.configure({
         openOnClick: false, // we handle clicks ourselves (task-link SPA routing + external new-tab)
         autolink: true, // auto-detect typed URLs as links
@@ -683,28 +685,26 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
 
   // Insert a #tag atomic node, replacing the typed `#query` range.
   const handleTagSelect = useCallback((slug: string) => {
-    if (!editor || tagState.phase !== 'searching') return;
-    const { range } = tagState;
-    const docSize = editor.state.doc.content.size;
-    if (range.from >= docSize || range.to > docSize) { handleTagClose(); return; }
+    if (!editor) return;
+    const now = tagAt(editor.state);
+    if (!now) { handleTagClose(); return; }
     editor
       .chain()
       .focus()
-      .deleteRange(range)
+      .deleteRange(now.range)
       .insertContent([{ type: 'tag', attrs: { name: slug } }, { type: 'text', text: ' ' }])
       .run();
     handleTagClose();
-  }, [editor, tagState, handleTagClose]);
+  }, [editor, handleTagClose]);
 
   const handleWikiLinkClose = useCallback(() => {
     setWikiLinkState({ phase: 'closed' });
   }, []);
 
   const handleWikiLinkSelect = useCallback((note: NoteListItem) => {
-    if (!editor || wikiLinkState.phase !== 'searching') return;
-    const { range } = wikiLinkState;
-    const docSize = editor.state.doc.content.size;
-    if (range.from >= docSize || range.to > docSize) { handleWikiLinkClose(); return; }
+    if (!editor) return;
+    const now = wikiLinkAt(editor.state);
+    if (!now) { handleWikiLinkClose(); return; }
 
     // Obsidian-native authoring (§2.2/§3.5): insert the bare [[Title]] form, but
     // when the chosen note shares a basename with another note, insert the
@@ -721,28 +721,27 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
     editor
       .chain()
       .focus()
-      .deleteRange(range)
+      .deleteRange(now.range)
       .insertContent(`[[${linkText}]] `)
       .run();
     handleWikiLinkClose();
-  }, [editor, wikiLinkState, handleWikiLinkClose]);
+  }, [editor, handleWikiLinkClose]);
 
   const handleWikiLinkCreate = useCallback((name: string) => {
-    if (!editor || wikiLinkState.phase !== 'searching') return;
-    const { range } = wikiLinkState;
-    const docSize = editor.state.doc.content.size;
-    if (range.from >= docSize || range.to > docSize) { handleWikiLinkClose(); return; }
+    if (!editor) return;
+    const now = wikiLinkAt(editor.state);
+    if (!now) { handleWikiLinkClose(); return; }
 
     editor
       .chain()
       .focus()
-      .deleteRange(range)
+      .deleteRange(now.range)
       .insertContent(`[[${name}]] `)
       .run();
     handleWikiLinkClose();
     // Navigate to the new note
     handleWikiLinkNavigate(name);
-  }, [editor, wikiLinkState, handleWikiLinkClose, handleWikiLinkNavigate]);
+  }, [editor, handleWikiLinkClose, handleWikiLinkNavigate]);
 
   return (
     <>

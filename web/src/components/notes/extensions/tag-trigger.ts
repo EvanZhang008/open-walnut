@@ -10,7 +10,7 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { tellOnChange } from './tell-on-change';
 
 export interface TagRange {
@@ -48,6 +48,17 @@ function findTagTrigger(textBefore: string): number {
   return -1;
 }
 
+/** The #tag being typed at the caret, as the document is now; a pick reads it anew (see wikiLinkAt). */
+export function tagAt({ selection }: EditorState): Extract<TagTriggerState, { range: TagRange }> | null {
+  if (!selection.empty) return null;
+  const pos = selection.$from;
+  // A tag or a picture in the line counts for one place, as it does in the positions.
+  const textBefore = pos.parent.textBetween(0, pos.parentOffset, undefined, '\ufffc');
+  const at = findTagTrigger(textBefore);
+  if (at < 0) return null;
+  return { phase: 'searching', range: { from: pos.start() + at, to: pos.pos }, query: textBefore.slice(at + 1) };
+}
+
 export const TagTrigger = Extension.create<TagTriggerOptions>({
   name: 'tagTrigger',
 
@@ -63,25 +74,7 @@ export const TagTrigger = Extension.create<TagTriggerOptions>({
         key: TAG_TRIGGER_KEY,
         view() {
           return {
-            update(view) {
-              const { state } = view;
-              const { selection } = state;
-              if (!selection.empty) {
-                tell({ phase: 'closed' });
-                return;
-              }
-              const pos = selection.$from;
-              const textBefore = pos.parent.textContent.slice(0, pos.parentOffset);
-              const idx = findTagTrigger(textBefore);
-              if (idx < 0) {
-                tell({ phase: 'closed' });
-                return;
-              }
-              const query = textBefore.slice(idx + 1);
-              const from = pos.start() + idx;
-              const to = pos.start() + pos.parentOffset;
-              tell({ phase: 'searching', range: { from, to }, query });
-            },
+            update(view) { tell(tagAt(view.state) ?? { phase: 'closed' }); },
           };
         },
       }),

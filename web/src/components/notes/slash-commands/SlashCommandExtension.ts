@@ -12,9 +12,9 @@
  */
 
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { tellOnChange } from '../extensions/tell-on-change';
-import type { SlashCommandState } from './types';
+import type { SlashCommandState, SlashRange } from './types';
 
 export interface SlashCommandOptions {
   /** Includes `atBlockStart` so the menu can split block vs inline commands. */
@@ -46,6 +46,24 @@ function findSlashTrigger(textBefore: string): number {
   return -1;
 }
 
+/** The /command being typed at the caret, as the document is now; a pick reads it anew (see wikiLinkAt). */
+export function slashAt({ selection }: EditorState): (Extract<SlashCommandState, { range: SlashRange }> & { atBlockStart: boolean }) | null {
+  if (!selection.empty) return null;
+  const pos = selection.$from;
+  // A tag or a picture in the line counts for one place, as it does in the positions.
+  const textBefore = pos.parent.textBetween(0, pos.parentOffset, undefined, '\ufffc');
+  const at = findSlashTrigger(textBefore);
+  if (at < 0) return null;
+  return {
+    phase: 'commands',
+    range: { from: pos.start() + at, to: pos.pos },
+    query: textBefore.slice(at + 1),
+    // Nothing but whitespace before the "/" in this block: only then are the block-insert commands
+    // offered; mid-sentence it still opens, for the inline Reference entries.
+    atBlockStart: textBefore.slice(0, at).trim().length === 0,
+  };
+}
+
 export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
   name: 'slashCommand',
 
@@ -57,7 +75,6 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
 
   addProseMirrorPlugins() {
     const tell = tellOnChange(this.options.onStateChange);
-    const close = () => tell({ phase: 'closed' });
 
     return [
       new Plugin({
@@ -65,37 +82,9 @@ export const SlashCommandExtension = Extension.create<SlashCommandOptions>({
 
         view() {
           return {
-            update(view) {
-              const { state } = view;
-              const { selection } = state;
+            update(view) { tell(slashAt(view.state) ?? { phase: 'closed' }); },
 
-              if (!selection.empty) { close(); return; }
-
-              const pos = selection.$from;
-              const textBefore = pos.parent.textContent.slice(0, pos.parentOffset);
-
-              const slashIdx = findSlashTrigger(textBefore);
-              if (slashIdx === -1) { close(); return; }
-
-              const query = textBefore.slice(slashIdx + 1);
-
-              const absoluteSlashPos = pos.start() + slashIdx;
-              const absoluteCursorPos = pos.start() + pos.parentOffset;
-
-              // Block-start = nothing but whitespace before the "/" in this block.
-              // Only then do we offer block-insert commands; mid-sentence "/" still
-              // fires (for inline Reference entries) but block commands are hidden.
-              const atBlockStart = textBefore.slice(0, slashIdx).trim().length === 0;
-
-              tell({
-                phase: 'commands',
-                range: { from: absoluteSlashPos, to: absoluteCursorPos },
-                query,
-                atBlockStart,
-              });
-            },
-
-            destroy() { close(); },
+            destroy() { tell({ phase: 'closed' }); },
           };
         },
       }),
