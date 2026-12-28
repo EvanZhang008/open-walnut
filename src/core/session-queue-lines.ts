@@ -128,6 +128,8 @@ export async function repairCancelledTaken(sessionId: string, rows: QueuedMessag
       // untouched copy is that line's row again. Once he withdrew, edited or sent the copy, or when the line never
       // ran, the copy is what counts: the original brought back would run words he gave up, or run them twice.
       if (snapshot?.copied?.includes(requested.id)) {
+        // Judged once: the line's next word finds the row as this one leaves it.
+        snapshot.copied = snapshot.copied.filter((id) => id !== requested.id);
         const untouched = saved && current && !opts?.pending && current.status !== 'processing'
           && current.cancelledLine === requested.lineUuid && current.message === saved.message;
         if (!untouched) {

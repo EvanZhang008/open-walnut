@@ -403,6 +403,28 @@ describe('rows whose line may be in a CLI', () => {
     expect(await cancelledRows(SID)).toEqual([]);
   });
 
+  it('Send now on a copy not written yet: the cancelled line proves to have run, and nothing is left to send twice', async () => {
+    const { batch } = await parkedCopy();
+    await unparkMessage(SID, PHONE);
+    expect((await getQueue(SID))[0]).toMatchObject({ status: 'pending', cancelledLine: batch[0].lineUuid });
+    await repairCancelledTaken(SID, await cancelledRows(SID), true, true);
+    expect(await getQueue(SID)).toEqual([]);
+    expect(await settledLineUuid(PHONE)).toBe(batch[0].lineUuid);
+  });
+
+  it('a copy beside a web row sent again under its id: started, then answered, and the phone row leaves the queue', async () => {
+    await enqueueMessage(SID, 'typed on the web', { id: 'qm-web-1', sentBy: 'person' });
+    await enqueueMessage(SID, 'said on a walk', { id: PHONE, sentBy: 'person' });
+    const batch = await markProcessing(SID);
+    expect(new Set(batch.map((r) => r.lineUuid)).size).toBe(1);
+    await removeTaken(SID, batch.map((r) => r.id), { ran: false, rows: batch, keepParked: { ids: new Set([PHONE]), reason: STOP_PARKED_REASON } });
+    await enqueueMessage(SID, 'typed on the web', { id: 'qm-web-1', sentBy: 'person', lineUuid: '99999999-9999-4999-8999-999999999999' });
+    await repairCancelledTaken(SID, batch, false, true);
+    expect((await getQueue(SID)).find((r) => r.id === PHONE)?.status).toBe('processing');
+    await repairCancelledTaken(SID, batch, true, true);
+    expect((await getQueue(SID)).map((r) => r.id)).toEqual(['qm-web-1']);
+  });
+
   it('RAM cancellation claims cannot insert a missing row without a durable cancelled snapshot', async () => {
     await enqueueMessage(SID, 'no cancellation evidence');
     const batch = await markProcessing(SID);
