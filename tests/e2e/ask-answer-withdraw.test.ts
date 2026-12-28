@@ -147,10 +147,10 @@ async function idleTask(title: string): Promise<{ id: string; sid: string }> {
   return { id, sid }
 }
 /** The answer's turn ends and its report still asks the same (the real case: it kept its ask). */
-async function asksAgain(id: string, sid: string, ask: string): Promise<void> {
+async function asksAgain(id: string, sid: string, ask: string, same?: string): Promise<void> {
   await drain(sid)
   await tick()
-  const report: StatusReport = { state: 'needs', ask, ask_own: { kind: 'user_own', why: 'It is his own decision' }, at: new Date().toISOString() }
+  const report: StatusReport = { state: 'needs', ask, ask_own: { kind: 'user_own', why: 'It is his own decision' }, at: new Date().toISOString(), ...(same ? { same_as: same } : {}) }
   expect(await applyStatusAnswer(id, sid, report, Date.now())).toBe(true)
   if ((await getTask(id)).phase !== 'NEED_ACTION') await updateTask(id, { phase: 'NEED_ACTION' })
   await settle()
@@ -288,15 +288,12 @@ describe('a teammate whose same ask read answered there', () => {
     const ask = 'Rotate the pear signing key this week, before the release?'
     const a = await asking('Pear signing key', ask)
     const b = await idleTask('Pear release checklist')
-    await asksAgain(b.id, b.sid, ask)
-    // One of the two shows it; the other waits on it.
-    const holder = (await getTask(a.id)).user_status?.sameAsk ? b : a
-    const other = holder === a ? b : a
+    // The other names the holder's ask as its own, and waits on it.
+    const [holder, other] = [a, b]
+    await asksAgain(other.id, other.sid, ask, holder.id)
     expect((await getTask(other.id)).user_status?.sameAsk?.id).toBe(holder.id)
     expect((await answer({ to: holder.id, text: 'Rotate it this week.' })).status).toBe(202)
     await asksAgain(holder.id, holder.sid, ask)
-    // Its turn (if the fold note woke one) ends asking the same.
-    await asksAgain(other.id, other.sid, ask)
     expect((await getTask(other.id)).user_status?.sameAsk, JSON.stringify((await getTask(other.id)).user_status)).toMatchObject({ id: holder.id, answered: true })
 
     const w = await withdraw(holder.id, { reason: 'He wants the key rotated only after the release.' })
@@ -315,11 +312,10 @@ describe('a teammate whose same ask read answered there', () => {
   /** Two tasks beside each other that ask one thing, the holder's answered, and the one behind it then of another project; `hidden`: the holder is private. */
   async function apartPair(title: string, ask: string, hidden: boolean) {
     const [a, b] = [await asking(title, ask), await idleTask(`Jam jars for ${ask.length}`)]
-    await asksAgain(b.id, b.sid, ask)
-    const [holder, other] = (await getTask(a.id)).user_status?.sameAsk ? [b, a] : [a, b]
+    const [holder, other] = [a, b]
+    await asksAgain(other.id, other.sid, ask, holder.id)
     expect((await answer({ to: holder.id, text: 'Only from the east slope.' })).status).toBe(202)
     await asksAgain(holder.id, holder.sid, ask)
-    await asksAgain(other.id, other.sid, ask)
     await updateTaskRaw(other.id, { project: 'Quince' } as never, { source: 'test' })
     if (hidden) await updateTaskRaw(holder.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
     await settle()

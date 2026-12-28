@@ -44,7 +44,7 @@ let n = 0
 type Status = 'idle' | 'running' | 'stopped' | 'error'
 
 /** A task whose session is in `status`, asking the user `ask` in its own turn-end report. */
-async function asking(title: string, ask: string, status: Status, opts: { folded?: boolean } = {}): Promise<{ id: string; sid: string }> {
+async function asking(title: string, ask: string, status: Status, opts: { folded?: string } = {}): Promise<{ id: string; sid: string }> {
   n += 1
   const id = (await addTask({ title, project: PROJECT } as never)).task.id
   const sid = `${String(n).padStart(8, '0')}-1111-4bbb-8ccc-dddddddddddd`
@@ -53,7 +53,7 @@ async function asking(title: string, ask: string, status: Status, opts: { folded
   await updateTaskRaw(id, { session_id: sid } as never, { source: 'test' })
   await updateTask(id, { phase: 'NEED_ACTION' })
   await new Promise((r) => setTimeout(r, 5))
-  await updateTaskRaw(id, { status_report: { state: 'needs', ask, ask_own: { kind: 'user_own', why: 'It is his own decision' }, at: new Date().toISOString(), rule: 2 } } as never, { source: 'test' })
+  await updateTaskRaw(id, { status_report: { state: 'needs', ask, ask_own: { kind: 'user_own', why: 'It is his own decision' }, at: new Date().toISOString(), rule: 2, ...(opts.folded ? { same_as: opts.folded } : {}) } } as never, { source: 'test' })
   await settle()
   if (!opts.folded) expect((await getTask(id)).user_status, `${title} asks the user`).toMatchObject({ state: 'needs', ask })
   if (status !== 'idle') await updateSessionRecord(sid, { process_status: status } as never)
@@ -321,10 +321,9 @@ describe('a teammate folded under the answered ask', () => {
   it('is told only while it runs: a stopped one is not resumed for it', async () => {
     const ask = 'Rename the orchard staging stage to beta?'
     const a = await asking('Stage holder', ask, 'idle')
-    const b = await asking('Stage follower', ask, 'idle', { folded: true })
+    const b = await asking('Stage follower', ask, 'idle', { folded: a.id })
     await settle()
-    const holder = (await getTask(b.id)).user_status?.sameAsk ? a : b
-    const follower = holder === a ? b : a
+    const [holder, follower] = [a, b]
     expect((await getTask(follower.id)).user_status).toMatchObject({ sameAsk: { id: holder.id, team: true } })
     await updateSessionRecord(follower.sid, { process_status: 'stopped' } as never)
     const r = await answer({ to: holder.id, text: 'Rename it.' })

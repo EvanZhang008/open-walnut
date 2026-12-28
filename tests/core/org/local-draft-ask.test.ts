@@ -38,8 +38,10 @@ describe('local unpublished asks mislabeled outward', () => {
 
   it('does not fold a protected ask under an answered teammate draft or retain an old fold', () => {
     const ask = 'Draft an email to the customer locally for review?';
-    const relative = { id: 'a', title: 'Draft task', ask, answered: true as const };
-    const plain = { state: 'needs' as const, source: 'session' as const, ask };
+    // One decision by its id: equal words alone fold nothing (same-ask.ts foldSameAsk).
+    const decision = { id: 'ask-draft1', key: 'ask-draft1|r0' };
+    const relative = { id: 'a', title: 'Draft task', ask, answered: true as const, decision };
+    const plain = { state: 'needs' as const, source: 'session' as const, ask, decision };
     const folded = foldSameAsk('b', plain, [], { relatives: [relative] });
     expect(folded.state).toBe('waiting');
     for (const form of [
