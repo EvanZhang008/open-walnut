@@ -25,6 +25,7 @@ import { truncatePreview } from '../human-inbox/preview.js'
 import { DECISION_QUIET_MS } from '../human-inbox/away-thread.js'
 import type { LetterRecord } from '../human-inbox/types.js'
 import type { OrgThread } from '../org/threads-model.js'
+import { cardSays } from '../org/thread-said.js'
 import { splitEarlier } from '../org/thread-reply-view.js'
 import { asksDecision } from '../org/undecided.js'
 import { askBesideReply } from '../org/kept-served.js'
@@ -46,7 +47,7 @@ export function threadPushContent(thread: Pick<OrgThread, 'id' | 'title' | 'stat
   return {
     title: thread.title.slice(0, TITLE_MAX),
     // The summary without the earlier note a write carried into its end (thread-reply-view.ts splitEarlier).
-    body: truncatePreview(askBesideReply(thread)?.trim() || splitEarlier(thread.reply ?? '').head || '') || 'Waiting on your answer',
+    body: truncatePreview(askBesideReply(thread)?.trim() || splitEarlier(cardSays(thread)?.text ?? '').head || '') || 'Waiting on your answer',
     data: {
       type: THREAD_PUSH_TYPE,
       taskId: node.id,

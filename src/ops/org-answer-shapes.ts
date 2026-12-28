@@ -17,6 +17,7 @@ import { requestOn, type ThreadReply } from '../core/org/thread-requests.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
 import { askBesideReply, waitingDecision } from '../core/org/kept-served.js'
 import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
+import { answerTo, cardSays } from '../core/org/thread-said.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
 // this was written, so `cut` below builds on cutMark directly; move it onto answer-text.ts once it lands.
@@ -176,7 +177,7 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
   const tasks = Array.isArray(t.tasks) ? t.tasks : []
   const bodyMax = opts.bodyMax ?? THREAD_BODY_MAX
   const head = threadReceipt(t)
-  const asks = askShown(t)
+  const asks = askShown(t), says = cardSays(t)
   return {
     ...head,
     ...(head?.title ? { title: line(t.title, 80) } : {}),
@@ -188,7 +189,7 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
     unanswered: unansweredCount({ ...t, messages } as OwedThread),
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),
     ...(last ? { last: line(last.text, 100) } : {}),
-    ...(t.reply ? { reply: line(t.reply, 140) } : {}),
+    ...(says ? { reply: line(says.text, 140) } : {}),
     ...(tasks.length ? { tasks: tasks.length } : {}),
     ...(t.opener ? { opened_by_you: t.opener.from } : {}),
     ...(t.owner ? { owner: t.owner } : {}),
@@ -222,11 +223,11 @@ export function repliesShownWhole(t: ThreadLike, answer: unknown): string[] {
  * reminder names (review r1 of still-waits, M1); `handed_to`: the tasks a reply that handed it on gave it to.
  */
 function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe: boolean, t: ThreadLike): Obj {
-  const earlier = m.answer && dedupe ? all.slice(0, i).find((x) => x.answer && x.answer.text === m.answer!.text) : undefined
+  const said = answerTo(m), earlier = said && dedupe ? all.slice(0, i).find((x) => answerTo(x)?.text === said.text) : undefined
   const text = typeof m.text === 'string' ? m.text : ''
-  const answer = m.answer
-    ? earlier ? { same_as: earlier.id, at: m.answer.at }
-      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(m.answer.clipped ? { clipped: STORED_CUT } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
+  const answer = said
+    ? earlier ? { same_as: earlier.id, at: said.at }
+      : { text: cut(said.text, max), at: said.at, ...(said.text.length > max ? { chars: said.text.length } : {}), ...(said.clipped ? { clipped: STORED_CUT } : {}), ...(heldOpen(t, m) ? { interim: true, ...(said.handedTo ? { handed_to: said.handedTo } : {}) } : {}) }
     : undefined
   // The number every line's word and call on his message takes (continues, replaces, request, same, follows).
   const of = requestOn(m as Parameters<typeof requestOn>[0])
@@ -281,14 +282,15 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     const part = opts.part ?? 'both'
     if (part === 'text') delete view.answer
     if (part === 'answer') { delete view.text; delete view.images }
-    if (part === 'text' && m.answer) view.answer_chars = m.answer.text.length
+    const said = part === 'text' ? answerTo(m) : undefined
+    if (said) view.answer_chars = said.text.length
     return { ...threadReceipt(t), position: one + 1, messages_shown: [view] }
   }
   const max = opts.bodyMax ?? THREAD_BODY_MAX
   const limit = opts.limit ?? THREAD_GET_MESSAGES
   const from = Math.max(0, messages.length - limit)
   const shown = messages.slice(from)
-  const waits = waitingDecision(t), asks = askShown(t), options = waits?.kept ? waits.options : t.options
+  const waits = waitingDecision(t), asks = askShown(t), says = cardSays(t), options = waits?.kept ? waits.options : t.options
   const tasks = Array.isArray(t.tasks) ? t.tasks : []
   return {
     ...threadReceipt(t),
@@ -300,7 +302,7 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(!asks && t.ask && !t.closed && unansweredCount({ ...t, messages } as OwedThread) > 0 ? { ask_replied: cut(t.ask, max) } : {}),
     // The decision still waits under a newer reply: which one, since when, its choices.
     ...(waits?.kept ? { ...(waits.id ? { ask_id: waits.id } : {}), ...(waits.at ? { asked_at: waits.at } : {}) } : {}),
-    ...(t.reply ? { reply: t.reply } : {}),
+    ...(says ? { reply: says.text } : {}),
     ...(t.replyAt ? { reply_at: t.replyAt } : {}),
     ...(options?.length ? { options: options.map((o) => pick(o, ['id', 'label', 'recommended'])) } : {}),
     ...(tasks.length ? { tasks } : {}),

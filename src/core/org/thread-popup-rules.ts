@@ -9,6 +9,7 @@ import { plainLabels } from '../../lib/card-question.js';
 import { switchesMoved } from '../switch-epoch.js';
 import { isDecisionId, mintAskId, pointsElsewhere, oneDecision } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
+import { cardSays } from './thread-said.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
 let popUp = false;
@@ -38,7 +39,7 @@ function asksAnother(prev: OrgThread, t: OrgThread): boolean {
   const labels = (x: OrgThread) => plainLabels((x.options ?? []).map((o) => o.label)).sort().join('\n');
   if ((!prev.ask?.trim() || !t.ask?.trim()) && prev.options?.length && t.options?.length && labels(prev) !== labels(t)) return true;
   if (!t.ask?.trim()) return false;
-  const about = (x: OrgThread) => `${x.ask ?? ''}\n${x.reply ?? ''}`;
+  const about = (x: OrgThread) => `${x.ask ?? ''}\n${cardSays(x)?.text ?? ''}`;
   if (pointsElsewhere(about(prev), about(t))) return true;
   const was = threadAskText(prev)?.trim();
   const now = t.ask.trim();

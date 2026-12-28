@@ -16,6 +16,7 @@ import { withoutCredentials } from '../credential-text.js';
 import type { OrgThread } from './threads-model.js';
 import type { Work5 } from './thread-status5.js';
 import { pageWordsOf } from './thread-status5-served.js';
+import { answerTo, cardSays } from './thread-said.js';
 
 export const RECENT_WORK_WINDOW_MS = 48 * 3600_000;
 export const RECENT_WORK_MAX_LINES = 10;
@@ -58,11 +59,12 @@ const ms = (iso: string | undefined): number => {
 /** The node's newest words in a thread and when: its summary, its last answer or its opening post, whichever is newer. */
 function newestSaid(t: OrgThread): { text: string; at: number } | null {
   let best: { text: string; at: number } | null = null;
-  if (t.reply?.trim()) best = { text: t.reply, at: ms(t.replyAt) || ms(t.updatedAt) };
+  const says = cardSays(t);
+  if (says?.text.trim()) best = { text: says.text, at: ms(says.at) || ms(t.updatedAt) };
   // A thread the node opened itself (thread_create) begins with its own post.
   if (t.opener?.text.trim() && t.opener.by !== 'human' && (!best || ms(t.opener.at) > best.at)) best = { text: t.opener.text, at: ms(t.opener.at) };
   for (const m of t.messages) {
-    const a = m.answer;
+    const a = answerTo(m);
     if (a?.text.trim() && (!best || ms(a.at) > best.at)) best = { text: a.text, at: ms(a.at) };
   }
   return best;

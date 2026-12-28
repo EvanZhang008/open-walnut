@@ -20,6 +20,7 @@ import type { Doc } from '../../lib/hybrid-search/index.js';
 import { isPointerThread, requestsOf, type RequestStatus, type ThreadRequestView } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { STATUS5_WORDS } from '../org/thread-status5.js';
+import { cardSays } from '../org/thread-said.js';
 
 export const THREAD_DOC_KIND = 'thread';
 /** The head of a document that is a merged thread's title (threadDocRef). */
@@ -127,7 +128,7 @@ export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
   if (isPointerThread(t) || t.mergedInto || t.movedTo) return [];
   const byId = new Map(t.messages.map((m) => [m.id, m]));
   const requests = requestsOf(t);
-  const summary = t.reply?.trim();
+  const says = cardSays(t), summary = says?.text.trim();
   const docs: Doc[] = [];
   // The thread's summary belongs to the request it serves: the newest, unless a reply already says it.
   const summaryOwner = summary && !requests.some((v) => v.replies.some((r) => r.text.trim() === summary))
@@ -140,7 +141,7 @@ export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
     // A first post with no reply for it yet (an older shape): its words are the request's.
     if (head === 'opener' && t.opener && !v.replies.some((r) => r.from === 'opener' || r.text.trim() === t.opener!.text.trim())) words.push(t.opener.text);
     if (v === summaryOwner) replies.push(summary!);
-    const at = [v.at, ...v.replies.map((r) => r.at), v === summaryOwner ? t.replyAt : undefined]
+    const at = [v.at, ...v.replies.map((r) => r.at), v === summaryOwner ? says?.at : undefined]
       .reduce<string>((a, b) => (b && ms(b) > ms(a) ? b : a), v.at);
     docs.push(requestDoc(t, node, v, head, words, replies, at));
   }

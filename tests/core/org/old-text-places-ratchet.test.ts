@@ -4,6 +4,8 @@
  * (2026-12-27); till it is gone, no new code may join it: a reader of the old places does not know which message it read, so
  * words were drawn twice, or stayed unread after he read them.
  *
+ * One module still reads them, for everyone who only wants the words: src/core/org/thread-said.ts (2026-12-28).
+ *
  * tests/core/org/old-text-places.json holds how often each file reads and writes them, counted by type
  * (tests/helpers/old-text-places-scan.ts). It only shrinks: a file that does it more often is red with what to use instead, and one that
  * does it no more leaves the list (`bun tests/helpers/old-text-places-scan.ts --write`).
@@ -41,6 +43,6 @@ describe('the two old places of a node\'s words', () => {
   it('a new reader is named with its line and what to read instead', () => {
     const is: PlacesScan = { files: 1, places: { 'src/a.ts': { answer_read: 2 } }, lines: { 'src/a.ts answer_read': [3, 9] } }
     expect(grown(is, { 'src/a.ts': { answer_read: 2 } })).toEqual([])
-    expect(grown(is, {})).toEqual([expect.stringMatching(/^src\/a\.ts \(line 3, 9\): answer_read 2, pinned 0\. Read the messages instead: requestsOf/)])
+    expect(grown(is, {})).toEqual([expect.stringMatching(/^src\/a\.ts \(line 3, 9\): answer_read 2, pinned 0\. Ask src\/core\/org\/thread-said\.ts for the words/)])
   })
 })

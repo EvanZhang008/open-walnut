@@ -8,6 +8,7 @@ import type { SpokenMessage } from './signals.js';
 import type { ReflectionThread } from './candidates.js';
 import { validReplies } from '../thread-requests.js';
 import { waitingDecision } from '../kept-served.js';
+import { answerTo, cardSays } from '../thread-said.js';
 
 /** Each rules part is cut to this, so one judge call stays near its budget whatever the files grow to. */
 export const RULES_PART_MAX = 8000;
@@ -38,12 +39,13 @@ export function threadsFromRecords(threads: unknown): ReflectionThread[] {
     const messages = (Array.isArray(t.messages) ? t.messages : []).flatMap((rm) => {
       const m = obj(rm);
       if (!m || !str(m.id) || !str(m.at) || !str(m.text)) return [];
-      const a = obj(m.answer);
+      const a = answerTo({ answer: obj(m.answer) as never });
       return [{
         id: m.id, at: m.at, text: m.text, ...(str(m.key) ? { key: m.key } : {}), ...(str(m.sid) ? { sid: m.sid } : {}), ...imagesOf(m.images),
-        ...(a && str(a.text) && str(a.at) ? { answer: { text: a.text, at: a.at, ...(str(a.sid) ? { sid: a.sid } : {}) } } : {}),
+        ...(a?.text && a.at ? { answer: { text: a.text, at: a.at, ...(a.sid ? { sid: a.sid } : {}) } } : {}),
       }];
     });
+    const says = cardSays(t as Parameters<typeof cardSays>[0]);
     const tasks = Array.isArray(t.tasks) ? t.tasks.filter(str) : [];
     const options = (Array.isArray(t.options) ? t.options : []).flatMap((ro) => {
       const o = obj(ro);
@@ -51,7 +53,7 @@ export function threadsFromRecords(threads: unknown): ReflectionThread[] {
     });
     return [{
       id: t.id, title: str(t.title) ? t.title : '', messages, ...(tasks.length ? { tasks } : {}),
-      ...(str(t.state) ? { state: t.state } : {}), ...(t.closed ? { closed: true } : {}), ...(str(t.reply) ? { reply: t.reply } : {}),
+      ...(str(t.state) ? { state: t.state } : {}), ...(t.closed ? { closed: true } : {}), ...(says ? { reply: says.text } : {}),
       ...(str(t.replyAt) ? { replyAt: t.replyAt } : {}), ...(str(t.reply_sid) ? { replySid: t.reply_sid } : {}),
       ...(str(t.updatedAt) ? { updatedAt: t.updatedAt } : {}), ...(options.length ? { options } : {}),
       ...(str(t.askId) ? { askId: t.askId } : {}), ...keptOn(t),
