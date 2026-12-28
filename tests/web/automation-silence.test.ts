@@ -384,6 +384,7 @@ describe('ratchet: every sound in the web app stays silent under automation', ()
     'web/src/voice/device-voice.ts': "picks the device's voice; voice-speaker.ts speaks with it (a counted no-op under the page silencer)",
     'web/src/voice/voice-speaker.ts': 'reads answers through that AudioContext (sink of none) or speechSynthesis (a counted no-op under the page silencer)',
     'web/src/voice/voice-mic.ts': 'a meter on the mic: its graph never reaches the speakers',
+    'web/src/voice/late-mic.ts': "the mic a moment ago, for a recorder: its graph ends in a stream, never at the speakers",
     'web/src/voice/waiting-cue.ts': "voice conversation's waiting chime: plays into the speaker's output on that AudioContext (sink of none under the page silencer)",
   };
 

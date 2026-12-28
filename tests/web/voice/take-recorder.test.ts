@@ -8,7 +8,8 @@
  * were not in it.
  */
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LATE_MS, LateMic } from '../../../web/src/voice/late-mic'
 import { TakeRecorder } from '../../../web/src/voice/take-recorder'
 import { CANCELLED_ROOM_LEAK, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../../../web/src/voice/voice-activity'
 import { VoiceMic } from '../../../web/src/voice/voice-mic'
@@ -45,6 +46,7 @@ function recorder(opts: { failFirst?: boolean } = {}) {
   let fail = !!opts.failFirst
   const takes = new TakeRecorder(
     {} as MediaStream,
+    null,
     () => {
       if (fail) { fail = false; throw new Error('no recorder') }
       return new FakeRecorder(world, ++world.made) as unknown as MediaRecorder
@@ -65,7 +67,7 @@ describe('the take up to this moment, while it goes on', () => {
       addEventListener(_type: string, l: () => void) { listeners.push(l) },
       requestData() { this.hand('till now,') },
     }
-    const takes = new TakeRecorder({} as MediaStream, () => made as unknown as MediaRecorder, () => 0)
+    const takes = new TakeRecorder({} as MediaStream, null, () => made as unknown as MediaRecorder, () => 0)
     expect(await takes.soFar()).toBeNull()
     takes.start()
     made.hand('first,')
@@ -99,7 +101,7 @@ describe('a recording that stands by while the engine reads the take before', ()
     const { takes, world } = recorder()
     takes.standby()
     world.t += 800
-    ;(takes as unknown as { recorder: FakeRecorder }).recorder.stop()
+    ;(takes as unknown as { run: { recorder: FakeRecorder } }).run.recorder.stop()
     expect(takes.recording).toBe(false)
     expect(takes.standingBy).toBe(true)
     const take = await takes.finish()
@@ -121,13 +123,148 @@ describe('a recording that stands by while the engine reads the take before', ()
   })
 })
 
+/**
+ * 2026-12-28: a recording begun at the second loud sample of a talk-over missed the first 100 ms of it, the whole
+ * first consonant of 385 made-up words in 401, and the engine wrote another word. It records the microphone as it
+ * was LATE_MS before (web/src/voice/late-mic.ts). A stream here is what it says it is; the recorder keeps the one it got.
+ */
+describe('a recording begun by a talk-over is of the microphone a moment ago', () => {
+  const LIVE = { is: 'live' } as unknown as MediaStream
+  const LATE = { is: 'late' } as unknown as MediaStream
+  function recorder(late: MediaStream | null = LATE) {
+    const world = newWorld()
+    const of: MediaStream[] = []
+    const mic = { stream: late, breaks: 0 }
+    const takes = new TakeRecorder(LIVE, mic, (stream) => { of.push(stream); return new FakeRecorder(world, ++world.made) as unknown as MediaRecorder }, () => world.t)
+    const talkOver = () => { for (let i = 0; i < 2; i++) { world.t += 50; takes.follow(true) } takes.start() }
+    return { takes, world, of, talkOver, mic }
+  }
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('only that one, with the microphone itself beside it: a take that begins as it opens, and one that stands by, are of the microphone alone', () => {
+    const { takes, of, talkOver } = recorder()
+    talkOver()
+    takes.start()
+    takes.discard()
+    takes.standby()
+    expect(of).toEqual([LIVE, LATE, LIVE, LIVE])
+  })
+
+  it('and the microphone itself while the page\'s audio does not run, when the copy would be silence', () => {
+    const { of, talkOver } = recorder(null)
+    talkOver()
+    expect(of).toEqual([LIVE])
+  })
+
+  it('ended by a pause it ends at once; cut off in a word it goes on until that word is in it', async () => {
+    const pause = recorder()
+    pause.talkOver()
+    pause.world.t += 2000
+    const whole = pause.takes.finish(1200)
+    expect(pause.world.log.slice(-2)).toEqual(['stop 2', 'stop 1'])
+    expect((await whole)!.ms).toBe(2000)
+
+    const cut = recorder()
+    cut.talkOver()
+    cut.world.t += 1000
+    let ended = false
+    const last = cut.takes.finish(50)
+    void cut.takes.ended.then(() => { ended = true })
+    // A take that opens meanwhile is its own recording.
+    cut.takes.start()
+    await vi.advanceTimersByTimeAsync(LATE_MS - 51)
+    expect([ended, cut.world.log.includes('stop 2')]).toEqual([false, false])
+    cut.world.t += LATE_MS - 50
+    await vi.advanceTimersByTimeAsync(1)
+    expect((await last)!.ms).toBe(1000 + LATE_MS - 50)
+    expect([ended, cut.world.log.includes('stop 2'), cut.takes.recording]).toEqual([true, true, true])
+  })
+
+  it('asked for while it goes on, it is asked once that moment is in it; not at all once the take ended', async () => {
+    const asked: number[] = []
+    const world = newWorld()
+    const heard: (() => void)[] = []
+    const made = {
+      state: 'inactive', mimeType: 'audio/webm', ondataavailable: null as ((e: { data: Blob }) => void) | null, onstop: null as (() => void) | null,
+      start() { this.state = 'recording' }, stop() { this.state = 'inactive'; this.onstop?.() },
+      addEventListener(_: string, l: () => void) { heard.push(l) },
+      requestData() { asked.push(world.t); this.ondataavailable?.({ data: new Blob(['x']) }); for (const l of heard.splice(0)) l() },
+    }
+    const takes = new TakeRecorder(LIVE, { stream: LATE, breaks: 0 }, (stream) => stream === LIVE ? new FakeRecorder(world, 9) as unknown as MediaRecorder : made as unknown as MediaRecorder, () => world.t)
+    takes.follow(true); takes.follow(true); takes.start()
+    const clip = takes.soFar()
+    world.t += LATE_MS
+    await vi.advanceTimersByTimeAsync(LATE_MS)
+    expect(asked).toEqual([1000 + LATE_MS])
+    expect((await clip)!.ms).toBe(LATE_MS)
+    const gone = takes.soFar()
+    void takes.finish(LATE_MS)
+    await vi.advanceTimersByTimeAsync(LATE_MS)
+    expect([await gone, asked.length]).toEqual([null, 1])
+  })
+
+  // The copy goes through the page's audio: stopped for 0.9 s in a take of 2 s, that 0.9 s was gone from it (Chromium).
+  it('once the page\'s audio stopped in it, the take is what the microphone itself gave', async () => {
+    const before = recorder()
+    before.talkOver()
+    before.world.t += 500
+    before.mic.breaks++
+    before.world.t += 500
+    // What the copy holds is of no use, so nothing waits for its end.
+    const take = before.takes.finish(0)
+    expect(before.world.log).toEqual(['start 1', 'start 2', 'stop 2', 'stop 1'])
+    expect((await take)!.ms).toBe(1000)
+
+    const last = recorder()
+    last.talkOver()
+    last.world.t += 1000
+    const cut = last.takes.finish(0)
+    last.mic.breaks++
+    last.world.t += LATE_MS
+    await vi.advanceTimersByTimeAsync(LATE_MS)
+    expect((await cut)!.ms).toBe(1000)
+  })
+
+  it('a copy that recorded nothing is no take of silence: the microphone\'s own is there', async () => {
+    const world = newWorld()
+    const takes = new TakeRecorder(LIVE, { stream: LATE, breaks: 0 }, (stream) => {
+      const made = new FakeRecorder(world, ++world.made)
+      if (stream === LATE) Object.defineProperty(made, 'ondataavailable', { set() {}, get: () => null })
+      return made as unknown as MediaRecorder
+    }, () => world.t)
+    takes.follow(true); takes.follow(true); takes.start()
+    world.t += 800
+    expect((await takes.finish(LATE_MS))!.blob.size).toBe(8)
+  })
+
+  it('someone else\'s use of the microphone ended: what was heard until then is let go of', () => {
+    const wires: string[] = []
+    let made = 0
+    const node = (id: string) => ({ id, delayTime: { value: 0 }, connect(to: { id: string }) { wires.push(`${id}>${to.id}`); return to }, disconnect(to?: { id: string }) { wires.push(`${id}x${to?.id ?? ''}`) } })
+    let changed = () => {}
+    const ctx = { state: 'running', addEventListener: (_: string, told: () => void) => { changed = told }, createMediaStreamDestination: () => ({ ...node('out'), stream: LATE }), createDelay: () => node(`delay${++made}`) }
+    const late = LateMic.of(ctx as unknown as AudioContext, node('mic') as unknown as AudioNode)!
+    expect([late.stream, wires.splice(0)]).toEqual([LATE, ['mic>delay1', 'delay1>out']])
+    late.forget()
+    // A new delay holds silence: nothing of the old one comes through.
+    expect(wires).toEqual(['mic>delay2', 'delay2>out', 'micxdelay1', 'delay1x'])
+    ctx.state = 'suspended'
+    changed()
+    expect([late.stream, late.breaks]).toEqual([null, 1])
+    ctx.state = 'running'
+    changed()
+    expect(late.breaks).toBe(1)
+  })
+})
+
 describe('a recorder the browser stopped by itself', () => {
   // The microphone went away in the middle of a sentence (headphones off): the recorder is inactive, and what it recorded is still here.
   it('still hands over what it recorded until then', async () => {
     const { takes, world } = recorder()
     takes.start()
     world.t += 700
-    const made = (takes as unknown as { recorder: FakeRecorder }).recorder
+    const made = (takes as unknown as { run: { recorder: FakeRecorder } }).run.recorder
     made.stop()
     const take = await takes.finish()
     expect(take).toMatchObject({ format: 'webm', ms: 700 })
@@ -443,11 +580,11 @@ describe('on recordings of a mic whose browser cancels the output (tests/fixture
 // predicate an earlier constructor took. That page is built with no type check, so the predicate was
 // taken for the recorder factory, and on the CI Mac no take was recorded.
 describe('who makes a recorder outside this file', () => {
-  it('gives it the stream alone: the other arguments are for tests', () => {
+  it('gives it the stream, and the late microphone at most: the other arguments are for tests', () => {
     for (const file of ['web/src/voice/voice-mic.ts', 'tests/desktop/voice-recorder-page.ts']) {
       const made = [...readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8').matchAll(/new TakeRecorder\(([^)]*)\)/g)]
       expect(made.length, file).toBeGreaterThan(0)
-      for (const call of made) expect(call[1], file).not.toContain(',')
+      for (const call of made) expect(call[1], file).toMatch(file.endsWith('voice-mic.ts') ? /^stream, late$/ : /^[\w.]+$/)
     }
   })
 })

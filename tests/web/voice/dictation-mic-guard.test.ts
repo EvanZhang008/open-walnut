@@ -84,4 +84,11 @@ describe('whatever opens the microphone for words tells the page', () => {
     expect(callsOf(read(file), 'onDictationChange', file)).toHaveLength(1)
     expect(callsOf(read(file), 'dictationMicOpen', file).length).toBeGreaterThanOrEqual(2)
   })
+
+  // A recording begun by a talk-over holds the microphone's last moment before it (voice/late-mic.ts): right
+  // after a dictation that moment is what was said to the box. Told wherever the machine stops standing aside.
+  it('and lets go of what the microphone heard until the dictation ended', () => {
+    const file = 'web/src/hooks/useVoiceConversation.ts'
+    expect(read(file)).toContain('if (current.dictating && !step.state.dictating) micRef.current?.forgetHeard();')
+  })
 })

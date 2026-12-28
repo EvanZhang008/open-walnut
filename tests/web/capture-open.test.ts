@@ -394,6 +394,42 @@ describe('the voice conversation\'s microphone (VoiceMic.open)', () => {
   })
 })
 
+// The recording a talk-over begins is of the microphone a moment ago (web/src/voice/late-mic.ts).
+describe('the conversation\'s microphone, and itself a moment ago', () => {
+  it('a talk-over records the copy; the mic closed in the middle of a word lets that word through first', async () => {
+    const { VoiceMic } = await import('../../web/src/voice/voice-mic')
+    const { LATE_MS } = await import('../../web/src/voice/late-mic')
+    const copy = {} as MediaStream
+    const log: string[] = []
+    const source = { connect: (to: unknown) => to, disconnect: (to?: unknown) => { if (!to) log.push('mic cut off') } }
+    const node = () => ({ delayTime: { value: 0 }, connect: (to: unknown) => to, disconnect: () => {} })
+    const ctx = { state: 'running', addEventListener: () => {}, createMediaStreamSource: () => source, createAnalyser: () => ({ fftSize: 0 }), createDelay: node, createMediaStreamDestination: () => ({ ...node(), stream: copy }) }
+    vi.stubGlobal('MediaRecorder', class {
+      state = 'inactive'
+      mimeType = ''
+      onstop: (() => void) | null = null
+      ondataavailable: ((e: { data: Blob }) => void) | null = null
+      constructor(readonly of: MediaStream) {}
+      start() { this.state = 'recording' }
+      stop() { this.state = 'inactive'; log.push(this.of === copy ? 'copy ended' : 'mic ended'); this.ondataavailable?.({ data: new Blob([this.of === copy ? 'copy' : 'mic']) }); this.onstop?.() }
+    })
+    const opening = VoiceMic.open(ctx as unknown as AudioContext, () => true)
+    drawn(); drawFrame()
+    const mic = (await opening)!
+    const rising = { push: () => 'speech-start', rising: true } as unknown as Parameters<typeof mic.hearTalkOver>[0]
+    mic.hearTalkOver(rising, 0.3, 0, 0.1); mic.hearTalkOver(rising, 0.3, 50, 0.1)
+    mic.startTake()
+    const take = mic.finishTake(0)
+    mic.close()
+    expect(log).toEqual(['mic ended'])
+    await vi.advanceTimersByTimeAsync(LATE_MS)
+    expect(await (await take)!.blob.text()).toBe('copy')
+    await mic.takesEnded
+    expect(log).toEqual(['mic ended', 'copy ended', 'mic cut off'])
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('the same microphone a second time, unprocessed (VoiceMic.openUnprocessed: the stop word\'s stream)', () => {
   const ctx = { createMediaStreamSource: () => ({ connect: () => {}, disconnect: () => {} }), createAnalyser: () => ({ fftSize: 0, connect: () => {}, disconnect: () => {} }) } as unknown as AudioContext
   /** The conversation's microphone, open; the next stream the browser gives is another one. */

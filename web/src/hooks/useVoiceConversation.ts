@@ -426,7 +426,9 @@ export function useVoiceConversation(
     if (event.type === 'transcribed' && event.stop && step.state.take !== current.take && overAnswerRef.current.take === current.take && overAnswerRef.current.between) reportCut();
     // A tap can end a take in the middle of a word: that take is heard whole.
     if (event.type === 'tap') ahead().drop();
-    for (const effect of step.effects) runEffect(effect, mayHold, current.phase === 'listening' && current.heard);
+    // A dictation ended: what was said to its box is in no recording that begins from here on.
+    if (current.dictating && !step.state.dictating) micRef.current?.forgetHeard();
+    for (const effect of step.effects) runEffect(effect, mayHold, current.phase === 'listening' && current.heard, event.type === 'end-of-speech');
     // The turn ended with nothing more of it read, or left to read: it was cut there.
     if (event.type === 'reply' && !step.state.turn && !step.state.pending) tellHeldCut();
     // After the effects: a take the pause leaves is taken from the mic before it goes off.
@@ -701,13 +703,13 @@ export function useVoiceConversation(
     }
     // Read now: by the time the recorder hands the take over, another session may be shown.
     const sessionId = sessionRef.current;
-    void mic.finishTake().then((clip) => {
+    void mic.finishTake(activityRef.current.stillMs ?? 0).then((clip) => {
       if (clip) hearAside(clip, where, spoke, sessionId);
       else unheardTakes.endSoFar();
     });
   };
 
-  const runEffect = (effect: VoiceEffect, mayHold = false, spoke = false) => {
+  const runEffect = (effect: VoiceEffect, mayHold = false, spoke = false, byPause = false) => {
     const mic = micRef.current;
     const gen = genRef.current;
     switch (effect.type) {
@@ -765,7 +767,7 @@ export function useVoiceConversation(
         };
         void (async () => {
           try {
-            const clip = await mic?.finishTake();
+            const clip = await mic?.finishTake(byPause ? LISTEN_OPTIONS.endSilenceMs : activityRef.current.stillMs ?? 0);
             if (clip) kept = unheardTakes.add(clip);
             unheardTakes.endSoFar();
             if (genRef.current !== gen) {
@@ -1019,12 +1021,15 @@ export function useVoiceConversation(
     speakerRef.current?.stop();
     speakerRef.current = null;
     duckRef.current = null;
+    const takesEnded = micRef.current?.takesEnded;
     micRef.current?.close();
     micRef.current = null;
     micOpeningRef.current = null;
     drainRef.current = null;
     answerRef.current?.reset();
-    void ctxRef.current?.close().catch(() => {});
+    // (A take cut off in a word is still getting its last sound through the page's audio, take-recorder.ts.)
+    const ctx = ctxRef.current;
+    void Promise.resolve(takesEnded).then(() => ctx?.close()).catch(() => {});
     ctxRef.current = null;
     stateRef.current = null;
     setState(null);

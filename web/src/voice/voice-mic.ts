@@ -17,6 +17,7 @@ import { acquireMediaHold, type MediaHoldHandle } from '@/api/media-hold';
 import { conversationAudioConstraints, unprocessedAudioConstraints } from '@/utils/mic-constraints';
 import { openCapture } from '@/utils/capture-open';
 import { byteFrameRms, initialMicHealth, micHealthTick, micHealthTrackEnded, SAMPLE_INTERVAL_MS, type MicHealthState } from '@/utils/mic-health';
+import { LateMic } from './late-mic';
 import { TakeRecorder, type Take } from './take-recorder';
 import { floatRms, type VoiceActivity } from './voice-activity';
 
@@ -50,10 +51,12 @@ export class VoiceMic {
     private readonly analyser: AnalyserNode,
     private readonly source: MediaStreamAudioSourceNode,
     private readonly hold: MediaHoldHandle,
+    /** The microphone a moment ago, for the recording a talk-over begins; null where it cannot be made. */
+    private readonly late: LateMic | null = null,
   ) {
     this.buf = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
     this.bytes = new Uint8Array(new ArrayBuffer(analyser.fftSize));
-    this.takes = new TakeRecorder(stream);
+    this.takes = new TakeRecorder(stream, late);
     for (const track of stream.getAudioTracks()) {
       track.addEventListener('ended', () => {
         const tick = micHealthTrackEnded(this.health);
@@ -79,7 +82,7 @@ export class VoiceMic {
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
       source.connect(analyser);
-      return new VoiceMic(stream, analyser, source, hold);
+      return new VoiceMic(stream, analyser, source, hold, LateMic.of(ctx, source));
     } catch (err) {
       // A step after the open failed: the microphone it gave goes off with it.
       for (const track of stream?.getTracks() ?? []) track.stop();
@@ -160,9 +163,19 @@ export class VoiceMic {
     return this.takes.standingBy;
   }
 
-  /** The take so far, whole; null when no take is running. */
-  finishTake(): Promise<Take | null> {
-    return this.takes.finish();
+  /** The take so far, whole; null when no take is running. `quietMs`: how long nothing has been heard (take-recorder.ts `finish`). */
+  finishTake(quietMs = 0): Promise<Take | null> {
+    return this.takes.finish(quietMs);
+  }
+
+  /** What was heard until now is in no recording begun after this (someone else's use of the microphone ended here). */
+  forgetHeard(): void {
+    this.late?.forget();
+  }
+
+  /** Every finished take has its last sound: the page's audio, which carries it, may close. */
+  get takesEnded(): Promise<unknown> {
+    return this.takes.ended;
   }
 
   discardTake(): void {
@@ -209,8 +222,9 @@ export class VoiceMic {
     this.closed = true;
     this.closeUnprocessed();
     this.discardTake();
-    this.source.disconnect();
     for (const t of this.stream.getTracks()) t.stop();
+    // Only once a take cut off in a word has its last sound: that comes through here (late-mic.ts), and goes silent with it.
+    void this.takesEnded.then(() => this.source.disconnect());
     this.hold.release();
   }
 }

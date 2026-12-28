@@ -8,7 +8,11 @@
  * early: while the detector counts loud time toward a talk-over (`follow(true)`,
  * VoiceActivity.rising) it begins at the second sample in a row, it is dropped when that count
  * is spent to nothing (`follow(false)`), and it is taken as the take when the talk-over opens
- * one (`start()`). The take then holds the sound from one sample (50 ms) after it began.
+ * one (`start()`). That is a sample or two after the voice began, so it records the microphone as it
+ * was a moment ago (late-mic.ts), and the first consonant is in the take. Its end is late by as much:
+ * `finish` waits for a sound it has not recorded yet, and only for one (`quietMs`). That copy goes through
+ * the page's audio, which a browser may stop in the middle of a take: the microphone itself is recorded
+ * beside it, and is the take then, short of its first consonant only.
  *
  * Why the second sample and not the first: a key press or a click is one loud sample, and
  * each one made and stopped a recorder, dozens in an answer read to someone typing. Under the
@@ -32,6 +36,8 @@
  * session as the person's message.
  */
 
+import { LATE_MS, type LateMic } from './late-mic';
+
 export interface Take {
   blob: Blob;
   format: string;
@@ -52,40 +58,96 @@ type MakeRecorder = (stream: MediaStream, options?: MediaRecorderOptions) => Med
 /** Samples in a row of loud time being counted before a recording begins: one is a key press or a click. */
 const EARLY_AFTER_SAMPLES = 2;
 
+/** The microphone a moment ago, as a recording reads it. */
+type LateSound = Pick<LateMic, 'stream' | 'breaks'>;
+
+/** One MediaRecorder and what it handed over so far. */
+interface Recording {
+  recorder: MediaRecorder;
+  /** Its own list: a part that arrives late never lands in the next take. */
+  parts: Blob[];
+  startedAt: number;
+  /** It is of the late mic: its sound is this much behind (0: the mic itself). */
+  lateMs: number;
+  /** How often the late mic had fallen silent when it began. */
+  breaks: number;
+}
+
+const blobOf = (r: Recording) => new Blob(r.parts, { type: r.recorder.mimeType || 'audio/webm' });
+const takeOf = (r: Recording, ms: number): Take | null => {
+  const blob = blobOf(r);
+  return blob.size > 0 ? { blob, format: recorderFormat().format, ms } : null;
+};
+const drop = (r: Recording | null): void => {
+  if (!r || r.recorder.state === 'inactive') return;
+  r.recorder.ondataavailable = null;
+  r.recorder.onstop = null;
+  r.recorder.stop();
+};
+
 export class TakeRecorder {
-  private recorder: MediaRecorder | null = null;
-  private parts: Blob[] = [];
-  private startedAt = 0;
+  private run: Recording | null = null;
+  /** The microphone itself, recorded beside a recording of the late mic. */
+  private spare: Recording | null = null;
   /** The running recording began on the detector's count, and no take has taken it yet. */
   private early = false;
   /** That early recording is a standby one (`standby`). */
   private held = false;
   /** Samples in a row the detector's count has been running with nothing recording. */
   private rises = 0;
+  /** A finished recording is waiting for its last sound; resolved when none is. */
+  private ending: Promise<unknown> = Promise.resolve();
   /** Recordings begun early, and how each ended, for the log line real use is read by. */
   readonly earlyCounts = { begun: 0, dropped: 0, taken: 0 };
 
   constructor(
     private readonly stream: MediaStream,
+    /** The same microphone a moment ago: what a recording begun by a talk-over is of. */
+    private readonly late: LateSound | null = null,
     private readonly make: MakeRecorder = (stream, options) => new MediaRecorder(stream, options),
     private readonly now: () => number = () => performance.now(),
   ) {}
 
   get recording(): boolean {
-    return this.recorder?.state === 'recording';
+    return this.run?.recorder.state === 'recording';
   }
 
-  private begin(): void {
+  private record(stream: MediaStream, lateMs: number): Recording {
     const { mimeType } = recorderFormat();
-    const recorder = this.make(this.stream, mimeType ? { mimeType } : undefined);
-    // Each recording fills its own list: a part that arrives late never lands in the next take.
+    const recorder = this.make(stream, mimeType ? { mimeType } : undefined);
     const parts: Blob[] = [];
-    this.parts = parts;
     recorder.ondataavailable = (e) => { if (e.data.size > 0) parts.push(e.data); };
     recorder.start(1000);
-    this.recorder = recorder;
-    this.startedAt = this.now();
+    return { recorder, parts, startedAt: this.now(), lateMs, breaks: this.late?.breaks ?? 0 };
+  }
+
+  /** `late`: from a moment ago on, where the page's audio runs. */
+  private begin(late = false): void {
+    const behind = late ? this.late?.stream ?? null : null;
+    this.run = this.record(this.stream, 0);
+    this.spare = null;
+    if (behind) {
+      try {
+        const run = this.record(behind, LATE_MS);
+        this.spare = this.run;
+        this.run = run;
+      } catch { /* The microphone itself is being recorded. */ }
+    }
     this.rises = 0;
+  }
+
+  /** The recording to read from: once the late mic fell silent in it, the one of the microphone itself. */
+  private current(): Recording | null {
+    if (this.run && this.spare && this.broke(this.run)) {
+      drop(this.run);
+      this.run = this.spare;
+      this.spare = null;
+    }
+    return this.run;
+  }
+
+  private broke(r: Recording): boolean {
+    return r.lateMs > 0 && r.breaks !== this.late?.breaks;
   }
 
   /**
@@ -104,15 +166,15 @@ export class TakeRecorder {
       this.discard();
       return;
     }
-    if (this.recorder) return;
+    if (this.run) return;
     if (++this.rises < EARLY_AFTER_SAMPLES) return;
     try {
-      this.begin();
+      this.begin(true);
       this.early = true;
       this.earlyCounts.begun++;
     } catch {
       // No recorder now: the take begins when it is opened, as it does on every other mic.
-      this.recorder = null;
+      this.run = null;
     }
   }
 
@@ -123,7 +185,7 @@ export class TakeRecorder {
    * the count of loud time (`follow`) leaves it alone. Nothing happens while a recording runs.
    */
   standby(): void {
-    if (this.recorder) return;
+    if (this.run) return;
     try {
       this.begin();
       this.early = true;
@@ -131,13 +193,13 @@ export class TakeRecorder {
       this.earlyCounts.begun++;
     } catch {
       // No recorder now: the next take begins when it is opened.
-      this.recorder = null;
+      this.run = null;
     }
   }
 
   /** A standby recording is there: running, or stopped by the browser (the microphone went away) with what it recorded until then. */
   get standingBy(): boolean {
-    return this.held && this.recorder !== null;
+    return this.held && this.run !== null;
   }
 
   /** A take opens. A recording that began early is that take; otherwise a new one begins now. */
@@ -158,67 +220,80 @@ export class TakeRecorder {
    * first one carrying the header): the live words are drafted from it. Null with no take or no part yet.
    */
   peek(): Take | null {
-    if (!this.recorder || this.recorder.state === 'inactive' || !this.parts.length) return null;
-    const blob = new Blob(this.parts, { type: this.recorder.mimeType || 'audio/webm' });
-    return { blob, format: recorderFormat().format, ms: this.now() - this.startedAt };
+    const run = this.current();
+    if (!run || run.recorder.state === 'inactive' || !run.parts.length) return null;
+    return { blob: blobOf(run), format: recorderFormat().format, ms: this.now() - run.startedAt };
   }
 
   /**
    * The take up to this moment, while it goes on: the recorder is asked for what it has not handed
-   * over yet, where `peek` can be a second behind. Null with no take.
+   * over yet, where `peek` can be a second behind. One of the late mic is asked a moment later, once this
+   * moment's sound is in it. Null with no take, or one that ended meanwhile.
    */
-  soFar(): Promise<Take | null> {
-    const recorder = this.recorder;
-    if (!recorder || recorder.state !== 'recording') return Promise.resolve(null);
-    const parts = this.parts;
-    const ms = this.now() - this.startedAt;
+  async soFar(): Promise<Take | null> {
+    const run = this.current();
+    if (!run || run.recorder.state !== 'recording') return null;
+    if (run.lateMs) {
+      await new Promise((resolve) => setTimeout(resolve, run.lateMs));
+      if (this.current() !== run) return null;
+    }
+    const ms = this.now() - run.startedAt;
     return new Promise((resolve) => {
       // Heard after `ondataavailable`, so the part is in the list; a recorder that stops hands one over too.
-      recorder.addEventListener('dataavailable', () => {
-        resolve(parts.length ? { blob: new Blob(parts, { type: recorder.mimeType || 'audio/webm' }), format: recorderFormat().format, ms } : null);
-      }, { once: true });
-      recorder.requestData();
+      run.recorder.addEventListener('dataavailable', () => { resolve(run.parts.length ? { blob: blobOf(run), format: recorderFormat().format, ms } : null); }, { once: true });
+      run.recorder.requestData();
     });
   }
 
   /**
    * The take so far, whole; null when no take is running. A recorder the browser stopped by itself (the
    * microphone went away in the middle of a sentence) still hands over what it recorded until then.
+   * `quietMs`: how long nothing has been heard. A recording of the late mic goes on until the last sound is
+   * in it, so one that ends on a pause ends at once and one cut off in a word a moment later.
    */
-  finish(): Promise<Take | null> {
-    const recorder = this.recorder;
-    if (!recorder) return Promise.resolve(null);
-    this.recorder = null;
-    this.early = false;
-    this.held = false;
-    this.rises = 0;
-    const ms = this.now() - this.startedAt;
-    const parts = this.parts;
-    this.parts = [];
-    if (recorder.state === 'inactive') {
-      const blob = new Blob(parts, { type: recorder.mimeType || 'audio/webm' });
-      return Promise.resolve(blob.size > 0 ? { blob, format: recorderFormat().format, ms } : null);
-    }
+  async finish(quietMs = 0): Promise<Take | null> {
+    const run = this.current();
+    const spare = this.spare;
+    this.letGo();
+    if (!run) return null;
+    const waitMs = Math.max(0, run.lateMs - quietMs);
+    const whole = this.end(run, waitMs);
+    if (!spare) return whole;
+    // (Ended at the same moment as ever: what it holds is up to now.)
+    const itself = this.end(spare, 0);
+    if (waitMs) this.ending = Promise.all([this.ending, whole]);
+    const take = await whole;
+    return take && !this.broke(run) ? take : itself;
+  }
+
+  /** The recording stops, `waitMs` from now: what it holds, null for nothing. */
+  private end(r: Recording, waitMs: number): Promise<Take | null> {
+    const ms = this.now() - r.startedAt + waitMs;
+    if (r.recorder.state === 'inactive') return Promise.resolve(takeOf(r, ms));
     return new Promise((resolve) => {
-      recorder.onstop = () => {
-        const blob = new Blob(parts, { type: recorder.mimeType || 'audio/webm' });
-        resolve(blob.size > 0 ? { blob, format: recorderFormat().format, ms } : null);
-      };
-      recorder.stop();
+      r.recorder.onstop = () => resolve(takeOf(r, ms));
+      if (!waitMs) r.recorder.stop();
+      // (The browser may stop it first, the page's audio gone: `onstop` hands over what it holds.)
+      else setTimeout(() => { if (r.recorder.state !== 'inactive') r.recorder.stop(); }, waitMs);
     });
   }
 
+  /** Every finished recording has its last sound: the page's audio may close. */
+  get ended(): Promise<unknown> {
+    return this.ending;
+  }
+
   discard(): void {
-    const recorder = this.recorder;
-    this.recorder = null;
+    drop(this.run);
+    drop(this.spare);
+    this.letGo();
+  }
+
+  private letGo(): void {
+    this.run = null;
+    this.spare = null;
     this.early = false;
     this.held = false;
     this.rises = 0;
-    this.parts = [];
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.stop();
-    }
   }
 }
