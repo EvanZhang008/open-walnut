@@ -53,6 +53,15 @@ describe('its folded ask was answered at another task (foldAnsweredBody)', () =>
     tellsNothing(body)
   })
 
+  it('an answer to the decision it folded under is found by its id, in other words too, and never one to another decision', () => {
+    const under = { ...fold, decision: 'ask-tree01' }
+    const mine = { ...answer('lead-1', 'Orchard lead').ask_answered!, key: askKey('Which tree takes the swing?'), ask: 'Which tree takes the swing?', askId: 'ask-tree01' }
+    expect(foldAnsweredBody(self, under, { asks_answered: [mine] } as Task, true)).toContain('\nOrchard lead answered it for the user: "In the pear tree".\n')
+    expect(foldAnsweredBody(self, under, { asks_answered: [mine] } as Task, false)).toContain('\nAnother task answered it for the user: read the answer (task_get ')
+    const other = { ...mine, key: askKey(ASK), ask: ASK, askId: 'ask-tree02' }
+    expect(foldAnsweredBody(self, under, { asks_answered: [other] } as Task, true)).toContain('\nThe user answered it in that task: ')
+  })
+
   it('two questions of that task were answered in a row: the answer to this one is on record, though not the newest', () => {
     const [mine] = [answer('lead-1', 'Orchard lead').ask_answered!]
     const later = { ...mine, key: askKey('Paint the gate green?'), ask: 'Paint the gate green?', text: 'Green it is', by: 'human', byTitle: 'The user', at: '2026-12-24T09:00:00.000Z' }

@@ -630,6 +630,11 @@ export function askedInWords(a: string | null | undefined, b: string | null | un
 export const sameAnswered = (a: Pick<AskAnswer, 'ask' | 'askId'>, b: Pick<AskAnswer, 'ask' | 'askId'>): boolean =>
   (a.askId && b.askId ? !idsDiffer(a.askId, b.askId) : askedInWords(a.ask, b.ask));
 
+/** `r` (an answer, or one taken back) is of the question `ask` of that task, known there by `id`: by the ids when both have one, else the same
+ *  words or their askKey (`ask` may be the key itself, all a pointer keeps). Pure. */
+export const recordOfAsk = (r: Pick<AskAnswer, 'key' | 'ask' | 'askId'>, ask: string, id?: string): boolean =>
+  (r.askId && id ? !idsDiffer(r.askId, id) : (!!r.key && r.key === askKey(ask)) || askedInWords(r.ask, ask));
+
 /**
  * Whether `answer` still answers `ask` now, inside the hold (past it, for an ask the user withdrew):
  * the decision the session itself named, unchanged (`said` with the id and decision key it had when it
