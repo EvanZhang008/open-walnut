@@ -1,5 +1,7 @@
-import { useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
+import { memo, useState, useRef, useCallback, useEffect, useMemo, type KeyboardEvent, type DragEvent, type ClipboardEvent, type RefObject, type CSSProperties, useLayoutEffect } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
+import { useHeldState } from '@/hooks/held-state';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { countRender } from '@/utils/render-count';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -63,7 +65,9 @@ import { caretOnEdgeLine, noteSentPrompt, recallPrompts, stepRecall, type Recall
 import { composerDrawing, type DrawingPlace } from './drawing-place';
 import { MenuCaret, ToggleSwitch } from '@/components/controls';
 import { SESSION_NOTE_LABEL, SIDE_CHAT_LABEL } from './composer-words';
-import { dropFitNextFrame, fitAfterCommit, fitAsked, fitNextFrame, fitTextarea, growTextarea, keptBoxFit, maxHeightOf } from '@/components/common/textarea-fit';
+import { dropFitNextFrame, fitAfterCommit, fitAsked, fitNextFrame, fitTextarea, keptBoxFit, maxHeightOf, type FitRules } from '@/components/common/textarea-fit';
+import { keyFit, styleKeeper } from './key-fit';
+import { useSteadyProps } from './steady-props';
 import { keptFitKey, useKeptFit } from '@/components/common/kept-fit';
 import { afterLayout } from '@/utils/after-layout';
 import { typingOutside } from '@/utils/focus-unless-typing';
@@ -91,6 +95,9 @@ function readDraftSplit(key: string | undefined): InlineRefSplit {
   // The words a box shows (drafts.ts shownDraft): never those of a send on its way or accepted.
   return inlineRefs(shownDraft(key));
 }
+
+/** The command palette's rows while it is closed. */
+const NO_RESULTS: PaletteItem[] = [];
 
 /** How long a person must stop typing before a message waiting for its uploads goes by itself. */
 const AUTO_SEND_PAUSE_MS = 1500;
@@ -463,12 +470,16 @@ interface ChatInputProps {
 /** The message box keeps its own crash: the conversation above it and the rest of
  *  the page stay, and Retry mounts it again (its draft is kept under draftKey). */
 export function ChatInput(props: ChatInputProps) {
+  // Its owner draws for what the box does not show (a task written, a card around it): the box then does not (steady-props.ts).
+  const steady = useSteadyProps(props);
   return (
     <RegionErrorBoundary region="composer" compact ids={{ draftKey: props.draftKey }} resetKey={props.draftKey}>
-      <ChatInputBody {...props} />
+      <ComposerBody {...steady} />
     </RegionErrorBoundary>
   );
 }
+/** Drawn for its own text and for props that say something else, never for a draw of its owner alone. */
+const ComposerBody = memo(ChatInputBody);
 
 /**
  * The box's text changed and no dictation wrote it: a key, a paste, a shortcut or a prompt put
@@ -555,12 +566,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const dictationRef = useRef<ComposerDictation>(noDictation());
   // For the end of a composition (landAfterComposition).
   const compositionEndRef = useRef<CompositionEnd>({ seq: 0, land: () => {} });
-  // The text the box was last fitted to. A typed key only adds text, which can only make the
-  // box taller: that reads its height once and writes nothing unless it grew, where a full fit
-  // collapses it to auto and forces two layouts of the page per key (and ran twice per key,
-  // from the input handler and the render). Anything else (a delete, a paste over a
-  // selection, a whole new text) fits in full.
+  // The text the box was last fitted to: what the next text asks of its height is read against it
+  // (key-fit.ts), as a full fit collapses the box to auto and lays the page out twice.
   const fittedTextRef = useRef<string | null>(null);
+  // The box's style, read once in a run of keys, and the fit that reads it with the box's size.
+  const [boxFit] = useState(() => { const style = styleKeeper(); return { style, rules: { max: (el) => style.read(el).max, overflow: true } satisfies FitRules }; });
   // The height the box was left at with its text and width, for the next time this draft's box is
   // drawn on this page (kept-fit.ts; an Org page visited again draws every composer anew).
   const boxKeeper = useKeptFit<{ height: string; overflowY: string }>(keptFitKey('composer-box', draftKey));
@@ -574,18 +584,16 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   });
   /** The box's width as its width observer last saw it (0 before it has). */
   const boxWidthRef = useRef(0);
-  // `afterCommit`: fitted with every other box of the commit, before the frame paints (a mount, a
-  // text set from outside); a typed key fits its own box at once (textarea-fit.ts).
-  const fitForText = useCallback((el: HTMLTextAreaElement, afterCommit = false) => {
+  // Fitted with every other box of the commit, once it has written all it writes and before the
+  // frame paints (textarea-fit.ts), so a key's one read is of the page as the frame draws it.
+  const fitForText = useCallback((el: HTMLTextAreaElement) => {
     const text = el.value;
     const prev = fittedTextRef.current;
     if (prev === text) return;
     fittedTextRef.current = text;
-    const mode = prev !== null && prev !== '' && text.startsWith(prev) ? 'grow' : 'fit';
-    if (afterCommit) fitAfterCommit(el, mode);
-    else if (mode === 'grow') growTextarea(el);
-    else fitTextarea(el);
-  }, []);
+    const mode = keyFit(el, prev, text, boxFit.style.kept());
+    if (mode) fitAfterCommit(el, mode, boxFit.rules);
+  }, [boxFit]);
 
   /**
    * The ONE normalizer every text-mutating path goes through: any ref tag in the
@@ -997,11 +1005,12 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const scheduleRow = !!isSessionMode && !plusMenuActions?.some((a) => a.id === 'trigger');
 
   // Slash command state
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  // Closed again at every key: a set of what is held would run the composer once more at a later draw (useSetOnChange).
+  const [paletteOpen, setPaletteOpen] = useSetOnChange<boolean>(false);
   const skillsOnlyRef = useRef(false);
-  const [paletteResults, setPaletteResults] = useState<PaletteItem[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
+  const [paletteResults, setPaletteResults] = useSetOnChange<PaletteItem[]>(NO_RESULTS);
+  const [selectedIndex, selectedNow, setSelectedIndex] = useHeldState(0);
+  const [refreshing, setRefreshing] = useSetOnChange<boolean>(false);
 
   // Active "/command" token span: [slashIndexRef, slashEndRef) brackets the "/query"
   // in `value` (same pattern as the "@" mention refs below) so selection splices the
@@ -1053,7 +1062,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
         if (!checked) fittedTextRef.current = null;
       };
     }
-    fitForText(el, true);
+    fitForText(el);
   }, [value, fitForText, draftKey, boxKeeper]);
   // Kept as it goes: the height and overflow its last fit wrote, read off its own style, and the width
   // its observer last saw (no layout). A box never measured (no width), fitted with no room, or with a
@@ -1074,11 +1083,18 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // from paths no handler sees (localStorage draft restore, prefill, mention
   // rewrite, post-send reset), and each of those must reach the consumer too.
   // Ref-mirrored so a fresh arrow from the parent doesn't re-fire the effect.
+  // A typed text is told from its key (handleChange), so an owner that keeps it draws with this box,
+  // once: told from the effect alone, each key drew the owner and this box a second time.
   const onValueChangeRef = useRef(onValueChange);
   onValueChangeRef.current = onValueChange;
-  useEffect(() => {
-    onValueChangeRef.current?.(composeRefs(value, tableRef.current));
-  }, [value]);
+  const toldRef = useRef<string | null>(null);
+  const tellValue = useLeanCallback((body: string, table: RefTable) => {
+    const text = composeRefs(body, table);
+    if (text === toldRef.current) return;
+    toldRef.current = text;
+    onValueChangeRef.current?.(text);
+  }, []);
+  useEffect(() => { tellValue(value, tableRef.current); }, [value]);
 
   // Re-fit when the textarea's WIDTH changes (panel resize / composer overlay
   // reflow re-wraps lines). Width-guarded so our own height writes don't loop.
@@ -1521,7 +1537,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const closePalette = useCallback(() => {
     skillsOnlyRef.current = false;
     setPaletteOpen(false);
-    setPaletteResults([]);
+    setPaletteResults(NO_RESULTS);
     setSelectedIndex(0);
   }, []);
 
@@ -1798,12 +1814,12 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (ps.open && ps.results.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex((i) => (i + 1) % ps.results.length);
+        setSelectedIndex((selectedNow.current + 1) % ps.results.length);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex((i) => (i - 1 + ps.results.length) % ps.results.length);
+        setSelectedIndex((selectedNow.current - 1 + ps.results.length) % ps.results.length);
         return;
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.altKey)) {
@@ -1879,12 +1895,6 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     }
   };
 
-  const handleInput = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    fitForText(el);
-  };
-
   const handleChange = (newValue: string) => {
     lastInputAtRef.current = Date.now();
     // Emptied: none of the box's dictations is in it any more.
@@ -1894,8 +1904,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // A pasted ref tag (someone copies a pill's markup, or a draft written by
     // another surface arrives through here) becomes its inline token.
     const split = applyText(newValue);
-    handleInput();
     saveComposed(split.body, split.table);
+    tellValue(split.body, split.table);
     if (split.body !== newValue) {
       // The text just moved under every span the detectors below rely on, so
       // stop here: caret to the end of the prose, popups closed.

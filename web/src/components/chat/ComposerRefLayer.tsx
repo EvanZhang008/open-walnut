@@ -9,6 +9,7 @@
  * alone, and follows the textarea's size and scroll.
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { afterCommitFits } from '@/components/common/textarea-fit';
 import type { ComposerSegment } from './composer-ref-pills';
 import '@/styles/composer-ref-pills.css';
 
@@ -26,32 +27,35 @@ export function ComposerRefLayer({ textareaRef, segments }: {
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
-  const placeRef = useRef<() => void>(() => {});
+  // Reads where the layer goes, and returns the write of it.
+  const placeRef = useRef<() => (() => void) | void>(() => {});
 
   useLayoutEffect(() => {
     const ta = textareaRef.current;
     const layer = layerRef.current;
     if (!ta || !layer) return;
-    const place = () => {
+    // Every read, then every write: a write between two of them laid the page out again.
+    const measure = () => {
       const host = layer.offsetParent as HTMLElement | null;
       if (!host) return;
       const cs = getComputedStyle(ta);
-      const s = layer.style;
-      for (const k of COPIED) s[k] = cs[k];
-      s.borderStyle = 'solid';
-      s.borderColor = 'transparent';
+      const copied = COPIED.map((k) => cs[k]);
       const t = ta.getBoundingClientRect();
       const h = host.getBoundingClientRect();
       // The scrollbar a long text gets takes width from the text; the layer has none.
       const borders = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
       const scrollbar = Math.max(0, ta.offsetWidth - ta.clientWidth - borders);
-      s.left = `${t.left - h.left - host.clientLeft}px`;
-      s.top = `${t.top - h.top - host.clientTop}px`;
-      s.width = `${ta.offsetWidth - scrollbar}px`;
-      s.height = `${ta.offsetHeight}px`;
-      if (textRef.current) textRef.current.style.transform = `translateY(${-ta.scrollTop}px)`;
+      const left = `${t.left - h.left - host.clientLeft}px`, top = `${t.top - h.top - host.clientTop}px`;
+      const width = `${ta.offsetWidth - scrollbar}px`, height = `${ta.offsetHeight}px`, scrolled = ta.scrollTop;
+      return () => {
+        const s = layer.style;
+        COPIED.forEach((k, i) => { s[k] = copied[i]!; });
+        Object.assign(s, { borderStyle: 'solid', borderColor: 'transparent', left, top, width, height });
+        if (textRef.current) textRef.current.style.transform = `translateY(${-scrolled}px)`;
+      };
     };
-    placeRef.current = place;
+    const place = () => { measure()?.(); };
+    placeRef.current = measure;
     place();
     // Placed on the next frame: writing the layer's size inside the observer's own
     // callback is the "ResizeObserver loop" error WebKit reports.
@@ -71,8 +75,18 @@ export function ComposerRefLayer({ textareaRef, segments }: {
     };
   }, [textareaRef]);
 
-  // New text may grow the box or move its scroll: place again after it is drawn.
-  useLayoutEffect(() => { placeRef.current(); }, [segments]);
+  // New text may grow the box or move its scroll: place again after it is drawn, before the frame paints.
+  // Read with the box's own fit when the text asked for one (it is asked later in this commit, by the box
+  // around this layer), so a key lays the page out once for both; with no fit asked, right after the commit.
+  useLayoutEffect(() => {
+    let done = false;
+    const once = () => { if (done) return; done = true; return placeRef.current(); };
+    queueMicrotask(() => {
+      afterCommitFits(once);
+      queueMicrotask(() => { once()?.(); });
+    });
+    return () => { done = true; };
+  }, [segments]);
 
   const last = segments[segments.length - 1];
   return (

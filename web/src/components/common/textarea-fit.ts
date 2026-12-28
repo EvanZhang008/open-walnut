@@ -7,9 +7,9 @@
  * its own mount, and again for each composer whose width moved (a column opening beside them)
  * (2026-12-10, a profile of his data). Boxes asked for together are fitted in phases: every mode
  * decided, every full fit set to auto, every size read, every height written, so the page is laid
- * out once or twice for all of them. A key typed in a chat's composer still fits that box at once
- * (fitTextarea, growTextarea); the smaller boxes fit after the commit of their text, still before
- * the frame paints.
+ * out once or twice for all of them. A key fits its box the same way, after the commit of its text and
+ * still before the frame paints: fitted from the key's own handler, its read came before what the commit
+ * writes, and the page was laid out again for that (2026-12-28). What a key asks: chat/key-fit.ts.
  */
 
 /** A full fit (auto, then its height), or only ever taller (a box that got narrower: its lines can only wrap more). */
@@ -94,8 +94,8 @@ function add(due: Queue, el: HTMLTextAreaElement, mode: ModeOf, rules: FitRules)
   asks.rules = rules;
 }
 
-/** Fitted once this commit's effects are done, before the frame paints, with every box asked in it. */
-export function fitAfterCommit(el: HTMLTextAreaElement, mode: FitMode, rules: FitRules = COMPOSER): void {
+/** Fitted once this commit's effects are done, before the frame paints, with every box asked in it. `mode` may be worked out then (it reads the box). */
+export function fitAfterCommit(el: HTMLTextAreaElement, mode: ModeOf, rules: FitRules = COMPOSER): void {
   if (afterCommit.size === 0) queueMicrotask(() => fitDue(afterCommit));
   add(afterCommit, el, mode, rules);
 }
