@@ -231,7 +231,8 @@ describe('a question of the report that reads like one his reply ended on a card
     await turnWith(shed, [line(shed, ask, 'The yard closes at six.')])
     // Words of his that pick nothing: they end the question on the card, and wait for their answer.
     await send('The old boards are in the way.', { threadId: shed, ...boxWire(keptQuestionOf(asAsked((await waiting()).find((t) => t.id === shed) as never))?.box) })
-    await vi.waitFor(async () => expect((await stored(shed)).state).not.toBe('needs'), SOON)
+    await vi.waitFor(async () => expect((await stored(shed)).messages.map((m) => m.text)).toContain('The old boards are in the way.'), SOON)
+    expect((await stored(shed)).state).not.toBe('needs')
     flow.statusAnswer = asksAtTheEnd(alike)
     await questionAfter(await noticeTurnEnds('The tool task wrote: the ladder is free.', 'The ladder is free.'))
     expect((await report())?.ask).toBe(alike)
