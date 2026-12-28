@@ -329,7 +329,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const bound = turnBound(sessionId, x.prevEndedAt);
     const yielded: string[] = [];
-    const answers = needs.length ? await answeredHere(current, sessionId, cards) : [];
+    const answers = needs.length ? await answeredHere(current, sessionId, cards, x.saw.queued) : [];
     const saidByAsk = new Set(needs.filter((c) => current.some((t) => t.id === c.thread && asksStanding(t, c, bound))).map((c) => c.thread)); // that decision again: these words went into it
     for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
       // One stored early (reply-held-decision.ts) is up, but for one the session's own thread_update wrote anew since: the line's words join that.
@@ -341,7 +341,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
         continue;
       }
       try {
-        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, answers);
+        const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, answers, x.saw.queued);
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
         applied.push(c.thread);
         // A new decision is its own thread: named, so the status question after this turn lists it.

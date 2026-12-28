@@ -24,7 +24,7 @@ import { descriptionOf } from './thread-reply-view.js';
 import { ownWordsOf, reportSaidOn } from './thread-reply-view.js';
 import { endsMatter, replyPartText } from './reply-part.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
-import { queuedLines, queuedUnread } from './reply-queued.js';
+import { queuedLines, queuedUnread, type QueuedLines } from './reply-queued.js';
 import { asksHim } from './ask-alike.js';
 import { slotsAmong } from '../../lib/card-merge-line.js';
 import { saidOfLines } from './reply-said.js';
@@ -351,11 +351,11 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...closeReply(card) }, `task:${taskId}`, source, { turnAt, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) });
 }
 
-/** The session has read every message of his this reply would answer: none still waits in its queue (reply-queued.ts). */
-async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean> {
+/** The session has read every message of his this reply would answer: none still waits in its queue (reply-queued.ts), as the turn's end saw it (`saw`), else as now. */
+async function readAllSinceAsk(t: OrgThread, sessionId: string, saw?: QueuedLines): Promise<boolean> {
   const owed = owedSinceAsk(t);
   if (!owed.length) return true;
-  const queued = await queuedLines(sessionId);
+  const queued = saw ?? await queuedLines(sessionId);
   return !owed.some((m) => queuedUnread(t, queued, m));
 }
 
@@ -363,11 +363,11 @@ async function readAllSinceAsk(t: OrgThread, sessionId: string): Promise<boolean
  * The cards of `lines` whose words answer him in this reply (an answered or done line with words above it), every
  * message of his there read by the session. A decision of the same reply is written first, so it is told of them.
  */
-export async function answeredHere(threads: readonly OrgThread[], sessionId: string, lines: readonly CardTag[]): Promise<string[]> {
+export async function answeredHere(threads: readonly OrgThread[], sessionId: string, lines: readonly CardTag[], saw: QueuedLines): Promise<string[]> {
   const out: string[] = [];
   for (const c of lines) {
     const t = endsMatter(c.state) && replyPartText(c.part) ? threads.find((x) => x.id === c.thread) : undefined;
-    if (t && await readAllSinceAsk(t, sessionId)) out.push(t.id);
+    if (t && await readAllSinceAsk(t, sessionId, saw)) out.push(t.id);
   }
   return out;
 }
@@ -380,9 +380,9 @@ export async function answeredHere(threads: readonly OrgThread[], sessionId: str
  * of (`question`: giveLineQuestion), with `unheard` when its own ask= is not on the card (asksUnheard: the session is told how to ask another) (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
- * `answers`: the cards the same reply answers him on (answeredHere).
+ * `answers`: the cards the same reply answers him on (answeredHere). `saw`: his lines that waited when the turn ended.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = []): Promise<{ opened?: string; yielded?: true; question?: string; unheard?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = [], saw?: QueuedLines): Promise<{ opened?: string; yielded?: true; question?: string; unheard?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -401,7 +401,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const patch = needsPatch(before, card, op);
   // threads_answer_before_ask: the reply's words above the line answer his message in the same turn, unless this session has not read it yet.
   const words = answerBeforeAskNow() ? replyPartText(card.part) : '';
-  const withAnswer = !!words && await readAllSinceAsk(before, sessionId);
+  const withAnswer = !!words && await readAllSinceAsk(before, sessionId, saw);
   const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), withAnswer);
   // Asked before his words on the card had their answer (threads_answer_before_ask).
   if (lack === 'answer') throw new ThreadError('returned_ask', 409, answerFirstWords(before));

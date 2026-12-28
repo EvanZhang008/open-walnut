@@ -43,6 +43,7 @@ import { handlerStep } from '../observability/bus-handler-memory.js';
 import { remoteWaitStrands } from '../remote-wait.js';
 import { isSideThreadLane } from '../sessions/side-thread-fork.js';
 import { sessionOfEvent, taskSideOnLeader } from '../sessions/judge-of.js';
+import { noteEndHeard } from '../../providers/lines-taken-since.js';
 
 const DEFAULT_HANDLER_TIMEOUT_MS = 30_000;
 /** The hook points of a turn's end: their payload is read fresh (payload.ts `fresh`). */
@@ -278,6 +279,9 @@ export class HookDispatcher {
     const taskId = data.taskId as string | undefined;
 
     if (!sessionId) return;
+
+    // Before anything is awaited: a line the CLI takes from here on was not read by the turn that ended.
+    if (hookPoints.some((h) => TURN_END_POINTS.has(h.hookPoint))) noteEndHeard(event.traceId, sessionId);
 
     // Track activity for turn-state bookkeeping.
     getOrCreateSessionState(this.sessionState, sessionId).lastActivityAt = Date.now();

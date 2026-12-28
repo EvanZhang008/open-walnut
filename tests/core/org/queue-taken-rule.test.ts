@@ -20,11 +20,13 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { awaitAnswer, awaitLine, forgetReleasing, noteReleasing, resetLineConsumption, takeLine } from '../../../src/providers/line-consumption.js'
+import { noteEndHeard, noteLinesTaken } from '../../../src/providers/lines-taken-since.js'
 import { parkMessages } from '../../../src/core/session-queue-park.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { fenceTurn, queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
 import { seenUpTo } from '../../../src/core/org/reply-card.js'
+import { answeredHere } from '../../../src/core/org/reply-card-decision.js'
 
 const SID = 'a11ce000-0000-4000-8000-00000000f00d'
 const WORDS = 'when do the tulip bulbs go in?'
@@ -137,6 +139,76 @@ describe('a row whose CLI reports its queue: taken only on the runner\'s own wor
     expect(await read(t)).toEqual({ unread: false, fate: 'taken', taken: true, lineSaw: true })
     forgetReleasing(SID, [rowId])
     expect(await read(t)).toEqual({ unread: true, fate: 'waiting', taken: undefined, lineSaw: false })
+  })
+})
+
+// 2026-12-28: a turn's words are filed a moment after its end is heard; a line the CLI took in that moment was not read by it.
+describe('a line the CLI took after a turn\'s end was heard waits for that end, and for no later one', () => {
+  const at = async (t: OrgThread, trace?: string) => queuedUnread(t, await queuedLines(SID, trace ? { trace } : {}), t.messages[0]!)
+  const take = async () => {
+    const rows = await markProcessing(SID, null, { tracked: true, midTurn: true })
+    awaitLine(SID, 'line-1', rows, 4242)
+    return () => { noteLinesTaken(SID, takeLine(SID, 'line-1')); awaitAnswer(SID, 'line-1', rows, 4242, 0) }
+  }
+
+  it('taken, then gone from the queue: unread by the end before it, read by the next end and by a reader of now', async () => {
+    const { t } = await oneQuestion()
+    const started = await take()
+    noteEndHeard('end-1', SID)
+    started()
+    expect(await at(t, 'end-1')).toBe(true)
+    expect(await at(t)).toBe(false)
+    noteEndHeard('end-2', SID)
+    expect(await at(t, 'end-2')).toBe(false)
+    await removeProcessed(SID)
+    expect(await at(t, 'end-1')).toBe(true)
+    expect(await at(t, 'end-2')).toBe(false)
+  })
+
+  it('taken before the end was heard: read by it', async () => {
+    const { t } = await oneQuestion()
+    ;(await take())()
+    noteEndHeard('end-1', SID)
+    expect(await at(t, 'end-1')).toBe(false)
+  })
+
+  it('a CLI that never says when it takes a line: written after the end was heard, unread by it', async () => {
+    const { t } = await oneQuestion()
+    noteEndHeard('end-1', SID)
+    await markProcessing(SID)
+    await removeProcessed(SID)
+    expect(await at(t, 'end-1')).toBe(true)
+    expect(await at(t)).toBe(false)
+  })
+
+  it('a line sent again to a new process after an end: its last take counts', async () => {
+    const { t } = await oneQuestion()
+    const rows = await markProcessing(SID, null, { tracked: true })
+    noteLinesTaken(SID, rows)
+    noteEndHeard('end-1', SID)
+    noteLinesTaken(SID, rows)
+    await removeProcessed(SID)
+    expect(await at(t, 'end-1')).toBe(true)
+  })
+
+  it('a decision of the same reply: the card is not answered over a question taken after the end, and is by the next end', async () => {
+    const { t } = await oneQuestion()
+    const started = await take()
+    noteEndHeard('end-1', SID)
+    started()
+    noteEndHeard('end-2', SID)
+    const line = { thread: t.id, state: 'answered' as const, part: 'The tulip bulbs go in this week.' }
+    expect(await answeredHere([t], SID, [line], await queuedLines(SID, { trace: 'end-1' }))).toEqual([])
+    expect(await answeredHere([t], SID, [line], await queuedLines(SID, { trace: 'end-2' }))).toEqual([t.id])
+  })
+
+  it('another session\'s end, and an end nobody heard, say nothing', async () => {
+    const { t } = await oneQuestion()
+    const started = await take()
+    noteEndHeard('end-1', 'a11ce000-0000-4000-8000-00000000beef')
+    started()
+    expect(await at(t, 'end-1')).toBe(false)
+    expect(await at(t, 'end-unknown')).toBe(false)
   })
 })
 

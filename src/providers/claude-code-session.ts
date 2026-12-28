@@ -163,6 +163,7 @@ import {
   announceReclaimed, answeredLines, awaitAnswer, awaitLine, orderAnswer, awaitedLines, dropLine, forgetLineState, forgetReleasing, hasAnsweringLines, noteReleasing, heldRows, isLineAwaited, lineRows, markUnconfirmed, noteHeld, noteLineState, noteResumeLine, onLinesReclaimed, releaseHeld, PROMPT_HOLD_REASON,
   takeAnswering, takeLine, takeUntold, unansweredLines, untakenLines, type LineState, type ReclaimReason, type UntakenLine,
 } from './line-consumption.js'
+import { noteLinesTaken } from './lines-taken-since.js'
 import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
 import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
@@ -6539,6 +6540,7 @@ export class ClaudeCodeSession {
   private settleTakenLine(uuid: string, rows: QueuedMessage[], state: string, answered: boolean, after: number | null = null): void {
     const sid = this.claudeSessionId
     if (!sid || rows.length === 0) return
+    noteLinesTaken(sid, rows)
     if (answered || !uuid || !this.judgesAnswers || this.answeredSince(uuid)) {
       this.releaseLineRows(rows, state)
       return

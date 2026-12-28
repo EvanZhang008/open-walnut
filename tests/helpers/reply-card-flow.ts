@@ -24,6 +24,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { settledEndAt } from '../../src/core/sessions/turn-ends.js'
 import { markProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { awaitAnswer, awaitLine, takeAnswering, takeLine } from '../../src/providers/line-consumption.js'
+import { noteLinesTaken } from '../../src/providers/lines-taken-since.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
@@ -175,6 +176,7 @@ export async function cliTakesAndAnswers(): Promise<QueuedMessage[]> {
 export function cliStarts(rows: QueuedMessage[]): void {
   for (const uuid of new Set(rows.map((r) => lineOfRow.get(r.id)).filter((u): u is string => !!u))) {
     const line = takeLine(flow.sid, uuid)
+    noteLinesTaken(flow.sid, line)
     // Its answer is pending: the runner's word that the CLI took it (line-consumption.ts takenRowIds).
     if (line.length) awaitAnswer(flow.sid, uuid, line, null, 0)
   }
@@ -337,7 +339,7 @@ async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string;
 export async function cliAnswers(rows: QueuedMessage[]): Promise<void> {
   for (const r of rows) {
     const uuid = lineOfRow.get(r.id)
-    if (uuid) { takeLine(flow.sid, uuid); takeAnswering(flow.sid, uuid); lineOfRow.delete(r.id) }
+    if (uuid) { noteLinesTaken(flow.sid, takeLine(flow.sid, uuid)); takeAnswering(flow.sid, uuid); lineOfRow.delete(r.id) }
   }
   await removeProcessed(flow.sid, rows.map((r) => r.id))
 }

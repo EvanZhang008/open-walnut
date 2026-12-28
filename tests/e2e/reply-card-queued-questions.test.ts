@@ -17,11 +17,12 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-q
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cliAnswers, cliTakes, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliStarts, cliTakes, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardView, hasThreadNews, shownToHim } from '../../src/core/org/thread-view.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
+import { queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0205'
 
@@ -175,5 +176,61 @@ describe('a turn that ends before his message\'s row leaves the queue', () => {
     const second = await cliTakes()
     await turnEnds(second, said(id, 'The plums ripen next week.'))
     await vi.waitFor(async () => { expect((await thread(id)).messages.find((m) => m.text === 'And are the plums ripe?')?.answer?.text).toBe('The plums ripen next week.') }, { timeout: 15_000, interval: 200 })
+  }, 90_000)
+})
+
+// 2026-12-28, main CI: a turn's words are filed a moment after its end is heard, and the CLI takes his next
+// question in that moment. Read then, that question was no longer waiting, and it got the finished turn's
+// answer (providers/lines-taken-since.ts). The write is held here, so the CLI is always first.
+describe('the CLI takes his next question before the finished turn\'s words are filed', () => {
+  /** Every card write of the session waits behind this one, until the answer is called. */
+  const holdWrites = (): (() => void) => {
+    let go!: () => void
+    const held = new Promise<void>((r) => { go = r })
+    void queueCardWrite(SID, () => held)
+    return go
+  }
+  /** Each question with every reply stored under it: its answer, and the replies its card draws. */
+  const answersOn = async (id: string) => Object.fromEntries((await readThreads(flow.taskId)).threads.find((t) => t.id === id)!.messages
+    .map((m) => [m.text, [...new Set([...(m.answer ? [m.answer.text] : []), ...(m.replies ?? []).map((r) => r.text)])]]))
+  /** The write of a turn's end filed its words (`part`), and every write before now is over. */
+  const filed = async (id: string, question: string, answer: string) => {
+    await vi.waitFor(async () => {
+      expect((await readThreads(flow.taskId)).threads.find((t) => t.id === id)!.messages.find((m) => m.text === question)?.answer).toMatchObject({ text: answer, part: true })
+    }, { timeout: 15_000, interval: 100 })
+    await queueCardWrite(SID, async () => {})
+  }
+
+  it('one end: its answer stays under the question it read, the next question waits for its own', async () => {
+    const [q1, q2] = ['How many eclairs for the club?', 'And how many macarons?']
+    const [a1, a2] = ['Fifty eclairs for the club.', 'Ninety macarons, in three colours.']
+    await say(q1)
+    const first = await cliTakes()
+    const id = await cardOf(first[0]!)
+    await say(q2, id)
+    const second = await cliTakes()
+    const go = holdWrites()
+    await turnEnds(first, said(id, a1))
+    cliStarts(second)
+    go()
+    await filed(id, q1, a1)
+    expect(await answersOn(id)).toEqual({ [q1]: [a1], [q2]: [] })
+    await turnEnds(second, said(id, a2))
+    await filed(id, q2, a2)
+    expect(await answersOn(id)).toEqual({ [q1]: [a1], [q2]: [a2] })
+  }, 90_000)
+
+  it('three ends before the first is filed: each answer under its own question', async () => {
+    const asks = ['How many waffles for the stand?', 'And how many crepes?', 'And is the syrup in?']
+    const answers = ['Sixty waffles for the stand.', 'Forty crepes, half of them plain.', 'The syrup came on Friday.']
+    await say(asks[0]!)
+    const held = [await cliTakes()]
+    const id = await cardOf(held[0]![0]!)
+    for (const q of asks.slice(1)) { await say(q, id); held.push(await cliTakes()) }
+    const go = holdWrites()
+    for (let i = 0; i < asks.length; i++) await turnEnds(held[i]!, said(id, answers[i]!))
+    go()
+    await filed(id, asks[2]!, answers[2]!)
+    expect(await answersOn(id)).toEqual(Object.fromEntries(asks.map((q, i) => [q, [answers[i]]])))
   }, 90_000)
 })

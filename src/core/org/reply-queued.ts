@@ -65,7 +65,9 @@ export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
  * before its write is registered and every row after a restart included, as the queue card reads it
  * (sessions/queue-row-view.ts). An untracked one (the write is the last word) waits while the runner
  * says it was only written and not taken yet (awaitedRowIds), else it is taken. A host's held rows
- * always wait: a row its host took leaves that ledger.
+ * always wait: a row its host took leaves that ledger. A line the CLI took after the end of
+ * `opts.trace` was heard waits for that end's write, in the queue or gone from it
+ * (providers/lines-taken-since.ts): the turn that ended never saw it.
  * Never throws (the leader's queue unread: nothing is known to wait there).
  */
 export async function queuedLines(sessionId: string, opts: { trace?: string } = {}): Promise<Map<string, QueuedLine[]>> {
@@ -73,18 +75,21 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
   const host = judgingHostOf(sessionId);
   if (host) for (const [thread, lines] of heldOnHost(sessionId, host, opts.trace)) out.set(thread, [...lines]);
   try {
-    const [{ getQueue }, { parseHinted }, { queueKeyOf }, { awaitedRowIds, vouchedTakenRowIds }] = await Promise.all([
-      import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'),
+    const [{ getQueue }, { parseHinted }, { queueKeyOf }, { awaitedRowIds, vouchedTakenRowIds }, { takenSinceEnd }] = await Promise.all([
+      import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'), import('../../providers/lines-taken-since.js'),
     ]);
     const written = awaitedRowIds(sessionId);
     const vouched = vouchedTakenRowIds(sessionId);
-    for (const row of await getQueue(sessionId)) {
+    const rows = await getQueue(sessionId);
+    // Read after the queue: a line taken meanwhile is here. A host's lines are its copy's to say (above).
+    const later = new Map((host ? [] : takenSinceEnd(sessionId, opts.trace)).map((r) => [r.id, r]));
+    for (const row of [...rows.filter((r) => !later.has(r.id)), ...later.values()]) {
       const parsed = parseHinted(row.message);
       const id = queueKeyOf(parsed.hints);
       if (id === undefined) continue;
       const lines = out.get(id) ?? [];
-      const taken = row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
-      const unsure = !taken && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
+      const taken = !later.has(row.id) && row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
+      const unsure = !taken && !later.has(row.id) && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
       if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}), ...(unsure ? { unsure: true as const } : {}) });
       out.set(id, lines);
     }
