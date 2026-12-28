@@ -19,6 +19,7 @@ import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { useSyntheticMic } from './fake-mic'
 import { dropFakes } from './route-teardown'
+import { pausePageClock } from './page-clock'
 import { injectEvent, MOCK_SESSION_ID, mockSession, open, takeLine, waitForStream, waitForWs } from './mock-session-harness'
 import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag'
@@ -189,7 +190,7 @@ async function wordAndGap(page: Page) {
  * the page every one of its readings.
  */
 async function holdTime(page: Page) {
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 10_000)
+  await pausePageClock(page, { leadMs: 10_000 })
 }
 /** The mic at `level`, and the page has read it (its level ring says so): no more than a few readings of it are over by then. */
 async function micReads(page: Page, level: number) {
