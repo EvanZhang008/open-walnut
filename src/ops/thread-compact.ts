@@ -14,20 +14,7 @@ import { withOutcome } from './outcome.js'
 import { ownTask } from './org-threads.js'
 import type { CompactSkip } from '../core/org/thread-compact-run.js'
 
-type Miss = { why: 'empty' | 'long' | 'lost' | 'made'; facts?: string[] }
-type Run = Record<string, unknown> & { compacted?: Array<{ thread: string; parts: number; model: boolean }>; skipped?: Array<{ thread: string; why: string; miss?: Miss }>; apart?: boolean }
-
-/** Why a node's own combined words were refused, and what to fix: they are checked against the replies themselves. */
-function missWords(m: Miss | undefined): string {
-  const all = m?.facts ?? []
-  const facts = all.slice(0, 5).map((f) => JSON.stringify(f)).join(', ') + (all.length > 5 ? ` and ${all.length - 5} more` : '')
-  switch (m?.why) {
-    case 'lost': return `your text leaves out ${facts || 'a number, path or link'} of the newest reply; nothing was written. Call it again with ${facts ? 'them' : 'it'} in your text`
-    case 'made': return `your text names ${facts || 'a number, path or link'} that no reply on the thread gave; nothing was written. Call it again with only what the replies say (no ids or source lines of your own)`
-    case 'long': return 'your text is too long; nothing was written. Call it again shorter'
-    default: return 'your text is empty; nothing was written'
-  }
-}
+type Run = Record<string, unknown> & { compacted?: Array<{ thread: string; parts: number; model: boolean }>; skipped?: Array<{ thread: string; why: string }>; apart?: boolean }
 
 /** What a skip means for the node, in a few words. */
 const SKIP_WORDS: Record<CompactSkip | 'his' | 'none', string> = {
@@ -41,7 +28,6 @@ const SKIP_WORDS: Record<CompactSkip | 'his' | 'none', string> = {
   later: 'the run was out of time',
   failed: 'the write failed',
   no_thread: 'there is no such thread on this node',
-  words: 'your text did not pass the check against the replies',
 }
 const skipWords = (why: string | undefined): string => SKIP_WORDS[(why ?? 'none') as keyof typeof SKIP_WORDS] ?? why ?? SKIP_WORDS.none
 
@@ -71,7 +57,6 @@ defineOp({
       const how = args.keep === 'latest' ? 'the newest reply' : 'your combined reply'
       return withOutcome(r, `${args.thread}: ${done.parts} replies now show as one, ${how}; the others are in its fold, nothing marked read.`, 'No further action is required.')
     }
-    if (skip?.why === 'words') return withOutcome(r, `Not changed: ${missWords(skip.miss)}.`, 'Call thread_compact again with the text fixed, or keep "latest" or "apart".')
     return withOutcome(r, `Not changed: ${skipWords(skip?.why)}.`, skip?.why === 'later' ? 'Call it again.' : 'No further action is required.')
   },
   tags: { readonly: false, remote: 'allow' },

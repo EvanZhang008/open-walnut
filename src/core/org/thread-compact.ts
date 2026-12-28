@@ -23,9 +23,9 @@
  *  6. Only when he or the node asks, from COMPACT_ASKED_MIN unread replies on one thread
  *     (compactRefusal): Walnut never combines by itself (it did until 2026-12-26; each message is
  *     his to read on its own). A record that holds counts as one reply he sees.
- *  7. The words are a model's, checked (thread-compact-facts.ts compactWords): no fact of the newest
- *     reply may be dropped and none may be added, else the newest reply's own words stand in. The
- *     fold shows every part either way.
+ *  7. The words are the agent's own, taken as written: what its replies come to is its to say, and the
+ *     fold shows every part. (A check of their numbers, paths and links went on 2026-12-28: it was made
+ *     for a small model's words.)
  *  8. A compact he undid stays undone: the record is kept with `undone` and no words, never drawn.
  *     Only his own ask for that one thread combines those replies again. Every other run (the
  *     Organize key, a session, a run over the whole node) counts only the replies
@@ -54,7 +54,8 @@ import { holdsHeld } from './held-marks.js';
 import { isKnown } from './thread-known.js';
 import { replyKeyOf } from './thread-reply-view.js';
 
-export { COMPACT_TEXT_MAX, FACT_TOKEN_MAX, compactWords, compactWordsMiss, factsOf, type CompactMiss, type FactKind } from './thread-compact-facts.js';
+/** The most characters one combined reply holds. */
+export const COMPACT_TEXT_MAX = 4000;
 
 /** The experiment's id (experimental.ts). */
 export const COMPACT_ID = 'threads_compact';

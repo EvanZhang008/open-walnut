@@ -9,9 +9,7 @@
  * With `keep` the caller says how the thread's unread replies show (the op thread_compact, whose caller
  * is the agent that keeps the thread; any caller may send it):
  *   `latest` combines with the newest reply's own words; `combined` with `text`, the caller's own words,
- *   checked against the replies: words that leave out a fact of the newest reply, name one no reply gave
- *   or run too long are refused as `skipped: [{ thread, why: 'words', miss }]` (miss:
- *   thread-compact-facts.ts CompactMiss, with the facts) and nothing is written; `apart` keeps each
+ *   as written; `apart` keeps each
  *   unread reply a box of its own (thread-compact-run.ts keepApart) and answers `apart: true|false`; a
  *   combined reply he asked for himself stays (skipped `his`). Each `compacted` row carries the `at` of
  *   the record it wrote, which an undo of exactly that compact names.
@@ -41,7 +39,7 @@ import { isFollower } from '../../core/server-role.js'
 import { THREAD_ID_RE, threadIdNow } from '../../core/org/threads-model.js'
 import { readThreads } from '../../core/org/threads-store.js'
 import { compactAskStay, compactOffWhy, compactThread, forgetUndo, keepApart, undoCompact } from '../../core/org/thread-compact-run.js'
-import { COMPACT_TEXT_MAX } from '../../core/org/thread-compact-facts.js'
+import { COMPACT_TEXT_MAX } from '../../core/org/thread-compact.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
 import { elsewhereThread, viewerIdsOf } from '../../core/org/thread-popup.js'

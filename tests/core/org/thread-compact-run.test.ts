@@ -331,11 +331,9 @@ describe('R2: the write covers only the replies its words were checked against',
 })
 
 describe('W: the agent\'s own words', () => {
-  it('are stored as they are, marked its own; words that drop a fact of the newest reply are refused with why, and nothing is written', async () => {
+  it('are stored as they are, marked its own, and nothing is read', async () => {
     await seed(beds())
-    expect(await combine(BEDS, 'All beds are filled.')).toMatchObject({ compacted: [], skipped: [{ thread: BEDS, why: 'words', miss: { why: 'lost' } }] })
-    expect((await stored(BEDS)).compact).toBeUndefined()
-    const words = 'All three beds are filled, with 40 bags of soil; the soil had run out once.'
+    const words = 'All beds are filled, and nothing is left to do there.'
     expect(await combine(BEDS, words)).toEqual(did(BEDS, 'Raised beds', 3, true))
     expect((await stored(BEDS)).compact).toMatchObject({ text: words, model: true, by: `task:${NODE}` })
     expect((await stored(BEDS)).messages.some((m) => m.readAt)).toBe(false)

@@ -28,10 +28,10 @@ import { EXPERIMENTAL_FEATURES } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { sharedAnswers } from './thread-view.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
-import { COMPACT_ASKED_MIN, COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, compactWords, compactWordsMiss, partRef, type CompactMiss, sameParts, undoneRecord, undoneRefs, withoutCompact, type ThreadCompact } from './thread-compact.js';
+import { COMPACT_ASKED_MIN, COMPACT_ID, compactParts, compactPlan, compactPlanOf, compactWithoutSpentUndo, partRef, sameParts, undoneRecord, undoneRefs, withoutCompact, type ThreadCompact } from './thread-compact.js';
 
 /** Why a thread was left as it is: a rule (thread-compact.ts), or the run's own reasons. */
-export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed', 'words'] as const;
+export const COMPACT_SKIPS = ['closed', 'few', 'compacted', 'changed', 'later', 'undone', 'no_thread', 'failed'] as const;
 export type CompactSkip = typeof COMPACT_SKIPS[number];
 
 const flag = experimentCache(COMPACT_ID);
@@ -75,14 +75,12 @@ export async function compactOffWhy(): Promise<string | null> {
 export interface CompactRun {
   /** `at`: the `at` of the record this run wrote on the thread, which an Undo of exactly this compact names (undoCompact). */
   compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at: string }>;
-  /** `miss` with `words`: why a node's own combined words were refused (nothing was written; it may send them again fixed). */
-  skipped: Array<{ thread: string; why: string; miss?: CompactMiss }>;
+  skipped: Array<{ thread: string; why: string }>;
 }
 
 /**
- * Combine the unread replies of thread `id` into one. `text`: the agent's own combined words, checked
- * against the replies (compactWordsMiss: words that drop a fact of the newest reply or name one no reply
- * gave are refused, `words` with the `miss`, and nothing is written); null: the newest reply's own words.
+ * Combine the unread replies of thread `id` into one. `text`: the agent's own combined words, taken as
+ * it wrote them (every reply stays in the card's fold, and he can Undo); null: the newest reply's own words.
  * `own`: his own write for this thread, the one that goes over a compact he undid; any other leaves the
  * replies he undid a box each (`undone` when nothing else is left to combine). A combined reply Walnut
  * made by itself (it did until 2026-12-26) is gone over. Never throws: a thread that cannot be written
@@ -90,7 +88,7 @@ export interface CompactRun {
  */
 export async function compactThread(taskId: string, id: string, opts: { by: ThreadWriter; text: string | null; own?: boolean; now?: number }): Promise<CompactRun> {
   const now = opts.now ?? Date.now();
-  const skip = (why: CompactSkip, miss?: CompactMiss): CompactRun => ({ compacted: [], skipped: [{ thread: id, why, ...(miss ? { miss } : {}) }] });
+  const skip = (why: CompactSkip): CompactRun => ({ compacted: [], skipped: [{ thread: id, why }] });
   try {
     const store = await import('./threads-store.js');
     const file = await store.readThreads(taskId);
@@ -102,29 +100,22 @@ export async function compactThread(taskId: string, id: string, opts: { by: Thre
       if (compactWithoutSpentUndo(thread, unread) !== thread.compact) await dropSpentUndo(taskId, id, now);
       return skip(plan.why);
     }
-    // Words that miss are refused, not replaced by the newest reply's: the agent is told what and may send them
-    // again fixed, or keep latest or apart (2026-12-17: a fallback dropped the facts the agent meant to keep).
-    const given = opts.text ? withoutThreadSourceLine(opts.text).text : null;
-    const miss = given === null ? null : compactWordsMiss(plan.parts, given, [thread.title]);
-    if (miss) {
-      log.task.info('thread compact: an agent\'s own combined words were refused', { taskId, threadId: id, why: miss.why, kinds: miss.kinds, count: miss.count });
-      return skip('words', miss);
-    }
+    const given = opts.text ? withoutThreadSourceLine(opts.text).text.trim() : '';
     if (homeWritesStopped()) return skip('later');
-    const words = compactWords(plan.parts, given, [thread.title]);
+    const text = given || (plan.parts[plan.parts.length - 1]?.text ?? '');
     const refs = plan.parts.map(partRef);
     const at = new Date().toISOString();
     const wrote = await store.writeThreadsFor(taskId, (cur) => {
       const t = cur.threads.find((y) => y.id === id);
-      // On the file as it is now: still open, still worth combining, and the same unread replies the words were checked against.
+      // On the file as it is now: still open, still worth combining, and the same unread replies the words stand for.
       const again = t ? compactPlan(withoutAutoRecord(t), sharedAnswers(cur.threads), now, COMPACT_ASKED_MIN, !!opts.own) : null;
       if (!t || !again || again.why || !sameParts(again.parts.map(partRef), refs)) return { file: cur, out: false };
-      const record: ThreadCompact = { text: words.text, parts: refs, at, by: opts.by, model: words.model, ...(again.apart.length ? { apart: again.apart } : {}) };
+      const record: ThreadCompact = { text, parts: refs, at, by: opts.by, model: !!given, ...(again.apart.length ? { apart: again.apart } : {}) };
       return { file: { ...cur, threads: cur.threads.map((y) => (y.id === id ? { ...y, compact: record } : y)) }, out: true, changed: { kind: 'updated' as const, threadId: id } };
     });
     if (!wrote) return skip('changed');
-    log.task.info('thread compact: replies combined', { taskId, threadId: id, by: opts.by, parts: refs.length, own: words.model });
-    return { compacted: [{ thread: id, title: thread.title, parts: refs.length, model: words.model, at }], skipped: [] };
+    log.task.info('thread compact: replies combined', { taskId, threadId: id, by: opts.by, parts: refs.length, own: !!given });
+    return { compacted: [{ thread: id, title: thread.title, parts: refs.length, model: !!given, at }], skipped: [] };
   } catch (err) {
     log.task.warn('thread compact: a thread was not combined', { taskId, threadId: id, error: err instanceof Error ? err.message : String(err) });
     return skip('failed');

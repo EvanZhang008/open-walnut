@@ -8,7 +8,7 @@
  *   4. only the parts the record names: a later reply is outside it;
  *   5. a decision is never folded;
  *   6. by itself from 3, when he asks from 2 (and a record that holds counts as one);
- *   7. the model's words are checked (tests/core/org/thread-compact-facts.test.ts);
+ *   7. the words are the agent's own, taken as written (tests/core/org/thread-compact-run.test.ts);
  *   8. a compact he undid is a memory on the thread (tests/core/org/thread-compact-words.test.ts).
  *
  * And: the record holds only while its newest part is still unread (review round 1, R1; the words

@@ -7,8 +7,7 @@
  *   - Undo gives the stored thread back but for one field: `compact` stays as the memory of the Undo
  *     (no words, `undone`), so no ask but his own combines those replies again; an Undo that names
  *     another record than the stored one changes nothing (409 `stale`);
- *   - the agent's own words are stored when they keep the newest reply's facts, and refused with what they
- *     dropped when they do not, nothing written; a session caller is taken like a person, and recorded;
+ *   - the agent's own words are stored as it wrote them; a session caller is taken like a person, and recorded;
  *   - a press (no `keep`) combines nothing here: it asks the agent that keeps the thread, and says when
  *     that agent cannot be reached; the replies stay as they are;
  *   - a reply filed after the record is not a part of it; asked again, it is combined in;
@@ -126,7 +125,7 @@ async function switches(on: boolean, compact = on): Promise<void> {
 
 const post = (route: 'run' | 'undo', body: object, headers: Record<string, string> = {}) =>
   fetch(`${base}/api/v1/org/threads-compact/${route}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
-type Ran = { compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at: string }>; skipped: Array<{ thread: string; why: string; miss?: { why: string; facts: string[] } }>; asked?: Record<string, unknown> }
+type Ran = { compacted: Array<{ thread: string; title: string; parts: number; model: boolean; at: string }>; skipped: Array<{ thread: string; why: string }>; asked?: Record<string, unknown> }
 const sent = async (body: object, headers: Record<string, string> = {}): Promise<Ran> => {
   const res = await post('run', { node: leadId, ...body }, headers)
   expect(res.status).toBe(200)
@@ -245,15 +244,11 @@ describe('several replies written as one', () => {
     expect(now.compact!.undone).toBeUndefined()
   })
 
-  it('words that drop a path of the newest reply are refused with that path, and nothing is written; sent again with it, they are taken', async () => {
+  it('the words are taken as written, with no reading of them against the replies', async () => {
     expect(await (await post('undo', { node: leadId, thread: TWO })).json()).toEqual({ undone: true })
-    const left = await stored(TWO)
-    const refused = await run(TWO, {}, 'Fixed: the pump now starts 10 minutes after the heater. It first looked like the thermostat.')
-    expect(refused).toMatchObject({ compacted: [], skipped: [{ thread: TWO, why: 'words', miss: { why: 'lost', facts: ['/garden/logs/heater.txt'] } }] })
-    expect(await stored(TWO)).toEqual(left)
-    const kept = 'Fixed: the pump now starts 10 minutes after the heater (it first looked like the thermostat); the log is in /garden/logs/heater.txt.'
-    expect((await run(TWO, {}, kept)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, true)])
-    expect((await stored(TWO)).compact).toMatchObject({ text: kept, model: true })
+    const words = 'Fixed: the pump now starts after the heater. It first looked like the thermostat.'
+    expect((await run(TWO, {}, words)).compacted).toEqual([row(TWO, 'Greenhouse heater trips at night', 2, true)])
+    expect((await stored(TWO)).compact).toMatchObject({ text: words, model: true })
   })
 
   it('a press combines nothing: with no session to ask it says so, the replies stay as they are, and an Undo of his is forgotten', async () => {
