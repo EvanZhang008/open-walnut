@@ -38,6 +38,7 @@ import { cardSummaryOf } from './thread-one-matter.js';
 import { descriptionOf, earlierNoteOf, noteSeen, splitEarlier } from './thread-reply-view.js';
 import { replyHead } from './thread-latest-write.js';
 import { namesMerged } from './merged-from-line.js';
+import { cardSays } from './thread-said.js';
 
 export interface MergeCarry {
   /**
@@ -78,13 +79,13 @@ function openerUnread(t: Card): boolean {
 /** The earlier note the card's summary holds (beside it, or written into its end); none on a held result's card (its note is the result). Pure. */
 function noteOf(t: Card): string | undefined {
   if (heldResult(t) !== undefined) return undefined;
-  return earlierNoteOf(t) ?? splitEarlier(t.reply ?? '').note;
+  return earlierNoteOf(t) ?? splitEarlier(cardSays(t)?.text ?? '').note;
 }
 
 /** The words a card keeps whole beside its summary's head (a reply's part, a long summary), when it keeps some; none on a held result's card. Pure. */
 function wholeOf(t: Card): string | undefined {
   const whole = heldResult(t) === undefined ? descriptionOf(t) : undefined;
-  return whole !== undefined && whole !== t.reply ? whole : undefined;
+  return whole !== undefined && whole !== (cardSays(t)?.text ?? '') ? whole : undefined;
 }
 
 const saysLeft = (t: Card, text: string | undefined): boolean => !!text && Object.keys(t.wasBy ?? {}).some((id) => namesMerged(text, id));

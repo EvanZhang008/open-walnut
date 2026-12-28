@@ -20,6 +20,7 @@ import { ACK_REPLIES_MAX } from './thread-requests.js';
 import { joinedCardAt } from './choice-card-at.js';
 import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage, type ViewThread } from './thread-view.js';
 import { unansweredOf, type Status5Thread } from './thread-status5.js';
+import { answerOf } from './thread-said.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -442,7 +443,7 @@ export function cardSeenOf<M extends ViewMessage>(card: CardView<M>): AckSeen[] 
 function legacyReadMarks<M extends ViewMessage>(t: ViewThread<M>): M[] {
   if (!t.known || t.reactedAt || t.messages.some((m) => m.readAt)) return t.messages;
   const through = t.messages.findIndex((m) => m.id === t.known!.through);
-  return t.messages.map((m, i) => (i <= through && m.answer && !heldForHisAct(m.answer) && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));
+  return t.messages.map((m, i) => (i <= through && m.answer && !heldForHisAct(answerOf(m)) && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: t.known!.at ?? seenFrom(m.answer) } : m));
 }
 
 /** His Acknowledge of the whole card `t` as a mark on each answer it covered (never one a merge brought here after it): those answers are about to stand on another card, which that press never named. Pure. */

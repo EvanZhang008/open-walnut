@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { grown, oldTextPlaces, PINS, type Pins, type PlacesScan } from '../../helpers/old-text-places-scan.js'
@@ -43,6 +44,30 @@ describe('the two old places of a node\'s words', () => {
   it('a new reader is named with its line and what to read instead', () => {
     const is: PlacesScan = { files: 1, places: { 'src/a.ts': { answer_read: 2 } }, lines: { 'src/a.ts answer_read': [3, 9] } }
     expect(grown(is, { 'src/a.ts': { answer_read: 2 } })).toEqual([])
-    expect(grown(is, {})).toEqual([expect.stringMatching(/^src\/a\.ts \(line 3, 9\): answer_read 2, pinned 0\. Ask src\/core\/org\/thread-said\.ts for the words/)])
+    expect(grown(is, {})).toEqual([expect.stringMatching(/^src\/a\.ts \(line 3, 9\): answer_read 2, pinned 0\. Ask src\/core\/org\/thread-said\.ts \(answerTo and cardSays/)])
+  })
+
+  it('a card is told by its type, one written by hand too; a mark, a question whether there is an answer, and what the module gave are no read', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-text-places-'))
+    const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text) }
+    try {
+      for (const at of ['.', 'web']) put(`${at}/tsconfig.json`, '{"compilerOptions":{"strict":true,"noLib":true,"types":[]},"include":["src"]}')
+      put('web/src/none.ts', 'export {}')
+      put('src/core/org/thread-said.ts', `export const answerOf = <A>(m: { answer?: A }): A | undefined => m.answer
+export const answerTo = (m: { answer?: { text: string; at: string } }): { text: string } | undefined => m.answer`)
+      put('src/card.ts', `import { answerOf, answerTo } from './core/org/thread-said.js'
+interface Card { title: string; reply?: string; replyAt?: string; messages: Msg[] }
+interface Msg { id: string; answer?: { text: string; at: string; interim?: boolean } }
+declare function keep(a: { text: string } | undefined): void
+declare function when(a: { at: string } | undefined): void
+export const words = (t: Card, m: Msg) => [t.reply, m.answer?.text]
+export const whole = (m: Msg) => { const a = m.answer; keep(m.answer); return a }
+export const marks = (m: Msg) => [m.answer?.at, m.answer?.interim, !m.answer, m.answer ? 1 : 0]
+export const timed = (m: Msg) => when(m.answer)
+export const asked = (m: Msg) => { keep(answerOf(m)); return answerTo(m)?.text }`)
+      const is = oldTextPlaces(dir)
+      expect(is.places).toEqual({ 'src/card.ts': { summary_read: 1, answer_read: 3 } })
+      expect(is.lines['src/card.ts answer_read']).toEqual([6, 7, 7])
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 })

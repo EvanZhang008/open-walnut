@@ -11,7 +11,7 @@ import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js';
 import { summaryAt } from './thread-reply-standing.js';
 import type { ReportSaid } from './thread-reply-fields.js';
-import { besideReply, descriptionOf, replyKeyOf, type Described } from './thread-said.js';
+import { besideReply, cardSays, descriptionOf, replyKeyOf, type Described } from './thread-said.js';
 
 export { descriptionOf, replyKeyOf, type Described } from './thread-said.js';
 
@@ -98,7 +98,7 @@ export function splitEarlier(summary: string): { head: string; note?: string } {
  * builds the exchanges (review round 1 of 2026-12-06, M6: the list read). Pure.
  */
 export function mayHaveHost(t: Described & HostTimes & { messages: ReadonlyArray<{ answer?: { at: string } }>; opener?: { at: string } }): boolean {
-  const at = t.reply?.trim() ? summaryAt({ reply: t.reply, replyAt: t.replyAt, updatedAt: t.updatedAt ?? '', by: t.by }) : undefined;
+  const at = summaryAt(t);
   if (!at) return false;
   const when = Date.parse(at);
   const near = (w: string) => Math.abs(Date.parse(w) - when) <= HOST_MS;
@@ -133,12 +133,12 @@ export function earlierNoteOf(t: Described): string | undefined {
  * data), so it is split as every reader splits it. Pure.
  */
 export function carriedNote(t: Described): { head: string; note?: string } {
-  const split = splitEarlier(t.reply ?? '');
+  const words = cardSays(t)?.text ?? '', split = splitEarlier(words);
   if (!split.note) return split;
   const kept = earlierNoteOf(t);
   const cut = flat(split.note).replace(/\u2026$/, '').trimEnd();
   const writers = !kept || flat(kept).startsWith(cut) || cut.startsWith(flat(kept));
-  return writers ? split : { head: (t.reply ?? '').trim() };
+  return writers ? split : { head: words.trim() };
 }
 
 /** `t` without the earlier note its summary carries, when `words` are that summary's own words; null when there is none, or they are other words. Pure. */
@@ -173,7 +173,7 @@ export function redescribed<T extends Described>(t: T, text: string, head: strin
 }
 
 /** The note under the summary holds only words he had read before a merge put it there (OrgThread.seenNote). Pure. */
-export const noteSeen = (t: Described): boolean => !!t.seenNote && t.seenNote === replyKeyOf(t.reply);
+export const noteSeen = (t: Described): boolean => !!t.seenNote && t.seenNote === replyKeyOf(cardSays(t)?.text);
 
 /**
  * A thread as a client draws it (2026-12-05, one reply is one thing, point 7): the summary without the
@@ -205,7 +205,7 @@ export function drawnSummary<T extends Described>(t: T): T {
  * text, or a client's read of it (drawnSummary) put back together. Pure.
  */
 export function replyWithNote(t: Described): string {
-  const reply = t.reply?.trim() ?? '';
+  const reply = cardSays(t)?.text.trim() ?? '';
   const note = splitEarlier(reply).note ? undefined : earlierNoteOf(t);
   return note && reply ? joinedNote(reply, note) : reply;
 }
@@ -229,7 +229,7 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
   // Written at the same time as the words it is (one reply filed twice, or a first post and its
   // summary: on his data within 0 s, every one); older words that say the same are another reply
   // (review round 1 of 2026-12-06, M5: a "Done." he read before never reads a newer "Done.").
-  const at = summaryAt({ reply: t.reply, replyAt: t.replyAt, updatedAt: t.updatedAt ?? '', by: t.by });
+  const at = summaryAt(t);
   if (!stored || !at) return undefined;
   const when = Date.parse(at);
   const isReply = t.replyIs === 'reply';

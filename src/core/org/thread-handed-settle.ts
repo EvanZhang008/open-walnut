@@ -35,6 +35,7 @@ import type { ThreadAnswer } from './thread-answer-write.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { handedFills, linkOf } from './thread-handed-result.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { answerOf } from './thread-said.js';
 
 /** The fields of a request record this reads (session-requests.ts SessionRequest). */
 export interface SettleRow { id: string; fromSessionId?: string; toTaskId?: string; status: string; outcome?: string; createdAt?: string; settledAt?: string }
@@ -75,7 +76,7 @@ export function holdSettles(file: Pick<ThreadsFile, 'threads'>, rows: readonly S
   const byId = new Map(rows.map((r) => [r.id, r]));
   const out = new Map<string, HoldSettle>();
   for (const t of file.threads) for (const m of t.messages) {
-    const a = m.answer;
+    const a = answerOf(m);
     if (!unsettled(a)) continue;
     const asks = requestsOfRow(a, rows, m.at, a.sid ? turnStart(a.sid, Date.parse(a.at)) : undefined);
     if (!asks.length) continue;
@@ -94,7 +95,7 @@ export function holdSettles(file: Pick<ThreadsFile, 'threads'>, rows: readonly S
 /** `file` with each settle on its row, where that row still stands unsettled as it was read. Pure. */
 export function withSettles(file: ThreadsFile, settles: ReadonlyMap<string, HoldSettle>): ThreadsFile {
   if (!settles.size) return file;
-  const on = (m: OrgThread['messages'][number]) => { const s = settles.get(m.id); return s && unsettled(m.answer) && m.answer.at === s.rowAt ? s : undefined; };
+  const on = (m: OrgThread['messages'][number]) => { const s = settles.get(m.id); return s && unsettled(answerOf(m)) && m.answer?.at === s.rowAt ? s : undefined; };
   if (!file.threads.some((t) => t.messages.some(on))) return file;
   const threads = file.threads.map((t) => {
     if (!t.messages.some(on)) return t;
@@ -106,7 +107,7 @@ export function withSettles(file: ThreadsFile, settles: ReadonlyMap<string, Hold
 /** The held questions of `t` a result standing there now answers and fills (handedFills over the thread's results). Pure. */
 export function settledFillsOf(t: Pick<OrgThread, 'messages'>): Map<string, ThreadAnswer> {
   if (!t.messages.some((m) => isInterim(m) && !!m.answer?.handedSettledAt)) return new Map();
-  const results = new Map(t.messages.flatMap((m) => (m.answer && !m.answer.interim && m.answer.handedTo === undefined ? [[m.id, m.answer] as const] : [])));
+  const results = new Map(t.messages.flatMap((m) => (m.answer && !m.answer.interim && m.answer.handedTo === undefined ? [[m.id, answerOf(m)!] as const] : [])));
   return handedFills(t.messages, results);
 }
 
@@ -125,7 +126,7 @@ const CHECKED_MAX = 2000;
 
 /** Whether `file` has a hand-off row to read against the records: one with no settle known yet. Pure. */
 export function hasUnsettledHold(file: Pick<ThreadsFile, 'threads'>): boolean {
-  return file.threads.some((t) => t.messages.some((m) => unsettled(m.answer)));
+  return file.threads.some((t) => t.messages.some((m) => unsettled(answerOf(m))));
 }
 
 /**

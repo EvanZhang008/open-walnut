@@ -28,7 +28,6 @@ import { cardSays } from './thread-said.js';
 import { firstSentenceLatest } from '../../lib/thread-latest.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
-import { cardSays } from './thread-said.js';
 
 /** The session whose lines are read, and when its turn before this one ended, with background work still open or not (sessions/turn-ends.ts noteEndRead; none known: undefined). */
 export interface TurnBound { sid: string; since?: string }

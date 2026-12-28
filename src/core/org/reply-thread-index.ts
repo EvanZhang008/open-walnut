@@ -23,6 +23,7 @@ import { answerThreads, threadOfHints, type ReplyThread } from './reply-thread.j
 import { ROW_AFTER_MS, ROW_BEFORE_MS, rowMatches } from './thread-answers.js';
 import type { ThreadMessage } from './threads-model.js';
 import { turnReplyRows, turnThreadsOn, type PlacedMark } from './turn-wrote.js';
+import { answerTo } from './thread-said.js';
 
 /** The fields of a served row this step reads. */
 export interface ReplyRow {
@@ -95,7 +96,7 @@ async function readIndex(node: string): Promise<NodeIndex> {
       if (Number.isFinite(k.atMs)) timeline.push({ ...k, entry });
       if (!k.m.answer?.at) continue;
       const list = answers.get(k.m.answer.at) ?? [];
-      list.push({ thread: t.id, head: head(k.m.answer.text), askedAt: k.atMs });
+      list.push({ thread: t.id, head: head(answerTo(k.m)!.text), askedAt: k.atMs });
       answers.set(k.m.answer.at, list);
     }
   }

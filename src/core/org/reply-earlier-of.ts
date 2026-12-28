@@ -7,6 +7,7 @@ import { EARLIER_NOTE } from './thread-reply-view.js';
 import { heldResult } from './thread-words-over.js';
 import { oneNote } from './thread-answer-max.js';
 import type { OrgThread } from './thread-types.js';
+import { cardSays } from './thread-said.js';
 
 /** A summary without the earlier note a write left at its end. Pure. */
 export function withoutEarlier(summary: string): string {
@@ -19,7 +20,7 @@ export function withoutEarlier(summary: string): string {
  * summary without its earlier note. Pure.
  */
 export function cardSummaryOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>): string {
-  return heldResult(t) ?? withoutEarlier(t.reply ?? '');
+  return heldResult(t) ?? withoutEarlier(cardSays(t)?.text ?? '');
 }
 
 /**

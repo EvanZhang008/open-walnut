@@ -40,6 +40,7 @@ import { closedByHim, openedByHim, reopened, settledByWalnut } from './thread-cl
 import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, withOpenSubCards } from './thread-layers-view.js';
 import type { SettleOpts } from './thread-settle-types.js';
+import { answerTo, cardSays } from './thread-said.js';
 export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
 
 /** A summary written this soon after the reply to his act was written in that same turn (its card line, or the status answer right after). */
@@ -105,8 +106,8 @@ function endsAsking(text: string): boolean {
  * thanks on it is filed (threads-model.ts actOnAnswered): a thanks to a question answers it, so the node gets its turn. Pure.
  */
 export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
-  const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
-  return endsAsking(t.reply ?? '') || (!!newest && endsAsking(newest.text));
+  const last = [...t.messages].reverse().find((m) => m.answer), newest = last && answerTo(last);
+  return endsAsking(cardSays(t)?.text ?? '') || (!!newest && endsAsking(newest.text));
 }
 
 /**
@@ -240,7 +241,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   // Neither counts from before a merge brought the summary here (onSummarySince).
   const read = onSummarySince(t, threadReactionAt(t));
   const knownAt = onSummarySince(t, t.known?.at);
-  if (s && t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !(knownAt && knownAt >= s)) {
+  if (s && cardSays(t)?.text.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !(knownAt && knownAt >= s)) {
     const actTurn = exchanges.some((x) => actsOnly(x) && !!x.answer?.forAct && s >= x.messages[0].at && Date.parse(s) - Date.parse(x.answer.at) <= SUMMARY_TURN_MS);
     if (!actTurn) return stay('not_seen_on_card');
   }

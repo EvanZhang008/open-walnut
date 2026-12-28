@@ -38,6 +38,7 @@ import { answerMark } from './answer-mark.js';
 import { isReadOnlyThread, keptReadsSwitch } from './thread-kept.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { sameQuestionText } from './thread-text-stands.js';
+import { answerOf, answerTo } from './thread-said.js';
 
 let inForce: () => boolean = threadsOnNow;
 keptReadsSwitch(() => inForce());
@@ -116,7 +117,7 @@ export function answerReplacedInRequests(t: { messages?: readonly object[]; open
 function replacedNow(t: { messages?: readonly object[]; opener?: object }, m: object | undefined): boolean {
   verdictsWorked++;
   const slot = m as RawSlot | undefined;
-  const a = slot?.answer;
+  const a = slot && answerOf(slot);
   if (!a?.text?.trim() || typeof a.at !== 'string' || slot!.answerFiled !== answerMark(a)) return false;
   const own = requestOf(slot!);
   if (!own) return false;
@@ -166,6 +167,7 @@ function correctsEvery(x: RawReply, own: RawReq, msgs: readonly RawSlot[]): bool
   const xw = norm(x.text);
   return !msgs.some((m) => {
     const r = requestOf(m);
-    return !!m.answer?.text?.trim() && !!r && !sameReq(r, own) && holdsWords(xw, norm(m.answer.text));
+    const said = answerTo(m)?.text;
+    return !!said?.trim() && !!r && !sameReq(r, own) && holdsWords(xw, norm(said));
   });
 }

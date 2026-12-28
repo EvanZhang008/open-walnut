@@ -73,6 +73,7 @@
  * record (core/org/thread-caller.ts); a `sid`, `host` or `by` in the body is never read.
  */
 import { clause } from '../../utils/format.js';
+import { answerTo } from '../../core/org/thread-said.js';
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { withReadScope } from '../../core/read-scope.js'
 import { headOutOfMarkup } from '../../core/text-cut.js'
@@ -594,8 +595,8 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number): Or
   const onCard = new Set([...card.unread, ...(card.summary.exchange ? [card.summary.exchange] : []), ...(host ? [host] : [])].flatMap((x) => x.messages.map((m) => m.id)))
   return {
     ...withoutWhole(t),
-    messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(m.answer.text).length > max
-      ? { ...m, answer: { ...m.answer, text: clipAnswerText(m.answer.text, max), clipped: true as const } }
+    messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(answerTo(m)!.text).length > max
+      ? { ...m, answer: { ...m.answer, text: clipAnswerText(answerTo(m)!.text, max), clipped: true as const } }
       : m)),
   }
 }

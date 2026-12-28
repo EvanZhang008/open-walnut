@@ -29,6 +29,7 @@ import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldOpen, isInterim, recordedAsks, resultOfHandOff } from './thread-answer-facts.js';
 import type { ThreadAnswer } from './thread-answer-write.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
+import { answerOf } from './thread-said.js';
 
 /** A hand-off request as its record stands: settled by its task (its answer, or its completion), and when. */
 export interface HandOffLink { by: string; at: string }
@@ -79,7 +80,7 @@ export function withResultOf(t: Pick<OrgThread, 'messages' | 'state' | 'lineStat
   if (!links?.size || !upTo || a.interim || a.handedTo !== undefined || a.resultOfAsks !== undefined) return a;
   const of = new Set<string>();
   for (const m of t.messages) {
-    const h = m.answer;
+    const h = answerOf(m);
     if (!h || !heldOpen(t, m)) continue;
     for (const id of h.handedAsks ?? []) {
       const l = links.get(id);
@@ -108,7 +109,7 @@ export function handedFills(messages: readonly ThreadMessage[], given: ReadonlyM
     if (!r || r.interim || r.handedTo !== undefined) continue;
     for (let k = j - 1; k >= 0; k--) {
       const m = messages[k]!;
-      if (same(given.get(m.id), r) || (!given.has(m.id) && same(m.answer, r))) continue;
+      if (same(given.get(m.id), r) || (!given.has(m.id) && same(answerOf(m), r))) continue;
       if (given.has(m.id) || out.has(m.id) || m.via === 'letter' || !isInterim(m) || !resultOfHandOff(m.answer, r)) break;
       out.set(m.id, r);
     }

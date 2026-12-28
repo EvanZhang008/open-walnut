@@ -25,6 +25,7 @@ import { sameEnd } from './one-reply.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { norm } from './thread-text-stands.js';
 import type { NamedReply } from './thread-requests-write.js';
+import { answerOf, answerTo } from './thread-said.js';
 
 /** One named reply as read: its box (thread-requests.ts replyBox), the reply, the old entry to read with it, or why there is none. */
 export interface NamedRead {
@@ -71,7 +72,7 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
     const mine = new Set(r.messageIds);
     const m = t.messages.find((y) => mine.has(y.id) && y.answer?.at === x.at);
     if (!m) return { n, box, reply: x, code: 'no_message' };
-    const held = heldForHisAct(m.answer);
+    const held = heldForHisAct(answerOf(m));
     const one = reads.answer(m.id, x.at);
     return one.ok ? { n, box, reply: x, seen: { id: m.id, at: x.at }, ...(held ? { held } : {}) } : { n, box, reply: x, code: one.code, ...(held ? { held } : {}) };
   });
@@ -129,7 +130,7 @@ export function repliedSeen(t: OrgThread, n: NamedReply, shared?: ReadonlySet<st
   if (!x?.reply || x.reply.kind === 'ask') return [];
   const said = (text: string): string => norm(splitEarlier(text).head || text);
   const own = new Set(requestsOf(t as unknown as RequestThread).find((q) => q.no === n.req && (q.node ?? undefined) === (n.node ?? undefined))?.messageIds);
-  return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, x.reply!.at) && said(m.answer.text) === said(x.reply!.text)
+  return t.messages.flatMap((m) => (own.has(m.id) && m.answer && sameEnd(m.answer.at, x.reply!.at) && said(answerTo(m)!.text) === said(x.reply!.text)
     && ackAnswerOn(t, m.id, m.answer.at, shared, m.answer.at).ok ? [{ id: m.id, at: m.answer.at }] : []));
 }
 

@@ -19,6 +19,7 @@ import { descriptionOf } from './thread-reply-view.js';
 import { saysNote } from './thread-requests-replies.js';
 import { isTold, type ThreadReply } from './thread-requests.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { answerTo } from './thread-said.js';
 
 const repliesOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
 
@@ -29,7 +30,7 @@ const repliesOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].fla
  */
 function stoodBefore(r: ThreadReply, was: OrgThread, since: string): boolean {
   if (r.at > since && r.at > was.updatedAt) return false;
-  return [descriptionOf(was), ...was.messages.map((m) => m.answer?.text)].some((held) => !!held && saysNote(held, r.text));
+  return [descriptionOf(was), ...was.messages.map((m) => answerTo(m)?.text)].some((held) => !!held && saysNote(held, r.text));
 }
 
 /** Every reply `threads` hold, by its id: what a write found there. */

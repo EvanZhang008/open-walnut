@@ -27,6 +27,7 @@ import { mergeThreads, movedAway, ThreadError, threadIdNow, type MergeOptions, t
 import { writtenByTurn, type TurnDoor } from './turn-wrote.js';
 import type { SaidLine } from './reply-said.js';
 import type { ThreadTextSource } from './thread-message-types.js';
+import { cardSays } from './thread-said.js';
 
 /** `left_open` says nothing is left: "none" and no more, so words beside it are never dropped. Pure. */
 export const nothingLeft = (left: string): boolean => /^\W*none\W*$/i.test(left);
@@ -39,7 +40,7 @@ export const leftSaid = (v: string | undefined): string | undefined => (v && /[\
  */
 export function needsLeft(t: OrgThread): boolean {
   const replied = (h: unknown) => validReplies((h as { replies?: unknown } | undefined)?.replies).length > 0;
-  return !!t.reply?.trim() || !t.messages.length || replied(t.opener) || t.messages.some(replied);
+  return !!cardSays(t)?.text.trim() || !t.messages.length || replied(t.opener) || t.messages.some(replied);
 }
 
 /**

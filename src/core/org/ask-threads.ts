@@ -44,6 +44,7 @@ import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.j
 import { typedInBox } from './reads-nothing.js';
 import { namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
+import { cardSays } from './thread-said.js';
 export { isAskThread };
 
 const flag = experimentCache('ask_threads');
@@ -99,7 +100,7 @@ export function askScopeOf(task: ThreadKeeper | null | undefined, report?: Statu
  * the result was closed away unseen). Pure.
  */
 export function askThreadAsOpened(t: OrgThread): boolean {
-  if (!t.askThread || t.reply || t.replyAt || t.lineState || t.lineReplyAt) return false;
+  if (!t.askThread || cardSays(t) || t.replyAt || t.lineState || t.lineReplyAt) return false;
   // Pending and untouched since Walnut opened it (or opened it again), or moved only by his own answer.
   return (t.state === 'pending' && t.updatedAt <= t.askThread.at) || (t.state === 'working' && t.by === 'human');
 }
@@ -177,7 +178,7 @@ export function repliedSinceAsk(t: Pick<OrgThread, 'messages'> & Partial<Pick<Or
  * one anyone wrote on is an ordinary thread of the task and stays. Pure.
  */
 export function walnutsOwnAskThread(t: OrgThread): boolean {
-  if (!t.askThread || t.messages.length || t.reply || t.replyAt || t.lineState || t.lineReplyAt || t.state !== 'pending' || t.watched || t.snoozed) return false;
+  if (!t.askThread || t.messages.length || cardSays(t) || t.replyAt || t.lineState || t.lineReplyAt || t.state !== 'pending' || t.watched || t.snoozed) return false;
   // Closed with its question (closeEndedAskThreads), by Walnut or by the task that said why.
   if (t.closed) return t.closed.by !== 'human' && t.closed.how === 'dropped';
   return t.updatedAt <= t.askThread.at;

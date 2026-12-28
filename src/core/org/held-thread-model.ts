@@ -18,6 +18,7 @@ import type { Picked } from './thread-ask-choices.js';
 import { wasAsked } from './thread-requests-replies.js';
 import { itemOver, itemPicked, itemPickMoved, itemTold, type ItemEnd } from './thread-picked.js';
 import { holdsForHim, unansweredOf, type Status5Thread } from './thread-status5.js';
+import { cardSays } from './thread-said.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
 export { holdsHeld, liveHeld, type HeldKind };
@@ -91,7 +92,7 @@ export function settleHeldThread(file: ThreadsFile, threadId: string, kind: Held
     if (ended.latest_at === cur.createdAt) { delete ended.latest; delete ended.latest_at; delete ended.latestSaid; delete ended.latestCut; }
     // His own act on it ends his Snooze, wherever the card stood: a line that said wip kept it asleep over an answer he had not read (2026-12-28).
     if (outcome.kind === 'his' || (outcome.kind === 'moot' && outcome.byHim)) delete ended.snoozed;
-    return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cur.reply) : ended);
+    return swap(outcome.kind === 'his' ? itemPicked(ended, kind, outcome, at, cardSays(cur)?.text) : ended);
   }
   // The experiment going off closes it, his watch and all: it opens again when it comes back.
   if (outcome.kind === 'off') {

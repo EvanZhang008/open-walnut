@@ -35,6 +35,7 @@ import { oneReplyOf } from './one-reply.js';
 import { openerAnswered } from './opener-answered.js';
 import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead, statusReads } from './reads-nothing.js';
 import { joinedCardAt, newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
+import { answerOf, answerTo, cardSays } from './thread-said.js';
 // The card is the conversation (phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -507,7 +508,7 @@ export const hisOpener = (o: { by?: string } | null | undefined): boolean => o?.
 
 /** When a merge put the summary on this card (OrgThread.replyJoined), or '' for one written here. Pure. */
 const summaryJoinedAt = (t: Pick<ViewThread, 'reply' | 'replyJoined'>): string =>
-  t.replyJoined?.at && t.replyJoined.key === replyKeyOf(t.reply) ? t.replyJoined.at : '';
+  t.replyJoined?.at && t.replyJoined.key === replyKeyOf(cardSays(t)?.text) ? t.replyJoined.at : '';
 
 /** `at`, something he did on this card, when it can have read the summary: '' when a merge brought the summary after it. Every reader that compares the two asks this. Pure. */
 export const onSummarySince = (t: Pick<ViewThread, 'reply' | 'replyJoined'>, at: string | undefined): string => (at && at > summaryJoinedAt(t) ? at : '');
@@ -541,14 +542,14 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
   while (i < t.messages.length) {
     const first = t.messages[i];
     let j = i + 1;
-    let answer = first.answer as NonNullable<M['answer']> | undefined;
+    let answer = answerOf(first);
     // The same answer (one reply to two messages sent in a row), or the unanswered tail; or one reply
     // filed whole under one and in part under the other (one-reply.ts oneReplyOf): one exchange, its
     // answer the words that hold the other's, never the same words in two (2026-12-19, "only one").
     const joins = (m: M | undefined): boolean => {
       if (!m) return false;
-      if (sameAnswer(answer, m.answer)) return true;
-      const one = oneReplyOf(answer, m.answer as NonNullable<M['answer']> | undefined, m.at);
+      if (sameAnswer(answer, answerOf(m))) return true;
+      const one = oneReplyOf(answer, answerOf(m), m.at);
       if (one) answer = one;
       return !!one;
     };
@@ -564,7 +565,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
     const messages = t.messages.slice(i, j);
     // The message whose answer the exchange shows: one reply's words joined from a later message's
     // answer (oneReplyOf may pick it) are read by that message's record, never the first's.
-    const owner = answer && answer !== first.answer ? messages.find((m) => sameAnswer(m.answer, answer)) ?? first : first;
+    const owner = answer && answer !== answerOf(first) ? messages.find((m) => sameAnswer(answerOf(m), answer)) ?? first : first;
     // On this card since: what he did here before it came never read it (joinedCardAt).
     const joined = joinedCardAt(owner);
     const later = !!answer && !!reactsFrom[j] && readAfter(answer, reactsFrom[j]) && reactsFrom[j]! > joined;
@@ -706,7 +707,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     summary = { text: described.text, by: 'node', whole: true, ...at, ...(described.exchange ? { exchange: described.exchange } : {}), ...(earlier ? { earlier } : {}), ...(summaryBehindHim(t) ? { stale: true } : {}) };
   }
   // Without the reply option the summary is drawn with its earlier note inside it, as stored (a client's read sends the note apart: drawnSummary).
-  else if (t.reply?.trim()) summary = { text: replyWithNote(t), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
+  else if (cardSays(t)?.text.trim()) summary = { text: replyWithNote(t), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
   else {
     // The newest of the node's own words on the thread, never one reply shared with another thread.
     const said = exchanges.filter((x) => (x.answer || x.opener) && !x.messages.some((m) => shared.has(m.id)));
@@ -782,7 +783,7 @@ export function summaryOwed(t: ViewThread): boolean {
   const said = xs.filter((x) => x.answer || x.opener);
   if (!said.length) return false;
   const s = summaryAt(t);
-  if (!t.reply?.trim()) return true;
+  if (!cardSays(t)?.text.trim()) return true;
   if (!s) return false;
   return said.some((x) => !!x.answer && x.answer.at > s && !supersededBySummary(t, x));
 }
@@ -829,7 +830,7 @@ export function sharedAnswers(threads: ReadonlyArray<{ id: string; messages: rea
     for (const m of t.messages) {
       // A reply's part is this thread's own words, whoever got the same ones.
       if (!m.answer || m.answer.part) continue;
-      const key = `${m.answer.at}\n${m.answer.text}`;
+      const key = `${m.answer.at}\n${answerTo(m)!.text}`;
       let g = byReply.get(key);
       if (!g) byReply.set(key, (g = { threads: new Set(), messages: [] }));
       g.threads.add(t.id);
@@ -1035,9 +1036,9 @@ export function lineWordsSinceAck(t: ViewThread): boolean {
  */
 export function summaryReadText(t: Pick<ViewThread, 'reply' | 'replyEarlier' | 'replyKey' | 'seenNote'>): string {
   const { head, note } = carriedNote(t);
-  if (t.seenNote && t.seenNote === replyKeyOf(t.reply)) return head;
+  if (noteSeen(t)) return head;
   const kept = earlierNoteOf(t) ?? note;
-  return kept && head ? joinedNote(head, kept) : t.reply ?? '';
+  return kept && head ? joinedNote(head, kept) : cardSays(t)?.text ?? '';
 }
 
 /**
@@ -1076,11 +1077,11 @@ function summaryUnreadNow(t: ViewThread): boolean {
   const summary = summaryAt(t);
   // His reaction reads the summary only when it came after he could read it (readAfter); his own
   // Acknowledge (a human known mark) always does.
-  const reacted = summary && t.reply?.trim() && !readAfter({ at: summary, text: summaryReadText(t) }, reaction) ? '' : reaction;
+  const reacted = summary && cardSays(t)?.text.trim() && !readAfter({ at: summary, text: summaryReadText(t) }, reaction) ? '' : reaction;
   const summaryRead = t.known?.by === 'human' && onSummarySince(t, t.known.at) > reacted ? t.known.at! : reacted;
   // He acknowledged this description on its own (its box): read while it is still the one of that time.
   if (summary && t.entriesRead?.description === summary) return false;
-  return !!(t.reply?.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t));
+  return !!(cardSays(t)?.text.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t));
 }
 
 /**
@@ -1093,7 +1094,7 @@ function summaryUnreadNow(t: ViewThread): boolean {
  */
 export function carriedNoteText(t: ViewThread): string | undefined {
   const note = (earlierNoteOf(t) ?? carriedNote(t).note)?.trim();
-  return note ? unsaidOf(note, [t.opener?.text, ...t.messages.map((m) => m.answer?.text)]) || undefined : undefined;
+  return note ? unsaidOf(note, [t.opener?.text, ...t.messages.map((m) => answerTo(m)?.text)]) || undefined : undefined;
 }
 
 /**

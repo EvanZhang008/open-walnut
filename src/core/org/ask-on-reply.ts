@@ -23,6 +23,7 @@ import { fileCarried } from './thread-requests-replies.js';
 import { actedOn, FIRST_ROUND, isTold, type ThreadReply } from './thread-requests.js';
 import { sameWords } from './thread-keep-one.js';
 import { standsIn } from './thread-text-stands.js';
+import { answerTo } from './thread-said.js';
 
 /** One turn: the end of the turn before it, and its own end. */
 export interface AskingTurn { since: string; endedMs: number }
@@ -40,7 +41,7 @@ export function replyAskedOn(t: OrgThread, turn: AskingTurn): string | undefined
   const said = e.keys().flatMap((k) => e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && ofTurn(r) && !isTold(r) && !actedOn(r));
   if (said.length !== 1) return undefined;
   const one = said[0]!;
-  return t.messages.filter((m) => m.answer && m.answer.at > turn.since && sameWords(m.answer.text, one.text)).length > 1 ? undefined : one.text;
+  return t.messages.filter((m) => m.answer && m.answer.at > turn.since && sameWords(answerTo(m)!.text, one.text)).length > 1 ? undefined : one.text;
 }
 
 /** `file` with `more`, what the report said about the question `askId` on `id`, kept under it as handled. Pure. */

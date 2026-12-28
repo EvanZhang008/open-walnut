@@ -39,6 +39,7 @@ import { namedHeldWhy, namedVerdict, writerTask, type NamedRefusedWhy } from './
 export { namedVerdict, writerTask, type NamedRefusedWhy, type NamedVerdict } from './thread-named-verdict.js';
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
+import { cardSays } from './thread-said.js';
 
 export const SEPARATE_REASON_MIN = 10;
 
@@ -98,7 +99,7 @@ export async function refuseOverHisReply(nodeTaskId: string, by: ThreadWriter, c
   // The open route takes no `ask`, so a new card's question is often its title or its summary.
   const asks = [threadWords(card).ask, card.title];
   const held = file.threads.find((t) => t.id !== card.id && !answers.includes(t.id) && !t.closed && !t.movedTo && !otherItem(t, card.opener?.ref) && (t.opener?.by === by || taskId === file.taskId) && endedUnanswered(t, true)
-    && (asks.some((ask) => oneDecision({ ask: threadWords(t).ask ?? t.title }, { ask })) || oneDecision({ ask: t.reply }, { ask: card.reply })));
+    && (asks.some((ask) => oneDecision({ ask: threadWords(t).ask ?? t.title }, { ask })) || oneDecision({ ask: cardSays(t)?.text }, { ask: cardSays(card)?.text })));
   if (held) throw new ThreadError('other_open_asks', 409, `Not handed to the user: on ${held.id} ("${held.title.slice(0, 80)}") ${answerFirstWords(held)} Answer him there; a decision still needed then goes on that card.`);
 }
 

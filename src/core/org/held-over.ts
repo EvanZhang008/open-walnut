@@ -20,6 +20,7 @@ import { plainLabels } from '../../lib/card-question.js';
 import { holdsDecisionIdCertainly } from './ask-id-words.js';
 import { liveHeld, type HeldKind } from './held-marks.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { cardSays } from './thread-said.js';
 
 /** One item a question of the card's own took the place of. */
 export interface ItemOver { kind: HeldKind; key: string; card: { id: string; title: string } }
@@ -36,7 +37,7 @@ export const itemKey = (t: Pick<OrgThread, 'letter' | 'choice'>, kind: HeldKind)
 /** The write says the card asks another decision than its item (`decision: "new"`), and changed what it asks. Pure. */
 function asksBeside(prev: OrgThread | undefined, t: OrgThread, says: 'same' | 'new' | undefined): boolean {
   if (says !== 'new' || t.closed || t.movedTo || t.mergedInto || t.state !== 'needs') return false;
-  return flat(t.ask) !== flat(prev?.ask) || flat(t.reply) !== flat(prev?.reply) || labels(t.options) !== labels(prev?.options);
+  return flat(t.ask) !== flat(prev?.ask) || flat(cardSays(t)?.text) !== flat(prev && cardSays(prev)?.text) || labels(t.options) !== labels(prev?.options);
 }
 
 /**

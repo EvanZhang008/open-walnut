@@ -16,6 +16,7 @@
  * reads the card as before.
  */
 import { experimentCache } from '../experimental-cache.js';
+import { cardSays } from './thread-said.js';
 
 const flag = experimentCache('threads_line_words_current');
 /** The experiment as last read (user-status-sync.ts sets it from a real config). */
@@ -64,7 +65,7 @@ export function wordsOverMark(cur: MarkedCard, at: string): ThreadWordsOver {
 /** The card is the write that left the mark, and shows the result whole where the mark keeps its words. Pure. */
 function markStands(t: MarkedCard): boolean {
   const m = t.wordsOver;
-  return !!m && !!t.replyAt && m.at === t.replyAt && (m.result === undefined || flat(t.reply ?? '').includes(flat(m.result)));
+  return !!m && !!t.replyAt && m.at === t.replyAt && (m.result === undefined || flat(cardSays(t)?.text ?? '').includes(flat(m.result)));
 }
 
 /**
@@ -87,7 +88,7 @@ export function wordsOverOrigin(t: MarkedCard): { at: string; line: boolean } | 
 export function ownResult(t: MarkedCard): { at?: string } | undefined {
   const kept = wordsOverOrigin(t);
   if (kept) return kept.line ? undefined : kept.at ? { at: kept.at } : {};
-  return t.reply?.trim() && t.replyAt && t.lineReplyAt !== t.replyAt ? { at: t.replyAt } : undefined;
+  return cardSays(t)?.text.trim() && t.replyAt && t.lineReplyAt !== t.replyAt ? { at: t.replyAt } : undefined;
 }
 
 /**

@@ -11,6 +11,7 @@ import { descriptionOf, earlierNoteOf, splitEarlier } from './thread-reply-view.
 import { norm } from './thread-text-stands.js';
 import { FIRST_MARKS, withRequests } from './thread-requests-write.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { answerTo, cardSays } from './thread-said.js';
 
 /** What a merge would do to a message: it is on the card no more, its status is another, or its words stand there twice. */
 export interface MergeLoss { what: 'gone' | 'status' | 'copy'; words: string }
@@ -33,7 +34,7 @@ function saidOn(t: OrgThread, now: number): Said[] {
 /** Every text `t` holds, as stored. */
 function textsOf(t: OrgThread): string[] {
   const replies = [t.opener, ...t.messages].flatMap((m) => (m as { replies?: Array<{ text?: string }> } | undefined)?.replies ?? []);
-  return [t.reply, t.replyWhole, t.replyEarlier, descriptionOf(t), earlierNoteOf(t), t.opener?.text, ...t.messages.map((m) => m.answer?.text), ...replies.map((r) => r.text)].flatMap((x) => (x?.trim() ? [norm(x)] : []));
+  return [cardSays(t)?.text, t.replyWhole, t.replyEarlier, descriptionOf(t), earlierNoteOf(t), t.opener?.text, ...t.messages.map((m) => answerTo(m)?.text), ...replies.map((r) => r.text)].flatMap((x) => (x?.trim() ? [norm(x)] : []));
 }
 
 /** `after`, a merge of `before` not stored yet, as the store writes one (threads-store.ts mergeThread, a write that only moves things): every message numbered and filed. Pure. */
@@ -58,7 +59,7 @@ export function mergeLoss(from: OrgThread, into: OrgThread, kept: OrgThread, now
   if (twice) return { what: 'copy', words: twice.words };
   // The parts of a text that was there are its own words apart (a note an older card still holds), and its head cut to the summary's room is its own too.
   const texts = [from, into].flatMap(textsOf);
-  const parts = new Set([from, into].flatMap((t) => [descriptionOf(t), t.reply].flatMap((x) => { const p = splitEarlier(x ?? ''); return [p.head, p.note].flatMap((y) => (y ? [norm(y)] : [])); })));
+  const parts = new Set([from, into].flatMap((t) => [descriptionOf(t), cardSays(t)?.text].flatMap((x) => { const p = splitEarlier(x ?? ''); return [p.head, p.note].flatMap((y) => (y ? [norm(y)] : [])); })));
   const stood = (x: string): boolean => parts.has(x) || texts.some((b) => b === x || (x.endsWith('\u2026') && b.startsWith(x.slice(0, -1).trimEnd())));
   const copy = textsOf(kept).filter((x) => !stood(x)).find((x) => after.some((m) => m.words !== x && x.includes(m.words)));
   return copy === undefined ? null : { what: 'copy', words: copy };

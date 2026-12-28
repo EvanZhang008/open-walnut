@@ -28,6 +28,7 @@ import { askedAt, inSignInRound, signInMachines } from './sign-in-round.js';
 import { SIGN_IN_CARD_DONE, SIGN_IN_CARD_OFF, signInCardLabel, signInCardWords, signInTitle, type CardWords, type LetterClock } from './walnut-letters/sign-in-words.js';
 import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import type { LetterRecord } from './types.js';
+import { cardSays } from '../org/thread-said.js';
 
 const flag = experimentCache('letters_as_threads');
 
@@ -61,7 +62,7 @@ type Asking = Pick<LetterRecord, 'id' | 'createdAt' | 'archivedAt' | 'thread'>;
 
 /** Walnut's own last words on a card: it closed it itself, so it may open it again. */
 const OWN_LAST_WORDS = new Set([...Object.values(SIGN_IN_CARD_DONE), ...Object.values(SIGN_IN_CARD_OFF)].map((w) => w.reply));
-const ownClose = (t: OrgThread): boolean => !!t.reply && OWN_LAST_WORDS.has(t.reply);
+const ownClose = (t: OrgThread): boolean => OWN_LAST_WORDS.has(cardSays(t)?.text ?? '');
 /**
  * When he put the card away: closed it, or acknowledged it and wrote nothing after (an Acknowledge
  * parks an open card, experiment ack_means_known). 0: he did not.

@@ -38,6 +38,7 @@ import { THREAD_REPLY_MAX } from '../thread-answer-max.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
 import type { GuardContext } from '../thread-settle-types.js';
+import { cardSays } from '../thread-said.js';
 export type { GuardContext } from '../thread-settle-types.js';
 
 export const ORGANIZE_RULES = ['seen', 'unseen_closed', 'decision_merged'] as const;
@@ -326,7 +327,7 @@ function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: Readon
   // A reshaped card's own words, under the read marks it had: the kept card's as it stood before the write, the
   // returning card's as its record kept them at the merge (he read them on that card, before they were one box).
   const texts = [...reshaped.filter(({ before, after }) => !after.closed && readsNoMore((before.mergeKept?.from ?? before) as OrgThread, after)).map(({ after }) => after), ...elsewhere]
-    .flatMap((after) => [after.reply, descriptionOf(after), earlierNoteOf(after), after.opener?.text]);
+    .flatMap((after) => [cardSays(after)?.text, descriptionOf(after), earlierNoteOf(after), after.opener?.text]);
   const held = texts.flatMap(paragraphs);
   // A paragraph the box cut at its limit is the beginning of the words it was cut from, with a mark or with none:
   // by the limit itself (UnseenWords.cutAt), never by a beginning two cards happen to share.

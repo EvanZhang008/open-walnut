@@ -3,6 +3,9 @@
  * file reads or writes a node's words in one of the two places they stood in before every message was a stored message with its
  * own id: the answer kept on a message of the user's (`answer`, a ThreadAnswer) and the card's summary (`reply`).
  *
+ * An answer is counted where it is taken off his message: its words read there, or handed on whole (whoever gets it reads them). A mark of it
+ * (`.at`, `.interim`) or whether there is one is no read of its words, and what thread-said.ts gave is counted nowhere.
+ *
  * Told by type, never by name alone: `answer` and `reply` are words of many other shapes too. In a module of its own so the test
  * runs it in a worker thread (tests/helpers/jsx-spread-key-scan.ts says why). `bun tests/helpers/old-text-places-scan.ts --write`
  * writes the list again after readers went, and refuses to write one that grew.
@@ -22,8 +25,6 @@ export const PINS = 'tests/core/org/old-text-places.json'
 const NAMES: ReadonlySet<string> = new Set(['answer', 'text', 'reply', 'replyWhole'])
 /** The one module that knows where the words are kept: what it reads is counted nowhere, nor is asking it. */
 const MODULE = 'src/core/org/thread-said.ts'
-/** Readers of either place under another name: a call of one is a read. */
-const READERS = new Map<string, Place>([['exchangesOf', 'answer_read']])
 /**
  * Where a field or function of one of these names is declared that is not a card's: a Board's choice, a question's answer, the copies a reflection
  * works on, a tool's own arguments. Each by name: a type written by hand anywhere else for a card (`{ reply?: string }`) still counts, or its reader
@@ -52,7 +53,7 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
     const all = (s && s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s)?.declarations ?? []
     return all.length > 0 && all.every((d) => { const f = path.relative(repoRoot, d.getSourceFile().fileName).split(path.sep).join('/'); return OTHERS.some((o) => f.startsWith(o)) })
   }
-  const isAnswer = (t: ts.Type | undefined): boolean => has(t, 'text', 'at', 'interim')
+  const isAnswer = (t: ts.Type | undefined): boolean => has(t, 'text', 'at')
   const isThread = (t: ts.Type | undefined): boolean => has(t, 'title', 'state') || has(t, 'replyAt') || has(t, 'replyKey')
   /** The field `n` names was declared on a thread, in a type picked from one too. */
   const ofThread = (n: ts.Node): boolean => !!checker.getSymbolAtLocation(n)?.declarations?.some((d) => ts.isPropertySignature(d) && !ts.isTypeLiteralNode(d.parent) && isThread(checker.getTypeAtLocation(d.parent)))
@@ -64,6 +65,33 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
   const readsText = (n: ts.Expression): boolean => {
     const takes = checker.getContextualType(n)
     return !takes || !!(checker.getNonNullableType(takes).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) || has(takes, 'text')
+  }
+  /** The answer of an exchange (thread-view.ts exchangesOf), which was asked of thread-said.ts when the exchange was made. */
+  const ofExchange = (n: ts.Node): boolean => !!checker.getSymbolAtLocation(n)?.declarations?.some((d) => ts.isInterfaceDeclaration(d.parent) && d.parent.name.text === 'ThreadExchange')
+  /** The answer `n` names is taken with its words: they are read, or it goes on whole (whoever gets it reads them). Not a mark of it (`.at`, `.interim`), nor whether there is one. */
+  const takesWords = (n: ts.Expression): boolean => {
+    let at: ts.Node = n
+    while (ts.isNonNullExpression(at.parent) || ts.isParenthesizedExpression(at.parent) || ts.isAsExpression(at.parent)) at = at.parent
+    const p = at.parent
+    if (ts.isPropertyAccessExpression(p)) return p.name.text === 'text'
+    if (ts.isPrefixUnaryExpression(p) || ts.isExpressionStatement(p)) return false
+    if (ts.isBinaryExpression(p)) {
+      const op = p.operatorToken.kind
+      if (op === ts.SyntaxKind.AmpersandAmpersandToken) return p.right === at && !asksOnly(p)
+      return op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken ? !asksOnly(p) : false
+    }
+    if ((ts.isConditionalExpression(p) && p.condition === at) || (ts.isIfStatement(p) && p.expression === at)) return false
+    if (asPredicate(at)) return false
+    return !ts.isCallExpression(p) || readsText(at as ts.Expression)
+  }
+  /** `n` is all a `filter`, `find` or `some` asks of an element. */
+  const asPredicate = (n: ts.Node): boolean => ts.isArrowFunction(n.parent) && n.parent.body === n && ts.isCallExpression(n.parent.parent) && ts.isPropertyAccessExpression(n.parent.parent.expression) && /^(?:filter|find\w*|some|every)$/.test(n.parent.parent.expression.name.text)
+  /** The value of `n` is only asked for being there. */
+  const asksOnly = (n: ts.Node): boolean => {
+    let at = n
+    while (ts.isParenthesizedExpression(at.parent) || (ts.isBinaryExpression(at.parent) && (at.parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || at.parent.operatorToken.kind === ts.SyntaxKind.BarBarToken))) at = at.parent
+    const p = at.parent
+    return asPredicate(at) || ts.isPrefixUnaryExpression(p) || (ts.isConditionalExpression(p) && p.condition === at) || (ts.isIfStatement(p) && p.expression === at)
   }
   const isSummary = (name: string): boolean => name === 'reply' || name === 'replyWhole'
   const isText = (n: ts.Node): boolean => !!(checker.getNonNullableType(checker.getTypeAtLocation(n)).flags & ts.TypeFlags.StringLike)
@@ -82,17 +110,12 @@ function scanProject(repoRoot: string, project: string, under: string, out: Plac
         const name = n.name.text, written = ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
         const on = (): ts.Type => checker.getTypeAtLocation(n.expression)
         if (name === 'answer' && written && isAnswer(checker.getTypeAtLocation(n))) add('answer_written', n)
-        // Handed on whole, or spread: whoever gets it reads its text, unless what it takes has none (a time, a mark).
-        else if (name === 'answer' && ((ts.isCallExpression(n.parent) && n.parent.expression !== n && readsText(n)) || ts.isSpreadAssignment(n.parent)) && isAnswer(checker.getTypeAtLocation(n))) add('answer_read', n)
-        if (name === 'text' && !written && (isAnswer(on()) || (/\banswer[?!]*$/.test(n.expression.getText(sf)) && has(on(), 'at')))) add('answer_read', n)
+        else if (name === 'answer' && !written && isAnswer(checker.getTypeAtLocation(n)) && !ofExchange(n.name) && takesWords(n)) add('answer_read', n)
         if (isSummary(name) && (isThread(on()) || ofThread(n.name)) && (written || !(isAsked(on()) || pickedAsked(n.name))) && isText(n)) add(written ? 'summary_written' : 'summary_read', n)
       } else if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && NAMES.has((n.propertyName ?? n.name).getText(sf))) {
         const name = (n.propertyName ?? n.name).getText(sf), on = checker.getTypeAtLocation(n.parent)
-        if (name === 'text' && isAnswer(on)) add('answer_read', n)
+        if (name === 'answer' && isAnswer(checker.getTypeAtLocation(n)) && !ofExchange(n.propertyName ?? n.name)) add('answer_read', n)
         if (isSummary(name) && isThread(on) && !isAsked(on)) add('summary_read', n)
-      } else if (ts.isCallExpression(n)) {
-        const place = READERS.get(n.expression.getText(sf).split('.').pop()!)
-        if (place && !elsewhere(ts.isPropertyAccessExpression(n.expression) ? n.expression.name : n.expression)) add(place, n)
       } else if (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) {
         const name = n.name.getText(sf), given = ts.isPropertyAssignment(n) ? n.initializer : n.name
         const asked = name === 'answer' || name === 'reply' ? checker.getContextualType(n.parent as ts.Expression)?.getProperty(name) : undefined
@@ -113,7 +136,7 @@ export function grown(is: PlacesScan, pins: Pins): string[] {
     return n > had ? [`${file} (line ${is.lines[`${file} ${p}`]!.join(', ')}): ${p} ${n}, pinned ${had}. ${INSTEAD[p]}`] : []
   }))
 }
-const READ = 'Ask src/core/org/thread-said.ts for the words (answerTo, cardSays), or requestsOf(thread) (src/core/org/thread-requests.ts) for each message with its id, words and status.'
+const READ = 'Ask src/core/org/thread-said.ts (answerTo and cardSays for the words, answerOf for an answer with its marks), or requestsOf(thread) (src/core/org/thread-requests.ts) for each message with its id, words and status.'
 const WRITE = 'Write through patchThread or setThreadAnswers (src/core/org/threads-store.ts), which file the message.'
 const INSTEAD: Record<Place, string> = { answer_read: READ, summary_read: READ, answer_written: WRITE, summary_written: WRITE }
 

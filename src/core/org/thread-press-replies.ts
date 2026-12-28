@@ -17,6 +17,7 @@ import { norm, standsIn } from './thread-text-stands.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { unrecordedOf } from './thread-unrecorded.js';
 import { ACK_REPLIES_MAX, actedOn, answerReply, FIRST_ROUND, isTold, replyBox, replyOfBox, requestsOf, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { answerTo } from './thread-said.js';
 
 export interface PressedReply { req: number; node?: string; name: string }
 /** Why a name of a press is not read: `too_many`, past what one press reads (the next press reads on); the last two for a session's alone (`barred`). */
@@ -71,7 +72,7 @@ export function pressedReplies<M extends ViewMessage>(t: ViewThread<M> & { id?: 
     const box = (s.id === 'description' ? summaries : inBox.get(s.id) ?? []).filter((x) => unread(x.r));
     const newest = box.reduce((a, x) => (x.r.at > a ? x.r.at : a), '');
     const there = box.filter((x) => !since(x.r) && (s.id !== 'description' || x.r.at === (s.at || newest)));
-    const slot = t.messages.find((m) => m.id === s.id)?.answer;
+    const his = t.messages.find((m) => m.id === s.id), slot = his && answerTo(his);
     const isSlot = (x: (typeof items)[number]): boolean => (own ? x.r.at === s.at : !!slot && (x.r.at === slot.at || standsIn(x.r.text, slot.text) || standsIn(slot.text, x.r.text)));
     // The answer itself is one of those replies: a writer who may not read it reads it by no mark either.
     const oldReads = ('read' in old ? Object.keys(old.read).length > 0 : old.ok) && !there.some((x) => isSlot(x) && barred(x.r));

@@ -9,6 +9,7 @@ import type { ThreadHeldAsk } from './thread-view.js';
 import type { OrgThread } from './threads-model.js';
 import { holdsItsAsk } from './held-marks.js';
 import { standsIn } from './thread-text-stands.js';
+import { cardSays } from './thread-said.js';
 
 /** `copy` is `whole` on one line, cut short or not. */
 const isCopyOf = (copy: string, whole: string): boolean => {
@@ -29,7 +30,7 @@ export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | und
   const kept = t.reportAsk?.explained, said = kept?.trim() ? kept : ask.more;
   const more = !said?.trim() ? undefined : post && isCopyOf(said, post.text) ? post.text : said;
   // The agent's own last words may be the very ones its report says under the question: said once, there. The message they are stays as he left it, read or not.
-  const reply = t.reply?.trim() && !(more && standsIn(t.reply, more)) ? t.reply : undefined;
+  const own = cardSays(t)?.text, reply = own?.trim() && !(more && standsIn(own, more)) ? own : undefined;
   // The other way round, the detail has said more since: the post reads as it, so no card says one text twice.
   const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: { ...post, text: more } } : {};
   const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };

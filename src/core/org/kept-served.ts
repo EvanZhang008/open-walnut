@@ -15,6 +15,7 @@ import { itemAsked } from './thread-picked.js';
 import { askStands, isPointerThread, type ThreadReply } from './thread-requests.js';
 import type { OrgThread } from './thread-types.js';
 import { threadAskText } from './thread-view.js';
+import { cardSays } from './thread-said.js';
 
 /** `r` asks him now: it stands (askStands), and is not an earlier wording of it. Asked again under one id, only the last wording waits, as standingAsk has it. Pure. */
 export const asksNow = (r: ThreadReply, beside: readonly ThreadReply[], t: object): boolean => askStands(r, t as Parameters<typeof askStands>[1]) && !beside.some((x) => x !== r && x.kind === 'ask' && x.askId === r.askId && x.at > r.at);
@@ -146,9 +147,9 @@ export interface WaitingDecision {
 
 /** The decision that waits on him on `t`. Pure. */
 export function waitingDecision(t: object): WaitingDecision | undefined {
-  const as = askingCard(t as OrgThread), id = as && shownAskId(as);
+  const as = askingCard(t as OrgThread), id = as && shownAskId(as), says = as && cardSays(as);
   return as && {
-    ask: threadAskText(as), ...(as.reply ? { words: as.reply } : {}), options: as.options ?? [], ...(id ? { id } : {}), ...(as.needsAt ? { at: as.needsAt } : {}), ...(as.reply_sid ? { sid: as.reply_sid } : {}), kept: as !== t,
+    ask: threadAskText(as), ...(says ? { words: says.text } : {}), options: as.options ?? [], ...(id ? { id } : {}), ...(as.needsAt ? { at: as.needsAt } : {}), ...(as.reply_sid ? { sid: as.reply_sid } : {}), kept: as !== t,
   };
 }
 

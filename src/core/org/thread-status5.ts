@@ -42,6 +42,7 @@ import { asksAnswer, handOffOf, holdReplaced, personsReply } from './thread-answ
 import { pickedIn } from './thread-picked.js';
 import { summaryAnswers } from './answered-since.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
+import { answerTo, cardSays } from './thread-said.js';
 
 /** A message's status, most urgent first. */
 export const MESSAGE_STATUSES5 = ['decide', 'read', 'wait', 'acknowledged'] as const;
@@ -406,11 +407,11 @@ const isMessage = (t: Status5Thread, text: string | undefined): boolean => !text
  */
 function unrecordedWords(t: Status5Thread, unread: boolean, now: number): Record<string, MessageStatus5> | undefined {
   const post = t.opener as (NonNullable<RequestThread['opener']> & { by?: string }) | undefined;
-  if ((post?.text?.trim() && post.req === undefined && !hisOpener(post as never)) || t.messages.some((m) => m.req === undefined && !!m.answer?.text.trim())) return undefined;
+  if ((post?.text?.trim() && post.req === undefined && !hisOpener(post as never)) || t.messages.some((m) => m.req === undefined && !!answerTo(m)?.text.trim())) return undefined;
   const out: Record<string, MessageStatus5> = {};
   for (const u of unrecordedOf(t)) out[u.under] = u.read ? 'acknowledged' : 'read';
   // His own words, as how he answered a letter, are none of the node's.
-  if (unread || (t.reply_by !== 'human' && t.state !== 'needs' && !isMessage(t, t.reply) && summaryUnsaid(t))) {
+  if (unread || (t.reply_by !== 'human' && t.state !== 'needs' && !isMessage(t, cardSays(t)?.text) && summaryUnsaid(t))) {
     const host = cardHost(t as never, now);
     if (!host) out[SUMMARY_KEY] = unread ? 'read' : 'acknowledged';
     else if (unread) for (const id of host.opener ? [OPENER_KEY] : host.messages.map((m) => m.id)) if (id in out) out[id] = 'read';

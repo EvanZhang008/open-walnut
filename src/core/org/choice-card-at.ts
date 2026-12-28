@@ -15,6 +15,7 @@
  * Unknown reads as "not on his card": the card is listed as it was before this experiment. Pure.
  */
 import type { CardEntry, ViewMessage } from './thread-view.js';
+import { answerOf } from './thread-said.js';
 
 /**
  * When a merge brought `m` onto this card, or '' for one that was always here: his Acknowledge, his
@@ -71,7 +72,7 @@ export function olderUnreadPossible<M extends ViewMessage>(
   if (t.reply?.trim() && summary && open(summary, t.entriesRead?.description === summary)) return true;
   return t.messages.some((m) => {
     if (!m.answer) return false;
-    const filed = seen(m.answer as NonNullable<M['answer']>);
+    const filed = seen(answerOf(m)!);
     return open(filed, (!!m.readAt && m.readAt >= filed) || acked(m.answer.at, joinedCardAt(m)));
   });
 }

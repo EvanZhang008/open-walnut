@@ -36,6 +36,7 @@
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { keptReadsSwitch } from './thread-kept.js';
 import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
+import { answerOf, answerTo } from './thread-said.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
 /** A message of his as the fill rule reads it. */
@@ -78,12 +79,12 @@ export const SAME_REQUEST_MS = 2 * 60_000;
  * A message of his with no answer at all is never replaced. Pure.
  */
 export function holdReplaced(t: HoldThread, m: { answer?: HoldAnswer }): boolean {
-  const a = m.answer;
+  const a = answerOf(m);
   if (!a?.at || (!isInterim(m) && a.handedTo === undefined)) return false;
   if (handedResultIn(t, a)) return true;
   if (t.state !== 'answered' || !t.lineState) return false;
   const all = t.messages ?? [];
-  const held = all.filter((o) => o.answer?.at === a.at && o.answer?.text === a.text && !!o.at).map((o) => Date.parse(o.at!));
+  const held = all.filter((o) => o.answer?.at === a.at && answerTo(o)?.text === a.text && !!o.at).map((o) => Date.parse(o.at!));
   const sameRequest = (at?: string) => !!at && held.some((h) => Math.abs(Date.parse(at) - h) <= SAME_REQUEST_MS);
   const results = all.filter((o) => !!o.answer?.at && o.answer.interim !== true && o.answer.handedTo === undefined && o.answer.at > a.at! && sameRequest(o.at)).map((o) => o.answer!.at!);
   if (!results.length) return false;
@@ -102,7 +103,7 @@ export function recordedAsks(a: { handedAsks?: readonly string[]; handedAsksFoun
 
 /** The words under his message `m` handed it to a task: when they came (`at`), and when that task was done (`settledAt`), if it is. Pure. */
 export function handOffOf(m: { answer?: HoldAnswer }): { at: string; settledAt?: string } | null {
-  const a = m.answer;
+  const a = answerOf(m);
   return a?.interim && a.handedTo !== undefined ? { at: a.at ?? '', ...(a.handedSettledAt ? { settledAt: a.handedSettledAt } : {}) } : null;
 }
 
@@ -199,7 +200,7 @@ export function waitsForAnswer(t: HoldThread, m: WithAnswer): boolean {
 
 /** One part held both: the same holding words, written at the same time (one turn's line). Pure. */
 function heldTogether(a: HisMessage, b: HisMessage): boolean {
-  return isInterim(a) && isInterim(b) && a.answer!.at === b.answer!.at && a.answer!.text === b.answer!.text;
+  return isInterim(a) && isInterim(b) && a.answer!.at === b.answer!.at && answerTo(a)?.text === answerTo(b)?.text;
 }
 
 /**

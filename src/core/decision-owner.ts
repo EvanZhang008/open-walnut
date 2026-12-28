@@ -25,6 +25,7 @@ import { standingPassKnownOff } from './sessions/standing-asks.js';
 import { passReader } from './sessions/standing-reads.js';
 import { namesFollowed, standingHeld, standingPlaceFor } from './sessions/standing-pointer.js';
 import { log } from '../logging/index.js';
+import { cardSays } from './org/thread-said.js';
 
 type Ref = DecisionPointer;
 /** The kinds of place a stored pointer names, by the field that says so (`task`: none of them). */
@@ -264,7 +265,7 @@ export async function movedOwner(task: Task, all: readonly Task[]): Promise<Move
   const asks = now.choices ?? (now.id === owner.id && !pointsOn ? ownerAsksNow(owner, threads.get(owner.id)) : [now]);
   const beside = (a: PointedAsk): { more?: string; tasks?: readonly string[] } => {
     const card = a.card ? threads.get(a.id)?.threads.find((t) => t.id === a.card) : undefined;
-    return card ? { more: cardAsking(card, a).reply, tasks: card.tasks } : { more: !a.card && a.ask === owner.status_report?.ask ? owner.status_report.ask_more : undefined };
+    return card ? { more: cardSays(cardAsking(card, a))?.text, tasks: card.tasks } : { more: !a.card && a.ask === owner.status_report?.ask ? owner.status_report.ask_more : undefined };
   };
   return { owner, asks: asks.map((a) => ({ ...a, ...beside(a) })), by: now.unread };
 }

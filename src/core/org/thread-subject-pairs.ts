@@ -32,6 +32,7 @@ import type { OrgThread } from './threads-model.js';
 import { candidatesIn, sharedPlaces, subjectIndex, type SubjectIndex } from './thread-same-subject.js';
 import type { AskPointerFacts, AskTask, OwnThread } from './thread-task-ask.js';
 import { clockAt, type ViewClock } from './view-clock.js';
+import { cardSays } from './thread-said.js';
 
 export { heldCandidate } from './view-clock.js';
 
@@ -143,7 +144,7 @@ const seenThereAt = (x: OwnThread): string =>
  * after its last write. His Acknowledge leaves it pending, closed or answered (thread-ack.ts ackKnown):
  * the state says nothing of it.
  */
-const readThere = (x: OwnThread): boolean => !!x.reply?.trim() && seenThereAt(x) > lastWrittenAt(x);
+const readThere = (x: OwnThread): boolean => !!cardSays(x)?.text.trim() && seenThereAt(x) > lastWrittenAt(x);
 
 /**
  * A result `after` may stand for the node's thread `t`: `t` is out of his sight now (nothing of its

@@ -40,6 +40,7 @@
  */
 import { asksAnswer } from './thread-answer-facts.js';
 import { reachedAt } from './thread-reply-standing.js';
+import { answerOf, cardSays } from './thread-said.js';
 
 /** An answer as the rule reads it. */
 interface OwedAnswer { text?: string; at?: string; interim?: boolean; handedTo?: readonly string[] }
@@ -58,8 +59,8 @@ export function fullAnswer(a: OwedAnswer | undefined): boolean {
  * part: see the header) or a full answer under a message of his; '' when never. Pure.
  */
 export function lastFullAt(t: OwedThread): string {
-  let at = t.replyAt && t.reply_by !== 'human' && t.replyIs !== 'reply' && fullAnswer({ text: t.reply }) ? t.replyAt : '';
-  for (const m of t.messages) if (m.answer?.at && m.answer.at > at && fullAnswer(m.answer)) at = m.answer.at;
+  let at = t.replyAt && t.reply_by !== 'human' && t.replyIs !== 'reply' && fullAnswer({ text: cardSays(t)?.text }) ? t.replyAt : '';
+  for (const m of t.messages) if (m.answer?.at && m.answer.at > at && fullAnswer(answerOf(m))) at = m.answer.at;
   return at;
 }
 
