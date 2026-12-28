@@ -60,13 +60,23 @@ const say = (name, ok, detail = '') => { results.push(ok); console.log(`  ${ok =
 // The answers a person gives macOS once, for the test copy's own id.
 const grant = (db, services) => tried('/usr/bin/sudo', ['/usr/bin/sqlite3', db, services.map((s) => `insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags,last_modified) values ('kTCCService${s}','${ID}',0,2,4,1,0,'UNUSED',0,strftime('%s','now'));`).join('')])
 const TCC = 'Library/Application Support/com.apple.TCC/TCC.db'
-// A CI Mac nobody signed in to has no store of the person's own yet: made here as the system's is, and macOS reads it afresh.
-const own = path.join(os.homedir(), TCC)
-if (tried('/usr/bin/sudo', ['/bin/ls', own]).startsWith('failed')) {
-  fs.mkdirSync(path.dirname(own), { recursive: true, mode: 0o700 })
-  console.log(`  a store of permissions: ${tried('/bin/bash', ['-c', 'set -e -o pipefail; sudo sqlite3 "$1" .schema | grep -v sqlite_ | sqlite3 "$2"; sudo sqlite3 "$1" "select * from admin" | tr "|" " " | while read -r k v; do sqlite3 "$2" "insert or replace into admin values (\'$k\',$v)"; done; killall tccd; sqlite3 "$2" "select count(*) from sqlite_master"', 'store', `/${TCC}`, own]).trim() || 'made'}`)
+// The person's own store. macOS 27 moved it out of the home folder: it is the one the running tccd holds open,
+// and a store made at the old place is read by nobody (every permission then waits for a person, for ever).
+const MOVED = '/private/var/containers/Data/ProtectedSystem'
+const found = () => {
+  const all = tried('/usr/bin/sudo', ['/usr/bin/find', MOVED, '-mindepth', '6', '-maxdepth', '6', '-type', 'f', '-path', `*/Data/${TCC}`]).split('\n').filter((l) => l.startsWith('/'))
+  if (all.length < 2) return all[0]
+  const open = tried('/usr/bin/sudo', ['/usr/sbin/lsof', '-c', 'tccd', '-Fn']).split('\n').map((l) => l.slice(1))
+  return all.find((f) => open.includes(f))
 }
+const macOS = tried('/usr/bin/sw_vers', ['-productVersion']).trim()
+const own = Number(macOS.split('.')[0]) >= 27 ? found() ?? path.join(MOVED, 'not found') : path.join(os.homedir(), TCC)
+console.log(`  macOS ${macOS}, the person's store of permissions: ${own.replace(os.homedir(), '~')}`)
 console.log(`  permissions: ${grant(own, ['Microphone', 'Camera']) || 'given'}, ${grant(`/${TCC}`, ['Accessibility', 'ListenEvent', 'PostEvent']) || 'given'}; ${tried(keys, []).trim()}`)
+tried('/usr/bin/sudo', ['/usr/bin/killall', 'tccd'])
+const TCCD_SAID = `log show --last "$2" --info --style compact --predicate 'process == "tccd" AND eventMessage BEGINSWITH "AUTHREQ_"' > "$TMPDIR/said.txt"
+ids=$(grep -F "$1" "$TMPDIR/said.txt" | grep -oE 'msgID=[0-9.]+' | sort -u)
+[ -z "$ids" ] || grep -F "$ids" "$TMPDIR/said.txt" | grep -E 'AUTHREQ_(CTX|PROMPTING|RESULT)' | cut -c1-260 | tail -40`
 const input = () => /Input Channels: [1-9]/.test(tried('/usr/sbin/system_profiler', ['SPAudioDataType']))
 if (!input()) {
   console.log(`  a microphone that hears nothing: ${tried('/bin/bash', ['-c', 'HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask blackhole-2ch && sudo launchctl kickstart -k system/com.apple.audio.coreaudiod']).trim().split('\n').pop()}`)
@@ -121,6 +131,9 @@ try {
   if (mine > 1) { try { process.kill(mine, 'SIGTERM') } catch { /* it ended by itself */ } }
   await sleep(5000)
   console.log(log().split('\n').filter((l) => /dictation|quickbar|capture_asked|approval_notice|installed_app|helper/.test(l)).slice(-40).map((l) => `    ${l.slice(0, 260)}`).join('\n'))
+  // What macOS itself decided of each permission: a wait for a person and a refusal look the same from the page.
+  // (A result names only its request, so: the requests that name this app, then all said of them.)
+  if (results.includes(false)) console.log(`  macOS on the permissions:\n${tried('/bin/bash', ['-c', TCCD_SAID, 'said', ID, '6m']).trim() || '(nothing said)'}`)
   server.close()
 }
 process.exit(results.includes(false) ? 1 : 0)
