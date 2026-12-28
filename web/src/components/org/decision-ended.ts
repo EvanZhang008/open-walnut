@@ -6,6 +6,7 @@
  * from before serves none, and the page then says what it said. Pure.
  */
 import type { OrgThread } from '@/api/org-threads';
+import { liveHeld } from '../../../../src/core/org/held-marks';
 import { asksNow } from '../../../../src/core/org/kept-served';
 import { pickLabelOf } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -16,7 +17,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 export type EndedHow = 'replied' | 'history';
 /** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
 export type EndedMessages = Record<string, EndedHow>;
-export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
+export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** That one is the same letter or Board choice, put in other words. */ again?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
 
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
@@ -39,14 +40,19 @@ const pickedOn = (t: Pick<OrgThread, 'messages' | 'opener'>, r: ThreadReply, bes
   return same.find((x) => x.acted?.pick)?.acted!.pick!.label ?? same.map((x) => pickLabelOf(x, t)).find(Boolean);
 };
 
+/** `r` asks the letter or Board choice `t` still holds, by its very choices: another decision ends that item, so a live one asked twice is one question put in new words (held-over.ts). */
+const sameItem = (t: OrgThread, r: ThreadReply): boolean => (['letter', 'choice'] as const).some((kind) => liveHeld(t as never, kind)
+  && JSON.stringify(r.choices?.map((c) => c.label)) === JSON.stringify(t[kind]?.options?.map((o) => o.label)));
+
 /** How the message under `key` ended; undefined: it did not, it asked nothing, or the server does not say. `r`: its reply, when the caller has it. */
 export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
   const how = key === undefined ? undefined : t.status5?.ended?.[key];
   if (how === 'history') {
     // Another took its place only where it was asked under the same words of his.
     const on = holdersOf(t).find((h) => h.replies?.some((x) => (r ? x === r : x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
-    const at = r?.at ?? on?.replies?.find((x) => x.id === key)?.at ?? t.opener?.at ?? '';
-    return { how, ...(on?.replies?.some((x) => x.kind === 'ask' && x.at > at) ? { newer: true } : {}) };
+    const old = r ?? on?.replies?.find((x) => x.id === key), at = old?.at ?? t.opener?.at ?? '';
+    const newer = on?.replies?.filter((x) => x.kind === 'ask' && x.at > at) ?? [];
+    return { how, ...(newer.length ? { newer: true } : {}), ...(newer.some((x) => sameItem(t, x)) && (!old?.choices || sameItem(t, old)) ? { again: true } : {}) };
   }
   if (how !== 'replied') return undefined;
   const on = holdersOf(t).find((h) => (r ? h.replies?.includes(r) : h.replies?.some((x) => x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
@@ -68,7 +74,7 @@ export function takenBackWhy(row: Pick<OrgThread, 'opener' | 'messages'>, t: Pic
 }
 
 /** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
-export const endedWord = ({ how, pick, newer, lost }: Ended): string => (lost ? lost : how === 'history' ? (newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
+export const endedWord = ({ how, pick, newer, again, lost }: Ended): string => (lost ? lost : how === 'history' ? (again ? 'Asked again in new words' : newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
 
 /** Box `b` holds a question he is asked that has no decision box (request-decided.ts withQuestionAtHome). Pure. */
 export const asksInBox = (b: { asks?: true; more?: ReadonlyArray<{ asks?: true }> }): boolean => !!b.asks || !!b.more?.some((x) => x.asks);

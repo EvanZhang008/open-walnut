@@ -407,6 +407,18 @@ describe('every message of a card has a status (2026-12-25, the user: "should ev
   const OLD = 'Felt or tiles for the roof?', NEW = 'Tiles: red or grey?'
   const t = card([his('tm-0b0000000001', 1, -60, 'Mend the shed roof.', [ask('A1', -50, OLD, 'ask-old', { acted: { at: at(-20), how: 'legacy' } }), say('A2', -40, 'The ladder is up.', { acted: { at: at(-20), how: 'ack' } }), ask('A3', -10, NEW, 'ask-new')])])
   const box = { messages: [{ id: 'tm-0b0000000001' }] } as never
+  it('a letter or Board choice still live and asked twice was put in new words; ended, or with other choices, it was replaced', () => {
+    const choices = [{ id: 'y', label: 'Yes' }, { id: 'n', label: 'No' }], more = { options: undefined, choices }
+    const twice = (item: object, last: object = more) => card([his('tm-0b0000000001', 1, -60, 'Mend the shed roof.', [ask('A1', -50, OLD, 'ask-old', { ...more, acted: { at: at(-20), how: 'legacy' } }), ask('A3', -10, NEW, 'ask-new', last)])], item)
+    const word = (x: object) => { const each = eachOf(served(x, { 'rp-0b00000000a1': 'history' }), box, { text: OLD, at: at(-50) } as never); return eachWord(each.status!, each.ended) }
+    const letter = { id: 'lt-1', task: 'bed-a', options: choices }
+    expect(word(twice({ letter }))).toBe('Asked again in new words')
+    expect(word(twice({ choice: { board: 'b1', id: 'c1', options: choices.map((c) => ({ value: c.id, label: c.label })) } }))).toBe('Asked again in new words')
+    expect(word(twice({ letter: { ...letter, done: true } }))).toBe('Replaced by a newer question')
+    expect(word(twice({ letter }, { options: undefined, choices: [{ id: 'r', label: 'Red' }] }))).toBe('Replaced by a newer question')
+    expect(word(twice({}))).toBe('Replaced by a newer question')
+  })
+
   it('a question another one replaced says so, and is done with', () => {
     expect(eachOf(served(t), box, { text: OLD, at: at(-50) } as never)).toMatchObject({ status: 'acknowledged', acks: [] })
     const each = eachOf(served(t, { 'rp-0b00000000a1': 'history' }), box, { text: OLD, at: at(-50) } as never)
