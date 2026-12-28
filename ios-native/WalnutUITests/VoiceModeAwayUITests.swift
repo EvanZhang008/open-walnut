@@ -44,17 +44,25 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         try openTheSession(handsFree: true, arguments)
         listen()
         openPanel("session.controls")
-        assertStrip("\(name)-1-on")
+        XCTAssertTrue(turnOff.waitForExistence(timeout: 10), "nothing says voice mode is on")
         let strip = element(app, "voicePanel.strip")
         let before = strip.frame
+        // On a slow machine his pause has sent the sentence by now.
+        let talking = stripStatus.label == "Listening"
         turnOff.tap()
         XCTAssertNotNil(waitForLabel(stripStatus, containing: ["Voice is off"], timeout: 5), "it does not say it is off")
         XCTAssertEqual(strip.frame.minY, before.minY, accuracy: 1, "the panel jumped")
         XCTAssertFalse(turnOff.exists, "it offers to turn off what is off")
-        attach(app, "\(name)-2-turned-off")
+        attach(app, "\(name)-1-turned-off")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(strip.waitForNonExistence(timeout: 10), "the strip outlived its panel")
-        assertOffAndKept("\(name)-3-back")
+        if talking {
+            assertOffAndKept("\(name)-2-back")
+        } else {
+            attach(app, "\(name)-2-back")
+            XCTAssertFalse(status.exists, "voice mode is on again by itself")
+            XCTAssertTrue(said.waitForExistence(timeout: 5), "what he said is neither sent nor kept")
+        }
         // The next panel says nothing of a voice mode that is off.
         openPanel("session.controls")
         sleep(1)
@@ -229,9 +237,15 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     private func openPanel(_ item: String) {
         app.buttons["session.menu"].tap()
         let row = app.buttons[item]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "no \(item) in the menu")
         // The menu is still opening when its rows appear: a swipe then lands on one of them.
-        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "no \(item) in reach in the menu")
         XCTAssertTrue(waitStill(row), "the menu did not hold still")
+        // Large type: the menu is longer than its room.
+        if !row.isHittable {
+            app.swipeUp()
+            XCTAssertTrue(waitStill(row), "the menu did not hold still")
+        }
+        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "no \(item) in reach in the menu")
         row.tap()
         sleep(1)
     }
