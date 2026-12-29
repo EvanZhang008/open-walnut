@@ -262,12 +262,12 @@ function breaks(times: boolean, waits = false): string[] {
   return out
 }
 
-/** What the store keeps on the card that the page does not show. `open`: each line on it is; else only what is his to read, which stands with its key. */
+/** What the store keeps on the card that the page does not show. On a card he put aside a message asks nothing in words and keeps its key, so the key itself is looked for. `open`: each line on it is; else only what is his to read, which stands with its key. */
 function lost(t: Row, opened: boolean): string[] {
   const kept = statusItemsOf(t as never).map((x) => ({ x, r: (x as { reply?: { r: { text: string; ask?: string; kind: string } } }).reply?.r })).filter((k) => !!k.r)
   const flat = (x: string) => x.replace(/\s+/g, ''), shown = flat([...host.querySelectorAll('[data-testid="org-thread-title"], [data-testid="org-thread-tldr"], [data-testid="org-thread-boxes"], [data-testid="org-thread-handled-list"]')].map((e) => e.textContent ?? '').join('\n'))
   const mine = kept.filter(({ x }) => opened || messageStatus(x.item, Date.now()) === 'read').map(({ r }) => (r!.kind === 'ask' ? r!.ask ?? r!.text : r!.text.replace(/^You answered: /, '')))
-  const keyed = opened ? '' : flat([...host.querySelectorAll('[data-testid="org-request-response"][data-each="read"]')].map((e) => e.textContent ?? '').join('\n'))
+  const keyed = opened ? '' : flat([...host.querySelectorAll('[data-testid="org-request-response"]')].filter((e) => e.getAttribute('data-each') === 'read' || !!e.querySelector('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')).map((e) => e.textContent ?? '').join('\n'))
   if (!opened) for (const w of new Set(mine)) if (shown.includes(flat(w)) && !keyed.includes(flat(w))) return [`his to read, with no key: ${w}`]
   return [...new Set(mine)].filter((w) => w.split(/(?<=[.?]) /).some((x) => !shown.includes(flat(x)))).map((w) => `${opened ? 'nowhere on the card' : 'his to read, and not in sight'}: ${w}`)
 }
