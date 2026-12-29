@@ -28,9 +28,9 @@ enum OrgThreadHeadings {
             list[i] = OrgThreadRequest(ids: list[i].ids + own, title: list[i].title, about: list[i].about, first: true)
         }
         var known = Set(list.flatMap(\.ids))
-        for m in t.messages {
-            guard let i = list.firstIndex(where: { $0.ids.contains(m.id) }) else { continue }
-            let answered = Set((m.replies?.list ?? []).filter { $0.kind == "ask" }.compactMap { $0.acted?.at })
+        for (id, replies) in [("opener", t.opener?.replies)] + t.messages.map({ ($0.id, $0.replies) }) {
+            guard let i = list.firstIndex(where: { $0.ids.contains(id) }) else { continue }
+            let answered = Set((replies?.list ?? []).filter { $0.kind == "ask" }.compactMap { $0.acted?.at })
             let his = answered.isEmpty ? [] : t.messages.filter { answered.contains($0.at) && !known.contains($0.id) }.map(\.id)
             guard !his.isEmpty else { continue }
             known.formUnion(his)
@@ -57,8 +57,9 @@ enum OrgThreadHeadings {
         var before: Int?
         for b in drawn {
             var place = Place(), named = false
-            // One of the agent's with none of his words over it is of the message it is stored under.
-            for (n, id) in (b.messages.isEmpty ? [b.named?.re ?? ""] : b.messages.map(\.id)).enumerated() {
+            // One of the agent's is of the message it is stored under, where none of his words over it are of a Request.
+            let his = b.messages.map(\.id)
+            for (n, id) in (his.contains { at[$0] != nil } ? his : [b.named?.re ?? ""]).enumerated() {
                 let i = at[id]
                 defer { before = i }
                 guard let i else { continue }

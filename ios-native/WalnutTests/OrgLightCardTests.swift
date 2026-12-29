@@ -109,6 +109,18 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(OrgLightCard.of(input(t, first: true)).replies(of: t).filter(\.waits).map(\.name), ["Watering the beds"])
     }
 
+    /// What he answered under the first post, and the reply that is stored there, are of the Request the card was opened with.
+    func testAReplyUnderTheFirstPostIsOfItsRequestAfterHisAnswerToo() throws {
+        var t = try thread("answered", "read", ["rp-0": "acknowledged", "rp-2": "read"], more: #","opener":{"id":"rp-9","at":"2026-12-23T08:30:00.000Z","text":"The beds are dry.","from":"session","req":7,"replies":[\#(reply("0", "A1", "08:40", "Morning or evening?", kind: "ask", more: #","acted":{"at":"2026-12-23T09:10:00.000Z","how":"reply"}"#)),\#(reply("2", "A2", "09:15", "By hand then."))]}"#, [
+            his("9", "09:10", "In the evening, by hand", req: 9),
+        ])
+        t.requests = .init([.init(ids: ["opener"], title: "The garden", first: true)])
+        XCTAssertEqual(OrgThreadHeadings.requests(of: t)[0].ids, ["opener", "description", "tm-9"])
+        let c = OrgLightCard.of(input(t))
+        XCTAssertEqual(Set((c.rows + c.past.flatMap(\.rows)).map(\.request)), [0])
+        XCTAssertEqual(c.rows.filter(\.state.waits).map(\.name), ["The garden"], "what waits in the Request is not drawn in it")
+    }
+
     /// The Request the agent opened the card with has the card's title, said once; the card's own question is of it.
     func testTheRequestTheAgentOpenedTheCardWithSaysNoTitleOfItsOwn() throws {
         var t = try thread("answered", "read", ["rp-0": "read", "rp-2": "read"], more: #","opener":{"id":"rp-9","at":"2026-12-23T08:30:00.000Z","text":"The beds are dry.","from":"session","req":7,"replies":[\#(reply("0", "A1", "08:40", "The hose leaks."))]}"#, [
