@@ -149,8 +149,9 @@
 .org-request-fold-body { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; }
 /* The parts opened in it stand on the Request's own edge. */
 .org-request-fold-body > .org-request-asked { padding: 0; }
-/* As tall as the key that comes in it (.btn-sm, 28 px), so nothing moves under the press that brings it. */
+/* As tall as the key that comes in it, which a hidden one stands in for (request-folds.tsx ALL_SEAT), so nothing moves under the press that brings it. */
 .org-request-all-row { display: flex; justify-content: flex-end; min-height: 28px; margin-block: -6px; }
+.org-request-all[data-seat] { visibility: hidden; }
 /* News on the way to an answer, behind one quiet row (request-updates.tsx). */
 .org-request-updates { color: var(--fg-muted); }
 .org-request-updates-key { margin-inline-start: -4px; padding-inline-start: 0; }

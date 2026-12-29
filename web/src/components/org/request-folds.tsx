@@ -91,6 +91,9 @@ const linesOf = (all: Map<string, Line>, told: () => void): Lines => {
   return lines;
 };
 
+/** The room of that key till it comes: a key too, so it is as tall as the real one on every screen (2026-12-29: 28 px were kept for it, and on a phone it came 44 px tall, under his press). */
+export const ALL_SEAT = <button type="button" className="btn btn-sm btn-ghost org-request-all" data-seat="" disabled aria-hidden />;
+
 /** The lines of one card, and the key that turns them all: "Expand all" while one is shut. */
 export function useLines(): { value: Lines; key: ReactNode } {
   const all = useRef(new Map<string, Line>());

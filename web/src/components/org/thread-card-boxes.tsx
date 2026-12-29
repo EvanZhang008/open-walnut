@@ -111,7 +111,7 @@ import { answersNow, lastWaits, waitsIn } from './waits-on';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
-import { doneOpen, useStandsDone, RunLine, requestLine, choicesIn, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
+import { ALL_SEAT, doneOpen, useStandsDone, RunLine, requestLine, choicesIn, requestsName, requestsSay, FoldLate, useFoldAway, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
 import { headOfBox, inAskedOrder, looseHead, requestHeads, runOfBox, runsOf } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useThreadCompact } from './useThreadCompact';
@@ -753,7 +753,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   return (<CardAside.Provider value={aside}><LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>
     {descriptionRow}
     <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', heads && 'is-requests', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
-      {all && <div className="org-request-all-row">{all}</div>}
+      {all && <div className="org-request-all-row">{lines.key || ALL_SEAT}</div>}
       {/* Load earlier at the top while earlier ones are hidden (the chat's words), the card's own fold
           control, its count and unread dot as the Earlier row's; while they show, the same control turned,
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}

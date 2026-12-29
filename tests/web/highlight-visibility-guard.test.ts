@@ -173,6 +173,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-status[aria-hidden="true"]': CONTROL,
   // The seat of a key of the lighter list's bar with nothing left to say, its room kept (ThreadLightBar.tsx).
   'web/src/styles/thread-light-bar.css :: .thread-light-key[data-seat], .thread-light-clear[data-seat]': CONTROL,
+  'web/src/styles/thread-requests.css :: .org-request-all[data-seat]': CONTROL,
   'web/src/styles/thread-light-bar.css :: .thread-light-where': 'the seat of the line that says where he is, empty while hidden',
   // The status in the head of a card greyed whole, the same.
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
