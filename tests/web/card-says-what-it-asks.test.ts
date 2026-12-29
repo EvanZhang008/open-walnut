@@ -322,7 +322,7 @@ describe('words kept with no reply of their own say their status, as every other
     for (const [text, t] of SHAPES) {
       await wipe(); await show(v, t)
       expect(saysOf(text).filter((s) => s !== 'newer')).toEqual([])
-      expect(words(host)).toMatch(/2 updates|1 update.*1 update/)
+      expect([...host.querySelectorAll('[data-testid="org-request-fold"]')].reduce((n, el) => n + Number(el.getAttribute('data-holds')), 0)).toBeGreaterThanOrEqual(2)
       expect((await served()).status5.messages['rp-0000000000a6']).toBe('read')
       for (const e of host.querySelectorAll('[data-testid="org-request-read"]')) await act(async () => { (e as HTMLElement).click() })
       expect(saysOf(text)).toEqual(['newer'])

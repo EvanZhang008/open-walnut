@@ -10,7 +10,6 @@
  * where the line in front of him would move.
  */
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ICON_MORE } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
@@ -128,14 +127,13 @@ export const COLLAPSE = <span className="org-request-collapse">Collapse</span>;
 export interface Did { word: string; chose?: boolean; none?: true }
 
 /** Each choice he made among `did`, said in full: folded or not, what he chose stays readable (2026-12-26: "Acknowledged \u00b7 2" stood over "Replied (Chose On Monday)"). */
-const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
+export const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
 
-/** What a line of handled messages says: what he did with them where it is one thing for all, else that he is through with them. Those he did nothing on are counted by themselves, as updates: never "Acknowledged" (2026-12-26). None is a decision he answered, which has a line of its own (answered-line.ts). Pure. */
-export function runName(all: readonly Did[]): string {
-  const did = all.filter((x) => !x.none), updates = all.length - did.length;
-  const word = new Set(did.map((x) => x.word)).size === 1 ? did[0]!.word : STATUS5_WORDS.acknowledged;
-  return [...(did.length ? [`${word} \u00b7 ${did.length}`] : []), ...(updates ? [requestsName([], updates)] : [])].join(', ');
-}
+/**
+ * What a line of what he is done with says, whatever it holds: no count, no kind (2026-12-29, the user, over three dots and "Acknowledged \u00b7 4,
+ * 6 updates, 1 of yours": "a bit ugly; an arrow and Acknowledged, can it be that? and why is there update?").
+ */
+const DONE_WORD = STATUS5_WORDS.acknowledged;
 
 /** What the one line of handled Requests says at its end: the choices he made in them, then that he is through. Pure. */
 export const requestsSay = (did: readonly Did[]): string => [...choicesIn(did), STATUS5_WORDS.acknowledged].join(', ');
@@ -143,39 +141,36 @@ export const requestsSay = (did: readonly Did[]): string => [...choicesIn(did), 
 /** The key of a Request's own line. */
 export const requestLine = (thread: string, id: string): string => `thread-request\n${thread}\n${id}`;
 
-/** What the one line of handled Requests says: which they are, and how many messages of his with no title and updates stand among them (2026-12-25, the user: "you have that three dots thing, collapse everything together"). Pure. */
-export function requestsName(numbers: readonly number[], updates: number, messages = 0): string {
+/** Which Requests the one line of handled Requests holds; '' for none with a number. Pure. */
+export function requestsName(numbers: readonly number[]): string {
   const n = numbers.length, first = numbers[0], last = numbers[n - 1];
-  const asked = !n ? '' : n === 1 ? `Request ${first}` : last! - first! === n - 1 ? `Requests ${first} to ${last}` : `${n} requests`;
-  const count = (k: number, what: string): string => (k ? `${k} ${what}${k > 1 ? 's' : ''}` : '');
-  const said = [asked, count(messages, 'message'), count(updates, 'update')].filter(Boolean);
-  return said.length > 2 ? `${said[0]}, ${said[1]} and ${said[2]}` : said.join(' and ');
+  return !n ? '' : n === 1 ? `Request ${first}` : last! - first! === n - 1 ? `Requests ${first} to ${last}` : `${n} requests`;
 }
 
 /** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */
-export function RunLine({ id, name, says, from }: { id: string; name: string; /** The status they all have. */ says?: string | undefined; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
+export function RunLine({ id, holds, says, from }: { id: string; /** How many stand behind it. */ holds: number; /** What he chose in them, else which they are. */ says: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
   const [open, setOpen] = useLine(id, true);
   useStandsDone(open);
   return (
-    <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-open={open ? '' : undefined} {...doneOpen(open)}>
+    <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-holds={holds} data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : says && <span className="org-request-state">{says}</span>}>
-        <span className="org-request-fold-name"><span className="org-request-fold-icon">{ICON_MORE}</span>{name}</span>
+        {DONE_WORD}
       </DisclosureButton>
     </li>
   );
 }
 
-/** Messages he handled, side by side: one line, open in place. `answer`: it is one decision, `name` its question, and this what he answered, at the line's end till it is open. */
-export function RunFold({ id, name, span, answer, says, onTurn, children }: { /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answer?: string | undefined; id: string; name: string; /** When they were said. */ span?: string; children: ReactNode }) {
+/** Messages he handled, side by side: one line, open in place. `answered`: it is one decision, its question and what he answered, that at the line's end till it is open. */
+export function RunFold({ id, holds, answered, says, onTurn, children }: { /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answered?: { asked: string; answer: string } | undefined; id: string; /** How many stand behind it. */ holds: number; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   useStandsDone(open);
-  const body = useId(), turn = useRef(onTurn);
+  const body = useId(), turn = useRef(onTurn), answer = answered?.answer;
   turn.current = onTurn;
   useLayoutEffect(() => turn.current?.(), [open]);
   return (
-    <div className="org-request-fold" data-testid="org-request-fold" data-open={open ? '' : undefined} {...doneOpen(open)}>
-      <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : answer || says ? <span className="org-request-state">{answer || says}</span> : span && <span className="org-request-when">{span}</span>}>
-        {answer ? name : <span className="org-request-fold-name"><span className="org-request-fold-icon">{ICON_MORE}</span>{name}</span>}
+    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds} data-open={open ? '' : undefined} {...doneOpen(open)}>
+      <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : (answer || says) && <span className="org-request-state">{answer || says}</span>}>
+        {answer ? answered!.asked : DONE_WORD}
       </DisclosureButton>
       {open && <div id={body} className="org-request-fold-body">{children}</div>}
     </div>

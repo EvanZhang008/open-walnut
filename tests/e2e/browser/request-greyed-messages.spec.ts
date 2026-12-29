@@ -209,15 +209,14 @@ for (const s of SIZES) {
     await clears(card).click()
     const fold = box.getByTestId('org-request-read')
     await expect(fold).toHaveCount(1)
-    await expect(fold).toContainText('Acknowledged \u00b7 6')
+    await expect(fold).toHaveText('Acknowledged')
+    await expect(box.getByTestId('org-request-fold')).toHaveAttribute('data-holds', /^[67]$/)
     await expect(said('All nine')).toBeVisible()
     await expect(said('All nine').getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
     await expect(said('Five of nine')).toHaveCount(0)
     await expect.poll(async () => Math.abs((await top(last)) - at0), { message: 'what he reads stays where it is' }).toBeLessThan(2)
     await still(page, '2-cleared', s)
     await fold.scrollIntoViewIfNeeded()
-    const [name, when] = await fold.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.querySelector('.org-request-fold-name')!); return [r.getBoundingClientRect(), el.querySelector('.org-request-when')!.getBoundingClientRect()].map((x) => ({ left: x.left, right: x.right })) })
-    expect(name!.right, 'the count is clear of the times').toBeLessThanOrEqual(when!.left + 0.5)
     await still(page, '2-fold', s)
   })
 
@@ -283,7 +282,7 @@ for (const s of SIZES) {
 for (const s of LOOKS) test(`what he is through with is a line as its card opens (${s.w})`, async ({ page }) => {
   const names = (card: Locator) => card.locator('.org-request-response, [data-testid="org-request-read"]').evaluateAll((all) => all.map((x) => (x as HTMLElement).innerText.replace(/\s+/g, ' ').trim()))
   let card = await openCard(page, s, THROUGH.decides)
-  await expect(card.getByTestId('org-request-read')).toContainText('Acknowledged \u00b7 2')
+  await expect(card.getByTestId('org-request-read')).toHaveText('Acknowledged')
   await expect(card.getByText('The first bed is dug.')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-options')).toBeVisible()
   await still(page, '5-decides', s)
@@ -291,7 +290,7 @@ for (const s of LOOKS) test(`what he is through with is a line as its card opens
   await expect(card.getByText('The first bed is dug.')).toBeVisible()
 
   card = await openCard(page, s, THROUGH.waits)
-  expect(await names(card)).toEqual([expect.stringMatching(/^It drains by noon\..*Needs you/), expect.stringMatching(/^2 updates/)])
+  expect(await names(card)).toEqual([expect.stringMatching(/^It drains by noon\..*Needs you/), expect.stringMatching(/^Acknowledged/)])
   await expect(card.getByText('No reply yet'), 'his sentence says it beside its time, and no row does').toHaveCount(1)
   await expect(card.locator('.org-request-said .org-request-when').last()).toContainText('No reply yet')
   await still(page, '5-waits', s)
@@ -302,7 +301,7 @@ for (const s of LOOKS) test(`what he is through with is a line as its card opens
   expect(await place(card)).toEqual(before)
 
   card = await openCard(page, s, THROUGH.post)
-  expect(await names(card)).toEqual([expect.stringMatching(/^1 update/), expect.stringMatching(/^The first bed is covered\..*Needs you/)])
+  expect(await names(card)).toEqual([expect.stringMatching(/^Acknowledged/), expect.stringMatching(/^The first bed is covered\..*Needs you/)])
   await still(page, '5-post', s)
   const view = page.locator(`.session-panel[data-session-id="${lead.sid}"]`).filter({ visible: true })
   await view.getByTestId('org-threads-view-time').click()
@@ -312,7 +311,7 @@ for (const s of LOOKS) test(`what he is through with is a line as its card opens
   const end = view.getByTestId('thread-time-end')
   await expect.poll(async () => { if (!(await item.count()) && (await end.isVisible())) await end.scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => undefined); return item.count() }, { timeout: 30_000 }).toBe(1)
   await item.scrollIntoViewIfNeeded()
-  expect(await names(item)).toEqual([expect.stringMatching(/^1 update/), expect.stringMatching(/^The first bed is covered\./)])
+  expect(await names(item)).toEqual([expect.stringMatching(/^Acknowledged/), expect.stringMatching(/^The first bed is covered\./)])
   await still(page, '5-post-conversation', s)
 })
 

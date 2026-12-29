@@ -26,7 +26,6 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { byConversation } = await import('../../web/src/components/org/thread-time-model')
-const { runName } = await import('../../web/src/components/org/request-folds')
 const { drawAnew, drawsOther } = await import('../../web/src/components/org/drawn-open')
 const { requestSwitches } = await import('../helpers/request-page')
 
@@ -68,8 +67,8 @@ async function draw(t: Row, view: View = 'list'): Promise<void> {
   await act(async () => { root!.render(createElement(MemoryRouter, null, node)) })
 }
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim()
-/** The lines of handled messages inside a Request, by their name alone. */
-const folds = () => [...host.querySelectorAll('[data-testid="org-request-fold"][class] .org-request-fold-name')].map(text)
+/** The lines of what he is done with, by what each says first, and how many stand behind it; a decision's own line is none of them. */
+const folds = () => [...host.querySelectorAll('[data-testid="org-request-fold"][class]')].filter((el) => !el.querySelector('.is-answered')).map((el) => `${text(el.querySelector('.wn-disclosure-label')!)} (${el.getAttribute('data-holds')})`)
 /** The messages that stand whole, by their words. */
 const whole = () => [...host.querySelectorAll('[data-testid="org-request-response"] > .org-request-words')].map(text)
 const click = (el: Element) => act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
@@ -98,7 +97,7 @@ const posted = (replies: Row[], n = 3, read = true) => thread(n, [], { ...(read 
 
 it('a Request that stands whole for a decision in its own box: what he handled in it is a line', async () => {
   await draw(decision())
-  expect(folds()).toEqual(['Acknowledged \u00b7 2, 1 of yours'])
+  expect(folds()).toEqual(['Acknowledged (3)'])
   expect(host.querySelector('[data-request]')!.textContent).not.toContain('The first bed is dug.')
   expect(host.querySelector('.is-decision')!.textContent).toContain(ASK)
   await click(host.querySelector('[data-testid="org-request-read"]')!)
@@ -109,7 +108,7 @@ it.each(['list', 'conversation'] as View[])('words that only tell how the work g
   await draw(waits(), view)
   expect(whole().filter((x) => x !== 'No reply yet')).toEqual(['It drains by noon.'])
   // Apart by his second question, or in items of their own: each line says only what is true of what is in it.
-  expect(folds()).toEqual(['Acknowledged \u00b7 1', '2 updates'])
+  expect(folds()).toEqual(['Acknowledged (1)', 'Acknowledged (2)'])
   expect(host.textContent).toContain('No reply yet')
   await click([...host.querySelectorAll('[data-testid="org-request-read"]')].pop()!)
   expect(whole()).toEqual(expect.arrayContaining(['Still at it: the tape is out.', 'One side is measured.']))
@@ -119,17 +118,17 @@ it('one that comes while he looks stands whole, and is in the line when the card
   await draw(waits())
   const more = waits([told(6, 1, 'Both sides are measured.')])
   await draw(more)
-  expect(folds()).toEqual(['Acknowledged \u00b7 1', '2 updates'])
+  expect(folds()).toEqual(['Acknowledged (1)', 'Acknowledged (2)'])
   expect(whole()).toContain('Both sides are measured.')
   await shut(); open()
   await draw(more)
-  expect(folds()).toEqual(['Acknowledged \u00b7 1', '3 updates'])
+  expect(folds()).toEqual(['Acknowledged (1)', 'Acknowledged (3)'])
 })
 
 it.each(['list', 'conversation'] as View[])('a first post the thread keeps no record of is a line where something else asks him: %s', async (view) => {
   await draw(posted([told(16, 90, 'The frost came early.'), reply(18, 50, 'The first bed is dug.', { kind: 'update', from: 'summary' })], view === 'list' ? 3 : 4), view)
   expect(whole()).toEqual(['The first bed is dug.'])
-  expect(folds()).toEqual(['2 updates'])
+  expect(folds()).toEqual(['Acknowledged (2)'])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(whole()).toContain(POST)
 })
@@ -142,20 +141,20 @@ it.each(['list', 'conversation'] as View[])('a first post with no record that he
 
 it('the line never turns into Acknowledged by an answer that comes: he pressed nothing', async () => {
   await draw(waits([], 10))
-  expect(folds()).toEqual(['Acknowledged \u00b7 1', '2 updates'])
+  expect(folds()).toEqual(['Acknowledged (1)', 'Acknowledged (2)'])
   await draw(waits([reply(7, 1, 'It is two feet deep.')], 10))
-  expect(folds()).toEqual(['Acknowledged \u00b7 1', '2 updates'])
+  expect(folds()).toEqual(['Acknowledged (1)', 'Acknowledged (2)'])
 })
 
 it('what he presses in a Request that waits on a decision stays as it is till the card is drawn anew', async () => {
   const t = (read: boolean) => { const d = decision() as { messages: Array<{ replies: Row[] }> } & Row; d.id = 'th-0a1b2c3d6e05'; const [m] = d.messages; return serve({ ...d, messages: [{ ...m, replies: m!.replies.map((r) => (r.name === 'A2' && !read ? { ...r, acted: undefined } : r)) }] }) }
   await draw(t(false))
-  expect([folds(), whole()]).toEqual([['Acknowledged \u00b7 1, 1 of yours'], ['The second bed is dug.']])
+  expect([folds(), whole()]).toEqual([['Acknowledged (2)'], ['The second bed is dug.']])
   await draw(t(true))
-  expect([folds(), whole()]).toEqual([['Acknowledged \u00b7 1, 1 of yours'], ['The second bed is dug.']])
+  expect([folds(), whole()]).toEqual([['Acknowledged (2)'], ['The second bed is dug.']])
   await shut(); open()
   await draw(t(true))
-  expect([folds(), whole()]).toEqual([['Acknowledged \u00b7 2, 1 of yours'], []])
+  expect([folds(), whole()]).toEqual([['Acknowledged (3)'], []])
 })
 
 it('a first post he has not read stands whole, and the server asks nothing of him for one with no record', async () => {
@@ -182,7 +181,7 @@ it.each((['list', 'conversation'] as View[]).flatMap((view) => ([['what he wrote
   const t = oldAnswer(view === 'list' ? 11 : 12, mark)
   expect((t.status5 as { boxes: Row }).boxes['tm-0a1b2c3d4f01'], 'the server says that message is over').toBe('acknowledged')
   await draw(t, view)
-  expect([folds(), whole()]).toEqual([['1 update, 1 of yours'], ['Two feet deep.']])
+  expect([folds(), whole()]).toEqual([['Acknowledged (2)'], ['Two feet deep.']])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(whole()).toContain('It drains by noon.')
 })
@@ -209,7 +208,7 @@ it.each([['nothing said to it', {}], ['words that only tell', { replies: [told(3
   const t = passedOver('replies' in middle ? 15 : 16, {}, middle)
   expect((t.status5 as { unanswered?: string[] }).unanswered).toEqual(['tm-0a1b2c3d4f03'])
   await draw(t)
-  expect(folds()).toEqual(['Requests 3 to 4'])
+  expect(folds()).toEqual(['Acknowledged (2)'])
   const said = () => text(requestRow('tm-0a1b2c3d4f02')!.querySelector('.org-request-title')!)
   expect(said()).toMatch(/^Request 2 Drain.*No reply yet$/)
   expect(text(requestRow('tm-0a1b2c3d4f01')!)).toMatch(/Acknowledged$/)
@@ -235,7 +234,7 @@ it('answered by the list the server keeps, that Request is in the line of the ot
   const t = passedOver(17, { state: 'answered' })
   expect((t.status5 as { unanswered?: string[] }).unanswered).toBeUndefined()
   await draw(t)
-  expect(folds()).toEqual(['Requests 1 to 4'])
+  expect(folds()).toEqual(['Acknowledged (4)'])
 })
 
 it('by conversation a question nobody answered is not one he is done with, and asks nothing of him', async () => {
@@ -268,13 +267,6 @@ it.each([
   expect((text(host).match(/No reply yet/g) ?? []).length).toBe(waiting.length)
 })
 
-it('a line counts what he did nothing on by itself', () => {
-  const none = { word: 'Acknowledged', none: true as const }
-  expect(runName([none])).toBe('1 update')
-  expect(runName([none, { word: 'Replied' }, none])).toBe('Replied \u00b7 1, 2 updates')
-  expect(runName([{ word: 'Replied' }, { word: 'Acknowledged' }, none])).toBe('Acknowledged \u00b7 2, 1 update')
-})
-
 it.each(['list', 'conversation'] as View[])('a decision he answered is in the one line of what he handled beside it, what he chose said at its end, none of his words, over the reply he has not read: %s', async (view) => {
   await draw(thread(view === 'list' ? 21 : 22, [
     his(1, 90, 'Dig both beds.', { asks: 'Both beds', replies: [
@@ -286,7 +278,7 @@ it.each(['list', 'conversation'] as View[])('a decision he answered is in the on
   ]), view)
   const line = host.querySelector('[data-testid="org-request-read"]')!
   // 2026-12-28, the user, over eight lines of his own replies at the end of such a line: "why so verbose".
-  expect([text(line).includes('a net over them'), folds(), whole()], text(host)).toEqual([false, ['Acknowledged \u00b7 3, 1 of yours'], ['They are sown.']])
+  expect([text(line).includes('a net over them'), folds(), whole()], text(host)).toEqual([false, ['Acknowledged (4)'], ['They are sown.']])
   await click(line)
   expect(whole()).toContain('They are sown.')
   expect(text(host)).toContain('Both beds are ready.')
@@ -314,13 +306,19 @@ describe.each(['list', 'conversation'] as View[])('what he is done with side by 
 
   it('three boxes in a row, then what he has not read: one line, and the words of his over that', async () => {
     await draw(thread(view === 'list' ? 31 : 41, [said(1, 90, [got(1, 80)]), said(2, 79, [got(2, 78), got(3, 77), got(4, 76)]), said(3, 75, [got(5, 70)]), said(4, 60, [got(6, 50, false)])]), view)
-    expect([key().length, folds(), stands()], text(host)).toEqual([1, ['Acknowledged \u00b7 5, 3 of yours'], ['Word 4', 'Said 6']])
+    expect([key().length, folds(), stands()], text(host)).toEqual([1, ['Acknowledged (8)'], ['Word 4', 'Said 6']])
     await click(key()[0]!)
     expect(stands()).toEqual(['Word 1', 'Said 1', 'Word 2', 'Said 2', 'Said 3', 'Said 4', 'Word 3', 'Said 5', 'Word 4', 'Said 6'])
   })
+  // 2026-12-29: in a Request with no title his first sentence stood between two such lines.
+  it('his first words go in the line in a Request with no title too', async () => {
+    const first = his(1, 90, 'Word 1 of mine.', { replies: [got(1, 80), got(2, 78), got(3, 50, false)] })
+    await draw(thread(view === 'list' ? 36 : 46, [first]), view)
+    expect([folds(), stands()], text(host)).toEqual([['Acknowledged (3)'], ['Said 3']])
+  })
   it('his words right under what he has not read stand', async () => {
     await draw(thread(view === 'list' ? 32 : 42, [said(1, 90, [got(1, 80, false)]), said(2, 70, [got(2, 60)])]), view)
-    expect([folds(), stands()], text(host)).toEqual([['Acknowledged \u00b7 1'], ['Word 1', 'Said 1', 'Word 2']])
+    expect([folds(), stands()], text(host)).toEqual([['Acknowledged (1)'], ['Word 1', 'Said 1', 'Word 2']])
   })
   it('what he says while he looks stands, and goes in the line with the next drawing', async () => {
     const n = view === 'list' ? 34 : 44, first = said(1, 90, [got(1, 80, false)]), more = said(2, 70, [got(2, 60)]), last = said(3, 1, [])

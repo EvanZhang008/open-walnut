@@ -10,7 +10,7 @@
  *     says so; the card's key counts the cards.
  *  2. One Acknowledge reads a card, its Undo gives it back, and nothing moves.
  *  3. What he is done with is one line in its place, never behind Load earlier: a press opens it where it stands, and
- *     Expand all opens every one. Two or more of them side by side are one line for all ("Requests 1 to 2"), each a line
+ *     Expand all opens every one. Two or more of them side by side are one line for all ("Acknowledged", "Requests 1 to 2" at its end), each a line
  *     of its own under it once he opens that. It folds when he comes back from elsewhere in Walnut, never at his press.
  *  4. One answer filed under two of his questions is said once and read once.
  *  6. The switch off: one box per message, as before.
@@ -462,7 +462,7 @@ for (const w of WIDTHS) {
     await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
     // The two he is done with are one line for both, and a press opens it where it stands.
     await expect(runLine(card)).toHaveCount(1)
-    await expect(runLine(card)).toHaveText(/^Requests 1 to 2\s*Acknowledged$/)
+    await expect(runLine(card)).toHaveText(/^Acknowledged\s*Requests 1 to 2$/)
     await expect(card.locator('[data-request]')).toHaveCount(1)
     const lineTop = () => runLine(card).evaluate((el) => el.getBoundingClientRect().top)
     const lineAt = await lineTop()
@@ -512,7 +512,7 @@ for (const w of WIDTHS) {
       // On a phone the page is drawn anew when he comes back to it.
       await openCard(page, w, threadId(w, OLD))
     }
-    await expect(runLine(card), 'all he is done with, one line').toHaveText(/^Requests 1 to 3\s*Acknowledged$/)
+    await expect(runLine(card), 'all he is done with, one line').toHaveText(/^Acknowledged\s*Requests 1 to 3$/)
     await expect(card.locator('[data-request]')).toHaveCount(0)
     await atRest(name)
     if (w > 700) expect(Math.abs((await name.boundingBox())!.y - nameTop), 'the line he looks at').toBeLessThan(2)
@@ -569,7 +569,7 @@ for (const w of WIDTHS) {
     const word = (card: Locator, n: number) => cardN(card, n).locator('.org-conversation-status')
     const card = await openCard(page, w, threadId(w, HEARD))
     // The four he is done with are one line; each stands in its place under it.
-    await expect(runLine(card)).toHaveText(/^Requests 1 to 4\s*Acknowledged$/)
+    await expect(runLine(card)).toHaveText(/^Acknowledged\s*Requests 1 to 4$/)
     await openRuns(card)
     // Done with or still at work, one line; the one to read, whole.
     expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6'])

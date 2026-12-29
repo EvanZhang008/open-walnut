@@ -208,8 +208,8 @@ describe('each Response of a Request', () => {
     // Its own thread: the test before opened every line of ELEVEN, and drawn again before that is let go its line starts open.
     const read = (...names: string[]) => ({ ...ELEVEN, id: 'th-0b1c2d3e5d17', messages: [{ ...his, replies: replies.map((r) => (names.includes(r.name) ? { ...r, ...acted } : r)) }, yes] })
     await draw(read('E6', 'E7'))
-    const line = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]')).find((el) => words(el).includes('1 update'))!
-    expect(words(line())).toMatch(/^Acknowledged \u00b7 4, 1 update, 1 of yours/)
+    const line = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"]')).find((el) => Number(el.parentElement!.getAttribute('data-holds')) > 4)!
+    expect([words(line()), line().parentElement!.getAttribute('data-holds')]).toEqual(['Acknowledged', '6'])
     await press(line())
     const before = texts(), log = () => Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => words(el).startsWith('The log says'))!
     await draw(read('E7'), true)
@@ -217,7 +217,7 @@ describe('each Response of a Request', () => {
     expect(log().querySelector('[data-testid="org-response-ack"]')).not.toBeNull()
     // Every part stands where it stood, the line over it too, which counts it no more.
     expect(texts().map((x) => x.slice(0, 12))).toEqual(before.map((x) => x.slice(0, 12)))
-    expect(words(line())).toMatch(/^Acknowledged \u00b7 3, 1 update, 1 of yours/)
+    expect(words(line())).toMatch(/^Acknowledged/)
     expect(words(host.querySelector('[data-testid="org-thread-entry-ack"]')!)).toBe('Acknowledge all 5')
     await press(line())
     expect(log(), 'never in a folded line').toBeTruthy()

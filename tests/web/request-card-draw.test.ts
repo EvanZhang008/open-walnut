@@ -140,7 +140,7 @@ describe('a thread of Requests', () => {
     // The last he said in the other two waits, so each stands whole.
     expect(all).toEqual(['3 whole', '4 whole', 'null whole'])
     const run = host.querySelector('[data-testid="org-request-fold"] button')!
-    expect(words(run)).toBe('Requests 1 to 2Acknowledged')
+    expect(words(run)).toBe('AcknowledgedRequests 1 to 2')
     await press(run)
     expect(words(request(1))).toBe('Request 1 Why does the heater stop at night?Acknowledged')
     expect(words(request(4))).toMatch(/^Request 4 Should we fit a bigger switch\?.*No reply yet/)
@@ -192,7 +192,7 @@ describe('a thread of Requests', () => {
   it('inside an open Request the messages he handled are one line, and a press shows them', async () => {
     await draw(ROWS.mixed!)
     const fold = request(3).querySelector('[data-testid="org-request-fold"]')!
-    expect(words(fold)).toMatch(/^Acknowledged \u00b7 1, 1 of yours(yesterday )?\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M$/)
+    expect(words(fold)).toBe('Acknowledged')
     expect(request(3).textContent).not.toContain('9 degrees')
     await press(fold.querySelector('button')!)
     expect(request(3).textContent).toContain('9 degrees')

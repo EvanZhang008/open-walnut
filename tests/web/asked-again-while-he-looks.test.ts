@@ -99,28 +99,27 @@ it.each(SURFACES)('the same question with another explanation while he looks: %s
 })
 
 const openLines = async () => { for (const b of [...host.querySelectorAll('[data-testid="org-request-read"]')] as Loose[]) if (b.getAttribute('aria-expanded') !== 'true') { await act(async () => { b.dispatchEvent(new (window as Loose).Event('click', { bubbles: true })) }); await act(async () => { await new Promise((r) => { setTimeout(r, 20) }) }) } }
-const lines = (): string[] => [...host.querySelectorAll('[data-testid="org-request-read"] .org-request-fold-name')].map((x: Loose) => x.textContent!.trim())
+const lines = (): string[] => [...host.querySelectorAll('[data-testid="org-request-fold"]')].map((x: Loose) => `${x.querySelector('[data-testid="org-request-read"] .wn-disclosure-label').textContent.trim()} (${x.getAttribute('data-holds')})`)
 const anewPage = async () => { await act(async () => { root!.unmount() }); await new Promise((r) => { setTimeout(r, 0) }); root = createRoot(host) }
 
-it('the line of replaced words counts updates, never says he acknowledged them, folded or open', async () => {
+it('the line of replaced words says what every folded line says, and opens to each once', async () => {
   const card = SURFACES[0]![2]
   await draw(card(served(anew(made(), NEW, 5), NEW)))
-  expect(lines()).toEqual(['1 update'])
+  expect(lines()).toEqual(['Acknowledged (1)'])
   await openLines()
   expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([1, 1])
-  expect(host.textContent).not.toContain('Acknowledged')
   await anewPage()
   // One he pressed Acknowledge on himself says so.
   const t = anew(made(), NEW, 5), read = { ...t, opener: { ...t.opener, replies: t.opener.replies.map((r: Loose) => (r.stoodUnder ? { ...r, acted: { at: at(2), how: 'ack' } } : r)) } }
   await draw(card(served(read, NEW)))
-  expect(lines()).toEqual(['Acknowledged \u00b7 1'])
+  expect(lines()).toEqual(['Acknowledged (1)'])
 })
 
 it('words that stand again, reported A, B, A, B: opened, each stands once', async () => {
   let t = made()
   for (const [k, w] of [NEW, FIRST, NEW].entries()) t = anew(t, w, 9 - k)
   await draw(SURFACES[0]![2](served(t, NEW)))
-  expect(lines()).toEqual(['1 update'])
+  expect(lines()).toEqual(['Acknowledged (1)'])
   await openLines()
   expect([times('Oak lasts twice'), times('no oak before Monday')], host.textContent!).toEqual([1, 1])
 })

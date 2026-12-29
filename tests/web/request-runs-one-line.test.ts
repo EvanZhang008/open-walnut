@@ -24,9 +24,8 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
-const { requestsName, runName } = await import('../../web/src/components/org/request-folds')
+const { requestsName } = await import('../../web/src/components/org/request-folds')
 const { noteCleared, noteReleased } = await import('../../web/src/components/org/ack-stay-release')
-const { spanOf } = await import('../../web/src/components/org/RequestCard')
 const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { writeDraft } = await import('../../web/src/utils/drafts')
 const { firstDrawn, foldsOf } = await import('../../web/src/components/org/drawn-open')
@@ -84,7 +83,8 @@ async function draw(t: object): Promise<void> {
   Object.assign(flags, Object.fromEntries(ON.map((k) => [k, true])))
   await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [], state: { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} } as never, onFollowUp: () => {}, name: 'Garden', now: NOW, snoozed: false, owner: undefined, foldable: false, inList: true } as never))) })
 }
-const lines = () => [...host.querySelectorAll('[data-testid="org-request-read"]')].map((x) => x.textContent!.trim())
+/** Each line, and how many stand behind it. */
+const lines = () => [...host.querySelectorAll('[data-testid="org-request-read"]')].map((x) => `${x.textContent!.trim()} (${x.parentElement!.getAttribute('data-holds')})`)
 const entries = () => [...host.querySelectorAll('[data-testid="org-thread-entry"]')]
 const click = (el: Element) => act(async () => { el.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
 
@@ -107,18 +107,15 @@ const line = () => host.querySelector('[data-testid="org-request-read"]')!
 const card = (n: number) => host.querySelector(`[data-request="tm-0a1b2c3d4f0${n - 1}"]`)!
 
 it('names a run of them, whatever their numbers', () => {
-  expect(requestsName([1, 2, 3], 0)).toBe('Requests 1 to 3')
-  expect(requestsName([1, 2, 5], 1)).toBe('3 requests and 1 update')
-  expect(requestsName([4], 2)).toBe('Request 4 and 2 updates')
-  expect(requestsName([], 2)).toBe('2 updates')
-  expect(requestsName([], 0, 1)).toBe('1 message')
-  expect(requestsName([2, 3], 0, 2)).toBe('Requests 2 to 3 and 2 messages')
-  expect(requestsName([1], 1, 1)).toBe('Request 1, 1 message and 1 update')
+  expect(requestsName([1, 2, 3])).toBe('Requests 1 to 3')
+  expect(requestsName([1, 2, 5])).toBe('3 requests')
+  expect(requestsName([4])).toBe('Request 4')
+  expect(requestsName([])).toBe('')
 })
 
 it('ten he is done with are one line, the one he has not read stands open under it, and Expand all opens every one', async () => {
   await draw(row(11))
-  expect(lines()).toEqual(['Requests 1 to 10Acknowledged'])
+  expect(lines()).toEqual(['AcknowledgedRequests 1 to 10 (10)'])
   expect(entries().length, host.textContent!).toBe(1)
   expect(host.textContent).toContain('Bed 11 is planted.')
   await click(host.querySelector('[data-testid="org-request-all"]')!)
@@ -131,7 +128,7 @@ it('one he asked again in and got no answer stands on its own line, which says s
   t.messages = t.messages.map((m, i) => ({ ...m, readAt: at(3), replies: [reply(String(i + 1), 100 - i * 5 - 1, `Bed ${i + 1} is planted.`, ACK(3))] }))
   t.messages.push({ id: 'tm-0a1b2c3d4fff', at: at(4), text: 'And who waters bed 3?', asks: 'Bed 3 planted', sameAs: 'tm-0a1b2c3d4f02', req: 3, round: 'A', via: 'chat', by: 'human' })
   await draw({ ...t, state: 'working', status5: status5Of({ ...t, state: 'working' } as never, NOW) })
-  expect(lines()).toEqual(['3 requestsAcknowledged', expect.stringMatching(/^Acknowledged \u00b7 1, 1 of yours/)])
+  expect(lines()).toEqual(['Acknowledged3 requests (3)', 'Acknowledged (2)'])
   // It was asked last, so it stands after them, by itself, and what he asked is in sight: over it, what he is through with is a line.
   expect(entries().map((x) => x.textContent!.replace(/\s+/g, ' '))).toEqual([expect.stringMatching(/^Request 3 Bed 3 planted.*And who waters bed 3\?.*No reply yet/)])
 })
@@ -145,19 +142,19 @@ it('his "ok, thanks" after the answer to what he asked again asks nothing: the R
   const status5 = status5Of({ ...t, state: 'answered' } as never, NOW)
   expect(status5.unanswered).toBeUndefined()
   await draw({ ...t, state: 'answered', status5 })
-  expect(lines()).toEqual(['4 requestsAcknowledged'])
+  expect(lines()).toEqual(['Acknowledged4 requests (4)'])
 })
 
 it('the first post is a Request in that line too, and drawn as the others are', async () => {
   await draw(row(4, { loose: true }))
-  expect(lines()).toEqual(['Requests 1 to 4Acknowledged'])
+  expect(lines()).toEqual(['AcknowledgedRequests 1 to 4 (4)'])
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   expect(entries().every((x) => x.classList.contains('is-request')), host.innerHTML.slice(0, 3000)).toBe(true)
 })
 
 it('words with no title are drawn in the same box with no number, count for no Request, and keep that box when the title comes', async () => {
   await draw(row(4, { untitled: 4 }))
-  expect(lines()).toEqual(['3 messagesAcknowledged'])
+  expect(lines()).toEqual(['Acknowledged (3)'])
   expect(host.textContent).not.toMatch(/Request \d/)
   await click(host.querySelector('[data-testid="org-request-read"]')!)
   const order = () => [...host.querySelectorAll('[data-request]')].map((x) => x.getAttribute('data-request'))
@@ -241,7 +238,7 @@ it('words he types in a Request inside the open line keep their field, and close
   await act(async () => { writeDraft(boxReplyDraftKey('th-0a1b2c3d4f08', card(2).getAttribute('data-entry')!), 'Water it please') })
   await draw(row(5))
   expect(card(2).querySelector('textarea') === field).toBe(true)
-  expect(lines()).toEqual(['Requests 1 to 4Collapse'])
+  expect(lines()).toEqual(['AcknowledgedCollapse (4)'])
   await click(line())
   expect(card(2).querySelector('textarea') === field, 'shut, the line lets go of the words he did not send').toBe(true)
 })
@@ -268,7 +265,7 @@ it('a Request with nothing left for him but its open decision says Needs you, ne
     t.status5 = status5Of(t as never, NOW)
     await draw(t)
     // Whether he acknowledged what came before the question or nothing did: the Request stands, and what he handled in it is a line there.
-    expect(lines(), String(before.length)).toEqual(['Requests 1 to 2Acknowledged', ...before.map(() => expect.stringMatching(/^Acknowledged \u00b7 1/))])
+    expect(lines(), String(before.length)).toEqual(['AcknowledgedRequests 1 to 2 (2)', ...before.map(() => 'Acknowledged (2)')])
     expect([card(3).hasAttribute('data-folded'), card(3).hasAttribute('data-grey')]).toEqual([false, false])
     const name = card(3).querySelector('.org-request-title')!.textContent!
     expect(name).toContain('Needs you')
@@ -428,7 +425,7 @@ it('in a Request that still has one for him, his presses fold nothing, and his H
     t.status5 = status5Of(t as never, NOW)
     return t
   }
-  const folds = () => [...host.querySelectorAll('[data-testid="org-request-read"]')].map((x) => x.textContent!.trim())
+  const folds = lines
   await draw(some(0))
   expect(host.querySelectorAll('[data-testid="org-response-ack"]').length, host.textContent!).toBe(3)
   await draw(some(2))
@@ -441,20 +438,13 @@ it('in a Request that still has one for him, his presses fold nothing, and his H
   // Whatever name his presses were made by: here the card's own words (2026-12-26: by the message's name alone, one of them stayed open).
   noteCleared(['th-0a1b2c3d4f77'], [], [['th-0a1b2c3d4f77', 'description']])
   await draw(some(2))
-  expect(folds()).toEqual([expect.stringMatching(/^Acknowledged \u00b7 2/)])
+  expect(folds()).toEqual(['Acknowledged (3)'])
   expect(host.textContent).not.toContain('Row one is in.')
   expect(host.textContent).toContain('Row three is in.')
   expect(host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]').length).toBe(1)
 })
 
-it('the times of a line of messages say a day they share once', () => {
-  expect(spanOf('yesterday 1:32 PM', 'yesterday 1:52 PM')).toBe('yesterday 1:32 PM to 1:52 PM')
-  expect(spanOf('yesterday 1:32 PM', '9:05 AM')).toBe('yesterday 1:32 PM to 9:05 AM')
-  expect(spanOf('9:05 AM', '9:05 AM')).toBe('9:05 AM')
-})
-
 it('what he chose is said by the line it folds to, among messages he only acknowledged and among other Requests', async () => {
-  expect(runName([{ word: 'Acknowledged' }, { word: 'Replied' }])).toBe('Acknowledged \u00b7 2')
   const picked = { how: 'choice', at: at(4), pick: { label: 'On Monday' } }
   const ask = (acted: object) => ({ ...reply('7', 30, 'When should I dig?', acted), kind: 'ask', from: 'ask', ask: 'When should I dig?', askId: 'ask-7', options: ['On Monday', 'On Friday'] })
   const made = (last: object[]) => {
@@ -466,9 +456,9 @@ it('what he chose is said by the line it folds to, among messages he only acknow
     return t
   }
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked)]))
-  expect(lines()).toEqual(['Requests 1 to 3Replied (Chose On Monday), Acknowledged'])
+  expect(lines()).toEqual(['AcknowledgedReplied (Chose On Monday) (3)'])
   await draw(made([reply('6', 35, 'The spade is back.', ACK(3)), ask(picked), reply('8', 2, 'It is dug.')]))
-  expect(lines()).toEqual(['Requests 1 to 2Acknowledged', 'Acknowledged \u00b7 2, 1 of yoursChose On Monday'])
+  expect(lines()).toEqual(['AcknowledgedRequests 1 to 2 (2)', 'AcknowledgedChose On Monday (3)'])
 })
 
 // 2026-12-26: he wrote on while a question was open, the agent was at work on that, and the question was nowhere on the card
@@ -570,7 +560,7 @@ it('words that only tell how the work goes are no answer: beside them, live or l
   const asked = said.find((x) => !x.includes('The spade is back.'))!
   expect(asked.match(/No reply yet/g)).toHaveLength(1)
   // What he asked is in sight and says so; what he is through with over it is a line, and the words that only tell are a press away.
-  expect(asked).toMatch(/Acknowledged \u00b7 1, 1 of yours.*and how deep is it.*No reply yet.*1 update/)
+  expect(asked).toMatch(/Acknowledged.*and how deep is it.*No reply yet.*Acknowledged/)
   await click([...entries().find((x) => !x.textContent!.includes('The spade is back.'))!.querySelectorAll('[data-testid="org-request-read"]')].pop()!)
   expect(entries().map((x) => x.textContent!).join('\n')).toContain(words)
 })

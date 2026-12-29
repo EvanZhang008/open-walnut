@@ -93,7 +93,7 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   if (view === 'list') {
     // Its Request stands while the decision waits; what he read in it is a line.
     await expect(pick.locator('[data-request].is-line')).toHaveCount(0)
-    await expect(pick.getByTestId('org-request-read')).toContainText('Acknowledged \u00b7 1')
+    await expect(pick.getByTestId('org-request-read')).toContainText('Acknowledged')
     await expect(pick.locator('.org-thread-head')).toContainText('Needs you')
   }
 

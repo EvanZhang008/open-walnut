@@ -16,14 +16,13 @@ export interface SaidAt { id: string; his: boolean; /** Nothing answered this se
  * Which sentences of his are put away with what he is done with (2026-12-28, the user: "only when what is right over or under it is
  * not acknowledged does it show"): all but the one right by something in sight, which is what that is about. As the card first drew
  * them, so nothing he looks at folds under his eyes; the next drawing makes it anew, as for the answers. Never one that waits for its
- * answer, nor the first of a Request with no title (`titled`), which it is known by, nor what he just said here. Pure but for that record.
+ * answer, nor what he just said here. The first of a Request with no title is no other (2026-12-29: it stood alone between two folded lines). Pure but for that record.
  */
-export function useSaidAway(all: readonly SaidAt[], holds: boolean, titled: boolean): (id: string) => boolean {
+export function useSaidAway(all: readonly SaidAt[], holds: boolean): (id: string) => boolean {
   const line = useInLine(), shows = (x: SaidAt | undefined): boolean => !!x && !x.his && !x.away;
-  const first = titled ? undefined : all.find((x) => x.his);
   all.forEach((x, i) => {
     if (!x.his) return;
-    const goes = holds && !x.waits && x !== first && !shows(all[i - 1]) && !shows(all[i + 1]);
+    const goes = holds && !x.waits && !shows(all[i - 1]) && !shows(all[i + 1]);
     if (!line.has(x.id)) line.set(x.id, goes && !(line.drawn && i === all.length - 1));
     // What stands beside it changed since: the next drawing is another one.
     if (line.get(x.id) !== goes) line.held.open = true;
