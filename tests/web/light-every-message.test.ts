@@ -110,6 +110,8 @@ const OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], ASK = 'La
 const asks = (n: number, min: number, more: Raw = {}) => reply(n, min, WHY, { kind: 'ask', from: 'ask', ask: ASK, askId: 'wood', options: OPTS.map((o) => o.label), choices: OPTS, ...more })
 const DECIDES = { state: 'needs', ask: ASK, askId: 'wood', needsAt: at(20), options: OPTS, reply: WHY, replyAt: at(20) }
 const post = (more: Raw = {}): Raw => ({ id: 'rp-0000000000f1', text: 'The beds are dug.', at: at(300), from: 'node', by: BY, req: 9, round: 'A', replies: [{ name: 'A1', at: at(300), filedAt: at(300), kind: 'update', text: 'The beds are dug.', from: 'opener' }], ...more })
+/** The agent's first words, and the decision it raised under them. */
+const raised = (copy: Raw = {}): Raw => { const own = post(); return { ...own, replies: [{ ...own.replies[0], ...copy }, asks(2, 20)] } }
 
 const EARLIER = '**Earlier on this card:**' // as the store writes it (core/org/thread-reply-view.ts EARLIER_LABEL)
 /** `n` paragraphs of about a hundred characters, found by `name`. */
@@ -145,6 +147,9 @@ const SHAPES: Record<string, { t: () => Raw; old?: true }> = {
   'an Update of the agent, no question of his': { t: () => card({ opener: post() }) },
   'an Update beside a Request': { t: () => card({ opener: post(), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
   'an Update beside a Request with a decision': { t: () => card({ ...DECIDES, opener: post(), messages: [his(1, 100, 'Which wood?', [asks(1, 20)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.')])] }) },
+  'a decision the agent raised, under its first words': { t: () => card({ ...DECIDES, opener: raised() }) },
+  'the same, those words read': { t: () => card({ ...DECIDES, opener: raised(READ) }) },
+  'the same, beside a Request of his': { t: () => card({ ...DECIDES, opener: raised(READ), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
   'a long opening of the agent, and two long answers under it': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, PARA('first', 8)), reply(2, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
   'the same, the opening one of its replies': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [{ name: 'A1', at: at(200), filedAt: at(200), kind: 'update', from: 'opener', text: PARA('opening', 26), ...READ }, reply(2, 90, PARA('first', 8)), reply(3, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
   'the same, the first answer with older words at its end': { t: () => card({ opener: post({ text: PARA('opening', 26), at: at(200), replies: [reply(1, 90, `${PARA('first', 5)}\n\n${EARLIER} ${PARA('older', 3)}`), reply(2, 60, PARA('second', 23))] }), reply: PARA('second', 23), replyAt: at(60) }) },
@@ -290,6 +295,23 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
       await draw({ ...t })
       const hidden = forHim(t).filter((r) => !says(r.text)).map((r) => `${r.status}: ${r.text}`)
       expect(hidden, `${light ? 'on again' : 'off'}: not drawn\n${words(host)}`).toEqual([])
+    }
+  })
+})
+
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, the first post', (v) => {
+  afterEach(() => { flags.threads_light_card = true })
+  const READ_LINE = '[data-testid="org-request-read"]:not([aria-expanded="true"])'
+  it.each(Object.keys(SHAPES).filter((x) => /the agent raised|the same, those words read|the same, beside a Request of his|an Update/.test(x)))('%s: its words, and all kept under it, stand once in both looks, what he read in a line that opens', async (name) => {
+    for (const light of [true, false]) {
+      flags.threads_light_card = light
+      const t = await show(v, name), all = [...new Set([t.opener.text, ...t.opener.replies.map((r: Raw) => r.text)])] as string[]
+      const unread = all.filter((x) => !t.opener.replies.some((r: Raw) => r.text === x && r.acted))
+      const times = (of: string[]) => of.map((x) => `${says(x)}: ${x}`), once = (of: string[]) => of.map((x) => `1: ${x}`), look = light ? 'the lighter card' : "today's card"
+      expect(times(unread), `${look}\n${words(host)}`).toEqual(once(unread))
+      await openAll()
+      for (let key = host.querySelector(READ_LINE); key; key = host.querySelector(READ_LINE)) await press(key)
+      expect(times(all), `${look}, all open\n${words(host)}`).toEqual(once(all))
     }
   })
 })
