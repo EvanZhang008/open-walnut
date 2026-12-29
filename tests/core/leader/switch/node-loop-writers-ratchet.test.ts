@@ -49,6 +49,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/org/thread-one-shape-run.ts': [['short', 'leaveOut: looks for the cards a run is to leave out, reads only, asked before each node'], ['short', 'takeOneShapeBack: looks for messages missing on their node on every other one, reads only, asked before each node']],
   'src/core/org/thread-one-shape-counts.ts': [
     ['short', 'cardsOf: a hash of each card of the few nodes a run in counts alone was given, reads only'],
+    ['short', 'byWordsOf: counts his messages on the few nodes a run in counts alone was given, reads only'],
     ['short', 'tasksNamed: the names it was given, trimmed, in memory'],
     ['short', 'tasksNamed: each looked up in the list of nodes, in memory'],
     ['short', 'stepsBack: its way back, node after node, each asked of takeOneShapeBack, which stops at a stop; what is left the next call takes back (under-way.json)'],

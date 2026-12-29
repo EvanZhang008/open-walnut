@@ -114,7 +114,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const was = await everything(), { dry, wrote } = await both(), is = await everything()
     expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 62, unreadable: 0 } })
     for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time', 'message_ids']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
-    expect(wrote.body).toEqual({ ...dry.body, dry_run: false, at: expect.any(String), written_on: 0 })
+    const { by_words: _now, ...told } = dry.body
+    expect(wrote.body).toEqual({ ...told, dry_run: false, at: expect.any(String), written_on: 0 })
     expect([is[OTHER], is[A] === was[A]]).toEqual([was[OTHER], false])
     expect(is[A]).not.toEqual(was[A])
     expect((await call('GET')).body).toEqual({ running: false, report: wrote.body })
@@ -133,6 +134,21 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, read_by_time: { made: 0, threads: 0 }, message_ids: { made: 0 } })
     expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })
     expect(await everything()).toEqual(was)
+    onlyCounts()
+  })
+
+  it('says of the tasks named how many of his messages only their plain words settle, and how many of them on open cards', async () => {
+    const dir = path.join(WALNUT_HOME, 'org', 'threads'), his = (n: number, text: string, more: Raw = {}): Raw => ({ id: tm(9000 + n), at: at(n), text, via: 'chat', n, req: n, round: String.fromCharCode(64 + n), ...more })
+    const mine = (n: number, messages: Raw[], more: Raw = {}): Raw => ({ id: th(900 + n), title: 'Quinces', state: 'answered', by: 'agent', createdAt: at(0), updatedAt: at(60), messages, opened: { by: 'node', at: at(0) }, ...more })
+    const cards = [
+      mine(1, [his(1, 'ok, thanks'), his(2, 'ok, thanks', { act: true }), his(3, 'ok, thanks', { asksNothing: true }), his(4, 'And the medlar?')]),
+      mine(2, [his(5, 'ok, thanks')], { closed: { at: at(50), by: 'human', how: 'acked' } }),
+    ]
+    closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true }); _resetThreadsBackendForTesting(onDb)
+    for (const n of [B, OTHER]) await fsp.writeFile(path.join(dir, `${n}.json`), JSON.stringify({ version: 1, taskId: n, threads: cards }))
+    expect(await useThreadsDb()).toBe(onDb)
+    logged.length = said.length = 0
+    expect((await counts({ dry_run: true }, [B])).body).toMatchObject({ ok: true, by_words: { count: 2, open: 1 } })
     onlyCounts()
   })
 
@@ -195,7 +211,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const dry = await counts({ dry_run: true })
     let is: Raw | undefined
     _atNodeWriteForTesting(async (side, node) => { if (side === 'before' && node === B) { await act(); is = (await stored(A)).find((t) => t.id === th(n)) } })
-    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ ...dry.body, dry_run: false, at: expect.any(String), written_on: 1 })
+    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ ...dry.body, by_words: undefined, dry_run: false, at: expect.any(String), written_on: 1 })
     expect((await stored(A)).find((t) => t.id === th(n))).toEqual(is)
     onlyCounts()
   })
