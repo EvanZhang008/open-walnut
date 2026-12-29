@@ -16,7 +16,7 @@ import type { ThreadConversations } from './conversation-status';
 import { withUnreadInView } from './request-unread-in-view';
 import { lastAsked, withHisWords } from './request-reactions';
 import { withUnnamed } from './request-unnamed';
-import { withMoreAnswers, without } from './request-more-answers';
+import { lessEmptyPost, withMoreAnswers, without, withPost } from './request-more-answers';
 import { ownPart, requestHeads, storedAlone, storedOwn, withOwnAnswers, withStoredReplies, withUpdatesUnder } from './request-runs';
 import { asStored, ofTwoTurns } from './request-stored-words';
 import { withAnsweredAt } from './request-answered-at';
@@ -98,14 +98,15 @@ export function oneAnswerOnce<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t
  * Words that name none of his messages are on none of them: each is a box of its own (request-unnamed.ts). Last, the older words a reply carries that none of these drew (request-older-words.ts), and where on the card the answer of each message that has none under it stands (request-answered-at.ts).
  */
 export function requestBoxes(drawn: CardBoxes<OrgThreadMessage>, t: OrgThread, conv: ThreadConversations | null = null): CardBoxes<OrgThreadMessage> {
-  const { boxes: stands, kept, whole } = asStored(drawn, t), boxes = withAnsweredAtHome(stands, t);
+  const { boxes: stands, kept, whole } = asStored(drawn, t), boxes = withPost(withAnsweredAtHome(stands, t), t);
   const stored = storedOwn(!!boxes.decision);
   const alone = storedAlone(!!boxes.decision, true);
   const said = new Set(boxes.open.map((b) => flat(b.text ?? '')));
   const filled: typeof stored = (m) => { const r = stored(m) ?? alone(m); return r?.atWork && said.has(flat(r.text)) ? undefined : r; };
   const heads = requestHeads(t);
   const out = withAnswersInPlace(withAnsweredAt(withOlderWords(withLastWordOnce(waitingAsServed(withHisWords(withUnreadInView(withUnnamed(withoutPicks(withQuestionAtHome(withDecidedQuestions(oneAnswerOnce(withMoreAnswers(withStoredReplies(withUpdatesUnder(withOwnAnswers(boxes, kept, stored, heads), kept, { stored, requests: true, news: true }), kept, filled), kept, stored), t), t), t), t), whole), t, conv)), t), t), t), t), heads, t);
-  return out.decision ? { ...out, asRequests: true } : out;
+  const all = lessEmptyPost(out);
+  return all.decision ? { ...all, asRequests: true } : all;
 }
 
 /** Whether the last of his words in a box, with nothing under them, is on the server's one list of what nobody answered (thread-status5.ts Status5.unanswered). Pure. */

@@ -103,10 +103,10 @@ export function decisionMessage(t: DecisionShape & { messages?: readonly unknown
   const own = questionMessage(x, x.askId, x.ask);
   return (a && !(own && own.reply.at > a.at) ? decisionsSaid(x).find(({ reply: r }) => r.name === a.name && r.at === a.at && r.askId === a.askId) : own) ?? null;
 }
-/** When what `t` asks him now was put: its own time once it was put otherwise while he was waited on (`needsAt` keeps since when that is). Pure. */
-export function questionAt(t: DecisionShape & { messages?: readonly unknown[] }): string | undefined {
+/** When what `t` asks him now was put: its own time once it was put otherwise while he was waited on (`needsAt` keeps since when that is). A letter's or a Board choice's card was opened with it and keeps no other time of it. Pure. */
+export function questionAt(t: DecisionShape & { messages?: readonly unknown[]; opener?: unknown }): string | undefined {
   const own = decisionMessage(t)?.reply.at;
-  return own && own > (t.needsAt ?? '') ? own : t.needsAt;
+  return own && own > (t.needsAt ?? '') ? own : t.needsAt ?? (t.letter || t.choice ? (t.opener as { at?: string } | undefined)?.at : undefined);
 }
 /**
  * When its task's report said something else under what `t` asks him than it was asked with (report-said.ts); none: it did not.
@@ -199,7 +199,7 @@ export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described
   const entry = decisionEntryOf(card.entries ?? [], words);
   const says = entry?.text ?? words ?? '';
   if (one && eachMessageRead() && !(says && (standsIn(one.text, says) || standsIn(says, one.text)))) return { entry: null, words: one.text.trim(), own: { at: one.reply.at } };
-  if (!one && eachMessageRead() && entry?.kind !== 'opener' && anothersWords(t, says, t.ask, t.needsAt)) return { entry: null, words: undefined, own: { at: t.needsAt ?? '' } };
+  if (!one && eachMessageRead() && entry?.kind !== 'opener' && anothersWords(t, says, t.ask, questionAt(t))) return { entry: null, words: undefined, own: { at: questionAt(t) ?? '' } };
   return { entry, words };
 }
 

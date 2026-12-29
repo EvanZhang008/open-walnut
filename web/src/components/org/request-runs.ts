@@ -92,11 +92,9 @@ export function runsOf<X extends { b: { key: string } }>(line: readonly X[], run
   return [...at.values()];
 }
 
-/** When a run stands on the card's time line: its question's asking, else when its words came. Pure. */
-function runAt<X extends { b: { kind?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string {
-  const { b } = run[0]!;
-  return b.kind === 'decision' ? b.at : b.messages[0]?.at ?? b.asked ?? b.at;
-}
+/** When a run stands on the card's time line: its question's asking, else when its words came; a decision put before that, when that was. Pure. */
+const runAt = <X extends { b: { kind?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string =>
+  [...run.filter(({ b }) => b.kind !== 'decision').slice(0, 1).map(({ b }) => b.messages[0]?.at ?? b.asked ?? b.at), ...run.flatMap(({ b }) => (b.kind === 'decision' ? [b.at] : []))].reduce((a, b) => (b < a ? b : a));
 
 /**
  * A card's runs in the order they read, "Request 1" before "Request 2": a Request by when it was first asked, words of the

@@ -250,12 +250,15 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const puts = !fold && (!alone || unread.length > 0 || open || asking);
   const { folded, apart } = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), owes, hasOwn);
   const waiting = new Map(all.flatMap((x) => { const m = apart(x) && isThrough(x) ? given(x) : null; return m && hasPlace(m) ? [[m.id, m] as const] : []; }));
-  const under = (x: Piece): OrgThreadMessage | null => { const m = given(x); return m && !waiting.has(m.id) ? m : null; };
+  // So does his answer to one after which something else was said before it: under the decision it would stand over that (2026-12-29).
+  const times = [...run.flatMap(({ b }) => b.messages.map((m) => m.at)), ...all.map((x) => x.p.at), ...(inside ?? []).map((d) => d.at)];
+  const between = new Map(all.flatMap((x) => { const m = given(x); return m && hasPlace(m) && !waiting.has(m.id) && times.some((at) => at > x.p.at && at < m.at) ? [[m.id, m] as const] : []; }));
+  const under = (x: Piece): OrgThreadMessage | null => { const m = given(x); return m && !waiting.has(m.id) && !between.has(m.id) ? m : null; };
   const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && (!folded(x) || (apart(x) && !owes(x))) && !!x.p.text?.trim());
   useStandsDone(!!doneHere || doneIn);
   const answer = (x: Piece): ReactNode => { const m = under(x); return m ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
-  const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || waiting.has(m.id) || (!saidThere(m) && !b.inDecision?.includes(m.id));
+  const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || waiting.has(m.id) || between.has(m.id) || (!saidThere(m) && !b.inDecision?.includes(m.id));
   const drawnHere = (m: OrgThreadMessage): boolean => !run.some(({ b }) => saidWith(b).includes(m)) || run.some(({ b }) => b.messages.includes(m) && inTimeHere(b, m)) || all.some((x) => under(x)?.id === m.id);
   const empty = ({ b, items }: Seg): boolean => items.every((x) => 'm' in x && !inTimeHere(b, x.m));
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
@@ -318,7 +321,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The other look: what he is done with side by side is one line, whichever boxes it came in (2026-12-28, the user, over three such lines in a row: "this is unnecessary").
   const [, turned] = useReducer((n: number) => n + 1, 0), isOpen = useLineOpen();
   const runs = light ? [] : handledRuns(placed.flatMap((g): Entry[] => ('node' in g ? [{ key: g.key, node: g.node }] : g.items.flatMap((x): Entry[] => ('m' in x ? (inTimeHere(g.b, x.m) ? [{ key: x.m.id, g, m: x.m }] : []) : x.pieces.map((y) => ({ key: y.key, g, x: y })))))), t.id, (e, line) => (e.m ? saidAway(e.m.id) : !!e.x && folded(e.x) && (isThrough(e.x) || isOpen(line))));
-  const saidHere = (g: Seg, m: OrgThreadMessage): ReactNode => (sentAs(m) ? <SentHere key={m.id} s={sentAs(m)!} m={m} {...said} /> : <RequestAsked key={m.id} bubbles={[waiting.get(m.id) ?? m]} heads={heads} shown={waiting.has(m.id) ? heads.get(m.id)?.id : h.id} t={t} now={now} onShow={beside ? (y) => onShow(y, g.b) : null} />);
+  const saidHere = (g: Seg, m: OrgThreadMessage): ReactNode => (sentAs(m) ? <SentHere key={m.id} s={sentAs(m)!} m={m} {...said} /> : <RequestAsked key={m.id} bubbles={[waiting.get(m.id) ?? between.get(m.id) ?? m]} heads={heads} shown={waiting.has(m.id) || between.has(m.id) ? heads.get(m.id)?.id : h.id} t={t} now={now} onShow={beside ? (y) => onShow(y, g.b) : null} />);
   const answersHere = (g: Seg, pieces: readonly Piece[], key = pieces[0]!.key): ReactNode => <Responses key={key} b={g.b} at={answeredAtWords(g.b, t, heads, h.id, now)?.words} pieces={pieces} light={lightAnswer} answer={answer} t={t} now={now} tasks={tasks} words={words} title={h.title} leave={leave} read={readAs} menus={all.length > 1} only={(y) => (inRow(y) ? ackKey : null)} apart={left.length > 0} to={to} onGave={answers.onGave} />;
   const part = (g: Seg, key: string, children: ReactNode, last = g.last): ReactElement => <Asked key={key} b={g.b} earlier={g.earlier} last={last} t={t} state={state} read={!light && (open || asking) && greyed(g.b)}>{children}</Asked>;
   // A box's newest words are in its last part alone, whichever line that is in.
@@ -410,8 +413,8 @@ interface Seg { key: string; b: Box; earlier: boolean; last: boolean; items: Ite
 
 /**
  * A Request is one conversation, his words and the answers by their time alone (2026-12-24, the user: "I ask 1, 2, 3, answer
- * 1, 2, ask 4, answer 3: they are just sorted by time"), never an answer under the words it is for. His first words name the
- * Request, so they stand first; what is still being written stands last. In runs of one box, whose part each stays. Under words nothing answered
+ * 1, 2, ask 4, answer 3: they are just sorted by time"), never an answer under the words it is for. Nothing
+ * stands out of its time (2026-12-29, of a decision asked before his words); what is still being written stands last. In runs of one box, whose part each stays. Under words nothing answered
  * there is no row (whether one waits is said beside its time, RequestAsked), only where the answer is when it is elsewhere on the card (`placed`; 2026-12-26: 12 of his said "No reply of its own"). Pure.
  */
 function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: ReadonlyArray<readonly Piece[]>, placed: (b: Box) => string | undefined, asks: readonly string[] = []): Seg[] {
@@ -421,9 +424,6 @@ function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: Readonl
     ...b.messages.map((m) => ({ at: m.at, b, earlier, m })),
     ...parts[i]!.filter((x) => said(x) || !!b.handedTo || (!says && !!placed(b))).map((piece) => ({ at: piece.p.live || !piece.p.text?.trim() ? '9999' : piece.p.at, b, earlier, piece })),
   ]).map((x, i) => ({ ...x, i })).sort((x, y) => x.at.localeCompare(y.at) || x.i - y.i);
-  // A question of the agent's that heads the run, with his answer to it, stands first by its own time.
-  const first = standingIn(run[0]!.b).length ? all.findIndex((x) => 'm' in x) : -1;
-  if (first > 0) all.unshift(...all.splice(first, 1));
   const segs: Seg[] = [];
   let before = '';
   for (const x of all) {

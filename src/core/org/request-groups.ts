@@ -132,7 +132,8 @@ export interface DrawnRequest { ids: string[]; times: number; n: number; title?:
 export function drawnRequests(t: RequestThread, filed: RequestThread = t, titledOnly = false): DrawnRequest[] {
   const post = t.opener as { id?: string; text?: string; replies?: unknown } | undefined, its = validReplies(post?.replies);
   const byId = new Map(t.messages.map((m) => [m.id, m]));
-  const first = post && (its.length || post.text?.trim()) ? [FIRST_POST, ...(post.id ? [post.id] : [])] : undefined;
+  // A question on a thread that holds no message at all is its first post.
+  const first = (post && (its.length || post.text?.trim())) || (!t.messages.length && t.state === 'needs') ? [FIRST_POST, ...(post?.id ? [post.id] : [])] : undefined;
   const on = first && onPost(t.messages as unknown as readonly Msg[], first, its), typed = on ? t.messages.filter((m) => on(m as unknown as Msg)).map((m) => m.id) : [];
   const groups = (titledOnly ? t.messages.some((m) => m.asks) : t.messages.length) ? requestGroups(t, filed).map((g) => ({ g, named: namedAs(g, byId) })) : [];
   const held = new Set(groups.flatMap(({ g, named }) => (named.title ? g.ids : [])));

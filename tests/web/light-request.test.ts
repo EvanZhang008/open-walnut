@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { asksAlone, asksLast, homeOf, placeInside, saidBefore, withSaid } from '../../web/src/components/org/light-request'
+import { asksAlone, asRequest, homeOf, placeInside, saidBefore, withSaid } from '../../web/src/components/org/light-request'
 import { requestHeads, runOfBox, runsOf } from '../../web/src/components/org/request-runs'
 import { greyedIn } from '../../web/src/components/org/ThreadTimeList'
 import { status5Of } from '../../src/core/org/thread-status5'
@@ -37,21 +37,24 @@ describe('the Request a decision stands in', () => {
     expect(homeOf(heads, t, decision())).toBe('m1')
     expect(runOfBox(heads, decision(), homeOf(heads, t, decision()))).toBe('m1')
   })
-  it('none asked by no message of his: the newest before it; a box of its own with the switch off', () => {
-    const own = { ...t, messages: t.messages.map((m) => ({ ...m, replies: [] })) } as OrgThread
-    expect(homeOf(requestHeads(own), own, decision())).toBe('m2')
-    expect(homeOf(null, own, decision())).toBeUndefined()
+  it('held by no message (its task\'s report asks it): the last Request begun by the time it was asked, and with none by then the first', () => {
+    const own = { ...t, messages: t.messages.map((m) => ({ ...m, replies: [] })) } as OrgThread, home = (min: number) => homeOf(requestHeads(own), own, decision({ at: at(min) }))
+    expect([20, 10, 5, 0].map(home)).toEqual(['m2', 'm2', 'm1', 'm1'])
     expect(runOfBox(heads, decision())).toBe('decision decision')
   })
   it('none asked by no message of his, his words with no title before it: with them, whatever he asks after it', () => {
     const [first, later] = t.messages.map((m) => ({ ...m, replies: [] })), before = { ...t, messages: [{ ...first!, asks: undefined }] } as OrgThread, after = { ...before, messages: [...before.messages, { ...later!, at: at(30) }] } as OrgThread
     for (const own of [before, after]) expect(homeOf(requestHeads(own), own, decision())).toBe('m1')
   })
+  it('stored under words he wrote after it was asked: the Request there was then', () => {
+    const late = { ...t, messages: [{ ...t.messages[0]!, replies: [] }, { ...t.messages[1]!, replies: (t.messages[0] as { replies?: object[] }).replies }] } as unknown as OrgThread
+    expect([20, 5].map((min) => homeOf(requestHeads(late), late, decision({ at: at(min) })))).toEqual(['m2', 'm1'])
+  })
   it('his words, held by its box or drawn nowhere, stand over it once; its place on the card is theirs', () => {
     const words = { key: 'm1', ackId: 'm1', kind: 'waiting', messages: [t.messages[0]!], at: at(1), ack: null } as Box, d = decision(), held = decision({ messages: [t.messages[0]!] })
     const home = (b: Box) => homeOf(heads, t, b), line = (bs: Box[]) => withSaid(bs.map((b) => ({ b, earlier: false })), heads, () => t, t)
     for (const bs of [[d], [held], [d, words]]) {
-      const runs = runsOf(line(bs), (b) => runOfBox(heads, b, home(b))).map(asksLast)
+      const runs = runsOf(line(bs), (b) => runOfBox(heads, b, home(b))).map((run) => asRequest(run, 'm1'))
       expect(runs).toHaveLength(1)
       expect(runs[0]!.map((x) => x.b.kind)).toEqual(['waiting', 'decision'])
       expect(runs[0]![0]!.b.messages.map((m) => m.id)).toEqual(['m1'])
@@ -74,7 +77,7 @@ describe('its place among what was said', () => {
     expect(place([part('a', [1, 2])], 5)).toEqual(['a 1,2', 'decision'])
     expect(place([part('a', [1, 9])], 5)).toEqual(['a 1 cut', 'decision', 'a/d 9'])
     expect(place([part('a', [1]), part('b', [9])], 5)).toEqual(['a 1', 'decision', 'b 9'])
-    expect(place([part('a', [6, 9])], 5), 'never over his words').toEqual(['a 6 cut', 'decision', 'a/d 9'])
+    expect(place([part('a', [6, 9])], 5), 'asked before all of it').toEqual(['decision', 'a 6,9'])
   })
 })
 
@@ -119,8 +122,9 @@ describe('a decision no message of his holds', () => {
     expect([h.n, h.first, h.title]).toEqual([1, true, undefined])
   })
 
-  it('keeps a box of its own on a thread with no first post', () => {
-    const t = post({ none: true }), b = items(t).flatMap((c) => boxesIn(c)).find((x) => x.kind === 'decision')!
-    expect(homeOf(requestHeads(t), t, b)).toBeUndefined()
+  it('is the first post, and so Request 1, on a thread that holds nothing else', () => {
+    const t = post({ none: true }), b = items(t).flatMap((c) => boxesIn(c)).find((x) => x.kind === 'decision')!, home = homeOf(requestHeads(t), t, b)!
+    expect([home, requestHeads(t).get(home)!.n]).toEqual(['opener', 1])
+    expect(asRequest([{ b, earlier: false }], home).map((x) => x.b.kind)).toEqual(['opener', 'decision'])
   })
 })

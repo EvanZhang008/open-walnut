@@ -135,7 +135,7 @@ import { ReadTogether } from './thread-light-answer';
 import { LongAnswersOf, useLongAnswers } from './long-answer';
 import { HandledKey, LightFoot, type LightFootParts } from './thread-light-foot';
 import { LightTime } from './thread-light-words';
-import { asksAlone, asksLast, homeOf, withSaid } from './light-request';
+import { asksAlone, asRequest, homeOf, withSaid } from './light-request';
 import { footIn, useSends, type SentInPlace } from './sent-in-place';
 import { useTableEdges } from './table-edges';
 
@@ -625,8 +625,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
     return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} {...(ended ? { late: ended } : {})} />;
   };
-  const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey).map(asksLast)) : line.map((x) => [x]));
-  // Everything but a decision, and the updates put together in one box, is drawn as a Request, in one or not.
+  const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey)).map((run) => (joins ? asRequest(run, runKey(run[0]!.b)) : run)) : line.map((x) => [x]));
+  // Everything but a decision by itself in a place that says what it is of, and the updates put together in one box, is drawn as a Request, in one or not.
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it. A
   // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).

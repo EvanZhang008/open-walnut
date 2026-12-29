@@ -1,0 +1,122 @@
+/**
+ * A decision is a message (2026-12-29, the user, of a card an agent opened with a decision, which stood last on it in a box with
+ * no time: "a decision is just a message; it should always sort by time"). The agent opens a card with the decision itself; it
+ * writes again while the decision waits; he answers in words of his own; he writes once more in that Request, and is answered. After each step the
+ * decision is in a Request, over what came after it, and at none of them does it move on the screen; so it is once the page is
+ * loaded again, By conversation, and on the lighter card. Real server and real clicks; the CLI is the mock. Invented garden data.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { PROD } from './thread-leave-stay-helpers'
+import { TIME_SERVER_ON } from './thread-time-helpers'
+import { shot } from './thread-look-helpers'
+
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card']
+const SERVER_ON = { ...TIME_SERVER_ON, ...Object.fromEntries(['threads_request_response', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_answer_before_ask', 'threads_choice_reads_box'].map((k) => [k, true])) }
+const LOOKS = [{ w: 1568, h: 995, light: false }, { w: 390, h: 844, light: false }, { w: 1568, h: 995, light: true }] as const
+type Look = (typeof LOOKS)[number]
+const nameOf = (l: Look) => `${l.w}${l.light ? '-lighter' : ''}`
+
+type Lead = { task: string; sid: string }
+const leads = new Map<string, Lead>(), made: string[] = []
+let release: RestoreServerFlags | undefined
+test.setTimeout(240_000)
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (PORT === 3456) throw new Error('never production')
+  release = await holdServerFlags(request, (await discoverBrowserFixture(PORT)).walnutHome, SERVER_ON)
+  for (const l of LOOKS) {
+    const project = `Bench ${nameOf(l)} ${STAMP}`
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Bench', project, source: 'local' })).task.id)
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(task)
+    leads.set(nameOf(l), { task, sid: await startNode(request, task) })
+    await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
+
+async function openPane(page: Page, l: Look, { sid }: Lead): Promise<Locator> {
+  page.setDefaultTimeout(30_000)
+  await page.setViewportSize({ width: l.w, height: l.h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [...PAGE_ON, ...(l.light ? ['threads_light_card'] : [])], [])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  const cards = pane.locator('[data-testid="org-thread"]'), group = pane.getByRole('button', { name: /^WIP/ }).first()
+  await expect(cards.or(group).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
+  if (!(await cards.first().isVisible())) await group.click()
+  return pane
+}
+const ASKED = 'The old one stands in the way of the path. Which one goes?', SWEPT = 'The path is swept meanwhile.', TYPED = 'Ask the neighbour first', SHED = 'And is the shed dry?', DRY = 'The shed is dry since noon.'
+const ALL = [ASKED, SWEPT, TYPED, SHED, DRY]
+/** What of ALL stands on `on`, top to bottom, each with the number of the Request it is in; a decision in none: "none". */
+const stands = (on: Locator) => on.evaluate((el, all) => {
+  const at = new Map<string, { y: number; request: string }>()
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) {
+    const p = walk.currentNode.parentElement!, words = all.find((w) => (walk.currentNode.textContent ?? '').includes(w))
+    const r = p.getBoundingClientRect()
+    if (words && !at.has(words) && r.height > 1 && p.closest('[data-testid="org-thread-boxes"]') && !p.closest('[data-testid="org-request-read"]')) at.set(words, { y: r.top, request: p.closest('[data-request]')?.getAttribute('data-n') ?? 'none' })
+  }
+  return [...at].sort((a, b) => a[1].y - b[1].y).map(([w, x]) => `${x.request}: ${w}`)
+}, ALL)
+
+for (const l of LOOKS) test(`a card opened with a decision: it stands in a Request, over what came after it, and never moves, ${nameOf(l)}`, async ({ page, request }) => {
+  const lead = leads.get(nameOf(l))!, found: string[] = []
+  const id = await nodeOpens(request, lead.task, { title: 'The old bench', text: ASKED, state: 'needs', options: [{ id: 'a', label: 'The old one' }, { id: 'b', label: 'The green one' }], user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes' })
+  let pane = await openPane(page, l, lead)
+  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
+  const note = async (step: string, on = card()) => { await on.scrollIntoViewIfNeeded(); const now = await stands(on); found.push(`${step}: ${now.join(' | ')}`); await shot(page, on, `bytime-${nameOf(l)}-${step}`); return now }
+  await expect(card().getByTestId('org-answer-option').first()).toBeVisible()
+  // The lighter card keeps what comes while he reads behind one key.
+  const news = async () => { if (l.light) await card().getByRole('button', { name: /new$/ }).first().click() }
+  const steps: Array<[string, string[]]> = []
+  steps.push(['1-waits', await note('1-waits')])
+  const top = async () => (await card().getByTestId('org-answer-option').first().boundingBox())!.y
+  const stood = await top()
+
+  await nodeSays(request, lead.task, id, { state: 'answered', reply: SWEPT })
+  await news()
+  await expect(card()).toContainText(SWEPT)
+  const drift = [Math.round(await top() - stood)]
+  steps.push(['2-a-reply-while-it-waits', await note('2-a-reply-while-it-waits')])
+
+  await card().locator('[data-kind="decision"] textarea').first().click()
+  await page.keyboard.type(TYPED)
+  const typedAt = await top()
+  await page.keyboard.press('Enter')
+  await expect(card().getByText(TYPED).filter({ visible: true }).first()).toBeVisible()
+  drift.push(Math.round(await top() - typedAt))
+  steps.push(['3-typed', await note('3-typed')])
+
+  await card().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await expect(page.locator('textarea:focus')).toBeVisible()
+  await page.keyboard.type(SHED)
+  await page.keyboard.press('Enter')
+  await expect(card().getByText(SHED).filter({ visible: true }).first()).toBeVisible()
+  await nodeSays(request, lead.task, id, { state: 'answered', reply: DRY })
+  await news()
+  await expect(card()).toContainText(DRY)
+  steps.push(['4-his-words-and-the-answer', await note('4-his-words-and-the-answer')])
+
+  pane = await openPane(page, l, lead)
+  await expect(card()).toBeVisible()
+  for (let i = 0; i < 6; i++) { const shut = card().locator('[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-request-earlier"][aria-expanded="false"], [data-testid="org-thread-box-line"]').first(); if (!(await shut.isVisible())) break; await shut.click() }
+  steps.push(['5-loaded', await note('5-loaded')])
+  console.log(`BYTIME ${nameOf(l)} drift ${drift}\n${found.join('\n')}`)
+
+  for (const [step, now] of steps) {
+    expect(now.filter((x) => x.startsWith('none')), `${step}: in a Request`).toEqual([])
+    expect(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))), `${step}: by time`).toEqual(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))).sort((a, b) => a - b))
+  }
+  expect(drift, 'nothing he looks at moves').toEqual([0, 0])
+})

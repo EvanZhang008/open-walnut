@@ -338,8 +338,8 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
  */
 export function decisionTakesSummary<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
   if (!b.decision || b.decision.text) return b;
-  // Never a result a merge brought: it is another matter, and over the buttons it would read as what he decides.
-  const isSummary = (x: CardBox<M>) => x.key === 'description' && x.kind === 'update' && !x.entry?.joined;
+  // Never a result a merge brought: it is another matter, and over the buttons it would read as what he decides. Nor one written after he was asked: that is a message of its own time (2026-12-29).
+  const asked = b.decision.at, isSummary = (x: CardBox<M>) => x.key === 'description' && x.kind === 'update' && !x.entry?.joined && !(asked && x.at > asked);
   const summary = b.open.find(isSummary) ?? b.earlier.find(isSummary);
   if (!summary?.text) return b;
   return { decision: { ...b.decision, text: summary.text, ...(summary.entry ? { entry: summary.entry } : {}) }, open: b.open.filter((x) => x !== summary), earlier: b.earlier.filter((x) => x !== summary) };

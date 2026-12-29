@@ -38,6 +38,29 @@ export const openerBoxOf = (b: CardBoxes<OrgThreadMessage>): Box | undefined => 
   return all.find((x) => x.key === 'opener') ?? b.earlier.find((x) => x.text?.trim()) ?? all.find((x) => x.kind !== 'waiting');
 };
 
+/** The first post keeps its own question alone, in the very words that ask it: once he answered, it is a box of its choices (request-decided.ts withFirstQuestion). */
+const asksAlone = (kept: readonly ThreadReply[]): boolean => kept.length === 1 && kept[0]!.kind === 'ask' && flat(kept[0]!.text) === flat(kept[0]!.ask ?? '');
+/** The box is of another message: it holds words of his, or an update stored under one. */
+const anothers = (b: Box, t: OrgThread): boolean => b.messages.length > 0 || (b.kind === 'update' && (t.messages as readonly Msg[]).some((m) => m.replies?.some((r) => flat(r.text) === flat(b.text ?? ''))));
+/** What the first post of `t` keeps under it, its own words aside. */
+const keptOnPost = (t: OrgThread): ThreadReply[] => ((t.opener as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => !isOpenerCopy(r));
+/** Its own words are his to read still: the box they are drawn in has their key (request-unread-in-view.ts). */
+const postUnread = (t: OrgThread): boolean => !!(t.opener as { replies?: ThreadReply[] } | undefined)?.replies?.some((r) => isOpenerCopy(r) && !r.acted);
+/**
+ * `boxes` with a box for the thread's first post where none is drawn, its words being the card's title, and what was said under it
+ * would go on a box of another message: it is its Request's (2026-12-29: a Board choice's end stood in the Request after it). Pure.
+ */
+export function withPost<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
+  const kept = keptOnPost(t), on = kept.length ? openerBoxOf(boxes) : undefined;
+  if (!on || on.key === 'opener' || on.kind === 'decision' || asksAlone(kept) || !anothers(on, t) || postUnread(t)) return boxes;
+  return { ...boxes, earlier: [{ key: 'opener', ackId: 'opener', kind: 'opener', messages: [], at: t.opener!.at, ack: null, waits: false }, ...boxes.earlier] };
+}
+/** `boxes` less such a box nothing was put on. */
+export const lessEmptyPost = <B extends CardBoxes<OrgThreadMessage>>(boxes: B): B => {
+  const empty = (b: Box): boolean => b.key === 'opener' && b.kind === 'opener' && !b.text?.trim() && !b.more?.length && !b.chose && !b.ack;
+  return boxes.earlier.some(empty) ? { ...boxes, earlier: boxes.earlier.filter((b) => !empty(b)) } : boxes;
+};
+
 /**
  * An answer that was corrected, and then said again in the same words, is of the time it was said again: with its first time the
  * words it took back stood after it, as if they were the newer ones (2026-12-27: "hot", then "cold" and "hot" a turn later). Pure.
@@ -82,7 +105,7 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
   // Of one answer kept under two messages, the one asked last has it, as everywhere (request-one-answer.ts).
   const answered = all.filter((b) => b.messages.length > 0 && !b.part && (!!b.text?.trim() || !!b.live || b.kind === 'decision'));
   // What the node said on a thread it opened, before he wrote: with its first post, else on the first box of the card.
-  const first = opener?.replies?.length ? openerBoxOf(boxes) : undefined;
+  const post = opener?.replies?.length ? openerBoxOf(boxes) : undefined, first = post && post.key !== 'opener' && asksAlone(keptOnPost(t)) && anothers(post, t) ? undefined : post;
   const mores = new Map<Box, NonNullable<Box['more']>>();
   // What the thread keeps under a message (or its first post), as answers and as news on the way. One decision that still asks him is its own box.
   const keptOf = (id: string): { answers: ThreadReply[]; notes: ThreadReply[] } => {
