@@ -12,7 +12,7 @@
  * drawn below with a list of both kinds.
  *
  * What the scan knows is spelling: createNote and saveNoteContent (called, renamed by an import, or taken off
- * an object), an api call to a note's address, createPathsRef.current.add, a `mayCreate` property,
+ * an object), an api call to a note's address, createPathsRef.current.set, a `mayCreate` property,
  * openPopout('note', { create }), onCreateNew(...), and onCreate(...) under components/notes. It does not see
  * openPopout with its parameters in a variable, a pop-out address written by hand (view=note&create=1), or an
  * offer handed on under another name.
@@ -349,10 +349,12 @@ const ENTRIES: Record<string, string> = {
   'components/notes/wiki-link/useFollowWikiLink.ts decide: mayCreate': "resolveWikiLinkTarget said 'unresolved', by a list that is as of now",
   'components/notes/wiki-link/WikiLinkAutocomplete.tsx WikiLinkAutocomplete: onCreateNew': 'only an offer (mayOfferNew): the name chosen is followed (useFollowWikiLink)',
   'components/notes/CommandPalette.tsx CommandPalette: onCreate': 'its search answered, and useFollowWikiLink found no note of the name',
-  'pages/NotesPage.tsx handleFollowLink: createPathsRef.add': 'told by the followed link (mayCreate)',
-  'pages/NotesPage.tsx handleQuickCreate: createPathsRef.add': 'the palette asked; its create had no answer',
+  'pages/NotesPage.tsx handleFollowLink: createPathsRef.set': 'told by the followed link (mayCreate)',
+  'pages/NotesPage.tsx handleQuickCreate: createPathsRef.set': 'the palette asked; open while its create is out',
+  'pages/NotesPage.tsx handleNewNote: createPathsRef.set': 'a new Untitled note, open while its create is out',
+  'pages/NotesPage.tsx write: createPathsRef.set': 'the same note at the next free name, for its first name was taken meanwhile',
   'pages/NotesPage.tsx handleQuickCreate: createNote': 'the palette asked; create-only, so a file with the name is never replaced',
-  'pages/NotesPage.tsx handleNewNote: createNote': 'a new Untitled note: a free name, not one that was looked for',
+  'pages/NotesPage.tsx write: createNote': 'a new Untitled note: a free name, not one that was looked for',
   'popout/PopoutNote.tsx handleFollowLink: create': 'told by the followed link (mayCreate)',
   'pages/NotesPage.tsx NotesPage: mayCreate': 'reads createPathsRef, which the entries above fill',
   'popout/PopoutNote.tsx PopoutNote: mayCreate': "reads the window's own create=1, which a followed link gives",
@@ -392,7 +394,7 @@ function makes(rel: string, source: string): string[] {
       const maker = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : renamed.get(callee) ?? callee
       if (maker === 'createNote') found.add(`${rel} ${around(n)}: createNote`)
       if (maker === 'saveNoteContent') found.add(`${rel} ${outermost(n)}: saveNoteContent`)
-      if (/createPathsRef\.current\.add$/.test(callee)) found.add(`${rel} ${around(n)}: createPathsRef.add`)
+      if (/createPathsRef\.current\.set$/.test(callee)) found.add(`${rel} ${around(n)}: createPathsRef.set`)
       if (OFFER_PROPS.has(callee)) found.add(`${rel} ${outermost(n)}: ${callee}`)
       if (callee === 'onCreate' && rel.startsWith('components/notes/')) found.add(`${rel} ${outermost(n)}: onCreate`)
       if (/^api(Post|Put)/.test(callee) && /^['"`]\/api\/(v1\/notes|notes-v2\/content\/)['"`$]/.test(n.arguments[0]?.getText() ?? '') && rel !== 'api/notes-v2.ts') found.add(`${rel} ${around(n)}: ${callee}`)

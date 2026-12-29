@@ -462,9 +462,9 @@ export function NotesPage() {
   // arrives (the effect below closes the tab right after) used to open it for that one render, so
   // the note was asked for, and an empty editor for it was one step from saving it back.
   const unconfirmedRef = useRef(new Set(initial.current.restored ?? []));
-  // Notes the person set out to make by opening them (a link followed, a capture whose create
-  // failed): only these open empty when not found; any other missing note shows as deleted.
-  const createPathsRef = useRef(new Set<string>());
+  // Notes the person set out to make by opening them (a link followed, a capture, New note), with the
+  // write that makes the file when one is out: only these open empty; any other missing note shows as deleted.
+  const createPathsRef = useRef(new Map<string, Promise<string> | undefined>());
   const [cacheCurrentAtMount] = useState(isNotesTreeCacheCurrent);
   const holding = activeTab?.kind === 'note' && unconfirmedRef.current.has(activeTab.path) && !hasHeldText(activeTab.path)
     && !((treeFetched || cacheCurrentAtMount) && notePathsOf(tree).has(activeTab.path));
@@ -489,6 +489,7 @@ export function NotesPage() {
     createMissing,
   } = useNoteContent(activeNotePath, {
     mayCreate: (p) => createPathsRef.current.has(p),
+    whenMade: (p) => createPathsRef.current.get(p),
     // Held text of a deleted note saved beside a note made meanwhile: its tab follows it there.
     onSavedAs: (from, to) => { retargetTab(from, to); void refreshTree(); },
   });
@@ -722,7 +723,7 @@ export function NotesPage() {
     if (path !== activePath) followedLinkRef.current = true;
     // A link to a note not written yet opens it to write (the wiki way); any other followed path that
     // is not there shows as not here.
-    if (opts?.mayCreate) createPathsRef.current.add(path);
+    if (opts?.mayCreate) createPathsRef.current.set(path, undefined);
     handleSelect(path);
   }, [handleSelect, activePath]);
 
@@ -772,7 +773,7 @@ export function NotesPage() {
   }, [activeNotePath, updatedAt, contentLoading, missing]);
   // A note the person set out to make and left before it was: no longer theirs to make.
   useEffect(() => {
-    for (const p of [...createPathsRef.current]) if (p !== activeNotePath) createPathsRef.current.delete(p);
+    for (const p of [...createPathsRef.current.keys()]) if (p !== activeNotePath) createPathsRef.current.delete(p);
   }, [activeNotePath]);
   useEffect(() => {
     if (!treeFetched) return;
@@ -969,61 +970,87 @@ export function NotesPage() {
    * `folder` ('' = vault root), opened ready to type, and its name then follows the
    * title written into it (useNoteAutoName). Create-only, so a name another writer took
    * since the tree loaded moves on to the next number instead of overwriting that note.
+   * The note is open before its file is written, so the next key is its first letter; the
+   * words typed meanwhile go along to the next number, and nothing is saved until then.
    * The tree's New note, the empty state and the palette's blank capture all land here.
    */
-  const handleNewNote = useLeanCallback(async (folder: string) => {
-    const taken = new Set(filePaths);
-    let made: string | null = null;
-    for (let tries = 0; tries < 5 && !made; tries++) {
-      const candidate = pickUntitledPath(folder, taken);
+  const filePathsRef = useRef(filePaths);
+  filePathsRef.current = filePaths;
+  /** New notes on their way into the tree: their names are taken. */
+  const newNotesRef = useRef(new Set<string>());
+  const handleNewNote = useLeanCallback((folder: string) => {
+    const freePath = () => {
+      const free = pickUntitledPath(folder, [...filePathsRef.current, ...newNotesRef.current]);
+      newNotesRef.current.add(free);
+      return free;
+    };
+    const tried = [freePath()];
+    const notePath = tried[0]!;
+    /** Answers the path the note has: `notePath`, or the next free one when another writer took that. */
+    const write = async (): Promise<string> => {
       try {
-        made = (await createNote(candidate)).path || candidate;
+        for (;;) {
+          const at = tried[tried.length - 1]!;
+          try {
+            const made = (await createNote(at)).path || at;
+            if (made === notePath) return made;
+            return await renameOpenNote(notePath, made, async () => {}, () => {
+              followAutoName(notePath, made);
+              createPathsRef.current.set(made, undefined);
+              retargetTab(notePath, made);
+            }, true) === 'moved' ? made : notePath;
+          } catch (err) {
+            if ((err as { status?: number } | null)?.status !== 409) throw err;
+            if (tried.length === 5) throw new Error('Every Untitled name tried is taken. Refresh the notes and try again.');
+            tried.push(freePath());
+          }
+        }
       } catch (err) {
-        if ((err as { status?: number } | null)?.status === 409) { taken.add(candidate); continue; }
-        log.warn('notes', 'New note failed', { folder, path: candidate, error: err instanceof Error ? err.message : String(err) });
-        await alert({ title: 'Could not create the note', message: err instanceof Error ? err.message : 'The note could not be created.' });
-        return;
+        // The note stays open with what was typed, and its first save makes the file.
+        log.warn('notes', 'New note failed', { folder, path: notePath, error: err instanceof Error ? err.message : String(err) });
+        void alert({ title: 'Could not create the note', message: err instanceof Error ? err.message : 'The note could not be created.' });
+        return notePath;
       }
-    }
-    if (!made) {
-      await alert({ title: 'Could not create the note', message: 'Every Untitled name tried is taken. Refresh the notes and try again.' });
-      void refreshTree();
-      return;
-    }
-    const notePath = made;
+    };
     markAutoNamed(notePath);
+    const made = write();
+    createPathsRef.current.set(notePath, made);
     handleSelect(notePath);
-    // Opened first, so the editor never waits on the tree; its row is shown once the tree has it.
-    void refreshTree().then(() => revealInTree(notePath));
-  }, [filePaths, alert, handleSelect, refreshTree, revealInTree]);
+    void made.then(async (at) => {
+      await refreshTree();
+      for (const p of tried) newNotesRef.current.delete(p);
+      revealInTree(at);
+    });
+  }, [alert, handleSelect, refreshTree, revealInTree, renameOpenNote, retargetTab]);
 
   /**
    * Quick capture from the Cmd+K palette: a title names the note (create-only, so a
    * title that is already a note's name opens that note and never empties it); an
    * empty one (⌘↵) is a New note at the vault root. The server stamps the frontmatter
-   * `id` on the create (§2 identity contract).
+   * `id` on the create (§2 identity contract). It opens at once, and the write goes on behind it:
+   * opened after the write and a new tree, it took no key pressed meanwhile (2026-12-28).
    */
   const handleQuickCreate = useCallback(
     async (title: string) => {
       const base = fileBaseFromTitle(title);
-      if (!base) { await handleNewNote(''); return; }
+      if (!base) { handleNewNote(''); return; }
       const notePath = `${base}.md`;
-      try {
-        await createNote(notePath);
-      } catch (err) {
-        // Taken: open the note that has the name. Anything else still opens the
-        // path (the editor's first save creates it) rather than dropping capture.
+      const made = createNote(notePath).then(() => notePath, (err) => {
+        // Taken: the read that follows shows the note that has the name. Anything else leaves
+        // the note open, and its first save creates it, rather than dropping the capture.
         if ((err as { status?: number } | null)?.status !== 409) {
-          log.warn('notes', 'Quick-capture create failed (opening anyway)', {
+          log.warn('notes', 'Quick-capture create failed (the first save makes it)', {
             notePath, error: err instanceof Error ? err.message : String(err),
           });
-          createPathsRef.current.add(notePath);
         }
-      }
-      await refreshTree();
+        return notePath;
+      });
+      createPathsRef.current.set(notePath, made);
       handleSelect(notePath);
+      await made;
+      void refreshTree().then(() => revealInTree(notePath));
     },
-    [refreshTree, handleSelect, handleNewNote],
+    [refreshTree, revealInTree, handleSelect, handleNewNote],
   );
 
   // An auto-named note follows its title: renamed in place, so the editor, its caret

@@ -76,10 +76,12 @@ describe('the last save of a text is kept until the server has it', () => {
   it('an open note takes a newer version in one place', () => {
     const takes = (f: string) => [...files.find((x) => x.f === f)!.src.matchAll(/\bcontentHashRef\.current = ([^;]+);/g)].map((m) => m[1]).sort();
     expect(takes('hooks/useNoteContent.ts')).toEqual([
+      'UNREAD_HASH', // a note being made has someone's text: its save is refused, so merged
       'contentHash', // the load of a note just opened
       'draft.hash ?? UNREAD_HASH', // held text shown, with its own version
       'left.hash', // text on its way shown, with its own version
       'null', 'null', // another note opens; a note that is not there
+      'r.contentHash', // the file just made for a new note, read back empty: what is typed stays in the editor
       'r.contentHash', // the save before a delete
       'saved.contentHash', // this editor's own save
       'theirs.contentHash', // takeIn

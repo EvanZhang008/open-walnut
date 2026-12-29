@@ -103,6 +103,52 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
   await expect(editor(page)).toBeFocused()
   await page.keyboard.type(' and notes', { delay: 15 })
   await expect.poll(() => readNote(request, renamed), { timeout: 15_000 }).toContain('Agenda and notes')
+  await test.step('keys pressed before the server answered are the first letters of the new note', async () => {
+    let go = () => {}
+    let held = Promise.resolve()
+    const hold = () => { held = new Promise<void>((resolve) => { go = resolve }) }
+    const wait = async (route: import('@playwright/test').Route) => { await held; await route.fallback() }
+    const isNew = (url: URL) => url.pathname === '/api/v1/notes' || /^\/api\/notes-v2\/content\/(Untitled|Quick)/.test(url.pathname)
+    await page.route(isNew, wait)
+    const ways: Array<{ what: string; press: () => Promise<void>; words: string; at: string }> = [
+      { what: 'New note', press: () => page.getByTitle('New note', { exact: true }).click(), words: `Early bird ${STAMP}`, at: `Early bird ${STAMP}.md` },
+      { what: 'Create in the palette', words: 'first words', at: `Quick capture ${STAMP}.md`, press: async () => {
+        await page.keyboard.press('ControlOrMeta+k')
+        await page.locator('.notes-cmdk input').fill(`Quick capture ${STAMP}`)
+        await page.locator('.notes-cmdk-create').click()
+      } },
+      { what: 'Create in the [[ list', words: 'linked words', at: `Quick link ${STAMP}.md`, press: async () => {
+        await page.keyboard.press('Enter')
+        await page.keyboard.type(`[[Quick link ${STAMP}`)
+        await expect(page.locator('.notes-wikilink-create')).toHaveAttribute('data-active', 'true')
+        await page.keyboard.press('Enter')
+      } },
+    ]
+    for (const { what, press, words, at } of ways) {
+      made.add(at)
+      hold()
+      await press()
+      await page.keyboard.type(words)
+      await expect.soft(editor(page), `${what}: every letter, with no answer yet`).toHaveText(words)
+      go()
+      await expect.poll(() => readNote(request, at), { message: `${what}: saved`, timeout: 20_000 }).toContain(words)
+      expect((await readNote(request, at))!.match(new RegExp(words, 'g')), `${what}: once`).toHaveLength(1)
+    }
+
+    // The name was taken a moment ago: the words go along to the next number, never into that note.
+    hold()
+    const post = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes')
+    await page.getByTitle('New note', { exact: true }).click()
+    const wanted: string = (await post).postDataJSON().path
+    await page.keyboard.type(`Second bird ${STAMP}`)
+    made.add(wanted).add(`Second bird ${STAMP}.md`)
+    expect((await request.post('/api/v1/notes', { data: { path: wanted, content: 'Someone else was here.\n' } })).status()).toBe(201)
+    go()
+    await expect.poll(() => readNote(request, `Second bird ${STAMP}.md`), { timeout: 20_000 }).toContain(`Second bird ${STAMP}`)
+    expect((await readNote(request, wanted))!.replace(/^---[\s\S]*?---\n/, '')).toBe('Someone else was here.\n')
+    expect((await request.delete(notePath(wanted))).ok()).toBe(true)
+    await page.unroute(isNew, wait)
+  })
   // Give a stray save to the old path its chance: it must never come.
   await page.waitForTimeout(1500)
   expect(await readNote(request, untitled), 'no save brought the Untitled file back').toBeNull()
