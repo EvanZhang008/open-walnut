@@ -39,6 +39,13 @@ enum OrgThreadHeadings {
         return list
     }
 
+    /// The card's own words where the agent opened the card with no Request: one plain message in its place in time, with no
+    /// frame and no title. A message of his in none is a Request the agent has not titled yet, its replies with it, and a
+    /// decision that waits keeps its choices in its box. Pure.
+    static func plain(_ b: OrgThreadBoxes.Box, in requests: [OrgThreadRequest]) -> Bool {
+        !requests.isEmpty && b.messages.isEmpty && b.kind != .decision && b.named?.re == "description" && !requests.contains { $0.ids.contains("description") }
+    }
+
     /// The place of each box of `drawn` (what is on the card now, in order: never one inside a folded line),
     /// by its key; none for a box of no Request, which is drawn as it was. `card`, `line`: the card's own title
     /// and the grey line under it, which no heading says again. Pure.

@@ -121,6 +121,25 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(rows.map(\.name), ["The garden, all of it", "Which posts to buy"])
     }
 
+    /// The card's own words, with no opening Request to be of, are a plain message in their place: no frame, no title. A
+    /// message of his in none is a Request with no title yet, and keeps its box.
+    func testTheCardsOwnWordsWithNoRequestAreAPlainMessage() throws {
+        var t = try thread("answered", "read", ["rp-1": "read", "rp-2": "read"], [
+            his("1", "09:00", "How often in the heat?", req: 1, reply("1", "A1", "09:05", "Every evening.")),
+            his("2", "09:10", "And the posts?", req: 2, reply("2", "A1", "09:15", "Chestnut ones.")),
+        ])
+        t.requests = .init([.init(ids: ["tm-1"], title: "Watering the beds")])
+        t.reply = "You asked: is it dry?\nThe beds are dry."
+        t.replyAt = "2026-12-23T09:07:00.000Z"
+        t.status5?.unrecorded = ["description": "read"]
+        let rows = OrgLightCard.of(input(t)).rows
+        XCTAssertEqual(rows.map(\.plain), [false, true, false])
+        XCTAssertNil(rows[1].titled.title)
+        XCTAssertEqual(rows[1].titled.text, "You asked: is it dry?\nThe beds are dry.")
+        t.requests = .init([.init(ids: ["opener"], title: "The garden", first: true)] + (t.requests?.list ?? []))
+        XCTAssertEqual(OrgLightCard.of(input(t)).rows.map(\.plain), [false, false, false], "words of the Request the card was opened with")
+    }
+
     /// Three handled replies, the second of another Request: two lines, never one Request twice (the user, 2026-12-28).
     func testAHandledRequestIsOneLineHoweverItsRepliesFall() throws {
         let ack = #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"#

@@ -50,7 +50,7 @@ struct OrgThreadBoxStack: View {
     /// What a conversation's height comes from: its words, whether it is drawn as read or as a line, its heading
     /// and what his replies in it name.
     private struct Drawn: Equatable {
-        let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let place: OrgThreadHeadings.Place?; let replyTo: [String: String]
+        let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool; let plain: Bool; let place: OrgThreadHeadings.Place?; let replyTo: [String: String]
     }
     @State private var earlierOpen = false
     @Environment(\.orgFeedHold) private var list
@@ -108,9 +108,15 @@ struct OrgThreadBoxStack: View {
         }
     }
 
+    /// The boxes that are of no Request (`OrgThreadHeadings.plain`), by key.
+    private var plain: Set<String> {
+        guard below != nil, case let requests = OrgThreadHeadings.requests(of: thread), !requests.isEmpty else { return [] }
+        return Set((openList + boxes.earlier).filter { OrgThreadHeadings.plain($0, in: requests) }.map(\.key))
+    }
+
     /// Where each box drawn in `rows` stands among his Requests, for its heading (`OrgThreadHeadings`).
     private func places(_ rows: [OrgBoxRow]) -> [String: OrgThreadHeadings.Place] {
-        guard below != nil, let requests = thread.requests?.list, !requests.isEmpty else { return [:] }
+        guard below != nil, case let requests = OrgThreadHeadings.requests(of: thread), !requests.isEmpty else { return [:] }
         return OrgThreadHeadings.places(card: thread.title, line: OrgThreadEntries.latestLine(thread), rows.flatMap { r -> [OrgThreadBoxes.Box] in
             switch r {
             case .one(let b, _): return [b]
@@ -238,15 +244,15 @@ struct OrgThreadBoxStack: View {
 
     /// One conversation. `read`: behind Earlier before its keys were at the bottom. `line`: one line till he opens it.
     @ViewBuilder
-    private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, place: OrgThreadHeadings.Place?) -> some View {
+    private func conversation(_ b: OrgThreadBoxes.Box, read: Bool, line: Bool, slot: OrgCardStream.Slot?, plain: Bool, place: OrgThreadHeadings.Place?) -> some View {
         let live = liveIn(b, slot), replyTo = replyTo(b)
         if live != nil || !b.onlyPicked {
             // Its views only while it is near his screen (`OrgCardWindow`).
-            OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, place: place, replyTo: replyTo),
+            OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(b.key)", thread: thread.id, shows: Drawn(row: b, read: read, line: line, plain: plain, place: place, replyTo: replyTo),
                         held: live != nil, identifier: "org.thread.box.\(b.kind.rawValue)", card: windowKey) {
                 OrgThreadBoxRow(thread: thread, box: b.drawn, name: name, now: now, busy: busy, earlier: read, taskOf: taskOf, onEdit: onEdit,
                                 live: live, focus: $keyFocus, field: fieldOf(b), below: below, choices: below == nil ? nil : choicesOf(b),
-                                choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, place: place, replyTo: replyTo)
+                                choseWord: choseWord, carried: read ? carriedAck(b) : nil, asLine: line, plain: plain, place: place, replyTo: replyTo)
                     // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: stayedBoxes.contains(OrgAckStay.stayKey(b)), fading: fadingBoxes.contains(OrgAckStay.stayKey(b)),
                                                 followed: followedBoxes.contains(OrgAckStay.stayKey(b))))
@@ -290,15 +296,15 @@ struct OrgThreadBoxStack: View {
         let inPlace = inPlace
         VStack(alignment: .leading, spacing: 8) {
             let rows = rows(slot, inPlace)
-            let places = places(rows)
+            let places = places(rows), plain = plain
             ForEach(rows) { r in
                 switch r {
                 case .one(let b, let read):
-                    conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot, place: places[b.key])
+                    conversation(b, read: read, line: inPlace?.lines.contains(b.key) ?? true, slot: slot, plain: plain.contains(b.key), place: places[b.key])
                 case .run(let run):
                     runLine(run)
                     if his.isOpen(run.map(\.key)) {
-                        ForEach(run) { conversation($0, read: true, line: false, slot: slot, place: places[$0.key]) }
+                        ForEach(run) { conversation($0, read: true, line: false, slot: slot, plain: plain.contains($0.key), place: places[$0.key]) }
                     }
                 }
             }
@@ -404,6 +410,8 @@ struct OrgThreadBoxRow: View {
     var carried: OrgThreadAckSeen? = nil
     /// With nothing for him it is one line till he opens it. False: it was drawn whole, and stays so (`OrgDrawnOpen`).
     var asLine = true
+    /// It is of no Request: a message with no frame and no title.
+    var plain = false
     /// The headings of his Requests in it. Nil: it is of none the server named.
     var place: OrgThreadHeadings.Place? = nil
     /// What each reply of his in it answers, by its id, where that has to be said (`OrgKeysBelow.repliesTo`).
@@ -423,16 +431,15 @@ struct OrgThreadBoxRow: View {
     /// Its answer was written while he had it open: it stays as it came.
     @State private var sawLive = false
 
-    /// Whose words a box with none of his above it holds. The page's AI by that word: its name is the page's own.
+    /// What a box with none of his words above it is, where that is more than one more message of its Request: a card
+    /// is Requests and their messages, and no other kind of thing is named on it. The page's AI by that word: its name is the page's own.
     private var label: String? {
         switch box.kind {
-        // A summary a newer one replaced: the node's earlier update, never a part of another box.
-        case .update where box.history: return "AI\u{2019}s earlier update"
+        // A summary a newer one replaced: never a part of another box.
+        case .update where box.history: return "AI\u{2019}s earlier message"
         // A question he answered keeps the name it was asked under.
         case .update where question != nil: return "AI asks"
-        case .update: return "AI\u{2019}s update"
         case .opener: return OrgThreadModel.openedThis(thread.opener, by: name)
-        case .answer where box.messages.isEmpty && box.named != nil: return "AI\u{2019}s reply"
         case .decision where box.messages.isEmpty: return "AI asks"
         default: return nil
         }
@@ -484,7 +491,7 @@ struct OrgThreadBoxRow: View {
             if let below { if line { lineBody(below) } else { belowBody(below) } } else { plainBody }
         }
         .modifier(OrgAckStayInk(on: stayed || handled))
-        .padding(.horizontal, below == nil ? 10 : 12)
+        .padding(.horizontal, below == nil ? 10 : plain && !stayed && !handled ? 0 : 12)
         .padding(.vertical, below == nil ? 10 : line ? 0 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .coordinateSpace(.named(OrgPins.boxSpace))
@@ -492,7 +499,7 @@ struct OrgThreadBoxRow: View {
         // the bottom it keeps its ground, greyed, so it still stands off the card.
         .background {
             let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-            if line {
+            if line || (plain && !stayed && !handled) {
                 Color.clear
             } else if below != nil {
                 shape.fill(OrgKeysBelowLook.box)
@@ -501,7 +508,7 @@ struct OrgThreadBoxRow: View {
                 shape.fill(stayed ? Color.clear : Color(uiColor: .secondarySystemGroupedBackground))
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(line ? 0 : 0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(line || plain ? 0 : 0.08), lineWidth: 1))
         .background {
             if let below, below.canReply { replyWatch(below) }
         }
@@ -531,12 +538,14 @@ struct OrgThreadBoxRow: View {
 
     @ViewBuilder
     private var headLine: some View {
-        if let label {
+        if label != nil || box.unread {
             HStack(spacing: 6) {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("org.thread.box.head")
+                if let label {
+                    Text(label)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("org.thread.box.head")
+                }
                 // Not read yet (the carried note while its summary is unread): the one unread dot.
                 if box.unread {
                     OrgUnreadDot()
@@ -722,7 +731,7 @@ struct OrgThreadBoxRow: View {
                 Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
                     .buttonStyle(.walnut(.secondary, size: .small))
                     .disabled(busy)
-                    .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                    .accessibilityLabel("Acknowledge this message")
                     .accessibilityIdentifier("org.thread.box.ack")
                     .modifier(OrgAckFocus(focus: focus, key: box.key, hidden: readable == nil))
                     .overlay(alignment: .trailing) {
@@ -841,7 +850,7 @@ struct OrgThreadBoxRow: View {
                         Button { OrgThreadsPerf.tapped(); onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(.secondary, size: .small))
                             .disabled(busy)
-                            .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                            .accessibilityLabel("Acknowledge this message")
                             .accessibilityIdentifier("org.thread.box.ack")
                             .modifier(OrgAckFocus(focus: focus, key: box.key, hidden: stayed))
                     }

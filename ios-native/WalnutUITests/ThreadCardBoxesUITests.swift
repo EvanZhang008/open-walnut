@@ -304,7 +304,7 @@ final class ThreadCardBoxesUITests: XCTestCase {
         shot(app, "1-one-box-earlier-dot")
 
         row.tap()
-        let head = inside(card, "org.thread.box.head").matching(NSPredicate(format: "label ENDSWITH %@", "earlier update")).firstMatch
+        let head = inside(card, "org.thread.box.head").matching(NSPredicate(format: "label ENDSWITH %@", "earlier message")).firstMatch
         XCTAssertTrue(head.waitForExistence(timeout: 5), "no entry for the earlier update behind Earlier")
         XCTAssertTrue(bringIntoSight(app, head), "the earlier update is not in sight")
         XCTAssertTrue(inside(card, "org.thread.box.unread").firstMatch.exists, "the unread entry has no dot")

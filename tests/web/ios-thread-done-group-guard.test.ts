@@ -45,6 +45,16 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     for (const g of THREAD_GROUPS) expect(labels[g], `the phone's word for ${g}`).toBe(g === 'read' ? 'Done' : THREAD_GROUP_LABELS[g])
   })
 
+  it('a card holds Requests and their messages: no words on it name another kind of thing, an update', () => {
+    const dir = 'ios-native/Walnut/Views/Org'
+    const said = fs.readdirSync(path.join(root, dir)).filter((f) => f.endsWith('.swift')).flatMap((f) =>
+      read(`${dir}/${f}`).split('\n').filter((l) => !/^\s*\/\//.test(l))
+        .flatMap((l) => [...l.matchAll(/"((?:[^"\\]|\\.)*\bupdates?\b(?:[^"\\]|\\.)*)"/gi)].map((m) => `${f}: ${m[1]}`)))
+    // `update` alone is the server's word for a reply's kind, never drawn; the other says a write failed.
+    expect(said.filter((x) => !/: update$/.test(x) && !x.endsWith("Couldn't update the thread. It is back as it was. Try again."))).toEqual([])
+    expect(said.some((x) => x.endsWith(': update')), 'the search finds nothing at all').toBe(true)
+  })
+
   it('one group for him, Needs you, whose cards say to read or to decide, by the web\'s switches', () => {
     // The user, 2026-12-23: whatever needs him, a read too, is Needs you; no card changes group for it.
     expect(MODEL).toContain('if s.oneForHim { return g == .needs ? open : [] }')

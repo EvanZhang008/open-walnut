@@ -50,14 +50,14 @@ struct OrgLightBox: View {
         let _ = OrgThreadsPerf.count(.boxRow)
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) { words }
-                .padding(.horizontal, 11)
+                .padding(.horizontal, row.plain && ended == nil ? 0 : 11)
                 .padding(.top, 10)
                 .padding(.bottom, row.state == .plain ? 10 : 8)
             foot
         }
         .modifier(OrgLightInk(on: ended != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { if ended != nil { OrgLightStripes() } else { OrgLightLook.reply } }
+        .background { if ended != nil { OrgLightStripes() } else if !row.plain { OrgLightLook.reply } }
         .clipShape(OrgLightLook.box)
         .modifier(OrgLightMark(id: id, part: .box))
         .onChange(of: live != nil, initial: true) { _, on in if on { sawLive = true } }
@@ -199,7 +199,7 @@ struct OrgLightBox: View {
                 }
                 .buttonStyle(.orgLight(.outlined))
                 .allowsHitTesting(!busy)
-                .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                .accessibilityLabel("Acknowledge this message")
                 .accessibilityIdentifier("org.thread.box.ack")
             }
             .fixedSize()

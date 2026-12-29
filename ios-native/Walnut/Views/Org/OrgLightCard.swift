@@ -72,6 +72,8 @@ struct OrgLightCard: Equatable {
         var name: String
         /// The Request it is of, by its place in the thread's list.
         var request: Int? = nil
+        /// It is of none: a message with no frame (`OrgThreadHeadings.plain`).
+        var plain = false
 
         var id: String { box.drawnId }
     }
@@ -194,7 +196,8 @@ struct OrgLightCard: Equatable {
             let asks = decision?.question ?? (r?.kind == "ask" ? r?.ask : nil)
             let words = request.map { requests[$0].title } ?? titled.title ?? asks ?? drawn.messages.first?.text ?? b.asks(on: t) ?? b.text ?? ""
             return Row(box: drawn, state: state, decision: decision, change: state.ended?.chosen == nil || decision == nil ? nil : change(b, x), titled: titled, later: place?.later ?? [:], replyTo: replyTo,
-                       name: request == nil && titled.title == nil ? OrgKeysBelow.firstWords(words, 14) : words, request: request)
+                       name: request == nil && titled.title == nil ? OrgKeysBelow.firstWords(words, 14) : words, request: request,
+                       plain: OrgThreadHeadings.plain(b, in: requests))
         }
         var out = OrgLightCard(approvals: x.approvals, boxes: boxes)
         out.rows = whole.map { row($0, place: places[$0.key]) }

@@ -92,9 +92,7 @@ struct OrgThreadEntryRow: View {
         case .opener:
             let o = entry.exchange?.opener
             return OrgThreadModel.openedThis(o, by: name)
-        case .description:
-            return time.isEmpty ? "\(name)\u{2019}s update" : "\(name)\u{2019}s update \u{00B7} \(time)"
-        case .exchange:
+        case .description, .exchange:
             return time.isEmpty ? name : "\(name) \u{00B7} \(time)"
         }
     }
@@ -131,7 +129,7 @@ struct OrgThreadEntryRow: View {
                         Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
                             .buttonStyle(.walnut(.secondary, size: .small))
                             .disabled(busy)
-                            .accessibilityLabel("Acknowledge this answer")
+                            .accessibilityLabel("Acknowledge this message")
                             .accessibilityIdentifier("org.thread.entry.ack")
                             .modifier(OrgAckStayHidden())
                     }
