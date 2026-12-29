@@ -601,7 +601,7 @@ describe('engine switch inside a task', () => {
   }, 20_000);
 
   it('a person\'s pick mid-turn stops the turn and switches at once, the old session retired before the stop', async () => {
-    // 2026-11-05, the user: "it shoud directly go, after user choose model and then exist the model selection".
+    // Once the user has picked a model and left the model picker, the switch must start immediately.
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     // The turn's own message still reads `processing` (the real queue shape of a running turn).
     await mutateStore((st) => {
@@ -1058,7 +1058,7 @@ describe('engine switch inside a task', () => {
     edges.hostEngines = {};
   });
 
-  // 2026-11-23, the user: a message is never lost, a restart or crash included. The switch's held
+  // No message may be dropped, even when the server restarts or crashes. The switch's held
   // rows wait in the queue file (session-queue-transit.ts), never only in the switch's memory.
   it('a restart between taking the old session\'s rows and putting them anywhere loses none', async () => {
     const { taskId, sid } = await taskOn('claude');
@@ -1115,8 +1115,8 @@ describe('engine switch inside a task', () => {
     expect(await getSessionByClaudeId(pi)).toMatchObject({ taskId, archive_reason: 'engine_switched:claude', supersededBy: sid });
   });
 
-  // 2026-11-24: the user's "continue", "this is crazy", "continue" reached a Pi session whose every
-  // turn failed; the switches after it ran no turn, so nobody answered them for nine hours.
+  // 2026-11-24: three messages reached a Pi session whose every turn failed; the switches after it
+  // ran no turn, so nobody answered them for nine hours.
   it('a switch with no message from a session whose last turn failed answers the user\'s words at once', async () => {
     const { taskId, sid } = await taskOn('claude');
     const pi = (await requestEngineSwitch({ taskId, engine: 'pi', message: 'On Pi.', source: 'ui' })).sessionId!;
