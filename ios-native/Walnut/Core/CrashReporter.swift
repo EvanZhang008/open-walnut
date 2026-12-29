@@ -15,7 +15,12 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     /// Call once at app startup.
     func start() {
         MXMetricManager.shared.add(self)
+        // Well after launch: it reads the fingerprints' file and every report the system still holds.
+        queue.asyncAfter(deadline: .now() + 20) { [self] in tellMemoryOfPastCrashes() }
     }
+
+    /// The one queue the fingerprints are read and written on: MetricKit delivers on a queue of its own.
+    private let queue = DispatchQueue(label: "dev.openwalnut.crash-reporter", qos: .utility)
 
     /// Build number of the process that is receiving the diagnostic — NOT the
     /// build that crashed. MetricKit delivers a previous launch's diagnostic, so
@@ -29,7 +34,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     /// successful POST and the follow-up persist can't inflate crash counts by
     /// re-reporting the same diagnostic on the next launch.
     private static let seenKey = "crash-fingerprints"
-    private static let maxRememberedFingerprints = 60
+    private static let maxRememberedFingerprints = 120
     /// LAZY on purpose: as a stored-property initializer this decoded a JSON
     /// file synchronously the moment `CrashReporter.shared` was first touched —
     /// which is `WalnutApp.init`, i.e. the cold-start path (P0-1). MetricKit
@@ -46,6 +51,50 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
     }
 
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        queue.async { [self] in report(payloads) }
+    }
+
+    /// A crash an older build reported without `memory(of:)` says it once more, under a name of its own
+    /// (every `crash` line raises an alarm on the server): the system keeps past reports, so a crash
+    /// that never comes back can still be explained.
+    private func tellMemoryOfPastCrashes() {
+        var told = false
+        for payload in MXMetricManager.shared.pastDiagnosticPayloads {
+            for crash in payload.crashDiagnostics ?? [] {
+                let fingerprint = Self.fingerprint(of: crash, stack: Self.compactStack(crash.callStackTree))
+                let memory = Self.memory(of: crash)
+                guard remember("memory~" + fingerprint) else { continue }
+                told = true
+                AppLog.info("crash-memory", "memory of a past crash", memory.merging([
+                    "build": crash.metaData.applicationBuildVersion,
+                    "fingerprint": fingerprint,
+                ]) { a, _ in a })
+            }
+        }
+        if told { AppLog.shared.persistNow() }
+    }
+
+    /// What tells one bad memory access from another: where the address lay (a full stack reads as its
+    /// guard page), and which binary the stack's offsets are of, so they are read with the right symbols.
+    private static func memory(of crash: MXCrashDiagnostic) -> [String: String] {
+        [
+            "memoryRegion": crash.virtualMemoryRegionInfo.map { String($0.prefix(1500)) } ?? "none",
+            "binary": appBinary(crash.callStackTree) ?? "?",
+        ]
+    }
+
+    private static func fingerprint(of crash: MXCrashDiagnostic, stack: String) -> String {
+        fingerprint([
+            "crash",
+            crash.exceptionType.map(String.init) ?? "?",
+            crash.signal.map(String.init) ?? "?",
+            crash.terminationReason ?? "?",
+            // The build that actually crashed.
+            crash.metaData.applicationBuildVersion,
+        ], stack: stack)
+    }
+
+    private func report(_ payloads: [MXDiagnosticPayload]) {
         var reported = 0
         for payload in payloads {
             for crash in payload.crashDiagnostics ?? [] {
@@ -53,14 +102,10 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                 // `applicationBuildVersion` is the build that actually crashed;
                 // the running build rides along separately as receivedByBuild.
                 let originBuild = crash.metaData.applicationBuildVersion
-                let fingerprint = Self.fingerprint([
-                    "crash",
-                    crash.exceptionType.map(String.init) ?? "?",
-                    crash.signal.map(String.init) ?? "?",
-                    crash.terminationReason ?? "?",
-                    originBuild,
-                ], stack: stack)
+                let fingerprint = Self.fingerprint(of: crash, stack: stack)
+                let memory = Self.memory(of: crash)
                 guard remember(fingerprint) else { continue }
+                _ = remember("memory~" + fingerprint)
                 reported += 1
                 AppLog.error("crash", "crash from previous launch", [
                     "signal": crash.signal.map(String.init) ?? "?",
@@ -72,7 +117,7 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
                     "receivedByBuild": Self.receivingBuild,
                     "fingerprint": fingerprint,
                     "stack": stack,
-                ])
+                ].merging(memory) { a, _ in a })
             }
             for hang in payload.hangDiagnostics ?? [] {
                 let stack = Self.compactStack(hang.callStackTree)
@@ -122,6 +167,24 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
             .prefix(5)
             .joined(separator: "|")
         return (fields + [frames]).joined(separator: "~")
+    }
+
+    /// The id of the app's own binary in a call-stack tree (`dwarfdump --uuid` says the same of its dSYM).
+    private static func appBinary(_ tree: MXCallStackTree) -> String? {
+        let own = Bundle.main.executableURL?.lastPathComponent
+        func find(_ value: Any) -> String? {
+            if let frame = value as? [String: Any] {
+                if let name = frame["binaryName"] as? String, name == own { return frame["binaryUUID"] as? String }
+                return first(in: Array(frame.values))
+            }
+            return (value as? [Any]).flatMap(first(in:))
+        }
+        // A plain loop: a lazy `compactMap(find).first` asks `find` twice a level, 4x a frame.
+        func first(in values: [Any]) -> String? {
+            for value in values { if let id = find(value) { return id } }
+            return nil
+        }
+        return (try? JSONSerialization.jsonObject(with: tree.jsonRepresentation())).flatMap(find)
     }
 
     /// Flatten the call-stack tree to one "uuid+offset" frame per line —
