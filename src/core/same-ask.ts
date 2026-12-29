@@ -626,7 +626,7 @@ export function exactWords(text: string | null | undefined): string {
     .filter(Boolean).join(' ').replace(CJK_GAP, '');
 }
 
-/** "Word for word": the same words in the same order (exactWords). The one meaning of it wherever two questions are compared. Pure. */
+/** "Word for word": the same words in the same order (exactWords), for an answer given for him, one taken back and a letter. A card that asks the report's own question is told stricter, to the mark (ask-alike.ts sameDecisionExactly): it folds two places into one without a word to the agent. Pure. */
 export function askedInWords(a: string | null | undefined, b: string | null | undefined): boolean {
   const words = exactWords(a);
   return !!words && words === exactWords(b);

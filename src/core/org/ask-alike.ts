@@ -1,7 +1,7 @@
 /**
  * How a card's decision is compared with the task's own ask. Two places are one decision only by an
  * id one names (declaresTaskDecision, ask-id-words.ts holdsDecisionId) or by the same question with
- * the same choices word for word (same-ask.ts askedInWords; sameDecisionExactly). Words that are only
+ * the same choices word for word after case and spaces (sameDecisionExactly). Words that are only
  * alike join nothing and stop nothing: both show (2026-12-23, the owner: no check scans an agent's
  * words to send it back; until then a line, card or report worded like another ask was). Likeness is
  * still read to keep the id of a decision its own card asks again in other words (card-decision.ts). Pure.
@@ -9,7 +9,6 @@
 import type { OrgThread } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isDecisionId, sameOwnDecision, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { askedInWords } from '../same-ask.js';
 import { threadAskText } from './thread-task-ask.js';
 import { asksDecision, keptDecisions } from './undecided.js';
 import { asQuestion } from './kept-served.js';
@@ -19,9 +18,9 @@ export interface DecisionLine { thread?: string; ask?: string; options?: readonl
 
 const norm = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** The same question word for word (askedInWords) with the same choices, case and spaces aside, in any order (2026-12-27): one decision for certain. One choice more or fewer is another. Pure. */
+/** The same question with the same choices, word for word once case and spaces are set aside, in any order (2026-12-27): one decision for certain. One choice more or fewer is another. Pure. */
 export function sameDecisionExactly(a: DecisionWords, b: DecisionWords): boolean {
-  if (!askedInWords(a.ask, b.ask)) return false;
+  if (!norm(a.ask) || norm(a.ask) !== norm(b.ask)) return false;
   const oa = plainLabels(a.options ?? []).map(norm).sort();
   const ob = plainLabels(b.options ?? []).map(norm).sort();
   return oa.length === ob.length && oa.every((o, i) => o === ob[i]);

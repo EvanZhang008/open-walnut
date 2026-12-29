@@ -1508,8 +1508,8 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   status answer that asks it again names that id as `FOR_USER_ASK_ID`, so the same decision in
   other words with no choices is still one card. A decision an open thread of the task stores in needs is that thread's
   (`needsThreadOf`, `src/core/org/card-decision.ts`): by that id held for certain (`holdsDecisionId`),
-  or by the same question with the same choices word for word (`sameDecisionExactly`: letter case,
-  spaces and punctuation aside); a card whose words are only alike joins nothing; when `askNowOnThread` takes the report's ask off for it, the
+  or by the same question with the same choices word for word (`sameDecisionExactly`, case and spaces
+  aside); a card whose words are only alike joins nothing; when `askNowOnThread` takes the report's ask off for it, the
   thread takes the report's id, unless another card had that one. A card is judged against the decision as the report asks it, its whole
   question and its choices (`reportWords`, or `taskAskWords` of an ask holding `asked`), never the
   status's shown words: a standing ask shows no choices and a current one's summary is cut at 120
@@ -1689,7 +1689,7 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   decision (275 bytes and each question, at most 3 of 160 characters, with its card's decision id). A send-back
   ends with 101 bytes (one line) or 132 (several). Off, no text names the tag and nothing reads it.
 - **Two places are one decision** only by an id (`ask-id-words.ts` `holdsDecisionId`) or the same
-  question with the same choices word for word, punctuation aside (`ask-alike.ts`
+  question with the same choices word for word after case and spaces (`ask-alike.ts`
   `sameDecisionExactly`). Words only alike join nothing, stop nothing and are told to nobody (the
   owner, 2026-12-23; from 2026-12-15 until then a likeness was sent back once): both show until the
   session's card line names the task's decision (`decision="ask-..."`, `cardDecision`,
