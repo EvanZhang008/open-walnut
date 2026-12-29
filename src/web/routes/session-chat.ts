@@ -97,8 +97,8 @@ export function registerSessionChatRpc(): void {
     // One session per task (core/sessions/one-session-per-task.ts): a start for a
     // task that already holds a conversation continues it.
     if (typeof data.taskId === 'string' && data.taskId) {
-      const { continueTaskConversation, taskConversation } = await import('../../core/sessions/task-session-claim.js')
-      const conversation = await taskConversation(data.taskId, { retire: true })
+      const { continueTaskConversation, conversationToContinue } = await import('../../core/sessions/task-session-claim.js')
+      const conversation = (await conversationToContinue(data.taskId, { retire: true }))?.record
       if (conversation) {
         // The console's composer is the person's only from the person's own socket (ws/rpc-caller.ts,
         // which decides it in enforce): any other socket's words continue the conversation as an

@@ -217,8 +217,8 @@ export async function askTaskForLaneMint(
     // One session per task (one-session-per-task.ts): a chat cleared and started
     // again is a new conversation, so it becomes a new ask; the old ask keeps
     // the conversation it had.
-    const { taskConversation } = await import('./task-session-claim.js');
-    if (!(await taskConversation(askId, { retire: true }))) return askId;
+    const { conversationToContinue } = await import('./task-session-claim.js');
+    if (!(await conversationToContinue(askId, { retire: true }))) return askId;
     return newAskForClearedChat(agentId, conversationId, askId);
   });
 }
@@ -258,8 +258,8 @@ export async function adoptLaneSessionForTurn(agentId: string, conversationId: s
       if (!record || record.taskId) return taskId;
       // One session per task: an ask that already holds another conversation
       // keeps it, and this session's chat becomes a new ask (askTaskForLaneMint's rule).
-      const { taskConversation } = await import('./task-session-claim.js');
-      const held = await taskConversation(taskId, { retire: true });
+      const { conversationToContinue } = await import('./task-session-claim.js');
+      const held = (await conversationToContinue(taskId, { retire: true }))?.record;
       if (held && held.claudeSessionId !== sessionId) {
         taskId = await newAskForClearedChat(agentId, conversationId, taskId);
         if (!taskId) return '';

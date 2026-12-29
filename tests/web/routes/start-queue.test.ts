@@ -445,6 +445,51 @@ describe('the starts an older Walnut queued', () => {
     expect(spawned).not.toContain(orphan)
   })
 
+  /** The words each message put into this task's sessions, however it was sent. */
+  async function wordsIn(sid: string, words: string): Promise<number> {
+    const { getStore } = await import('../../../src/core/session-queue-store.js')
+    return ((await getStore()).queues[sid] ?? []).filter((r) => r.message.includes(words)).length
+  }
+
+  it('a task that got a session another way: the queued words go into that session, once, and no start is made', async () => {
+    const { parent, sid } = await worker('Lead overtaken by a start')
+    const [asked, fired] = await children(parent.id, ['TODO', 'TODO'])
+    await oldEntry(asked, parent.id, sid)
+    await updateTaskRaw(fired, { start_queue: { at: new Date(Date.now() - 60_000).toISOString(), parent_id: fired, caller_sid: '', host: '__local__', wait_for_slot: true,
+      routine: { message: 'the pier alarm rang', cwd: os.tmpdir(), source: 'routine-trigger', jobId: 'pier-watch', sessionTitle: 'Trigger: Pier watch' }, params: { message: 'the pier alarm rang' } } } as never)
+    const [askedSid, firedSid] = [await sessionFor(asked), await sessionFor(fired)]
+    for (const id of [askedSid, firedSid]) await (await import('../../../src/core/session-tracker.js')).updateSessionRecord(id, { messageCount: 2 } as never)
+    mac(false)
+    const out = await drainStartQueue()
+    expect(out.dropped.sort()).toEqual([asked, fired].sort())
+    await drainStartQueue()
+    expect(await wordsIn(askedSid, `queued ${asked}`)).toBe(1)
+    expect(await wordsIn(firedSid, 'the pier alarm rang')).toBe(1)
+    for (const id of [asked, fired]) {
+      expect(spawned).not.toContain(id)
+      expect((await getTask(id)).start_queue ?? undefined).toBeUndefined()
+    }
+  })
+
+  it('the same asker\'s newer start takes the queued one\'s place; another\'s leaves its words to be read', async () => {
+    const { queuedStartOvertaken } = await import('../../../src/core/sessions/start-queue.js')
+    const { updateSessionRecord } = await import('../../../src/core/session-tracker.js')
+    const { parent, sid } = await worker('Lead that starts it again')
+    const [again, other] = await children(parent.id, ['TODO', 'TODO'])
+    const sids: string[] = []
+    for (const id of [again, other]) {
+      await oldEntry(id, parent.id, sid)
+      const s = await sessionFor(id)
+      await updateSessionRecord(s, { messageCount: 2 } as never)
+      sids.push(s)
+    }
+    await queuedStartOvertaken(again, { callerSid: sid, message: 'the newer words' })
+    await queuedStartOvertaken(other, { message: 'a person pressed Start' })
+    expect(await wordsIn(sids[0]!, `queued ${again}`)).toBe(0)
+    expect(await wordsIn(sids[1]!, `queued ${other}`)).toBe(1)
+    for (const id of [again, other]) expect((await getTask(id)).start_queue ?? undefined).toBeUndefined()
+  })
+
   it('Start now preserves the automation name rather than becoming the clicking person', async () => {
     const { task } = await addTask({ title: 'Queued imported alert', project: 'queue' })
     await updateTaskRaw(task.id, { start_queue: {

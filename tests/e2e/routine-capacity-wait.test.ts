@@ -15,7 +15,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { addTask, getTask, listTasks, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionExecutor } from '../../src/core/routines/executors/session.js'
-import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { admitHostStart, __setHostViewForTesting, __resetHostAdmissionForTesting } from '../../src/core/sessions/host-admission.js'
 import { drainStartQueue, cancelQueuedStartByPerson, startQueuedNow, queueOrder } from '../../src/core/sessions/start-queue.js'
 import { _resetRoutineRunStarterForTesting, routineRunStarter } from '../../src/core/routines/run-start-deps.js'
@@ -361,20 +361,48 @@ describe('a routine run with no capacity', () => {
       full, fullReasons: full ? ['all 7 slots taken'] : [], busy: full, reasons: [], score: full ? 0 : 1 }))
   }, 30_000)
 
-  it('a conversation created while its trigger waits records a terminal delivery failure instead of losing the fire quietly', async () => {
+  /** A trigger's fire that waits for a slot on `task`, and its routine's stored records. */
+  async function firedAndWaiting(name: string, task: { id: string }) {
     full = true
-    const created = await post('/api/routines', { name: 'Existing trigger wait', enabled: true,
-      schedule: { kind: 'every', everyMs: 3_600_000 },
+    const created = await post('/api/routines', { name, enabled: true, schedule: { kind: 'every', everyMs: 3_600_000 },
       executor: { type: 'claude-code', config: { instructions: 'Configuration only.', cwd: '/tmp' } } })
-    const { task } = await addTask({ title: 'Started elsewhere target', cwd: '/tmp', source: 'local' })
     const { defaultRunStartDeps } = await import('../../src/core/routines/run-start-deps.js')
-    await defaultRunStartDeps().launch({ message: 'Still owed trigger content.', cwd: '/tmp', source: 'routine-trigger', jobId: created.job.id }, { existingTaskId: task.id })
-    const waiting = await getTask(task.id)
-    await updateTaskRaw(task.id, { last_start: { id: 'human-start', state: 'started', at: new Date(Date.parse(waiting.start_queue!.at) + 1).toISOString() } })
+    await defaultRunStartDeps().launch({ message: 'Still owed trigger content.', cwd: '/tmp', source: 'routine-trigger', jobId: created.job.id, sessionTitle: `Trigger: ${name}` }, { existingTaskId: task.id })
+    expect((await getTask(task.id)).start_queue?.routine?.jobId).toBe(created.job.id)
+    return async () => JSON.stringify((await (await fetch(root + `/api/routines/${created.job.id}`)).json()).job.state)
+  }
+
+  it('a conversation created while its trigger waits takes the fire\'s words, and the record says where they went', async () => {
+    const { task } = await addTask({ title: 'Started elsewhere target', cwd: '/tmp', source: 'local' })
+    const records = await firedAndWaiting('Existing trigger wait', task)
+    const sid = 'aaaaaaaa-1111-4222-8333-444444444444'
+    await createSessionRecord(sid, task.id, '', '/tmp', { title: 'Started elsewhere', initialProcessStatus: 'idle' })
+    await updateSessionRecord(sid, { messageCount: 2 } as never)
     expect((await drainStartQueue()).dropped).toContain(task.id)
-    const state = await (await fetch(root + `/api/routines/${created.job.id}`)).json()
-    expect(JSON.stringify(state.job.state)).toContain('started since queued')
+    const { getStore } = await import('../../src/core/session-queue-store.js')
+    expect(((await getStore()).queues[sid] ?? []).filter((r) => r.message.includes('Still owed trigger content.'))).toHaveLength(1)
+    expect(await records()).toContain(sid)
+    expect(await records()).not.toContain('"status":"error"')
     expect((await getTask(task.id)).start_queue).toBeFalsy()
+  }, 30_000)
+
+  it('a trigger\'s queued fire that cannot start is told to its team with its words, never only recorded', async () => {
+    const { task: lead } = await addTask({ title: 'Lead of a watched task', cwd: '/tmp', source: 'local' })
+    const { task } = await addTask({ title: 'Watched target', cwd: '/tmp', source: 'local', parent_task_id: lead.id } as never)
+    const leadSid = 'aaaaaaaa-1111-4222-8333-555555555555'
+    await createSessionRecord(leadSid, lead.id, '', '/tmp', { title: 'Lead', initialProcessStatus: 'idle' })
+    const records = await firedAndWaiting('Pier watch', task)
+    const quick = await import('../../src/core/sessions/quick-start.js')
+    const sendCore = await import('../../src/core/sessions/session-send-core.js')
+    const told = vi.spyOn(sendCore, 'deliverToSession')
+    const start = vi.spyOn(quick, 'quickStartSession').mockRejectedValueOnce(new Error('the folder is gone'))
+    full = false
+    try {
+      expect((await drainStartQueue()).failed).toEqual([task.id])
+      const words = told.mock.calls.filter(([rec]) => rec.claudeSessionId === leadSid).map(([, o]) => o.enqueueText).join('\n')
+      expect(words).toMatch(/Pier watch[\s\S]*was not delivered[\s\S]*the folder is gone[\s\S]*Still owed trigger content/)
+      expect(await records()).toContain('the folder is gone')
+    } finally { start.mockRestore(); told.mockRestore() }
   }, 30_000)
 
   it('Start now keeps the routine launch and starts once even when the host is still full', async () => {

@@ -423,8 +423,7 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
     if (picked.split) await nameSplitPickInFailure(err, picked.split);
     throw err;
   }
-  const { clearStartQueue } = await import('./start-queue.js');
-  if (!result.queued) await clearStartQueue(result.taskId, 'started');
+  if (!result.queued) await (await import('./start-queue.js')).queuedStartOvertaken(result.taskId, params);
   if (!params.callerSid?.trim()) await (await import('../recent-task-touch.js')).recordRecentTaskTouch(result.taskId, params.source, params.requestedAt);
   return result;
 }

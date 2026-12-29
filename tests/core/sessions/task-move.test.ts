@@ -211,6 +211,7 @@ import { __setHostProbeForTesting } from '../../../src/core/sessions/host-lost.j
 import { writeHistoryCache, flushHistoryCacheWrites, readHistoryCache } from '../../../src/core/history-disk-cache.js';
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
 import { runEngineSwitch, isSwitching, movingFrom } from '../../../src/core/sessions/engine-switch.js';
+import { _resetSwitchFlightForTesting } from '../../../src/core/sessions/switch-flight.js';
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../../../src/core/server-stopping.js';
 import { __setLinkWaitPollForTesting } from '../../../src/core/transfer/link-wait.js';
 import { markLinkFailure } from '../../../src/providers/link-failure.js';
@@ -332,6 +333,7 @@ beforeEach(async () => {
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   W.claudeVersion = null; W.experimental = {}; W.wentBack = {};
   await mutateStore((st) => { st.queues = {}; }, false, true);
+  _resetSwitchFlightForTesting();
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
   // Each host's daemon answers fs.stat for its own folders only (both live on this machine).
   __setPathsCheckerForTesting(async (host, paths) => {
@@ -1043,6 +1045,89 @@ describe('task_move', () => {
     expect((await performSessionSend({ to: taskId, text: "Next.", expectReply: false })).targetSessionId).toBe(res.sessionId);
   }, 120_000);
 
+  /**
+   * Every way words reach a task, while it moves. 2026-12-29: a trigger fired 22 s into a move, found no
+   * session that was not archived, queued a second start behind a full host, and the queue dropped it
+   * with its words once the move's own session came up. Each door is held on the old session and goes
+   * into the new one, once.
+   */
+  describe('while it moves, whatever comes for the task goes into its new session once', () => {
+    const FIRE = { check: { host: '__local__', run: 'true' }, executor: { type: 'session', config: { target: '', prompt: 'Look.' } }, id: 'watch-1', name: 'Pier watch', state: {} };
+    const fireText = (words: string) => `<walnut-message kind="trigger" from="Trigger: Pier watch">\n${words}\n</walnut-message>`;
+    const midMove = async (during: (at: { taskId: string; sid: string }) => Promise<void>) => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      let open!: () => void;
+      W.gate = new Promise<void>((r) => { open = r; });
+      const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+      await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
+      try { await during({ taskId, sid }); } finally { open(); }
+      const res = await moving;
+      expect(res.state).toBe('done');
+      // The move's own start is the only one: nothing brought up a second session beside it.
+      expect(W.starts).toHaveLength(1);
+      expect((await getStore()).queues[sid] ?? []).toEqual([]);
+      return { taskId, sid, to: res.sessionId! };
+    };
+    const holding = async (sid: string, words: string) => ((await getStore()).queues[sid] ?? []).filter((r) => r.message.includes(words));
+    const fire = async (taskId: string, words: string, messageId: string) => {
+      const { createSessionExecutor } = await import('../../../src/core/routines/executors/session.js');
+      const job = { ...FIRE, executor: { type: 'session', config: { target: taskId, prompt: 'Look.' } } } as never;
+      return createSessionExecutor().run(job, (job as { executor: never }).executor, fireText(words), { messageId } as never);
+    };
+
+    it.each([
+      ['a trigger fire', async (taskId: string) => { await fire(taskId, 'HERON', 'qm-trigger-fheron'); }],
+      ['a start of the task with words (Start, a routine launch)', async (taskId: string) => {
+        const { quickStartSession } = await import('../../../src/core/sessions/quick-start.js');
+        await quickStartSession({ message: 'HERON', cwd: shared, existingTaskId: taskId, source: 'routine-trigger' } as never);
+      }],
+      ['a message to the task', async (taskId: string) => { await performSessionSend({ to: taskId, text: 'HERON', expectReply: false }); }],
+      ['an answer to what it asked, or a notice from its team', async (taskId: string, sid: string) => {
+        const { resolveReplyDestination } = await import('../../../src/core/sessions/reply-routing.js');
+        const { resolveParentDestination } = await import('../../../src/core/sessions/subtask-notices.js');
+        const { deliverToSession } = await import('../../../src/core/sessions/session-send-core.js');
+        expect((await resolveParentDestination(await getTask(taskId)))?.claudeSessionId).toBe(sid);
+        const at = await resolveReplyDestination(sid);
+        await deliverToSession(at!.session, { busText: 'HERON', enqueueText: 'HERON', source: 'peer', taskId });
+      }],
+    ])('%s', async (_door, send) => {
+      const { to } = await midMove(async ({ taskId, sid }) => {
+        await send(taskId, sid);
+        expect(await holding(sid, 'HERON')).toMatchObject([{ status: 'parked', parkedReason: MOVE_HELD_REASON }]);
+        // The old session is history already, and stays so.
+        expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
+      });
+      expect(await holding(to, 'HERON')).toMatchObject([{ status: 'pending' }]);
+    }, 120_000);
+
+    it('a start queued behind a full host waits for the move, then its words go into the new session, once', async () => {
+      const { drainStartQueue } = await import('../../../src/core/sessions/start-queue.js');
+      const { taskId, to } = await midMove(async ({ taskId }) => {
+        await updateTaskRaw(taskId, { start_queue: { at: new Date().toISOString(), parent_id: taskId, caller_sid: '', host: '__local__', reason: 'all slots taken', wait_for_slot: true,
+          routine: { message: fireText('HERON'), cwd: shared, source: 'routine-trigger', jobId: 'watch-1', sessionTitle: 'Trigger: Pier watch' }, params: { message: fireText('HERON') } } } as never);
+        expect((await drainStartQueue()).held).toEqual([taskId]);
+      });
+      expect((await drainStartQueue()).dropped).toEqual([taskId]);
+      await drainStartQueue();
+      expect(await holding(to, 'HERON')).toHaveLength(1);
+      expect((await getTask(taskId)).start_queue ?? null).toBeNull();
+      expect(W.starts).toHaveLength(1);
+    }, 120_000);
+
+    it('the trigger\'s record names the new session once the fire landed there, not that it waits', async () => {
+      const { setCronService } = await import('../../../src/web/routes/cron.js');
+      const settleHeldFires = vi.fn(async () => 1);
+      setCronService({ settleHeldFires } as never);
+      try {
+        const { to } = await midMove(async ({ taskId }) => {
+          expect(await fire(taskId, 'HERON', 'qm-trigger-fheron')).toMatchObject({ status: 'ok', summary: expect.stringContaining('moves to another host'), delivered: { heldMessageId: 'qm-trigger-fheron' } });
+          expect(settleHeldFires).not.toHaveBeenCalled();
+        });
+        await vi.waitFor(() => expect(settleHeldFires).toHaveBeenCalledWith(['qm-trigger-fheron'], to));
+      } finally { setCronService(null as never); }
+    }, 120_000);
+  });
+
   it('a held message goes back to the old session when the move fails', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     let open!: () => void;
@@ -1551,6 +1636,26 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     expect(git(dest, ['rev-parse', 'HEAD'])).toBe(head);
     expect(fs.readFileSync(`${dest}/b.txt`, 'utf8')).toBe('b edited by the task\n');
     expect(fs.readFileSync(`${dest}/scratch.txt`, 'utf8')).toBe('untracked of the task\n');
+  }, 180_000);
+
+  it('what comes for the task after the restart, before the move goes on, is held and is lost by none of it', async () => {
+    const { taskId, sid } = await taskInSharedCheckout();
+    let cut = false;
+    hooked((host, cmd) => {
+      if (host === 'cloud' && cmd === 'transfer.apply' && !cut) { cut = true; markServerStopping(); noteServerStopReason('deploy'); }
+      return null;
+    });
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' })).rejects.toMatchObject({ code: 'server_restarting' });
+    // The next boot, before its resume ran: the old session is archived and no new one is up.
+    resetServerStopping();
+    const { noteCutMoves } = await import('../../../src/core/sessions/switch-flight.js');
+    expect(noteCutMoves([await getTask(taskId)])).toBe(1);
+    expect((await performSessionSend({ to: taskId, text: 'HERON', expectReply: false })).targetSessionId).toBe(sid);
+    expect(((await getStore()).queues[sid] ?? []).map((r) => r.parkedReason)).toEqual([MOVE_HELD_REASON]);
+    const done = await reboot(taskId);
+    // One copy, in the session the finished move started, and free to be sent.
+    const rows = Object.entries((await getStore()).queues).flatMap(([to, q]) => q.filter((r) => r.message.includes('HERON')).map((r) => ({ to, parked: r.parkedReason })));
+    expect(rows).toEqual([{ to: done.session_id, parked: undefined }]);
   }, 180_000);
 
   it('work that changed between the cut and the rerun reaches the copy the cut run made; the old one is never kept', async () => {

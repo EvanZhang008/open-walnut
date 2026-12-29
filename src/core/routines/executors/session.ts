@@ -33,6 +33,7 @@ import {
 import { clearHostGateNotices, noteHostGateRefusal } from '../host-gate-notice.js';
 import { routinePlacementOf } from '../run-placement.js';
 import { clause } from '../../../utils/format.js';
+import { movingFrom } from '../../sessions/switch-flight.js';
 
 export interface SessionExecutorConfig {
   /** Task the session belongs to. Resolved from `session: 'this'` at create time. */
@@ -395,7 +396,11 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       // A stopped session is resumed cold (7-14s before the CLI reads it); the
       // run history says so, so a slow landing is not mistaken for a lost one.
       const verb = isLiveSessionStatus(target.process_status) ? 'sent to' : 'resumed';
-      const summary = `${verb} session ${sessionHandle(target.title, target.claudeSessionId)}`;
+      // Its task is moving to another host: the row is held and goes on with the task (switch-flight.ts),
+      // and the record names its new session once it landed there (session-queue-transit.ts).
+      const moving = movingFrom({ sessionId: target.claudeSessionId }) !== undefined;
+      const summary = moving ? `held while task ${taskId} moves to another host; it goes to the task's new session`
+        : `${verb} session ${sessionHandle(target.title, target.claudeSessionId)}`;
       // The run is sent the moment the row is on disk (cron/sent-run.ts): a restart or a sleep
       // after that records it instead of sending it again. Only the store says so: a send that
       // returned without storing a row (a notice held in memory) marks nothing. A scheduled run's
@@ -423,7 +428,7 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
         summary,
         // The audit trail's answer to "what got injected, and where":
         // the exact envelope, and the session that received it.
-        delivered: { sessionId: target.claudeSessionId, text },
+        delivered: { sessionId: target.claudeSessionId, text, ...(moving && kept.row ? { heldMessageId: kept.row.id } : {}) },
       };
     }
 

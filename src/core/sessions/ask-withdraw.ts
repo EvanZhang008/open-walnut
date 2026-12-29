@@ -26,6 +26,7 @@ import { isLiveSessionStatus, pickDeliverySession } from '../routines/session-ta
 import {
   ASKS_WITHDRAWN_MAX, answerFor, answerHolds, answersOf, askKey, sameAnswered, type AskAnswer, type AskAnswerWithdrawal,
 } from '../same-ask.js';
+import { takesMessages } from './switch-flight.js';
 import { answerContextOf } from '../ask-decision.js';
 import { liveDelivery, liveSendGuard, notDeliveredLive, standsAbove, unansweredHold } from './ask-answer.js';
 
@@ -193,7 +194,7 @@ export async function withdrawAskAnswer(
 async function toldPlan(task: Task, stillAsks: boolean): Promise<{ told: AskAnswerWithdrawal['told']; live?: SessionRecord }> {
   if (task.phase === 'COMPLETE') return { told: 'not' };
   const { getSessionsForTask } = await import('../session-tracker.js');
-  const sessions = (await getSessionsForTask(task.id).catch(() => [] as SessionRecord[])).filter((s) => !s.archived);
+  const sessions = (await getSessionsForTask(task.id).catch(() => [] as SessionRecord[])).filter(takesMessages);
   if (!sessions.length && !task.session_id) return { told: 'not' };
   const live = pickDeliverySession(sessions.filter((s) => isLiveSessionStatus(s.process_status)));
   // 'now' is stored first, so no other message carries it while this one goes.

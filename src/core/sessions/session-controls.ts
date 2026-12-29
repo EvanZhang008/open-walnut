@@ -961,8 +961,8 @@ export async function forkSessionToTask(
 
   // One session per task (one-session-per-task.ts): only a task with no
   // conversation, archived or not, can take the fork.
-  const { taskConversation } = await import('./task-session-claim.js');
-  const existing = await taskConversation(task.id, { retire: true });
+  const { conversationToContinue } = await import('./task-session-claim.js');
+  const existing = (await conversationToContinue(task.id, { retire: true }))?.record;
   if (existing) {
     throw new SessionControlError('Target task already has its session; fork into a new task instead', 409, {
       existing_session_id: existing.claudeSessionId,

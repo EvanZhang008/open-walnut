@@ -127,6 +127,11 @@ export class CronService {
     return await ops.recordRunOutcome(this.state, id, entry, ref);
   }
 
+  /** Fires held while their task moved are in `sessionId`'s queue now (core/session-queue-transit.ts). */
+  async settleHeldFires(messageIds: readonly string[], sessionId: string): Promise<number> {
+    return await ops.settleHeldFires(this.state, messageIds, sessionId);
+  }
+
   /** How the turn that took one fire ended (routines/trigger-answers.ts): set on that fire's row. */
   async recordFireAnswer(id: string, fire: { epoch?: string; seq: number }, answer: 'ack' | 'words', ackNote = false) {
     const { recordFireAnswer } = await import('./trigger-fire-answer.js');

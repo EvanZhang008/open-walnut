@@ -84,6 +84,8 @@ export type TriggerAuditDelivery = {
   /** The session that received it, when one was picked (absent for a fresh start). */
   sessionId?: string;
   error?: string;
+  /** Its message waits for its task's move to another host (sessions/switch-flight.ts): this row's id, until it lands. */
+  heldMessageId?: string;
 };
 
 /**
@@ -206,7 +208,7 @@ export type ExecutorRunResult = {
    * received it and the exact text it was handed. The executor is the only layer
    * that knows both (it picks the session and builds the envelope).
    */
-  delivered?: { sessionId?: string; text?: string };
+  delivered?: { sessionId?: string; text?: string; heldMessageId?: string };
   /**
    * A trigger fire in doubt (ExecutorRunContext.inDoubt) this executor did not deliver: its only way out keeps no id
    * once (a launch), so delivering it again could be a second delivery. Recorded as processed; Walnut Health says so.

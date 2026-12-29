@@ -19,6 +19,7 @@
  * session-hooks/builtins.ts (turn-end edge) + the deadline sweeper.
  */
 
+import { takesMessages } from './switch-flight.js';
 import { log } from '../../logging/index.js';
 import { matchIdRef, refNamesId } from '../../lib/id-ref.js';
 import type { SessionRecord } from '../types.js';
@@ -313,7 +314,7 @@ function pickTaskSession(sessions: readonly SessionRecord[], slot?: string): Ses
  */
 export async function currentSessionOfTask(task: { id: string; session_id?: string | null; exec_session_id?: string | null }): Promise<string> {
   const { getSessionsForTask } = await import('../session-tracker.js');
-  const live = liveSessionsForTask(await getSessionsForTask(task.id));
+  const live = (await getSessionsForTask(task.id)).filter(takesMessages);
   return pickTaskSession(live, task.session_id || task.exec_session_id || undefined)?.claudeSessionId ?? '';
 }
 
@@ -429,7 +430,7 @@ async function resolveSendTargetAddress(to: string, byName = false): Promise<Res
   // from one without its `[8hex]` is matched against the titles of the tasks behind the
   // most recently active sessions (bounded: an in-memory lookup each, never a table read).
   const recent = candidates
-    .filter((s) => !s.archived && s.taskId)
+    .filter((s) => takesMessages(s) && s.taskId)
     .sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''));
   const taskIds = [...new Set(recent.map((s) => s.taskId!))].slice(0, TASK_TITLE_MATCH_MAX);
   const { getTask } = await import('../task-manager.js');
@@ -1055,7 +1056,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
 
   // A session its task is moving away from is archived until the move is done: a message for it
   // is held there and moves with the task (engine-switch.ts movingFrom), never refused.
-  if (target.session.archived && !(await import('./engine-switch.js')).movingFrom({ sessionId: targetSid })) {
+  if (!takesMessages(target.session)) {
     throw new SendError('target_archived', `session ${shortId(targetSid)} is archived`, 409);
   }
   if (caller.kind === 'session' && caller.record.claudeSessionId === targetSid) {

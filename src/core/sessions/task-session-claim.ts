@@ -38,6 +38,22 @@ export async function taskConversation(taskId: string, opts: { retire?: boolean 
     .sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))[0];
 }
 
+/**
+ * The session a new message to this task continues: its conversation, or, while the task is moving to
+ * another host or engine, the session it leaves (the message goes on with the task, switch-flight.ts).
+ * A start path asks this, never taskConversation alone: mid-move that reads "free for a new session".
+ */
+export async function conversationToContinue(taskId: string, opts: { retire?: boolean } = {}): Promise<{ record: SessionRecord; moving: boolean } | undefined> {
+  const { isSwitching, switchingFrom } = await import('./switch-flight.js');
+  if (isSwitching(taskId)) {
+    const { getSessionsForTask } = await import('../session-tracker.js');
+    const from = (await getSessionsForTask(taskId)).find((r) => switchingFrom(r.claudeSessionId) === taskId);
+    if (from) return { record: from, moving: true };
+  }
+  const record = await taskConversation(taskId, opts);
+  return record ? { record, moving: false } : undefined;
+}
+
 /** The task's own session rows, and those of them that never held a conversation. */
 export async function taskSessionRows(taskId: string): Promise<{ rows: SessionRecord[]; empty: SessionRecord[] }> {
   const { getSessionsForTask } = await import('../session-tracker.js');
@@ -67,7 +83,7 @@ export async function detachTaskSession(taskId: string, sessionId: string, why: 
 
 /** Throws TaskSessionTakenError unless the task can take a new session. */
 export async function claimTaskForNewSession(taskId: string, attemptedSessionId = 'new'): Promise<void> {
-  const existing = await taskConversation(taskId, { retire: true });
+  const existing = (await conversationToContinue(taskId, { retire: true }))?.record;
   if (existing) throw new TaskSessionTakenError(taskId, existing.claudeSessionId, attemptedSessionId);
 }
 
@@ -79,7 +95,7 @@ export async function claimTaskForNewSession(taskId: string, attemptedSessionId 
 export async function continueTaskConversation(
   record: SessionRecord,
   opts: {
-    text: string; callerSid?: string; expectReply?: boolean; replyTimeoutSecs?: number; handsOn?: string; source?: string;
+    text: string; messageId?: string; callerSid?: string; expectReply?: boolean; replyTimeoutSecs?: number; handsOn?: string; source?: string;
     /** What started the task, when `source` says something else (task-start.ts keptStartSource): a person's Start ends their own Stop. */
     startSource?: string;
     /** The plugin job a caller `external` is, as its host vouched: the message names its App's job (session-send-core.ts). */
@@ -89,7 +105,9 @@ export async function continueTaskConversation(
   },
 ): Promise<{ sessionId: string; requestId?: string; delivery: 'queued' | 'deferred'; handedOn?: string[]; handOnRefused?: { id: string; reason: string }[]; personStoppedAt?: string }> {
   const { updateSessionRecord } = await import('../session-tracker.js');
-  if (record.archived) {
+  // One its task is leaving stays archived: the message is held there and goes on with the task.
+  const { switchingFrom } = await import('./switch-flight.js');
+  if (record.archived && !switchingFrom(record.claudeSessionId)) {
     await updateSessionRecord(record.claudeSessionId, { archived: false, archive_reason: undefined });
   }
   if (opts.startSource && !opts.callerSid?.trim()) await (await import('./person-stop.js')).personStopHolds(record.claudeSessionId, opts.startSource, record);
@@ -98,6 +116,8 @@ export async function continueTaskConversation(
     to: record.claudeSessionId,
     text: opts.text,
     callerSid: opts.callerSid,
+    // A stable id: the same words sent again (a start queue pass cut short) are one message.
+    ...(opts.messageId ? { messageId: opts.messageId, onceById: true as const } : {}),
     ...(opts.callerJob ? { callerJob: opts.callerJob } : {}),
     ...(opts.callerProgram ? { callerProgram: opts.callerProgram } : {}),
     ...(opts.source ? { source: opts.source } : {}),

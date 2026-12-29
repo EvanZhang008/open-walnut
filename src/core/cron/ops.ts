@@ -6,7 +6,7 @@
  */
 
 import type { CronJob, CronJobCreate, CronJobPatch, CronServiceState, CronStatusSummary, TriggerAuditEntry } from './types.js';
-import { auditDelivery, mergeRunOutcome, TRIGGER_FIRE_LOG_MAX } from './trigger-audit.js';
+import { applyRunOutcome, auditDelivery, patchFireRows } from './trigger-audit.js';
 import {
   applyJobPatch,
   clockOnDaemon,
@@ -531,9 +531,30 @@ export async function recordRunOutcome(
     const job = state.store?.jobs.find((j) => j.id === id);
     if (!job) return false;
     if (!job.state) job.state = {};
-    job.state.fireLog = mergeRunOutcome(job.state.fireLog, entry, ref, TRIGGER_FIRE_LOG_MAX);
+    applyRunOutcome(job.state, entry, ref);
     await persist(state);
     return true;
+  });
+}
+
+/**
+ * Fires whose messages waited for their task's move (delivery.heldMessageId) are in a session's queue
+ * now, the new one or, after a move that failed, the old one again: their records name it. Answers how many jobs changed.
+ */
+export async function settleHeldFires(state: CronServiceState, messageIds: readonly string[], sessionId: string): Promise<number> {
+  const ids = new Set(messageIds);
+  return await locked(state, async () => {
+    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+    let n = 0;
+    for (const job of state.store?.jobs ?? []) {
+      if (job.state && patchFireRows(job.state, (row) => {
+        if (!row.delivery?.heldMessageId || !ids.has(row.delivery.heldMessageId)) return null;
+        const { heldMessageId: _held, ...delivery } = row.delivery;
+        return { ...row, delivery: { ...delivery, sessionId, summary: `sent to session ${sessionId} when its task's move ended` } };
+      })) n++;
+    }
+    if (n > 0) await persist(state);
+    return n;
   });
 }
 
@@ -559,7 +580,7 @@ export async function recordRunStartFailure(
       job.state.lastError = input.error;
       job.state.consecutiveErrors = (job.state.consecutiveErrors ?? 0) + 1;
     }
-    job.state.fireLog = mergeRunOutcome(job.state.fireLog, {
+    applyRunOutcome(job.state, {
       atMs: input.runAtMs,
       outcome: 'fired',
       error: input.error.slice(0, 300),
@@ -571,7 +592,7 @@ export async function recordRunStartFailure(
         error: input.error,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       }),
-    }, input.ref, TRIGGER_FIRE_LOG_MAX);
+    }, input.ref);
     // The run's history row read "started": it did not (run-log.ts counts the slot missed).
     // Found by the run's task id (its summary names it), else by its dispatch time: a host's clock
     // run replayed late carries the fire's time, not the dispatch's.

@@ -740,7 +740,7 @@ export type DeliverResult = {
   error?: string;
   retryable?: boolean;
   /** For the audit trail: where it landed and the text that landed there. */
-  delivered?: { sessionId?: string; text?: string };
+  delivered?: { sessionId?: string; text?: string; heldMessageId?: string };
   /** When it actually landed, when that was not now (a host delivered it while this server was away). */
   deliveredAtMs?: number;
   /** Fires in doubt the executor did not deliver (ExecutorRunResult.setAside): recorded as processed all the same. */
@@ -1013,6 +1013,7 @@ export async function applyTriggerFired(
         ...(result.summary ? { summary: result.summary } : {}),
         ...(result.error ? { error: result.error } : {}),
         ...(result.delivered?.sessionId ? { sessionId: result.delivered.sessionId } : {}),
+        ...(result.delivered?.heldMessageId ? { heldMessageId: result.delivered.heldMessageId } : {}),
       }),
       ...(result.delivered?.text ? { injected: injectedPreview(result.delivered.text) } : {}),
       warnings: fresh.flatMap((e) => (Array.isArray(e.warnings) ? e.warnings : [])),

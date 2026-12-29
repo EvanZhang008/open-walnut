@@ -21,7 +21,7 @@
  * write per check).
  */
 
-import type { TriggerAuditEntry, TriggerAuditDelivery } from './types.js';
+import type { TriggerAuditEntry, TriggerAuditDelivery, TriggerLastCheck } from './types.js';
 import { LATE_DELIVERY_MS } from './trigger-timing.js';
 
 export { LATE_DELIVERY_MS };
@@ -95,12 +95,14 @@ export function auditDelivery(input: {
   summary?: string;
   error?: string;
   sessionId?: string;
+  heldMessageId?: string;
 }): TriggerAuditDelivery {
   return {
     status: input.retry ? 'retrying' : input.status,
     ...(input.summary ? { summary: clampStored(input.summary) } : {}),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
     ...(input.error ? { error: clampStored(input.error) } : {}),
+    ...(input.heldMessageId ? { heldMessageId: input.heldMessageId } : {}),
   };
 }
 
@@ -283,6 +285,43 @@ export function mergeRunOutcome(
     injected: entry.injected ?? base[at].injected,
   };
   return merged.slice(0, Math.max(1, max));
+}
+
+/** Where one job keeps its fires: the fire log, the check log, and `lastCheck` when the newest check fired. */
+type FireRecords = { fireLog?: TriggerAuditEntry[]; checkLog?: TriggerAuditEntry[]; lastCheck?: TriggerLastCheck };
+
+/**
+ * What became known of a fire after its row was written, put on every place that shows the fire: an
+ * outcome written on the fire log alone had the short list say "delivery error" while the full record
+ * (check log, lastCheck) still said the message would be sent. `patch` answers the row's new version,
+ * or null to leave it. True when a row changed.
+ */
+export function patchFireRows(state: FireRecords, patch: (row: TriggerAuditEntry) => TriggerAuditEntry | null, logs: readonly ('fireLog' | 'checkLog')[] = ['fireLog', 'checkLog']): boolean {
+  let changed = false;
+  for (const log of logs) {
+    state[log] = state[log]?.map((row) => {
+      const next = row.outcome === 'fired' ? patch(row) : null;
+      if (!next) return row;
+      changed = true;
+      if (state.lastCheck?.outcome === 'fired' && state.lastCheck.atMs === row.atMs) {
+        const { error: _old, ...rest } = state.lastCheck;
+        state.lastCheck = next.error ? { ...rest, error: next.error } : rest;
+      }
+      return compact(next);
+    });
+  }
+  return changed;
+}
+
+/** A run's later outcome on every record of its fire: `ref` names the run (mergeRunOutcome). */
+export function applyRunOutcome(state: FireRecords, entry: TriggerAuditEntry, ref: string): void {
+  state.fireLog = mergeRunOutcome(state.fireLog, entry, ref, TRIGGER_FIRE_LOG_MAX);
+  let found = false;
+  patchFireRows(state, (row) => {
+    if (found || !(row.delivery?.summary ?? '').includes(ref)) return null;
+    found = true;
+    return { ...row, error: entry.error, delivery: entry.delivery ?? row.delivery };
+  }, ['checkLog']);
 }
 
 /**

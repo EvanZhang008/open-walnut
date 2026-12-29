@@ -165,12 +165,12 @@ async function resumeSwitches(): Promise<number> {
   // A switch this server runs now is no restart's: the look comes 15 s after the boot, when a switch
   // asked since may still be under way (2026-11-25: its old session was made the task's again
   // under the live run, and the run's resume then met a second active session).
-  const { isSwitching } = await import('./engine-switch.js');
+  const { cutMoveDecided, inFlight } = await import('./switch-flight.js');
   let n = 0;
   for (const task of await listTasks()) {
     const sw = task.engine_switch;
     if (!sw || (sw.state !== 'pending' && sw.state !== 'switching')) continue;
-    if (isSwitching(task.id)) continue;
+    if (inFlight.has(task.id)) continue;
     n++;
     if (sw.state === 'switching') {
       // Its held rows wait in the switch's transit in the queue file (session-queue-transit.ts); an
@@ -185,7 +185,7 @@ async function resumeSwitches(): Promise<number> {
           continue;
         }
       }
-      const { landHeldRows } = await import('./engine-switch-io.js');
+      const { landHeldRows, releaseToOldSession } = await import('./engine-switch-io.js');
       const { taskConversation } = await import('./task-session-claim.js');
       const active = await taskConversation(task.id);
       const { endUnconfirmedStarts, tookOver } = await import('./engine-switch-restart.js');
@@ -229,6 +229,9 @@ async function resumeSwitches(): Promise<number> {
             resume_session_id: undefined, resume_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),
           },
         }), { source: 'engine-switch', emitEvent: true });
+        cutMoveDecided(task.id);
+        // Messages held on the old session since the restart (switch-flight.ts noteCutMoves) go too.
+        if (sw.move) await (await import('./engine-switch.js')).carryLateRows(task.id, sw.from_session_id, to);
         continue;
       }
       // A start the cut run made that never confirmed is stopped through its owner first: one that
@@ -243,6 +246,7 @@ async function resumeSwitches(): Promise<number> {
         const [{ stopInDoubtStart }, { holdInDoubtMove }] = await Promise.all([import('./engine-switch-records.js'), import('./engine-switch.js')]);
         let ended!: Promise<void>;
         await holdInDoubtMove(task.id, sw, () => (ended = stopInDoubtStart(task.id, sw, start?.session_id ?? holding, start?.since ?? sw.at)));
+        cutMoveDecided(task.id);
         void ended?.then(() => resumeEngineSwitches()).catch(() => { /* this server stops: the next boot looks again */ });
         continue;
       }
@@ -253,6 +257,9 @@ async function resumeSwitches(): Promise<number> {
         await linkSession(task.id, old.claudeSessionId).catch(() => {});
         await landHeldRows(old.claudeSessionId, [], sw.id);
       }
+      cutMoveDecided(task.id);
+      // Messages held since the restart are the old session's again; a move that runs again waits for them.
+      if (old && sw.move) await releaseToOldSession(task.id, old.claudeSessionId);
       if (live) {
         const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
         log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });

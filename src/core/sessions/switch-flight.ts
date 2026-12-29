@@ -1,0 +1,79 @@
+/**
+ * The engine switches and moves under way now, by task, and the session each replaces. Everything
+ * that looks for "the session a message to this task goes to" reads it here: while a switch runs, the
+ * old session is archived already and the new one is not up yet, so a pick by the records alone finds
+ * nobody. A trigger that fired then started a second session for the task, queued behind a full host,
+ * and that start (its message with it) was dropped once the move's own session came up.
+ *
+ * Kept small, with no import of the switch itself, so the pure session picks can read it.
+ */
+import type { EngineSwitchResult } from './engine-switch.js';
+
+export interface SwitchFlight {
+  /** The session the switch replaces. */
+  from: string;
+  work: Promise<EngineSwitchResult>;
+  maxMs: number;
+  move: boolean;
+  /** A move took the old session's held rows; a message from then on waits for it and goes to the new session. */
+  handedOver?: boolean;
+}
+
+/** taskId -> the switch this server runs now. Written by engine-switch.ts alone. */
+export const inFlight = new Map<string, SwitchFlight>();
+
+/**
+ * taskId -> the session it leaves, for a move a restart cut: from the boot until the boot's resume
+ * decided it (engine-switch-watch.ts), which runs once the hosts had a moment to come back.
+ */
+const cutMoves = new Map<string, string>();
+
+/** The moves a restart cut (their tasks still say `switching`). Called at boot, before anything is delivered. */
+export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string; move?: boolean; from_session_id?: string } | null }[]): number {
+  for (const t of tasks) {
+    const sw = t.engine_switch;
+    if (sw?.state === 'switching' && sw.move && sw.from_session_id && !inFlight.has(t.id)) cutMoves.set(t.id, sw.from_session_id);
+  }
+  return cutMoves.size;
+}
+
+/** The boot's resume decided the cut move of `taskId`. */
+export function cutMoveDecided(taskId: string): void { cutMoves.delete(taskId); }
+
+export function isSwitching(taskId: string): boolean {
+  return inFlight.has(taskId) || cutMoves.has(taskId);
+}
+
+/** The task whose running switch replaces `sessionId`, if any: that session takes no new turn meanwhile. */
+export function switchingFrom(sessionId: string): string | undefined {
+  for (const [taskId, sw] of inFlight) if (sw.from === sessionId) return taskId;
+  for (const [taskId, from] of cutMoves) if (from === sessionId) return taskId;
+  return undefined;
+}
+
+/** The session a running MOVE replaces, for `sessionId` or for its task: a message for it is held, never waited on. */
+export function movingFrom(sessionIdOrTask: { sessionId?: string; taskId?: string }): string | undefined {
+  const { sessionId, taskId } = sessionIdOrTask;
+  if (taskId) {
+    const sw = inFlight.get(taskId);
+    if (sw) return sw.move && !sw.handedOver ? sw.from : undefined;
+    return cutMoves.get(taskId);
+  }
+  if (!sessionId) return undefined;
+  for (const sw of inFlight.values()) if (sw.move && !sw.handedOver && sw.from === sessionId) return sw.from;
+  for (const from of cutMoves.values()) if (from === sessionId) return from;
+  return undefined;
+}
+
+/**
+ * Whether a message may be sent to this session: it is not archived, or it is archived only because
+ * its task is on its way to another session now. Its queue then holds the message (a move) or the send
+ * waits (a switch), and either way it reaches the session that takes over. The one test every pick of
+ * a task's session uses (tests/core/sessions/task-session-pick-guard.test.ts).
+ */
+export function takesMessages(s: { claudeSessionId?: string; archived?: boolean }): boolean {
+  return !s.archived || (!!s.claudeSessionId && switchingFrom(s.claudeSessionId) !== undefined);
+}
+
+/** Tests only. */
+export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); }

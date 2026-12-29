@@ -319,8 +319,9 @@ function buildTakeOverText(lead: Pick<Task, 'id'>, project: string, led: readonl
 /** The lead's newest listable session, or null. */
 export async function leadSession(taskId: string, onlyRunning = false): Promise<import('../types.js').SessionRecord | null> {
   const { getSessionsForTask, isListableSession } = await import('../session-tracker.js');
+  const { takesMessages } = await import('../sessions/switch-flight.js');
   const rows = (await getSessionsForTask(taskId))
-    .filter((r) => !r.archived && isListableSession(r) && (!onlyRunning || r.process_status === 'running'));
+    .filter((r) => takesMessages(r) && isListableSession(r) && (!onlyRunning || r.process_status === 'running'));
   rows.sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''));
   return rows[0] ?? null;
 }

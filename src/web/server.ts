@@ -3029,6 +3029,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     },
   })
   cronServiceInstance = cronService
+  // A move a restart cut: from here until its resume below, a message for its task is held for it
+  // (core/sessions/switch-flight.ts), so a trigger or a queued start never starts a second session.
+  if (!IS_EPHEMERAL && bootPolicy('one-session-per-task')) {
+    const [{ noteCutMoves }, { taskStoreSnapshot }] = await Promise.all([import('../core/sessions/switch-flight.js'), import('../core/task-manager.js')])
+    await taskStoreSnapshot().then(noteCutMoves).catch((err: unknown) => {
+      log.session.warn('moves a restart cut were not read; a message for one is refused until it resumes', { error: err instanceof Error ? err.message : String(err) })
+    })
+  }
   setCronService(cronService)
 
   // ── Routines executor registry ──

@@ -4,9 +4,10 @@
  * stays waiting; another failure is recorded on the task and told to its asker. Older entries
  * without wait_for_slot keep their one-shot replay for compatibility.
  *
- * Kept: an entry's task completed, its asking task completed or is gone, or it started some other
- * way since (a person's start, a newer `last_start`, a session that began after it): it is dropped
- * with nothing told. A team stop (team-stop.ts) holds its team's entries until team_resume. On the
+ * Dropped with nothing told: an entry whose task completed, or whose asking task completed or is gone.
+ * A task that got a session some other way since (a person's start, a newer `last_start`, a move to
+ * another host): no start is left to make, and the entry's words go into that session, once
+ * (queued-start-words.ts). A task on the move keeps its entry until the move ended. A team stop (team-stop.ts) holds its team's entries until team_resume. On the
  * task's page Start now runs an entry as the user's own start and Cancel drops it, saying so on
  * the task (src/web/routes/task-v1.ts). An entry with `held_session` is no start but a resume held
  * for a Mac (mac-resume-hold.ts): each pass offers it to a Mac that is back, and Start now and Cancel
@@ -26,6 +27,7 @@ import type { SessionStartParams, SessionStartResult } from './task-start.js';
 import type { HostsFullDetail } from './host-admission.js';
 import { clause } from '../../utils/format.js';
 import { storedProgramCaller } from '../program-owner.js';
+import { handOverQueuedWords, recordQueuedFireSent, tellQueuedFireLost } from './queued-start-words.js';
 
 export const START_QUEUE_SOURCE = 'start-queue';
 /** The first pass after boot, then one every so often for a team resumed since. */
@@ -191,6 +193,60 @@ export async function clearStartQueue(taskId: string, why: string, queuedAt?: st
   }
 }
 
+/** Tries of a hand-over that threw, by entry: past the limit it fails loudly instead of waiting on. */
+const handOverTries = new Map<string, number>();
+const HAND_OVER_TRIES_MAX = 20;
+
+/**
+ * The entry's task has a session it did not start: its words go there and the entry ends, `dropped`.
+ * `held` while that cannot be done yet, `failed` (told) when nobody can take them.
+ */
+async function endOvertaken(task: Task, entry: StartQueueEntry, why: string): Promise<'dropped' | 'held' | 'failed'> {
+  const key = `${task.id} ${entry.at}`;
+  try {
+    const r = await handOverQueuedWords(task.id, entry);
+    if (r.how === 'wait') return 'held';
+    // Its row may still be on its way here: asked again before it counts as gone.
+    if (r.how === 'nobody') throw new Error('its task was started another way meanwhile, and that session is gone');
+    handOverTries.delete(key);
+    if (r.how === 'nothing') {
+      await clearStartQueue(task.id, why, entry.at);
+      return 'dropped';
+    }
+    const { updateTaskRaw } = await import('../task-manager.js');
+    await updateTaskRaw(task.id, (cur) => cur.start_queue?.at !== entry.at ? null : {
+      start_queue: null,
+      ...(cur.start_queue.routine && cur.routine_start ? { routine_start: { ...cur.routine_start, state: 'started' as const, session_id: r.sessionId, launch: undefined, error: undefined } } : {}),
+    }, { emitEvent: true, push: false, source: START_QUEUE_SOURCE });
+    await recordQueuedFireSent(task, entry, r.sessionId);
+    return 'dropped';
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    const tries = (handOverTries.get(key) ?? 0) + 1;
+    handOverTries.set(key, tries);
+    log.session.warn('queued start: its words could not go into the session the task has now', { taskId: task.id, why, tries, error });
+    if (tries < HAND_OVER_TRIES_MAX) return 'held';
+    handOverTries.delete(key);
+    await failLoudly(task, entry, error);
+    return 'failed';
+  }
+}
+
+/**
+ * Another start of the task went through (task-start.ts). The same asker's newer start, or one with
+ * the same words, takes the queued one's place; any other's leaves words nobody read, which go in now.
+ */
+export async function queuedStartOvertaken(taskId: string, by: { callerSid?: string; message?: string }): Promise<void> {
+  const { getTask } = await import('../task-manager.js');
+  const task = await getTask(taskId).catch(() => null);
+  const entry = task?.start_queue;
+  if (!task || !entry) return;
+  const sameAsker = !entry.routine && !!entry.caller_sid && entry.caller_sid === by.callerSid?.trim();
+  const sameWords = !!by.message?.trim() && by.message.trim() === (entry.routine?.message ?? entry.params.message)?.trim();
+  if (sameAsker || sameWords) await clearStartQueue(taskId, 'started', entry.at);
+  else await endOvertaken(task, entry, 'started');
+}
+
 /**
  * The user's Start now on a queued start (the task's page): the start as it was asked, with its
  * asker's reply request, run now as the user's own start, which never waits for a slot. Null
@@ -260,6 +316,7 @@ async function failLoudly(task: Task, entry: StartQueueEntry, error: string): Pr
     };
   }, { emitEvent: true, push: false, source: START_QUEUE_SOURCE }).catch(() => null);
   log.session.warn('queued start failed and was dropped', { taskId: task.id, askerId: entry.parent_id, error });
+  await tellQueuedFireLost(task, entry, error);
   try {
     const { resolveReplyDestination, isLive } = await import('./reply-routing.js');
     const destination = await resolveReplyDestination(entry.caller_sid).catch(() => null);
@@ -284,7 +341,7 @@ async function failLoudly(task: Task, entry: StartQueueEntry, error: string): Pr
 
 export interface DrainResult {
   started: string[];
-  /** Dropped with nothing told: done, its asker done or gone, or started some other way. */
+  /** Over with no start: done, its asker done or gone, or its words went into a session the task got another way. */
   dropped: string[];
   held: string[];
   /** Could not start: dropped, with the failure on the task and its asker told. */
@@ -307,6 +364,7 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
   if (!line.length) return out;
   const { getSessionsForTask, getSessionByClaudeId } = await import('../session-tracker.js');
   const { startSessionForTask, SessionExistsError, QueuedStartGoneError } = await import('./task-start.js');
+  const { isSwitching } = await import('./switch-flight.js');
   for (const t of line) {
     const entry = t.start_queue!;
     if (t.phase === 'COMPLETE') {
@@ -314,10 +372,11 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       out.dropped.push(t.id);
       continue;
     }
+    // On its way to another host: a start now would be a second session beside the one it brings up.
+    if (isSwitching(t.id)) { out.held.push(t.id); continue; }
     // Started some other way since it was queued (a person's start, a message that resumed it).
     if (t.last_start && t.last_start.at > entry.at && t.last_start.state !== 'failed') {
-      await clearStartQueue(t.id, 'started since queued', entry.at);
-      out.dropped.push(t.id);
+      out[await endOvertaken(t, entry, 'started since queued')].push(t.id);
       continue;
     }
     // The task whose session queued it finished or is gone: nobody waits for this start any more.
@@ -329,11 +388,10 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       continue;
     }
     // A session began since it was queued by a path that writes no last_start (the web's Start,
-    // the phone, a quick start): a replay now would send the queued message into it again.
+    // the phone, a quick start, a move): its words go into that one.
     const records = await getSessionsForTask(t.id).catch(() => []);
     if (records.some((r) => (r.startedAt ?? '') > entry.at)) {
-      await clearStartQueue(t.id, 'session since queued', entry.at);
-      out.dropped.push(t.id);
+      out[await endOvertaken(t, entry, 'session since queued')].push(t.id);
       continue;
     }
     if (heldByTeamStop(t, byId)) { out.held.push(t.id); continue; }
@@ -383,8 +441,7 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       if (err instanceof SessionExistsError) {
         const { isTaskStarting } = await import('./task-start.js');
         if (isTaskStarting(t.id)) { out.held.push(t.id); continue; }
-        await clearStartQueue(t.id, 'already started', entry.at);
-        out.dropped.push(t.id);
+        out[await endOvertaken(t, entry, 'already started')].push(t.id);
         continue;
       }
       const error = err instanceof Error ? err.message : String(err);

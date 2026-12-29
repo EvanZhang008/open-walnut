@@ -73,17 +73,25 @@ export function releaseMoveHeld(r: HeldRow): HeldRow {
 /** Release the rows held for a move on `sessionId`, in place. How many were released. */
 export async function releaseMoveHeldRows(sessionId: string): Promise<number> {
   const { mutateStore } = await import('../session-queue-store.js');
-  return mutateStore((s) => {
+  const released = await mutateStore((s) => {
     const rows = s.queues[sessionId];
-    if (!rows) return 0;
-    let n = 0;
-    s.queues[sessionId] = rows.map((r) => {
+    const ids: string[] = [];
+    if (rows) s.queues[sessionId] = rows.map((r) => {
       const out = releaseMoveHeld(r);
-      if (out !== r) n++;
+      if (out !== r) ids.push(r.id);
       return out;
     });
-    return n;
+    return ids;
   }, false, true);
+  (await import('../session-queue-transit.js')).noteHeldFiresLanded(released, sessionId);
+  return released.length;
+}
+
+/** A move that ended without a new session: what was held for it is the old session's again, and goes now. */
+export async function releaseToOldSession(taskId: string, sessionId: string): Promise<void> {
+  if (!await releaseMoveHeldRows(sessionId)) return;
+  const { bus, EventNames } = await import('../event-bus.js');
+  bus.emit(EventNames.SESSION_SEND, { sessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
 }
 
 /**

@@ -649,8 +649,9 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     // One session per task (one-session-per-task.ts): a task that already
     // holds a conversation continues it; one whose start never got a turn is
     // retired here and replaced by the session below.
-    const { continueTaskConversation, taskConversation } = await import('./task-session-claim.js');
-    const conversation = await taskConversation(updatedTask.id, { retire: true });
+    const { continueTaskConversation, conversationToContinue } = await import('./task-session-claim.js');
+    const found = await conversationToContinue(updatedTask.id, { retire: true });
+    const conversation = found?.record;
     if (!conversation && (!host || host === '__local__' || host === 'local')) {
       // The folder a task with no folder starts in is its own directory, made by its start
       // (task-launch-plan.ts), also here: a draft opened on it (Chat on a project lead).
@@ -679,7 +680,7 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     if (conversation) {
       const { refuseDifferentPlace, moveFromLostHost } = await import('./task-start.js');
       // Its session's host cannot be reached: the launch moves the task there (host-lost.ts).
-      const moved = host !== undefined
+      const moved = host !== undefined && !found?.moving
         ? await moveFromLostHost(updatedTask, { taskIdPrefix: updatedTask.id, host, message: sessionMessage, source, callerSid: params.callerSid, ...(params.engine ? { engine: params.engine } : {}) })
         : null;
       if (moved) {
@@ -687,7 +688,8 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
         if (moved.sessionId) continuedSessions.set(movedTask, moved.sessionId);
         return movedTask;
       }
-      refuseDifferentPlace(updatedTask, conversation, { ...(host !== undefined ? { host } : {}), ...(params.engine ? { engine: params.engine } : {}) });
+      // On its way to another host already: the place this launch names is not asked for, its words go along.
+      if (!found?.moving) refuseDifferentPlace(updatedTask, conversation, { ...(host !== undefined ? { host } : {}), ...(params.engine ? { engine: params.engine } : {}) });
       await continueTaskConversation(conversation, { text: sessionMessage, source, callerSid: params.callerSid });
       const continuedTask = await getTask(updatedTask.id);
       continuedSessions.set(continuedTask, conversation.claudeSessionId);

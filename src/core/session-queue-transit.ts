@@ -17,6 +17,7 @@ import { IS_EPHEMERAL } from '../constants.js';
 import { isProcessAlive } from '../utils/process.js';
 import { processActionsRefused } from './sessions/replica-process-guard.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage, type QueueTransit } from './session-queue-store.js';
+import { MOVE_HELD_REASON } from './relay-fates.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 
 /** Transits this process holds: the sweep leaves them to their owner. */
@@ -85,6 +86,16 @@ export async function adoptIntoTransit(id: string, kind: QueueTransit['kind'], f
 }
 
 /**
+ * Trigger fires among these messages waited for their task's move: their records name the session they
+ * are in now, so they stop saying the message waits. In the background; never throws.
+ */
+export function noteHeldFiresLanded(ids: readonly string[], sessionId: string): void {
+  if (!ids.length) return;
+  void import('../web/routes/cron.js').then((m) => m.getCronService()?.settleHeldFires(ids, sessionId))
+    .catch((err: unknown) => log.session.warn('fires held for a move: their records were not updated', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+}
+
+/**
  * Put transit `id`'s rows into `to`'s queue and end the transit, in one strict write. `rows`: the
  * caller's own versions of them (an engine switch puts its carried context on the first); only
  * the transit decides which rows go, so a transit the sweep already placed puts nothing a second
@@ -96,7 +107,7 @@ export async function landTransit(
   id: string, to: string,
   opts: { rows?: QueuedMessage[]; prepare?: (r: QueuedMessage) => QueuedMessage; front?: boolean } = {},
 ): Promise<number> {
-  const n = await mutateStore((s) => {
+  const landed = await mutateStore((s) => {
     const t = s.transit?.[id];
     const mine = new Map((opts.rows ?? []).map((r) => [r.id, r] as const));
     const base = t?.rows ?? [];
@@ -109,11 +120,13 @@ export async function landTransit(
       delete s.transit![id];
       if (!Object.keys(s.transit!).length) delete s.transit;
     }
-    return moved.length;
+    return moved;
   }, true, true);
   live.delete(id);
   delivered.delete(id);
-  return n;
+  // One still held (a move that failed, on its way back) is noted when it is released.
+  noteHeldFiresLanded(landed.filter((r) => r.parkedReason !== MOVE_HELD_REASON).map((r) => r.id), to);
+  return landed.length;
 }
 
 /** The rows left for good (a host took them): the transit ends. A failed write leaves it to the sweep, which drops it. */

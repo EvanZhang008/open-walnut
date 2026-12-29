@@ -89,8 +89,8 @@ export function startOrgNodeSoon(taskId: string, why: OrgStartWhy): void {
 
 async function hasConversation(task: Task): Promise<boolean> {
   if (task.session_id || task.exec_session_id) return true;
-  const { taskConversation } = await import('../sessions/task-session-claim.js');
-  return !!(await taskConversation(task.id));
+  const { conversationToContinue } = await import('../sessions/task-session-claim.js');
+  return !!(await conversationToContinue(task.id));
 }
 
 async function writeStart(taskId: string, value: Task['org_start'] | null): Promise<void> {

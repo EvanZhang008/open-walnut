@@ -55,11 +55,13 @@ import { hostGone } from './host-lost.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
 import { writeMarksWhenHere } from './held-session-marks.js';
 import { carryPersonStop } from './person-stop.js';
-import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseMoveHeldRows, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
+import { briefOf, hostPath, landHeldRows, releaseMoveHeld, releaseToOldSession, stashSwitchContext, takeQueuedRows, untilRowHere, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
 import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
+import { inFlight, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
+export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
 import { MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
@@ -164,9 +166,6 @@ export interface EngineSwitchResult {
 }
 
 const LIVE = new Set(['running', 'idle']);
-/** taskId → the switch running now and the session it replaces. */
-/** `handedOver`: a move took the old session's held rows; a message from then on waits for it and goes to the new session. */
-const inFlight = new Map<string, { from: string; work: Promise<EngineSwitchResult>; maxMs: number; move: boolean; handedOver?: boolean }>();
 /** A move copies and sets up repositories (a clone can take minutes). A message for the
  *  session it replaces never waits for it: it is held on the old session's queue
  *  (MOVE_HELD_REASON) and goes with the task (or back to the old session when the move fails). */
@@ -603,7 +602,7 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
  * A message whose send resolved to the old session while the move was handing over lands there
  * after the move took its rows: it goes to the new session too, never stays on an archived one.
  */
-async function carryLateRows(taskId: string, from: string, to: string, attempt = 0): Promise<void> {
+export async function carryLateRows(taskId: string, from: string, to: string, attempt = 0): Promise<void> {
   try {
     // Through a transit of its own: a crash or a failed put in between leaves them in the queue
     // file, and the sweep puts them on the task's active session (session-queue-transit.ts).
@@ -644,26 +643,6 @@ export async function holdInDoubtMove(taskId: string, state: EngineSwitchState, 
   // Held from here on: the caller does not wait for the end.
 }
 
-export function isSwitching(taskId: string): boolean {
-  return inFlight.has(taskId);
-}
-
-/** The task whose running switch replaces `sessionId`, if any: that session takes no new turn meanwhile. */
-export function switchingFrom(sessionId: string): string | undefined {
-  for (const [taskId, sw] of inFlight) if (sw.from === sessionId) return taskId;
-  return undefined;
-}
-
-/** The session a running MOVE replaces, for `sessionId` or for its task: a message for it is held, never waited on. */
-export function movingFrom(sessionIdOrTask: { sessionId?: string; taskId?: string }): string | undefined {
-  if (sessionIdOrTask.taskId) {
-    const sw = inFlight.get(sessionIdOrTask.taskId);
-    return sw?.move && !sw.handedOver ? sw.from : undefined;
-  }
-  for (const sw of inFlight.values()) if (sw.move && !sw.handedOver && sw.from === sessionIdOrTask.sessionId) return sw.from;
-  return undefined;
-}
-
 /**
  * The session a message for `sessionId` belongs in: itself, or, for a session an
  * engine switch replaced, its task's active session (waiting for a switch still
@@ -675,7 +654,7 @@ export async function activeSessionFor(sessionId: string, messageId?: string): P
     // it then belongs in the new session (or in this one again, when the start failed).
     const switching = switchingFrom(sessionId);
     // A move takes minutes: its message is held on this session and moves with the task.
-    if (switching && inFlight.get(switching)?.move && !inFlight.get(switching)?.handedOver) return sessionId;
+    if (movingFrom({ sessionId })) return sessionId;
     if (switching) await awaitSwitch(switching);
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(sessionId);
@@ -1341,10 +1320,7 @@ async function restore(taskId: string, old: SessionRecord, newSid: string | unde
     // The switch's transit goes back (a put that fails leaves it to the sweep, which puts it here).
     await landHeldRows(old.claudeSessionId, [], switchId);
     // Messages held during a failed move are the old session's again.
-    if (await releaseMoveHeldRows(old.claudeSessionId)) {
-      const { bus, EventNames } = await import('../event-bus.js');
-      bus.emit(EventNames.SESSION_SEND, { sessionId: old.claudeSessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
-    }
+    await releaseToOldSession(taskId, old.claudeSessionId);
   });
 }
 

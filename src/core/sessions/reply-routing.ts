@@ -36,6 +36,7 @@
 
 import { log } from '../../logging/index.js';
 import { isSupersededSession } from './engine-switch-marker.js';
+import { switchingFrom, takesMessages } from './switch-flight.js';
 import type { SessionRecord } from '../types.js';
 
 /** Statuses that can act on a message NOW (vs. stopped/error, which need a resume). */
@@ -49,8 +50,9 @@ export interface ReplyDestination {
   reason?: ReplyRerouteReason;
 }
 
+/** A session its task is leaving for another host or engine counts as live: what comes for it goes to the one that takes over. */
 export function isLive(s: SessionRecord): boolean {
-  return LIVE_STATUSES.has(s.process_status);
+  return LIVE_STATUSES.has(s.process_status) || switchingFrom(s.claudeSessionId) !== undefined;
 }
 
 /** Deliverable at all: a real session row a person could be reading. */
@@ -58,7 +60,7 @@ export function addressable(
   s: SessionRecord,
   isListableSession: (r: SessionRecord) => boolean,
 ): boolean {
-  return !s.archived && isListableSession(s);
+  return takesMessages(s) && isListableSession(s);
 }
 
 /** Newest-active first, and a LIVE row always beats a terminal one. */

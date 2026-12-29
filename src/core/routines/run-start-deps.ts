@@ -138,6 +138,9 @@ export function defaultRunStartDeps(): RunStartDeps {
         const task = await quickStartSession({ ...quick(), deferStart: true,
           ...(opts.existingTaskId ? { existingTaskId: opts.existingTaskId } : {}),
         });
+        // The task had a conversation and the message went into it: nothing is left to wait for a slot.
+        const continued = continuedSessionOf(task);
+        if (continued) return { task, launch, continued };
         const { updateTaskRaw, getTask } = await import('../task-manager.js');
         // Bind before publishing the durable queue, so boot cannot replay an unbound batch twice.
         const { isTriageRunTask } = await import('../triage/runs.js');
@@ -182,6 +185,12 @@ export function defaultRunStartDeps(): RunStartDeps {
         });
         if (claimedRecord) (await routineRunStarter()).resumeFromCapacity(task.id, claimedRecord);
         const continued = continuedSessionOf(task);
+        // A trigger's fire that waited is out now: its record says so, no longer that it waits.
+        if (opts.queuedAt && !claimedRecord && launch.jobId) {
+          const sid = continued ?? opts.preassignedSessionId;
+          await this.recordStartedOnRetry({ job_id: launch.jobId, job_name: launch.sessionTitle ?? 'Trigger', run_at: opts.queuedAt, attempt_at: opts.queuedAt,
+            attempt: 1, state: 'started', waited_for_slot: true, ...(sid ? { session_id: sid } : {}) }, task.id).catch(() => { /* the record alone */ });
+        }
         started = true;
         // Its session has its record now, counted by its task; the hold covers one not yet
         // marked running, under the task it made (review round 5, Sol: a new run's slot was let go).

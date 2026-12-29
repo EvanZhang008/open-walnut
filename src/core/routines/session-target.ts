@@ -24,15 +24,18 @@
  * host is reachable, so the trigger passes that host. Without one (or on another
  * host) such a session is skipped, since a send would only queue behind a resume
  * that cannot happen. Any other 'error' is terminal (isTerminalSession), and an
- * archived session is never a target. Among equals, the most recently active.
+ * archived session is never a target, but for one whose task is moving to another
+ * session now (sessions/switch-flight.ts): the message waits there and goes with the task. Among equals, the most recently active.
  * Returns null when the task has no resumable session and the caller must start
  * a new one.
  */
 
 import { isInfraSessionError } from '../session-error-kind.js';
+import { switchingFrom, takesMessages } from '../sessions/switch-flight.js';
 import type { SessionErrorKind, StatusReason } from '../types.js';
 
 export interface DeliverySessionCandidate {
+  claudeSessionId?: string;
   process_status?: string;
   archived?: boolean;
   lastActiveAt?: string;
@@ -59,6 +62,8 @@ export function isLiveSessionStatus(status: string | undefined): boolean {
 function tierOf(session: DeliverySessionCandidate, opts: DeliveryPickOptions): number | null {
   if (isLiveSessionStatus(session.process_status)) return 0;
   if (session.process_status === 'stopped') return 1;
+  // The session its task is leaving: whatever its record says, the message goes on with the task.
+  if (session.claudeSessionId && switchingFrom(session.claudeSessionId)) return 1;
   if (session.process_status === 'error' && opts.reachableHost !== undefined
     && sameHost(session.host, opts.reachableHost) && isInfraSessionError(session)) return 1;
   return null;
@@ -76,7 +81,7 @@ export function pickDeliverySession<S extends DeliverySessionCandidate>(sessions
   let best: S | null = null;
   let bestTier = Number.POSITIVE_INFINITY;
   for (const session of sessions) {
-    if (session.archived) continue;
+    if (!takesMessages(session)) continue;
     const tier = tierOf(session, opts);
     if (tier === null) continue;
     if (tier < bestTier || (tier === bestTier && best && newer(session, best))) {

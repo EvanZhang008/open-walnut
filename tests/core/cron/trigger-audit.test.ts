@@ -8,7 +8,10 @@ import {
   appendAudit, auditDelivery, checkedAuditEntry, firedAuditEntry, injectedPreview, mergeFireAttempt,
   mergeRunOutcome,
   AUDIT_TEXT_CAP, LATE_DELIVERY_MS, INJECTED_PREVIEW_CAP, TRIGGER_CHECK_LOG_MAX, TRIGGER_FIRE_LOG_MAX,
+  applyRunOutcome,
 } from '../../../src/core/cron/trigger-audit.js';
+import { compactRow, fullRow } from '../../../src/ops/trigger-list-rows.js';
+import type { TriggerLastCheck } from '../../../src/core/cron/types.js';
 import type { TriggerAuditEntry } from '../../../src/core/cron/types.js';
 
 const NOW = Date.parse('2026-09-17T15:31:00Z');
@@ -301,5 +304,36 @@ describe('mergeRunOutcome', () => {
       list = mergeRunOutcome(list, outcome(NOW + i, `task-${i}`, 'ended ok'), `task-${i}`, TRIGGER_FIRE_LOG_MAX);
     }
     expect(list).toHaveLength(TRIGGER_FIRE_LOG_MAX);
+  });
+});
+
+describe('what became known of a fire later, on every record of it', () => {
+  const at = NOW;
+  const waiting = () => ({ atMs: at, outcome: 'fired' as const, seq: 6, items: 1, delivery: auditDelivery({ status: 'ok', retry: false, summary: 'Task task-one is waiting for a free slot' }) });
+  const stateOf = () => ({ fireLog: [waiting()], checkLog: [{ atMs: at + 600_000, outcome: 'quiet' as const }, waiting()], lastCheck: { atMs: at, outcome: 'fired' as const, items: 1 } as TriggerLastCheck });
+  // trigger_list's two forms, over the same stored state.
+  const said = (state: unknown) => {
+    const job = { id: 'j', name: 'Pier watch', enabled: true, state } as never;
+    const full = fullRow(job) as { recentChecks: { outcome: string; delivery?: { status: string } }[] };
+    return { short: compactRow(job).lastFire, full: full.recentChecks.find((e) => e.outcome === 'fired')!.delivery };
+  };
+
+  it('a failure learned later reads the same in the short row and the full record', () => {
+    const state = stateOf();
+    applyRunOutcome(state, { atMs: at, outcome: 'fired', error: 'it did not run', delivery: auditDelivery({ status: 'error', retry: false, summary: 'task task-one: the session never started', error: 'it did not run' }) }, 'task-one');
+    expect(said(state).short).toContain('delivery error');
+    expect(said(state).full).toMatchObject({ status: 'error', error: 'it did not run' });
+    expect(state.lastCheck.error).toBe('it did not run');
+    expect(JSON.stringify(state)).not.toContain('waiting for a free slot');
+    expect(state.checkLog[0]).toEqual({ atMs: at + 600_000, outcome: 'quiet' });
+  });
+
+  it('a delivery that went through later no longer says it waits, and clears an error', () => {
+    const state = stateOf();
+    state.lastCheck.error = 'old';
+    applyRunOutcome(state, { atMs: at, outcome: 'fired', delivery: auditDelivery({ status: 'ok', retry: false, summary: 'task task-one: its session started', sessionId: 's1' }) }, 'task-one');
+    expect(said(state).full).toMatchObject({ status: 'ok', sessionId: 's1' });
+    expect(state.lastCheck.error).toBeUndefined();
+    expect(JSON.stringify(state)).not.toContain('waiting for a free slot');
   });
 });
