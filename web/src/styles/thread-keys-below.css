@@ -372,6 +372,8 @@
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label) { position: static; }
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label { position: absolute; inset: 9px auto auto 14px; transform: none; margin: 0; }
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta > .org-thread-box-end:has(> .org-thread-box-menu) > .thread-ack-stay-label { top: 5px; }
+  /* In a Request where other words of his wait the greyed status stays in sight (thread-ack-stay.css), and what he chose lay on it (2026-12-29): said once. */
+  .org-thread.is-keys-below:not([data-ack-gone], .thread-light) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { visibility: hidden; }
   /* The hidden status's room holds "Clear all" and no more: with what it clears said too, at 388 px and over, it lay on the row's time (2026-12-26). */
   .org-thread.is-keys-below:not([data-ack-gone]) .org-thread-box.is-decision:is([data-ack-stay-box], [data-ack-stay] .is-decision) > .org-thread-entry-meta .thread-ack-stay-label .thread-ack-stay-more { display: none; }
   /* He reads what he chose there ("Chose <option>", as on a wide card): the words have the row's first line, cut with an ellipsis at its
