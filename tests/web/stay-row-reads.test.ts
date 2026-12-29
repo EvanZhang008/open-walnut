@@ -439,4 +439,18 @@ describe('a task done and opened again while its card is held', () => {
     expect(out.rows![2]).toHaveProperty('options')
     expect(await cost(() => hear('task:updated', pond))).toEqual(NOTHING)
   })
+
+  // A task synced with a plugin is written back as it completes: a task:updated of the completed task comes before it is opened again.
+  it('done, then a write of the completed task, then opened again: the card is read', async () => {
+    const done = { task: { ...pond.task, phase: 'COMPLETE' } }, again = { task: { ...pond.task, phase: 'IN_PROGRESS' } }
+    server.rows.set(C.id, card(3, POND, 'Which one?', { options: CHOICES }))
+    await cost(() => hear('task:updated', again))
+    server.rows.set(C.id, card(3, POND, 'Which one?', { above: ['reply_unread'] }))
+    await cost(() => hear('task:completed', done))
+    await cost(() => hear('task:updated', done))
+    expect(out.rows![2]).not.toHaveProperty('options')
+    server.rows.set(C.id, card(3, POND, 'Which one?', { options: CHOICES }))
+    expect((await cost(() => hear('task:updated', again))).asked).toEqual([C.id])
+    expect(out.rows![2]).toHaveProperty('options')
+  })
 })

@@ -23,6 +23,7 @@ import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { keepEqual } from '@/utils/keep-equal';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
+import { storedLater } from '../../../../src/core/org/thread-order';
 import { deletedTaskId } from '../../../../src/core/task-deleted-id';
 import type { Task } from '../../../../src/core/types';
 import { marksOnly } from '../../../../src/lib/threads-change';
@@ -81,7 +82,7 @@ export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, O
  */
 export function leftOfBefore(was: StayReads, id: string, held: OrgThread | undefined): StayReads {
   const row = was.rows.get(id);
-  const older = !!row && !!held && held.updatedAt > row.updatedAt;
+  const older = !!row && !!held && storedLater(held, row);
   if (!older && !was.away.has(id)) return was;
   const rows = new Map(was.rows), away = new Set(was.away);
   if (older) rows.delete(id);
@@ -104,12 +105,14 @@ export function mayTouch(change: unknown, owner: string | undefined): boolean {
 
 /**
  * What a row of a task below says of its task (core/org/thread-popup.ts rowOf): its title, and whether it takes a reply now
- * (canAnswerNow: a session, and not waiting on its machine; the card's "is not running now" line). `task:updated` alone tells
+ * (canAnswerNow: a session, and not waiting on its machine; the card's "is not running now" line), and whether it is done. `task:updated` alone tells
  * of these, and comes far more often for what no row says. Pure.
  */
 export function taskSays(task: Task): string {
   const s = task.user_status;
-  return JSON.stringify([task.id, orgDisplayTitle(task), task.session_id, s?.state === 'waiting' && s.kind === 'machine']);
+  // Whether it is done too: a write of the completed task comes before it is opened again (a plugin's sync writes it back), and with
+  // nothing here to tell the two apart the card of the task opened again was not read (review r3).
+  return JSON.stringify([task.id, orgDisplayTitle(task), task.session_id, s?.state === 'waiting' && s.kind === 'machine', task.phase === 'COMPLETE']);
 }
 
 /** The list's rows with its held cards' rows read on their own (above), and the held cards read away; `node`: the node the list shows. */

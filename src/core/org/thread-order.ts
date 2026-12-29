@@ -14,3 +14,9 @@ export function sortedThreads<T extends { updatedAt: string; closed?: { at: stri
 export function newestChangeFirst<T extends { updatedAt: string }>(threads: readonly T[]): T[] {
   return [...threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
+
+/**
+ * Of two copies of ONE thread, `a` was stored after `b`: which of them is the newer read. Never an order of a
+ * list: his lists go by changedForHimAt (thread-view.ts; tests/core/org/thread-order-changed.test.ts).
+ */
+export const storedLater = (a: { updatedAt: string }, b: { updatedAt: string }): boolean => a.updatedAt > b.updatedAt;
