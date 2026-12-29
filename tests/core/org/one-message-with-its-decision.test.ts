@@ -349,6 +349,7 @@ describe('the ways a card opens', () => {
     'core/org/thread-explicit-open.ts': { lines: 1, asksNothing: 'a matter of his chat, opened working' },
     'core/org/thread-layers.ts': { lines: 1, asksNothing: 'a card that only groups others' },
     'core/org/line-threads.ts': { lines: 1, asksNothing: 'a status line drawn as a card, never stored: it holds no message' },
+    'replica/threads-overlay.ts': { lines: 1, asksNothing: 'a write held on a host drawn over its read-only copy, never stored: the leader opens the card when it is back' },
   }
 
   it('each is known, with a case above when it can ask him', () => {

@@ -418,6 +418,8 @@ function writerScan(fileKinds: ReadonlySet<string>): (rel: string, text: string)
   const kindAlt = [...fileKinds].map((k) => k.replace(/-/g, '\\-')).join('|')
   const HELPERS = /\b(copyStateFile|markCopyOff|copyStateIo)\(\s*([^),]*)/g
   const HANDED_A_KIND = new Set(['src/core/replication/kinds/gate.ts', 'src/core/replication/kinds/state-io.ts'])
+  /** A kind with a store of its own, by the one name it hands the helpers: never a file copy kind's. */
+  const OWN_KIND: Record<string, string> = { 'src/core/replication/kinds/threads-follower.ts': 'THREADS_KIND_NAME' }
   const KIND_FILE = new RegExp(`'cache'\\s*,\\s*'replica'\\s*,\\s*'(${kindAlt})\\.json'|cache/replica/(${kindAlt})\\.json`)
   const KIND_FILE_READERS: Record<string, string> = {
     'scripts/leader-switch/door-host-rehearsal.ts': 'reads the config copy of the host it checks',
@@ -439,7 +441,7 @@ function writerScan(fileKinds: ReadonlySet<string>): (rel: string, text: string)
       for (const m of line.matchAll(HELPERS)) {
         const arg = m[2]!.trim()
         const literal = /^['"`]([^'"`$]*)['"`]$/.exec(arg)?.[1]
-        if (literal !== undefined ? fileKinds.has(literal) : !HANDED_A_KIND.has(rel)) out.push(`${at} ${m[1]}(${arg})`)
+        if (literal !== undefined ? fileKinds.has(literal) : !HANDED_A_KIND.has(rel) && OWN_KIND[rel] !== arg) out.push(`${at} ${m[1]}(${arg})`)
       }
       if (KIND_FILE.test(line)) { if (!(rel in KIND_FILE_READERS)) out.push(`${at} names a file copy kind's file`) }
       else if (DIR.test(line) && !FIXED_FILE.test(line) && !(rel in DIR_OK)) out.push(`${at} names the replica cache dir with no fixed file`)

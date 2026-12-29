@@ -62,6 +62,7 @@ const OWN_503_UNCODED: Record<string, string> = {
   'plugin-runs-on-route.ts|could not read where this plugin runs in time': "the Runs on row's own read deadline: it dials no host",
   'session-read-failed.ts|code: own.code': "a transcript read that failed for itself, in one of the route's own codes above (OwnCode); its host being away answers HOST_RECONNECTING just before",
   'sessions.ts|FORK_SOURCES_UNREAD': "a fork's sources could not be read for a turn's delta, for a cause other than their host being away (that one answers HOST_RECONNECTING)",
+  'threads-copy-read.ts|needsLeaderBody': "the leader is away and this host has no copy of that task's Threads: the body carries code needs_leader (replication/needs-leader.ts), and no host is dialled",
   'system.ts|Walnut on this machine is not ready': "this machine's own process manager is older or missing",
   'system.ts|Could not request the app restart': 'the app restart request failed here',
 }

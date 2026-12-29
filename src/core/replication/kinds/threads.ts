@@ -18,6 +18,7 @@
  * task (`known`): a host's rows go at once when their task moved away or the leader names it no more, and
  * the half rule holds only for a leader that lost its store or its tasks (threads-follower.ts pruned).
  */
+import { registerMemoryHolder } from '../../observability/memory-ledger.js'
 import { bus, EventNames } from '../../event-bus.js'
 import { log } from '../../../logging/index.js'
 import { PUT_TIMEOUT_MS, sha12 } from '../kind.js'
@@ -46,6 +47,7 @@ const hashOf = new WeakMap<object, string>()
 const fresh = new Map<string, ThreadPart>()
 let freshBytes = 0
 let freshTimer: ReturnType<typeof setTimeout> | null = null
+registerMemoryHolder({ name: 'replica.threads-parts', budgetBytes: 2 * KEPT_PART_BYTES, read: () => ({ entries: cache.size + fresh.size, chars: freshBytes }) })
 function dropParts(): void {
   fresh.clear()
   freshBytes = 0

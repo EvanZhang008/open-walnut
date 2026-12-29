@@ -32,11 +32,16 @@ const get = (path: string, own = true) => {
   return own ? r.set('authorization', `Bearer ${getSelfCallToken()}`) : r
 }
 
+// Loaded once here, not inside the hook: a cold load there is what times a hook out.
+const { addTask } = await import('../../../src/core/task-manager.js')
+const { configFollower } = await import('../../../src/core/replication/kinds/config.js')
+const { threadsFollower } = await import('../../../src/core/replication/kinds/threads-follower.js')
+const { orgThreadsV1Router } = await import('../../../src/web/routes/org-threads-v1.js')
+
 beforeAll(async () => {
   for (const k of ENV) { saved[k] = process.env[k]; delete process.env[k] }
   _resetServerRoleForTesting()
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
-  const { addTask } = await import('../../../src/core/task-manager.js')
   mine = (await addTask({ title: 'Import the venue rows', project: 'Acme' } as never)).task.id
   kid = (await addTask({ title: 'Check the prices', project: 'Acme', parent_task_id: mine } as never)).task.id
   elsewhere = (await addTask({ title: 'Price the venue', project: 'Acme' } as never)).task.id
@@ -51,17 +56,14 @@ beforeAll(async () => {
   mineRows = rows
   // The leader's switches come with the settings copy: every task keeps Threads.
   const settings = { key: 'experimental', value: { threads: true, task_threads: true } }
-  const { configFollower } = await import('../../../src/core/replication/kinds/config.js')
   const c = configFollower()
   expect(await c.step('sync', { kind: 'config', schemaVersion: c.schemaVersion, entries: [{ k: 'experimental', h: sha12(JSON.stringify(settings)) }], asOf: AS_OF })).toMatchObject({ ok: true })
   expect(await c.step('put', { kind: 'config', schemaVersion: c.schemaVersion, rows: [settings], last: true })).toMatchObject({ ok: true, stored: 1 })
-  const { threadsFollower } = await import('../../../src/core/replication/kinds/threads-follower.js')
   const entries = rows.map((r) => ({ k: threadsRowKey(r), h: sha12(JSON.stringify(r)) }))
   const f = threadsFollower()
   expect(await f.step('sync', { kind: 'threads', schemaVersion: 1, entries, asOf: AS_OF })).toMatchObject({ ok: true })
   expect(await f.step('put', { kind: 'threads', schemaVersion: 1, rows, last: true })).toMatchObject({ ok: true })
 
-  const { orgThreadsV1Router } = await import('../../../src/web/routes/org-threads-v1.js')
   app = express().use(express.json()).use('/api/v1', orgThreadsV1Router)
 }, 60_000)
 afterAll(async () => {
