@@ -2,14 +2,13 @@
  * The model picker's fold bar: under the Model | Effort columns, one small toggle per fold
  * ("Cost $102", "Speed 239 tok/s", "Details"), and the open fold's content under them. One fold
  * open at a time; every fold starts closed, so an open picker shows only the choices and the two
- * numbers (the user, 2026-11-21: "把它放到一个 collapse 里面，不要显示那么多 information ...
- * cost 点开之后，它就可以显示具体的 ... token speed ... 点开之后再显示详细的"; design v2,
- * picked on thread th-17fc2b89c52c).
+ * numbers. The detailed figures, such as cost and token speed, sit inside a collapsed fold and
+ * appear only when it is opened, so that less information shows at once (decided 2026-11-21;
+ * design v2, thread th-17fc2b89c52c).
  *
  * The toggles are the button family's Tool role (standard.md: `.ask-card-tools .btn`, the quiet
  * "Snooze ▾" key): a muted word, its number in bold, a small caret; the open one takes the
- * family's pressed look (design A, 2026-11-21, after "the button is so ugly also the 2 bar below
- * is so bad"). Details always keeps its name; a state such as "Not running" is a muted word of
+ * family's pressed look. Details always keeps its name; a state such as "Not running" is a muted word of
  * its own beside it, never in its place.
  *
  * A fold may carry a warning (context nearly full, budget reached): a dot on its toggle with the

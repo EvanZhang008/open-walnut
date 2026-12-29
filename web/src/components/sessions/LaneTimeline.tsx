@@ -73,9 +73,9 @@ function seenAt(id: string | undefined): string {
  * running says so in `liveStatus`), a nested agent's lane under its call. The
  * reader draws the stream and the saved transcript through the same
  * LaneHistoryTimeline, so when the agent finishes the saved rows take over the
- * rows the stream drew (2026-11-01, the user: streaming and finished must look
- * exactly the same, "no flash"; the reader used to flip to "Loading
- * transcript…" and build every row again).
+ * rows the stream drew with no visible change. Until 2026-11-01 the reader
+ * flipped to "Loading transcript…" at that point and built every row again,
+ * which showed as a flicker.
  */
 /**
  * What names a lane message on both sides: its msgId when it has words or

@@ -3,8 +3,8 @@
  * picked. An engine Walnut sets up itself (installs it on the host, signs it in: Settings >
  * Sessions, engine-sign-in-model.ts) also gets the one button that does it: it goes to that
  * host's row there and starts the install, or the sign-in when the engine is installed.
- * 2026-11-25: Antigravity read "Not installed here" on a draft on the Mac, with nothing to do
- * about it ("why anto gravity is not instlal here").
+ * 2026-11-25: Antigravity read "Not installed here" on a draft on the Mac, with no reason given
+ * and nothing to do about it.
  */
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { hasSignInUi, openEngineSignIn, ENGINE_SIGN_IN_UI } from '@/components/settings/sections/engine-sign-in-model';

@@ -1,6 +1,6 @@
 /**
- * The session ⋮ menu's own first rows, above the task's (2026-11-02, the user's pick of the
- * menu redesign: "isn't the views the same as open?"): Open, Window, then the Panels switch.
+ * The session ⋮ menu's own first rows, above the task's (menu redesign, 2026-11-02; views and
+ * Open are one group, since both open things): Open, Window, then the Panels switch.
  *
  * Open holds everything that opens beside the chat, in one place for every session (a Home
  * column, an Org node, a pop-out): the header's own views (Changed, Files, Terminal, Board,
@@ -10,8 +10,8 @@
  *
  * Each row calls the same handler as its header chip, so the header and the menu never drift.
  *
- * `headerKeys`: a host that draws the header and keeps its line quiet (the Org node, 2026-11-23, the
- * user: "just move all these to the drop done") gets the header's window keys as the menu's first
+ * `headerKeys`: a host that draws the header and keeps its line quiet (the Org node, since
+ * 2026-11-23) gets the header's window keys as the menu's first
  * rows instead: Watch, Locate, Minimize and the Tags list, each doing what its key does.
  * `headerPills`: a narrow host of that kind gets the header's state pills above them too.
  */

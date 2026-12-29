@@ -94,8 +94,8 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
       const listed = homeFolders.dirs.map((cwd) => ({ host, cwd }));
       return searchFolders(query, used, listed, homeOf).map((h) => ({ host: h.host, cwd: h.cwd, shown: h.shown, match: h.match, ...(h.used ? { used: h.used } : {}) }));
     }
-    // The machine picked on the left: its own recent and most used folders only (Evan, 2026-12-05:
-    // "你选择了那个 host 之后 ... 我就知道这个 host 的 recent"). The search still spans every machine.
+    // The machine picked on the left: its own recent and most used folders only, so the list always
+    // belongs to the selected host. The search still spans every machine.
     const shown = used.filter((u) => u.host === host);
     return (listKind === 'most' ? mostUsedFolders(shown) : recentFolders(shown)).map((u) => ({ host: u.host, cwd: u.cwd, shown: tildePath(u.cwd, homeOf(u.host)), used: u }));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- homeOf reads a module cache

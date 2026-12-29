@@ -1,8 +1,7 @@
 /**
  * Where the router sent one item, for a plugin's own surface (a Slack message): the same two layers
  * Mail's reader shows (which router processed it, then what it decided), drawn by Mail's own line so
- * the two never word one route two ways (2026-11-16, the user: "can we have 2 status, first does it
- * go to processed by router abc, and then the decision"). Nothing renders for an item no router reads.
+ * the two never word one route two ways. Nothing renders for an item no router reads.
  */
 import { useSyncExternalStore } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';

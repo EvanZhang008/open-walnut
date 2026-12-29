@@ -1,7 +1,7 @@
 /**
  * The quick bar's last line: what is happening now on the left (sending, listening, a problem, the
  * modes a keyword opens) and the keys that work right now on the right, each named for what it
- * does in this state (2026-11-20, the user: "done ... it should be stop"). Plus the glyphs the bar
+ * does in this state: a key that stops something reads "stop", not "done". Plus the glyphs the bar
  * draws: a key, the microphone and the live level.
  */
 import { NoticeClose } from '@/components/common/NoticeClose';

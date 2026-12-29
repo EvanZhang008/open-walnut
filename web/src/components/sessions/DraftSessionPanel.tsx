@@ -490,7 +490,7 @@ interface Props {
   /**
    * With `ownFolder`: still draw the launch bar, so the person may pick the folder and the project
    * (a start with none still runs in the task's own directory); the pill says `ownFolderLabel` then.
-   * 2026-11-10, the user, of the extension's New task: "we need to be able to choose the folder".
+   * The extension's New task must let the user pick which folder it runs in (2026-11-10).
    */
   pickFolder?: boolean;
   ownFolderLabel?: string;
@@ -943,7 +943,7 @@ export function DraftSessionPanel({
       onToggleMode={permission.cycle}
       {...(plainChat && composerPill ? { contextPill: composerPill } : {})}
       // A plain chat (the browser side panel) picks its mode and model as every composer does
-      // (2026-11-09, the user: "why can't i choose model, and mode etc"), after its own chips.
+      // does, after its own chips.
       controlsSlot={plainChat ? (
         <>
           {composerBar}
@@ -1090,8 +1090,8 @@ export function DraftSessionPanel({
           {...(askAgent ? { quickTitle: `Ask ${askAgent.name}.`, quickLine: askAgent.description || `A session with ${askAgent.name}.` } : {})} />
       ) : (<>
       {/* Empty body. On a plain draft it carries the ENTRY FORK, made before
-          the first keystroke: two big intent cards (the approved mockup's
-          grammar — user: not a thin tab strip, "two big rounded ones"). Start Task is
+          the first keystroke: two large intent cards (as in the approved
+          mockup), not a thin tab strip. Start Task is
           pre-selected so the common case costs zero clicks; Ask Walnut opts
           into the Personal-AI session (both are the shared Option card). Bound/fork
           drafts are already committed to a shape and keep the one-line hint instead. */}

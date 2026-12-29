@@ -2,13 +2,12 @@
  * The task's Browser view: when the task's session drives the person's browser (a tab it opened
  * in Walnut's agent window, or a tab of theirs handed over or taken), this card shows itself in
  * the session panel with a live picture of that tab, its title and address, which window it is
- * in, and a Stop that ends the agent's use (the tab stays open). 2026-11-07, the user: "if this
- * task is using browser, we also show a browser screen in the task, it can be a bit slow it is
- * fine, but at least we know".
+ * in, and a Stop that ends the agent's use (the tab stays open). Its purpose is to make it
+ * visible that the task is using a browser; a small delay in the picture is acceptable.
  *
  * Pictures come only while the card is open and on screen (the page visible, the card in view),
- * never in the background. A browser that streams (2026-11-08, the user: "very laggy like it
- * doesn't show in real time") posts each picture to Walnut as it takes it, at the screen's own
+ * never in the background. A browser that streams (2026-11-08: the view lagged visibly behind
+ * the real tab) posts each picture to Walnut as it takes it, at the screen's own
  * pixels, and the card holds one request open for the next (`after`: the number of the picture it
  * has), so a picture shows as soon as it is taken; an older extension is asked once a second or so.
  * Each picture is decoded before it replaces the last, so the view never blinks. When the last tab

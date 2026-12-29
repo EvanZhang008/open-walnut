@@ -1,10 +1,9 @@
 /**
- * SessionTaskbar — Home's bar of open sessions that are not on the strip (2026-11-06,
- * the user: "like a taskbar in computer"; design A, a bar along the bottom of Home).
+ * SessionTaskbar: Home's bar of open sessions that are not on the strip (2026-11-06;
+ * design A, a bar along the bottom of Home).
  *
  * A chip per session the user minimized, in the order it joined (drag to reorder). Its dot
- * wears its task's status in the colors every task pill wears (2026-11-09, the user: "red
- * means it is ready, green is working ... grey might means it is wait"): red for Needs you
+ * wears its task's status in the colors every task pill wears (2026-11-09): red for Needs you
  * (To read too) or a prompt waiting on the user, green while it works (pulsing while a turn
  * runs), blue when done, grey only while it waits or is snoozed. A click opens it back
  * onto the strip; × closes it to the background (the session keeps running). Hover,
@@ -14,8 +13,7 @@
  * At the bar's right end, past a divider, Recent: the last few sessions that left the
  * strip without a Minimize (a close, a column pushed out), as lighter pills (2026-11-07,
  * design A). A click opens one back onto the strip; its × only takes it off the list; its "−" key,
- * or a drag onto the chips, keeps it minimized (2026-12-17, the user: "have a button for the renct
- * to move to minimized bar, and can also drag them"). Only
+ * or a drag onto the chips, keeps it minimized (2026-12-17). Only
  * the newest RECENT_SHOWN are pills; the rest are rows of one "N more" menu after them, in
  * the same order with the same open and × (2026-11-09). Two switches in Settings > General
  * (2026-11-10): with only Recent the bar is not drawn (default), and a session leaving the strip

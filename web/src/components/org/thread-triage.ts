@@ -1,10 +1,10 @@
 /**
- * Pending triage (2026-12-01, the user, in Threads only: "when i type a chat, it shoud immediately
- * show up ... we creat a thread, also shoudl have a new category, Pending triage", then "put it first
- * in pending triage not in working so messy"). A thread Walnut opened for his chat message and the
+ * Pending triage (since 2026-12-01, in Threads only): a chat message appears at once as a thread, in
+ * a category of its own, because putting it straight into Working cluttered that group.
+ * A thread Walnut opened for his chat message and the
  * turn that answers it has not placed yet (its `forNow` mark, core/org/thread-for-now.ts, experiment
  * threads_one_matter) waits in a group of its own, never in Working: after the cards for him and
- * before In progress (2026-12-03, the user: "should be after the need before inprogress"). The
+ * before In progress (order set 2026-12-03). The
  * agent decides there whether it joins an open thread (it flies into that one) or keeps its own card
  * (it moves to its state's group). The server's groups stay as they are (core/org/thread-groups.ts:
  * it is still the agent's move, counted as Working); this is how the web draws it, and its card's
@@ -30,9 +30,8 @@ export function awaitsTriage(t: { forNow?: string; closed?: unknown; state: stri
 
 /**
  * A thread of Pending triage the agent joined to another stays where it was this long, as its merged
- * record ("Merged into <the other>"), so he sees where his words went without any fold opening
- * (2026-12-01, the user: "when it is merged with other, just show it in the triagte place and show
- * it for like 1 min, and show it has been merged to xxx without open the in progress").
+ * record ("Merged into <the other>"), so he sees where his words went without any fold opening,
+ * In progress included (since 2026-12-01).
  */
 export const MERGED_SHOWN_MS = 60_000;
 

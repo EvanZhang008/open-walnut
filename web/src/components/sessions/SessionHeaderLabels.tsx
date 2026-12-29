@@ -4,9 +4,8 @@
  * A click opens them all in a flyout, each pill as it is everywhere else, so every one
  * still opens what it opens.
  *
- * 2026-11-02, the user: "the tag still noisy, all collapse, user can click, and because
- * it is collapsed so have more room to have good name". 2026-11-03, the user: "only tag
- * go there, other should still outside, like trigger ... leader ... worker": the state
+ * Until 2026-11-02 the tags sat open in the header: they were visually noisy and took the
+ * room a descriptive title needs. Only tags fold (2026-11-03): the state
  * pills (the wait, Cron, Trigger, Worker, Leader) stay on the row (SessionPanel
  * headerPills). The run status (Running, Idle) is in the task detail, not the header.
  *
@@ -14,8 +13,8 @@
  * the tags that actually render and opening it fetches nothing; with no tag there is no
  * control. Guard: tests/web/session-header-labels-guard.test.ts.
  *
- * `inMenu`: a host that keeps its header line quiet (the Org node, 2026-11-23, the user: "just
- * move all these to the drop done") draws no control here; its menu's Tags row opens the same
+ * `inMenu`: a host that keeps its header line quiet (the Org node, since 2026-11-23)
+ * draws no control here; its menu's Tags row opens the same
  * list under the menu's key (`handle`), and `onCount` tells that row how many tags there are.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react';

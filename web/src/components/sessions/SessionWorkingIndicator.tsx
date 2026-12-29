@@ -20,21 +20,20 @@ import '@/styles/session-working.css';
 
 /**
  * The live-turn line at the end of the chat, and where the session's background work
- * shows (2026-10-26, the user: the Background bar at the top of the session "is too
- * ugly", it belongs with the working line). Three shapes:
+ * shows (since 2026-10-26, in place of a Background bar at the top of the session).
+ * Three shapes:
  *
  *  - a turn running: its "<engine> is working…" line, with "· 1 subagent running ›"
- *    (or commands) before its clock and token count while anything else runs
- *    (2026-11-14, the user: "这个 subagent 再跑 可以放在 那个token数量的前面吗");
+ *    (or commands) before its clock and token count while anything else runs;
  *  - only subagents running (the turn itself is waiting on them): "2 subagents are
  *    working… ›";
  *  - the turn over, background work still going: one quiet "1 command still running
  *    in the background ›" line in the working line's place;
- *  - its task's workers (subtasks) at work: "3 subtasks are working…", folded until he opens it
+ *  - its task's workers (subtasks) at work: "3 subtasks are working…", folded until the user opens it
  *    (workers-working.ts), under whichever line shows, its own turn's included, so it never blinks
- *    out when the lead's turn starts. Open, it is a list, one worker a row (2026-12-22, the user, on
- *    eleven workers drawn as wrapping chips: "this should list in a vertical clean way, not like
- *    this, so messy"). A row opens its worker and ends in the team's unlink icon, which releases it
+ *    out when the lead's turn starts. Open, it is a vertical list, one worker a row: until 2026-12-22
+ *    workers were drawn as wrapping chips, which were hard to read with eleven of them.
+ *    A row opens its worker and ends in the team's unlink icon, which releases it
  *    from this task (TeamUnlinkButton.tsx).
  *
  * The line's place stays when the line goes (LineRoom.tsx): a turn's end moves nothing on the page.

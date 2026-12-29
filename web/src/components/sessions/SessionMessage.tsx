@@ -327,8 +327,8 @@ export function SessionThinking({ text, live, disclosureId }: { text: string; li
   if (!text.trim()) return null;
   // On its own in the timeline a thought is the line every fold is: the chevron, then the
   // word, nothing else; its step row (the icon, the first line) is inside, shown once the
-  // line is opened (2026-11-20, the user, of one thought drawn as an icon row: "collpe
-  // like > Thinking ... just liek all other not even icon icon isinside te collpes").
+  // line is opened. Until 2026-11-20 one thought was drawn as an icon row, unlike every
+  // other fold.
   if (!inStepList) {
     return (
       <FoldLine label="Thinking" open={open} onToggle={() => setOpen((p) => !p)} testId="thought-fold" live={live}>
@@ -725,8 +725,8 @@ export function systemGroupMemberFromHistory(message: SessionHistoryMessage): Sy
 /** Collapsed run of consecutive system notices from history or the live stream. */
 export const SystemGroupRun = memo(function SystemGroupRun({ members }: { members: SystemGroupMember[] }) {
   const inFold = useInFoldBody();
-  // Closed until the reader opens it, an idle compaction's run too (2026-11-09, the user: "no, auto hide
-  // cusotmer cna open if needed"; tests/web/notice-rows-start-closed.test.ts).
+  // Closed until the reader opens it, an idle compaction's run too (since 2026-11-09;
+  // tests/web/notice-rows-start-closed.test.ts).
   const [open, setOpen] = useRowDisclosure(systemRunDisclosureId(members), false, { standIn: COMPACTION_PENDING_RUN_ID });
   const toggle = () => setOpen((o) => !o);
   const allErrors = members.length > 0 && members.every((member) => member.variant === 'error' || member.variant === CLI_ERROR_VARIANT);
@@ -832,8 +832,7 @@ export function isTextPlusMergeableTools(m: SessionHistoryMessage): boolean {
 /** Words with calls that are all steps, one of them a message sent to another
  *  session (the rest generic tools): the words stay on screen and the calls fold
  *  after them as one closed line ("Sent 1 message"), never the send's whole card
- *  between two paragraphs of the answer (2026-11-09, the user: "the message
- *  should also be auto collapsed ... like send message 1"). */
+ *  between two paragraphs of the answer (since 2026-11-09). */
 export function isTextPlusStepTools(m: SessionHistoryMessage): boolean {
   return m.role === 'assistant'
     && !!(m.text ?? '').trim()
@@ -1525,7 +1524,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // A Tree Mode or Ask here send leads the words with lines the model reads (where
   // it goes back to, `thread="6"`, the passage it is about: src/lib/composed-framing.ts).
   // The bubble shows the words, and those lines behind one closed marker above them
-  // (2026-11-16, the user: "this should be hidden, collapse by default, can open to see").
+  // (since 2026-11-16), closed by default and opened on demand.
   const framing = useMemo(() => {
     const body = bannerSplit ? bannerSplit.body : ownText;
     const split = isUser && body ? splitComposedFraming(body) : null;
@@ -1574,9 +1573,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // What Walnut added to a person's message (its notes in front, the context it
   // prepended) stays out of the chat unless the person asked to always see it
   // (ui.show_walnut_additions); the footer's "Walnut added N" shows it for this one
-  // message (2026-10-29, the user: hidden by default behind a "more", always visible
-  // for me). Its message hints are never drawn (2026-11-01, the user: "just remove
-  // this, no idea why we need this"): they are for the model, and the session's
+  // message. Its message hints are never drawn: they are for the model, not the
+  // reader, and the session's
   // "Raw input & output" shows them. A row that is only Walnut's (no words of the
   // person) is drawn as it always was: it IS the message there.
   const personWords = !(envelopeSegments || (bannerSplit && !bodyText));
@@ -1919,7 +1917,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   );
   // Beside a person's words the notices are not for the reader: one muted
   // "Received a message ›" line, the cards one click away, never a card row of
-  // their own (2026-10-25, the user: "the user doesn't care"). Ahead of another
+  // their own. Ahead of another
   // envelope the row already sits in a turn's fold, so the cards show as they are.
   const id = msgId ?? timestamp ?? 'rider';
   return (

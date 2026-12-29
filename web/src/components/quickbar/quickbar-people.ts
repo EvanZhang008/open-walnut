@@ -27,9 +27,8 @@ const RECENTS_KEY = 'walnut:quickbar-recents';
 const MAX_RECENTS = 12;
 /**
  * Who was chosen last, newest first: picked in the list, by a number key or Shift-Tab, or sent to.
- * The bar opens on the newest, however long ago (2026-11-22, the user: "the quick search should
- * remember the last time selection, if I choose walnut, it will choose walnut again"; until then
- * it stayed on the last send for ten minutes only, then went back to the CEO).
+ * The bar opens on the newest, however long ago, so a choice holds until another is made (until
+ * 2026-11-22 it stayed on the last send for ten minutes only, then went back to the CEO).
  */
 const CHOSEN_KEY = 'walnut:quickbar-chosen';
 const MAX_CHOSEN = 6;

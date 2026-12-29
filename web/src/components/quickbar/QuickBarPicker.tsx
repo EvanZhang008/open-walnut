@@ -1,7 +1,7 @@
 /**
  * The quick bar's Tab list, Raycast style: first what else the bar does (search notes, search
- * tasks, ask a quick question; 2026-11-20, the user: "after tab ... you can search note, can search
- * task ... the user does not know, this is all black magic"), then who to talk to: CEO, the VPs, the
+ * tasks, ask a quick question), listed so that the user can find these modes without knowing of
+ * them beforehand; then who to talk to: CEO, the VPs, the
  * tasks talked to lately, then open tasks. Typing filters both; past two letters the task search
  * adds matches the list did not hold. Up/Down move, Enter picks, Cmd-1..9 picks the numbered
  * person from anywhere in the bar.

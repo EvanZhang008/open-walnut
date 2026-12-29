@@ -236,9 +236,8 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   }, [onOpen, enterMode, leave]);
 
   /**
-   * Cmd-Enter: open the chat of who the words go to, a task, a VP or the CEO, instead of sending
-   * (2026-12-16, the user: "what if u want to open this task ... how about command enter and open
-   * that task?"). Nothing is sent: the words stay in the bar for its next open, as Esc keeps them.
+   * Cmd-Enter: open the chat of who the words go to, a task, a VP or the CEO, instead of sending.
+   * Nothing is sent: the words stay in the bar for its next open, as Esc keeps them.
    */
   const openChatOf = useLeanCallback((p: QuickPerson | null) => {
     setPicking(false);
@@ -357,8 +356,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       stopCount();
       // A keyword typed first ("task tile") switches to its mode; else Tab is who gets the words.
       if (typedMode && !e.shiftKey) { enterMode(typedMode.mode.id, typedMode.rest, true); return; }
-      // Shift-Tab is the quick way to the CEO, and from the CEO back to the one chosen before
-      // (2026-11-22, the user: "there should be a way to quickly select CEO ... like shift tab").
+      // Shift-Tab is the quick way to the CEO, and from the CEO back to the one chosen before.
       if (e.shiftKey) {
         const to = quickSwitchTarget(shownFor(text), picks, readRecents(), readChosen());
         if (to !== undefined) { pick(to); return; }

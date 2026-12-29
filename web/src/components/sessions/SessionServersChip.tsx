@@ -1,13 +1,13 @@
 /**
  * The web servers a session started, as one chip in its header's title row, beside the
- * wait and the other labels (where the user put the wait: "put it up with the task and its
- * tags, on the left ... hover shows the details", 2026-10-31). Not in the tools row
+ * wait and the other labels (the wait has been there since 2026-10-31: on the left with the
+ * task and its tags, details on hover). Not in the tools row
  * (SessionPanel.tsx: "Do not add more here").
  *
  *   chip   ":5173" for one web page, "Web 3" for more; a server that is not a web page counts
  *          only when there is no web page (":2014", "2 servers"); nothing while none runs. The
- *          servers are a pill here only, never a card in the chat (2026-11-09, the user: "not
- *          show bottom,only show the top one there"; tests/web/live-resources-header-only-guard.test.ts)
+ *          servers are a pill here only, never a card in the chat (since 2026-11-09;
+ *          tests/web/live-resources-header-only-guard.test.ts)
  *   card   on hover, focus or a tap: the session's server list (SessionServerList), each
  *          row with Open (into the Web view) and Stop (asked first, as everywhere)
  *

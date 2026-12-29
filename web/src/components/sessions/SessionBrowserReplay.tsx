@@ -1,12 +1,11 @@
 /**
- * The Browser replay: a task's recorded browser steps played back in its Browser view (2026-11-14,
- * the user: "can we make sure the browser action screenshot or video is saved for 7 days
- * (configurable), and can be played back"). Each step an agent took in the person's browser (a
+ * The Browser replay: a task's recorded browser steps played back in its Browser view. The recording
+ * is kept for 7 days (configurable). Each step an agent took in the person's browser (a
  * click, a type, an open...) has its picture, taken right after it (server:
  * src/core/browser-control/replay-store.ts; the extension's agent-replay.ts).
  *
- * The layout is the user's pick of 20 designs (2026-11-15, "4+2+also how list of timeline +
- * descriptions like click xx do xx", then "recommend is good, go"):
+ * The layout (chosen 2026-11-15 from 20 designs) pairs the picture with a timeline and a list that
+ * describes each step:
  *
  *   picture    the step's own, or the last earlier one when the tab could not be pictured then
  *   step line  what the step did in plain words (browser-view-model.ts replayStepWords), its time

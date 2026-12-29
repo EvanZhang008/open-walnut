@@ -1,8 +1,8 @@
 /**
  * The org's switch (src/core/org/org-settings.ts), shared by the two places that show it:
- * Settings → Org (OrgSection) and the Org page's settings panel (OrgSettingsMenu). 2026-11-03,
- * the user: "the setting should also be in the org view". Both read and write the same values
- * through useOrgSettings, so a flip in one shows in the other at once, in every window.
+ * Settings → Org (OrgSection) and the Org page's settings panel (OrgSettingsMenu). Both read and
+ * write the same values through useOrgSettings, so a flip in one shows in the other at once, in
+ * every window.
  */
 import { useState } from 'react';
 import { useOrgSettings } from './useOrgSettings';

@@ -1,6 +1,6 @@
 /**
  * Fix Walnut in the v6 new task draft (experiment `project_first_start`): a session in Walnut's own
- * source, where this Walnut is installed (Evan, 2026-11-25: "a fix walnut button below recent").
+ * source, where this Walnut is installed. Its key sits under Recent (2026-11-25).
  *
  *   ◷ Describe what to change or fix in Walnut. Paste a screenshot if you have one.    (repair only)
  *   [FIX WALNUT IN  ● This Mac › ~/code/walnut                                  ×]  (repair only)

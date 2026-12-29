@@ -3,8 +3,8 @@
  * own attributes beyond its path), their machine read on the click only. One writer opens from its
  * machine first; a writer Walnut did not record, or writers on several machines, look the path up
  * on every machine (the writing task's, else the Brief owner's, first) and open it from the one
- * that has it: never a question to the person (2026-11-23, Evan: "Why walnut not auto pic the host
- * it need me to pick"). A newer click, a new letter or its sources, or unmount outdates a lookup
+ * that has it: never a question to the person, since the lookup can find the machine itself (until
+ * 2026-11-23 the person had to pick the host). A newer click, a new letter or its sources, or unmount outdates a lookup
  * still in flight. It reads the letter as last committed.
  */
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';

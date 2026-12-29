@@ -1,6 +1,6 @@
 /**
- * The app's taskbar, one for every page (2026-11-08, the user: "org view shoud also have this
- * minimze button adn bar, this should be global"). The app shell draws it under every page; the
+ * The app's taskbar, one for every page, so a session can be minimized to it from any of them,
+ * the Org page included. The app shell draws it under every page; the
  * lists are pages/sessionTaskbarStore.ts, the drawing SessionTaskbar.tsx. A click opens the
  * session where the user is: on the Org page the page's own way (a node's chat selects its node,
  * anything else opens in its side panel: OrgPage.tsx onOpenOnPage), on Home's strip anywhere else.

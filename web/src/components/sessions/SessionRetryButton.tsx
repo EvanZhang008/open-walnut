@@ -5,8 +5,8 @@
  * The LABEL is host-aware. "Reconnect" only makes sense for a session running on
  * another machine; a local session has nothing to reconnect to, and calling the
  * button Reconnect there made a routine local auto-stop read as a network fault
- * ("why is it local, why does it need reconnect?", 2026-09-03). Local says
- * Recheck, which is literally what the action does in both cases.
+ * (seen 2026-09-03). Local says Recheck, which is literally what the action does
+ * in both cases.
  *
  * It deliberately does NOT start a turn. Server-side (retrySession) the outcomes
  * are: 'reconnected' (the CLI was alive all along), 'resumable' (CLI gone, the

@@ -1,10 +1,9 @@
 /**
  * The head every message card wears, sent or received (SessionOutboundCard,
  * SessionProvenanceCard): who, as a task pill when there is a task, then the
- * title, a summary of two lines at most, and "Details" folded below. 2026-11-09
- * the user drew it for a sent message ("To Who, Title, Summary, detail
- * collapse"); 2026-11-10 for every received one too: "make the message same as
- * the regular collapse, it itself only show to which, and title and summary".
+ * title, a summary of two lines at most, and "Details" folded below. Sent
+ * messages have had this head since 2026-11-09, received ones since 2026-11-10,
+ * so that both kinds collapse the same way and show only who, title and summary.
  *
  * The whole title-and-summary block is one button; the who line stays clickable
  * apart (its pills open the task through the `.task-link` delegation).
@@ -74,9 +73,8 @@ export function CardRecipients({ direction, taskIds }: { direction: string; task
 /**
  * Title, summary and the Details toggle: the part a click opens. A card is one
  * line, or two: the who and the title on the first, the summary alone on the
- * second, each cut with an ellipsis, open or not (2026-11-11, the user: "if 1 line
- * just 1 line, if 2 line just have the title in one and detail or summary in
- * next", "same for all the tools box"). So the summary is the card's own row, not
+ * second, each cut with an ellipsis, open or not. Every tool box follows the
+ * same rule (2026-11-11). So the summary is the card's own row, not
  * a column beside the title: it is drawn after the button, as the card's second
  * line (step-rows.css, the one-or-two-lines rule), and clicks the same toggle.
  */

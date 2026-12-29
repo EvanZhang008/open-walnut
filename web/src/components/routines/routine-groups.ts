@@ -1,6 +1,6 @@
 /**
- * The Routines page's shape (2026-11-04, the user: "routine page should be seperate
- * by global routine and each project routine ... default first page show min info").
+ * The Routines page's shape: global routines apart from each project's own, with
+ * little detail shown until a row is opened.
  *
  * One group for the global routines (no task, or a task in the Inbox) first, then
  * one per project, named by it, in name order. A routine's project is its task's

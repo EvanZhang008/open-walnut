@@ -36,7 +36,7 @@
  *   The pills row ends with More. More and every chip open the ONE draft menu
  *   (DraftTaskMenuPopover, controller in DraftDecisionRow) anchored where the
  *   click was; its rows are the board kebab's. The old always-visible tier row
- *   (removed 2026-09-15 as "complicated for people") and the header ⋮ that
+ *   (removed 2026-09-15 for its complexity) and the header ⋮ that
  *   replaced it (2026-09-23) are both gone: a decision is shown only once one
  *   was made, and questioned where it is shown.
  *   Ask Walnut (with its tab) gets its own row, `.draft-walnut-meta-row`, with
@@ -387,8 +387,8 @@ export function DraftLaunchBar({
 
 /**
  * The host part of each quick chip's label, only where two chips share a
- * folder name (user, 2026-09-25: the host is noise otherwise; people know where
- * their folders live). A colliding remote chip names its host, a colliding
+ * folder name: with a unique name the folder is already clear and the host
+ * only adds clutter. A colliding remote chip names its host, a colliding
  * local one says "This Mac". Returns '' for "no suffix".
  */
 function useQuickChipHostLabels(chips: readonly WorkingDirEntry[]): (d: WorkingDirEntry) => string {

@@ -3,10 +3,9 @@
  * empty, a folder that is gone. Its words use the whole width of the box: the small
  * icon sits at the start of the first line, and the actions, when there are any, sit
  * on their own row under the words. Never a column beside the text, at any width
- * (2026-11-04, the user, on a notice whose Reconnect button kept its own column the
- * whole height of the box: "never shoudl be liek this, one button liek just use so
- * much sapce and in narro modek the textcan only use another col"; in a narrow column
- * its text got a strip one word wide and a host name broke letter by letter).
+ * (until 2026-11-04 a notice's Reconnect button kept its own column the whole height of
+ * the box, which wasted the space; in a narrow column the text got a strip one word wide
+ * and a host name broke letter by letter).
  *
  * tests/e2e/browser/session-panel-narrow.spec.ts holds every notice to this.
  */

@@ -3,9 +3,9 @@
  * task, the draft searches the tasks with Walnut's own search, the board's (useTaskSearch, and the
  * board's arrangement: arrangeSearchResults), and lists the few that match over the composer. A
  * click opens that task the way a task reference does (useOpenTask); Shift+Enter opens the first
- * one when its title holds what was typed (a literal hit), and is a new line otherwise. The user,
- * 11-24: "I want this to be abel to serach also, user teh same search of the walniut, also I can
- * click and jump to the task, maybe be shift enter".
+ * one when its title holds what was typed (a literal hit), and is a new line otherwise. The draft
+ * must also be able to search tasks, with the same search as the rest of Walnut, and a click on a
+ * match must jump to that task (Shift+Enter was suggested as a possible key for it).
  *
  * The first line of the text is the query, from 3 characters on. Literal hits come first and never
  * move when the search answers; its own hits that show the words follow. Hidden (×) until the first

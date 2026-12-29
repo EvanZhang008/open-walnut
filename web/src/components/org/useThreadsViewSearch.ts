@@ -3,8 +3,8 @@
  * drawn by ThreadsViewSearch.tsx). One controller per view: its bar's key, its field row and the
  * hits over its list all read it.
  *
- * - Off a phone layout the field always shows (threads-view-search.ts searchFieldOpen; 2026-12-16,
- *   the user: "the search bar should always show at the top"): no key, nothing to open or close, and
+ * - Off a phone layout the field always shows, at the top of the view (threads-view-search.ts
+ *   searchFieldOpen): no key, nothing to open or close, and
  *   it never takes the focus by itself, over a view with no thread too (All agents still finds
  *   other agents' threads from there). On a phone its key opens it.
  * - What he typed, whether the field is open and All agents are a page view per node (view-memory.ts),

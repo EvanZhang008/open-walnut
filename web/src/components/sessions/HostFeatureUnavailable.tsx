@@ -1,6 +1,6 @@
 /**
- * A feature a session's host cannot give right now, said in place of it (the user,
- * 2026-11-18: "make sure all feature is availble. no matter the connection type"). A
+ * A feature a session's host cannot give right now, said in place of it. Every feature
+ * must work over every connection type, because a
  * connection is an abstraction: a feature is unavailable only when it truly cannot work
  * (a daemon too old for it, the host not connected), and then the surface keeps its
  * chip or row and says why and how to fix it, never hides it.

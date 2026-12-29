@@ -1,7 +1,7 @@
 /**
- * The thread cards a Threads view's search found (experiment threads_search; 2026-12-16, the user:
- * "it should be like tasks: just a filter that keeps this UI ... keep the card, only show the relevant
- * ones, and have a rank"). The search's layer shows, in the answer's order, the real card of each hit
+ * The thread cards a Threads view's search found (experiment threads_search). A search works as a filter
+ * on the view, as in Tasks: the cards stay cards, only the matching ones show, and they are ranked.
+ * The search's layer shows, in the answer's order, the real card of each hit
  * this view holds, the searched words marked on the card's own text (threads-found-marks.ts: painted
  * ranges, the card's DOM untouched). A card that shows none of them (the match is in a message under
  * its folded Conversation) has one quiet line above it with the words around the match.

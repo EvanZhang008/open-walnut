@@ -2,7 +2,7 @@
  * The launch bar's last row, directly above the composer:
  *   [Folder/Host: walnut · Local] [Project: Walnut] More
  *
- * Both say what they are (user: "people don't know what this is"). The folder
+ * Both carry a label, since a bare value does not explain itself. The folder
  * pill asks the one real question, where the session runs, host included. The
  * project is not asked: it follows the folder, so the row only states it once
  * there is one, and a project Start will create reads "New project: x". Changing

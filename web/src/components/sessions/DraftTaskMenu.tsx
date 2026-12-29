@@ -6,8 +6,8 @@
  * anything exists server-side. The project comes first: it follows the folder,
  * and this is where the user overrides it (2026-09-24).
  *
- * Dates and "start unread" are not launch questions (user, 2026-09-25: nothing
- * to put there at launch). Their rows show only while a value is SET, for
+ * Dates and "start unread" are not launch questions: a launch needs no value
+ * for them. Their rows show only while a value is SET, for
  * instance a date Walnut read from the text, so its chip still leads somewhere
  * the value can be changed or cleared; once cleared the row goes away. Any set
  * date brings the Start and Due rows, and a start its End row.

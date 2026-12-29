@@ -1,8 +1,7 @@
 /**
  * What the quick bar does with the words, Raycast style: by default they go to the person picked
  * (`send`); a keyword typed first and Tab switch to another mode, whose words are a search or a
- * question instead (2026-11-20, the user: "search task ... ask a quick question ... search
- * notes ... a keyword plus notes"). Pure, so tests/web/quickbar-modes.test.ts pins every rule.
+ * question instead. Pure, so tests/web/quickbar-modes.test.ts pins every rule.
  *
  *   task <words>   Tasks: the matching tasks, Enter opens one
  *   note <words>   Notes: the matching notes, Enter opens one

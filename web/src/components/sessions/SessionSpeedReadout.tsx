@@ -13,7 +13,7 @@ import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
  * model on top, then a small table (Model | Tokens | First token | Speed | Time) with one row for
  * the turn ("This turn" while it runs, "Last turn" once final, its state as a small grey word:
  * partial, stopped, last call) and one row per model the turn's subagents ran on (design A,
- * 2026-11-21: "the 2 bar below is so bad"). The same columns on every panel, so two panels side
+ * 2026-11-21). The same columns on every panel, so two panels side
  * by side (Session panels = 2) compare at a glance. It lives in the picker, next to the model it
  * describes, rather than as a permanent row above the composer (user decision, 2026-09-30).
  *
@@ -120,9 +120,9 @@ function sessionAverage(
 }
 
 /**
- * The picker's Speed toggle: tokens per second, nothing else (the user, 2026-11-21: "spped is
- * token /s nto just time"), and the session's average on its model ("128 tok/s avg"; then: "the
- * speed can we shoudl the avg speed?"), since one turn swings widely. Until a turn was counted it
+ * The picker's Speed toggle: tokens per second, nothing else (a rate, not a duration; 2026-11-21).
+ * It shows the session's average on its model ("128 tok/s avg"), since one turn swings widely.
+ * Until a turn was counted it
  * is the last turn's rate: "…" while the turn has produced too little to divide; "—" for a
  * finished turn with no real token count. A dash when no turn was measured.
  */

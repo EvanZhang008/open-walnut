@@ -2,9 +2,9 @@
  * "Latest update" from the composer's "+" menu: the session's two short recap
  * paragraphs (Overall, Latest) that the turn-complete self-report writes.
  *
- * They used to sit above the composer as a grey card (SessionRecapTip). The user
- * found it took precious room on every session (2026-10-26: "it is not very
- * useful and it takes a lot of space"), so the text now opens on demand here.
+ * They used to sit above the composer as a grey card (SessionRecapTip). The card
+ * cost more room on every session than its content was worth, so since
+ * 2026-10-26 the text opens on demand here.
  * Placed like the trigger picker: portalled, `useMenuPlacement` against the "+"
  * button, an outside pointerdown or Escape closes it, and the body scrolls
  * inside the placement's height cap.

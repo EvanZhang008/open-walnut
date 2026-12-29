@@ -2,8 +2,8 @@
  * One routine on the Routines page: a single line (the dot, the name, how often it
  * runs and when next, the switch) that opens in place to everything else: what it
  * is for, the task it runs in, the check or the clock, the last error, what it
- * sends, its history, and Run now / Edit / Delete (2026-11-04, the user: "default
- * first page show min info").
+ * sends, its history, and Run now / Edit / Delete. The closed line is kept
+ * minimal so the page opens as a short overview.
  *
  * The line and the switch are siblings, never one inside the other: the line is
  * the button that opens the row, the switch only pauses or resumes.

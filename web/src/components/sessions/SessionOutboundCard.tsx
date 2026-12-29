@@ -4,7 +4,7 @@
  * side), and every other op core/op-cards.ts lists (thread_update, brief_write,
  * human_inbox_send, board_post, org_send, task_create, …).
  *
- * The user's design (2026-11-09: "To Who, Title, Summary, detail collapse"): To
+ * The card's layout, top to bottom: To
  * (the task as a pill), the Title, a Summary of a line or two, and below them,
  * folded, the full words with the raw call and the server's answer.
  *
@@ -67,9 +67,10 @@ interface ResolvedTarget {
 
 /**
  * Where the send went when nothing above named it: the tasks its answer or its
- * arguments name (`refs`, send-targets.ts), by id or id prefix. 2026-10-30, the
- * user, of "To another session": which session? Arguments built in a subshell
- * leave only the answer's "delivered on this host to <id>".
+ * arguments name (`refs`, send-targets.ts), by id or id prefix. Without this the
+ * card says only "To another session" and not which one (seen 2026-10-30):
+ * arguments built in a subshell leave only the answer's "delivered on this host
+ * to <id>".
  */
 function useRefTargets(send: OutboundSend, resolved: ResolvedTarget): ResolvedTarget {
   const labels = useLabelReader();

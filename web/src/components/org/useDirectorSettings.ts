@@ -1,8 +1,8 @@
 /**
  * How the Org page lists the Directors (src/core/org/org-settings.ts `directorsLayout`,
  * `directorsShowProjects`), shared by the two places that show it: Settings → Org (OrgSection) and the
- * Org page's gear (OrgSettingsMenu). 2026-11-20, the user: "in the setting make sure both the P1, and
- * current can be choose ... also another option to hide the project name". Both only matter while the
+ * Org page's gear (OrgSettingsMenu). The settings must offer both the P1 layout and the current one,
+ * and a separate option to hide the project name. Both only matter while the
  * Directors experiment (`org_leaders`) is on, so neither shows while it is off. Saved on the server, so
  * the phone reads the same choice.
  */
@@ -22,8 +22,8 @@ export const DIRECTORS_LAYOUT_OPTIONS: ReadonlyArray<SegmentedOption<DirectorsLa
   { value: 'sections', label: 'Also in the list', testId: 'directors-layout-sections', title: 'A Directors section after the VPs too, one row per Director' },
 ];
 
-/** One line per choice: what it means. The list draws nothing under a VP's row (2026-11-22, the user:
- *  "We need to be super simple"), so the stored 'fold' now means the chart only. */
+/** One line per choice: what it means. Since 2026-11-22 the list draws nothing under a VP's row, to
+ *  keep it plain, so the stored 'fold' now means the chart only. */
 export function directorsLayoutHelp(layout: DirectorsLayout): string {
   return layout === 'sections'
     ? 'On the Org chart, and as a Directors section in the list.'

@@ -45,16 +45,14 @@
  * the selection): its paint stays while the user writes, and a reply streaming in
  * meanwhile cannot take the pill down. The composer stacks what is added in order
  * (prefill-place.ts 'stack'), so a reader collects several quotes and comments and
- * sends them as one message (2026-11-01, the user: "the comments pile up below, and
- * only when I send, they all go together").
+ * sends them as one message.
  *
  * MENUS. Ask here's choice (inline or Tree) and the Comment box are ordinary menus:
  * each its own portalled popover dropping down from the button that opened it (up
  * only when there is no room below), with a border, a solid background and a shadow,
  * laid over the conversation. Opening one never moves
- * or reflows the conversation (2026-11-05, the user, of a choice that opened in a gap
- * pushed into the text: "Just a normal menu", "it is an overlay. Nobody would design
- * it this way").
+ * or reflows the conversation (2026-11-05: a choice had opened in a gap pushed into
+ * the text, where an ordinary overlay menu belongs).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -553,8 +551,8 @@ export function QuotePinSelectionBar({ containerRef, sessionId, onPin, onAsk, as
     // and grows under a live selection (a Queued badge becomes Delivered, the
     // "Resuming session…" line becomes the working indicator, the turn ends and
     // the indicator goes) and the browser CLAMPS scrollTop on every shrink,
-    // firing a scroll nobody asked for. "I select text while it is generating and
-    // the Copy/Ask pill gets cancelled" was that clamp.
+    // firing a scroll the reader did not make. That clamp was what took the Copy/Ask
+    // pill down when text was selected during a streaming reply.
     //
     // A scroll now RE-ANCHORS instead: the passage is still selected, so the pill
     // follows it. It is still dismissed once the passage has scrolled clear of the

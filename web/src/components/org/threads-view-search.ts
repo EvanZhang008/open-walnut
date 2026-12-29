@@ -82,8 +82,8 @@ export interface FoundHits {
 }
 
 /**
- * Which hits become cards and which stay rows (2026-12-16, the user: "keep the card, only show the
- * relevant ones, and have a rank"). A hit listed here whose thread the view does not hold is in
+ * Which hits become cards and which stay rows: a hit on a thread this view holds is drawn as that
+ * thread's card, in rank order. A hit listed here whose thread the view does not hold is in
  * neither: there is no card to draw for it, and a row would open nothing.
  */
 export function foundHitsOf(rows: readonly ThreadHitRow[], node: string, threads: readonly Pick<OrgThread, 'id' | 'owner'>[] | null): FoundHits {
@@ -118,8 +118,8 @@ export interface ThreadsViewSearchKept {
 export const THREADS_SEARCH_CLOSED: ThreadsViewSearchKept = { open: false, q: '', all: false };
 
 /**
- * The field shows: always off a phone layout (2026-12-16, the user: "the search bar should always
- * show at the top"), on a phone once its key opened it. Every step of the search reads this, never
+ * The field shows: always off a phone layout, where it has a permanent place above the list,
+ * on a phone once its key opened it. Every step of the search reads this, never
  * `open` itself (threads-search-place.ts searchStepOf).
  */
 export const searchFieldOpen = (k: ThreadsViewSearchKept, phone: boolean): boolean => k.open || !phone;

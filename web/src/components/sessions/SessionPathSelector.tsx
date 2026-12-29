@@ -133,8 +133,8 @@ interface Props {
    *  popover: portalled to <body> (escapes the host column's stacking context —
    *  anchor-placed-but-in-tree it stayed z-capped and sibling panels painted
    *  over it) and placed AT the trigger by useMenuPlacement (measure → flip
-   *  up/down → clamp to the viewport). NOT centered/modal: the user asked for
-   *  "it pops from where you clicked", so the panel opens from this anchor and
+   *  up/down → clamp to the viewport). NOT centered/modal: the panel must
+   *  open from the control that was clicked, so it opens from this anchor and
    *  simply escapes the ~300px column that can't contain it. Must be
    *  referentially stable. Omit → the classic `bottom: 100%` popover. */
   popoutAnchor?: RefObject<HTMLElement | null>;
@@ -282,8 +282,7 @@ export function SessionPathSelector({
   // Caret-to-end ONLY after PROGRAMMATIC fills (Tab / click / Option+Backspace / ~
   // rewrite). This effect used to run on EVERY editingPath change — i.e. every
   // keystroke — which teleported the caret to the end while the user was editing
-  // mid-string, so continued Backspaces silently ate the END of the path
-  // (reported as "the whole input changed while I was deleting").
+  // mid-string, so continued Backspaces silently ate the END of the path.
   useEffect(() => {
     if (!programmaticFillRef.current) return;
     programmaticFillRef.current = false;

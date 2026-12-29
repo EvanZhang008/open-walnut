@@ -1,6 +1,5 @@
 /**
- * The quick bar's microphone is a switch that stays as the person left it (2026-12-04, the user:
- * "if I had it on last time it is on this time ... and when I turn it off it remembers"): Cmd-K
+ * The quick bar's microphone is a switch that stays as the person left it, on or off: Cmd-K
  * opens the bar listening when the mic was last turned on by hand, and silent when it was last
  * turned off by hand.
  *

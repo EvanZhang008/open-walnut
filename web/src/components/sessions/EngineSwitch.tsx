@@ -2,13 +2,11 @@
  * Switching a task's engine from its session's composer (core/sessions/engine-switch.ts).
  *
  * The picker's engine rail is unlocked for a task session. Picking another
- * engine (and its model) and closing the picker switches at once (2026-11-05, the
- * user: "it shoud directly go, after user choose model and then exist the model
- * selection ... no bs just work"): a running turn is stopped, and the task's NEW
+ * engine (and its model) and closing the picker switches at once, with no
+ * further step: a running turn is stopped, and the task's NEW
  * session starts on the engine with the conversation. A message sent while the
  * picker still holds a pick starts the new session with it. Picking the session's
- * own engine again undoes the pick. The new session runs on the same host
- * (2026-10-30, the user: "default it only switch to the same machine"), so an
+ * own engine again undoes the pick. The new session runs on the same host, so an
  * engine that host cannot run is greyed out in the rail, with the host's reason.
  *
  * Every panel follows the task to its new session, whichever host draws it

@@ -1,5 +1,5 @@
 /**
- * Open in Chrome (2026-11-17, the user: "any time it can jump there"): one click in the task's
+ * Open in Chrome (2026-11-17): one click in the task's
  * Browser view brings Chrome to the front on the task's tab, live, idle or in the replay. With no
  * tab left (the agent closed it), the page of the replay step shown (else the last one) opens
  * again in Walnut's agent window and comes forward. The server takes it from a person's click

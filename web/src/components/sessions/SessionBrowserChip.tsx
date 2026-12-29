@@ -1,7 +1,6 @@
 /**
- * The task's browser use, as one small pill in the session header beside the servers' pill
- * (2026-11-09, the user: "same for brwoser, we only show as a small pill tehere people can click
- * and see detail"). Nothing live a session holds is drawn in its chat: the pill says the browser is
+ * The task's browser use, as one small pill in the session header beside the servers' pill,
+ * with the detail behind a click. Nothing live a session holds is drawn in its chat: the pill says the browser is
  * in use, and a click opens the Browser view (SessionBrowserCard: the live picture, Take over, Hand
  * back, Stop) in a popover over the page. Guard: tests/web/live-resources-header-only-guard.test.ts.
  *

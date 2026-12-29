@@ -2,8 +2,7 @@
  * A session panel's Minimize key, and the same key's row in the session menu. A panel whose
  * session keeps its minimized state (a chip opened back: pushed out, it returns to the chips;
  * pages/sessionTaskbarStore.ts isKeptMinimized) wears it in blue, the theme's own accent even
- * inside the chat's grey palette (2026-12-17, the user: "the minimized if marked, like save the
- * minized state shoudl be high lighted, liek idk manybe wiht some blue").
+ * inside the chat's grey palette, so the kept state stands out from a plain Minimize key.
  */
 import '@/styles/minimize-key.css';
 import { ICON_MINIMIZE } from '@/components/common/Icons';

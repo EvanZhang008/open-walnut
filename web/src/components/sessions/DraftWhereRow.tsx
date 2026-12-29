@@ -68,12 +68,11 @@ export function DraftWhereRow({ draft, where, boundsRef, narrow, menu, setMenu, 
   }, [whereOpen]);
   return (
     <div className={`draft-v6-row-slot${menu ? ' has-menu' : ''}`}>
-      {/* The line sits over the row, so the row rests right on the composer ("put these 2 down",
-          2026-11-24) and a line that takes a second line grows upward, into the gap. */}
+      {/* The line sits over the row, so the row rests right on the composer and a line that takes
+          a second line grows upward, into the gap. */}
       <WhereLineView where={where} narrow={narrow} startError={startError} onPickFolder={() => setMenu({ kind: 'where', query: '' })} />
       <div ref={rowRef} className="draft-v6-row">
-        {/* The folder first, then the repo or package (Evan, 2026-11-23: "the folder should be before, the
-            pkgs should be second"). */}
+        {/* The folder first, then the repo or package. */}
         <WhereField draft={draft} where={where} fieldRef={whereRef} hostRef={hostRef} narrow={narrow} menu={menu} setMenu={setMenu} />
         <ProjectField draft={draft} where={where} fieldRef={projectRef} open={menu?.kind === 'project'}
           onOpen={() => setMenu(menu?.kind === 'project' ? null : { kind: 'project' })} />
@@ -100,8 +99,7 @@ export function DraftWhereRow({ draft, where, boundsRef, narrow, menu, setMenu, 
 }
 
 /** The Where picker (design A): 820 x 488, as wide in a narrow draft as in a wide one, reaching
- *  past the draft over the panels beside it (Evan, 2026-12-03: "if narrow I think it can even go
- *  out the pannel to have this width"); only a window narrower than that makes it narrower. */
+ *  past the draft over the panels beside it; only a window narrower than that makes it narrower. */
 const WHERE_MENU_PX = 820;
 const WHERE_MENU_HEIGHT = 488;
 const WHERE_MENU_MIN_PX = 300;
@@ -119,8 +117,8 @@ function ProjectField({ draft, where, fieldRef, open, onOpen }: {
   const kind = name ? (where.row ? (where.row.startSource ? whereKindOf(where.row.startSource) : 'folder') : 'folder') : 'home';
   // Only a project the folder's code named (stampFolderDetection), never a name made from the folder.
   const detected = !!name && draft.projectSource === 'folder' && (draft.detectedProject ?? '').toLowerCase() === (draft.project ?? '').toLowerCase();
-  // Named for what it picks, the code a start works on (Evan, 2026-11-23: "this is not project ... this
-  // means the walnut git repo", "the package", "or repo"); the task is still filed under it.
+  // Named for what it picks, the code a start works on (a git repo or a package), not "project";
+  // the task is still filed under it.
   // A project with no code source works in the folder: said, so it never reads as a repo (review, 2026-11-24).
   const noCode = !!name && !where.row?.startSource;
   const title = name ? `Repo or package: ${projectDisplayName(name)}${detected ? ' (detected from the folder)' : ''}${noCode ? ', a project with no code: it works in the folder' : ''}`

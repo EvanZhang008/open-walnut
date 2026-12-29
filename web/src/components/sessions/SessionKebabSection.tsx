@@ -131,8 +131,8 @@ export function PanelCountRow({ onAfterAction }: { onAfterAction?: () => void })
           value={mode}
           options={PANEL_CHOICES.map((value) => ({
             value,
-            // The number itself, never that many drawn bars to count (2026-11-04, the user:
-            // "just show numbers, people having to count is not reasonable").
+            // The number itself, never that many drawn bars: a choice must be readable
+            // without counting (2026-11-04).
             // tests/web/count-choice-guard.test.ts keeps it so.
             label: value === 'auto' ? 'Auto' : value,
             className: 'task-kebab-panels-opt',

@@ -5,8 +5,8 @@
  *            [ >_ Start task ]  [ (W) Quick chat ]          tiles, centred
  *                       (empty: tasks like this one, notices)
  *   [PROJECT ...........] [WHERE host › Auto ........]      row (or Quick chat's block), right
- *   line under the row                                       above the composer (2026-11-24, Evan:
- *   [ composer ...................... Start task ↑ ]        "put these 2 down")
+ *   line under the row                                       above the composer
+ *   [ composer ...................... Start task ↑ ]
  *   Recent [..] [..] [..]          Save as task   More       lower row
  *
  * One content column, at most 960 px wide and centred. Every slot has a fixed size, so switching

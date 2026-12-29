@@ -9,8 +9,8 @@ import { MenuCaret } from '@/components/controls';
 /**
  * The permission-mode pill of a Claude Code composer (session panel, side
  * chats, the new-task draft): one click opens a menu of every mode, safest
- * first, the current one's name coloured (a Picked row), and a pick switches to it (Evan, 2026-11-12:
- * "make it drop down menu can select"). Shift+Tab in the box still steps
+ * first, the current one's name coloured (a Picked row), and a pick switches to it.
+ * Shift+Tab in the box still steps
  * through the enabled cycle; the pill no longer prints that hint.
  */
 export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission mode', note, className = '', label, modes = SESSION_MODES, ...attrs }: {

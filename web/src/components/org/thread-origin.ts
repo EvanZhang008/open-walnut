@@ -1,7 +1,7 @@
 /**
- * Where a thread on a Threads card came from, said in one quiet line of its head (2026-11-23, the
- * user, on a leader's Threads gathering the threads of the tasks below it: every thread must say
- * whether it is this task's own or which task below it came from, "those are two different things").
+ * Where a thread on a Threads card came from, said in one quiet line of its head (2026-11-23: a
+ * leader's Threads gathers the threads of the tasks below it, so each thread must show whether it
+ * is this task's own or which task below it came from).
  *
  *   this task's own, from his message    "You asked this task"
  *   this task's own, opened by its agent "Opened by this task"
@@ -13,9 +13,9 @@
  * task"); the node's name is in the hover. Every card that draws a thread head reads its line here
  * (guard: tests/web/thread-origin.test.ts).
  *
- * The same origin filters the view (ThreadOriginFilter.tsx; 2026-11-23, the user: a leader "able to
- * see different threads ... there can be a filter by ... by default, at least all"): All, This task,
- * then each task below with a thread in the list. Pure.
+ * The same origin filters the view (ThreadOriginFilter.tsx, 2026-11-23), so a leader's threads can
+ * be narrowed to one source: All (the default), This task, then each task below with a thread in
+ * the list. Pure.
  */
 import { createContext } from 'react';
 import type { OrgThread } from '@/api/org-threads';

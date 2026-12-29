@@ -1,6 +1,6 @@
 /**
- * PassageCommentMarks — a comment stays on the words it was left on (2026-11-01,
- * the user: "the commented words get marked ... the comment still shows there").
+ * PassageCommentMarks: a comment stays on the words it was left on. The passage
+ * carries a mark, and its comment remains visible at that place.
  *
  *   paint     CSS highlights over each passage: `walnut-comment` while the comment
  *             waits for the next send, `walnut-comment-sent` after (quieter)
@@ -8,7 +8,7 @@
  *             comment, a press opens the card
  *   card      the passage, the whole comment, whether it was sent, Remove; while it
  *             waits for the send, Edit (or a click on its words) changes them in
- *             place (2026-11-06, the user: "comment need to be able to edit"):
+ *             place:
  *             Save, Enter or a press outside keeps the new words (a press on the
  *             composer's Send included, so what goes is what the reader sees),
  *             Cancel or Esc the old ones

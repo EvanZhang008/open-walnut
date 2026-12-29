@@ -9,7 +9,8 @@
  *       ~/teammate/state
  *   …five rows, always five rows high; Most used says the starts instead of the time
  *
- * Evan, 11-25: "I want at least 5 but in a nice way. like before right recently, most used also".
+ * The list must show five or more entries without looking cluttered, and cover the most used
+ * ones as well as the recent ones, as an earlier version did.
  * A row is the Where picker's own row (DraftPlaceRow), so the two lists read as one. A project's
  * row names the place its pick restores (where.placeOf, the same answer pickProject uses), a
  * folder's row that folder; one row at most reads picked. Recent / Most used is the Where picker's

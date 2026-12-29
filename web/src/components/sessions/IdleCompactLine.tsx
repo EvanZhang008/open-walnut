@@ -182,8 +182,8 @@ export function IdleCompactLine({ message, time, noticeId, inOpenedRun }: {
   inOpenedRun?: boolean;
 }) {
   const sessionId = useContext(RowDisclosureScope);
-  // Closed until the reader opens it, like every Walnut notice row (2026-11-09, the user: "why ths
-  // automaticlaly open after compact, no, auto hide"; tests/web/notice-rows-start-closed.test.ts).
+  // Closed until the reader opens it, like every Walnut notice row: it must not open by itself
+  // after a compaction (tests/web/notice-rows-start-closed.test.ts).
   const [open, setOpen] = useRowDisclosure(noticeId ? `notice-${noticeId}` : disclosureIds.content('sys-idle-compact', message), !!inOpenedRun);
   // The live note already says why; a history row is the bare command line, its reason is on the record.
   const saysWhy = message.startsWith('Compacting this idle session');

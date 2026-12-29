@@ -8,9 +8,9 @@
  * groups are compared from one read to the next (OrgThreadsByState), never told by each action.
  * Pure but for the hook at the bottom.
  *
- * His own Acknowledge leaves no line (2026-11-25, the user, of "Moved to Acknowledged ... Show"
- * under a card he had just acknowledged: "直接消失就好了，不要再显示一个很烦"): he made that move
- * himself, so the card just goes. Read from the card (its `ackedAt` newer, or closed acked by him),
+ * His own Acknowledge leaves no line (since 2026-11-25; until then "Moved to Acknowledged ... Show"
+ * stood under a card he had just acknowledged, which was only noise): he made that move
+ * himself, so it needs no notice. Read from the card (its `ackedAt` newer, or closed acked by him),
  * so his Acknowledge on another screen counts too. Every other own action that takes a card out of his
  * sight leaves none either while the page draws it as left by him (experiment threads_leave_at_once,
  * thread-left.ts: the card's `left`). So does a card his own press held greyed in its place when that
