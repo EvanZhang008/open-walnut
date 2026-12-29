@@ -51,7 +51,7 @@ import type { StepClock } from '../../lib/step-clock.js'
 import { sendSteps } from '../../core/sessions/send-steps.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
 import { boxRefOf, pressOfWire, QUESTION_CHANGED } from '../../core/org/box-ref.js'
-import { answersAnother, pressedAt } from '../../core/org/held-press.js'
+import { pressedAt } from '../../core/org/held-press.js'
 
 /**
  * v4 uuid, and ONLY v4. The value becomes the CLI's own transcript-line uuid
@@ -290,15 +290,15 @@ export function registerSessionChatRpc(): void {
     const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply) : undefined
     const namedPress = namedThread ? pressOfWire(data) : undefined
     // Kept by the page while this server was away (web/src/api/kept-writes.ts): the send it is may have
-    // gone through (its answer was lost), and the question it answers may wait no more (core/org/held-press.ts).
+    // gone through (its answer was lost), and the question it answers may wait no more (core/org/held-send.ts).
     const late = namedThread && person && userUuid ? pressedAt(data.pressed_ago) : undefined
     if (late) {
       const same = await sameSendSettled({ sessionId: data.sessionId, host: record?.host, taskId: record?.taskId, userUuid, message: data.message as string, source: resendSource(person), autoResend: true })
       if (same.state === 'queued') return { messageId: same.messageId, ...(same.enqueuedAt ? { enqueuedAt: same.enqueuedAt } : {}) }
       if (same.state === 'ran') return { messageId: `ran-${userUuid}`, alreadyDelivered: true }
-      const thread = !namedBox && record?.taskId ? (await (await import('../../core/org/threads-store.js')).readThreads(record.taskId)).threads.find((t) => t.id === namedThread) : undefined
-      const answered = thread && record?.taskId ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({ taskId: record.taskId, text: data.message as string, person, threadId: namedThread!, clientId: userUuid!, confirmOnly: true }) : null
-      if (thread && !answered && answersAnother(thread, late, data.message as string, namedPress)) throw new Error(QUESTION_CHANGED)
+      if (!namedBox && record?.taskId && await (await import('../../core/org/held-send.js')).lateSendAnswersAnother({
+        taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: userUuid!, at: late, press: namedPress,
+      })) throw new Error(QUESTION_CHANGED)
     }
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({

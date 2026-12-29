@@ -157,10 +157,11 @@ describe('every box for an AI takes pictures', () => {
     expect(card).toMatch(/replyBelow\(\{[^}]*\}, keys\.current, text, images, from\)/)
     // The one sender of a card of a task below (a reference card's too).
     const sender = read('components/org/thread-follow-up-send.ts')
-    expect(sender).toMatch(/await buildImageRefsPayload\(images\)/)
     // After the pictures, what the card drew at his press may follow (replyOnOrgThread's `seen`).
-    expect(sender).toMatch(/replyOnOrgThread\(to\.viewer, to\.threadId, text, from\.box \? undefined : from\.press \?\? \(to\.askId \? \{ ask: to\.askId \} : undefined\), key, pictures[,)]/)
-    expect(read('api/org-threads.ts')).toMatch(/\.\.\.\(key \? \{ key \} : \{\}\), \.\.\.pictures[,} ]/)
+    expect(sender).toMatch(/replyOnOrgThread\(to\.viewer, to\.threadId, text, from\.box \? undefined : from\.press \?\? \(to\.askId \? \{ ask: to\.askId \} : undefined\), key, images[,)]/)
+    // They are kept with the reply and uploaded at the try that sends it (api/kept-writes.ts).
+    expect(read('api/org-threads.ts')).toMatch(/\.\.\.\(pictures\?\.length \? \{ pictures \} : \{\}\)/)
+    expect(read('api/kept-writes.ts')).toMatch(/await buildImageRefsPayload\(w\.pictures\)/)
     const route = fs.readFileSync(path.resolve(WEB_SRC, '../../src/web/routes/org-threads-v1.ts'), 'utf8')
     expect(route).toMatch(/\.\.\.\(await savedPicturePaths\(b\)\)/)
     expect(route).toMatch(/replyOnThread\(\{ viewer: task\.id, node: there\.node, threadId: thread!, text, images,/)

@@ -229,6 +229,8 @@ const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   // The leader's route: the answer is the delivery (through the letter or the Board).
   'src/web/routes/session-send-v1.ts': { n: 1, must: /answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/ },
   'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
+  // No arrival: that route asks here whether a late send already answered (confirmOnly settles nothing), before it takes it for one to another question.
+  'src/core/org/held-send.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,[^}]*confirmOnly: true/ },
   // The companion's relay: judged before anything is queued, only with the frame's person mark; the
   // answer is delivered as the relay's own row (its id, its fate and stop fence: sessions/relayed-row.ts).
   'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId\s*\?\s*await this\.answerRelayedFollowUp\([^\n]*\{ messageId, sessionId, stopFence, [^\n]*sentAt[\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*\brelayed,/ },
