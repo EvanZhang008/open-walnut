@@ -114,6 +114,11 @@ function reached(src: ReadonlyMap<string, string>): { leaves: Map<string, string
       const only = d.own ? df : undefined
       const names = only ? [d.name] : namesOf(df, d)
       let used = 0
+      // Kept under another name (`const Kept = memo(Item, same)`): the mounts are that one's.
+      for (const m of src.get(df)!.matchAll(new RegExp(`^(?:export\\s+)?const\\s+(\\w+)\\s*=\\s*(?:memo|forwardRef)\\(${d.name}\\b`, 'gm'))) {
+        const kept = decls.get(df)!.find((x) => x.name === m[1])
+        if (kept) { used++; next.push({ f: df, d: kept }) }
+      }
       for (const n of names) {
         if (isHook(n)) { users(n, true, (f, at) => { used++; caller(next, f, at, `${n}()`) }, only); continue }
         users(n, false, (f, at) => {
@@ -198,6 +203,10 @@ describe('ratchet: every Threads list and card outside it shows its reply as it 
     expect(probe(F, renamed).unknown.join('\n')).toMatch(/garden-probe\.tsx: Surface reads the stream but is mounted or called nowhere/)
     const s2 = new Map(base); s2.set(F, renamed); s2.set(`${ORG}/garden-page.tsx`, 'export function Page() { return <SessionCardStream sessionId={bed}><Bed /></SessionCardStream> }')
     expect(reached(s2).leaves.get(`${ORG}/garden-page.tsx`)).toEqual(['bed'])
+    // Kept by memo under a name of its own: followed by that name, to the surface that mounts it.
+    const kept = 'function Surface() { return <ThreadCardBoxes t={t} /> }\nconst Kept = memo(Surface, same)'
+    expect(probe(F, kept).unknown.join('\n')).toMatch(/garden-probe\.tsx: Kept reads the stream but is mounted or called nowhere/)
+    expect(probe(F, `${kept}\nexport function Page() { return <SessionCardStream sessionId={bed}><Kept /></SessionCardStream> }`).leaves.get(F)).toEqual(['bed'])
     // An exemption covers its own mount only: another reader mounted in the same file is a surface.
     const ask = `${ORG}/ThreadAskCard.tsx`
     const s3 = new Map(base); s3.set(ask, `${base.get(ask)!}\nexport function Wide() { return <OrgThreads place="garden" /> }\nexport function Bed() { return <Wide /> }`)
