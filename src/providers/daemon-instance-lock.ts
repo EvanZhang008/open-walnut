@@ -313,6 +313,22 @@ export async function readDaemonInstanceHolder(options: ReadDaemonLockOptions): 
   }
 }
 
+/**
+ * Read only: some process has `runtimeDir`'s lock port open, whether or not it says who it is. A holder
+ * that hangs still takes connections there (the kernel does), so this tells it from a dir nobody holds.
+ */
+export async function daemonLockTaken(runtimeDir: string, uid: number, deadlineMs = 1_000): Promise<boolean> {
+  let port: number
+  try { port = daemonLockPort(uid, lockDirFor(runtimeDir)) } catch { return false }
+  return new Promise((resolve) => {
+    const socket = nodeNet.createConnection({ host: DAEMON_LOCK_HOST, port })
+    const done = (open: boolean) => { socket.destroy(); resolve(open) }
+    socket.setTimeout(deadlineMs, () => done(false))
+    socket.once('connect', () => done(true))
+    socket.once('error', () => done(false))
+  })
+}
+
 /** Probe only this one deterministic port: any fallback candidate would let a third party take the port a dead owner freed, causing two instances. */
 export async function acquireDaemonInstanceLock(
   options: AcquireDaemonInstanceLockOptions,

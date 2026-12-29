@@ -1876,7 +1876,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const { inProcessDaemonWanted, AnotherServiceError, anotherHome } = await import('../providers/in-process-daemon.js')
       if (await inProcessDaemonWanted()) {
         const { localDaemon } = await import('../providers/local-daemon.js')
-        const other = await localDaemon.otherServiceHolding()
+        // A process with another data dir that took the dir this server owns is ended here (dir-reclaim.ts): production
+        // comes back by itself. Anything else that holds it is refused below, as before.
+        const other = await (await import('../providers/dir-reclaim.js')).reclaimDir({
+          start: localDaemon.dirStart(), holder: () => localDaemon.otherServiceHolding(),
+          log: (level, message, data) => log.web[level](message, data),
+        })
         if (other) {
           letGoOfLock()
           const refusal = new AnotherServiceError(localDaemon.dir, other)
@@ -9075,6 +9080,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // running for the next start; an isolated dir's agents end with it. Its drain starts now and runs
   // beside the steps below (a program had 45 s; here what it saves last is saved at its budget either
   // way), and it is awaited before the HTTP server closes. No runtime starts again after it.
+  // The pages hear no more of the hosts' links from here on: the links end because this server stops, not because a
+  // host is gone (2026-12-28: production was down for 10 minutes, and the page's last word was "clouddev disconnected").
+  unsubscribeHostPhase?.()
+  unsubscribeHostPhase = null
   const inProcessStop = import('../providers/in-process-daemon.js')
     .then((m) => m.stopInProcessDaemon(opts.reason ?? 'server stop', IN_PROCESS_DAEMON_STOP_BUDGET_MS, { forGood: true }))
     .catch((err: unknown) => { log.web.warn('in-process daemon stop failed', { error: err instanceof Error ? err.message : String(err) }) })
@@ -9310,8 +9319,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     const { setHostWarmup } = await import('../core/hosts/host-warmup-registry.js')
     setHostWarmup(null)
   } catch { /* import failed (partial dist) — nothing published to clear */ }
-  unsubscribeHostPhase?.()
-  unsubscribeHostPhase = null
   unsubscribeLocalClaude?.()
   unsubscribeLocalClaude = null
   unsubscribeAgentWaitResend?.()

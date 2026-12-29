@@ -487,7 +487,8 @@ export class LocalDaemon {
     this._instanceId = instanceId ?? this.readInstanceIdFile()
   }
 
-  private dirStart(): DirStart {
+  /** This server as a start in the dir, for the owner check (daemon-dir-owner.ts). */
+  dirStart(): DirStart {
     return {
       dir: this.daemonDir, home: WALNUT_HOME, production: isProductionDaemonDir(this.daemonDir), service: !!this.service,
       defaultHome: path.join(currentProdClaimPosture().realHome || os.homedir(), '.open-walnut'), fromSession: startedInSession(process.env),

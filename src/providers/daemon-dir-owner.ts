@@ -52,6 +52,9 @@ function real(p: string): string {
   try { return fs.realpathSync(resolved) } catch { return resolved }
 }
 
+/** The same dir, links followed. */
+export function samePlace(a: string, b: string): boolean { return real(a) === real(b) }
+
 export function readOwnerHome(dir: string): OwnerHomeRecord | null {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, OWNER_HOME_FILE), 'utf8')) as Partial<OwnerHomeRecord>

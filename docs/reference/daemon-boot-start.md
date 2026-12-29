@@ -202,6 +202,11 @@ With no record yet (an update from an older version), only a session's child wit
 refused. A server with another data dir may still use a process manager that runs there as a program, as it
 is. A start that finds its dir held by another process exits 76, so the launcher blames no version.
 
+Code from before this check (an old clone, an older release) can still take the dir. The owner's next start takes
+it back by itself (`src/providers/dir-reclaim.ts`): when the record names the starting server's own data dir and
+the live holder says it runs another one that the check above would refuse, that one process is ended (SIGTERM,
+then SIGKILL after 10 s) and the start goes on. The sessions it had taken over keep running and are adopted. Any other holder is left alone.
+
 ## Commands on the host
 
 ```bash

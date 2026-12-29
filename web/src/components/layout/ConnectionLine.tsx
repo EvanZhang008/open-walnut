@@ -16,8 +16,10 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import { useNoticeDismiss } from '@/utils/notice-dismiss';
 import '@/styles/away-line.css';
 
-export const OFFLINE_LINE = 'Walnut is not answering. This page reconnects on its own when it is back.';
-export const OFFLINE_KEPT_LINE = 'Walnut is not answering. What you did is saved here and goes through when it is back.';
+/** What is down, by name: on 2026-12-28 a page that only said "Walnut" beside a host's row read as that host being gone. */
+const SERVER_DOWN = 'The Walnut server this page talks to is not answering; your other machines are not the cause.';
+export const OFFLINE_LINE = `${SERVER_DOWN} This page reconnects on its own when it is back.`;
+export const OFFLINE_KEPT_LINE = `${SERVER_DOWN} What you did is saved here and goes through when it is back.`;
 export const DEMO_OFFLINE_LINE = 'Walnut Demo is not running. To start it again, run walnut demo in a terminal; this page reconnects on its own.';
 
 /** Which sentence the line shows (pure, unit tested). A host server answering alone is AwayLine's to say. */
