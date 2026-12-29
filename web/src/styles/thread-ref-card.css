@@ -10,7 +10,7 @@
 .top-row-float > .thread-ref-card > .thread-ref-head > .thread-ref-from { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .top-row-float > .thread-ref-card > .thread-ref-head ~ .org-thread-list { --head-top: 26px; --list-foot: 6px; }
 /* A short last answer opened at stands right under its Request's name, which leaves later here: the end of the message before it showed between them. */
-.top-row-float > .thread-ref-card .org-thread { --name-leaves: 96px; }
+.top-row-float > .thread-ref-card .org-thread { --name-leaves: 80px; }
 /* Where a clicked thread link stood: the floating card is placed by it (org/ThreadPeek.tsx). */
 .thread-peek-spot { position: fixed; pointer-events: none; }
 /* Its decision alone, under a chat card that has the frame (org/ThreadDecisionOnly.tsx): none of its own. */

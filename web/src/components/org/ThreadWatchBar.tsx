@@ -92,11 +92,11 @@ export const ThreadWatchBar = memo(function ThreadWatchBar({ node, threads, upda
   }, [threads, update]);
   const newsOf = useLeanCallback((id: string) => { const t = threads.find((x) => x.id === id); return t ? newsSince(t) : null; }, [threads]);
   const press = useLeanCallback((id: string, at: HTMLElement) => {
-    // Written while he had it open: its dot is lit again, and a press shows that; else a second press closes it.
+    // Written while he had it open: its dot is lit again, and a press brings that up; else a second press closes it.
     const t = threads.find((x) => x.id === id), again = open?.id === id;
     if (again && !(t && hasWatchNews(t))) { openWatched(null); return; }
     log.info('thread-watch', 'watched thread opened from the bar', { threadId: id, node });
-    if (!again) openWatched({ id, viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', news: () => newsOf(id), seen: () => seen(id) });
+    openWatched({ id, ...(again ? { again } : {}), viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', news: () => newsOf(id), seen: () => seen(id) });
     seen(id);
   }, [open, seen, newsOf, node, threads]);
   // The list gone from the page (another node, another page) takes its card with it.

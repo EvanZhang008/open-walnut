@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
-import { hasWatchNews, newsSince, stampWatchNews } from '../../../src/core/org/thread-watch-news.js'
+import { hasWatchNews, newsSince } from '../../../src/core/org/thread-watch-news.js'
+import { stampWatchNews } from '../../../src/core/org/thread-watch-stamp.js'
 import { watchKeysThatFit } from '../../../web/src/components/org/thread-watch-fit'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 28, 18) + min * 60_000).toISOString()
@@ -16,7 +17,7 @@ function one(): { f: ThreadsFile; id: string; msg: string } {
 }
 const thread = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
 /** One write as the store makes it: the change, then the mark. */
-const write = (f: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, min: number) => stampWatchNews(f, updateThread(f, id, patch, by, at(min)).file, at(min))
+const write = (f: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, min: number) => stampWatchNews(f, updateThread(f, id, patch, by, at(min)).file, at(min), by === 'human')
 
 describe('the red dot of a watched thread', () => {
   it('is out when he starts to watch, whatever is on it', () => {
@@ -50,16 +51,36 @@ describe('the red dot of a watched thread', () => {
     expect(hasWatchNews(thread(write(g, id, { title: 'Routing' }, 'human', 4), id))).toBe(false)
   })
 
-  it.each<[string, (f: ThreadsFile, id: string, msg: string) => ThreadsFile]>([
+  it.each<[string, (f: ThreadsFile, id: string) => ThreadsFile]>([
     ['his Acknowledge', (f, id) => updateThread(f, id, { known: 'all' }, 'human', at(6)).file],
-    ['his reply', (f, id) => fileMessage(f, { text: 'then option 3', via: 'thread', threadId: id, at: at(6) } as never).file],
     ['his close', (f, id) => updateThread(f, id, { close: 'acked' }, 'human', at(6)).file],
   ])('goes with %s, wherever he does it', (_what, act) => {
-    const { f, id, msg } = one()
+    const { f, id } = one()
     const lit = write(write(f, id, { watch: true }, 'human', 2), id, { reply: 'Option 3.' }, NODE, 5)
     expect(hasWatchNews(thread(lit, id))).toBe(true)
-    const done = stampWatchNews(lit, act(lit, id, msg), at(6))
+    const done = stampWatchNews(lit, act(lit, id), at(6), true)
     expect(hasWatchNews(thread(done, id))).toBe(false)
+  })
+
+  it('stays while something else on it still waits for him', () => {
+    const { f, id, msg } = one()
+    const two = fileMessage(write(f, id, { watch: true }, 'human', 1), { text: 'and the docs?', via: 'thread', threadId: id, at: at(2) } as never)
+    const next = thread(two.file, id).messages.find((m) => m.id !== msg)!.id
+    const lit = stampWatchNews(two.file, setAnswers(two.file, new Map([[msg, { text: 'Option 2.', at: at(5) }], [next, { text: 'They are in the guide.', at: at(5) }]])).file, at(5))
+    expect(hasWatchNews(thread(lit, id))).toBe(true)
+    const first = write(lit, id, { ack_answer: msg }, 'human', 6)
+    expect(hasWatchNews(thread(first, id)), 'one of two read').toBe(true)
+    expect(hasWatchNews(thread(write(first, id, { snooze: '4h' }, 'human', 7), id)), 'put aside').toBe(true)
+    expect(hasWatchNews(thread(write(first, id, { ack_answer: next }, 'human', 8), id))).toBe(false)
+  })
+
+  it('is lit by an agent\'s words on a card he wrote last', () => {
+    const { f, id } = one()
+    const his = write(write(f, id, { watch: true }, 'human', 1), id, { title: 'Routing' }, 'human', 2)
+    // As a summary that covers earlier replies is stored: the time moves, the last writer does not.
+    const t = thread(his, id), said = { ...his, threads: [{ ...t, latest: 'Two of three done', updatedAt: at(3) }] }
+    expect(t.by).toBe('human')
+    expect(hasWatchNews(thread(stampWatchNews(his, said, at(3)), id))).toBe(true)
   })
 
   it('says from when what is on it is new to him, a write\'s words a little before it too', () => {

@@ -73,7 +73,7 @@ import { withNewsEndingSnooze } from './news-ends-snooze.js';
 import { withNewsOpening } from './news-opens-card.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
-import { stampWatchNews } from './thread-watch-news.js';
+import { stampWatchNews } from './thread-watch-stamp.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
 import type { ReplyTurn } from './thread-question.js';
 import { takenOut, withBranchBefore } from './thread-branch-before.js';
@@ -256,6 +256,8 @@ interface WriteOpts {
   reader?: string;
   acts?: RequestActs | null;
   move?: { from?: string; outOf?: string; back?: true; sameDecision?: true } | null;
+  /** He made this write himself: what it says is no news to him (thread-watch-stamp.ts). */
+  his?: true;
   /** What the turn's card lines said of their replies (reply-said.ts): read only with the reply as the card in force. */
   said?: readonly SaidLine[] | null;
   /** The threads whose summary the node says in this write, new words or the same again: the file alone cannot tell the same words said again from a state that moved. */
@@ -402,7 +404,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // handled is his to read again (thread-close-handled.ts).
     const filed = opts.covers ? opts.covers(r.file, stamped) : r.file;
     const kept = withQuietRead(read, withCloseHandled(read, withNewsOpening(read, filed, stamped), stamped), stamped);
-    const quiet = opts.move ? kept : stampWatchNews(read, kept, stamped);
+    const quiet = opts.move ? kept : stampWatchNews(read, kept, stamped, opts.his);
     out = freshOut(out, quiet);
     return quiet;
   };
@@ -1007,6 +1009,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
+    ...(by === 'human' ? { his: true as const } : {}),
   });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });

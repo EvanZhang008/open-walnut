@@ -13,13 +13,18 @@ export interface WatchedOpen {
   at: HTMLElement; bar: HTMLElement | null; pane: HTMLElement | null;
   /** What was new to him as he opened it is newer than this ('': nothing was). */
   since: string;
+  /** Its key was pressed again while it was open: something new had come. */
+  again?: true;
   /** The same while it is open (null: nothing new came), and his having it in front of him. */
   news: () => string | null; seen: () => void;
 }
 let open: WatchedOpen | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; };
-export function openWatched(next: WatchedOpen | null): void { if (open === next) return; open = next; for (const cb of [...listeners]) cb(); }
+let leaving: (() => void) | null = null;
+/** `tell` hears that he leaves the open card (another key, x, Escape, a press outside) while it is still drawn. Its stop. */
+export function onLeaving(tell: () => void): () => void { leaving = tell; return () => { if (leaving === tell) leaving = null; }; }
+export function openWatched(next: WatchedOpen | null): void { if (open === next) return; if (open && open.id !== next?.id) leaving?.(); open = next; for (const cb of [...listeners]) cb(); }
 /** `bar` is gone from the page: its card with it (another list of the same node keeps its own). */
 export function closeWatchedOf(bar: HTMLElement | null): void { if (bar && open?.bar === bar) openWatched(null); }
 export const useWatchedOpen = (): WatchedOpen | null => useSyncExternalStore(subscribe, () => open, () => null);

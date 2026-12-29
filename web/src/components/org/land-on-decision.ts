@@ -133,11 +133,13 @@ export function landOnDecision(box: HTMLElement, since?: string): () => void {
     const over = box.querySelector<HTMLElement>(FLOAT_HEAD)?.offsetHeight ?? 0;
     const down = pinned.head && Math.max(pinned.under, nameOver(decision));
     const head = Math.max(over, down && down + (parseFloat(getComputedStyle(box).paddingTop) || 0));
+    // A message has its own room over its words: at the name's edge, the end of the one before it is all under the name.
+    const gap = asks ? EDGE : 0;
     if (asks) fitWords(decision, end - view.top - head - 2 * EDGE);
-    box.style.scrollPaddingTop = `${head + EDGE}px`;
+    box.style.scrollPaddingTop = `${head + gap}px`;
     const top = decision.getBoundingClientRect().top;
     if (top < view.top + head - 1 || endOf(decision) > end + 1 || box.scrollTop > 0) {
-      fillTo(box, card, box.scrollTop + top - view.top - head - EDGE);
+      fillTo(box, card, box.scrollTop + top - view.top - head - gap);
       jumpTo(decision, { block: 'start' });
     } else fillTo(box, card, 0);
   };

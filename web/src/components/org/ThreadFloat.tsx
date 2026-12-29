@@ -52,13 +52,11 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   useLayoutEffect(() => {
     if (placed) floatRef.current?.focus({ preventScroll: true });
   }, [placed]);
-  // Each card he pages to starts at its own top, or at what he decides; one he opened to read, at what he has not read (land-on-decision.ts). As it was when he opened it.
-  const from = useRef(since);
-  from.current = since;
+  // Each card he pages to starts at its own top, or at what he decides; one he opened to read, at what he has not read (land-on-decision.ts).
   useLayoutEffect(() => {
     const box = floatRef.current;
-    return placed && box ? landOnDecision(box, from.current) : undefined;
-  }, [placed, threadId]);
+    return placed && box ? landOnDecision(box, since) : undefined;
+  }, [placed, threadId, since]);
   // The card's own menus (Snooze) are layers of their own above this one, so a press in them is never
   // outside, and their Escape is theirs. A field of the card (its reply box, with its @ and / lists)
   // takes Escape first; only one it leaves unclaimed closes the card (OrgSettingsMenu.tsx, the same rule).

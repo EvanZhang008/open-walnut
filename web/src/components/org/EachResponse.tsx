@@ -15,6 +15,7 @@ import { BoxAloneContext, useBoxStay } from './stay-label';
 import { CardBoxMenu } from './thread-card-box-menu';
 import { ackAnswersPatch } from './thread-card-ack';
 import { CardWriteFailure } from './thread-write-failure';
+import { seenFrom } from '@open-walnut/thread-view';
 import { markUnread, type CardLeave } from './useLeaveCard';
 
 interface EachProps {
@@ -59,7 +60,7 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   // Read, whenever that was: brought back from its menu. In the row his Undo stands in, that does it.
   const more = menu && each.unread && !end ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
   return (
-    <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own?.at || undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
+    <div className="org-request-response" data-testid="org-request-response" data-each={status} data-needs-him={needs ? '' : undefined} data-reply={own?.id} data-said-at={each.own ? seenFrom(each.own) : undefined} {...(status === 'acknowledged' ? { 'data-read': '' } : {})}>
       {children}
       <div className="org-request-foot">
         <span className="org-request-when">{when}{status && !each.untouched && !label && !(only && done) && <> {'\u00b7'} <span className="org-request-says" data-needs={needs ? '' : undefined}>{eachWord(status, each.ended, stay.followed || each.replied, each.later)}</span></>}</span>

@@ -6,14 +6,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
+import { pinnedOf } from './keys-below';
 import { newsIn } from './land-on-decision';
 import { ThreadFloat } from './ThreadFloat';
 import { ThreadRefCard } from './ThreadRefCard';
-import { openWatched, useWatchedOpen, type WatchedOpen } from './watched-card-open';
+import { onLeaving, openWatched, useWatchedOpen, type WatchedOpen } from './watched-card-open';
 
 /** As wide as a thread link's card (ThreadPeek.tsx), with a gap to the pane's edges. */
 const CARD_PX = 640;
 const EDGE_PX = 8;
+/** A line of a message: less of it in view is not read. */
+const LINE_PX = 20;
 const widthIn = (pane: HTMLElement | null) => Math.min(CARD_PX, (pane?.clientWidth || Infinity) - 2 * EDGE_PX, window.innerWidth - 2 * EDGE_PX);
 
 export function WatchedCard() {
@@ -21,12 +24,15 @@ export function WatchedCard() {
   return open ? <Card open={open} /> : null;
 }
 
-/** What came while the card was open was in front of him as he left it: the new messages in the float's view, or a new line in the card's head. */
+/** What still waits behind "1 new" on a lighter card (thread-light-news.tsx). */
+const NEWS_KEY = '[data-testid="thread-light-news"]';
+/** What came while the card was open was in front of him as he left it: each new message starts between the card's pinned head and its last rows; no message new, the line in its head is. */
 function sawNews(root: HTMLElement | null, since: string): boolean {
   const box = root?.closest<HTMLElement>('.top-row-float'), card = box?.querySelector<HTMLElement>('.org-thread');
   if (!box || !card || document.visibilityState !== 'visible') return false;
-  const view = box.getBoundingClientRect(), fresh = newsIn(card, since);
-  return fresh.every((el) => { const r = el.getBoundingClientRect(); return r.top < view.bottom - 1 && r.bottom > view.top + 1; });
+  if (box.querySelector(NEWS_KEY)) return false;
+  const view = box.getBoundingClientRect(), { under, foot } = pinnedOf(card), end = Math.min(view.bottom, foot) - LINE_PX;
+  return newsIn(card, since).every((el) => { const r = el.getBoundingClientRect(); return r.top < end && r.bottom > view.top + under + LINE_PX; });
 }
 
 function Card({ open }: { open: WatchedOpen }) {
@@ -49,14 +55,16 @@ function Card({ open }: { open: WatchedOpen }) {
   const root = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const el = root.current;
-    return () => { const since = open.news(); if (since && sawNews(el, since)) open.seen(); };
+    // Its key pressed again while something new waits behind "1 new": that is what he asks for (ThreadFloat.tsx brings it up).
+    if (open.again) el?.closest('.top-row-float')?.querySelector<HTMLElement>(NEWS_KEY)?.click();
+    return onLeaving(() => { const since = open.news(); if (since && sawNews(el, since)) open.seen(); });
   }, [open]);
   const yields = useLeanCallback(() => openWatched(null), []);
   useYieldsToTaskOpen(yields);
   return (
     <ThreadFloat testId="thread-watch-card" anchorRef={refs.at} insideRef={refs.bar} boundsRef={refs.pane} width={width} since={open.since} threadId={id} title="Watched thread" onClose={close}>
-      <span ref={root} hidden />
       <ThreadRefCard key={id} viewer={viewer} node={node} id={id} below={viewer !== node} end={<NoticeClose onClose={() => close('close')} label="Close this card" testId="thread-watch-close" />} />
+      <span ref={root} hidden />
     </ThreadFloat>
   );
 }
