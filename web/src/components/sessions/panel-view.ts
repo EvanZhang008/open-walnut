@@ -1,8 +1,7 @@
 /**
- * What a session panel shows, kept per place (2026-11-02, the user: "it keep lost my state like
- * the open state of the session, like full screen, file, can we make it default feature in
- * walnut no matter where include plugin, remember the state, like full store, file tab, tab
- * location"): the split view open beside the chat (Changed, Files, Terminal, Inbox, Web, Code,
+ * What a session panel shows, kept per place. Until 2026-11-02 a panel lost its state (full
+ * screen, the open file or tab); keeping it is the default everywhere in Walnut, plugins
+ * included. Kept: the split view open beside the chat (Changed, Files, Terminal, Inbox, Web, Code,
  * Board), the file a click opened in Files, the service open in Web, the letter open in Inbox,
  * whether the user hid the chat beside it, the terminal docked under Changed / Files / Web
  * (and its height), Tree Mode's split (tree-split-state.ts), and the plugin App open in the

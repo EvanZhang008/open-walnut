@@ -1,7 +1,7 @@
 /**
  * A new-session draft column survives a reload and an app restart while its
- * composer holds words (2026-10-27, the user: "all the input boxes must save
- * permanently"). Before, every Home load swept `draft:new-session:*`, because a
+ * composer holds words, so unsent text is never lost.
+ * Until 2026-10-27 every Home load swept `draft:new-session:*`, because a
  * draft's id is minted per page load and nothing could reach the old key again.
  *
  * Now each Home draft column's row (folder, host, project, model, task fields)

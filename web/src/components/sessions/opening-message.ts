@@ -3,9 +3,9 @@
  * lead's note, a trigger. Every received message is a step and folds away (fold-rows.ts); this one
  * is what the session is about, so it stands at the chat's top in its own words, as a person's
  * first message does.
- * 2026-12-22, the user, of a subtask whose chat opened on "Worked for 36s · Received 1 message"
- * and then the reply: "why the initial messgae is not here?" Messages received later still fold
- * (his words of 2026-10-28 and 2026-11-10, fold-steps.ts and MessageCard.tsx).
+ * On 2026-12-22 a subtask's chat was seen to open on "Worked for 36s · Received 1 message"
+ * and then the reply, with the message that started it folded out of sight. Messages received
+ * later still fold (fold-steps.ts and MessageCard.tsx).
  * Pure: tests/web/opening-message.test.ts.
  */
 import { isHistorySentRow, isHistoryUserTurn, type HistoryTurnRow } from '@open-walnut/history-turn-window';

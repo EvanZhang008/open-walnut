@@ -1,7 +1,7 @@
 /**
- * Whether a session's header offers the Board tab (2026-10-26, the user: "for
- * non leader, please don't show board, confused people"; 2026-11-19: "why show
- * board when its only one guy, only show if it is leader").
+ * Whether a session's header offers the Board tab. On a task that leads no one
+ * the tab is misleading, and a Board with a single member has no use (decided
+ * 2026-10-26 and 2026-11-19).
  *
  * Only a task that leads now gets the tab: one with open subtasks. A Board the
  * task kept from a team whose work all finished does not count; every other

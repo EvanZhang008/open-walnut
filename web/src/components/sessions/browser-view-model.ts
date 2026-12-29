@@ -63,7 +63,7 @@ export function pictureIndex(steps: readonly Pick<ReplayStep, 'picture'>[], i: n
 export type ReplayStepIcon = 'open' | 'click' | 'tab' | 'link' | 'type' | 'clear' | 'key' | 'down' | 'up' | 'go' | 'reload' | 'back' | 'form' | 'upload' | 'step';
 
 /**
- * A step in plain words (2026-11-15, the user: "descriptions like click xx do xx"): what the agent
+ * A step in plain words, the action and its target: what the agent
  * did, then where, from the step's recorded label (replay-store.ts stepLabel, the extension's
  * `said` words: page-agent.ts, agent-trusted.ts, page-input.ts). The label stays the tooltip.
  */

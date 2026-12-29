@@ -1,8 +1,8 @@
 import { requestMinimizeToTaskbar } from '@/utils/taskbar-minimize';
 
 /**
- * What Minimize does on this panel, or null where it draws none (2026-11-08, the user: "this
- * should be global"). A host's own handler wins (Home's columns leave its strip); everywhere
+ * What Minimize does on this panel, or null where it draws none. It works the same on every
+ * surface. A host's own handler wins (Home's columns leave its strip); everywhere
  * else the session joins the app's taskbar and the panel closes when its host gave a close
  * (the Ask slot hides, an Org side panel closes; the Org node's chat stays, its page has no
  * other). None on a phone (no taskbar there), in a pop-out window (another window's bar), or

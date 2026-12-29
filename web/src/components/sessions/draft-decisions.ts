@@ -4,8 +4,8 @@
  * renders what this returns.
  *
  * A chip shows a DECISION: a tier someone set (the user, the AI, a section's +),
- * never the Focus default nobody touched (user, 2026-09-30: "if it is default,
- * don't show"); other fields appear when set. Fixed order: tier, priority,
+ * never the Focus default nobody touched (a default is not a decision, so it
+ * gets no chip); other fields appear when set. Fixed order: tier, priority,
  * start, due, unread.
  * A chip marks ✦ only when the AI owns the field (isAiOwned). Words come from the same tables the
  * menu renders (TIER_OPTIONS, PRIORITY_OPTIONS, the app's custom tier labels):

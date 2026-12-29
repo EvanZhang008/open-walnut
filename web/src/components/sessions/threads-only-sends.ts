@@ -1,9 +1,8 @@
 /**
  * Threads only (experiment threads_modes; ThreadsOnlyView): what the bottom box just sent, so the
- * view can fly each message into the thread Walnut filed it under (2026-11-30, the user: "when I
- * talk it creates a thread ... ideally with an animation, merged straight into another one"). The
+ * view can fly each message into the thread Walnut filed it under, new or existing (2026-11-30). The
  * box never names a thread: every message is filed by subject, and a decision card is answered only
- * by its own controls (2026-11-20, the user: plain typing is never an answer to a thread).
+ * by its own controls (2026-11-20): plain typing is never an answer to a thread.
  * Pure but for the small store: the panel writes, the view reads.
  */
 import { useSyncExternalStore } from 'react';

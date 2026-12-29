@@ -1,7 +1,7 @@
 /**
- * Whether the model sees a hidden line (experiment chat_hidden_parts). 2026-12-18, the user, on a
- * fold of three bookkeeping lines (attachment:output_style, api-request-blob, api-request),
- * translated: "categorize them: which ones the model sees and which it does not".
+ * Whether the model sees a hidden line (experiment chat_hidden_parts). A fold of bookkeeping lines
+ * (for example attachment:output_style, api-request-blob, api-request) must separate the lines the
+ * model sees from those it does not.
  *
  * "Sees" means the line's own text goes to the model as part of the conversation. A line the
  * engine keeps for itself is not seen even when it copies something that was sent (a request

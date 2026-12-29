@@ -10,7 +10,7 @@
  * The NEWER report wins. The pill used to let the usage stream win always, so
  * a pick made after the last reply kept naming the old model until the CLI's
  * next API call or its get_context_usage answer, about 30 s on a remote host
- * (2026-12-08: "I set it to fable and it take like 30s to actually switch").
+ * (seen 2026-12-08: a switch to fable took about 30s to take effect).
  *
  * A usage report counts as new only when its model changes: the old model
  * repeated (a turn in flight when the pick was made) does not undo the pick,

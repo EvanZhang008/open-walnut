@@ -3,9 +3,8 @@
  * follow-up into that question, the open card's composer in a box of its own.
  * Every Ask here card that shows a question's conversation has one: the review
  * column's cards beside the conversation (ThreadReviewSidebar) as much as the
- * open card (ThreadCommentCard) (2026-11-08, the user: the side comments are
- * Ask here and "should have an input box"; a review card showed the answer and
- * no way to reply). Its words are the question's composer draft (`draftKey`),
+ * open card (ThreadCommentCard). Until 2026-11-08 a review card showed the
+ * answer and no way to reply. Its words are the question's composer draft (`draftKey`),
  * so the open card over it and this box hold the same unsent words.
  */
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
@@ -34,8 +33,7 @@ export interface ThreadReplyBoxProps {
   onSent?: () => void;
   /** The person's newest message to the question, drawn as one muted line
    *  inside the box above the text field (a review card: its body shows the
-   *  answers; 2026-11-10, the user: the bubbles there were "too much, put it
-   *  inside the input bar"). */
+   *  answers, and separate bubbles for the messages took too much room there). */
   asked?: string;
   /** Its whole text, the line's tooltip. */
   askedTitle?: string;

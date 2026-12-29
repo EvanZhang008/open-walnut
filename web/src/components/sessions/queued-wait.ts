@@ -2,8 +2,8 @@
  * The plain line under a queued bubble that has waited too long, and under one
  * the queue lost track of. Pure.
  *
- * 2026-11-09, the user: "everything shows queued, why does every session freeze
- * without any warning". A bubble read QUEUED for 40 minutes and nothing said why.
+ * Until 2026-11-09 a bubble could read QUEUED for 40 minutes with nothing to say
+ * why, so sessions looked frozen without notice.
  * Past QUEUED_WHY_AFTER_MS a waiting bubble says why it waits (the server's
  * reason when it gave one) and how long, and what Walnut does about it.
  */

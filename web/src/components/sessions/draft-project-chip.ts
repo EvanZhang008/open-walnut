@@ -20,8 +20,8 @@ type ChipDraft = Pick<DraftColumn, 'project' | 'projectSource' | 'taskId' | 'for
 export type DraftProjectChipAction = 'menu' | 'flyout' | 'none';
 
 export interface DraftProjectChipModel {
-  /** The muted key in front of the name. A new one says Start makes it (2026-11-12, the user:
-   *  "new project (auto create)"). */
+  /** The muted key in front of the name. For a new project it also says that Start
+   *  creates it. */
   key: 'Project:' | 'New project (auto-created):';
   /** '' never reaches here: Inbox is spelled out. */
   name: string;

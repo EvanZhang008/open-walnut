@@ -1,7 +1,7 @@
 /**
  * Each reply of a session as the session wrote it, for a chat that draws what Walnut hides where
- * it was written (experiment chat_hidden_parts; 2026-12-05, the user, translated: the hidden things
- * show in the right place, in a special colour, so he can test).
+ * it was written (experiment chat_hidden_parts): each hidden part shows in its own place, in a
+ * distinct colour, so that what is hidden can be checked.
  *
  * A chat row carries the reply as the chat shows it and, beside it, the lines the server's parse
  * took out (`hidden`), with no word of where each stood. Where they stood is in the reply as

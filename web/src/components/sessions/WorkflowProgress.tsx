@@ -54,8 +54,8 @@ export const WorkflowProgress = memo(function WorkflowProgress({ sessionId }: { 
   const collapsed = !isFullscreen && (collapseOverride ?? true);
 
   // Plain background work (commands, subagents) draws nothing up here: it rides the
-  // working line at the end of the chat and the session's ⋮ menu (2026-10-26, the user:
-  // the Background bar at the top "is too ugly"). This component stays mounted for it,
+  // working line at the end of the chat and the session's ⋮ menu, not a Background bar
+  // at the top (dropped for its looks, 2026-10-26). This component stays mounted for it,
   // because it is what publishes the session's ledger to every other surface.
   if (!isWorkflow) return null;
 

@@ -30,8 +30,8 @@ interface Props {
   lastHeadline?: string;
   /**
    * One progress line, no step list or note: a card with several hosts (FoundHostPrompts), and the
-   * picker's All tab, where a whole chain sat under the local folders (2026-11-12, the user: "the
-   * uploading is at the bottom"). A host's own tab keeps the chain.
+   * picker's All tab, where a whole chain sat under the local folders (until 2026-11-12 the
+   * upload progress showed at the bottom there). A host's own tab keeps the chain.
    */
   compact?: boolean;
 }

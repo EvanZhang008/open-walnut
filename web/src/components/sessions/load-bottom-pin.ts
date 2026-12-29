@@ -1,6 +1,6 @@
 /**
- * The load-window bottom pin (inc-1786654438334: "opens normal, jumps up, then jumps back down
- * while loading"). During a chat's first load its content keeps growing after the forced scroll to
+ * The load-window bottom pin (inc-1786654438334: a chat opened at its end, moved up, then returned
+ * to the end during its load). During a chat's first load its content keeps growing after the forced scroll to
  * its end before the first paint (the history's second phase, images, lazy row heights, panels
  * beside it): scrollTop stays where it was (overflow-anchor: none), so the view rides up mid history
  * for the 170 to 900 ms until the debounced follow catches it. While the load has not settled and

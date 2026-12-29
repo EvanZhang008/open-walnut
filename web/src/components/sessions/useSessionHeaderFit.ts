@@ -59,25 +59,23 @@ export const TOOL_ITEMS: Record<string, { kind: ToolItemKind; priority: number; 
   // window buttons (2026-11-21). It leaves after Terminal and Board, before Files.
   threads: { kind: 'chip', priority: 5, name: 'Threads' },
   // The App this session opened beside its chat (Drawing): a tab once opened, like Files
-  // (2026-11-20, the user: "I want the draw actually open an like file tab kind of thing").
+  // (2026-11-20).
   // It joins only after the person opened it, and leaves before the host's own chips.
   app: { kind: 'chip', priority: 6.3, name: 'App' },
   // Threads only's search key (threads_search, ThreadsOnlyView): the page is the Threads view, so
   // its search is a tool of the page; it leaves with Threads' priority.
   search: { kind: 'chip', priority: 5, name: 'Search threads' },
   time: { kind: 'info', priority: 7, name: 'Last activity' },
-  // Open in new tab is the kebab's Window row only (2026-11-19, the user: "open in new tab can
-  // be added into drop down").
-  // Minimize puts the panel on the taskbar. It stays at every width like Lock (2026-12-16, the
-  // user: "is minimuze working i tried it i stil nowring": at his 1312 px window with three
-  // panels it had folded into "..." on two of them, the chips kept and the key gone). Only in a
+  // Open in new tab is the kebab's Window row only (2026-11-19).
+  // Minimize puts the panel on the taskbar. It stays at every width like Lock (until 2026-12-16,
+  // in a 1312 px window with three panels, it folded into "..." on two of them, the chips kept
+  // and the key gone). Only in a
   // column too narrow for the fixed buttons and "..." does it yield, after Locate and Watch.
   minimize: { kind: 'fixed', priority: 0, name: 'Minimize to taskbar', lastResort: 3 },
   // Lock, Expand and Close stay at every width: a cramped column is the moment to
-  // go full screen (the user: "at the very least keep close and expand",
-  // 2026-10-03), and Lock is the one that keeps the panel there (2026-10-04).
-  // Watch and Locate stay at every width too (2026-11-19, the user: "why locate task is not at
-  // top right?"; of the label row's Watching pill: "放到上面").
+  // go full screen (2026-10-03), and Lock is the one that keeps the panel there (2026-10-04).
+  // Watch and Locate stay at every width too (2026-11-19): Locate belongs at the top right, and
+  // the label row's Watching pill belongs up here as well.
   // Where even the fixed buttons and "..." do not fit (a 180 px column), Locate and then Watch go into
   // "..." rather than push it off the row (2026-11-24): the menu stays reachable.
   watch: { kind: 'fixed', priority: 0, name: 'Watch', lastResort: 2 },

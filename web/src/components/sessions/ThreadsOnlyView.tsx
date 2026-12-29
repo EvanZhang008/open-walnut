@@ -1,18 +1,16 @@
 /**
- * Threads only (experiment threads_modes, Task.threads_only; 2026-11-30, the user: "thread only
- * mode ... don't track the normal chat any more, talk straight to the thread"). The session page is
- * the task's Threads view itself, filling the column, with the panel's own box under it: the design
- * he picked on 2026-12-01 ("用方案 1：一列线程，底部聊天", after "thread only 的话 ... 显示正常的
- * thread，然后我只是在下面聊天 ... 它不就是 thread 吗？"). The same view and cards as On's Threads
+ * Threads only (experiment threads_modes, Task.threads_only; 2026-11-30): messages go straight to
+ * threads, and the normal chat is not followed. The session page is
+ * the task's Threads view itself, filling the column, with the panel's own box under it: one column
+ * of ordinary threads, the chat box at the bottom (design chosen 2026-12-01). The same view and cards as On's Threads
  * beside the chat (OrgThreads): its groups, its folds, every card's own actions. No second pane.
  *
- * The box files each message by subject, as the chat's box does. A message he sends is a card at
- * once, first in Pending triage (2026-12-01, the user: "it shoud immediately show up ... a new
- * category, Pending triage", "put it first in pending triage not in working"): its words fly from the
- * box into it, above Pending triage's folded line (2026-12-02: "this need ot auto collpes also"),
- * the group standing after the cards for him and before In progress (2026-12-03: "should be after the
- * need before inprogress"), the card brought into view. With every group folding (experiment
- * threads_fold_by_state) Pending triage is the last group, folded, and a message he sends opens it for
+ * The box files each message by subject, as the chat's box does. A message the user sends is a card at
+ * once, first in Pending triage, not in Working (2026-12-01): its words fly from the
+ * box into it, above Pending triage's folded line (the group folds by itself too, 2026-12-02),
+ * the group standing after the cards that need the user and before In progress (2026-12-03),
+ * the card brought into view. With every group folding (experiment
+ * threads_fold_by_state) Pending triage is the last group, folded, and a message the user sends opens it for
  * this visit so the card is in view all the same (useThreadListFolds.ts).
  * Once Walnut filed it, the thread it opened goes into that fold (its line lights up) and waits there
  * until the agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its
@@ -137,8 +135,8 @@ function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNa
 
   const all = threads.threads;
 
-  // A sent message is a card in Pending triage at once (2026-12-01, the user: "when i type a chat, it
-  // shoud immediately show up"): its words fly from the box into it, and it stays until Walnut has
+  // A sent message is a card in Pending triage at once, with no wait for the filing (2026-12-01):
+  // its words fly from the box into it, and it stays until Walnut has
   // filed them (threads-only-sends.ts leftAsChat: the server's list, never a clock). Then the thread
   // takes its place there (a new subject, waiting for the agent to place it: thread-triage.ts), or the
   // thread it joined lights up where it is.

@@ -229,8 +229,8 @@ function seenStateLines(a: HistoryAside): HistoryAside | null {
 /**
  * The lines to draw at one place, for the rows drawn there in order: before them (`after` false)
  * or after the last one. `engine` false: only Walnut's (Settings > Experimental, "The engine's
- * own lines too"); `unseen` false: none the model does not see (the switch under that one;
- * 2026-12-21, the user: "a sub option to turn the modelnot see one hideen"), so a count of
+ * own lines too"); `unseen` false: none the model does not see (the switch under that one, a
+ * sub-option that hides just the lines the model does not see), so a count of
  * bookkeeping lines counts the others alone and is left out when it holds no other;
  * `engineName`: the session's engine as the chat names it. Each line names its row and its place
  * there (`at`).

@@ -1,6 +1,6 @@
 /**
- * Walnut's own asks (config `approvals.ask_me`, src/core/approvals/ask-me.ts; 2026-11-12, the user:
- * "I want it to be off by default don't need my approval for anything"). Off (absent): an agent's
+ * Walnut's own asks (config `approvals.ask_me`, src/core/approvals/ask-me.ts). Off by default, so
+ * nothing waits for approval unless the person turns it on. Off (absent): an agent's
  * post, mail, browser step, saved password and first command on another host go ahead with no card
  * or letter. On: each waits for the person's yes. A `walnut approve` the person put in a script
  * always asks, whatever this says (routes/approvals-v1.ts), and the row says so.

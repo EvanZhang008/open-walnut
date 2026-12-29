@@ -1,6 +1,6 @@
 /**
- * A divider between two of Tree Mode's pages (2026-11-11, the user: the parent
- * and the child page are "equal also can adjustable"): a drag moves divider
+ * A divider between two of Tree Mode's pages (2026-11-11). The parent and the child
+ * page start at equal widths and can be resized: a drag moves divider
  * `index` within the column (tree-split-state.ts moveBound keeps every page wide
  * enough), a double click puts the pages back to equal, and the arrow keys move
  * it too. It sits on the right edge of page `index + 1` (its grid column), over

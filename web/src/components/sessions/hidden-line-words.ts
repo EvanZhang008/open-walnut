@@ -1,8 +1,8 @@
 /**
  * Who wrote a hidden line and what it is, in one plain sentence each (hidden-asides-model.ts draws
- * them; experiment chat_hidden_parts). 2026-12-09, the user, on a fold labelled "Engine" that
- * counted 59 state lines: "is this the walnut one or the claude code one, can we make it clear there, also what is
- * this?". So every hidden line names its writer (the session's engine by its own name, or Walnut)
+ * them; experiment chat_hidden_parts). Until 2026-12-09 a fold labelled "Engine" that counted 59
+ * state lines did not make clear whether Walnut or Claude Code wrote them, or what they were.
+ * So every hidden line names its writer (the session's engine by its own name, or Walnut)
  * and every kind of line has a sentence; a kind met later still gets both (the last entries).
  *
  * `{engine}` is the session's engine as the chat names it ("Claude Code"). The sentences were
@@ -180,8 +180,8 @@ const RUNNER_LINE_WORDS = "Written by Walnut's session runner, not by {engine}: 
 
 /**
  * A sent-back reply's fold, by why it was sent back (src/lib/hidden-from-chat.ts SENT_BACK_WORDS): the
- * words after its name, and what it is, opened. 2026-12-16, the user asked "what is this" about a reply
- * the readback check held, labelled "not in your language" (its draft was in Chinese). A Record over the
+ * words after its name, and what it is, opened. On 2026-12-16 the label "not in your language" alone did
+ * not explain a reply the readback check held (its draft was in Chinese). A Record over the
  * kinds, so a new kind does not build without its words.
  */
 const SENT_BACK_FOLD_WORDS: Record<SentBackKind, { after: string; why: string; about: string }> = {

@@ -4,7 +4,7 @@
  * Claude Code's own list names one model several ways: its `default` row, its `opus` alias and
  * the raw id the session runs (`claude-opus-5-5`, which the CLI adds when the current model is
  * no row of its own) all resolve to Opus 5.5, so the picker read "Default (Opus 5.5)", "Opus 5.5"
- * and a ticked "Opus 5.5" (2026-11-06, the user: the model list shows Opus 5.5 three times). Rows
+ * and a ticked "Opus 5.5": three rows for one model (seen 2026-11-06). Rows
  * whose label names the same versioned model ("Opus 5.5", "Opus 5.5 1M": the 1M window stays its
  * own model) are one model to the user, and the list keeps one of them: the row the session runs
  * on, else the first enabled one that is not `default` in the catalog's order, else `default`. A row whose

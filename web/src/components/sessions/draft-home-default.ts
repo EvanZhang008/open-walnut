@@ -1,8 +1,7 @@
 /**
- * A New task starts in the home folder when nobody picked one (2026-11-11, the user: "Files and
- * New task default to the HOME directory"). Before, a fresh draft opened with no folder, the
- * first Send opened "Choose folder and host", and every later New task needed a click on the
- * "~ · Local" chip.
+ * A New task starts in the home folder when nobody picked one, the same default as Files.
+ * Until 2026-11-11 a fresh draft opened with no folder, the first Send opened "Choose folder
+ * and host", and every later New task needed a click on the "~ · Local" chip.
  *
  * The default is a fact, not a guess: it is the same folder on every open (this machine's home),
  * so the pill reads "Folder/Host: ~ · Local" before Send and a click on it still changes it. It is

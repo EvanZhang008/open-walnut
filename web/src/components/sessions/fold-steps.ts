@@ -6,10 +6,10 @@
  * such stretch between two answers is one folded row (SessionChatHistory), and
  * its line counts what came in, went out and ran: "Received 12 messages \u00b7
  * Sent 2 \u00b7 Ran 8 tools". The opened fold shows each step, who sent it and
- * where it went. 2026-10-28, the user, of a line that named every sender, notice
- * and command and ran past the screen: "you just received so many messages, sent
- * so many, ran so many tools, that's it". 2026-10-31, the user again, of a line
- * that named its senders: "just Received 1 message", so the line names no one;
+ * where it went. The line only counts: messages received, messages sent, tools
+ * run. Until 2026-10-28 it named every sender, notice and command and ran past
+ * the screen; it was cut down then, but still named its senders until
+ * 2026-10-31. Now it gives counts such as "Received 1 message" and names no one;
  * the names live in the opened rows. Pure: the caller turns its rows into steps.
  */
 import type { EnvelopeSegment } from '@open-walnut/history-session-envelope';

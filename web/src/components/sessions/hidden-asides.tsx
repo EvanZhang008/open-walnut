@@ -5,18 +5,15 @@
  * counted), a reply sent back for its language, the note Walnut wrote for the model alone that
  * sent it back. One hidden-tone line each, the chat's own fold line when it has a text to open.
  * Every line starts with who wrote it (the session's engine by its name, or Walnut) and opens
- * with one sentence on what it is (hidden-line-words.ts; 2026-12-09, the user could not tell whose
+ * with one sentence on what it is (hidden-line-words.ts; until 2026-12-09 it was not clear whose
  * the lines were);
- * the engine's lines only while Settings > Experimental keeps them on. 2026-12-05, the user,
- * translated: the bookkeeping lines too, with a setting that picks everything or only Walnut's,
- * everything by default. Every line also says whether the model sees it (hidden-line-reach.ts;
- * 2026-12-18, the user, translated: "categorize them: which ones the model sees and which it does
- * not"): a line of its own in a few words after it, a count of bookkeeping lines by how many of
+ * the engine's lines only while Settings > Experimental keeps them on. That setting picks every
+ * line, bookkeeping included, or only Walnut's,
+ * everything by default. Every line also says whether the model sees it (hidden-line-reach.ts):
+ * a line of its own in a few words after it, a count of bookkeeping lines by how many of
  * them the model sees and then its names in groups. A line the model does not see is drawn in the
  * unseen colour, and so are that group's names in a mixed count and its lines once opened; the
- * switch under the engine's one leaves those lines out (2026-12-21, the user: "can we make the
- * mode see and not see different color, also has a sub option to turn the modelnot see one
- * hideen"). Nothing with the experiment off.
+ * switch under the engine's one leaves those lines out. Nothing with the experiment off.
  */
 import { Fragment, useMemo } from 'react';
 import { HiddenMarks } from './hidden-card-lines';

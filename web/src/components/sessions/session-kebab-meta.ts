@@ -2,7 +2,7 @@
  * The read-only rows at the foot of the session panel's ⋮ menu (Session info): the
  * folder the session works in, which host it runs on, when it was created and when it
  * was last updated. The folder comes first and is shown whole: it is the fact people
- * open this group for (2026-11-21, the user: "where is the fucking path").
+ * open this group for.
  * Pure (no React), unit tested in tests/web/session-kebab-meta.test.ts.
  */
 import { fullTime, timeAgo } from '@/utils/time';

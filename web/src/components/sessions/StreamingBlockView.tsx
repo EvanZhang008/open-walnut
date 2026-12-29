@@ -119,7 +119,8 @@ export function useStreamReplyRows(): (block: Extract<StreamingBlock, { type: 't
  * The strip a persisted reply carries under its text (copy, pin, time), worn by
  * the reply while it streams too. Without it the reply grew by the strip's
  * height the moment its persisted row replaced it, and a column following the
- * bottom moved the whole reply up (2026-11-01: "no flash, no change of format").
+ * bottom moved the whole reply up (2026-11-01). The reply must not flicker, and
+ * its formatting must stay the same.
  * The CSS keeps it invisible until hover, as on a persisted row; the last reply
  * shows it once its turn is over (`alwaysVisible`, the persisted row's
  * showCopyActions). A phone draws its message button out of the flow, so it
@@ -284,8 +285,7 @@ export interface WorkingIndicatorProps {
    *  mid-run shows the run's age, not the reader's. */
   startedAt?: number;
   /** What else runs (a subagent, a background command), drawn before the clock and the
-   *  token count: "Claude Code is working… · 1 subagent running › · 12s · 1.2k tokens"
-   *  (2026-11-14, the user: "这个 subagent 再跑 可以放在 那个token数量的前面吗"). */
+   *  token count: "Claude Code is working… · 1 subagent running › · 12s · 1.2k tokens". */
   note?: ReactNode;
 }
 

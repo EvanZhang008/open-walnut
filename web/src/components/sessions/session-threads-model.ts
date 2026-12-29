@@ -26,7 +26,7 @@ export function threadsRowLabel(menu: Pick<ThreadsMenu, 'on' | 'off'>): string {
   return menu.off ? 'Threads are off: open Settings' : menu.on ? 'Threads' : 'Turn on Threads';
 }
 
-/** The three Threads modes of the + menu's Threads row (experiment threads_modes; 2026-11-30, the user: "off ... on hybrid ... thread only mode"). */
+/** The three Threads modes of the + menu's Threads row (experiment threads_modes): off, on (threads beside the chat), only (threads alone). */
 export type ThreadsMode = 'off' | 'on' | 'only';
 
 /** A task's Threads mode as its session shows it: Only once set and it keeps Threads, under threads_modes (src/core/org/keeps-threads.ts threadsOnlyFor). */

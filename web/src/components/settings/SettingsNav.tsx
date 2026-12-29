@@ -6,8 +6,8 @@
  * Every row is Walnut's own (core-settings-registry, owner 'walnut'). Plugins are
  * not in Settings at all: each plugin, its settings panels (`walnut.ui.settings`)
  * and its sign-in live on its own page in Apps (components/apps-page/PluginDetail),
- * and Apps is its own entry on the main side bar (2026-11-05, the user: "plugin
- * shodl be all in apps, and app is not in seting"). An old `#<plugin>:<panel>` link
+ * and Apps is its own entry on the main side bar, not a part of Settings (decided
+ * 2026-11-05). An old `#<plugin>:<panel>` link
  * forwards there (SettingsPage). Guard: tests/web/plugins-not-in-settings.test.ts.
  *
  * Off-page links (Agents, Commands, Memory) route away and carry an arrow-up-right mark.

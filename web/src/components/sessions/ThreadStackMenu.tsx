@@ -61,9 +61,8 @@ export function ThreadStackMenu(props: ThreadStackMenuProps & ThreadStackMenuExt
     items.push(props.resolved
       ? { id: 'reopen', label: 'Unarchive', icon: <ThreadReopenIcon size={13} />, run: () => { void actions.reopen(threadKey); } }
       // No check glyph: in a menu a leading check reads as "this is on", so the
-      // action looked already done (2026-10-06, the user: "why it already shows
-      // mark as done when I click?"). The word is Archive, never Done
-      // (2026-10-08, the user: "let's not have it done, just archived").
+      // action looked already done before it was clicked (seen 2026-10-06).
+      // The word is Archive, never Done (decided 2026-10-08).
       : { id: 'done', label: 'Archive', run: props.onDone ?? (() => { void actions.done(threadKey); }) });
     items.push({ id: 'show-in-tree', label: 'Show in tree', run: props.onShowInTree });
     items.push(orderItem);

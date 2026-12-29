@@ -30,10 +30,9 @@
  * The same pane is the sibling page (`side: 'S'`, tree-sibling.ts): a question
  * asked on the same page as a page on screen, above it in that page's column
  * (any column, 2026-11-16), its own timeline and composer the same way, with a
- * Swap in its row and the divider under it. Every composer here is the light one (the text box, the mic, send:
- * 2026-11-05, the user: "only main chat have the + the bypass the model
- * selection, other just voice and send"), except Main's, which gets the panel's
- * full controls (`fullComposer`).
+ * Swap in its row and the divider under it. Every composer here is the light one (only
+ * the text box, the mic and send, without the + and the bypass and model controls; 2026-11-05),
+ * except Main's, which gets the panel's full controls (`fullComposer`).
  */
 import { memo, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';

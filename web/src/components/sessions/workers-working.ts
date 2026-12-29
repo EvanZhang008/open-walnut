@@ -1,14 +1,13 @@
 /**
  * The workers a session's task has at work: the line under its chat beside the "<engine> is
- * working…" line. 2026-11-23, the user, on a task parked on its four workers that read Working with
- * no working line under its chat: "它正常的这种 working，它都会有这个 claude code is what what what，
- * 然后那个 sub agents is what what what。这上面没有显示啊，你确定吗". Its workers are Walnut tasks of
+ * working…" line. Seen on 2026-11-23: a task parked on its four workers read Working with no
+ * working line under its chat, so nothing there said what was running. Its workers are Walnut tasks of
  * their own (subtasks), not subagents of its session, so the session's own working line never saw them.
  *
- * 2026-11-25, the user, on a lead with thirteen workers: "如果要显示这些，是不是自动应该 collapse？
- * 而且它刚才显示了之后又突然消失". So the line is drawn from the workers alone, whatever the lead
- * itself reads or runs (its own turn, a moment Waiting on its report), and a long one is one folded
- * line. Then: "defualt collapes bro.": folded at every count. Pure, so the list's select can run it each change.
+ * Seen on 2026-11-25, on a lead with thirteen workers: the line appeared, then vanished while they
+ * were listed. So the line is drawn from the workers alone, whatever the lead itself reads or runs
+ * (its own turn, a moment Waiting on its report), and it is one folded line by default, at every
+ * count. Pure, so the list's select can run it each change.
  */
 import type { Task } from '@open-walnut/core';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -45,17 +44,16 @@ export function workersWorkingOf(tasks: readonly Task[], sessionId: string): Wor
     .map((t) => ({ id: t.id, name: orgDisplayTitle(t) }));
 }
 
-/** The line's words: how many, and what they are (2026-11-25, the user, of the folded line: "Sub
- *  task is working", then: say how many subtasks, show what these are): his word for them,
- *  beside the session's own "N subagents are working…". */
+/** The line's words: how many workers, and what they are. They are called subtasks, which sets
+ *  them apart from the session's own "N subagents are working…". */
 export function workersWorkingLabel(count: number): string {
   return count === 1 ? '1 subtask is working…' : `${count} subtasks are working…`;
 }
 
 /**
- * The line starts folded at every count, one worker too: his "defualt collapes bro." (2026-11-25,
- * on the line that drew one to three workers as chips with no toggle). His open or close is kept
- * per session under this view id; the id is new with that change, so a list he opened before it
+ * The line starts folded at every count, one worker too (until 2026-11-25 one to three workers
+ * were drawn as chips with no toggle). The user's open or close is kept
+ * per session under this view id; the id is new with that change, so a list opened before it
  * starts folded once more.
  */
 export const WORKERS_VIEW_ID = 'workers-shown';

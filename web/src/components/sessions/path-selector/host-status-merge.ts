@@ -208,7 +208,7 @@ export function pickerNoteOf(input: {
   if (status && !status.connected && isConnectingPhaseWire(status.phase)) return { type: 'connecting', pending: live?.pending };
   if (live?.status === 'error') return { type: 'connect', problem: connectFromListing(live, host, label) };
   if (live?.status === 'loading' && live.pending) return { type: 'connecting', pending: live.pending };
-  // 2026-11-11, the user: a host that is not connected "should always show" with a way to connect.
+  // A host that is not connected still gets a note, with a way to connect.
   if (status && !status.connected && status.phase === 'idle' && !isHostFailed(status) && live?.status !== 'loading') return { type: 'idle' };
   return null;
 }

@@ -56,8 +56,8 @@ export function headsAsLaunch(m: ParkableBubble): boolean {
 
 /**
  * A parked row's words: one the server's clock tries again says so and when (its `autoRetryAt`);
- * any other waits for Retry. Never "Auto-retry stopped" (2026-11-22, the user: "why not keep
- * retrying it"): whether it is tried again is the server's word, not this panel's guess.
+ * any other waits for Retry. Never "Auto-retry stopped":
+ * whether it is tried again is the server's word, not this panel's guess.
  */
 export function parkedWords(reason: string | undefined, autoRetryAt: string | undefined): string {
   const why = reason ? ` (${sendFailureWords(reason)})` : '';

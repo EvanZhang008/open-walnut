@@ -1,7 +1,7 @@
 /**
- * The first line a scroll box shows, held across a change of the box's size
- * (2026-11-15, the user, of the chat's reading split jumping between fullscreen
- * and normal: take the first line as the anchor, and let no zoom in or out move it).
+ * The first line a scroll box shows, held across a change of the box's size.
+ * On 2026-11-15 the chat's reading split was seen to jump between fullscreen and
+ * normal. The first visible line is the anchor, and it stays put in both directions.
  *
  * A timeline scrolls with overflow-anchor:none, so a box that changes width
  * (fullscreen on or off, the window, the panel's width, the split's divider, side

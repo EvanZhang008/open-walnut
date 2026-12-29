@@ -3,8 +3,8 @@
  * Auto (the default: on while the task has PURE_LEADER_AUTO_SUBTASKS or more subtasks, one open), On, or
  * Off. On, the task plans, splits and hands the work the user gave it to subagents and subtasks, with
  * no command and no conclusion of its own, reminded and never stopped. Offered for any task but Main,
- * a VP or an ask, whatever its Threads are: in its chat and in the draft that makes it (2026-12-12, the
- * user: "包括 create session create task的时候都应该能选择这个 pure leader"). Kept apart from SessionPanel
+ * a VP or an ask, whatever its Threads are: in its chat and in the draft that makes it, so it can be
+ * chosen when a session or a task is created. Kept apart from SessionPanel
  * so the rule is unit-testable.
  */
 import type { Task } from '@open-walnut/core';

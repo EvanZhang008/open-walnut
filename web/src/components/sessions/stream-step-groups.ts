@@ -6,7 +6,7 @@
  * "Received a message ›" row. So a turn that kept receiving notices while it worked
  * read "Received a message › / Thinking › / Received a message › / Ran 31 commands
  * › / Received a message › / Ran a command ›", six rows and not a word between them
- * (2026-10-26, the user: "still why this is not merged"). A group here is every step
+ * (seen 2026-10-26). A group here is every step
  * and every agent card in a row; one that holds both kinds becomes one fold, the way
  * history folds the same rows once the turn is over (process-fold.ts).
  *
@@ -29,8 +29,8 @@
  *
  * `keyOf` (Conversation Mode): the question an item is filed under. Steps of two
  * questions are never one row, so a change of key starts a new group; with one key
- * (the usual turn) nothing changes. 2026-11-11, the user, of a live turn in a session
- * with a side question that never folded: "If they are togter they need ot be collpesed".
+ * (the usual turn) nothing changes. Steps that sit together must fold together:
+ * on 2026-11-11 a live turn in a session with a side question never folded.
  */
 export type StepKind = 'step' | 'card' | 'send' | 'words' | 'agent' | 'notice' | 'silent' | 'other';
 

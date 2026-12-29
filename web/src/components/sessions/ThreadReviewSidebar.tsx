@@ -5,11 +5,10 @@
  * title, where its answer stands, colored by the passage's mark state) over the
  * question's whole conversation, drawn as the open card draws it
  * (ThreadCardConversation), capped in height with its own scroll (thread-review.css)
- * (2026-10-31, the user: it "must show everything normally ... maybe a maximum
- * height, but people can scroll"; the one-row card of 2026-10-29 showed nothing).
+ * so a long conversation stays readable in full; the one-row card of 2026-10-29
+ * showed none of it.
  * Under it, the question's reply box (ThreadReplyBox): a follow-up is typed,
- * dictated and sent right there (2026-11-08, the user: the side comments are Ask
- * here and must have an input box). The head (or Enter, or a click on its
+ * dictated and sent right there. The head (or Enter, or a click on its
  * passage) opens the question's full card over it, with a full-screen button.
  *
  * A thin vertical bar on the column's edge folds the column away and brings it
@@ -512,7 +511,7 @@ interface BarDrag {
  * (`--review-visible-h`, written by useReviewSidebar's resize observer). Open, a
  * thin line between the text and the cards; folded, a narrow strip at the right
  * holding the question count. A click folds or unfolds the column. Open, the
- * line is also its resize handle (2026-11-10, the user: it "can be drag"): a
+ * line is also its resize handle: a
  * press that moves past REVIEW_DRAG_SLOP drags the column's width (the pointer
  * captured, the bar kept under it), ArrowLeft / ArrowRight change it by
  * REVIEW_W_STEP, a double-click puts the default width back.

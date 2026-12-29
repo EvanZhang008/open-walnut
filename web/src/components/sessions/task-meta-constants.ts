@@ -12,8 +12,8 @@ import type { QuickStartTaskMeta } from './SessionPathSelector';
 export const DEFAULT_META: QuickStartTaskMeta = {
   unread: false,         // the phase machine marks it unread when the turn ends
   priority: 'none',
-  // Focus: the draft column no longer shows a tier control (user: the row was
-  // "complicated for people"), so the tier a new task lands in has to be the one
+  // Focus: the draft column no longer shows a tier control (the row made the
+  // form too complex), so the tier a new task lands in has to be the one
   // the user will look for first. Satellite was the default while the row was
   // visible and a pick was one click away; with nothing to click, "in flight but
   // not in front of me" is a judgement the user can only make AFTER creating the

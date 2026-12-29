@@ -1,7 +1,7 @@
 /**
  * Where the reader is in each chat page, and the one way a pane goes back there
- * (2026-11-09, the user: "when click from main chat and then it jump to bottom
- * while open a another pannel", then "it shoudl alwys remmebret the location").
+ * (until 2026-11-09, opening another panel from the main chat sent the chat to the
+ * bottom; the reading place must survive that).
  *
  * A page (the main conversation, or one question) is drawn by whichever scroll
  * box shows it now: the panel's own timeline, a Tree Mode page beside it, the

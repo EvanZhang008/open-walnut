@@ -29,8 +29,8 @@ export function usePureLeaderRow(task: Task | null | undefined, shown: boolean, 
 }
 
 /**
- * The draft's row (2026-12-12, the user: "包括 create session create task的时候都应该能选择这个 pure
- * leader"): a plain draft starts on Auto and sends what is picked with the create; a bound one reads
+ * The draft's row, so pure leader can also be chosen while a session or a task is being created
+ * (2026-12-12): a plain draft starts on Auto and sends what is picked with the create; a bound one reads
  * its task's setting and writes a change as its session starts. A pick keeps the draft's own
  * touched mark, so it still follows a folder's remembered engine and model.
  */

@@ -42,9 +42,8 @@ function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) 
 }
 
 /**
- * The lines Walnut hid from a reply, drawn where they were written (experiment chat_hidden_parts;
- * 2026-12-05, the user, translated: the hidden things show in the right place, in a special colour,
- * so he can test): one tinted line per item (hiddenItems), in the hidden-mark colour, each as wide
+ * The lines Walnut hid from a reply, drawn where they were written (experiment chat_hidden_parts),
+ * so what was hidden can be checked in its place: one tinted line per item (hiddenItems), in the hidden-mark colour, each as wide
  * as its words. The text is the session's own, a card line's thread id a link, as in the fold.
  * Given `text`, Walnut's own lines in it (card lines, a status block and its wrapper, the tasks line,
  * the turn-end marker: replyDrawn) are the reply's one closed line instead, after its marks

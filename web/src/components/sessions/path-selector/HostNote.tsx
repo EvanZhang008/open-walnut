@@ -36,8 +36,8 @@ import { ICON_PENCIL } from '@/components/common/Icons';
 
 /**
  * The host row: a "Host" caption, then one chip per host, one title per chip.
- * It WRAPS and never scrolls (2026-10-29, the Mac app: "I could not click a
- * host"). As a sideways scroller its scrollbar sat over the chips' lower edge,
+ * It WRAPS and never scrolls (until 2026-10-29 some hosts could not be clicked in the
+ * Mac app). As a sideways scroller its scrollbar sat over the chips' lower edge,
  * and WebKit hands a press there to the scrollbar, not the chip; and the last
  * chips hung half outside the row, clickable only on the visible part.
  */

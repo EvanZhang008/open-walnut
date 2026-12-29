@@ -6,8 +6,8 @@
  * message is NOT in the loaded rows: the panel holds a TAIL window (the newest
  * HISTORY_TAIL_LIMIT rows), so a message that is not in it is almost always OLDER
  * than everything that is. It used to sort LAST, which put a two-day-old pin under a
- * pin made an hour ago (reported 2026-09-18: "this is not even sorted by position,
- * the activator one is really the later one"). It now slots in by its message's
+ * pin made an hour ago (seen 2026-09-18), so the outline did not follow the
+ * conversation's order. It now slots in by its message's
  * timestamp, between the loaded rows that stamp before and after it, which for a
  * tail window means the top. Only a pin with no timestamp at all still sorts last.
  *

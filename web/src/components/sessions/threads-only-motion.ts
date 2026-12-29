@@ -1,6 +1,6 @@
 /**
- * The motion of Threads only (ThreadsOnlyView; the design page's section 4, 2026-11-30, the user:
- * "ideally with an animation ... think how iOS does it"): a sent message is a small bubble over the
+ * The motion of Threads only (ThreadsOnlyView; the design page's section 4, 2026-11-30): a sent
+ * message is a small bubble over the
  * box that flies on an arc into the row of the thread it was filed under, and that row gives one
  * small bounce; a new subject's bubble grows into its new row; a thread merged into another flies
  * into that one's row. With less motion asked for, nothing flies: the row only lights up.

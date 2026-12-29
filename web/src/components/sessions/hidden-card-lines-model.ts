@@ -10,10 +10,10 @@
  * id piece, which the fold draws as a link to the thread that holds that id now (threadNow). A line
  * that is no card line, or a tag the parser refuses, has no link and stays raw text.
  *
- * With the same switch his own message says where Walnut filed it when he only typed it in the chat
- * (2026-11-29, the user: a new thread Walnut opened for his message should show with the hidden
- * lines too): its `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
- * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
+ * With the same switch the user's own message says where Walnut filed it when it was only typed in
+ * the chat, so a new thread Walnut opened for a message shows with the hidden lines too: its
+ * `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
+ * "Filed under", then the thread. A message sent ON a thread has its thread line already.
  */
 import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
 import { isCardLinesOnly } from '../../../../src/lib/card-lines-out';

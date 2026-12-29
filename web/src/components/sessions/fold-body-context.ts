@@ -18,8 +18,8 @@ export const useRunLive = () => useContext(RunLive);
 /** Whether a row renders inside a list of steps the reader opened (an opened fold's body,
  *  an opened run's body). There a thought is its step row (the icon, the word, its first
  *  line); on its own in the timeline it is the line every fold is, "> Thinking", with that
- *  row inside (SessionThinking; 2026-11-20, the user: "even if only one thining shoud also
- *  collapes", then "collpe like > Thinking ... just liek all other"). Off by default, so a
- *  new place that draws a thought starts as the fold line. */
+ *  row inside (SessionThinking), so a single thought collapses the same way as every
+ *  other fold. Off by default, so a new place that draws a thought starts as the fold
+ *  line. */
 export const InStepList = createContext(false);
 export const useInStepList = () => useContext(InStepList);

@@ -4,9 +4,9 @@
  * This overlay is THE place a subagent's conversation is read, from every entry:
  * the Background ledger's "View transcript", the Agent row in the chat (persisted
  * or still streaming), and a dynamic workflow's agent node. The chat never unfolds
- * a subagent inline (the 2026-09-08 "is this the previous agent or the current
- * one?" report came from a chat row that looked like a dropdown and expanded the
- * whole subagent into the main conversation). Reuses the app's modal infra
+ * a subagent inline (2026-09-08 bug: a chat row that looked like a dropdown expanded
+ * the whole subagent into the main conversation, which left it unclear whose
+ * messages were on screen). Reuses the app's modal infra
  * (useModalOverlay = Escape + ref-counted scroll lock) and portals to body, the
  * same pattern as ConfirmDialog / the session fullscreen.
  *

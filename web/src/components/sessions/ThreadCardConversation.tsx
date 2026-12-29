@@ -1,14 +1,13 @@
 /**
- * A question's conversation inside its card, drawn the way the chat draws it
- * (2026-10-27, the user: "the chat from user is like walnut is blue bubble"):
+ * A question's conversation inside its card, drawn the way the chat draws it:
  * each question is the chat's blue user bubble, each answer a normal assistant
  * message with the same markdown, code blocks and streaming. Rounds follow in
  * order. The comment card (beside the passage, and in the Files tab) uses it;
  * so does every fullscreen review card, under its head (ThreadReviewSidebar).
  *
  * A review card (ThreadReviewSidebar) draws the person's words smaller
- * (`asks="lines"`, 2026-11-10, the user, of the blue bubbles there: "too much,
- * put it inside the input bar"): its body holds the answers, each earlier
+ * (`asks="lines"`, since 2026-11-10, because blue bubbles are too heavy
+ * there): its body holds the answers, each earlier
  * question one muted "You: ..." line between them, and the newest question sits
  * in the card's reply box (ThreadReplyBox `asked`), never in the body.
  *

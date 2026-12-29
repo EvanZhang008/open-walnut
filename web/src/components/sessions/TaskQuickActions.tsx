@@ -103,7 +103,7 @@ interface TaskQuickActionsProps {
 
 export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedTier, onPinTask, onUnpinTask, onSetTier, compact, slot = 'all', phoneMenu = false, watchOutside = false, extraSection, leadingSection, onOpenTaskDetail, contextMenuScope, onCompleted }: TaskQuickActionsProps) {
   // The board's copy first: a caller that passes no task (a bound draft's header) draws its kebab
-  // from the store in the first frame instead of after a GET (2026-11-04, "the data is cache").
+  // from the store in the first frame instead of after a GET.
   const storeRow = useStoreTask(taskId);
   const storeTask = externalTask === undefined ? storeRow : null;
   const [task, setTask] = useState<Task | null>(externalTask ?? storeTask ?? null);

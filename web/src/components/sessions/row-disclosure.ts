@@ -6,8 +6,8 @@
  * (another component), a person's message sent mid-turn is saved, or a
  * subagent's lane turns from its live blocks into its transcript. A reader who
  * had opened a tool run, a tool card or the reasoning saw it fold shut at that
- * moment (2026-11-01, the user: streaming and finished must look exactly the
- * same, "no flash, no change of format"). Each disclosure that a live row and
+ * moment (2026-11-01), while a finished row must look exactly as it did while
+ * streaming, with no flicker or restyling. Each disclosure that a live row and
  * its saved twin both draw names itself by an id both sides know (a tool's
  * toolUseId, a message's msgId) and keeps its state here, per session.
  *

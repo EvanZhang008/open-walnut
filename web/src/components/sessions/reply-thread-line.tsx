@@ -1,7 +1,7 @@
 /**
- * The thread line under a chat message (experiment reply_thread_line; 2026-11-20, the user,
- * translated: "every time I reply I can't tell which one I replied to ... click it and jump to that
- * thread"): one line of the bubble's own small gray type, a curved arrow and the thread title under his message,
+ * The thread line under a chat message (experiment reply_thread_line), so that each reply shows
+ * which thread it belongs to and leads there: one line of the bubble's own small gray type,
+ * a curved arrow and the thread title under the user's message,
  * right-aligned, and the same with " · <task>" under the answer, left-aligned, in place of the
  * About pills. One click opens that thread on the Threads of the node that holds it, scrolled to
  * it. The thread is the one the row carries (src/core/org/reply-thread.ts): the one Walnut filed
@@ -136,9 +136,9 @@ export function useOpenReplyThread(): (t: ReplyThread) => void {
 
 /**
  * The mark in front of the title: one round stroke from the message straight down, round at the
- * bottom, then right to the thread, ending in an arrowhead pointing right; no corner anywhere (2026-11-20, the user:
- * "not this stiff 90 degrees: a perfect curve with an arrow", then "not this kind of like bit curved
- * from 90", drawing a round U that ends in an arrow; 2026-11-21 its variant B, drawn inside the 12x12 box so
+ * bottom, then right to the thread, ending in an arrowhead pointing right; no corner anywhere: one
+ * continuous curve, neither a hard 90 degree turn nor a right angle with a slightly rounded corner
+ * (variant B, 2026-11-21, drawn inside the 12x12 box so
  * neither client clips it). Drawn in the text's own color and weight, so
  * both themes read it. The phone draws the same path (TimelineRowBuilder.replyArc).
  */
@@ -153,8 +153,7 @@ function ReplyArc() {
 
 /**
  * A reply that names its tasks and no thread: the thread line's own arrow, then the tasks, shown
- * as they are with nothing to open first (2026-11-23, the user: "use the same small arrow" the
- * threads use, then "why collapse it again? ... just show the little arrow and then show it").
+ * as they are with nothing to open first: a collapsed list would only add a click.
  */
 export function AboutLine({ ids }: { ids: readonly string[] }) {
   if (!ids.length) return null;

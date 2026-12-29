@@ -4,9 +4,9 @@
  * two"): line one is the icon, the name or who, the title and the chevron; line
  * two, when there is one, is its summary or answer alone, under the text after
  * the icon; each is cut with an ellipsis and nothing wraps in a column beside the
- * title, open or closed (2026-11-11, the user: "if 1 line just 1 line, if 2 line
- * just have the title in one and detail or summary in next", "same for all the
- * tools box").
+ * title, open or closed. A row of one line stays on one line; a row of two has
+ * the title on the first and the detail or summary on the second. Every tool box
+ * follows this.
  *
  * tests/e2e/browser/step-row-lines.spec.ts draws one row of each kind here and
  * measures its lines; tests/web/step-row-kinds.test.ts fails when a kind here has

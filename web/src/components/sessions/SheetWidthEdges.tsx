@@ -1,8 +1,6 @@
 /**
- * The two side edges of a full-screen session sheet, dragged to make it wider or narrower
- * (the user, 2026-11-23, by voice: in full screen "I want this page at its side to be
- * draggable ... default OK that width, but I can drag it a bit wider. But this margin stays
- * the same"). The default is the sheet's own width (fullscreen-tab.css); a drag on
+ * The two side edges of a full-screen session sheet, dragged to make it wider or narrower.
+ * The default is the sheet's own width (fullscreen-tab.css); a drag on
  * either edge moves both, so the sheet stays centred; the chat inside keeps the margin it had
  * at the default width. The width is kept for the next full screen; a double-click on an edge,
  * or Home on a focused edge, forgets it. Arrow keys on a focused edge step it; Escape during a
@@ -20,7 +18,7 @@ import '@/styles/sheet-width.css';
 /**
  * The width kept for the next full screen, one per kind of sheet: the chat (alone or with a
  * view beside it), and an App open beside the chat (Drawing), whose default is the whole page area
- * (the user, 2026-11-30: "the drawing default 100% or 99% so drawing really need a lot of sc pae").
+ * because drawing needs a lot of space.
  */
 const KEY = 'walnut:session-sheet-width';
 const APP_KEY = 'walnut:session-sheet-width:app';
@@ -224,8 +222,8 @@ function Edge({ side, panelRef, range, widthKey }: {
 
 /**
  * Rendered inside every full-screen session panel on a desktop window, a split beside the chat
- * (Drawing, Files, Changed...) included (the user, 2026-11-29, on a full screen with Drawing open:
- * "I said there shoudl be adjsut drag for the full scnen but why not?"); it sets the panel's
+ * (Drawing, Files, Changed...) included (until 2026-11-29 a full screen with Drawing open had no
+ * edges to drag); it sets the panel's
  * width while it is shown. `holdMargin`: the chat alone fills the sheet, so its margin stays the
  * default one at any width (sheet-width.css, data-sheet-margin); a split or Tree Mode's panes
  * keep their own. `wide`: an App is open beside the chat (Drawing): its sheet takes the whole page

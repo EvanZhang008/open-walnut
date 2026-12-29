@@ -1,8 +1,6 @@
 /**
- * The chat's reading split (2026-11-11, the user: "a split screen of top and bot ...
- * basically it won't touch the main scrolling location, keep it to the top panel,
- * the input box is in the bottom ... something I want to read the text and ask
- * question, and I don't want to use the heavy tree mode").
+ * The chat's reading split: read earlier text and ask about it at the same time,
+ * without losing the reading place and without the weight of Tree Mode.
  *
  * The panel's chat splits in two: the reading pane (SessionReaderPane) keeps the
  * conversation where the reader was, and never follows the tail; the chat under it

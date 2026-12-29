@@ -20,8 +20,7 @@
  *
  * Opened over a fullscreen review card (`fillRef`), ⤢ is a full-screen button
  * instead: the card fills the timeline's visible box, where it is, and the same
- * button (or Esc) brings it back (2026-10-29, the user: Enlarge should be "像正常
- * 的一个 full screen 在右上角", full screen in place).
+ * button (or Esc) brings it back.
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { CardGrown } from '@/utils/thread-card';

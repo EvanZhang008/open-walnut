@@ -2,15 +2,15 @@
  * When a chat thread card (experiment threads_chat_cards, chat-thread-card.tsx) is greyed in place, what
  * its label says, and where it stands. Pure.
  *
- * 2026-12-14, the user, paraphrased: a card he replied on should grey out, so it reads as done and he
- * need not think about it again; every kind of card can take that state. So his Reply greys EVERY kind
+ * A reply settles a card: once the user has replied on it, it must look finished and ask for no more
+ * attention, whatever its kind. So his Reply greys EVERY kind
  * of card the chat draws (ChatCardKind) whole, in place, as the Threads list greys a card his typed
  * reply held: the stay's look (utils/stay-live.ts STAY_GREYED) and the list's word for it
  * (stay-words.ts REPLIED_WORD), with no Undo (a sent reply is not taken back). His Acknowledge, or a
  * read the store records, greys the card it reads as before ("Acknowledged", "Read").
  *
- * The card's colour says one thing: whether he has looked at it (2026-12-14, the user, paraphrased: the
- * colour means whether a person looked at it; acknowledged is grey, working on it is grey too). So the
+ * The card's colour says one thing: whether the user has seen it. An acknowledged card is grey, and so
+ * is one whose work is still going on. So the
  * light card that only says the work goes on, which asks nothing of him, is greyed as well, with no label
  * (its status word says working or waiting) and no Acknowledge. What the work is doing is said by the
  * status word and its dot, never by the card's colour.
@@ -56,8 +56,8 @@ export const REPLIED_SEATS: Record<ChatCardKind, 'foot' | 'line' | 'row'> = {
 };
 
 /**
- * How the white card of each kind is marked seen (2026-12-14, the user: a white card always has an
- * Acknowledge; seen is grey): `box`, its box's Acknowledge, the thread store's own read (the same write
+ * How the white card of each kind is marked seen (every white card must offer an Acknowledge, and a
+ * card once seen turns grey): `box`, its box's Acknowledge, the thread store's own read (the same write
  * as the Threads list's); `mark`, the card's seen mark (src/core/org/card-seen.ts), which reads no box
  * and changes nothing of the thread; `grey`, never white (read already, or a light card that asks
  * nothing of him). Guard: tests/web/chat-thread-card-model.test.ts (a new kind fails until placed here).
