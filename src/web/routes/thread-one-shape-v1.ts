@@ -66,6 +66,8 @@
  *                                                all the words. By name alone, again when there are more
  *     { step: "message_ids", dry_run: true }     first posts' copies stored with no id; then with dry_run_at each has the
  *                                                post's own. `ids.unnamed`: other messages without one. By name alone, again when there are more
+ *     { step: "last_word_id", dry_run: true }    the message each card's last word is; then with dry_run_at each card stores its id.
+ *                                                Counts too the cards whose id and words no longer agree. By name alone
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
  *                                                asks_filed, merges_said, read_by_time and message_ids in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,
