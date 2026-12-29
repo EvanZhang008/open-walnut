@@ -500,7 +500,7 @@ function HandledRun({ id, t, of, onTurn, holds, children }: { /** His answer to 
   const pieces = of.flatMap((e) => (e.x ? [e.x] : [])), x = pieces[0]!;
   if (pieces.length === 1 && isAnswered(x)) {
     const name = askedLine(x), { decided, ...p } = x.p;
-    return <RunFold id={id} holds={of.length} answered={{ asked: name, answer: answeredLine(t, !holds || holds(x) ? x : { ...x, p: { ...x.p, answered: undefined } }) }}>{children(decided === name ? of.map((e) => (e.x ? { ...e, x: { ...x, p } } : e)) : of)}</RunFold>;
+    return <RunFold id={id} holds={of.length} answered={{ asked: name, gave: answeredLine(t, !holds || holds(x) ? x : { ...x, p: { ...x.p, answered: undefined } }) }}>{children(decided === name ? of.map((e) => (e.x ? { ...e, x: { ...x, p } } : e)) : of)}</RunFold>;
   }
   // What he chose stays readable at the line's end.
   const through = pieces.filter(isThrough), said = [...new Set(through.filter(isAnswered).map(answeredShort).filter(Boolean))].join(', ');

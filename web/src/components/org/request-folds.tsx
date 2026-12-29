@@ -161,10 +161,10 @@ export function RunLine({ id, holds, says, from }: { id: string; /** How many st
 }
 
 /** Messages he handled, side by side: one line, open in place. `answered`: it is one decision, its question and what he answered, that at the line's end till it is open. */
-export function RunFold({ id, holds, answered, says, onTurn, children }: { /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answered?: { asked: string; answer: string } | undefined; id: string; /** How many stand behind it. */ holds: number; children: ReactNode }) {
+export function RunFold({ id, holds, answered, says, onTurn, children }: { /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answered?: { asked: string; gave: string } | undefined; id: string; /** How many stand behind it. */ holds: number; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   useStandsDone(open);
-  const body = useId(), turn = useRef(onTurn), answer = answered?.answer;
+  const body = useId(), turn = useRef(onTurn), answer = answered?.gave;
   turn.current = onTurn;
   useLayoutEffect(() => turn.current?.(), [open]);
   return (
