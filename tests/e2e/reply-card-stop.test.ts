@@ -142,7 +142,7 @@ const told = recordTold()
 afterAll(() => told.stop())
 const taken = new Set<string>()
 async function noteTaken(): Promise<string> {
-  const notes = (await told.rowsTo(SID)).filter((m) => m.message.includes('outcome="card-line-late"') && !taken.has(m.id))
+  const notes = (await told.rowsTo(SID)).filter((m) => m.message.includes('note="a decision line of your last reply not written"') && !taken.has(m.id))
   expect(notes).toHaveLength(1)
   taken.add(notes[0]!.id)
   await removeProcessed(SID, (await markNextProcessing(SID)).map((r) => r.id))
