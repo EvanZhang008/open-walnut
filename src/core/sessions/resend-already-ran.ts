@@ -21,6 +21,7 @@
  * host-lifecycle.ts lineAlreadyRan), which asks its own daemon the same way.
  */
 import { log } from '../../logging/index.js';
+import { needCapability } from '../../providers/daemon-capability-need.js';
 
 interface LineAsk {
   sessionId: string;
@@ -59,7 +60,7 @@ async function askHost(input: LineAsk, orWaiting: boolean): Promise<'taken' | 'n
     const { getConnectedDaemonConnection, readDaemonLineFate } = await import('../../providers/daemon-connection.js');
     const conn = getConnectedDaemonConnection(input.host ?? '__local__');
     const fate = await readDaemonLineFate(conn, input.sessionId, input.lineUuid, ids);
-    if (!fate) return conn?.connected && !conn.hasCapability('line-fate-read-v1') ? 'no' : 'unasked';
+    if (!fate) return conn?.connected && !needCapability(conn, 'line-fate-read-v1') ? 'no' : 'unasked';
     if (fate.fate !== 'ran' && !(orWaiting && fate.fate === 'waiting')) return 'no';
     log.session.info('resend of a line its host has already: nothing enqueued, no process started', {
       sessionId: input.sessionId, uuid: input.lineUuid, fate: fate.fate, state: fate.state, answer: fate.answer,

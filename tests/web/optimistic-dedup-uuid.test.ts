@@ -115,6 +115,18 @@ function files(dir: string): string[] {
   })
 }
 
+/** Whether line `at` stands in a catch: one of the blocks around it (each opener less indented than the last) opens as one. */
+function inCatch(src: string[], at: number): boolean {
+  const indent = (l: string) => l.search(/\S/)
+  let depth = indent(src[at])
+  for (let i = at - 1; i >= 0 && depth > 0; i--) {
+    if (indent(src[i]) < 0 || indent(src[i]) >= depth) continue
+    if (/\.catch\(|\}\s*catch\s*\(/.test(src[i])) return true
+    depth = indent(src[i])
+  }
+  return false
+}
+
 describe('every server report of an undelivered row is marked, so its uuid proves nothing', () => {
   it('each failed bubble useSessionSend makes is a client-side send error or carries serverUndelivered', () => {
     // A send RPC's own .catch is the lost-ack case uuid evidence exists for; any
@@ -125,8 +137,7 @@ describe('every server report of an undelivered row is marked, so its uuid prove
     expect(sites.length, 'the failed-bubble sites are found').toBeGreaterThanOrEqual(4)
     const unmarked = sites.filter((i) => {
       if (/serverUndelivered: true/.test(src.slice(i, i + 2).join('\n'))) return false
-      const above = src.slice(Math.max(0, i - 8), i).join('\n')
-      return !/\.catch\(|\}\s*catch\s*\(/.test(above)
+      return !inCatch(src, i)
     }).map((i) => `useSessionSend.ts:${i + 1}: ${src[i].trim()}`)
     expect(unmarked).toEqual([])
   })
