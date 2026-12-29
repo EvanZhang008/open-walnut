@@ -14,7 +14,7 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 
 import { NO_STAYS, boxGreyed, stayBoxes } from '../../web/src/components/org/ack-stay'
 import { settleStays } from '../../web/src/components/org/ack-stay-draw'
-import { withStayPictures } from '../../web/src/components/org/thread-box-pictures'
+import { boxElements, elementOf, withStayPictures } from '../../web/src/components/org/thread-box-pictures'
 import { wentOf } from '../../web/src/components/org/thread-went'
 import { CLOSED_WORD, MERGED_WORD, MOVED_WORD } from '../../web/src/components/org/stay-words'
 import { groupLabel } from '../../src/core/org/thread-groups'
@@ -68,6 +68,24 @@ describe('a box pressed as of a time he saw stays greyed as he saw it', () => {
     expect(withStayPictures([old[0]!], stay, () => old)).toEqual([old[0]!])
     expect(withStayPictures(now, undefined, () => old)).toBe(now)
     expect(withStayPictures(now, { ...stay, whole: true }, () => old)).toBe(now)
+  })
+
+  it('the box he pressed keeps its element, and its new words get one of their own, however often it is rewritten', () => {
+    const had = boxElements(), old = box('description', 'description', at(10), 'The beds are mulched.')
+    expect(elementOf([old], had)(old)).toBe('description')
+    const stay = { whole: false, boxes: new Set(['description']), seen: new Map([['description', at(10)]]) }
+    const now = [box('description', 'description', at(20), 'The beds are mulched; the left one has new compost.')]
+    const drawn = withStayPictures(now, stay, () => [old]), names = drawn.map(elementOf(drawn, had))
+    expect(drawn.map((b) => b.at)).toEqual([at(10), at(20)])
+    expect(names[0], 'the greyed one is where he pressed').toBe('description')
+    expect(names[1]).not.toBe('description')
+    expect(drawn.map(elementOf(drawn, had)), 'drawn again: the same').toEqual(names)
+    expect(now.map(elementOf(now, had)), 'the greyed one let go: the new words stay in theirs').toEqual([names[1]])
+    // He reads the new words too, and it is rewritten once more.
+    const third = [box('description', 'description', at(30), 'The beds are mulched and watered.')]
+    const again = withStayPictures(third, { ...stay, seen: new Map([['description', at(20)]]) }, () => now), last = again.map(elementOf(again, had))
+    expect(last[0], 'what he pressed second is where it stood').toBe(names[1])
+    expect(new Set([...names, ...last]).size).toBe(3)
   })
 })
 

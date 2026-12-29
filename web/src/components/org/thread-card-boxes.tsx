@@ -81,7 +81,7 @@ import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX, placeOnly, pressTook, type Stay } from './ack-stay';
-import { withStayPictures } from './thread-box-pictures';
+import { boxElements, elementOf, withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxReplyDraftKey, moveReply, repliesIn, replyStands } from './thread-box-draft';
 import { boxesAsking } from './kept-question';
@@ -510,6 +510,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const stay = useAckStaysOf((all) => all.stays.get(t.id));
   const decided = !!boxes.decision;
   const pictured = useMemo(() => picturedBoxes(boxes.open, stay, decided, now, asRequests), [boxes.open, stay, decided, now, asRequests]);
+  const elements = useState(boxElements)[0], elementKey = elementOf(pictured, elements);
   // The replies a stored compact names are one box in the place of the newest of them (threads_compact): the others are drawn inside it.
   const combined = useThreadCompact(t, pictured, { ground: groundRef, ...(node ? { node } : {}) });
   // Combined, his questions would be one card: a Request keeps its own.
@@ -601,7 +602,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow choseOf={choseOf} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={elementKey(b)} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow choseOf={choseOf} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} grey={greyOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} snooze={snoozeOf([{ b, earlier }])} readsWith={b.readBy ? undefined : readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Its Requests: the boxes of one question are one card, in the place of the first of them, by what the card says of each now (drawn-open.ts keeps it while he looks).
   const runKey = (b: Box): string => (heads && (joins || b.kind !== 'decision') ? drawnRun(t.id, b) : undefined) ?? runOfBox(heads, b, homeOn(b));
