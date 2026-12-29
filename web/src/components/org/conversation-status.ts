@@ -373,7 +373,7 @@ export function heldHeadStatus(was: HeadStatus | null, now: HeadStatus | null, l
 
 /**
  * What the reply `r` says of itself, `stands`: it is the question he is asked now. THE one reading of the served statuses for
- * a stored reply: by its id (the first post's copy keeps its id on the post), and for one the server knows by no id (written
+ * a stored reply: by its id (the first post's copy has the post's, or none from before a write gave it that), and for one the server knows by no id (written
  * before replies had them), by the rule the server judged the thread with, for nothing but his act can be stored on it
  * (2026-12-26: an update from before ids showed its time alone, with no word and no key, while the card counted it). Pure.
  */

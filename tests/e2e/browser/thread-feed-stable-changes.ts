@@ -115,7 +115,7 @@ const storedOf = async (request: FeedCtx['request'], node: Node, id: string) => 
 async function readsAll(request: FeedCtx['request'], node: Node, id: string): Promise<object[]> {
   const t = await storedOf(request, node, id)
   const unread = [...(t.opener ? [t.opener] : []), ...t.messages].flatMap((h) => (h.replies ?? [])
-    // The first post's copy among its replies has no id of its own: it is on the post.
+    // The first post's copy among its replies has the post's id, or none where no write stored it since.
     .filter((r) => h.req && r.name && t.status5?.messages[r.id ?? h.id ?? ''] === 'read')
     .map((r) => ({ req: h.req!, ...(h.reqNode ? { node: h.reqNode } : {}), name: r.name! })))
   if (unread.length) await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { ack_replies: unread })

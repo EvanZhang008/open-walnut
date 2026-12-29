@@ -50,7 +50,7 @@ function threads(now: number): object[] {
 }
 
 interface Reply { id?: string; text: string; acted?: { how: string } }
-interface Kept { id: string; opener?: { replies?: Reply[] }; messages: Array<{ id: string; text: string; sameAs?: string; req?: number; replies?: Reply[] }> }
+interface Kept { id: string; opener?: { id?: string; replies?: Reply[] }; messages: Array<{ id: string; text: string; sameAs?: string; req?: number; replies?: Reply[] }> }
 const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${look!.lead}/threads?rows=whole&limit=200`)).json()) as { threads: Kept[] }).threads.find((t) => t.id === id)!
 const ofThread = (page: Page, id: string, view: string) => (view === 'time' ? items(page) : at(page, 'org-thread')).and(page.locator(`[data-thread-id="${id}"]`))
 const message = (el: Locator, words: string) => el.getByTestId('org-request-response').filter({ hasText: words })
@@ -73,8 +73,9 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
   await openView(page, width, view)
   const show = async (id: string, name: string) => { const c = ofThread(page, id, view); await c.first().scrollIntoViewIfNeeded(); await shot(page, at(page, 'org-threads').first(), `${view}-${width}-${name}`); return c }
 
-  // 1: both of them his to read. The copy of a first post never has an id of its own (from before ids none has: tests/web/unread-has-word-and-key.test.ts).
-  expect((await stored(request, POST)).opener!.replies![0]!.id, 'no id').toBeUndefined()
+  // 1: both of them his to read. The copy of a first post is the post: it has the post's id once a write stored it (src/core/org/thread-message-fields.ts copyNamed).
+  const first = (await stored(request, POST)).opener!
+  expect([!!first.id, first.replies![0]!.id], 'one id').toEqual([true, first.id])
   const post = await show(POST, '1-its-own-words')
   for (const words of [FIRST, NEWS]) {
     await expect(message(post, words)).toContainText('Needs you')
