@@ -142,6 +142,10 @@ describe('which tasks a host never holds', () => {
       const gone = hostPrivacyOf(tasks, [on('s', 'kept', '__local__')])
       expect(gone.sig).not.toBe(there.sig)
       expect([...at(gone, 'devbox', 'devbox-alias').tasks]).toEqual(['kept'])
+      // A newer session detached it: the same session at the same place, but it holds the task here no more.
+      const detached = hostPrivacyOf(tasks, [on('s', '', 'devbox-alias', { legacyTaskId: 'kept' })])
+      expect(detached.sig).not.toBe(there.sig)
+      expect([...at(detached, 'devbox', 'devbox-alias').tasks]).toEqual(['kept'])
     })
 
     it('two hosts of one round take two manifests of the same rows; the list of what a host lacks names only its own', async () => {

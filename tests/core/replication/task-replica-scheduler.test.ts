@@ -145,6 +145,22 @@ describe('the task copy round scheduler', () => {
     expect(views).toBe(settled)
   })
 
+  it('a session that moved or was archived changes what a host may hold: a round within seconds, with no task event', async () => {
+    registerReplicaTarget(follower('host:marina', { holdOnce: 0, refuse: false, up: true }))
+    let moved: (() => void) | null = null
+    let heard = true
+    const sync = startTaskReplicaSync({ ...deps, onPrivacyChange: (fn) => { moved = fn; return () => { heard = false } } })
+    await settle()
+    await advance(FIRST_ROUND_MS)
+    const before = views
+    moved!()
+    moved!()
+    await advance(DEBOUNCE_MS)
+    expect(views, 'one round for a burst').toBe(before + 1)
+    sync.stop()
+    expect(heard, 'a stopped scheduler hears no more').toBe(false)
+  })
+
   it('a follower starts nothing: no timer, no round on any event', async () => {
     process.env.WALNUT_HOST_SERVER = '1'
     _resetServerRoleForTesting()

@@ -210,7 +210,8 @@ export function hostPrivacyOf(tasks: ReadonlyArray<PrivacyTask>, sessions: Reado
     if (own || over) add(s.taskId, row)
     if (legacy && s.legacyTaskId !== s.taskId) add(s.legacyTaskId!, { ...row, places: false })
     // A session that moved to another machine, or was put away, moves its task: every host's copy is worked out again.
-    where.push(`${sid}@${row.host}${row.places ? '' : '-'}`)
+    // So does one a newer session detached: whose it is, and whose it was, are part of the place.
+    where.push(`${sid}@${row.host}${row.places ? '' : '-'}<${s.taskId}<${s.legacyTaskId ?? ''}`)
   }
   const base: HostPrivacy = { tasks: kept, sessions: sids, sig: sigOf(kept, where), derived: new Map() }
   const byHost = new Map<string, HostPrivacy>()

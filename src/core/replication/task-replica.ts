@@ -41,7 +41,7 @@ import { _resetReplicaStatusForTesting, confirmWaiting, dropTargetsNotIn, forget
 import type { ReplicaTarget } from './replica-targets.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken } from './round-outage.js'
 import { meteredWork } from '../observability/work-memory.js'
-import { hostManifest, hostPrivacyNow, leavesOutPrivate, privacyForTarget, taskFree, type HostPrivacy } from './host-private.js'
+import { hostManifest, hostPrivacyNow, onHostPrivacyChange, leavesOutPrivate, privacyForTarget, taskFree, type HostPrivacy } from './host-private.js'
 
 const DEBOUNCE_MS = 3_000
 const SWEEP_MS = 5 * 60_000
@@ -95,6 +95,8 @@ export interface TaskReplicaDeps {
   targets?: () => ReplicaTarget[]
   /** What hosts never hold, from this round's rows (host-private.ts hostPrivacyNow). */
   privacy?: (tasks: readonly Task[]) => Promise<HostPrivacy>
+  /** Hears a change of what hosts never hold (host-private.ts onHostPrivacyChange). */
+  onPrivacyChange?: (fn: () => void) => () => void
 }
 
 async function defaultDeps(): Promise<TaskReplicaDeps> {
@@ -324,6 +326,8 @@ export function startTaskReplicaSync(deps?: TaskReplicaDeps): { stop: () => void
   void import('./replica-targets.js').then(({ onReplicaTargetsChanged }) => {
     if (!stopped) unlistenTargets = onReplicaTargetsChanged(soon)
   })
+  // A session that moved, was archived or detached moves a held task with no task event.
+  const unlistenPrivacy = (deps?.onPrivacyChange ?? onHostPrivacyChange)(soon)
   soonHooks.add(soon)
   const now = (): void => {
     if (stopped) return
@@ -341,6 +345,7 @@ export function startTaskReplicaSync(deps?: TaskReplicaDeps): { stop: () => void
       soonHooks.delete(soon)
       nowHooks.delete(now)
       unlistenTargets?.()
+      unlistenPrivacy()
       if (timer) clearTimeout(timer)
       if (retry) clearTimeout(retry)
       clearTimeout(first)
