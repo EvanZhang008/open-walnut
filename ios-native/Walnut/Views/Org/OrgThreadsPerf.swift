@@ -129,7 +129,7 @@ enum OrgThreadsPerf {
         let t = ["frames=\(f.n.frames)", "hitches=\(f.n.late)", "hitchMs=\(Int(f.n.lateMs))", "over50=\(f.n.over50)",
                  "over100=\(f.n.over100)", "over250=\(f.n.over250)", "worstMs=\(Int(f.n.worstMs))", "worstSinceTapMs=\(Int(f.worstSinceTapMs))", "skipped=\(f.skipped)",
                  "holes=\(f.n.empty)", "holeMs=\(Int(f.n.emptyMs))", "worstHoleMs=\(Int(f.n.worstEmptyMs))",
-                 "record=\(f.cards?.record.wrote.map { "\($0.frames)/\($0.late)/\(Int($0.worstMs))/\($0.empty)" } ?? "none")",
+                 "record=\(f.cards?.record.wrote.map { "\($0.frames)/\($0.late)/\(Int($0.worstMs))/\($0.empty)/\(Int($0.lateMs))/\($0.over50)" } ?? "none")",
                  "taps=\(f.taps.map(String.init).joined(separator: ","))", "auto=\(Driver.shared.stats)",
                  "typed=\(Typer.shared.stats)",
                  "steps=\({ lock.lock(); defer { lock.unlock() }; return steps.joined(separator: ",") }())"]

@@ -267,7 +267,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         // His fingers' scrolls are recorded, a line of numbers each, a second after the list stands still.
         XCTAssertTrue(poll(10) { (Int((perf(app)["record"] ?? "").split(separator: "/").first ?? "") ?? 0) > 0 }, "no scroll was recorded: \(perf(app)["record"] ?? "nil")")
         let after = perf(app)
-        print("[evidence] the last scroll's record (frames/late/worstMs/empty): \(after["record"] ?? "none")")
+        print("[evidence] the last scroll's record (frames/late/worstMs/empty/lateMs/over50): \(after["record"] ?? "none")")
         report("scroll (\(options.iterationCount + 1) rounds of 4 flings up and 4 down)", before, after)
         fling(app, up: true)
         shot(app, "heavy-scrolled")
@@ -462,6 +462,47 @@ final class ThreadsListPerfUITests: XCTestCase {
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.16 : 0.44))
         from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 1.2)
+    }
+
+    /// He writes in a card and pulls the list down, the keyboard with it (2026-12-29, on his phone: 10 frames of
+    /// one such scroll came 1.07 s late in all, the longest 293 ms; no other scroll of the 38 was near it).
+    /// The page over the list was drawn again on every frame the keyboard moved, and the whole list with it.
+    func testPullingTheKeyboardDownWithTheHeavyList() throws {
+        try startFixture()
+        let app = try launch()
+        XCTAssertTrue(element(app, "threadsOnly.view").waitForExistence(timeout: 10), "not the page whose list he scrolls")
+        fling(app, up: true)
+        // The same pull, first with no keyboard there.
+        try pullDown(app, keyboard: false)
+        try pullDown(app, keyboard: true)
+        try pullDown(app, keyboard: true)
+        shot(app, "pulled")
+    }
+
+    /// One pull: the list moves with the finger, the keyboard goes, and the whole list is worked out a few times at most.
+    private func pullDown(_ app: XCUIApplication, keyboard: Bool) throws {
+        if keyboard {
+            let field = try XCTUnwrap(bringIntoSight(app, .textView) { id in
+                id.hasSuffix(".input") && (id.hasPrefix("org.thread.boxFollowUp.") || id.hasPrefix("org.thread.followUp."))
+            }, "no Follow up field in sight")
+            tap(app, at: field.frame)
+            XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard")
+            Thread.sleep(forTimeInterval: 2)
+        }
+        let what = "pull, \(keyboard ? "keyboard" : "no keyboard")"
+        let card = try inTheMiddle(app), before = perf(app)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.3))
+        from.press(forDuration: 0.02, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.95)), withVelocity: 500, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 3)
+        let after = perf(app)
+        print("[evidence] \(what): record \(after["record"] ?? "none") (frames/late/worstMs/empty/lateMs/over50)")
+        report(what, before, after)
+        XCTAssertFalse(keyboard && app.keyboards.element.exists, "the keyboard did not go with the list")
+        let top = try app.snapshot().first(id: card.id)?.frame.minY
+        XCTAssertGreaterThan(top ?? .infinity, card.top + 100, "the list did not move: \(card.id)")
+        let was = try XCTUnwrap(Int(before["list"] ?? ""), "no count of the list before"), now = try XCTUnwrap(Int(after["list"] ?? ""), "no count of the list after")
+        XCTAssertGreaterThanOrEqual(now, was)
+        XCTAssertLessThan(now - was, 8, "\(what): the list was worked out \(now - was) times")
     }
 
     /// A card he wrote in keeps its words, however far he scrolls from it.

@@ -260,6 +260,7 @@ struct OrgNodePage: View {
                     OrgThreadsView(store: threads, name: route.name, sessionId: route.sessionId,
                                    focus: page.focus, revealedAt: $revealedAt, cover: $cover,
                                    nodeShown: node?.userStatus?.threads?.shown, visit: visit)
+                        .equatable()
                 case .tasks:
                     OrgNodeTasksView(nodeId: route.nodeId, isMain: route.isMain) { cover = .task($0) }
                 case .brief:

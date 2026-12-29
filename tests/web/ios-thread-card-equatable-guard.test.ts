@@ -13,14 +13,14 @@ import path from 'node:path'
 const ORG = path.resolve(__dirname, '../../ios-native/Walnut/Views/Org')
 const read = (f: string) => fs.readFileSync(path.join(ORG, f), 'utf8')
 
-/** The card's stored inputs: `let`/`var` at the struct's own level, not wrappers, not computed, not static. */
-function storedInputs(src: string): string[] {
-  const start = src.indexOf('struct OrgThreadCard: View {')
-  expect(start, 'OrgThreadCard is declared in OrgThreadsView.swift').toBeGreaterThan(-1)
+/** A view's stored inputs: `let`/`var` at the struct's own level, not wrappers, not computed, not static. */
+function storedInputs(src: string, view = 'OrgThreadCard'): string[] {
+  const start = src.indexOf(`struct ${view}: View {`)
+  expect(start, `${view} is declared in OrgThreadsView.swift`).toBeGreaterThan(-1)
   const body = src.slice(start, src.indexOf('\n}\n', start))
   const out: string[] = []
   for (const line of body.split('\n')) {
-    const m = /^ {4}(?:let|var) (\w+)\s*(?::[^={]*)?(=.*)?$/.exec(line)
+    const m = /^ {4}(?:(?:internal|public|package|fileprivate) )?(?:let|var) (\w+)\s*(?::[^={]*)?(=.*)?$/.exec(line)
     if (!m) continue
     // A computed property opens a brace on its line and assigns nothing.
     if (!m[2] && /\{\s*$/.test(line)) continue
@@ -92,6 +92,45 @@ describe('a thread card is compared by everything it shows', () => {
     expect(after.match(/\bdrawnCard\b/g)).toHaveLength(2)
     // Outside the gate only the card's own id for its fields (ReplyBox): a string, the same on every draw.
     expect(after).toMatch(/\n\s*drawnCard\.equatable\(\)\.environment\(\\\.orgCardID, t\.id\)\n/)
+  })
+})
+
+/**
+ * The list itself: the page over it is drawn again on every frame the keyboard moves, and drew the whole
+ * list each time (2026-12-29).
+ */
+describe('the Threads list is compared by everything its page gives it', () => {
+  const APP = path.resolve(__dirname, '../../ios-native/Walnut')
+  const eq = read('OrgThreadsListEquality.swift').replace(/\/\/.*$/gm, '')
+  const inputs = storedInputs(read('OrgThreadsView.swift'), 'OrgThreadsView')
+  const through = [...(/static let handedThrough = \[([^\]]*)\]/.exec(eq)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1])
+
+  it('every stored input is compared or handed through', () => {
+    expect(inputs).toEqual(expect.arrayContaining(['store', 'focus', 'cover', 'onClose']))
+    const compared = new Set([...eq.matchAll(/\ba\.(\w+)\b/g)].map((m) => m[1]))
+    expect(inputs.filter((p) => !compared.has(p) && !through.includes(p)), 'compare these in OrgThreadsListEquality.swift').toEqual([])
+    expect(through.filter((p) => !inputs.includes(p))).toEqual([])
+    expect(eq).toContain('(a.onClose == nil) == (b.onClose == nil)')
+  })
+
+  it('every page draws it through the equatable gate', () => {
+    const all = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? all(path.join(dir, e.name)) : e.name.endsWith('.swift') ? [path.join(dir, e.name)] : [])
+    const uses = all(APP).flatMap((f) => {
+      const lines = fs.readFileSync(f, 'utf8').split('\n')
+      return lines.flatMap((l, i) => {
+        if (!/(?<!\w)OrgThreadsView\(/.test(l.replace(/\/\/.*$/, ''))) return []
+        // Its call ends on the first line whose brackets close; the gate is the next one.
+        let open = 0, end = i
+        for (; end < lines.length; end++) {
+          open += (lines[end].match(/\(/g) ?? []).length - (lines[end].match(/\)/g) ?? []).length
+          if (open <= 0) break
+        }
+        return [{ at: `${path.basename(f)}:${i + 1}`, gated: /^\s*\.equatable\(\)/.test(lines[end + 1] ?? '') }]
+      })
+    })
+    expect(uses.length).toBeGreaterThanOrEqual(3)
+    expect(uses.filter((u) => !u.gated).map((u) => u.at)).toEqual([])
   })
 })
 

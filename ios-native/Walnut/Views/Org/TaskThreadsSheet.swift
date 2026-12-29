@@ -55,6 +55,7 @@ struct TaskThreadsSheet: View {
     var body: some View {
         NavigationStack {
             OrgThreadsView(store: store, name: name, sessionId: sessionId, revealedAt: $revealedAt, cover: $cover, readingCard: reading, onClose: { dismiss() })
+                .equatable()
                 .background(Color(uiColor: .systemGroupedBackground))
                 // Nothing reads through the bar, and it names the card he is in once its title is above it.
                 .barPage(Color(uiColor: .systemGroupedBackground))
