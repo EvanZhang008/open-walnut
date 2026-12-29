@@ -5,7 +5,7 @@
  * Of each commit of <since>..<target>, newest first, until <max> are named or one job's time is planned (a spec that
  * no longer fits is passed over: browser-legs.mjs, a CI leg's budget): the specs it changes (or whose helper
  * it changes: push-gate.sh --specs), and the PER_COMMIT specs that main's commits changed most often together with
- * its files. Prints "<spec>\t<commit>", the newest commit that asks for it.
+ * its files; a file where only comments changed asks for nothing. Prints "<spec>\t<commit>", the newest commit that asks for it.
  * WALNUT_GATE_FIRST_SPECS: names that run whatever changed (a failure a land was named for: only its own run says it
  * is fixed); no commit asked for them.
  * WALNUT_GATE_SKIP_SPECS: names (`x.spec.ts`, space separated) known to fail on main already, which tell nothing new.
@@ -18,6 +18,7 @@ import path from 'node:path'
 import { sideConfigSpecs } from '../tests/e2e/browser/side-config-specs.ts'
 import { LEG_BUDGET_SECONDS, WALL_FACTOR, legSeconds, weighed } from './browser-legs.mjs'
 import { changedTogether } from './lib/changed-together.mjs'
+import { commentOnly } from './lib/comment-only.mjs'
 
 const [since, target, maxArg] = process.argv.slice(2)
 if (!since || !target) { console.error('usage: gate-specs.mjs <since> <target> [<max>]'); process.exit(2) }
@@ -54,11 +55,17 @@ const take = (specs, commit) => { for (const f of specs) if (picked.size < MAX &
 take(first.map((s) => `${B}/${s}`), '')
 const changedBy = new Map(commits.map((c) => [c, lines(git('diff-tree', '--no-commit-id', '--name-only', '-r', c))]))
 
-const history = commits.length ? git('log', '--no-merges', '--format=tformat:@', '--name-only', `--since=${HISTORY_DAYS}.days`, target) : ''
+const history = commits.length ? git('log', '--no-merges', '--format=tformat:@%H', '--name-only', `--since=${HISTORY_DAYS}.days`, target) : ''
 for (const c of commits) {
   if (picked.size >= MAX) break
-  const files = changedBy.get(c)
-  if (files.some((f) => f.startsWith(`${B}/`))) take(run('bash', [path.join(import.meta.dirname, 'push-gate.sh'), '--specs', `${c}^`, c]).split(/\s+/).filter(Boolean), c)
-  take(changedTogether(history, files, isSpec).filter(runs).slice(0, PER_COMMIT), c)
+  const worded = commentOnly(git('diff-tree', '--no-commit-id', '-p', '-U0', '--no-renames', '-r', c))
+  const files = changedBy.get(c).filter((f) => !worded.has(f))
+  // --specs names the readers of a reworded helper too: only those of one that really changed count.
+  const helpers = files.filter((f) => f.startsWith(`${B}/`) && !isSpec(f)).map((f) => `/${path.basename(f).replace(/\.[cm]?[jt]sx?$/, '')}`)
+  const asks = (f) => files.includes(f) || helpers.length > 0 && (() => { const text = git('show', `${c}:${f}`); return helpers.some((h) => text.includes(h)) })()
+  if (files.some((f) => f.startsWith(`${B}/`))) take(run('bash', [path.join(import.meta.dirname, 'push-gate.sh'), '--specs', `${c}^`, c]).split(/\s+/).filter((f) => f && asks(f)), c)
+  // What changed with it before: this commit's own reworded specs are no such record.
+  const before = history.split(/^(?=@)/m).filter((past) => !past.startsWith(`@${c}`)).join('')
+  take(changedTogether(before, files, isSpec).filter(runs).slice(0, PER_COMMIT), c)
 }
 for (const [f, c] of picked) console.log(`${f}\t${c}`)

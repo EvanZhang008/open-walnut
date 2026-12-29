@@ -97,12 +97,12 @@ describe('one cap over every wait before the stop', () => {
     const ago = (s: number) => `mkdir -p "$(dq_dir)"; echo $(( $(date +%s) - ${s} )) > "$(dq_dir)/last-restart"`
     const end = (s: number) => `{ sleep ${s}; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1"; } & `
     const waits = 'dq_stop_clock; dq_hold_moves; dq_wait_quiet; [[ "$DQ_QUIET_HELD" == 0 ]] || dq_hold_moves; dq_quiet_recheck; [[ -e "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1" ]] && echo CUT; echo STOPS'
-    const env = { WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_STOP_MAX_SECS: '1', WALNUT_DEPLOY_QUIET_SECS: '2', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '5', WALNUT_DEPLOY_QUIET_GAP_SECS: '1', WALNUT_DEPLOY_TAKE_GAP_SECS: '1800' }
+    const env = { WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_STOP_MAX_SECS: '1', WALNUT_DEPLOY_QUIET_SECS: '3', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '5', WALNUT_DEPLOY_QUIET_GAP_SECS: '1', WALNUT_DEPLOY_TAKE_GAP_SECS: '1800' }
     const ends = run(`${ago(1000)}; ${end(6)}${waits}`, [DICTATION], env)
     expect(ends.out).toContain('A dictation is running: the restart waits for it to end')
     expect(ends.out).toMatch(/The dictation ended: the restart goes on, after \d+ s\.\n(.*\n)*STOPS/)
     expect(ends.out).not.toContain('CUT')
-    expect(ends.secs).toBeGreaterThanOrEqual(7)   // its last words get WALNUT_DEPLOY_QUIET_SECS more
+    expect(ends.secs).toBeGreaterThanOrEqual(7)   // its last words get WALNUT_DEPLOY_QUIET_SECS more, up to 2 s less of it: whole seconds, a look each
     // Its own end: counted from the last restart, or from the first wait for it when that restart is long ago.
     const over = run(`${ago(10)}; ${waits}`, [DICTATION], { ...env, WALNUT_DEPLOY_TAKE_GAP_SECS: '14' })
     expect(over.out).toMatch(/The dictation still runs after \d+ s, as long as one may hold a restart: it goes now\.\n(.*\n)*CUT\nSTOPS/)

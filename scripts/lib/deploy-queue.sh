@@ -1278,28 +1278,36 @@ dq_answer() {
 }
 
 # What the queue's state files say now, into DQ_STATE. Shell builtins only: it starts no process.
+# Why Walnut is in use, busy or short of disk is written again at each of the runner's looks: only that
+# the file is there counts, or every waiting call would take the full look each minute.
 dq_state() {
   local f l
   DQ_STATE=""
   for f in current next-at frozen moving in-use busy disk holding runner.lock/pid; do
     l=""
-    [[ ! -f "$1/$f" ]] || { read -r l < "$1/$f"; } 2>/dev/null || true
+    case $f in
+      in-use|busy|disk) [[ ! -f "$1/$f" ]] || l=1 ;;
+      *) [[ ! -f "$1/$f" ]] || { read -r l < "$1/$f"; } 2>/dev/null || true ;;
+    esac
     DQ_STATE="$DQ_STATE|$l"
   done
 }
-# Between two full looks of a waiting call. Looks every 3 s whether request `$2` was answered or the
-# queue's state changed since the caller's dq_state, or no runner lives (the full look starts one),
-# and returns then; else after `$3` s, at most WALNUT_DEPLOY_LOOK_SECS (30: the full look also finds
-# a runner whose pid another program took). A look here starts one
-# process, its sleep; the full look starts ten or more and ran every 3 s before (2026-12-23: seven
-# waiting deploys were among the busiest starters on a Mac that started 220 processes a second).
+# Between two full looks of a waiting call. Looks every 3 s in the call's first minute, then every 10 s,
+# whether request `$2` was answered or the queue's state changed since the caller's dq_state, or no
+# runner lives (the full look starts one), and returns then; else after `$3` s, at most
+# WALNUT_DEPLOY_LOOK_SECS (120: the full look also finds a runner whose pid another program took). A
+# look here starts one process, its sleep; the full look starts ten or more. Every land leaves such a
+# call waiting for up to an hour, so they pile up: fifteen of them started 12 processes a second when
+# they looked every 3 s, in full every 30 s.
 dq_wait_change() {
-  local q="$1" id="$2" most="$3" was pid start=$SECONDS look="${WALNUT_DEPLOY_LOOK_SECS:-30}"
-  [[ "$look" =~ ^[0-9]+$ ]] && (( 10#$look > 0 )) && look=$(( 10#$look )) || look=30
+  local q="$1" id="$2" most="$3" was pid start=$SECONDS look="${WALNUT_DEPLOY_LOOK_SECS:-120}" nap left
+  [[ "$look" =~ ^[0-9]+$ ]] && (( 10#$look > 0 )) && look=$(( 10#$look )) || look=120
   (( most < look )) && look=$most
   was="$DQ_STATE"
   while :; do
-    sleep 3
+    nap=10; (( SECONDS >= 60 )) || nap=3
+    left=$(( look - (SECONDS - start) )); (( nap <= left )) || nap=$left
+    sleep "$nap"
     [[ -f "$q/requests/$id" && ! -f "$q/results/$id" ]] || return 0
     dq_state "$q"
     [[ "$DQ_STATE" == "$was" ]] || return 0
