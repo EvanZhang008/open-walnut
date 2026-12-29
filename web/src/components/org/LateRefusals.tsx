@@ -4,13 +4,13 @@
  * another page by then, and a letter's answer has no card.
  */
 import { useEffect } from 'react';
-import { useNotifications } from '@/contexts/notifications';
+import { useNotificationActions } from '@/contexts/notifications';
 import { onLateRefusal } from './kept-press';
 
 const SHOWN = 160;
 
 export function LateRefusals() {
-  const { notify } = useNotifications();
+  const { notify } = useNotificationActions();
   useEffect(() => onLateRefusal(({ id, why, said }) => {
     const words = said.length > SHOWN ? `${said.slice(0, SHOWN).trimEnd()}\u2026` : said;
     notify({
