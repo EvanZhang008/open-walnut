@@ -96,7 +96,11 @@ export function replyFromBox(leave: CardLeave, t: OrgThread, b: Box & AsBegun, t
 export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, images?: ImageAttachment[], box?: ThreadBox) => Promise<boolean>): Pick<BoxReplyTo, 'send' | 'pick' | 'answer'> => ({
   send: (b, text, images) => replyFromBox(leave, t, b, text, (box) => post(text, images, box)),
   pick: (at, label, stands) => sendPick(`${t.id}\n${at.re}\n${at.replies?.join(' ') ?? ''}`, label, stands, () => post(label, undefined, { ...at, drewTo: hadTo(t) })),
-  answer: (box, text, images) => leave.boxWords({ re: box.re, answers: true, seen: null }, text, () => post(text, images, box && { ...box, drewTo: box.drewTo ?? hadTo(t) })),
+  answer: (box, text, images) => {
+    // The page draws what the send names: the question by its name, and how far the card went for him.
+    const drewTo = box.drewTo ?? hadTo(t);
+    return leave.boxWords({ re: box.re, ...(box.replies ? { replies: box.replies } : {}), ...(drewTo ? { drewTo } : {}), answers: true, seen: null }, text, () => post(text, images, { ...box, drewTo }));
+  },
 });
 
 /** All the height `el` takes in a column, its margins too. */

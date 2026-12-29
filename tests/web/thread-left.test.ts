@@ -27,6 +27,8 @@ const flags = vi.hoisted(() => new Set<string>(['threads_leave_at_once']))
 vi.mock('@/hooks/useExperimental', () => ({ useExperimental: (id: string) => flags.has(id), experimentalOn: (id: string) => flags.has(id), experimentOnAt: () => undefined }))
 
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { sendsFrom } = await import('../../web/src/components/org/thread-box-reply')
+const { askedNow } = await import('../../web/src/components/org/kept-question')
 const { useLeaveCard } = await import('../../web/src/components/org/useLeaveCard')
 const { LEFT_HOLD_MS, drawLeft, leftMark, overtaken, patchLeaves } = await import('../../web/src/components/org/thread-left')
 const { movesBetween, placesOf } = await import('../../web/src/components/org/thread-moves')
@@ -300,19 +302,21 @@ describe('his answer to a question the card keeps open beside another', () => {
   const asks = (n: number, name: string, askId: string, ask: string, over: object = {}) => says(n, name, { kind: 'ask', askId, ask, text: ask, options: ['Yes', 'No'], ...over })
   /** One Request: an update, the older question and the newer one the thread itself waits on. */
   const beds = (over: object = {}): OrgThread => ({
-    id: 'th-beds', title: 'Garden beds', state: 'needs', ask: 'Lock the gate?', askId: 'ask-gate1', needsAt: at(3), options: [{ label: 'Yes' }, { label: 'No' }], createdAt: at(0), updatedAt: at(3),
+    id: 'th-beds', title: 'Garden beds', state: 'needs', ask: 'Lock the gate?', askId: 'ask-gate1', needsAt: at(3), options: [{ label: 'Yes' }, { label: 'No' }], createdAt: at(0), updatedAt: at(3), drawn_to: at(3),
     messages: [{ id: m(1), at: at(0), text: 'How are the beds?', via: 'chat', req: 1, round: 'A', ownAnswer: true, replies: [says(1, 'A1', over), asks(2, 'A2', 'ask-fence1', 'Paint the fence?', { undecided: true, keptOpen: at(3) }), asks(3, 'A3', 'ask-gate1', 'Lock the gate?')] }],
   } as unknown as OrgThread)
   const acts = () => (s.threads!.find((t) => t.id === 'th-beds')!.messages[0] as unknown as { replies: Array<{ acted?: { how: string } }> }).replies.map((x) => x.acted?.how ?? 'waits')
-  const BOX = { re: m(1), replies: ['A2'], answers: true as const, seen: null }
-  let went: (ok: boolean) => void
+  let went: (ok: boolean) => void, named: unknown
   const press = async () => {
     let leave: ReturnType<typeof useLeaveCard>
     const Card = () => { leave = useLeaveCard(s, 'th-beds'); return null }
     const card = createRoot(document.createElement('div'))
     await act(async () => { card.render(createElement(Card)) })
     let sent: Promise<boolean>
-    await act(async () => { sent = leave.boxWords(BOX, 'Yes', () => new Promise((resolve) => { went = resolve })) })
+    // As the card sends it: the question it keeps open, by its own box (kept-question.ts), through the one door of a card's words.
+    const t = s.threads!.find((x) => x.id === 'th-beds')!, asked = askedNow(t, true).find((x) => x.ask === 'Paint the fence?') as unknown as { kept: { box: { re: string } } }
+    await act(async () => { sent = sendsFrom(leave, t, (_text, _images, box) => new Promise((resolve) => { named = box; went = resolve })).answer(asked.kept.box as never, 'Yes') })
+    expect(named).toMatchObject({ re: m(1), replies: ['A2'], drewTo: at(3) })
     return { ended: async (ok: boolean) => { await act(async () => { went(ok); await sent }); await act(async () => { card.unmount() }) } }
   }
   beforeEach(async () => { await act(async () => { void s.heard('th-beds') }); await answer([beds()]) })
@@ -326,6 +330,15 @@ describe('his answer to a question the card keeps open beside another', () => {
     expect(acts(), 'the server\'s row from before his answer').toEqual(['reply', 'choice', 'waits'])
     await sent.ended(true)
     expect(acts(), 'taken: read until the server\'s row says so').toEqual(['reply', 'choice', 'waits'])
+  })
+
+  it('leaves what came after the card was drawn for him unread', async () => {
+    const late = beds()
+    ;(late.messages[0] as unknown as { replies: object[] }).replies.push(says(4, 'A4', { at: at(5), filedAt: at(5) }))
+    await act(async () => { s.heard('th-other') })
+    await answer([late])
+    await press()
+    expect(acts()).toEqual(['reply', 'choice', 'waits', 'waits'])
   })
 
   it('takes that back when it did not go', async () => {

@@ -55,7 +55,7 @@ export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box;
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
 function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to: BoxReplyTo; onGave: (on: boolean) => void }) {
   const fields = useAnswerFields(true), light = useLightCard(), ownField = useOwnAnswerField();
-  const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
+  const [here, hereNow, setGave] = useHeldState<(DecidedWith & { typed?: StaySent | undefined; /** On its way: the server has it not yet. */ out?: true }) | undefined>(undefined), there = gaveHere(t), picked = there?.acted?.pick?.label;
   // Answered on another card while he looks: greyed the same way, with that pick (answered-there-stay.ts).
   const gave = useMemo(() => here ?? (there ? { past: false, ...(picked ? { pick: picked } : {}) } : undefined), [here, there, picked]);
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
@@ -64,7 +64,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
     const typed = typedIn({ text: words, pictures: images?.length ?? 0 });
     const now = { past: false, typed, ...(pick ? { pick } : {}) };
-    setGave(now);
+    setGave({ ...now, out: true });
     onGave(true);
     let ok = false;
     // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
@@ -72,8 +72,8 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
     try { ok = await to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images); if (ok) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); standReady?.(null); } }
   };
   const typed = withOption(fields, (text, images) => send(text, images));
-  // Another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.
-  const was = gave?.pick, place = was ? pickPlaceOn(live, t) : null;
+  // Once his answer is there, another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.
+  const was = gave?.pick, place = was && !here?.out ? pickPlaceOn(live, t) : null;
   const mark = (from: string, label: string) => { const now = hereNow.current ?? gave; if (now?.pick === from) setGave({ ...now, pick: label }); };
   const change = usePickChange(options, was && place ? async (label) => {
     mark(was, label);
