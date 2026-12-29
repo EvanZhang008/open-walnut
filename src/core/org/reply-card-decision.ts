@@ -225,6 +225,9 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
   return same && (!saidThisTurn(t, op) || wordsThenAsk(said, words).length <= THREAD_ANSWER_MAX);
 }
 
+/** Line `x` of the turn says nothing on the card of `c` but its question, or what that card said already (ask-words.ts saysNothingNew). Pure. */
+const onlyAsks = (t: OrgThread, c: CardTag, x: CardTag = c): boolean => [x.part, x.summary].every((w) => saysNothingNew(t, replyPartText(w), [t.ask, c.ask]));
+
 /**
  * A decision line only asks again over words of his that wait (thread-return.ts passedInSilence): in the whole turn it says nothing
  * on that card beside the question, or only what the card said before he wrote (ask-words.ts saysNothingNew). Its words answer none of his, and he goes on
@@ -234,9 +237,8 @@ export function asksStanding(t: DecisionThread, line: CardTag, op?: TurnBound): 
  * the card's own words once more reads as none too: he goes on waiting and the agent is told, which costs one line. Pure.
  */
 export function asksOverHim(t: OrgThread, c: CardTag, turn: readonly CardTag[], op?: TurnBound): boolean {
-  const bare = (x: CardTag): boolean => [x.part, x.summary].every((w) => saysNothingNew(t, replyPartText(w), [t.ask, c.ask]));
   const another = !!c.ask?.trim() && !namesNoQuestion(c) && !namesDecision(t, c);
-  return !c.merge && !(c.continues?.length && another) && passedInSilence(t) && !saidThisTurn(t, op) && [c, ...turn.filter((x) => x.thread === c.thread)].every(bare);
+  return !c.merge && !(c.continues?.length && another) && passedInSilence(t) && !saidThisTurn(t, op) && [c, ...turn.filter((x) => x.thread === c.thread)].every((x) => onlyAsks(t, c, x));
 }
 
 /** The cards whose decision line only asks again over words of his (asksOverHim), each with what its agent is told of them. */
@@ -384,7 +386,8 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const report = (await (await import('../task-manager.js')).getTask(taskId).catch(() => null))?.status_report;
   const by = `task:${taskId}` as const;
   const patch = needsPatch(before, card, op);
-  const lack = returnLack(before, patch, by, patchHandsToUser(before, patch));
+  const spoke = !onlyAsks(before, card);
+  const lack = returnLack(before, patch, by, patchHandsToUser(before, patch), spoke);
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;
@@ -394,7 +397,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidOfLines([card]);
-    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
+    noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);

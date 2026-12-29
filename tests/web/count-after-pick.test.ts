@@ -35,7 +35,8 @@ const CARDS: Array<[string, 'read' | 'wip', object]> = [
   ['an update stored under his message', 'wip', { reply: 'The hose is mended.', replyAt: at(30), messages: [asked('tm-000000000001', 40, 'Dig?', [reply(1, 30, 'update', 'The hose is mended.'), decision(2)], 1)] }],
   ['an update stored under his message, the summary since taken off', 'wip', { messages: [asked('tm-000000000001', 40, 'Dig?', [reply(1, 30, 'update', 'The hose is mended.'), decision(2)], 1)] }],
   ['an update stored under another message of his', 'read', { messages: [asked('tm-000000000002', 45, 'Is the hose mended?', [reply(1, 30, 'update', 'The hose is mended.')], 1), asked('tm-000000000001', 40, 'Dig?', [decision(2)], 2)] }],
-  ['the thread\'s summary, said by no reply', 'read', { reply: 'The hose is mended.', replyAt: at(30), messages: [asked('tm-000000000001', 40, 'Dig?', [decision(1)], 1)] }],
+  // Those words stand over the question he presses, in the message that asks it (ask-words.ts oneQuestion): his press reads them.
+  ['the thread\'s summary, said by no reply', 'wip', { reply: 'The hose is mended.', replyAt: at(30), messages: [asked('tm-000000000001', 40, 'Dig?', [decision(1)], 1)] }],
   ['nothing else', 'wip', { messages: [asked('tm-000000000001', 40, 'Dig?', [decision(1)], 1)] }],
 ]
 

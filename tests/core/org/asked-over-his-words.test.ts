@@ -186,4 +186,63 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       })
     })
   })
+
+  // A picked answer needs a word of what came of it before the same question stands there again.
+  describe('he picked, and nothing the agent wrote came after', () => {
+    const PICK = 'Order it', OTHER = 'Which shop shall I order from?'
+    let pick = ''
+    const presses = async (text = PICK) => { vi.setSystemTime(NOW - 39 * 60_000); return (await store.fileThreadMessage(NODE, { text, via: 'follow-up', at: ago(39), threadId: id })).message.id }
+    const op = (more: object, min = 30) => { vi.setSystemTime(NOW - min * 60_000); return store.patchThread(NODE, id, { state: 'needs', ask: ASK, reply: WHOLE, options: [{ label: PICK }, { label: 'Not yet' }], user_kind: 'spending', user_kind_why: 'It is a choice about the garden.', ...more } as ThreadPatch, `task:${NODE}`, { sid: SID } as never, { author: true }) }
+    const asksHim = async (ask: string) => (await store.readThreads(NODE)).threads.some((t) => t.state === 'needs' && t.ask === ask)
+    beforeEach(async () => {
+      await ends(`${ANSWER}\n\n${line(id, ` ask="${ASK}" continues="${his}"`)}`, 45, 41)
+      pick = await presses()
+      expect(await read(id)).toMatchObject({ state: 'working' })
+    })
+
+    it.each([
+      ['the question again', () => line(id)],
+      ['decision="same"', () => line(id, ' decision="same"')],
+      ['decision="same" and other words for it', () => line(id, ' ask="Is the seed to be ordered?" decision="same"')],
+      ['the question again, called new', () => line(id, ` ask="${ASK}" decision="new"`)],
+      ['the words he read before', () => `${ANSWER}\n\n${line(id)}`],
+    ])('a line with %s: it is not put to him, and the agent is told his pick', async (_n, reply) => {
+      const told = await ends(reply(), 38, 30)
+      expect(await asksHim(ASK)).toBe(false)
+      expect(told.refused.map((x) => x.reason).join('\n')).toContain(`He picked "${PICK}" on this very question (${pick})`)
+      expect((await read(id)).messages.map((m) => m.id)).toContain(pick)
+    })
+
+    it.each<[string, object]>([
+      ['the question again', {}],
+      ['no question named', { ask: undefined, options: undefined }],
+      ['decision="same" and other words for it', { ask: 'Is the seed to be ordered?', decision: 'same' }],
+      ['the question again, called new', { decision: 'new' }],
+      ['new words of the question', { reply: 'It comes in paper bags now.' }],
+    ])('a thread_update with %s: refused with his pick, and nothing on the card changes', async (_n, more) => {
+      const before = await read(id)
+      await expect(op(more)).rejects.toMatchObject({ code: 'returned_ask', status: 409, message: expect.stringContaining(`He picked "${PICK}" on this very question (${pick})`), gives: [expect.objectContaining({ id: pick })] })
+      expect(await read(id)).toEqual(before)
+    })
+
+    it.each<[string, string, () => Promise<unknown>]>([
+      ['a line that says what came of it', ASK, () => ends(`The shop has none left until May.\n\n${line(id)}`, 38, 30)],
+      ['a thread_update that says so (since_you_wrote)', ASK, () => op({ since_you_wrote: 'The shop has none left until May.' })],
+      ['a thread_update after one that said it', ASK, async () => { await op({ state: 'answered', ask: undefined, options: undefined, user_kind: undefined, user_kind_why: undefined, reply: 'The shop has none left until May.' }, 35); await op({}) }],
+      ['another question on a line', OTHER, () => ends(`Two shops have it.\n\n${line(id, ` ask="${OTHER}"`)}`, 38, 30)],
+      ['another question alone on a line', OTHER, () => ends(line(id, ` ask="${OTHER}"`), 38, 30)],
+      ['another question on a line, called new', OTHER, () => ends(`Two shops have it.\n\n${line(id, ` ask="${OTHER}" decision="new"`)}`, 38, 30)],
+      ['another question by thread_update', OTHER, () => op({ ask: OTHER, reply: 'Two shops have it.' })],
+    ])('%s goes up', async (_n, ask, write) => {
+      await write()
+      expect(await asksHim(ask)).toBe(true)
+    })
+
+    it('his pick with words under it: the refusal names the call that reads them, and does not count as having shown them', async () => {
+      await ends(`Ordered.\n\n${line(id, ` ask="${OTHER}"`)}`, 38, 36)
+      vi.setSystemTime(NOW - 34 * 60_000)
+      const m = (await store.fileThreadMessage(NODE, { text: `${PICK}\n\nBut only one bag.`, via: 'follow-up', at: ago(34), threadId: id })).message.id
+      await expect(op({ ask: OTHER })).rejects.toMatchObject({ gives: undefined, message: expect.stringContaining(`"message":"${m}"`) })
+    })
+  })
 })

@@ -159,6 +159,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/ask-in-words.ts#withoutSaidAsk': { how: 'own', why: 'whether the marked message is the one its own card asks by, so the card is served without its question too' },
   'src/core/org/thread-question-given.ts#given': { how: 'own', why: 'whether the message named on the card is the decision that card asks now, so the card takes its question too' },
   'src/core/org/thread-requests-replies.ts#besideAsked': { how: 'own', why: 'which questions of the one card are the one its own write puts again, so the others stay open' },
+  'src/core/org/thread-return.ts#pickUnheard': { how: 'own', why: 'whether the question put on this card is the one his pick there answered, so he is not asked it again before a word of what came of it' },
   'src/core/org/held-press.ts#answersAnother': { how: 'own', why: 'the question his late press names on this card is the one the card itself asks now, so its own time of asking counts' },
   'src/core/org/answered-twins.ts#endPlace': { how: 'own', why: 'the message on the card that asks the very question the card shows for its report' },
   'src/core/sessions/decision-twins.ts#reportAsksAgain': { how: 'own', why: 'whether a card of the same task keeps the report\'s question: that card asks it again itself' },

@@ -18,15 +18,14 @@
  * threads_answer_before_ask (2026-12-23, the user, translated: "once I reply, that multiple choice question
  * is past. If you still want me to decide, give me another one. But you cannot just repeat it and not
  * answer my question"; as Claude Code reads typing instead of picking): any reply of his ends the decision,
- * whatever it says, so no word of his is classified, and the node asks him there again only once his words
- * have an answer (owedSinceAsk), or in the reply that answers them (`answered`).
- * Refused, not only told: the question asked again counts as the reply to his words, so they would read as answered
- * and nothing would raise them again.
+ * whatever it says, so no word of his is classified. A question put after his words, with no answer to them, goes up: they
+ * stay "No reply yet" and the agent is told them (passedOver). The very question he picked an answer to does not (pickUnheard).
  * Guard: tests/core/org/thread-answer-first.test.ts.
  * Pure but for that switch; threads-model.ts updateThread calls it.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
+import { withoutCredentials } from '../credential-text.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { liveHeld } from './held-marks.js';
 import { notItsChoices } from './held-over.js';
@@ -35,6 +34,8 @@ import { pickedOf, unansweredOf, type Status5Thread } from './thread-status5.js'
 import { reachedAt } from './thread-reply-standing.js';
 import { cardSays } from './thread-said.js';
 import { optionWithin } from './thread-repick.js';
+import { answeredAll } from './thread-picked.js';
+import { sameQuestionText } from './thread-text-stands.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
@@ -125,13 +126,37 @@ export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: s
 }
 
 /**
- * What a node's write that puts the card before him lacks, or null: `decision` (live buttons are on it, its
+ * The question a node's write puts on `cur` is the one he picked an answer to there, and nothing the agent wrote came after his pick
+ * (pickedOf): his pick, and the message of his that holds it. The same question is the one with the card's decision id, by decision="same"
+ * or by naming no other, or the one whose stored text it is. Asked again he reads that his pick was not heard, so it is not put to him, and
+ * the agent is told what he picked (2026-12-28). What it says of his pick lets the question through: `since_you_wrote`, or words of the same turn on
+ * its line (`spoke`). Of what an op's own words say nothing is asked: they are the question's. Pure but for the switch.
+ */
+export function pickUnheard(cur: OrgThread, patch: ThreadPatch, spoke = false): { his: OrgThread['messages'][number]; pick: string } | null {
+  if (!answerBeforeAskNow() || spoke || patch.since_you_wrote?.trim()) return null;
+  const named = patch.decision === 'same' || (patch.ask === undefined && patch.decision !== 'new');
+  const isIt = (r: ThreadReply): boolean => (named ? (!!r.askId && r.askId === cur.askId) || sameQuestionText(r, cur) : sameQuestionText(r, patch));
+  // With words of his under it, his pick waits for an answer to those.
+  const s = cur as unknown as Status5Thread, picked = new Set([...pickedOf(s), ...unansweredOf(s)]);
+  for (const his of [...cur.messages].reverse()) {
+    const r = picked.has(his.id) ? answeredAll(cur, his).find((x) => x.acted!.how === 'choice' && isIt(x)) : undefined;
+    if (r) return { his, pick: r.acted!.pick?.label ?? his.text };
+  }
+  return null;
+}
+
+/** His pick is all his message says, so a refusal that names it gave the agent the message whole (lines-told.ts). Pure. */
+export const pickIsAll = ({ his, pick }: { his: { text: string }; pick: string }): boolean => his.text.trim() === pick.trim();
+
+/**
+ * What a node's write that puts the card before him lacks, or null: `heard` (he picked this very question's answer and has no word on it: pickUnheard), `decision` (live buttons are on it, its
  * summary, question or choices change, and the write says not whether it is still that decision, or says it is with other choices), `new` (another
  * decision than this card asked before: a card line's opens its own card, reply-card-decision.ts; an op's goes
  * on this one, but over live buttons: returnRefusal). `handsToUser`: the write moves the card into needs. Pure.
  */
-export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): 'new' | 'decision' | null {
+export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, spoke = false): 'heard' | 'new' | 'decision' | null {
   if (by === 'human') return null;
+  if (handsToUser && pickUnheard(cur, patch, spoke)) return 'heard';
   const first = answerBeforeAskNow() && handsToUser;
   // A press there answers the item, so "the same decision" with other choices says two things (2026-12-27).
   if (patch.decision === 'same') return otherChoicesOverItem(cur, patch) ? 'decision' : null;
@@ -153,8 +178,13 @@ export const passedOver = (t: OrgThread): OrgThread['messages'] => (answerBefore
 export const passedInSilence = (t: OrgThread): boolean => { const his = passedOver(t); return his.length > 0 && his.every((m) => reachedAt(m) > (cardSays(t)?.at ?? '')); };
 
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
-export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): string | null {
-  const lack = returnLack(cur, patch, by, handsToUser);
+export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, spoke = false): string | null {
+  const lack = returnLack(cur, patch, by, handsToUser, spoke);
+  if (lack === 'heard') {
+    const p = pickUnheard(cur, patch, spoke)!;
+    return `He picked "${withoutCredentials(p.pick)}" on this very question (${p.his.id}${pickIsAll(p) ? '' : `, with words of his: thread_get {"id":"${cur.id}","message":"${p.his.id}"} reads them`}) and waits for what comes of it, so it is not put to him again: he would read that his pick was not heard. `
+      + 'Tell him first what you do with it (state "done" or "wip", in your words). Another question goes up with decision "new" and its own ask.';
+  }
   if (lack === 'decision' && patch.decision === 'same') {
     return `Not written: decision "same" keeps this card's ${liveHeld(cur, 'letter') ? `letter (${cur.letter!.id})` : 'Board choice'} and its choices, and yours are others. Leave the choices out, or say decision "new" for another question (the one before is over then).`;
   }

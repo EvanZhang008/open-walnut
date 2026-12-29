@@ -109,8 +109,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       for (const w of [WHY, ...(s.longer ? [MORE] : [])]) is(`lost "${w}"`, all.some((r) => r.text.includes(w)))
       is('an explanation came back unread as a message', !all.some((r) => r.kind !== 'ask' && !r.acted && r.text.includes(WHY)))
       if (does === 'past' || does === 'his') continue
-      // A question that nothing keeps: put again it is known by the agent's word alone, else it is another one.
-      const unknown = s.stored === 'nowhere' && !s.named, kind = does === 'again' && unknown && !_how.includes('decision') && !_how.includes('both') ? 'other' : does
+      // A question no field keeps, in its text or not: put again it is known by the agent's word alone, else it is another one.
+      const unknown = s.stored !== 'field' && !s.named, kind = does === 'again' && unknown && !_how.includes('decision') && !_how.includes('both') ? 'other' : does
       is(`asks "${t.ask}" (${t.state})`, t.state === 'needs' && (t.ask === (does === 'other' ? OTHER : ASK) || (does === 'reworded' && t.ask === REWORDED) || (/decision|no ask/.test(_how) && s.stored !== 'field' && !s.named)))
       is(`${open.length} open questions`, open.length === 1)
       if (kind === 'answers') { is('his answered words wait', !waits); is('the answer is not over it', face.includes(ANSWER)); continue }

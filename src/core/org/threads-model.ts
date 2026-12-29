@@ -58,7 +58,7 @@ import { mergedTurnWrites, normalizeTurnWrites } from './turn-write-mark.js';
 import { kindNamed, userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askWords } from './ask-words.js';
 import { SUMMARY_FIELDS } from './thread-kept-fields.js';
-import { asksThere, endedReportAsk, picksChoice, quotedWhole, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
+import { asksThere, endedReportAsk, pickIsAll, picksChoice, pickUnheard, returnRefusal, returnedReply, sameOptions, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { judged } from './asked-answer.js';
 import { forNowMark, joinRefusal, waitsOnHisDecision } from './thread-one-matter.js';
@@ -1609,7 +1609,7 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
 
 /** `turnAt`: the end of the turn whose line this is (closeAskOf). */
 /** `hisAt`: with `known`, his message the session was shown and says goes on from the answer (status-thread-line.ts). */
-export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; snoozeSaidAt?: string }
+export interface UpdateOpts { hisAt?: string; turnAt?: string; line?: boolean; author?: boolean; readTo?: string; snoozeSaidAt?: string; spoke?: boolean }
 
 /** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
 function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
@@ -1722,8 +1722,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   // Another decision on a card that asked him before is its own card (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
-  const back = returnRefusal(cur, patch, by, handing);
-  if (back) throw new ThreadError('returned_ask', 409, back);
+  const back = returnRefusal(cur, patch, by, handing, opts.spoke);
+  // A refusal that names his pick gave the agent his message, so what it writes next may answer it (lines-told.ts).
+  if (back) { const p = handing ? pickUnheard(cur, patch, opts.spoke) : null; throw new ThreadError('returned_ask', 409, back, p && pickIsAll(p) ? [p.his] : undefined); }
   // A question put with no words stands with its own (ask-words.ts).
   const its = askWords(cur, patch, by);
   const since = handing && by !== 'human' && !answerBeforeAskNow() && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim() ? returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : its ?? cur.reply ?? '') : its;

@@ -14,6 +14,7 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardReadNow } from './card-read-now.js';
 import { applyNeedsCard, cardsNow, needsKey, sameAskAs, upAlready } from './reply-card-decision.js';
+import { saysSame } from './reply-card-asks.js';
 import { holdsCards, noteAskedEarly } from './reply-card-held.js';
 import { turnBound } from './reply-card-op.js';
 import { pressOf } from './thread-pressed.js';
@@ -43,7 +44,7 @@ export function turnDecisions(mine: { asked: ReadonlySet<string>; early?: Readon
   return needs.flatMap((c) => {
     const t = c.decision === 'new' ? undefined : threads.find((x) => x.id === c.thread);
     if (!t) return [c];
-    const early = mine.early?.get(t.id), same = sameAskAs(t, c);
+    const early = mine.early?.get(t.id), same = sameAskAs(t, c) || saysSame(t, c);
     if (early && t.state === 'needs' && !c.decision && !mine.asked.has(needsKey(c))) return [{ ...c, decision: 'same' as const }];
     const his = settledSince(t, early ?? (same ? t.needsAt : undefined), (m) => !saw(t, m));
     if (!his.length) return [c];

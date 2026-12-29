@@ -47,12 +47,8 @@ function itsMessage(t: AskedThread & Pick<Partial<OrgThread>, 'askId'>): ThreadR
   return r && (!r.acted || r.acted.how === 'reply') && !(t.askId && r.askId && t.askId !== r.askId) ? r : undefined;
 }
 
-/** `ask` is the question `t` asks: the very text it keeps, or, on one that keeps none, a sentence of the message that asks. */
-export function isItsQuestion(t: AskedThread, ask: string): boolean {
-  if (t.ask?.trim()) return sameQuestionText(t, { ask });
-  const r = itsMessage(t);
-  return !!r && (r.ask?.trim() ? sameQuestionText(r, { ask }) : standsIn(ask, r.text));
-}
+/** `ask` is the question `t` asks: the very text it, or its message, keeps. One that neither keeps is never looked for in the words: the agent says decision="same". */
+const isItsQuestion = (t: AskedThread, ask: string): boolean => sameQuestionText(t.ask?.trim() ? t : itsMessage(t) ?? {}, { ask });
 
 /**
  * `t` with its question kept ONE way: the card and the message that asks it have the same id, the same question, and that message

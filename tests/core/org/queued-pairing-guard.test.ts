@@ -222,7 +222,7 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
     expect(callers('withLinesWaiting')).toEqual(['src/core/org/threads-store.ts > mutateThreads'])
     expect(callers('linesWaitingOn')).toEqual(['src/core/org/reply-queued.ts > waitingForWrite'])
     expect(callers('waitingForWrite')).toEqual(['src/core/org/threads-store.ts > mutateThreads'])
-    expect(code('src/core/org/threads-store.ts')).toMatch(/\n  const waitingOn = await [^\n]*waitingForWrite\([^\n]*\n  const stepAll = [^\n]*waitingOn\(read\.threads\)[^\n]*withLinesWaiting\(waiting,/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/\n  const waitingOn = await [^\n]*waitingForWrite\([^\n]*\n  const stepAll = (?:[^\n]*\n){1,3}[^\n]*waitingOn\(read\.threads\)[^\n]*\n[^\n]*withLinesWaiting\(waiting,/)
     // What files words under a message asks unreadByNode, which knows the queue; none reads a delivery's state for it.
     for (const f of ['thread-requests-replies', 'thread-requests-write', 'thread-requests-also', 'thread-requests-said', 'unnamed-answer', 'ask-on-reply', 'report-said', 'undecided-write']) expect(code(`src/core/org/${f}.ts`), f).not.toMatch(/delivery\?*\.state/)
   })

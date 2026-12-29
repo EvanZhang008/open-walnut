@@ -706,6 +706,8 @@ export interface ThreadDoor {
   unsnoozed?: true;
   /** Only while the thread is still open here, decided under the lock. */
   openOnly?: boolean;
+  /** A card line's decision whose turn says something new on that card beside the question: that is its word on what he picked there (thread-return.ts pickUnheard). */
+  spoke?: UpdateOpts['spoke'];
   /** As WriteOpts.reader. */
   reader?: string;
   /**
@@ -964,7 +966,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (cur && hands) {
       // Its own refusals first (a missing kind, a return with no
       // word on his message): a dry run.
-      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}) }).thread;
+      const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { ...(door.author ? { author: true } : {}), ...(door.spoke ? { spoke: true } : {}) }).thread;
       await refuseCitedWords(taskId, rest);
       replaced = await (await import('./thread-supersede.js')).ownSuperseded(taskId, by, rest, id);
     }
@@ -1025,7 +1027,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     if (door.hisWords && rest.user_words) cur = withHisWordsFrom(cur, id, rest.user_words, door.hisWords);
     if (carryLang) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words, door.turnAt));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(door.author ? { author: true } : {}), ...(door.spoke ? { spoke: true } : {}), ...(door.turnAt ? { turnAt: door.turnAt } : {}), ...(door.snoozeSaidAt ? { snoozeSaidAt: door.snoozeSaidAt } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     let next = r.thread;
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');
     if (owner) next = { ...next, askOwner: owner };

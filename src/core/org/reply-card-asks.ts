@@ -7,8 +7,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { choicesRead, namesNoQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
-import { isItsQuestion } from './ask-words.js';
-import { bare, withoutAsk } from './thread-text-stands.js';
+import { withoutAsk } from './thread-text-stands.js';
 import { asksDecision } from './undecided.js';
 
 /** What a decision line reads of its thread. */
@@ -54,14 +53,14 @@ export const theseChoices = (labels: readonly string[], c: CardTag): boolean =>
 /** The line says itself that it asks the decision that waits on `t`: decision="same", or that one's id. */
 export const saysSame = (t: DecisionThread, c: CardTag): boolean => c.decision === 'same' && (!c.decisionId || c.decisionId.toLowerCase() === t.askId?.toLowerCase());
 
-/** The words of a line with no ask= are the question of `t` and nothing else: the one the card keeps, or, on a card that keeps none, they stand whole in the message that asks. */
+/** The words of a line with no ask= are the question the card of `t` keeps and nothing else. */
 export const onlyItsQuestion = (t: DecisionThread, c: CardTag): boolean => {
   const words = asksNothingNew(c) ? lineWords(c) : '';
-  return !!words && (t.ask?.trim() ? !withoutAsk(words, t.ask) : isItsQuestion(t as OrgThread, bare(words)));
+  return !!words && !!t.ask?.trim() && !withoutAsk(words, t.ask);
 };
 
 /** The words a line that asks the decision of `t` gives beside its question, as the card keeps it or as the line puts it; '' for the question alone. */
-export const wordsBeside = (t: DecisionThread, c: CardTag): string => (!t.ask?.trim() && onlyItsQuestion(t, c) ? '' : withoutAsk(withoutAsk(lineWords(c), t.ask), asksNothingNew(c) ? undefined : c.ask));
+export const wordsBeside = (t: DecisionThread, c: CardTag): string => withoutAsk(withoutAsk(lineWords(c), t.ask), asksNothingNew(c) ? undefined : c.ask);
 
 /** The line itself names the decision `t` asks, or asked last: by its question, in ask= or in its words, or by decision="same". Its words are that decision's, whole. */
 export const namesDecision = (t: DecisionThread, c: CardTag): boolean => saysSame(t, c) || (!!t.ask?.trim() && sameAskAs(t, c)) || onlyItsQuestion(t, c);

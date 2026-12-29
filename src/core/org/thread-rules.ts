@@ -88,7 +88,7 @@ const CARD_SEEN = `seen="yes" for your last answer there only where his words ${
 const CARD_PEOPLE = 'Write to him as "you", others by role. ';
 const CARD_REST = CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
-  + 'A decision he must make, no state: needs="you" ask="<question, said here alone>" options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
+  + 'A decision he must make, no state: needs="you" ask="<question>" options="Larch; Oak" (1 to 5, your pick first) kind="<user_kind>" why="<why that kind>". '
   // 2026-12-24, the user: a decision is one message with options. Its words were written, and said again in ask= or on a card of their own.
   // 2026-12-28: an update that says to wait and, an hour later, the decision that says it all again are two messages to read for one choice (ask-beside-reply.ts).
   // Trial, 5 made-up cards on the model sessions run on: the old sentence took the update off 0 of 10 times and 3 decisions left out a point still

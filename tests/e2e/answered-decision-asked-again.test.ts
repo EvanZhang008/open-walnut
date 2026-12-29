@@ -227,18 +227,19 @@ describe('row 2a: three cards of one task ask it in the same words, two of them 
 
 describe('row 2b: another card of the same task asks it after he answered', () => {
   const D: Decision = { ask: 'How long must the rope for the swing be?', picks: ['Four metres', 'Six metres'] }
-  let second: Answer | undefined
+  let second: Answer | undefined, shed: Node, other = ''
   it('the walk: a card asks, he picks, another card asks', async () => {
-    const shed = await node('Shed')
+    shed = await node('Shed')
     const first = await plainCard(shed, 'The swing')
     expect((await cardAsks(shed, first, D)).status).toBe(200)
     await pick(shed, first, D.picks[0])
-    second = await cardAsks(shed, await plainCard(shed, 'Rope to buy'), D)
+    second = await cardAsks(shed, other = await plainCard(shed, 'Rope to buy'), D)
   })
-  // Whichever rule of a task's own Threads refuses it, the code is its own.
-  it('it is refused', () => {
+  // Whether two cards ask one thing is for the agent to say: no words are compared across cards (2026-12-28).
+  it('it goes up: he is asked there', async () => {
     expect(second, 'the walk before this one').toBeDefined()
-    expect(second!.status, second!.text.slice(0, 200)).toBe(409)
+    went(second!)
+    expect(asksHim(await cardOf(shed, other))).toBe(true)
   })
 })
 
@@ -354,21 +355,18 @@ describe('words of his that pick nothing', () => {
   it.each([
     ['its own card', false],
     ['another card of the task', true],
-  ])('his words still wait in the queue: %s is refused with them whole, and the answer that follows lets the decision through', async (_where, beside) => {
-    const WORDS = `wait, let me look at both of them first, ${beside ? 'the one by the pond' : 'the one by the shed'} has a loose wheel and I would rather not push it uphill`
+  ])('his words still wait in the queue: %s asks the decision, and his words still wait for an answer', async (_where, beside) => {
+    const WORDS = 'wait, the one by the pond has a loose wheel'
     const D: Decision = { ask: `Which cart carries the sand${beside ? ' to the pond' : ''}?`, picks: ['The steel cart', 'The wooden cart'] }
     const { w, id } = await answered(beside ? 'Pond sand' : 'Sand', D, WORDS, true)
     const on = beside ? await plainCard(w, 'The carts') : id, unseen = await getQueue(w.sid)
     expect(unseen).toHaveLength(1)
-    const no = await cardAsks(w, on, D)
-    expect(no.status, no.text).toBe(409)
-    const said = JSON.parse(no.text).error.message as string
-    expect(said).toContain(WORDS)
-    expect(said).toMatch(/continues=\\?"#\d+/)
-    await acts(w, id)
-    expect(await underHis(w, id)).toEqual([expect.stringContaining('I do as you said')])
-    went(await cardAsks(w, on, D))
+    const up = await cardAsks(w, on, D)
+    went(up)
     expect(asksHim(await cardOf(w, on))).toBe(true)
+    // On the card that holds them the write's own answer names them.
+    if (!beside) expect(up.text).toContain(WORDS)
+    expect(await underHis(w, id)).toEqual([])
     expect(await getQueue(w.sid)).toEqual(unseen)
   })
 
@@ -378,7 +376,6 @@ describe('words of his that pick nothing', () => {
     const { w, id } = await answered('Moss', D, WORDS, true)
     await acts(w, id)
     expect(await underHis(w, id)).toEqual([])
-    expect((await cardAsks(w, id, D)).status).toBe(409)
   })
 
   it('another task that names the decision is told once what he wrote, and decides itself whether to ask', async () => {
