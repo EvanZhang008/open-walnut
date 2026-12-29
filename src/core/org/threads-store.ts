@@ -19,6 +19,8 @@ import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js'
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
+import { isDecisionId } from '../ask-decision.js';
+import { withAskId } from './ask-id-words.js';
 import { log } from '../../logging/index.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
@@ -250,8 +252,16 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
  * written, so every write path, today's and any later one, hands a thread that just moved into
  * needs to the phone push (push/thread-push.ts; tests/core/org/thread-needs-push-guard.test.ts).
  */
+/** `file` with the card `on` asking under the id the write gives its decision. Pure. */
+function underItsId(cur: ThreadsFile, file: ThreadsFile, its: WriteOpts['decision']): ThreadsFile {
+  const id = its?.id(cur);
+  return its && isDecisionId(id) ? { ...file, threads: file.threads.map((t) => (t.id === its.on && t.state === 'needs' ? withAskId(t, id, 'certain') : t)) } : file;
+}
+
 /** What a write tells the requests layer (thread-requests-write.ts): his press, or that it only moves things. */
 interface WriteOpts {
+  /** The card this write puts a decision up on, and that decision's id from the threads as they are under the lock (ThreadDoor.decision). */
+  decision?: { on: string; id: (cur: ThreadsFile) => string };
   /** The session this write speaks for, where no turn's door says it: what it has not seen, the write files nothing under (reply-queued.ts waitingForWrite). */
   reader?: string;
   acts?: RequestActs | null;
@@ -422,9 +432,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     if (made !== res.file) { res.file = made; res.out = freshOut(res.out, made) as R; }
     out = res.out;
     entered = enteredNeeds(cur, res.file);
-    // A decision id names the decision only while the thread asks it (thread-popup-rules.ts),
-    // and a card its own session puts before him has one (card-decision.ts).
-    const file = giveOwnCardsDecisions(cur, keepThreadDecisions(cur, res.file));
+    // A decision id names the decision only while the thread asks it (thread-popup-rules.ts): the write that puts one up names its id
+    // again, also the one the card had before; and a card its own session puts before him has one (card-decision.ts).
+    const file = giveOwnCardsDecisions(cur, underItsId(cur, keepThreadDecisions(cur, res.file), opts.decision));
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
     return back(threadsPopUpNow() ? stampAskIds(cur, file) : file);
   };
@@ -655,6 +665,11 @@ export interface ThreadDoor {
    * (`thread_changed`) once he wrote there after it, decided under the lock; else stored as a report's (OrgThread.reportAskedAt).
    */
   reportOf?: number;
+  /**
+   * The id of the decision this write puts on the card, from the threads as they are under the lock. In the same write: given in one after it, another
+   * pass met the card between the two without its id, and the task's report kept an id that no card has (2026-12-29).
+   */
+  decision?: (cur: ThreadsFile) => string;
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
@@ -1006,7 +1021,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     ...(rest.decision ? { decides: new Map([[id, rest.decision]]) } : {}),
     ...(coverMod ? { covers: (file: ThreadsFile, now: string) => coveredMod!.withCovered(file, { thread: id, upTo: rest.covers!, ...(summary ? { summary } : {}) }, now) } : {}),
     ...(summary ? { file: { thread: id, put: (e: Edit) => { besideFiled = coveredMod!.putSummary(e, summary, rest.covers ?? '') && !rest.covers; } } } : {}),
-    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
+    ...pressActs(id, rest, by, at, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : door.last ? { last: door.last } : {}), ...(said ? { said } : {}), saidOut: places, ...(by !== 'human' && rest.reply?.trim() ? { spoke: new Set([id]) } : {}), ...(readTo && !door.said ? { readTo } : {}), ...(door.decision ? { decision: { on: id, id: door.decision } } : {}), ...(door.reader ? { reader: door.reader } : {}), ...(door.items ? { items: door.items } : {}),
     // Walnut's own write never makes his held chat a card: only the agent's or his (review 2026-12-20 C14).
     ...(by === 'agent' ? { keepsChatOnly: true as const } : {}),
     ...(by === 'human' ? { his: true as const } : {}),

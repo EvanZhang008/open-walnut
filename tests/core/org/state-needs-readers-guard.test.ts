@@ -126,7 +126,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-unmerge.ts': [2, 'move'],
   'src/core/org/thread-view.ts': [8, 'judge'],
   'src/core/org/threads-model.ts': [21, 'move'],
-  'src/core/org/threads-store.ts': [4, 'move'],
+  'src/core/org/threads-store.ts': [5, 'move'],
   'src/core/org/turn-end-late.ts': [1, 'line'],
   'src/core/org/turn-words.ts': [2, 'line'],
   'src/core/org/undecided-write.ts': [3, 'judge'],

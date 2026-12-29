@@ -27,6 +27,8 @@ import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-ba
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { askOnTurnReply } from '../../../src/core/org/ask-on-reply.js'
+import { markThreadDecision } from '../../../src/core/org/thread-report-ask.js'
+import { bus } from '../../../src/core/event-bus.js'
 import { opTurn, writtenByTurn } from '../../../src/core/org/turn-wrote.js'
 import * as store from '../../../src/core/org/threads-store.js'
 
@@ -214,6 +216,45 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         expect(await askOnTurnReply({ taskId: writer, sid: source.sid, report: report as never, turn: { since, endedMs: Date.now() } as never, scope: undefined })).toBe(T)
         expect((await now()).messages.map((m) => ((m as unknown as { replies?: Array<{ kind: string }> }).replies ?? []).map((r) => r.kind))).toEqual([['ask'], []])
         expect((await left()).wait).toContain(2)
+      })
+
+      // 2026-12-29, review: asked again under the id he had answered on this very card, the write took that id off and gave another.
+      it.runIf(own).each([['he picked', 'Dig'], ['he wrote words of his own', 'Only the front half, please.']] as const)('question of the status report, asked again on the card where %s: under its own id, with what the report says of it', async (_what, his) => {
+        await card(...lines())
+        const source = { sid: sidOf('writer'), host: 'test' }, id = 'ask-0000be01', ask = 'Dig the near bed deeper?', MORE = 'The frost comes on Friday.'
+        await store.patchThread(writer, T, { state: 'needs', ask, reply: 'It is two feet deep.', options: [{ label: 'Dig' }, { label: 'Leave it' }], user_kind: 'user_own', user_kind_why: 'It is his bed' } as never, `task:${writer}`, source as never)
+        expect(await markThreadDecision(writer, T, id, 'certain')).toBe(true)
+        await store.fileThreadMessage(writer, { text: his, via: 'follow-up', at: new Date().toISOString(), threadId: T } as never)
+        const since = new Date().toISOString(); await new Promise((r) => setTimeout(r, 5))
+        await writtenByTurn(opTurn(source as never, 'thread_update', 'op-bed-3'), () => store.patchThread(holder, T, { reply: 'The soil is hard; I look at it again.', state: 'answered' } as never, `task:${writer}`, source as never))
+        const report = { state: 'needs', ask_id: id, ask, ask_more: MORE, ask_thread: T, ask_kind: 'choice', ask_options: [{ label: 'Dig' }, { label: 'Leave it' }], ask_own: { kind: 'user_own', why: 'It is his bed' } }
+        expect(await askOnTurnReply({ taskId: writer, sid: source.sid, report: report as never, turn: { since, endedMs: Date.now() } as never, scope: undefined })).toBe(T)
+        const t = await now()
+        expect(t).toMatchObject({ state: 'needs', askId: id })
+        expect(JSON.stringify(t.messages)).toContain(MORE)
+      })
+
+      // 2026-12-29: the id came in a second write, and a pass that met the card between the two left the task's report with an id no card has.
+      it.runIf(own).each([['that no other card had: the card has it', false], ['another card had: the card has one of its own', true]] as const)('question of the status report with an id %s, from the write that puts it up', async (_what, had) => {
+        await card(...lines())
+        const source = { sid: sidOf('writer'), host: 'test' }, since = ago(3), id = 'ask-0000be01', ask = 'Dig the near bed deeper?'
+        const other = had ? await store.openNodeThread(writer, { title: 'The far bed', text: 'It is stony too.', from: 'node', state: 'needs', ask, options: [{ label: 'Dig' }, { label: 'Leave it' }], user_kind: 'user_own', user_kind_why: 'It is his bed' } as never, `task:${writer}`, source as never) : undefined
+        if (other) expect(await markThreadDecision(writer, other.id, id, 'certain')).toBe(true)
+        await writtenByTurn(opTurn(source as never, 'thread_update', 'op-bed-2'), () => store.patchThread(holder, T, { reply: 'It is two feet deep.', state: 'answered' } as never, `task:${writer}`, source as never))
+        const writes: string[] = [], seen = (e: { data?: unknown }) => { writes.push(String((e.data as { threadId?: string } | undefined)?.threadId)) }
+        bus.subscribe('one-id-test', seen as never, { global: true } as never)
+        const report = { state: 'needs', ask_id: id, ask, ask_thread: T, ask_kind: 'choice', ask_options: [{ label: 'Dig' }, { label: 'Leave it' }], ask_own: { kind: 'user_own', why: 'It is his bed' } }
+        if (other) await store.fileThreadMessage(writer, { text: 'Dig', via: 'follow-up', at: new Date().toISOString(), threadId: other.id } as never)
+        if (other) await store.patchThread(writer, other.id, { state: 'answered', reply: 'Dug.' } as never, `task:${writer}`, source as never)
+        writes.length = 0
+        const on = await askOnTurnReply({ taskId: writer, sid: source.sid, report: report as never, turn: { since, endedMs: Date.now() } as never, scope: undefined })
+        bus.unsubscribe('one-id-test')
+        expect(on).toBe(T)
+        const t = await now(), asking = (t.messages.flatMap((m) => (m as unknown as { replies?: Array<{ kind: string; askId?: string }> }).replies ?? [])).filter((r) => r.kind === 'ask')
+        expect(t.askId).toMatch(/^ask-/)
+        expect(t.askId === id).toBe(!had)
+        expect(asking.map((r) => r.askId)).toEqual([t.askId])
+        expect(writes.filter((x) => x === T)).toHaveLength(1)
       })
 
       it.each([['after a line that has its answer', 'Yes, by the wall.'], ['after a line that waits', undefined]] as const)('decision, %s', async (_what, said) => {

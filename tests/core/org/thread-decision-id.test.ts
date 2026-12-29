@@ -184,7 +184,8 @@ for (const [name, onDb] of [['JSON files', false], ['threads_sqlite', true]] as 
 describe('the rule sits in the one write of a threads file (N1: no writer goes around it)', () => {
   it('mutateThreads runs keepThreadDecisions on every write, before the pop-up stamp', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'src/core/org/threads-store.ts'), 'utf8')
-    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, keepThreadDecisions\(cur, res\.file\)\);[\s\S]*?stampAskIds\(cur, file\)/)
+    // Only the id a write gives its own decision (underItsId) is named after it: the card may have had that very id before.
+    expect(src).toMatch(/async function mutateThreads[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);[\s\S]*?giveOwnCardsDecisions\(cur, underItsId\(cur, keepThreadDecisions\(cur, res\.file\), opts\.decision\)\);[\s\S]*?stampAskIds\(cur, file\)/)
     // Every function of the store that writes goes through it (no other updateJsonFile or db write), but
     // rewriteThreads: the stored shape changed by hand and taken back, where nothing was said to him.
     const bodies = src.split(/^(?=(?:export )?(?:async )?function )/m).filter((f) => /updateJsonFile<|dbMutateThreads\(|dbRewriteNode\(/.test(f))

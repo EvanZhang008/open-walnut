@@ -126,6 +126,7 @@ export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' 
   'thread-message-numbers.ts#carryFirstPosts': { how: 'view', why: 'the task\'s own question standing on the kept card by its place, read as the ask it is; and a merged first post, a reply, keeps its question\'s id' },
   'thread-merge-way.ts#heldAsTaskAsk': { how: 'clears', why: 'a needs held as the task\'s ask holds no id of its own' },
   'threads-store.ts#patchThread': { how: 'certain', why: 'askOwner: the caller named the task (ask_owner); or taken off' },
+  'threads-store.ts#underItsId': { how: 'certain', why: 'the id its caller gives with the write that puts the question up (ask-on-reply.ts askOnTurnReply): the report\'s own, or a new one when another card had that (card-decision.ts hadByAnother)' },
   'thread-supersede.ts#askElsewhere': { how: 'clears', why: 'a superseded card points at no task\'s ask' },
   'thread-return.ts#endedReportAsk': { how: 'certain', why: 'he wrote back on a card that showed its task\'s own question: the card keeps that question\'s id, the one it showed him, so it is known which decision his words ended' },
 };

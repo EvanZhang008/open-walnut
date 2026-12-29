@@ -12,7 +12,7 @@
  */
 import type { StatusReport } from '../user-status.js';
 import { log } from '../../logging/index.js';
-import { reportAskOf, markThreadDecision, taskAskWords } from './thread-report-ask.js';
+import { reportAskOf, taskAskWords } from './thread-report-ask.js';
 import { byOp } from './ask-beside-reply.js';
 import { mintAskId } from '../ask-decision.js';
 import { hadByAnother, needsThreadOf } from './card-decision.js';
@@ -77,13 +77,14 @@ export async function askOnTurnReply(x: { taskId: string; sid: string; report: S
     const t = file.threads.find((y) => y.id === id);
     // He answered there while the report was being made: placed as before, where his words are read as the answer.
     if (!t || x.lines?.some((l) => l.id === t.id) || !replyAskedOn(t, turn)) return null;
+    // The report keeps the id of a question it asked before in these words: one another card had is that card's, unless the session named it.
+    const minted = mintAskId();
+    let decision = ask.id;
     await store.patchThread(taskId, t.id, {
       state: 'needs', ask: ask.ask, user_kind: own.kind, user_kind_why: own.why,
       ...(report.ask_options?.length ? { options: report.ask_options.map((o) => ({ label: o.label, ...(o.detail ? { detail: o.detail } : {}), ...(o.recommended ? { recommended: true } : {}) })) } : {}),
-    }, `task:${taskId}`, undefined, { author: true, openOnly: true, reportOf: turn.endedMs, reader: x.sid });
-    // The report keeps the id of a question it asked before in these words: one another card had is that card's, unless the session named it.
-    const decision = !report.ask_said && hadByAnother(file.threads, ask.id, t.id) ? mintAskId() : ask.id;
-    await markThreadDecision(taskId, t.id, decision, 'certain');
+    }, `task:${taskId}`, undefined, { author: true, openOnly: true, reportOf: turn.endedMs, reader: x.sid,
+      decision: (cur) => { decision = !report.ask_said && hadByAnother(cur.threads, ask.id, t.id) ? minted : ask.id; return decision; } });
     const more = report.ask_more?.trim();
     if (more) {
       await store.writeThreadsFor(taskId, (cur) => {
