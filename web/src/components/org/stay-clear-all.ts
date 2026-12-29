@@ -40,11 +40,12 @@ const goes = (m: AckStays, staying: ReadonlySet<string>) => {
 };
 const but = (m: AckStays, staying: ReadonlySet<string>): AckStays => ({ ...m, stays: new Map([...m.stays].filter(([id]) => !staying.has(id))) });
 
-/** The cards on the page, but those of `stays`, with something he is done with standing open. */
+/** The cards on the page, but those of `stays` and those he is writing in, with something he is done with standing open. */
 function cardsOpen(stays: ReadonlyMap<string, unknown>): number {
   if (typeof document === 'undefined') return 0;
   const ids = [...document.querySelectorAll<HTMLElement>(`[${DONE_OPEN}], [${DONE_IN}]`)].flatMap((x) => x.closest<HTMLElement>(CLEAR_ROWS)?.dataset.threadId ?? []);
-  return new Set(ids.filter((id) => !stays.has(id))).size;
+  const more = new Set(ids.filter((id) => !stays.has(id)));
+  return more.size - cardsWithWords(more).size;
 }
 
 type SetModel = (f: (m: AckStays) => AckStays) => void;
@@ -121,7 +122,7 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     letGo(m, new Set([...m.stays.keys()].filter((id) => !now.has(id))), [w.from, w.row].find((el) => el?.isConnected), true);
   });
   // Beside them, the cards with something he is done with standing open.
-  const ready = useLeanCallback((): number => { const left = but(m, cardsWithWords(m.stays.keys())); return greyedCount(left) + cardsOpen(left.stays); }, [m]);
+  const ready = useLeanCallback((): number => greyedCount(but(m, cardsWithWords(m.stays.keys()))) + cardsOpen(m.stays), [m]);
   const undo = useLeanCallback((): void => {
     if (!cleared) return;
     waits.current = null;

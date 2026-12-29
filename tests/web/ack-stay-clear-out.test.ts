@@ -265,6 +265,27 @@ describe('the hook: Hide all while a write is out', () => {
     await act(async () => { list.clear!.run() })
     expect(list.greyed).toBe(NO_STAYS)
   })
+
+  it('a card he is writing in is not counted, whether his press of now greyed it or it was read before; one read before with no words is', async () => {
+    const card = (id: string, words: string) => {
+      const el = document.createElement('div')
+      el.setAttribute('data-testid', 'org-thread')
+      el.setAttribute('data-thread-id', id)
+      el.innerHTML = `<ol><li data-done-open="">Done with</li></ol><textarea>${words}</textarea>`
+      document.body.appendChild(el)
+    }
+    card(BEANS.id, '')
+    card(SHED.id, 'Plant it on Sunday')
+    card(PEAS.id, 'And the net after it')
+    card(HEDGE.id, '')
+    await draw()
+    await ack(BEANS.id)
+    await ack(SHED.id)
+    expect(list.all!.ready(), 'the greyed one and the one read before, neither with words of his').toBe(2)
+    await act(async () => { list.all!.run() })
+    expect(cardGreyed(list.greyed, SHED.id), 'the greyed card he writes in stays').toBe(true)
+    expect(list.all!.back!.n, 'and the press took no greyed one beside the one it counted').toBe(1)
+  })
 })
 
 describe('the focus after a clear', () => {
