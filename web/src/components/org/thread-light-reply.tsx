@@ -25,6 +25,7 @@ import { decisionOf, lockOf, type OpenDecision } from './card-field-target';
 import { asAsked } from './kept-question';
 import { sentNow, settle } from './sent-in-place';
 import { useSeenAtPress } from './stay-seen';
+import { useChoiceHeld } from './useAckStay';
 import { FollowUp } from './thread-card-answer';
 import { replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey } from './thread-box-draft';
@@ -85,7 +86,8 @@ const forKey = (draft: string): string => `${draft}:for`;
 const named = (asked: OpenDecision | null): string => (asked ? `${asked.id}\n${asked.ask}` : '');
 
 function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onOpen }: LightReplyProps) {
-  const root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks ? decisionOf(asAsked(t)) : null;
+  // One he answered stands as it asked him while the card holds his press: these words are no second answer to it (2026-12-29: they took his pick away).
+  const answered = useChoiceHeld(t.id), root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks && !answered ? decisionOf(asAsked(t)) : null;
   const drawn = () => ({ open: slot.slot.drawn.current ?? boxes.open }), seen = useSeenAtPress(t.id);
   const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawn()), card: seen(), drewTo: hadTo(t) }), lockOf(null));
   const sent = slot.sent.filter((s) => s.from === 'thread'), [, taller] = useReducer((n: number) => n + 1, 0);
