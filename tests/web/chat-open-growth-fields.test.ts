@@ -90,7 +90,7 @@ describe("an open's row says how its chat drew its older rows", () => {
     const rows = await untilCurrent(sids)
     for (const [i, row] of rows.entries()) {
       expect(row, `${sids[i]} was current`).toBeDefined()
-      expect(row, sids[i]).toMatchObject({ growthOwedRows: 360, growthSteps: 30, measurementVersion: 3 })
+      expect(row, sids[i]).toMatchObject({ growthOwedRows: 360, growthSteps: 15, measurementVersion: 3 })
       expect(ran.steps.filter((s) => s === sids[i]), 'steps the line ran for it').toHaveLength(row.growthSteps!)
       // The waits are inside the growth, and the growth inside the open.
       expect(row.growthWaitMs).toBeGreaterThan(0)
@@ -98,8 +98,8 @@ describe("an open's row says how its chat drew its older rows", () => {
       expect(row.growthMs).toBeLessThanOrEqual(row.currentMs!)
     }
     expect(rows.reduce((n, r) => n + r.growthSteps!, 0), 'all the steps of the page').toBe(ran.steps.length)
-    // Turn about: a chat's 29 waits after its first step hold the other two chats' steps.
-    expect(Math.min(...rows.map((r) => r.growthWaitMs!))).toBeGreaterThan(29 * 3)
+    // Turn about: a chat's 14 waits after its first step hold the other two chats' steps.
+    expect(Math.min(...rows.map((r) => r.growthWaitMs!))).toBeGreaterThan(14 * 3)
     await rig.setColumns([])
   }, TEST_MS)
 

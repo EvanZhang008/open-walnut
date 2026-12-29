@@ -725,9 +725,12 @@ const NEAR_BOTTOM_PX = 80;  // px from bottom to consider "at bottom"
 const FOLLOW_TRIM_MIN_SLACK = 40;
 /** What the render window draws when nobody asked for the rows (render-window.ts `growth`): a
  *  fresh view's first draw, as many rows as the server's first screen (HISTORY_OPEN_SCREEN_ROWS),
- *  then a step a frame up to the turn window, a dozen rows at a time. */
+ *  then a step a frame up to the turn window, two dozen rows at a time. Not fewer: whatever a step
+ *  brings, it lays the chat out and draws every fold already there once more. At a dozen, a talk of
+ *  long turns with no steps drew its last row later than when each turn waited in a shut fold for
+ *  its first row and came whole, forty rows at once (2026-12-28: 30 batches against 12). */
 const WINDOW_FIRST_ROWS = 40;
-const WINDOW_STEP_ROWS = 12;
+const WINDOW_STEP_ROWS = 24;
 /** A row that draws inside a run of rows (the rule the history parts merge tool calls by). */
 const isRunRow = (m: SessionHistoryMessage) => isToolOnlyMessage(m) || isThinkingOnlyMessage(m);
 /** The id of the newest row that has one. */
@@ -4121,9 +4124,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   useLayoutEffect(() => { if (windowGrowth > 0) noteGrowthDrawn(sessionId, containerRef.current); }, [sessionId, windowGrowth]);
   // The window owes rows above what it drew: the next step after this frame paints, so a key or
   // a click goes between steps, holding the reader's distance from the bottom (the restore above).
-  // A step is a transition, drawn in slices: the step that reaches a turn's own first row draws
-  // every answer of that turn at once (they fold under the rows above until it is there), 730 to
-  // 930 ms on a 4x slower Chromium as one task, 240 to 380 ms in its longest slice. Rows only ever
+  // A step is a transition, drawn in slices: one that drew every answer of a turn at once (they
+  // waited in a fold for the turn's first row, until 2026-12-27) took 730 to 930 ms on a 4x
+  // slower Chromium as one task, 240 to 380 ms in its longest slice. Rows only ever
   // open in it, so a step React sets aside and draws again loses nothing.
   // Not while the box scrolls (a person: a scroll written under it would land it wrong), nor while a
   // jump waits for its rows or is on its way, told by the jump itself: a scroll in the 100 ms after a
