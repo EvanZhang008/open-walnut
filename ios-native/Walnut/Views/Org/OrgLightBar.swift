@@ -4,6 +4,8 @@ import SwiftUI
 /// opens the list over the page (`OrgLightList`).
 struct OrgLightBar: View {
     let page: OrgLightPage
+    /// The threads he watches: one eye at the bar's end for them all.
+    let watched: [OrgThread]
     /// Closes the sheet the page is in; nil where the page has the chat's own bar.
     let onClose: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,15 +23,18 @@ struct OrgLightBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("task.threads.done")
-            }
+            } else if !watched.isEmpty { seat }
+            // Between two like seats the count stands in the middle, so it does not move as the eye comes.
             count.frame(maxWidth: .infinity)
-            if onClose != nil { Color.clear.frame(width: height, height: 1) }
+            if !watched.isEmpty { OrgLightWatchKey(look: page.look, watched: watched, side: height) } else if onClose != nil { seat }
         }
         .padding(.horizontal, 15.5)
         .padding(.top, onClose == nil ? 6 : 14)
         .padding(.bottom, 8)
         .background(OrgLightLook.page.ignoresSafeArea(edges: .top))
     }
+
+    private var seat: some View { Color.clear.frame(width: height, height: 1) }
 
     @ViewBuilder
     private var count: some View {
@@ -66,39 +71,50 @@ struct OrgLightOver<Head: View>: View {
     /// The chat's own box is under the page, and its glass begins over the page's end.
     let glass: Bool
     let onUndo: (String) -> Void
+    let watched: [OrgThread]
+    let onWatched: (OrgThread) -> Void
+    let onMoveWatched: (Int, Int) -> Void
     @ViewBuilder let head: (String) -> Head
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let look = page.look
+        let look = page.look, listed = look.listOpen || look.watchOpen
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 if shown, let id = look.pinned {
-                    heading(id).accessibilityHidden(look.listOpen || look.writing != nil)
+                    heading(id).accessibilityHidden(listed || look.writing != nil)
                 } else if let first {
                     // Hidden, not faint: a faint one is still there for a screen reader and for his finger.
                     heading(first).hidden()
                 }
                 Spacer(minLength: 0)
-                if shown, !look.listOpen { OrgLightFloatingKey(page: page, glass: glass, onUndo: onUndo) }
+                if shown, !listed { OrgLightFloatingKey(page: page, glass: glass, onUndo: onUndo) }
             }
             if look.writing != nil { Color.black.opacity(0.17).ignoresSafeArea(edges: .bottom).allowsHitTesting(false) }
-            if look.listOpen {
-                Button { look.listOpen = false } label: { Color.black.opacity(0.17).contentShape(Rectangle()) }
+            if listed {
+                Button { look.listOpen = false; look.watchOpen = false } label: { Color.black.opacity(0.17).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close the list")
                     .accessibilityIdentifier("org.threads.list.close")
                 // As tall as the page lets it be, a little off its bar and its end.
-                OrgLightList(page: page, height: max(160, look.height - 16)) { id in
-                    look.listOpen = false
-                    page.go(to: id)
+                Group {
+                    if look.watchOpen {
+                        OrgLightWatched(watched: watched, height: max(160, look.height - 16), onOpen: onWatched, onMove: onMoveWatched)
+                    } else {
+                        OrgLightList(page: page, height: max(160, look.height - 16)) { id in
+                            look.listOpen = false
+                            page.go(to: id)
+                        }
+                    }
                 }
                 .padding(.horizontal, 15.5)
                 .padding(.top, 4)
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: look.listOpen)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: listed)
+        // The last one taken off elsewhere: no empty list stays open.
+        .onChange(of: watched.isEmpty) { _, none in if none { look.watchOpen = false } }
     }
 
     private func heading(_ id: String) -> some View {

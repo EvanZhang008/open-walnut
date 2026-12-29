@@ -20,6 +20,11 @@ final class OrgThreadsStore {
     /// What every surface draws: the last read with his changes still on their way laid over it.
     /// nil until the first read answers.
     private(set) var threads: [OrgThread]?
+    /// The threads of tasks below that he watches, listed here now or not (`OrgLightWatchReads`).
+    private(set) var watchedBelow: [OrgThread] = []
+    @ObservationIgnored private var watchReads = 0
+    @ObservationIgnored private var watchWrites = 0
+    @ObservationIgnored private var noWatchedBelow = false
     /// The server's list as last read (plus the threads read by id), under his pending changes.
     @ObservationIgnored private var readThreads: [OrgThread]? { didSet { readThreads = OrgThreadHeld.offered(readThreads) } }
     /// His changes on their way, per thread, with the moment he made each (its stamp).
@@ -665,6 +670,32 @@ final class OrgThreadsStore {
                 if let kind, newest[kind] != mine { return nil }
             }
         }
+    }
+
+    /// The watched threads of tasks below, read again. An older server has no such list: asked once. An answer that was on its way
+    /// when he wrote, or when a newer read began, is not taken.
+    func loadWatchedBelow() async {
+        guard !noWatchedBelow, watchWrites == 0 else { return }
+        watchReads += 1
+        let mine = watchReads
+        do {
+            let read = try await WalnutAPI().orgThreadsWatched(taskId: taskId)
+            if mine == watchReads, read != watchedBelow { watchedBelow = read }
+        } catch APIError.server(404, _, _, _, _) { noWatchedBelow = true } catch {
+            AppLog.info("org", "watched threads below not read", ["taskId": taskId, "error": error.localizedDescription])
+        }
+    }
+
+    /// His write on one of those that this list does not hold: drawn at once, then as the server keeps it.
+    func editWatchedBelow(_ id: String, of owner: String, _ edit: OrgThreadEdit) async {
+        watchReads += 1
+        watchWrites += 1
+        watchedBelow = watchedBelow.map { $0.id == id ? OrgThreadModel.optimistic($0, .edit(edit), now: Date()) : $0 }
+        do { try await WalnutAPI().editOrgThread(taskId: owner, threadId: id, edit) } catch {
+            AppLog.warn("org", "watched thread below not changed", ["taskId": owner, "threadId": id, "error": error.localizedDescription])
+        }
+        watchWrites -= 1
+        await loadWatchedBelow()
     }
 
     /// One action on a thread: the card and the node's count change on the tap, the write goes,

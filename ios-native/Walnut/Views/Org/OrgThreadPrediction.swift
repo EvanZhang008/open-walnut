@@ -39,7 +39,7 @@ extension OrgThreadModel {
         // reads the phone's own rule until the next read brings the server's word again. A watch
         // or its place moves no card, so those keep it.
         switch change {
-        case .edit(.watch), .edit(.watchAt), .edit(.describe), .edit(.snoozeReply): break
+        case .edit(.watch), .edit(.watchAt), .edit(.watchSeen), .edit(.describe), .edit(.snoozeReply): break
         default:
             t.group = nil
             t.stands = nil
@@ -92,13 +92,19 @@ extension OrgThreadModel {
             if on {
                 // His watch keeps its place while the write is on its way (a re-read must not reorder the list).
                 if watch(t) == nil { t.watched = .init(at: at, by: "human") }
+                // One the task watched becomes his: what was written meanwhile is no news.
+                else if t.watched?.by != "human" { t.watched?.by = "human"; t.watched?.seenAt = at }
             } else {
                 t.watched = nil
                 t.pinned = nil
             }
         case .edit(.watchAt(let place)):
-            t.watched = .init(at: place, by: watch(t)?.by ?? "human")
+            var w = watch(t) ?? .init(at: place, by: "human")
+            w.at = place
+            t.watched = w
             t.pinned = nil
+        case .edit(.watchSeen):
+            t.watched?.seenAt = at
         case .edit(.describe(let words)):
             t.description = words
         case .edit(.reopen):

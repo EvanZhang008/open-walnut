@@ -78,7 +78,7 @@ extension OrgThreadCard {
     }
 
     func lightMenu(_ c: OrgLightCard) -> OrgLightMenu {
-        OrgLightMenu(thread: t, snoozed: snoozed, watched: watched, now: now, writes: canFollowUp && !closed && c.requests < 2 ? followUpKey : nil,
+        OrgLightMenu(thread: t, snoozed: snoozed, watched: c.over || closed ? nil : OrgThreadModel.hisWatch(t), now: now, writes: canFollowUp && !closed && c.requests < 2 ? followUpKey : nil,
                      clears: c.handled, onEdit: { onLight(.edit($0)) }, onWrite: { onLight(.write(nil)) }, onClear: { onLight(.clear) })
     }
 
@@ -171,7 +171,7 @@ struct OrgLightHeading: View {
     @Environment(\.orgLightFold) private var fold
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
             words.frame(maxWidth: .infinity, alignment: .leading)
             if let fold {
                 Button(action: fold) { Image(systemName: "chevron.up").font(.caption.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).walnutTouchTarget() }
@@ -179,9 +179,12 @@ struct OrgLightHeading: View {
                     .accessibilityLabel("Fold \(title)")
                     .accessibilityIdentifier("org.thread.fold")
             }
+            if let on = menu.watched { OrgLightEye(title: title, on: on) { menu.onEdit(.watch(!on)) } }
             if let draft = menu.writes { OrgLightThreadDraft(draft: draft, action: menu.onWrite) }
             menu
         }
+        // Each key's finger room ends half way to the next.
+        .walnutTouchRoom(.gaps(horizontal: 16))
     }
 
     @ViewBuilder
@@ -213,7 +216,8 @@ private struct OrgLightThreadDraft: View {
 struct OrgLightMenu: View {
     let thread: OrgThread
     let snoozed: Bool
-    let watched: Bool
+    /// He watches it (the eye by the title); nil: closed, so there is nothing to watch.
+    let watched: Bool?
     let now: Date
     /// The thread's own draft, where "Reply to thread" is here and not at the card's foot.
     var writes: String?
@@ -232,7 +236,6 @@ struct OrgLightMenu: View {
                     }
                     if snoozed { Button("Unsnooze") { onEdit(.snooze("")) } }
                 }
-                Button(watched ? "Stop watching" : "Watch", systemImage: watched ? "eye.slash" : "eye") { onEdit(.watch(!watched)) }.accessibilityIdentifier("org.thread.watch")
             }
             if clears { Button(OrgAckStay.hideAll, systemImage: "rectangle.compress.vertical", action: onClear).accessibilityIdentifier("org.thread.ackClear") }
         } label: { OrgLightDots() }

@@ -254,7 +254,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
     }
     struct Snoozed: Codable, Equatable { let until: String; let at: String }
     /// On his Watching list (additive, 2026-11-23): `at` is its place there, oldest first.
-    struct Watched: Codable, Equatable { let at: String; var by: String? = nil }
+    /// `newsAt`: something was written on it for him, `seenAt`: he opened it from the bar since (additive, 2026-12-29: the red dot, web ThreadWatchBar.tsx).
+    struct Watched: Codable, Equatable { var at: String; var by: String? = nil; var newsAt: String? = nil; var seenAt: String? = nil }
     /// A choice he taps while it waits on him (additive, 2026-11-20): the one shape of a choice
     /// (the server's core/ask-options.ts). A tap is his answer in words, the label.
     struct Option: Codable, Equatable, Identifiable { let id: String; let label: String; var detail: String? = nil; var recommended: Bool? = nil }
@@ -600,6 +601,8 @@ enum OrgThreadEdit: Equatable {
     case watch(Bool)
     /// Its place on the Watching list (an ISO time; oldest first).
     case watchAt(String)
+    /// He opened it from the list of what he watches: its red dot goes.
+    case watchSeen
     /// Its Description, in his words.
     case describe(String)
     /// He read the answer under his message `id` (experiment threads_reply_is_card): its whole
@@ -623,6 +626,7 @@ enum OrgThreadEdit: Equatable {
         case .acknowledge, .reopen, .snooze: return "place"
         case .watch: return "watch"
         case .watchAt: return "watch_at"
+        case .watchSeen: return "watch_seen"
         case .describe: return "description"
         case .ackAnswer, .ackHeld, .ackAnswers, .unack, .snoozeReply: return nil
         }
@@ -632,7 +636,7 @@ enum OrgThreadEdit: Equatable {
     var onlyReads: Bool {
         switch self {
         case .acknowledge, .ackAnswer, .ackHeld, .ackAnswers: return true
-        case .reopen, .snooze, .snoozeReply, .watch, .watchAt, .describe, .unack: return false
+        case .reopen, .snooze, .snoozeReply, .watch, .watchAt, .watchSeen, .describe, .unack: return false
         }
     }
 
@@ -652,6 +656,7 @@ enum OrgThreadEdit: Equatable {
         // `pin` too: a Mac on the build before the watch reads only that name.
         case .watch(let on): return ["watch": AnyEncodable(on), "pin": AnyEncodable(on)]
         case .watchAt(let at): return ["watch_at": AnyEncodable(at)]
+        case .watchSeen: return ["watch_seen": AnyEncodable(true)]
         case .describe(let words): return ["description": AnyEncodable(words)]
         case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
         case .ackHeld(let id, let at): return Self.ackAnswersBody([OrgThreadAckSeen(id: id, at: at)])
@@ -821,6 +826,12 @@ extension WalnutAPI {
         }
         return OrgThreadsRead(threads: openOnes + closed.threads.filter { $0.closed != nil }.prefix(closedLimit),
                               shownCount: open.shown_count, closedCount: open.closed_count)
+    }
+
+    /// The open threads of tasks below this one that he watches, listed above it now or not (`GET /tasks/:id/threads-watched`, additive 2026-12-29).
+    func orgThreadsWatched(taskId: String) async throws -> [OrgThread] {
+        let reply: OrgThreadsReply = try await get("/tasks/\(escape(taskId))/threads-watched")
+        return reply.threads
     }
 
     /// One thread whole (`GET /tasks/:id/threads/:thread`): its Conversation after a cut list read.

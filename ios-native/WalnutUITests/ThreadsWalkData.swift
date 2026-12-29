@@ -83,6 +83,15 @@ final class WalkData: @unchecked Sendable {
     private var threadsOn: Bool
     /// The threads he pressed Watch on.
     private var watches: [String] = []
+    /// What he watches now, by card (`watched`), and the news on one of them, as the server marks it.
+    private var eyes: [String: [String: String]] = [:]
+    func newsOnWatched(_ id: String, _ latest: String) {
+        locked {
+            guard let c = cards.firstIndex(where: { $0.id == id }) else { return }
+            cards[c].latest = latest
+            eyes[id]?["newsAt"] = Self.iso(0)
+        }
+    }
     var watched: [String] { locked { watches } }
 
     /// `snoozed`: one card is all there is, its reply put aside for three hours.
@@ -316,6 +325,7 @@ final class WalkData: @unchecked Sendable {
                 return one
             }
         }
+        if let eye = eyes[c.id] { t["watched"] = eye }
         if let at = c.doneAt { t["doneAt"] = at }
         if let at = c.closed { t["closed"] = ["how": "acked", "at": at, "by": "human"] }
         return t
@@ -372,7 +382,9 @@ final class WalkData: @unchecked Sendable {
             for one in (json["snooze_replies"] as? [[String: Any]]) ?? [] {
                 each(c, { _, r in r.id == one["id"] as? String }) { $0.snoozed = one["for"] as? String }
             }
-            if json["watch"] as? Bool == true { watches.append(id) }
+            if json["watch"] as? Bool == true { watches.append(id); eyes[id] = ["at": Self.iso(0), "by": "human"] }
+            if json["watch"] as? Bool == false { eyes[id] = nil }
+            if json["watch_seen"] as? Bool == true { eyes[id]?["seenAt"] = Self.iso(0) }
             // The card's own key reads all it draws; any other write (the card's snooze, a watch) changes nothing here.
             let whole = json["close"] as? String == "acked", now = Self.iso(0)
             guard whole || !names.isEmpty else { return true }
@@ -487,6 +499,8 @@ final class WalkData: @unchecked Sendable {
                 return (200, ChatPlaceFixtureServer.sessionDetail(Self.sessionID, task: Self.taskID, title: "Weekend projects"))
             case ("GET", "\(task)/threads"):
                 return (200, data.list(closed: target.contains("closed=1")))
+            case ("GET", "\(task)/threads-watched"):
+                return (200, ["threads": [] as [Any]] as [String: Any])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
                 data.send(json)
                 return (200, ["messageId": json["messageId"] as? String ?? "m-walk"])

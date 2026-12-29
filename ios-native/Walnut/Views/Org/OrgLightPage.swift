@@ -53,7 +53,9 @@ final class OrgLightPage {
         fileprivate(set) var arrived: String?
         /// The drafts whose words did not go after he had closed the sheet they were sent from.
         fileprivate(set) var unsent: Set<String> = []
-        var listOpen = false
+        var listOpen = false { didSet { if listOpen { watchOpen = false } } }
+        /// The list of what he watches, over the page (`OrgLightWatched`): one of the two at a time.
+        var watchOpen = false { didSet { if watchOpen { listOpen = false } } }
         var writing: OrgLightWriting?
     }
     let look = Look()
@@ -296,6 +298,7 @@ final class OrgLightPage {
     func touched() {
         his = true
         if look.listOpen { look.listOpen = false }
+        if look.watchOpen { look.watchOpen = false }
     }
 
     func next() { if let id = OrgLight.after(look.present, in: replies) { go(to: id) } }

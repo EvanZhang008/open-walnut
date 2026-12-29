@@ -268,10 +268,12 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertFalse(el("org.threads.go").exists, "a key to keys that are all in sight")
         // The three dots beside that heading are that card's.
         try tap(XCTUnwrap(dots(), "no three dots beside the heading"))
-        let watch = app.buttons["Watch"].firstMatch
-        XCTAssertTrue(watch.waitForExistence(timeout: 5), "no Watch on the card")
-        watch.tap()
-        XCTAssertTrue(pollUntil(timeout: 10) { data.watched == [D.bike] }, "the heading's three dots watch \(data.watched)")
+        XCTAssertTrue(app.buttons["In 1 hour"].firstMatch.waitForExistence(timeout: 5), "the three dots opened nothing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        rest(1)
+        // The eye beside it is that card's too.
+        try tap(XCTUnwrap(eye(), "no eye beside the heading"))
+        XCTAssertTrue(pollUntil(timeout: 10) { data.watched == [D.bike] }, "the heading's eye watches \(data.watched)")
         rest(1)
         goes(to: "Which top should I order for the kitchen counter?")
         let had = count, before = reads()
@@ -302,7 +304,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
         rest(3)
         try tap(XCTUnwrap(topmost(["org.thread.more"]), "no three dots on the card"))
-        for item in ["Watch", "In 1 hour"] { XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] %@", item)).firstMatch.waitForExistence(timeout: 5), "the card cannot: \(item)") }
+        XCTAssertTrue(app.buttons["In 1 hour"].firstMatch.waitForExistence(timeout: 5), "the card cannot be put aside")
         shot("91-three-dots-of-a-card")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         rest(1)
@@ -332,6 +334,54 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         fold.tap()
         rest(1)
         XCTAssertEqual(el("org.thread.row").frame.minY, was, accuracy: 2, "folded, the row is not where it was")
+    }
+
+    /// The eye beside a card's title puts the thread in the bar's list; news lights the bar's eye; a row opens the whole card and the dot goes.
+    func testTheEyeWatchesAndTheBarTakesHimToWhatIsNew() throws {
+        let data = WalkData(light: true)
+        try launch(data)
+        XCTAssertTrue(el("org.threads.count").waitForExistence(timeout: 30), "the page did not open")
+        rest(3)
+        XCTAssertFalse(el("org.threads.watched").exists, "an eye in the bar with nothing watched")
+        goes(to: D.boatTitle)
+        let was = reads(), stood = el("org.threads.count").frame
+        try tap(XCTUnwrap(eye(), "no eye by the title"))
+        let bar = el("org.threads.watched")
+        XCTAssertTrue(bar.waitForExistence(timeout: 8), "the bar has no eye for what he watches")
+        XCTAssertEqual(data.watched, [D.boat], "the eye of another card")
+        XCTAssertEqual(bar.label, "1 watched")
+        same(was, reads(), "watched")
+        XCTAssertEqual(el("org.threads.count").frame.midX, stood.midX, accuracy: 1, "the count moved for the eye")
+        shot("94-watched")
+        // Written on it for him: the dot, and nothing moves.
+        data.newsOnWatched(D.boat, "The oars are in the shed")
+        var told = Date.distantPast
+        XCTAssertTrue(pollUntil(timeout: 20) {
+            if Date().timeIntervalSince(told) > 3 {
+                _ = self.fixture?.publishEvent("threads-changed", data: ["task_id": D.taskID])
+                told = Date()
+            }
+            return bar.label == "1 watched, new"
+        }, "news did not light the eye")
+        shot("95-news")
+        goes(to: D.bikeTitle)
+        bar.tap()
+        let row = el("org.threads.watched.row")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no list of what he watches")
+        XCTAssertEqual(row.value as? String, "New")
+        shot("96-the-watched-list")
+        row.tap()
+        XCTAssertTrue(el("org.threads.watched.list").waitForNonExistence(timeout: 5), "the list stayed")
+        XCTAssertTrue(pollUntil(timeout: 10) { bar.label == "1 watched" }, "opened, its dot is still lit")
+        rest(1.5)
+        headed("Boat trip in June", "opened from the list")
+        shot("97-its-card")
+    }
+
+    /// The eye in the pinned heading, which stands above the band `topmost` reads.
+    private func eye() -> XCUIElementSnapshot? {
+        guard let root = try? app.snapshot(), let bar = root.first(id: "org.threads.count")?.frame.maxY else { return nil }
+        return root.allNodes.filter { $0.identifier == "org.thread.watch" && $0.frame.midY > bar }.min { $0.frame.minY < $1.frame.minY }
     }
 
     // MARK: - Steps

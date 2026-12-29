@@ -90,6 +90,8 @@ struct OrgLightCard: Equatable {
     var ack: State? = nil
     /// The approvals its work waits on, over its replies.
     var approvals: [Approval] = []
+    /// The thread is closed, though the page draws the card as it stood at his press: nothing to watch.
+    var over = false
     /// The boxes it was made of, for what the card's older parts ask of them.
     var boxes: OrgThreadBoxes.Boxes? = nil
 

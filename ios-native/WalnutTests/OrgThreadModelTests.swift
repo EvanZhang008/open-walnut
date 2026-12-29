@@ -208,6 +208,22 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertNil(OrgThreadModel.watchPlace(list, from: 1, to: 1, now: Self.now))
     }
 
+    /// The red dot of a watched thread (server thread-watch-news.ts): news since he last opened it there.
+    func testNewsOnAWatchedThreadLightsUntilHeOpensIt() throws {
+        let w = { (more: String) in try self.t("w", state: "working", extra: #","watched":{"at":"2026-11-04T08:00:00Z","by":"human"\#(more)}"#) }
+        XCTAssertFalse(OrgThreadModel.watchNews(try w("")))
+        var below = try self.t("b", state: "working", extra: #","owner":{"task_id":"kid"},"watched":{"at":"2026-11-04T08:00:00Z","by":"task:kid"}"#)
+        XCTAssertFalse(OrgThreadModel.hisWatch(below), "a task's own watch is not his")
+        below.watched?.by = "human"
+        XCTAssertTrue(OrgThreadModel.hisWatch(below))
+        let lit = try w(#","newsAt":"2026-11-04T09:00:00.000Z","seenAt":"2026-11-04T08:30:00.000Z""#)
+        XCTAssertTrue(OrgThreadModel.watchNews(lit))
+        let moved = OrgThreadModel.optimistic(lit, .edit(.watchAt("2026-11-04T07:00:00.000Z")), now: Self.now)
+        XCTAssertTrue(OrgThreadModel.watchNews(moved), "a new place keeps its dot")
+        XCTAssertFalse(OrgThreadModel.watchNews(OrgThreadModel.optimistic(lit, .edit(.watchSeen), now: Self.now)))
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: JSONEncoder().encode(OrgThreadEdit.watchSeen.body)) as? [String: Bool], ["watch_seen": true])
+    }
+
     func testAThreadTheNodeOpenedLeadsWithItsPost() throws {
         let opened = try t("o", state: "needs", extra: #","opener":{"text":"A mail needs you","at":"2026-11-04T09:00:00Z","from":"mail","ref":"Invoice"}"#)
         let x = OrgThreadModel.exchanges(opened)
@@ -295,6 +311,7 @@ final class OrgThreadModelTests: XCTestCase {
         // His own Acknowledge says nothing: the card just goes. Every other action still says where.
         XCTAssertFalse(OrgThreadModel.tellsWhereItWent(after: .acknowledge))
         XCTAssertTrue(OrgThreadModel.tellsWhereItWent(after: .reopen))
+        for edit in [OrgThreadEdit.watch(true), .watchAt("2026-11-04T08:00:00Z"), .watchSeen] { XCTAssertFalse(OrgThreadModel.tellsWhereItWent(after: edit), "a watch moves no card") }
         XCTAssertTrue(OrgThreadModel.tellsWhereItWent(after: .snooze("")))
     }
 

@@ -158,6 +158,12 @@ enum OrgThreadModel {
     /// Its watch, the older `pinned` of an older server read as one.
     static func watch(_ t: OrgThread) -> OrgThread.Watched? { t.watched ?? t.pinned }
 
+    /// He watches it: one a task below watches for itself is no watch of his (the web's barThreads).
+    static func hisWatch(_ t: OrgThread) -> Bool { watchedNow(t) && (t.owner == nil || watch(t)?.by == "human") }
+
+    /// Written on for him since he last opened it from what he watches (server thread-watch-news.ts hasWatchNews): its red dot.
+    static func watchNews(_ t: OrgThread) -> Bool { watchedNow(t) && (watch(t)?.newsAt ?? "") > (watch(t)?.seenAt ?? "") }
+
     /// The Watching list (server thread-view.ts watchingOf): oldest watch first.
     static func watching(_ threads: [OrgThread]) -> [OrgThread] {
         threads.filter(watchedNow).sorted { a, b in
@@ -456,7 +462,7 @@ enum OrgThreadModel {
     /// "Acknowledge all" is the card's own Acknowledge too: nothing said.
     static func tellsWhereItWent(after edit: OrgThreadEdit) -> Bool {
         switch edit {
-        case .acknowledge, .ackAnswers, .describe: return false
+        case .acknowledge, .ackAnswers, .describe, .watch, .watchAt, .watchSeen: return false
         default: return true
         }
     }

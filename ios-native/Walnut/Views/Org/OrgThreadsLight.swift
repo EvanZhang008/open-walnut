@@ -15,8 +15,11 @@ extension OrgThreadsView {
                                      chose: ackStays.choseWord(t.id, box: true) ?? ackStays.choseWord(t.id))
         let sent = store.sent(on: t), t = OrgThreadSent.drawn(t, sent)
         let asks = t.closed == nil ? (drawn.approvals[t.id] ?? []).map { OrgLightCard.Approval(id: $0.id, name: $0.lead.text) } : []
-        return lightPage.card(t, reads: OrgThreadReads(thread: t, shared: shared, now: now), sent: sent, stay: stay, approvals: asks, canReply: sessionId != nil,
-                              live: s == nil ? nil : store.threads?.first { $0.id == t.id }, drafts: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), byReply: ServerClientSettings.shared.acksByReply, drawn: drawnOpen)
+        let live = s == nil ? nil : store.threads?.first { $0.id == t.id }
+        var c = lightPage.card(t, reads: OrgThreadReads(thread: t, shared: shared, now: now), sent: sent, stay: stay, approvals: asks, canReply: sessionId != nil,
+                              live: live, drafts: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), byReply: ServerClientSettings.shared.acksByReply, drawn: drawnOpen)
+        c.over = (live ?? t).closed != nil
+        return c
     }
 
     /// The page's cards: the open part (what is for him, and what waits for him among the threads not placed yet, in this visit's
@@ -53,7 +56,6 @@ extension OrgThreadsView {
             lightGroup(f.rawValue, f.group.label(doneKinds), f.threads(in: sections), count: f == .archived ? archivedTotal(sections) : nil,
                        identifier: "org.threads.fold.\(f.rawValue)", shared: shared, now: now, parents: parents, stand: cards.rows)
         }
-        lightGroup(OrgThreadGroupFolds.watching, "Watching", sections.watching, identifier: "org.threads.group.watching", shared: shared, now: now, parents: parents, copies: true)
         lightGroup(OrgThreadGroupFolds.triage, OrgThreadTriage.label, sections.triage.filter { !here.contains($0.id) }, sends: pending.reversed(),
                    identifier: "org.threads.group.triage", shared: shared, now: now, parents: parents, stand: cards.rows)
         Color.clear.frame(height: 0)
@@ -74,8 +76,7 @@ extension OrgThreadsView {
     /// the group folded or not.
     @ViewBuilder
     private func lightGroup(_ id: String, _ label: String, _ list: [OrgThread], count: Int? = nil, sends: [ThreadsOnlySend] = [], identifier: String,
-                            shared: Set<String>, now: Date, parents: [String: OrgThreadLayers.Parent], stand: [String: OrgLightCard] = [:],
-                            copies: Bool = false) -> some View {
+                            shared: Set<String>, now: Date, parents: [String: OrgThreadLayers.Parent], stand: [String: OrgLightCard] = [:]) -> some View {
         let open = foldBinding(id), n = (count ?? list.count) + sends.count
         if n > 0 {
             VStack(alignment: .leading, spacing: 0) {
@@ -92,8 +93,8 @@ extension OrgThreadsView {
                             .padding(.top, 8)
                     }
                 }
-                ForEach(Array(list.enumerated()).filter { open.wrappedValue || stand[$0.element.id] != nil }, id: \.element.id) { i, t in
-                    let key = copies ? "\(id)|\(t.id)" : t.id, his = stay.card(key), stands = stand[t.id]
+                ForEach(list.filter { open.wrappedValue || stand[$0.id] != nil }) { t in
+                    let his = stay.card(t.id), stands = stand[t.id]
                     let shown = stands != nil || his.opened ?? (t.id == focusThreadId)
                     // The card takes its row's place, so its title and its line stand once; the key by its title gives the row back.
                     if !shown {
@@ -101,21 +102,15 @@ extension OrgThreadsView {
                             feed.hold(head: id)
                             his.opened = true
                         }
-                        .contextMenu {
-                            if copies, i > 0 { Button("Move up") { move(list, from: i, to: i - 1) } }
-                            if copies, i < list.count - 1 { Button("Move down") { move(list, from: i, to: i + 1) } }
-                        }
-                        .id(copies ? "\(id)-\(t.id)" : "row-\(t.id)")
+                        .id("row-\(t.id)")
                     }
                     if shown {
-                        card(t, shared: shared, now: now, snoozed: OrgThreadModel.snoozedNow(t, now: now), parent: parents[t.id], feedKey: copies ? key : nil,
+                        card(t, shared: shared, now: now, snoozed: OrgThreadModel.snoozedNow(t, now: now), parent: parents[t.id],
                              light: stands ?? lightCard(t, shared: shared, now: now))
-                            // The page follows the card itself, never its copy.
-                            .environment(\.orgLightPage, copies ? nil : lightPage)
-                            .environment(\.orgLightFold, foldBack(key, in: id, stands: stands != nil))
-                            .onAppear { if !copies { lightPage.opens(t.id, true) } }
-                            .onDisappear { if !copies { lightPage.opens(t.id, false) } }
-                            .id(copies ? "\(id)-card-\(t.id)" : t.id)
+                            .environment(\.orgLightFold, foldBack(t.id, in: id, stands: stands != nil))
+                            .onAppear { lightPage.opens(t.id, true) }
+                            .onDisappear { lightPage.opens(t.id, false) }
+                            .id(t.id)
                             .padding(.bottom, 8)
                     }
                 }
@@ -131,13 +126,15 @@ extension OrgThreadsView {
     @ViewBuilder
     func lightFrame(_ list: some View, shown: Bool, all: [OrgThread], now: Date) -> some View {
         if lightOn {
+            let watched = lightWatched()
             list
                 .background(OrgLightLook.page)
                 .overlay {
-                    OrgLightOver(page: lightPage, first: lightPage.order.first, shown: shown, glass: onClose == nil && ComposerCard.glass, onUndo: lightUndo) { id in
+                    OrgLightOver(page: lightPage, first: lightPage.order.first, shown: shown, glass: onClose == nil && ComposerCard.glass, onUndo: lightUndo,
+                                 watched: watched, onWatched: openWatched, onMoveWatched: { moveWatched(watched, from: $0, to: $1) }) { id in
                         if let t = all.first(where: { $0.id == id }), let c = lightPage.card(id) {
                             OrgLightHeading(title: t.title, done: !c.waits,
-                                            menu: OrgLightMenu(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), watched: OrgThreadModel.watchedNow(t), now: now,
+                                            menu: OrgLightMenu(thread: t, snoozed: OrgThreadModel.snoozedNow(t, now: now), watched: store.threads?.first { $0.id == id }?.closed == nil && t.closed == nil ? OrgThreadModel.hisWatch(t) : nil, now: now,
                                                                writes: sessionId != nil && t.closed == nil && c.requests < 2 ? OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: id) : nil,
                                                                clears: c.handled, onEdit: { lightAct(t, .edit($0)) },
                                                                onWrite: { lightAct(t, .write(nil)) }, onClear: { lightAct(t, .clear) }),
@@ -145,7 +142,8 @@ extension OrgThreadsView {
                         }
                     }
                 }
-                .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, onClose: onClose) }
+                .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose) }
+                .modifier(OrgLightWatchReads(store: store))
                 .modifier(OrgLightWriteSheet(page: lightPage, scope: .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host),
                                              onSend: lightSend))
         } else {

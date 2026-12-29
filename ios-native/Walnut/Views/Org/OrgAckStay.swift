@@ -460,6 +460,9 @@ enum OrgAckStay {
                     // Its Description is no part of what he pressed: the words it has now.
                     var row = s.row
                     row.description = t.description
+                    // Nor is his watch of it, and the news on it.
+                    row.watched = t.watched
+                    row.pinned = t.pinned
                     return row
                 }
                 if s.boxes.isEmpty { return t }

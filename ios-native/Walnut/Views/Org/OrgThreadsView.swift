@@ -43,7 +43,7 @@ struct OrgThreadsView: View {
     /// That request has not brought its card into view yet.
     var owesFocus: Bool { OrgThreadRevealModel.owes(activeFocus, revealedAt: revealedAt.wrappedValue) }
     /// A card's parent line was tapped: the parent's card comes into view as a push brings one.
-    @State private var ownFocus: OrgThreadFocus?
+    @State var ownFocus: OrgThreadFocus?
     /// Taps on each card's parent line, by thread and parent id: where its next tap goes (`OrgThreadLayers.target`).
     @State private var parentClicks: [String: Int] = [:]
     /// The newer of the page's request (a push, a link) and a parent line's tap.
