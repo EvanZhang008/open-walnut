@@ -163,9 +163,11 @@ describe('an app that starts fresh in a focus space', () => {
       activate: () => (descriptor.id === 'fresh' && !stopped ? { dispose: () => new Promise<void>((r) => { stopped = r }) } : undefined),
     }))
     await initWebPlugins()
+    const before = getWebPluginRuntimeSnapshot().version
     go(inSpace())
-    await vi.waitFor(() => expect(isLoaded('fresh')).toBe(false))
-    await new Promise((r) => setTimeout(r, 60))
+    // The move says it began, then that it ended: it gave up waiting for the old one to stop.
+    await vi.waitFor(() => expect(getWebPluginRuntimeSnapshot().version).toBeGreaterThanOrEqual(before + 2))
+    expect(isLoaded('fresh')).toBe(false)
     expect(getWebPluginRuntimeSnapshot().loading).toBe(true)
     stopped()
     await vi.waitFor(() => expect(isLoaded('fresh')).toBe(true))
