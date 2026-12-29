@@ -155,6 +155,12 @@ describe('his word is judged per decision', () => {
     expect(takenAskHeld(taskOf(two), [...leftNeeds(), again({})], A)).toBeNull()
   })
 
+  it('two cards ask A\'s words, the first as another decision, the second under no certain id: the second carries A', () => {
+    const asks = { state: 'needs', messages: [] } as Partial<OrgThread>
+    const twins = [...leftNeeds(), again(asks), { ...noId(asks), id: 'th-1eek5010' }]
+    expect(takenAskHeld(taskOf(two), twins, A)).toBe('carried')
+    expect(takenAskHeld(taskOf(two), twins.slice(0, -1), A)).toBeNull()
+  })
   it('A\'s card stopped asking unanswered and one new card that holds no certain id asks A in the same words: it carries A while it asks, and his answer there settles A', () => {
     const again = noId, asks = again({ state: 'needs', messages: [] })
     expect(takenAskHeld(taskOf(two), [...leftNeeds(), asks], A)).toBe('carried')

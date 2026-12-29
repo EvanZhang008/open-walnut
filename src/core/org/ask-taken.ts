@@ -76,10 +76,14 @@ export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThr
   return id ? threads.find((t) => t.id === id && t.id !== card.id) : undefined;
 }
 
-/** One of `threads` asks him the taken question: by its decision id where both have one, the same words under another id being another decision; else in exactly its words with its choices (needsThreadOf). */
+/** One of `threads`, whichever, asks him the taken question: by its decision id where both have one, the same words under another id being another decision; else in exactly its words with its choices (needsThreadOf). */
 function carriesTaken(threads: readonly OrgThread[], taken: AskTaken): boolean {
-  const on = decisionOn(threads, takenWords(taken));
-  return !!on && !holdsOther(on.as, taken.ask.ask_id);
+  const words = takenWords(taken);
+  for (let rest = threads; ;) {
+    const on = decisionOn(rest, words);
+    if (!on || !holdsOther(on.as, taken.ask.ask_id)) return !!on;
+    rest = rest.filter((t) => t !== on.card);
+  }
 }
 /** The card holds a decision for certain, and it is not `id`. */
 const holdsOther = (t: OrgThread, id: string | undefined): boolean => isDecisionId(id) && isDecisionId(shownAskId(t)) && !holdsDecisionId(t, id);
