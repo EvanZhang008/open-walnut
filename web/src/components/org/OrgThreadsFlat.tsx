@@ -6,7 +6,7 @@
  * With every group folding (experiment threads_fold_by_state) his open cards lead, Watching follows
  * them folded, and Pending triage is last, below the rest (thread-group-folds.ts FOLD_ORDER).
  */
-import type { ReactNode } from 'react';
+import type { ReactNode, RefCallback } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -18,7 +18,9 @@ import type { FeedHold } from './useFeedHold';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { restWords } from './time-for-him';
 
-export function OrgThreadsFlat({ folds, inTime = false, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
+export function OrgThreadsFlat({ emptyLine, folds, inTime = false, name, card, feed, watching, triage, open, hidden, snoozed, closed, empty, waitingHidden, waitingBelow }: {
+  /** The empty line's ref (useThreadsEmptyMark): the pane narrows to it. */
+  emptyLine?: RefCallback<HTMLElement>;
   folds: ThreadListFolds;
   /** The Time view: `hidden` is what is not for him (time-for-him.ts). */
   inTime?: boolean;
@@ -45,7 +47,7 @@ export function OrgThreadsFlat({ folds, inTime = false, name, card, feed, watchi
     {!foldsOn && watching}
     {empty && (hidden.length || snoozed.length
       ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={inTime ? 'Each one below comes back here when there is news.' : `${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
-      : <ThreadsEmpty />)}
+      : <ThreadsEmpty line={emptyLine} />)}
     {drawn(open) && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show="open">{feedItems(open, feed, (t) => card(t))}</ul>}
     {foldsOn ? watching : triage}
     {snoozed.length > 0 && (

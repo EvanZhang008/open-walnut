@@ -25,7 +25,7 @@
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { focusUnlessTyping, isTypingField } from '@/utils/focus-unless-typing';
-import { Fragment, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, type ReactNode, type RefCallback } from 'react';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
@@ -33,7 +33,6 @@ import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGr
 import { CARD_HEAD } from './thread-focus';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLightCard } from './light-card';
-import { useThreadsEmptyMark } from './threads-empty-mark';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
@@ -147,9 +146,7 @@ function MoveNote({ m, onShow, onDone, said, kept = false }: { m: ThreadMove; on
  * text (2026-11-23, UI audit: it had gone into a title attribute). The session pane narrows to it
  * (threads-empty-mark.ts, session-threads.css). Both views draw it (OrgThreads, and this one under brief_off).
  */
-export function ThreadsEmpty() {
-  const line = useRef<HTMLDivElement | null>(null);
-  useThreadsEmptyMark(line);
+export function ThreadsEmpty({ line }: { line?: RefCallback<HTMLElement> }) {
   return (
     <div ref={line} className="org-threads-empty-row" data-testid="org-threads-empty-row">
       <EmptyState size="row" title="Nothing open yet" hint={THREADS_EMPTY_HINT} testId="org-threads-empty" />
@@ -157,7 +154,9 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, relatives, needs, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid, noMoveLines = false }: {
+export function OrgThreadsByState({ emptyLine, groups, relatives, needs, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid, noMoveLines = false }: {
+  /** The empty line's ref (useThreadsEmptyMark): the pane narrows to it. */
+  emptyLine?: RefCallback<HTMLElement>;
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The Tree: the rows of `groups` that stand in a group only with their family (thread-cards-tree-model.ts relativeIn). Each head counts its own cards and says these after them. None: every row is its group's own. */
   relatives?: ReadonlySet<OrgThread> | null;
@@ -220,7 +219,7 @@ export function OrgThreadsByState({ groups, relatives, needs, shown, foldsOn = f
     const id = requestAnimationFrame(() => keepFocusHome(rootRef.current, focusAt.current, groups, wasTyping.current, () => hadFocus.current));
     return () => cancelAnimationFrame(id);
   }, [moves, groups]);
-  if (!THREAD_GROUPS.some((g) => groups[g].length > 0)) return triage ? <>{watching}{triage}</> : <ThreadsEmpty />;
+  if (!THREAD_GROUPS.some((g) => groups[g].length > 0)) return triage ? <>{watching}{triage}</> : <ThreadsEmpty line={emptyLine} />;
   // Show opens the card's group, brings the card's top into view and hands the focus to that
   // group's head, so a keyboard keeps its place.
   const show = (m: ThreadMove) => {

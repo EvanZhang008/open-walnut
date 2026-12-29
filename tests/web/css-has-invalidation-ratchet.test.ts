@@ -68,8 +68,8 @@
  *    Playwright WebKit on a busy host). Negated on the styled element (`.box:not(:has(.row))`) it
  *    styles every ancestor of the row again (9 to 14 ms a card; plain there, nothing measurable).
  *    When the rows are React's, let React say it with a class (web/src/hooks/useRowPresence.ts);
- *    else keep plain `:has()` rules on one element and hand the answer down a custom property
- *    (session-threads.css, `--session-threads-sub`). The ones the app still has are counted per file
+ *    or an attribute (web/src/components/org/threads-empty-mark.ts); else keep a plain `:has()` on the
+ *    styled element and hand the answer down a custom property. The ones the app still has are counted per file
  *    in css-has-walk-ratchet.counts.json: [selectors that walk the document, selectors with a
  *    negated `:has()` reaching descendants on the styled element]. The counts only fall.
  *
@@ -78,7 +78,9 @@
  *    part of a card that comes or goes walks up to the box and styles again all in it that any
  *    `:has()` rule of the page could reach. Two such rules for the EMPTY Threads pane, never true with a
  *    card in it, styled about 1,720 elements two or three times at each press of his (45 to 65 ms each,
- *    42 long cards, 2026-12-29). The empty line marks the boxes itself now (threads-empty-mark.ts).
+ *    42 long cards, 2026-12-29). The list marks the boxes itself now (threads-empty-mark.ts).
+ *    The check goes by the names of the boxes (AROUND_CARDS); a new `:has()` on any other one, or through a
+ *    sibling, is still counted by HAS_LOOKS (css-crowd-tag-subjects.test.ts).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -517,7 +519,7 @@ describe('no new :has() that WebKit answers by walking the document, or by styli
 });
 
 /** The boxes a Threads list stands in, from its own body up to the app's page. */
-const AROUND_CARDS = /\.(session-panel(-split|-diff-col|-chat-col|-body)?|session-threads-(pane|body)|org-rail-body|threads-only-view|threads-search-(host|layer)|org-threads|org-thread-list|app-[\w-]+)(?![\w-])/;
+const AROUND_CARDS = /(?:^|[\s>+~(])(?:body|html)(?![\w-])|#root(?![\w-])|\[data-testid=["']?(?:session-threads|org-threads?-?groups?|org-threads)[\w-]*["']?\]|\.(is-changed-open|main-page-[\w-]+|org-thread-groups?|session-panel(-split|-diff-col|-chat-col|-body)?|session-threads-(pane|body)|org-rail-body|threads-only-view|threads-search-(host|layer)|org-threads|org-thread-list|app-[\w-]+)(?![\w-])/;
 /** Rules that stand though they have the shape, each with why it costs him nothing. */
 const AROUND_KNOWN: Record<string, string> = {
   ".app-shell-navigation .session-panel:has([data-session-gone='true']) .session-panel-input": 'a phone\'s sheet only (its @media): no desktop page holds the rule',
@@ -538,6 +540,10 @@ describe('no :has() that looks through the Threads cards to style a box around t
     expect(looksThroughCards('.session-panel-split:has(> .session-panel-diff-col > .session-threads-pane .org-thread) > .session-panel-chat-col')).toBe(true);
     expect(looksThroughCards('.session-panel .session-panel-split.is-changed-open:not(:has(.org-thread)) > .session-panel-diff-col')).toBe(true);
     expect(looksThroughCards('.session-threads-pane:has(.org-thread) .session-threads-bar-sub')).toBe(true);
+    expect(looksThroughCards('.org-thread-groups:has(.org-thread) .x')).toBe(true);
+    expect(looksThroughCards('body:has(.org-thread) .x')).toBe(true);
+    expect(looksThroughCards('[data-testid="session-threads-pane"]:has(.org-thread) .x')).toBe(true);
+    expect(looksThroughCards('.is-changed-open:has(.org-thread) > .x')).toBe(true);
     // On the styled element, children alone, a box inside a card.
     expect(looksThroughCards('.session-threads-pane:has(.org-thread)')).toBe(false);
     expect(looksThroughCards('.session-panel:has(> .session-error-banner) .session-panel-body')).toBe(false);

@@ -1,47 +1,86 @@
 /**
  * The empty line of a Threads pane marks the pane, its column and the split (threads-empty-mark.ts), which narrow by the
- * mark (session-threads.css): only while no card stands in the pane, and never past its own life. Made-up data.
+ * mark (session-threads.css): only while no card stands in the pane, never past the line's own life, and never in the
+ * middle of a commit whose close motion is about to put the leaving card back (review r1: laid out narrow for that moment,
+ * the chat beside it lost his place). Made-up data.
  */
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { installPanelDom } from './helpers/panel-dom'
 
 let React: typeof import('react'), root: { render(n: unknown): void; unmount(): void } | null = null
 let changed: Array<() => void> = []
+/** What was marked each time the list went on to read where its cards stand (useThreadsHold's place). */
+let read: string[][] = []
+const marked = () => [...document.querySelectorAll('[data-threads-empty]')].map((e) => e.className)
+const ALL = ['session-panel-split', 'session-panel-diff-col', 'session-threads-pane']
+const BESIDE = '<div class="session-panel-split"><div class="session-panel-diff-col"><div class="session-threads-pane"><div id="list"></div></div></div><div class="session-panel-diff-col session-panel-code-col"></div></div>'
+
 beforeAll(async () => {
   installPanelDom()
   globalThis.MutationObserver = class { constructor(private fn: () => void) {} observe() { changed.push(this.fn) } disconnect() { changed = changed.filter((f) => f !== this.fn) } takeRecords() { return [] } } as never
   React = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
 })
+beforeEach(() => { read = [] })
 afterEach(() => { React.act(() => root?.unmount()); root = null; document.body.innerHTML = '' })
 
-async function line(inside: string): Promise<{ marked: () => string[]; pane: Element }> {
-  document.body.innerHTML = inside
+/** A list as OrgThreads draws it: a card or the empty line, `back` run where the close motion puts a leaving card back. */
+async function list(page: string): Promise<(state: { card?: boolean; line?: boolean; back?: () => void }) => void> {
+  document.body.innerHTML = page
   const { ThreadsEmpty } = await import('../../web/src/components/org/OrgThreadsByState')
+  const { useThreadsEmptyMark } = await import('../../web/src/components/org/threads-empty-mark')
   const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+  function List({ card, line, back }: { card?: boolean; line?: boolean; back?: () => void }) {
+    React.useLayoutEffect(() => { back?.() })
+    const ref = useThreadsEmptyMark()
+    React.useLayoutEffect(() => { read.push(marked()) })
+    return React.createElement(React.Fragment, null, card ? React.createElement('div', { className: 'org-thread', key: 'card' }) : null, line ? React.createElement(ThreadsEmpty, { line: ref, key: 'line' }) : null)
+  }
   root = createRoot(document.getElementById('list') as never) as never
-  React.act(() => root!.render(React.createElement(ThreadsEmpty)))
-  return { pane: document.querySelector('.session-threads-pane')!, marked: () => [...document.querySelectorAll('[data-threads-empty]')].map((e) => e.className) }
+  return (state) => React.act(() => root!.render(React.createElement(List, state)))
 }
-const BESIDE = '<div class="session-panel-split"><div class="session-panel-diff-col"><div class="session-threads-pane"><div id="list"></div></div></div><div class="session-panel-diff-col session-panel-code-col"></div></div>'
+const card = () => Object.assign(document.createElement('div'), { className: 'org-thread' })
 
-it('marks the pane, its own column and the split, and takes the marks off as it goes', async () => {
-  const { marked } = await line(BESIDE)
-  expect(marked()).toEqual(['session-panel-split', 'session-panel-diff-col', 'session-threads-pane'])
-  React.act(() => root!.render(null))
-  expect(marked()).toEqual([])
-  expect(changed, 'a pane with cards is not watched').toEqual([])
+it('marks the pane, its own column and the split, and takes the marks off as the line goes', async () => {
+  const draw = await list(BESIDE)
+  draw({ line: true })
+  expect(marked()).toEqual(ALL)
+  draw({ card: true })
+  expect(read.at(-1), 'the first card is read in the whole pane').toEqual([])
+  expect(changed, 'no line, no watcher').toEqual([])
 })
 
-it('marks nothing while a card stands in the pane, one still leaving too', async () => {
-  const { marked, pane } = await line(BESIDE.replace('<div id="list">', '<div class="org-thread"></div><div id="list">'))
-  expect(marked()).toEqual([])
-  pane.querySelector('.org-thread')!.remove(); changed.forEach((f) => f())
-  expect(marked()).toHaveLength(3)
-  pane.appendChild(Object.assign(document.createElement('div'), { className: 'org-thread' })); changed.forEach((f) => f())
-  expect(marked()).toEqual([])
+it('a card the close motion puts back in the same commit is seen before anything is read', async () => {
+  const draw = await list(BESIDE)
+  draw({ card: true })
+  const leaving = card()
+  draw({ line: true, back: () => { document.getElementById('list')!.appendChild(leaving) } })
+  expect(read.at(-1), 'no mark while the card fades').toEqual([])
+  // The motion takes it out at the end of its fade: no commit, the watcher says it.
+  leaving.remove(); changed.forEach((f) => f())
+  expect(marked()).toEqual(ALL)
 })
 
-it('marks the pane alone where it stands beside no chat', async () => {
-  const { marked } = await line('<div class="sheet"><div class="session-threads-pane"><div id="list"></div></div></div>')
+it('a card that comes in while the line stays takes the mark off in that commit', async () => {
+  const draw = await list(BESIDE)
+  draw({ line: true })
+  draw({ line: true, card: true })
+  expect(read.at(-1)).toEqual([])
+})
+
+it('marks the pane alone where it stands beside no chat, and leaves nothing as the list goes', async () => {
+  const draw = await list('<div class="sheet"><div class="session-threads-pane"><div id="list"></div></div></div>')
+  draw({ line: true })
   expect(marked()).toEqual(['session-threads-pane'])
+  React.act(() => root!.unmount()); root = null
+  expect(marked()).toEqual([])
+  expect(changed).toEqual([])
+})
+
+it('the list looks after its close motion and before its hold', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
+  const at = ['  useLeaveMotion(', '= useThreadsEmptyMark(', '= useThreadsHold('].map((s) => source.indexOf(s))
+  expect(at.every((i) => i > 0)).toBe(true)
+  expect(at).toEqual([...at].sort((a, b) => a - b))
 })

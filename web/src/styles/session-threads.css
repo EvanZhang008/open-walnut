@@ -63,7 +63,8 @@
    `data-threads-empty` is the empty line's own word, put on the pane, its column and the split
    (web/src/components/org/threads-empty-mark.ts). It was a `:has()` on the split that looked through
    every card: each part of a card that came or went styled the whole panel again, 1,700 elements two or
-   three times a press of his (2026-12-29; tests/web/css-has-invalidation-ratchet.test.ts, shape 5). */
+   three times a press of his in Chrome (2026-12-29; tests/web/css-has-invalidation-ratchet.test.ts, shape 5;
+   shape 4 there is what a `:has(` away from the element it styles costs WebKit, the phone's engine). */
 .session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed)[data-threads-empty] > .session-panel-diff-col[data-threads-empty] {
   flex: 0 0 280px;
 }
