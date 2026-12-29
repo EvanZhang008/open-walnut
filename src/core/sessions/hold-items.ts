@@ -8,6 +8,7 @@
  * An item is a question by the decision id both hold; where one side has none (an older hold, a step of a note), by the same
  * words within the one task (same-ask.ts askedInWords), never by close ones. Pure.
  */
+import { randomBytes } from 'node:crypto';
 import { askedInWords } from '../same-ask.js';
 import { openOwed, type HeldItemEnd, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { ASK_OVER } from '../ask-decision.js';
@@ -24,8 +25,9 @@ export type HoldChange = Pick<Task, 'result_report'> | Record<string, never>;
 export const HELD_ASK_MAX = 300;
 /** The end of a question he answered at the place the task's report left it to. */
 export const ANSWERED_THERE = 'Answered where the task left it.';
-/** A step of the task's own note: words of no question. */
-const NOTE_STEP = /^\s*(?:\[(?:TODO|WIP|WAIT|BLOCKED)\]\s|[*_]{0,2}you[*_]{0,2}\s*:)/i;
+/** What a step of the task's own note begins with (its label, "You:"): words of no question, and none he needs to read. */
+const NOTE_STEP = /^\s*(?:\[(?:TODO|WIP|WAIT|BLOCKED)\]\s+(?:[*_]{0,2}you[*_]{0,2}\s*:[*_]{0,2}\s*)?|[*_]{0,2}you[*_]{0,2}\s*:[*_]{0,2}\s*)/i;
+const LEFT = 'Left for you when this task was closed: ';
 
 /** Cut to `max` characters, never inside a surrogate pair. */
 export function cut(t: string, max = HELD_ASK_MAX): string {
@@ -33,19 +35,24 @@ export function cut(t: string, max = HELD_ASK_MAX): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : t;
 }
 
-/** What a hold of these items asks him: a question in its own words, else the list of them. */
+/** An item without the mark of the note it was read from. */
+export const heldPlain = (item: string): string => item.replace(NOTE_STEP, '') || item;
+
+/** What a hold of these items asks him: one in its own words (a step of a note after what it is), else the list of them. */
 export const heldAskOf = (items: readonly string[]): string =>
-  cut(items.length === 1 && !NOTE_STEP.test(items[0]!) ? items[0]! : `Left for you when this task was closed: ${items.map((t, n) => `${n + 1}) ${t}`).join('; ')}`);
+  cut(items.length > 1 ? `${LEFT}${items.map((t, n) => `${n + 1}) ${t}`).join('; ')}` : NOTE_STEP.test(items[0]!) ? `${LEFT}${heldPlain(items[0]!)}` : items[0]!);
 
 /** `item` as he reads it by itself. */
-export const heldWords = (owed: Pick<TaskOwed, 'items' | 'ask'>, item: string): string => (owed.items.length === 1 ? owed.ask : heldAskOf([item]));
+export const heldWords = (item: string): string => heldAskOf([item]);
 
 const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** `item` of the hold is that question. */
 export function isHeldItem(owed: Pick<TaskOwed, 'items' | 'ask' | 'ids'>, item: string, q: HeldQuestion): boolean {
   const id = owed.ids?.[item];
-  return id && q.id ? sameId(id, q.id) : askedInWords(q.ask, item) || askedInWords(q.ask, heldWords(owed, item));
+  if (id && q.id) return sameId(id, q.id);
+  // `owed.ask` of a hold of one: what an older Walnut worded it as.
+  return [item, heldWords(item), ...(owed.items.length === 1 ? [owed.ask] : [])].some((words) => askedInWords(q.ask, words));
 }
 
 /** The items of the open hold that are that question. */
@@ -56,11 +63,15 @@ export const askedBeside = (r: StatusReport | null | undefined, taken: ReadonlyA
   [...(r?.state === 'needs' && r.ask ? [r] : []), ...taken.map((t) => t.ask)].map(({ ask, ask_id }) => ({ ask, ...(ask_id ? { id: ask_id } : {}) }));
 
 /** That question is over: off the hold, which ends with its last item. The items that end leave the result's not-done list too. */
-export function endHeld(report: TaskResultReport | undefined, q: HeldQuestion, end: Omit<HeldItemEnd, 'item' | 'id'>): HoldChange {
-  const owed = openOwed(report), over = heldItems(owed, q);
-  if (!report || !owed || !over.length) return {};
+export const endHeld = (report: TaskResultReport | undefined, q: HeldQuestion, end: Omit<HeldItemEnd, 'item' | 'id'>): HoldChange =>
+  endHeldItems(report, heldItems(openOwed(report), q), end);
+
+/** Those items of the open hold are over (endHeld). */
+export function endHeldItems(report: TaskResultReport | undefined, over: readonly string[], end: Omit<HeldItemEnd, 'item' | 'id'>): HoldChange {
+  const owed = openOwed(report);
+  if (!report || !owed || !owed.items.some((i) => over.includes(i))) return {};
   const items = owed.items.filter((i) => !over.includes(i));
-  const ended = [...(owed.ended ?? []), ...over.map((item): HeldItemEnd => ({ item, ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}), ...end }))];
+  const ended = [...(owed.ended ?? []), ...owed.items.filter((i) => over.includes(i)).map((item): HeldItemEnd => ({ item, ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}), ...end }))];
   const { not_done, ...rest } = report, left = not_done?.filter((i) => !over.includes(i));
   return { result_report: { ...rest, ...(left?.length ? { not_done: left } : {}),
     owed: items.length ? { ...owed, items, ask: heldAskOf(items), ended } : { ...owed, ended, settled: { at: end.at, ...(end.by ? { by: end.by } : {}), how: 'taken', ...(end.note ? { note: end.note } : {}) } } } };
@@ -77,6 +88,15 @@ export function heldAgain(report: TaskResultReport | undefined, was: (e: HeldIte
   const items = [...texts, ...(owed.settled ? [] : owed.items).filter((i) => !texts.includes(i))];
   return { result_report: { ...report, not_done: [...new Set([...(report.not_done ?? []), ...texts])], owed: { ...open, items, ask: heldAskOf(items), ...(left.length ? { ended: left } : {}) } } };
 }
+
+/** An id for the box of an item, and whether an id is one: also of an item that is over, which a stale page still shows. */
+export const newItemBox = (): string => `hold-${randomBytes(6).toString('hex')}`;
+export const isItemBox = (id: string): boolean => /^hold-[0-9a-f]{12}$/.test(id);
+/** The item of the open hold whose own box goes by `id`. */
+export const itemOfBox = (report: TaskResultReport | undefined, id: string): string | undefined => {
+  const owed = openOwed(report);
+  return owed?.items.find((i) => owed.item_ids?.[i] === id);
+};
 
 const questionOf = (r: Pick<StatusReport, 'ask' | 'ask_id'>): HeldQuestion => ({ ask: r.ask, ...(r.ask_id ? { id: r.ask_id } : {}) });
 /** Two questions of one task are one: by their ids when both have one, else by the same words. */

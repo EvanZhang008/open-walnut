@@ -64,7 +64,7 @@ import { ThreadAskCard, useHeldAskThread } from './ThreadAskCard';
 import { taskPath } from '@/utils/task-path';
 import type { Approval } from '@/api/approvals';
 import { ApprovalRows } from '@/components/approvals/ApprovalRow';
-import { AskCardFrame } from '@/components/actions/AskCard';
+import { AskCardFrame, LeftToo } from '@/components/actions/AskCard';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
 import type { OnFollowUp } from './thread-follow-up-send';
 import { AgentText } from '@/components/common/AgentText';
@@ -262,7 +262,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
       title={title}
       question={<AgentText compact inline {...askSource} text={summary} shortLinks testId="org-ask-summary" />}
       detail={more ? <AgentText compact inline {...askSource} text={more} shortLinks testId="org-ask-more" /> : undefined}
-      status={failure?.of === 'snooze' ? <div className="org-answer-error" role="alert" data-testid="org-answer-error">{failure.message}</div> : null}
+      status={<>{failure?.of === 'snooze' ? <div className="org-answer-error" role="alert" data-testid="org-answer-error">{failure.message}</div> : null}{a.also?.length ? <LeftToo also={a.also} /> : null}</>}
       answer={<OrgInlineAnswer alert={a} task={task} summary={summary} onAnswer={answers.start} {...(failure && failure.of !== 'snooze' ? { failure } : {})} />}
       tools={<>
         {quote}

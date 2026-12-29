@@ -141,13 +141,20 @@ export interface TaskOwed {
   kind_why?: string;
   /** The decision id of each item that is a question with one (its report's, a card's): by it the item is known again (sessions/hold-items.ts). */
   ids?: Record<string, string>;
+  /** The id each item's own box names, so his words there speak to it alone (sessions/hold-box.ts). None on a hold an older Walnut wrote. */
+  item_ids?: Record<string, string>;
+  /** The letter or the Board choice an item stands for: he is asked there, never by the hold too, and the item ends with it (sessions/hold-places.ts). */
+  places?: Record<string, HeldPlace>;
   /** The items that are over while the others stay, and how each ended: no part of `items` any more. */
   ended?: HeldItemEnd[];
   settled?: { at: string; by?: string; how: 'taken' | 'dropped'; note?: string };
 }
 
-/** One item of a hold that is over (sessions/hold-items.ts): when, by whom and why. */
-export interface HeldItemEnd { item: string; id?: string; at: string; by?: string; note?: string }
+/** Where he answers an item of a hold: a letter of the task, or a choice on a Board. */
+export type HeldPlace = { letter: string } | { choice: string; board: string };
+
+/** One item of a hold that is over (sessions/hold-items.ts): when, by whom and why. `row`: the queue row of his words in the item's own box. */
+export interface HeldItemEnd { item: string; id?: string; at: string; by?: string; note?: string; row?: string }
 
 /** A result's writer from what a route resolved: a task only when its caller resolved, never the person when a header came. Pure. */
 export function resultWriterOf(actorSid: string | undefined, callerTaskId: string | undefined, callerSessionId?: string): Pick<TaskResultReport, 'by' | 'sessionId' | 'host'> {

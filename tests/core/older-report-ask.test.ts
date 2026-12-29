@@ -56,7 +56,7 @@ describe('what a task left for him at its close, beside a question it left to an
   it('and so when the question of its latest report was answered for him, whatever the two have in common', () => {
     expect(shown([root, sill(asks({ at: at('11:05') }), { ...held, ...answer(ASK) })])).toMatchObject({ state: 'needs', ask: LEFT, heldAsk: true })
     const both = `Left for you when this task was closed: ${ASK} And order the twine by Friday`
-    expect(shown([root, sill(asks(), { ...hold({ ask: both }), ...answer(ASK) })])).toMatchObject({ state: 'needs', ask: both, heldAsk: true })
+    expect(shown([root, sill(asks(), { ...hold({ items: [`You: ${ASK} And order the twine by Friday`], ask: both }), ...answer(ASK) })])).toMatchObject({ state: 'needs', ask: both, heldAsk: true })
   })
   it('and speaks after a question of its latest report that nobody took', () => {
     expect(shown([root, sill(asks({ at: at('11:05') }), held)])).toMatchObject({ state: 'needs', ask: ASK })
@@ -71,20 +71,25 @@ describe('the task it left its question to shows what that one left for him at i
   const MINE = 'Which tray for the kitchen sill?'
   const shows = (t: Task, running: string[] = [], over: object = {}): Task => ({ ...t, user_status: { ...shown([root, t], t.id, {}, running), ...over } }) as Task
   const trayHeld = (id?: string, over: object = {}): Task => tray({ phase: 'NEED_ACTION', status_report: asks(id ? { ask_id: id } : {}), ...held, ...over })
+  /** The other thing alone is left there: its own question gave way to a report that asks nothing. */
+  const trayLeft = (id?: string, over: object = {}): Task => trayHeld(id, { status_report: works, ...over })
   const left = (id?: string, over: object = {}) => asks({ ask: MINE, same_as: 'tray', decision_owner: pointer({ told_at: undefined, ...(id ? { decisionId: id } : {}) }), ...over })
   it.each<[string, string | undefined, string]>([
     ['a decision id', 'ask-bbbb', '09:00'], ['no id', undefined, '09:00'], ['a decision id, its report of the latest turn', 'ask-bbbb', '11:05'],
-  ])('it asks its own question itself, and what he says of the other thing is no answer to it: %s', (_how, id, reported) => {
-    const holder = shows(trayHeld(id))
+  ])('it goes on waiting while its question stands there, and once the other thing alone is left it asks itself, and what he says of that is no answer to it: %s', (_how, id, reported) => {
+    const there = shows(trayHeld(id)), holder = shows(trayLeft(id))
+    expect(there.user_status).toMatchObject({ ask: ASK, actions: [{ summary: ASK, also: ['order the twine by Friday'] }] })
+    expect(there.user_status!.heldAsk).toBeUndefined()
     expect(holder.user_status).toMatchObject({ ask: LEFT, heldAsk: true })
     const mine = sill(left(id, { at: at(reported) }))
+    expect(shown([root, there, mine])).toMatchObject({ state: 'waiting', sameAsk: { id: 'tray', ask: ASK } })
     mine.user_status = shown([root, shows(trayHeld(id, { result_report: undefined })), mine])
     expect(mine.user_status.sameAsk, 'it waited there before').toMatchObject({ id: 'tray', ask: ASK })
     mine.user_status = shown([root, holder, mine])
     expect(mine.user_status).toMatchObject({ state: 'needs', ask: MINE })
     // He answers only that, and the other task goes on: in the turn his words start, and once it is over.
     const person = { tray: at('11:30') }
-    const turn = shows(trayHeld(id, { phase: 'IN_PROGRESS', phase_changed_at: at('11:30') }), ['tray'])
+    const turn = shows(trayLeft(id, { phase: 'IN_PROGRESS', phase_changed_at: at('11:30') }), ['tray'])
     expect(turn.user_status!.state).toBe('working')
     mine.user_status = shown([root, turn, mine], 'sill', person, ['tray'])
     expect(mine.user_status).toMatchObject({ state: 'needs', ask: MINE })
@@ -92,7 +97,7 @@ describe('the task it left its question to shows what that one left for him at i
     expect(shown([root, after, mine], 'sill', person)).toMatchObject({ state: 'needs', ask: MINE })
   })
   it('put aside until a day, it carries the question no more than when it shows', () => {
-    const holder = trayHeld('ask-bbbb', { start_date: '2026-11-09' })
+    const holder = trayLeft('ask-bbbb', { start_date: '2026-11-09' })
     const asleep = { ...holder, user_status: shown([root, holder], 'tray') } as Task
     expect(asleep.user_status).toMatchObject({ state: 'waiting', snoozed: { ask: LEFT } })
     expect(shown([root, asleep, sill(left('ask-bbbb'))])).toMatchObject({ state: 'needs', ask: MINE })

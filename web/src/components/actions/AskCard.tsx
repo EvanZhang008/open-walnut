@@ -9,6 +9,7 @@
  * allows, under it when not). No state word, no kind, no age.
  */
 import type { ReactNode } from 'react';
+import { leftTooLine } from '@open-walnut/user-status';
 import { FoldToggle, useTextFold } from '@/components/common/TextFold';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -33,6 +34,11 @@ export function OneCardFrame({ testId, children, onClose, closeLabel, closeTestI
     </div>
   );
 }
+
+/** What else a close left him while the question over it waits (ActionItem.also): read here, with no box until that question is over. */
+export const LeftToo = ({ also }: { also: readonly string[] }) => (
+  <div className="ask-card-status" data-testid="action-left-too">{leftTooLine(also)}</div>
+);
 
 const CLOSE_LABEL = 'Hide this card: it stays the task\'s question';
 

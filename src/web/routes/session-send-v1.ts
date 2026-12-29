@@ -67,6 +67,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // `threadReplies` (additive): a Reply from one card names its replies, as the web send does (session-chat.ts); `threadReply`: the id of the one reply he pressed Reply on.
     const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies, req.body?.threadReply, req.body?.threadDrewTo) : undefined
     const namedPress = namedThread ? pressOfWire(req.body) : undefined
+    // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
+    const holdBox = !namedThread && routeIsPerson(req) ? pressOfWire(req.body) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
     // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
@@ -297,6 +299,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     steps.mark('enqueue')
     await outputMode.commit()
     steps.mark('commit')
+    if (holdBox) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record.taskId, { id: msg.id, sessionId: msg.sessionId ?? sessionId }, holdBox)
     const { isAfterTurnHold } = await import('../../core/sessions/queue-after-turn.js')
     const heldForTurn = afterTurn && isAfterTurnHold(msg)
     log.web.info('mobile session send accepted', { sessionId, messageId: msg.id, imageCount: images.length, voice, interrupt, afterTurn: heldForTurn })

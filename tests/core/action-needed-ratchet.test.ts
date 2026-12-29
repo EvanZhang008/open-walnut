@@ -123,6 +123,9 @@ describe('Action needed covers every kind of ask', () => {
     // A key the phone needs nothing from, with why (its decoder reads named keys only, so it skips them).
     const WEB_ONLY: Record<string, string> = {
       threadId: 'ask_threads: the web row draws that thread\'s card; the phone answers the same ask through this item, as before',
+      also: 'said on the last line of `detail` too, which the phone shows whole',
+      hold: 'the box id of a thing a close left: words from the phone name none, and end nothing of it (sessions/hold-box.ts)',
+      left: 'read by the leads\' roll-up and the words of a status alone, in the server',
     }
     for (const f of Object.keys(WEB_ONLY)) expect(fields, `WEB_ONLY names ${f}, no longer an ActionItem field`).toContain(f)
     for (const f of fields) if (!WEB_ONLY[f]) expect(read_.has(f), `the phone's WalnutActionItem drops ActionItem.${f}: decode it and show it`).toBe(true)

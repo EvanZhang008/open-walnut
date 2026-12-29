@@ -1117,19 +1117,23 @@ describe('a report that says it asks what a card of the task above asks', () => 
     await updateTaskRaw(tray.id, { note: '## Progress\n- [WAIT] You: order the twine by Friday\n' } as never, { source: 'test' })
     const closed = await call('POST', `/api/v1/tasks/${tray.id}/complete`, {}, tray.sid)
     expect(closed.status, closed.text).toBe(409)
-    await vi.waitFor(async () => expect(await statusOf(tray)).toMatchObject({ state: 'needs', heldAsk: true }), SOON)
-    const asksHere = async (): Promise<void> => {
+    // Its question still waits on it, older than its last turn: the step is read beside it, so nothing he says of the step can end it.
+    const waitsThere = async (): Promise<void> => {
       await syncUserStatuses(new Set([tray.id, sill.id]))
       await runStandingEnded()
       await passed()
-      expect(await statusOf(sill)).toMatchObject({ state: 'needs', ask: D.ask })
+      const there = await statusOf(tray)
+      expect(there).toMatchObject({ state: 'needs', ask: D.ask })
+      expect(there?.actions?.map((a) => a.summary)).toEqual([D.ask])
+      expect(await statusOf(sill)).toMatchObject({ state: 'waiting', sameAsk: { id: tray.id } })
       expect((await getTask(sill.id)).status_report?.decision_owner?.told_at).toBeUndefined()
     }
-    await asksHere()
-    await send(tray, 'The twine is ordered.')
-    await asksHere()
-    went(await call('PUT', `/api/v1/tasks/${tray.id}/report`, WORKS, tray.sid))
-    await asksHere()
+    await waitsThere()
+    expect((await statusOf(tray))?.actions?.[0]?.also).toEqual(['order the twine by Friday'])
+    const box = (await getTask(tray.id)).result_report!.owed!.item_ids!['[WAIT] You: order the twine by Friday']!
+    await send(tray, 'The twine is ordered.', { threadAsk: box })
+    await waitsThere()
+    expect((await statusOf(tray))?.actions?.[0]?.also).toBeUndefined()
   })
   // What a refused close leaves for him can be the very question its report asks: that is one question, asked at one place.
   describe('its close is refused over its own open question', () => {

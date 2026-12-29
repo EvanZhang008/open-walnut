@@ -456,8 +456,9 @@ export interface SessionHintTold {
   whole?: { send: number; at: string };
 }
 
-/** One input of his to a session (SessionRecord.personInputs): `row`, the queue row his message was filed under; `chat`, typed into the chat. */
-export interface PersonInput { at: string; row?: string; chat?: true }
+/** One input of his to a session (SessionRecord.personInputs): `row`, the queue row his message was filed under; `chat`, typed into the chat;
+ *  `to`, the one thing it speaks to where he typed it in the box of something a close left him (sessions/hold-box.ts). */
+export interface PersonInput { at: string; row?: string; chat?: true; to?: string }
 
 /** One Ask here question as it was sent (SessionRecord.asksSent). */
 export interface SessionAskSent {

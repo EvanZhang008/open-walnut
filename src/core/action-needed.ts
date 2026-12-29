@@ -73,6 +73,12 @@ export interface ActionItem {
   board?: string;
   /** Snoozed by the user until this time (ISO); absent when it is not. */
   snoozedUntil?: string;
+  /** A thing a close left for him (sessions/hold-box.ts): the id his words in its box name, so they speak to it alone. */
+  hold?: string;
+  /** A close left it for him (the letter or the Board choice it is included): what the task asks beside its own question (wholeAskOf). */
+  left?: true;
+  /** What else a close left for him while this question waits: read here, answered once the question is over (withLeftToo). Its `detail` ends with them too. */
+  also?: string[];
   /** An ask whose place is a thread of the task (experiment ask_threads, org/ask-threads.ts): that thread's id, so a row draws its card. */
   threadId?: string;
 }
@@ -151,6 +157,28 @@ export function detailOf(words: string | null | undefined, summary: string, max 
   const same = (x: string) => x.replace(/[\s.。!！?？]+$/g, '').trim();
   return d && same(d) !== same(summary.replace(/\s+/g, ' ')) ? { detail: d } : {};
 }
+
+/** What else a close left for him, as one line. Pure. */
+export const leftTooLine = (also: readonly string[]): string => `Also left for you when this task was closed: ${also.join('; ')}`;
+/** `words` (an item's detail, or what a card says for it) without the line of what else was left, for a place that draws that line itself. Pure. */
+export const withoutLeftToo = (words: string | undefined, also: readonly string[] | undefined): string | undefined =>
+  (words && also?.length ? words.replace(leftTooLine(also), '').trim() || undefined : words);
+/**
+ * A status whose own question waits, with what else a close left for him to read beside it, and no box for those: his words from
+ * a box that names nothing (the phone, an older page) are a line in the chat, and one there answers the question (sessions/person-inputs.ts). Pure.
+ */
+export function withLeftToo(s: UserStatus, also: readonly string[]): UserStatus {
+  if (!also.length || !s.actions?.some((i) => i.kind === 'ask')) return s;
+  return { ...s, actions: s.actions.map((i) => (i.kind === 'ask' ? { ...i, also: [...also], detail: [i.detail, leftTooLine(also)].filter(Boolean).join('\n\n') } : i)) };
+}
+
+/** What a status asks him beside its `ask`: the open things a close left for him. Pure. */
+export function leftBeside(s: Pick<UserStatus, 'ask' | 'actions'> | null | undefined): string[] {
+  const out = openActions(s).flatMap((i) => [...(i.left && i.summary !== s?.ask ? [i.summary] : []), ...(i.also ?? [])]);
+  return [...new Set(out)];
+}
+/** All a status asks him, for whoever says it in words: its `ask`, then what a close left for him beside it. Its `ask` alone is one of them, the one shown first. Pure. */
+export const wholeAskOf = (s: Pick<UserStatus, 'ask' | 'actions'> | null | undefined): string => [s?.ask ?? '', ...leftBeside(s)].filter((x) => x.trim()).join('; ');
 
 /** The id of the item of an ask its status has no decision for: a question that stands from an older report, on its card too. Pure. */
 export const wordsItemId = (ask: string): string => `ask:${hashWords(ask)}`;

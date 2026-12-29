@@ -57,6 +57,10 @@ export interface OrgAlertView {
   /** The one Action needed item it answers (user_status.actions[].id): a letter's or a prompt's own
    *  id, so a task with two letters answers the one shown (core/action-needed.ts). */
   itemId?: string;
+  /** A thing a close left him: the id his words here name, so they speak to it alone (ActionItem.hold). */
+  hold?: string;
+  /** What else a close left him while this question waits, to read beside it (ActionItem.also). */
+  also?: string[];
 }
 
 /** The top-level task above a subtask (its root below Main or a VP), or undefined for a top-level one. */
@@ -205,9 +209,10 @@ function collectFlatAlerts(ids: readonly string[], byId: ReadonlyMap<string, Tas
       const ask = (read ? line?.text : status?.ask)?.trim();
       const checked = read ? null : checkedLine(status);
       const form = read ? undefined : readAskForm(status);
+      const item = read || status?.source !== 'session' ? undefined : status.actions?.find((i) => i.kind === 'ask' && i.summary === (form?.summary ?? ask));
       out.push({
         taskId: id, title: orgDisplayTitle(task), kind: 'needs', ...(ask ? { ask } : {}), ...(status?.source ? { source: status.source } : {}),
-        ...(checked ? { checked } : {}), ...(form ? { form } : {}), ...(line ? { category: line.category } : {}), ...(read ? { toRead: read } : {}), ...via,
+        ...(checked ? { checked } : {}), ...(form ? { form } : {}), ...(line ? { category: line.category } : {}), ...(read ? { toRead: read } : {}), ...(item?.hold ? { hold: item.hold } : {}), ...(item?.also ? { also: item.also } : {}), ...via,
       });
     }
   }

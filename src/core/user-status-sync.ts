@@ -34,14 +34,14 @@ import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
 import { workReportOf } from './turn-said.js';
 import { phaseForReport } from './sessions/report-phase.js';
-import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportAsksUser, reportIsCurrent, reportWaitsOnUser, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
+import { askingReportOf, claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportAsksUser, reportIsCurrent, reportWaitsOnUser, rollUpAsks, taskThreadNeeds, TURN_TO_READ, wakesByItself, type HeldLine, type UserStatus, type UserStatusInput, type WorkStatus } from './user-status.js';
 import { answerContextOf } from './ask-decision.js';
-import { answeredAbove, answerFor, answersOf, askKey, foldSameAsk, askedInWords, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
+import { answeredAbove, answerFor, answersOf, askKey, foldOf, foldSameAsk, askedInWords, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, waitsBehind, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
-import { owedToHim } from './peers/structured-reply.js';
+import { openOwed, owedToHim } from './peers/structured-reply.js';
 import { isTaskPointer, ownerChain, pointedLettersOf, foldKept, resolveDecisionOwner, toldAnswered } from './decision-owner.js';
 import { readPointedLetters, type LettersOf } from './sessions/letter-pointer.js';
 import { readToldPlaces } from './sessions/standing-pointer.js';
@@ -66,8 +66,9 @@ import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } f
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
-import { applyActions, ownItemOf, wordsItemId, type ActionItem } from './action-needed.js';
-import { askedBeside, heldWords, isHeldItem } from './sessions/hold-items.js';
+import { applyActions, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
+import { askedBeside, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
+import { placeOf } from './sessions/hold-places.js';
 import { takenAsksOf } from './org/ask-taken-report.js';
 import { taskLines, withLineSince } from './task-lines.js';
 import { feedStableNow } from './org/thread-feed-switch.js';
@@ -1015,11 +1016,23 @@ function workEndedOf(own: ReturnType<typeof ownSessionsOf>): number | undefined 
   return allEndedAtMs(own.map(([, s]) => s.workEndedAt));
 }
 
-/** What a close left for him that is asked nowhere else on this task: not the question its report asks, or a card took off that report, which is his there while it waits and is over once he answered it. Null: nothing. */
-function heldForHim(task: Task): UserStatusInput['owedHold'] {
-  const owed = owedToHim(task.result_report), beside = owed ? askedBeside(task.status_report, takenAsksOf(task.status_report)) : [];
-  const [first, ...rest] = owed?.items.filter((i) => !beside.some((q) => isHeldItem(owed, i, q))) ?? [];
-  return owed && first !== undefined ? { ask: heldWords(owed, first), at: owed.at, ...(rest.length ? { rest: rest.map((i) => heldWords(owed, i)) } : {}) } : null;
+/**
+ * What a close left for him that is asked nowhere else on this task. Not the question its report asks, or a card took off that
+ * report, which is his there while it waits and is over once he answered it. A letter of it is an item of its own (letterItems),
+ * and a Board choice is asked as the choice it is while it waits (askedToo); each is over with that letter or choice. Null: nothing.
+ */
+function heldForHim(task: Task, facts: StatusFacts): UserStatusInput['owedHold'] {
+  const owed = owedToHim(task.result_report);
+  if (!owed) return null;
+  const beside = askedBeside(task.status_report, takenAsksOf(task.status_report)), choices = facts.choices.get(task.id) ?? [];
+  const letters = (facts.letterItems?.get(task.id) ?? []).map((l) => ({ id: l.id, subject: l.summary }));
+  const items = owed.items.filter((i) => !beside.some((q) => isHeldItem(owed, i, q))).flatMap((item): HeldLine[] => {
+    const place = placeOf(owed, item, { letters, choices }), box = owed.item_ids?.[item];
+    if (place && 'letter' in place) return [{ words: heldWords(item), plain: heldPlain(item), letter: place.letter }];
+    const choice = place && 'choice' in place ? choices.find((c) => c.id === place.choice && c.board === place.board) : undefined;
+    return place && !choice ? [] : [{ words: heldWords(item), plain: heldPlain(item), ...(box ? { box } : {}), ...(choice ? { choice: { id: choice.id, board: choice.board, title: choice.title } } : {}) }];
+  });
+  return items.length ? { ask: items.find((i) => !i.choice && !i.letter)?.words ?? '', at: owed.at, items } : null;
 }
 
 export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()): UserStatusInput {
@@ -1082,7 +1095,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     isMain: task.org_role === 'main',
     phaseChangedAt: task.phase_changed_at ?? null,
     // What a session's close left for the user, still open (sessions/owed-to-user.ts).
-    owedHold: heldForHim(task),
+    owedHold: heldForHim(task, facts),
     workspaceHold: heldStart(task, own.map(([, s]) => s.startedAt)),
     report: task.status_report ?? null,
     workWords: task.work_words ?? null,
@@ -1180,7 +1193,7 @@ const NO_COPIES: PassOverlay = new Map();
  */
 export async function readFoldEvidence(facts: StatusFacts, targets: readonly Task[]): Promise<void> {
   const took = (facts.readMs ??= {});
-  const ids = new Set(targets.map((t) => (t.user_status?.sameAsk ?? t.user_status?.heldFold)?.id).filter((id): id is string => !!id));
+  const ids = new Set(targets.map((t) => foldOf(t.user_status)?.id).filter((id): id is string => !!id));
   // A task holding a withdrawal too: a person writing in it after it lifts it (same-ask.ts answerHolds).
   for (const t of targets) if (answersOf(t).some((a) => a.withdrawn)) ids.add(t.id);
   facts.personInputAt = new Map();
@@ -1380,8 +1393,10 @@ function shownStatusOf(
   if (!input.owedHold || task.org_role) return shownOf(input, task, facts, childrenOf, nowMs);
   // Where the report's own question stands is read as if nothing else were left: that alone says whether it speaks here.
   const asked = shownOf({ ...input, owedHold: null }, task, facts, childrenOf, nowMs), { sameAsk, answeredFor } = asked.own ?? asked.status;
-  const elsewhere = !!(sameAsk || answeredFor), question = elsewhere ? null : ownItemOf(asked.own ?? asked.status, task.session_id);
-  const held = shownOf({ ...input, reportAskElsewhere: elsewhere }, task, facts, childrenOf, nowMs, question?.kind === 'ask' ? question : null);
+  const elsewhere = !!(sameAsk || answeredFor);
+  // While it waits on this task, put aside or not, it is the one thing with a box, and the rest is read beside it (withLeftToo).
+  if (!elsewhere && reportAsksUser(askingReportOf(input))) return { ...asked, input, status: withLeftToo(markLeft(asked.status, input), input.owedHold.items?.flatMap((i) => (i.letter ? [] : [i.plain])) ?? []) };
+  const held = shownOf({ ...input, reportAskElsewhere: elsewhere }, task, facts, childrenOf, nowMs);
   if (!sameAsk || !held.status.heldAsk) return held;
   const { ask: _words, ...heldFold } = sameAsk;
   return { ...held, status: { ...held.status, heldFold } };
@@ -1398,8 +1413,6 @@ function foldedBefore(task: Task, facts: StatusFacts): UserStatus | null {
 
 function shownOf(
   input: UserStatusInput, task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number,
-  /** The question the task asks him itself, beside what a close left for him (askedToo). */
-  question: ActionItem | null = null,
 ): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
   const derived = deriveUserStatus(input, nowMs);
   const children = sameAreaChildren(task, childrenOf);
@@ -1444,8 +1457,8 @@ function shownOf(
   // Its own ask item snoozed (withActions) is one more step that takes the ask off: the same rule after it.
   const shown = (s: UserStatus): UserStatus => ownThreadStillNeeds(s, derived, input, nowMs);
   // The experiment: a leader's status follows its workers.
-  if (!followsWorkers(task, facts, children)) return { input, status: shown(withActions(task, facts, own, nowMs, input, question)) };
-  return { input, status: shown(withActions(task, facts, withWorkers(task, own, input, facts, childrenOf, nowMs), nowMs, input, question)), own };
+  if (!followsWorkers(task, facts, children)) return { input, status: shown(withActions(task, facts, own, nowMs, input)) };
+  return { input, status: shown(withActions(task, facts, withWorkers(task, own, input, facts, childrenOf, nowMs), nowMs, input)), own };
 }
 
 /** Its own last report says it is finished, however old: a trigger still armed, or a fire that brought nothing, does not make it wait on that. */
@@ -1460,24 +1473,31 @@ export function actionItemsOf(task: Task, facts: StatusFacts): ActionItem[] {
   return [...prompts, ...(facts.approvals?.get(task.id) ?? []), ...(facts.letterItems?.get(task.id) ?? [])];
 }
 
-/**
- * Beside the one question the status shows, what else the task asks him: the other things a close left for him, and, while one of
- * those speaks, its report's own question that still waits here. Each once, with a box of its own.
- */
-function askedToo(input: UserStatusInput, status: UserStatus, question: ActionItem | null): ActionItem[] {
+/** Beside the one thing the status shows, the others a close left for him: each once, with a box of its own, a Board choice as that choice. */
+function askedToo(input: UserStatusInput, status: UserStatus): ActionItem[] {
   const hold = input.owedHold;
-  if (!hold || status.state !== 'needs' || status.source !== 'session') return [];
+  if (!hold || status.state !== 'needs' || (status.source !== 'session' && status.source !== 'choice')) return [];
   const at = [status.checkedAt ?? '', hold.at].sort().pop();
-  return [...(question ? [question] : []), ...[hold.ask, ...(hold.rest ?? [])].map((ask): ActionItem => ({ kind: 'ask', id: wordsItemId(ask), summary: ask, at }))].filter((i) => i.summary !== status.ask);
+  return (hold.items ?? []).flatMap(({ words, choice: c, letter }): ActionItem[] => (letter ? [] : c
+    ? status.choice?.id === c.id && status.choice.board === c.board ? [] : [{ kind: 'choice', id: c.id, summary: c.title, board: c.board, at }]
+    : words === status.ask ? [] : [{ kind: 'ask', id: wordsItemId(words), summary: words, at }]));
 }
 
-function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: number, input: UserStatusInput, question: ActionItem | null): UserStatus {
+/** The items a close left for him, marked so, and an ask with the id its box sends with his words (sessions/hold-box.ts). */
+function markLeft(s: UserStatus, input: UserStatusInput): UserStatus {
+  const lines = input.owedHold?.items ?? [];
+  const lineOf = (i: ActionItem): HeldLine | undefined => lines.find((l) => (l.letter ? i.id === l.letter : l.choice ? i.kind === 'choice' && i.id === l.choice.id && i.board === l.choice.board : i.kind === 'ask' && !i.form && i.summary === l.words));
+  if (!lines.length || !s.actions?.length) return s;
+  return { ...s, actions: s.actions.map((i) => { const l = lineOf(i); return l ? { ...i, left: true as const, ...(l.box && i.kind === 'ask' ? { hold: l.box } : {}) } : i; }) };
+}
+
+function withActions(task: Task, facts: StatusFacts, status: UserStatus, nowMs: number, input: UserStatusInput): UserStatus {
   // A team the user stopped, or a task he snoozed by its start date (a working one carries no
   // `snoozed` mark): its items ride along and raise nothing until it is resumed or wakes.
   const held = facts.teamStopped?.has(task.id) || !!snoozedUntil(task, facts.tasksById, nowMs);
   // ask_threads: the status as it reads off, its ask item naming the thread that holds it (withAskThreads).
   const places = facts.askPlaces?.get(task.id);
-  const out = withAskThreads(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status, question)], task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), places, places?.size ? standingAskId(status, task.status_report) : undefined);
+  const out = withAskThreads(markLeft(applyActions(status, [...actionItemsOf(task, facts), ...askedToo(input, status)], task.action_snoozes, { orgNode: !!task.org_role, held, sessionId: task.session_id, nowMs }), input), places, places?.size ? standingAskId(status, task.status_report) : undefined);
   // Its lines (task-lines.ts), only with two or more: one line is what its row already says. Under
   // the experiment task_threads every line is a thread of the task's own (org/line-threads.ts), so
   // one is kept too.
@@ -1827,6 +1847,8 @@ async function derivePass(
     if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && (prior?.state === 'needs' || (!prior && !!task.reopens)) && !task.org_role)) {
       void import('./org/thread-report-ask.js').then((m) => m.keepAskOnThread({ ...task, user_status: next })).catch(() => {});
     }
+    // A letter or a Board choice its close left him, once over, leaves the hold (sessions/hold-places.ts).
+    if (openOwed(task.result_report)) void import('./sessions/hold-places.js').then((m) => m.endHeldPlaces(task.id)).catch(() => {});
     // Its leader carries its questions (rollUpAsks): re-derived in the next pass, one level each.
     if (task.parent_task_id) follow(task.parent_task_id);
     // The tasks whose same ask waits on it (same-ask.ts) read its new status in the next pass.
@@ -1838,7 +1860,7 @@ async function derivePass(
     } else if (pointed?.letter) {
       // One that left it to a letter, how that letter ended (sessions/letter-answered.ts).
       if (!pointed.told_at && (next.state === 'needs' || next.sameAsk?.answered)) void import('./sessions/letter-answered.js').then((m) => m.tellLetterEnded(task.id)).catch(() => {});
-    } else if (fold?.answered && fold.team && !(prior?.sameAsk ?? prior?.heldFold)?.answered) {
+    } else if (fold?.answered && fold.team && !foldOf(prior)?.answered) {
       // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, fold)).catch(() => {});
     }

@@ -251,11 +251,12 @@ describe('the question a task left at its refused close is answered where its re
 })
 
 describe('a task left him two things at its refused close', () => {
-  it('both are before him, each once; he answers one on its card, and the other alone stays', async () => {
+  it('both are before him, each once, the question alone with a box; he answers it on its card, and the other alone stays', async () => {
     const D: Decision = { ask: 'Which bed for the squash?', picks: ['The north bed', 'The south bed'] }
     const squash = await node('Squash')
     await refused(squash, D, true)
-    expect(await onHim(squash)).toEqual([D.ask, expect.stringContaining(NETTING)])
+    expect(await onHim(squash)).toEqual([D.ask])
+    expect((await statusOf(squash))!.actions).toMatchObject([{ summary: D.ask, also: [NETTING] }])
     await says(squash, (await reportCard(squash, D)).id, D.picks[0]!)
     await works(squash)
     await allPasses(squash)
@@ -269,7 +270,8 @@ describe('a task left him two things at its refused close', () => {
     await says(kale, card, D.picks[0]!)
     await takesBack(kale, card)
     await allPasses(kale)
-    expect(await onHim(kale)).toEqual([D.ask, expect.stringContaining(NETTING)])
+    expect(await onHim(kale)).toEqual([D.ask])
+    expect((await statusOf(kale))!.actions).toMatchObject([{ summary: D.ask, also: [NETTING] }])
     expect(new Set(await owes(kale))).toEqual(new Set([D.ask, `[WAIT] You: ${NETTING}`]))
   })
   it('one is the question of a card above that names the task: his answer there ends it here, by its id alone', async () => {
@@ -306,16 +308,6 @@ describe('a task left him two things at its refused close', () => {
     else went(await reportAsks(chard, { ask: 'Which day suits you for the hoeing?', picks: ['Saturday', 'Sunday'] }, { ask_id: 'new' }))
     await allPasses(chard)
     expect(await owes(chard)).toEqual([`[WAIT] You: ${NETTING}`])
-  })
-  it('he puts one aside: the other alone is before him', async () => {
-    const D: Decision = { ask: 'Which bed for the fennel?', picks: ['The north bed', 'The south bed'] }
-    const fennel = await node('Fennel')
-    await refused(fennel, D, true)
-    await syncUserStatuses(new Set([fennel.id]))
-    const item = (await statusOf(fennel))!.actions!.find((a) => a.summary === D.ask)!
-    went(await call('PUT', `/api/v1/tasks/${fennel.id}/actions/${item.id}/snooze`, { until: new Date(Date.now() + 3_600_000).toISOString() }))
-    expect(await onHim(fennel)).toEqual([expect.stringContaining(NETTING)])
-    expect((await statusOf(fennel))?.ask).toContain(NETTING)
   })
   it('the task above answers one in his place: that one ends, and the next is before him', async () => {
     const shed = await node('Shed'), beans = await node('Beans', shed.id)

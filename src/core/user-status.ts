@@ -48,7 +48,8 @@ import type { JoinMark, MergeMark, StatusThreadLine, StatusThreadNew, StatusThre
 import { reportDecision, type AskMemory, type StatusDecision } from './ask-decision.js';
 import type { ActionItem } from './action-needed.js';
 // The web reads Action needed through this module's alias (@open-walnut/user-status).
-export { ACTION_KINDS, ACTION_KIND_LABELS, openActions, ownLineIsItem, promptKind, type ActionItem, type ActionKind } from './action-needed.js';
+import { leftBeside } from './action-needed.js';
+export { ACTION_KINDS, ACTION_KIND_LABELS, leftTooLine, openActions, ownLineIsItem, promptKind, wholeAskOf, withoutLeftToo, type ActionItem, type ActionKind } from './action-needed.js';
 import { ERROR_OWNER_WORDS, USER_ERROR_WORDS, errorOwnerOf, usersErrorKind } from './sessions/session-error-owner.js';
 import { clockTime } from './time-words.js';
 
@@ -231,8 +232,8 @@ export interface StatusReport {
    *  `told_at` when the task was told he replied there (sessions/card-answered.ts).
    *  `standing`: the mark it gives way by (sessions/standing-pointer.ts), another
    *  team's place; `quiet` when that place's title may not be told.
-   *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
    *  `unanswered`, beside `told_at`: what it was told is that the place ended with no answer of his (sessions/letter-answered.ts).
+   *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
    *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for.
    *  `apart`, `answered_at`: written by an older Walnut. `apart`: the task it names asked him something else,
    *  so the pointer holds no more. `answered_at`: he wrote in that task's chat while it asked the named ask.
@@ -328,6 +329,10 @@ export interface StatusLine {
   /** Writer session of its report (StatusReport.session_id); absent = unknown. */
   sessionId?: string;
 }
+
+/** One thing a close left for him: `words` as an ask of its own, `plain` beside a question, `box` the id his words in its box name
+ *  (sessions/hold-box.ts), `choice` the open Board choice it is, asked as that, `letter` the letter it is, which asks him itself. */
+export interface HeldLine { words: string; plain: string; box?: string; choice?: { id: string; board: string; title: string }; letter?: string }
 
 /** The facts a status is derived from. Everything optional: a missing fact never invents a state. */
 export interface UserStatusInput {
@@ -430,9 +435,9 @@ export interface UserStatusInput {
   /** A lead (org_role 'lead'): like Main, never closed. */
   isLead?: boolean;
   /** A session's close left these for the user (result_report.owed, sessions/owed-to-user.ts):
-   *  Needs you until they are settled, whatever its later turns report. The first of them that is asked nowhere else, and
-   *  `rest`, the others, in the words he reads (sessions/hold-items.ts). */
-  owedHold?: { ask: string; at: string; rest?: string[] } | null;
+   *  Needs you until they are settled, whatever its later turns report. `ask`: the first of them, in the words he reads
+   *  ('' when each is a letter or a Board choice, asked as that). `items`: every one that is asked nowhere else (sessions/hold-items.ts). */
+  owedHold?: { ask: string; at: string; items?: HeldLine[] } | null;
   /** The question of its current report waits at another place, or was answered there or above: it does
    *  not speak before the hold (user-status-sync.ts shownStatusOf). */
   reportAskElsewhere?: boolean;
@@ -639,6 +644,8 @@ export interface RolledAsk {
   via?: string;
   /** The decision it is (ask-decision.ts). */
   decision?: StatusDecision;
+  /** What else that task asks him: the things its close left for him, each in its words (action-needed.ts leftBeside). */
+  also?: string[];
 }
 
 /** At most this many questions ride one task's status. */
@@ -677,9 +684,10 @@ export function rollUpAsks(
     const s = c.user_status;
     if (c.phase === 'COMPLETE' || c.status === 'done' || !s || s.snoozed) continue;
     if (askRollsUp(s)) {
+      const also = leftBeside(s);
       push({
         id: c.id, title: c.title, ask: s.ask.trim(), ...(s.askForm ? { form: s.askForm } : {}),
-        ...(s.checkedAt ? { checkedAt: s.checkedAt } : {}), ...(s.decision ? { decision: s.decision } : {}),
+        ...(s.checkedAt ? { checkedAt: s.checkedAt } : {}), ...(s.decision ? { decision: s.decision } : {}), ...(also.length ? { also } : {}),
       });
     }
     for (const a of s.asks ?? []) push({ ...a, via: c.id });

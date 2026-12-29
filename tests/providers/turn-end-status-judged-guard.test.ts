@@ -583,8 +583,9 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  96: a person's Stop writes, ends and takes back its mark (sessions/person-stop.ts).
  *  98: a turn of an ACP engine a restart cut is written stopped, patch and predicate (sessions/cut-acp-turns.ts).
  *  100: his inputs are stamped, and taken back, each with a patch and a predicate read, one site each in JUDGED_CLEAN
- *  (sessions/person-input-stamp.ts). */
-const CHECKED = 104 + JUDGED_CLEAN.size
+ *  (sessions/person-input-stamp.ts).
+ *  106: what one input of his speaks to is noted on it, a patch and a predicate that always holds (inputSpeaksTo there). */
+const CHECKED = 106 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

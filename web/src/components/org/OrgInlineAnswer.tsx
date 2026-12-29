@@ -333,7 +333,7 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
   const reply = (text: string, images?: ImageAttachment[], said?: string, pick?: string): Promise<boolean> => settled((settle) => {
-    void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }) } } : {}) } : undefined).catch(() => false).then((ok) => {
+    void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold } } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });

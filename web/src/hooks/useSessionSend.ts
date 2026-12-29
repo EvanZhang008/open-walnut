@@ -65,7 +65,7 @@ export interface SessionSendOptions {
    * `threadSeen` (core/org/box-ref.ts seenWire); a server that does not know it reads as before.
    */
   threadSeen?: ReadonlyArray<{ id: string; at: string }>;
-  /** With `threadId`: the question he answers and the option he pressed, as the card drew them (core/org/box-ref.ts PressRef). */
+  /** With `threadId`: the question he answers and the option he pressed, as the card drew them (core/org/box-ref.ts PressRef). With none: the thing a close left him whose box it was typed in (core/sessions/hold-box.ts). */
   threadPress?: PressRef;
   /** The RPC refused it: its error's words (a box send says why on its "Not sent" line, thread-follow-up-send.ts). */
   onRefused?: (reason: string) => void;
@@ -591,7 +591,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.switchEngine ? { switchEngine: opts.switchEngine } : {}),
         ...(opts?.threadId ? { threadId: opts.threadId } : {}),
         ...(opts?.threadId ? boxWire(opts.threadBox) : {}),
-        ...(opts?.threadId ? { ...seenWire(opts.threadSeen), ...pressWire(opts.threadPress) } : {}),
+        ...(opts?.threadId ? seenWire(opts.threadSeen) : {}), ...pressWire(opts?.threadPress),
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.

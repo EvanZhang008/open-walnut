@@ -24,7 +24,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
-import { ACTION_KIND_LABELS, type ActionItem, type ActionKind } from '@open-walnut/user-status';
+import { ACTION_KIND_LABELS, withoutLeftToo, type ActionItem, type ActionKind } from '@open-walnut/user-status';
 import { apiPut } from '@/api/client';
 import { ApprovalButtons } from '@/components/approvals/ApprovalPrompts';
 import { openApproval, useApproval, useApprovals } from '@/components/approvals/approvals-store';
@@ -41,7 +41,7 @@ import { snoozeUntilText } from '@/components/tasks/quick-sort-model';
 import { log } from '@/utils/log';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { AskCardFrame } from './AskCard';
+import { AskCardFrame, LeftToo } from './AskCard';
 import { AskFoldLine, FOLD_WORDS, asksNothingNew, foldIds, useAskFold } from './AskFold';
 import { AskPager, usePageGestures } from './AskPager';
 import { anyOpen, useAskPages, type AnsweredAsk } from './ask-pages';
@@ -59,7 +59,7 @@ export function alertOfItem(task: Pick<Task, 'id' | 'title' | 'user_status'>, it
   const base = { taskId: task.id, title: task.title, itemId: item.id, ask: item.summary };
   if (item.kind === 'question' || item.kind === 'permission') return { ...base, kind: item.kind, tool: item.kind === 'question' ? 'AskUserQuestion' : undefined };
   const source = item.kind === 'letter' ? 'letter' : item.kind === 'choice' ? 'choice' : 'session';
-  return { ...base, kind: 'needs', source, ...(item.form ? { form: item.form } : {}) };
+  return { ...base, kind: 'needs', source, ...(item.form ? { form: item.form } : {}), ...(item.hold ? { hold: item.hold } : {}) };
 }
 
 function snoozeItem(taskId: string, itemId: string, until: string | null): Promise<unknown> {
@@ -202,7 +202,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const label = ACTION_KIND_LABELS[item.kind];
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
-    : { question: item.summary, detail: background === undefined ? item.detail : background ?? undefined };
+    : { question: item.summary, detail: withoutLeftToo(background === undefined ? item.detail : background ?? undefined, item.also) };
   const write = (next: string | null) => {
     setSnoozing({ until: next, from: server });
     setNote('');
@@ -251,6 +251,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
         </div>
       ) : null}
       {note ? <div className="org-answer-error" role="alert" data-testid="action-snooze-note">{note}</div> : null}
+      {item.also?.length && !answered ? <LeftToo also={item.also} /> : null}
     </>,
     controls: answer,
     tools: snooze || pager || tools ? <>{tools}{pager}{snooze}</> : undefined,

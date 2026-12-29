@@ -143,6 +143,7 @@ export function boxOfWire(x: BoxWireIn): BoxRef | undefined {
  * still drew the question before sent "Oak", and it was stored as his answer to the one that had taken its place). On the wire
  * `threadAsk` and `threadPick`, beside `threadId`; a hop that drops them leaves the words, read as an older page's are.
  * `drewTo` as a box's (BoxRef), in the same field of the wire.
+ * With no `threadId`, `threadAsk` names a thing a task's close left him, by the id of its box (sessions/hold-box.ts).
  */
 export interface PressRef { ask: string; pick?: string; drewTo?: string }
 export interface PressWire { threadAsk?: string; threadPick?: string; threadDrewTo?: string }

@@ -7,7 +7,8 @@
  * So the session keeps, beside the time, the queue row of each of his last inputs (`personInputs`, person-input-stamp.ts), and the
  * message filed for that row says which question it speaks to, by id, never by its words (org/same-question.ts spokeOf): the one it
  * names, else that of the card he typed it on. A line in the chat that names none speaks to every question, and so does one Walnut
- * cannot tell (no row kept: an older host's stamp; no message found). One made neither there nor on a card (a letter's answer) speaks to none.
+ * cannot tell (no row kept: an older host's stamp; no message found). One typed in the box of something a close left him speaks to
+ * that alone (`to`, hold-box.ts). One made neither there nor on a card (a letter's answer) speaks to none.
  *
  * Every reader of "he wrote since" that ends or hides a question asks here. Pure but for the one that reads the stores.
  */
@@ -43,9 +44,10 @@ export function spokeTimes(recs: readonly InputRecord[], threads: readonly OrgTh
   for (const rec of recs) {
     const kept = rec.personInputs ?? [], last = rec.chatInputAt;
     if (last && last > (kept.at(-1)?.at ?? '')) out.push(last);
-    for (const { at, row, chat } of kept) {
+    for (const { at, row, chat, to } of kept) {
+      if (to) { if (chat && among([to], ids)) out.push(at); continue; }
       const said = row ? threads.flatMap((t) => [...t.messages.filter((m) => wentAs(m, row)).map((m) => spokeOf(t, m, askMarkId(t))), ...(t.movedTo?.said ?? []).filter((s) => s.rows.includes(row)).map((s) => s.to)]) : [];
-      if (said.length ? said.some((to) => (to ? among(to, ids) : chat)) : chat) out.push(at);
+      if (said.length ? said.some((asks) => (asks ? among(asks, ids) : chat)) : chat) out.push(at);
     }
   }
   return out;

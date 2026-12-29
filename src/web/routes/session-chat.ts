@@ -308,6 +308,8 @@ export function registerSessionChatRpc(): void {
         taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress,
       })) throw new Error(QUESTION_CHANGED)
     }
+    // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
+    const holdBox = !namedThread && person ? pressOfWire(data) : undefined
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
         taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
@@ -479,6 +481,7 @@ export function registerSessionChatRpc(): void {
     // be silently lost.
     await outputMode.commit()
     clock.mark('commit')
+    if (holdBox) await (await import('../../core/sessions/hold-box.js')).saidInHoldBox(record?.taskId, { id: msg.id, sessionId: msg.sessionId ?? data.sessionId }, holdBox)
 
     // Lane-bound session (thin-layer main-AI chat): the transcript lives in the
     // CLI's JSONL, so chat-history's touchConversation never runs — feed the

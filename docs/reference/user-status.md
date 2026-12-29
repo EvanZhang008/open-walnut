@@ -57,9 +57,17 @@ afterwards whether a card was his to decide, or how it reads (removed 2026-12-27
   before. Test: `tests/e2e/owed-close-note-lines.test.ts`.
 - **Each thing a refused close left is asked once and ends on its own** (`src/core/sessions/hold-items.ts`): an item is
   known by its decision id (`owed.ids`), else by the same words inside that task. It ends where its question is answered,
-  is said to be over with why, or gives its place to another question; the rest stay, each with its own box, and the hold
-  ends with the last. A question the report or a card asks is not shown by the hold as well. While the hold shows, where
-  the report's question waits is kept on `heldFold`. Test: `tests/e2e/hold-items.test.ts`.
+  is said to be over with why, or gives its place to another question; the rest stay, and the hold ends with the last. A
+  question the report or a card asks is not shown by the hold as well. While the hold shows, where the report's question
+  waits is kept on `heldFold`; read both through `foldOf` (`src/core/same-ask.ts`). Test: `tests/e2e/hold-items.test.ts`.
+- **While the report's question waits, it alone has a box** (`user-status-sync.ts` `shownStatusOf`): the rest is read beside
+  it (`ActionItem.also`, and the last line of its `detail` for a client that knows no `also`). Words that name nothing
+  answer that question, so a second box would lose it. After it, each item has a box, and `ActionItem.hold` is its id
+  (`owed.item_ids`): the page sends it as `threadAsk` with no `threadId`, the words speak to that item alone
+  (`personInputs[].to`) and end it (`src/core/sessions/hold-box.ts`). Words with no id end nothing of the hold.
+- **A letter or a Board choice is asked at its own place only**: the hold keeps which one an item is (`owed.places`) and
+  drops it when that is over (`src/core/sessions/hold-places.ts`). Test: `tests/e2e/hold-box.test.ts`.
+- **A lead reads all of them**: `user_status.asks[].also`; in words, `wholeAskOf` (`src/core/action-needed.ts`).
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the
   same, answered in words (2026-12-26). What a button starts is said in the prompt, never scanned for.
 

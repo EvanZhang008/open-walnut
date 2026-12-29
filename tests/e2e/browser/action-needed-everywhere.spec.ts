@@ -293,6 +293,53 @@ test('a card\'s buttons come before its box: above it, wide or narrow', async ({
   await page.setViewportSize({ width: 1280, height: 900 })
 })
 
+test('what a refused close left him: read beside the open question with no box of its own; after it, each thing has a box that ends that one alone', async ({ page, request }) => {
+  const shed = await createTask(request, `Garden shed ${STAMP}`)
+  const sid = await startSession(request, shed, `Shed ready ${STAMP}`)
+  const from = { 'x-walnut-caller-sid': sid }
+  await expect.poll(async () => (await (await request.get(`/api/tasks/${shed}`)).json()).task?.phase, { timeout: 90_000 }).toBe('NEED_ACTION')
+  const bed = `Which bed for the radish ${STAMP}?`
+  const asked = await request.put(`/api/v1/tasks/${shed}/report`, { headers: from, data: { state: 'needs', ask: bed, ask_kind: 'text', ask_more: 'The radish seed is on the bench, and both beds are dug.', user_kind: 'user_own', user_kind_why: 'He works in the garden himself' } })
+  expect(asked.ok(), await asked.text()).toBe(true)
+  const actionsOf = async () => ((await statusOf(request, shed)).actions ?? []) as unknown
+  await expect.poll(actionsOf, { timeout: 60_000 }).toMatchObject([{ summary: bed }])
+  const noted = await request.put(`/api/tasks/${shed}/note`, { data: { content: '## Progress\n- [WAIT] You: order the netting by Friday\n- [WAIT] You: oil the hinge\n' } })
+  expect(noted.ok(), await noted.text()).toBe(true)
+  const closed = await request.post(`/api/v1/tasks/${shed}/complete`, { headers: from, data: {} })
+  expect(closed.status(), await closed.text()).toBe(409)
+  await expect.poll(actionsOf, { timeout: 60_000 }).toMatchObject([{ summary: bed, also: ['order the netting by Friday', 'oil the hinge'] }])
+  const saidAt = Date.now()
+
+  await openHome(page, sid)
+  const strip = stripOf(page, sid)
+  // One card, one box: the question's. The two steps are a line of it.
+  await expect(strip.getByTestId('action-item')).toHaveCount(1, { timeout: 30_000 })
+  await expect(strip.getByTestId('action-summary')).toHaveText(bed)
+  await expect(strip.getByTestId('action-left-too')).toHaveText('Also left for you when this task was closed: order the netting by Friday; oil the hinge')
+  await expect(strip.getByTestId('action-page-at')).toHaveCount(0)
+  await expect(strip.getByTestId('org-answer-input')).toHaveCount(1)
+  if (process.env.HOLD_SHOTS) await strip.screenshot({ path: `${process.env.HOLD_SHOTS}/hold-with-question.png` })
+  // A report this close to a turn's end counts as that turn's (REPORT_CLOCK_SLACK_MS), and its question would stand.
+  await expect.poll(() => Date.now() - saidAt, { timeout: 15_000 }).toBeGreaterThan(6_000)
+  await strip.getByTestId('org-answer-input').fill('The north bed')
+  await strip.getByTestId('org-answer-send').click()
+
+  // The question is over: the two steps are two cards, each with its own box.
+  await expect.poll(actionsOf, { timeout: 90_000 }).toMatchObject([{ hold: expect.stringMatching(/^hold-/) }, { hold: expect.stringMatching(/^hold-/) }])
+  const netting = strip.locator('[data-testid="action-item"]', { hasText: 'order the netting by Friday' })
+  await pageToAsk(strip, netting)
+  await expect(netting.getByTestId('action-summary')).toHaveText('Left for you when this task was closed: order the netting by Friday', { timeout: 60_000 })
+  await expect(netting.getByTestId('action-left-too')).toHaveCount(0)
+  if (process.env.HOLD_SHOTS) await strip.screenshot({ path: `${process.env.HOLD_SHOTS}/hold-after-question.png` })
+  await netting.getByTestId('org-answer-input').fill('Ordered, it comes on Thursday')
+  await netting.getByTestId('org-answer-send').click()
+  const open = async () => ((await (await request.get(`/api/tasks/${shed}`)).json()).task?.result_report?.owed ?? {}) as { items?: string[]; settled?: unknown }
+  await expect.poll(async () => (await open()).items, { timeout: 30_000 }).not.toContain('[WAIT] You: order the netting by Friday')
+  expect((await open()).items).toContain('[WAIT] You: oil the hinge')
+  expect((await open()).settled).toBeUndefined()
+  await expect.poll(actionsOf, { timeout: 60_000 }).toMatchObject([{ kind: 'ask', summary: 'Left for you when this task was closed: oil the hinge' }])
+})
+
 test('the switch off: no strip', async ({ page, request }) => {
   await setFlag(request, false)
   await openHome(page, ids.letterSid)
