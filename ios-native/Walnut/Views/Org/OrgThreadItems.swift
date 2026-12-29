@@ -405,17 +405,17 @@ enum OrgThreadItems {
         return t
     }
 
-    /// What he sends in a Request is for all that stood there by then (server request-replied.ts): every reply is read by it, and
-    /// `decisions`, the other questions that wait there too.
-    struct Reach: Equatable { let upTo: Date; let decisions: Bool }
+    /// What he sends in a Request is for all that his card drew there (server request-replied.ts): every reply up to `upTo` is read
+    /// by it, and `decisions`, the other questions that wait there too.
+    struct Reach: Equatable { let upTo: String; let decisions: Bool }
 
     /// How far `words` reach on `t`. His own words are for all of the Request (the user, 2026-12-28), for the agent asks again what
     /// it still needs; an option he pressed (`pick`), or its name alone, with no words beside it, answers its one question, and the others wait on (2026-12-29).
-    /// Nil: a plain "ok, thanks", for the one reply.
-    static func reach(_ words: String, pick: String?, on t: OrgThread) -> Reach? {
+    /// Nil: a plain "ok, thanks", for the one reply. `drew`: how far the card before him went (`drawn_to`).
+    static func reach(_ words: String, pick: String?, on t: OrgThread, drew: String? = nil) -> Reach? {
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         let named = said == pick || t.options?.contains { $0.label == said } == true || of(t)?.contains { $0.reply?.options?.contains(said) == true } == true
-        return !named && OrgPlainReaction.reads(words) ? nil : .init(upTo: Date(), decisions: !named)
+        return !named && OrgPlainReaction.reads(words) ? nil : .init(upTo: drew ?? OrgThreadModel.stamp(Date()), decisions: !named)
     }
 
     /// What his answer to the question `ask` reads beside it. None for a letter's or a Board's: that answer is no message in a Request.
@@ -427,12 +427,11 @@ enum OrgThreadItems {
 
     /// `ids`, and with them what `reach` reads of the same Request. A reply he put aside stays.
     static func ofRequest(_ t: OrgThread, of ids: [String], _ reach: Reach) -> [String] {
-        let upTo = OrgThreadModel.stamp(reach.upTo)
         func names(_ i: Item) -> [String] { ([i] + i.copies).compactMap(\.name) }
         let all = of(t) ?? []
         guard let head = all.first(where: { names($0).contains(where: ids.contains) })?.head,
               let request = OrgThreadHeadings.requests(of: t).first(where: { $0.ids.contains(head) }) else { return ids }
-        let rest = all.filter { i in (i.status == "read" || (reach.decisions && i.status == "decide")) && i.at <= upTo && i.head.map(request.ids.contains) == true }
+        let rest = all.filter { i in (i.status == "read" || (reach.decisions && i.status == "decide")) && max(i.at, i.reply?.filedAt ?? i.at) <= reach.upTo && i.head.map(request.ids.contains) == true }
         return ids + rest.flatMap(names).filter { !ids.contains($0) }
     }
 

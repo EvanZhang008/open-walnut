@@ -21,6 +21,13 @@ extension OrgThreadBoxes {
 
         /// What the box's own Acknowledge reads, when it draws one (nil: nothing is read).
         var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: ack ?? re, at: $0, copies: copies) } }
+        /// None of a reply that said more after what his card drew then (`drew`): the server leaves it his to read.
+        @MainActor
+        func seen(upTo drew: String?, on t: OrgThread?) -> OrgThreadAckSeen? {
+            guard let drew, let seen else { return seen }
+            let filed = t.flatMap { OrgThreadItems.reply(seen.id, on: $0)?.filedAt } ?? seen.at
+            return max(seen.at, filed) <= drew ? seen : nil
+        }
     }
 
     /// The card takes box fields at all: open, and not waiting on his decision (whose words there
@@ -137,6 +144,7 @@ extension OrgThreadFollowUpDraft {
         guard drafts.draft(into).isEmpty, drafts.images(into).isEmpty else { return }
         drafts.setDraft(words, key: into)
         drafts.setImages(pictures, key: into)
+        drafts.begins(into, on: drafts.begun(from))
         drafts.clear(from)
     }
 
@@ -150,6 +158,7 @@ extension OrgThreadFollowUpDraft {
             let there = drafts.draft(into).trimmingCharacters(in: .whitespacesAndNewlines)
             drafts.setDraft(there.isEmpty ? words : words.isEmpty ? there : there + "\n" + words, key: into)
             drafts.setImages(drafts.images(into) + pictures, key: into)
+            drafts.begins(into, on: drafts.begun(key))
             drafts.clear(key)
         }
     }

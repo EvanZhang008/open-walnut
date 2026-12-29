@@ -298,7 +298,7 @@ final class OrgThreadItemsTests: XCTestCase {
                            his("eeee03", "09:30", "And the fence?", req: 3, reply("55", "A1", "09:31", "It leans.")))
         t.requests = .init([.init(ids: ["tm-eeee01", "tm-eeee02"], title: "The gate")])
         let read = { (sent: String?) -> [String] in
-            let now = t, at = sent.flatMap { WalnutTask.parseISO("2026-12-23T\($0):00.000Z") }
+            let now = t, at = sent.map { "2026-12-23T\($0):00.000Z" }
             let after = OrgThreadModel.optimistic(now, .boxFollowUp(.init(id: "#1 A1", at: "2026-12-23T09:10:00.000Z"), reach: at.map { .init(upTo: $0, decisions: true) }), now: Self.now)
             return (after.status5?.messages ?? [:]).filter { $0.value == "acknowledged" }.map(\.key).sorted()
         }
@@ -326,6 +326,21 @@ final class OrgThreadItemsTests: XCTestCase {
         let after = OrgThreadModel.optimistic(t, .answered(ask: "ask-oil", reach: OrgThreadItems.reach("Yes", pick: "Yes", on: t)), now: Self.now)
         XCTAssertEqual(after.status5?.messages, ["rp-000000000061": "acknowledged", "rp-000000000062": "decide", "rp-000000000063": "decide", "rp-000000000064": "read"])
         XCTAssertEqual(OrgThreadModel.optimistic(t, .answered(), now: Self.now).status5?.messages, t.status5?.messages, "words to the thread name no Request")
+    }
+
+    /// What came after the card he sent from was drawn is not read by it, and one he put aside stays aside.
+    func testWhatHeSendsReadsNoFurtherThanHisCardDrew() throws {
+        var t = try thread("answered", "read", served: ["rp-000000000071": "read", "rp-000000000072": "snoozed", "rp-000000000073": "read"],
+                           his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("71", "A1", "09:10", "It is dry."), reply("72", "A2", "09:11", "It creaks."),
+                               reply("73", "A3", "09:20", "The hinge is loose.")))
+        t.requests = .init([.init(ids: ["tm-eeee01"], title: "The gate")])
+        let drew = "2026-12-23T09:12:00.000Z", reads = { (drew: String?) in OrgThreadItems.reach("Oil it", pick: nil, on: t, drew: drew).map { OrgThreadItems.ofRequest(t, of: ["#1 A1"], $0) } }
+        XCTAssertEqual(reads(nil), ["#1 A1", "#1 A3"], "a server that says no time: all that stands there")
+        XCTAssertEqual(reads(drew), ["#1 A1"])
+        t.drawn_to = drew
+        var newer = t
+        newer.drawn_to = nil
+        XCTAssertEqual(OrgThreadsStore.replacing(t, newer).drawn_to, t.drawn_to)
     }
 
     /// His words on the one box read it wherever the reply is filed.

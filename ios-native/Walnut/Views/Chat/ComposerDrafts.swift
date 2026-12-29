@@ -82,6 +82,8 @@ final class ComposerDrafts {
         if let saved = AppPrefs.defaults.dictionary(forKey: Self.refsStorageKey) as? [String: [String: String]] {
             refs = saved
         }
+        // A picture is not kept past the app's end, and neither is what it was begun on.
+        begunOn = (AppPrefs.defaults.dictionary(forKey: Self.begunStorageKey) as? [String: String] ?? [:]).filter { text[$0.key] != nil }
         #if DEBUG
         // UI tests reuse one simulator and the same thread ids: each launch starts with no
         // unsent Follow up, so one run's words never land in the next run's composer.
@@ -109,7 +111,7 @@ final class ComposerDrafts {
 
     func setDraft(_ value: String, key: String) {
         guard text[key] != value else { return }
-        if value.isEmpty { text[key] = nil; returnNotes[key] = nil } else { text[key] = value }
+        if value.isEmpty { text[key] = nil; returnNotes[key] = nil; ends(key) } else { text[key] = value }
         schedulePersist()
     }
 
@@ -121,6 +123,17 @@ final class ComposerDrafts {
     }
     func returnNote(_ key: String) -> String? { observe(key); return returnNotes[key] }
     func setReturnNote(_ note: String?, key: String) { returnNotes[key] = note }
+
+    /// What stood before him as he began `key`'s draft, as its box says it, kept with the draft till it is empty again.
+    @ObservationIgnored private var begunOn: [String: String] = [:] {
+        didSet { if begunOn != oldValue { AppPrefs.defaults.set(begunOn, forKey: Self.begunStorageKey) } }
+    }
+    private static let begunStorageKey = "walnut.composerDraftBegun"
+    func begun(_ key: String) -> String? { begunOn[key] }
+    /// `anew`: other words of the same draft are on their way, and these are the next ones.
+    func begins(_ key: String, on what: String?, anew: Bool = false) { if anew || begunOn[key] == nil { begunOn[key] = what } }
+    private func ends(_ key: String) { if !holds(key) { begunOn[key] = nil } }
+    func holds(_ key: String) -> Bool { !draft(key).isEmpty || !images(key).isEmpty }
 
     /// Keeps at most `max` text drafts under `prefix` besides `keeping`, which always stays: a
     /// family of per-item drafts (one note per email) must not crowd the store's 40 out. Sorted
@@ -137,6 +150,7 @@ final class ComposerDrafts {
             text[key] = nil
             images[key] = nil
             files[key] = nil
+            begunOn[key] = nil
             if refs.removeValue(forKey: key) != nil { droppedRefs = true }
         }
         if droppedRefs { persistRefs() }
@@ -157,7 +171,7 @@ final class ComposerDrafts {
     func images(_ key: String) -> [SelectedImage] { observe(key); return images[key] ?? [] }
 
     func setImages(_ value: [SelectedImage], key: String) {
-        if value.isEmpty { images[key] = nil } else { images[key] = value }
+        if value.isEmpty { images[key] = nil; ends(key) } else { images[key] = value }
     }
 
     func files(_ key: String) -> [ComposerFile] { observe(key); return files[key] ?? [] }
@@ -186,6 +200,7 @@ final class ComposerDrafts {
         images[key] = nil
         files[key] = nil
         returnNotes[key] = nil
+        begunOn[key] = nil
         persistNow()
     }
 
@@ -268,6 +283,7 @@ extension ComposerDrafts {
         images = [:]
         files = [:]
         refs = [:]
+        begunOn = [:]
         ComposerFileStore.removeAll()
         AppPrefs.defaults.removeObject(forKey: Self.storageKey)
         AppPrefs.defaults.removeObject(forKey: Self.refsStorageKey)

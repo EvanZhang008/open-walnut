@@ -500,6 +500,7 @@ final class OrgThreadsStore {
         t.changedAt = new.changedAt ?? old.changedAt
         // Only a list read says what he can take back.
         t.undoable = new.undoable ?? old.undoable
+        t.drawn_to = new.drawn_to ?? old.drawn_to
         return t
     }
 
@@ -843,10 +844,10 @@ final class OrgThreadsStore {
     /// `on`: the reply that says it, on the lighter page.
     func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false,
                   staysInPlace: Bool = false, draftKey: String? = nil, asMessage: Bool = true, press: OrgThreadPress? = nil,
-                  on: OrgThreadSent.On? = nil) async -> FollowUpOutcome {
+                  on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: nil, on: on) : nil
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, press: press, question: press?.ask,
-                                  tells: !staysInPlace, typedIn: draftKey, row: row)
+                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, drew: drew, row: row)
     }
 
     /// What a box's "Not sent" line says when the server cannot take a box yet (no `thread-box-v1`).
@@ -869,7 +870,7 @@ final class OrgThreadsStore {
     /// it moved. `question`: the one they answer, where that reply asks it.
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String?, text: String,
                      images: [SelectedImage] = [], marksCard: Bool = false, staysInPlace: Bool = false, asMessage: Bool = true, question: String? = nil,
-                     on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                     on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: box, on: on) : nil
         let settings = ServerClientSettings.shared
         await settings.refresh()
@@ -880,13 +881,13 @@ final class OrgThreadsStore {
             return .notSent(Self.boxUpdatingWords)
         }
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, box: box, question: question,
-                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, heard: heard, row: row)
+                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, drew: drew, heard: heard, row: row)
     }
 
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, question: String? = nil,
-                              tells: Bool = true, typedIn: String? = nil, reach: OrgThreadItems.Reach? = nil, heard: (@MainActor () -> Void)? = nil,
+                              tells: Bool = true, typedIn: String? = nil, reach: OrgThreadItems.Reach? = nil, drew: String? = nil, heard: (@MainActor () -> Void)? = nil,
                               row said: String? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { unsays(threadId, row: said); return .notSent(nil) }
@@ -898,7 +899,7 @@ final class OrgThreadsStore {
         // His reply makes it the node's move: out of his view at once, the node's count with it. A
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
-        let change = box == nil ? begin(threadId, .answered(ask: press?.ask, reach: was.flatMap { OrgThreadItems.reach(words, pick: press?.pick, on: $0) })) : nil
+        let change = box == nil ? begin(threadId, .answered(ask: press?.ask, reach: reach)) : nil
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
         let draftKey = typedIn ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
@@ -914,7 +915,7 @@ final class OrgThreadsStore {
             if let asks {
                 receipt = .init(messageId: messageId, queued: try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId))
             } else {
-                receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box, press: press,
+                receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box, press: press, drew: drew,
                                                draftKey: draftKey, drawn: rows.first { $0.row == row }?.message)
             }
             // The words leave their field's draft on disk, then their send id goes, both before the list is read:
@@ -940,7 +941,7 @@ final class OrgThreadsStore {
             refused(unpredict, threadId: threadId)
         } else if let box {
             heard?()
-            settle(begin(threadId, .boxFollowUp(box.seen, reach: reach)), saved: true)
+            settle(begin(threadId, .boxFollowUp(box.seen(upTo: drew, on: was), reach: reach)), saved: true)
             _ = predictNode()
         } else if let change {
             settle(change, saved: true)
@@ -955,7 +956,7 @@ final class OrgThreadsStore {
 
     /// His words into the node's chat, filed under the thread.
     private func fileInChat(_ threadId: String, sessionId: String, text: String, images: [ImagePayload], messageId: String,
-                            box: OrgThreadBoxes.Ref?, press: OrgThreadPress?, draftKey: String, drawn: OrgThreadMessage?) async throws -> SessionSendReceipt {
+                            box: OrgThreadBoxes.Ref?, press: OrgThreadPress?, drew: String?, draftKey: String, drawn: OrgThreadMessage?) async throws -> SessionSendReceipt {
         // The thread first: through the companion the words reach the Mac without it, and the
         // thread he answered stayed on his view (2026-11-10). An older Mac, or one out of
         // reach, answers an error: the words still go, filed by Walnut's own pick.
@@ -966,7 +967,8 @@ final class OrgThreadsStore {
         }
         // Held for the Mac, they stand on the card meanwhile; let go unsent, they come back to this field.
         HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey, row: drawn))
-        return try await WalnutAPI().sendThreadFollowUp(sessionId: sessionId, threadId: threadId, text: text, images: images, messageId: messageId, box: box, press: press)
+        return try await WalnutAPI().sendThreadFollowUp(sessionId: sessionId, threadId: threadId, text: text, images: images, messageId: messageId, box: box, press: press,
+                                                         drew: drew)
     }
 
     /// A refusal that says why in the box's own words (`Not sent: <host> is updating Walnut ...`,

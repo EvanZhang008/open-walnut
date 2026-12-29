@@ -134,9 +134,10 @@ final class OrgDecisionStagesTests: XCTestCase {
 
         let press = own.decision?.asked.press("Yes")
         let body = WalnutAPI.ThreadFollowUpBody(text: "Yes", images: nil, messageId: "m-1", threadId: t.id, threadRe: nil, threadReAt: nil, threadReplies: nil,
-                                                threadAsk: press?.ask, threadPick: press?.pick)
+                                                threadAsk: press?.ask, threadPick: press?.pick, threadDrewTo: "2026-12-23T09:12:00.000Z")
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: String])
-        XCTAssertEqual(sent, ["text": "Yes", "messageId": "m-1", "threadId": t.id, "threadAsk": "ask-73w5m5", "threadPick": "Yes"])
+        XCTAssertEqual(sent, ["text": "Yes", "messageId": "m-1", "threadId": t.id, "threadAsk": "ask-73w5m5", "threadPick": "Yes",
+                              "threadDrewTo": "2026-12-23T09:12:00.000Z"])
 
         func words(_ asked: OrgThreadAsked) -> OrgLightWriting {
             .init(what: .answer, card: t.id, box: own.box.key, reply: OrgLightCard.drawn(own.box, t), title: own.name, asked: own.decision?.question, names: asked, draftKey: "d")

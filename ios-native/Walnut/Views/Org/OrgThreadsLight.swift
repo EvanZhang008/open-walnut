@@ -145,7 +145,7 @@ extension OrgThreadsView {
                 .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose) }
                 .modifier(OrgLightWatchReads(store: store))
                 .modifier(OrgLightWriteSheet(page: lightPage, scope: .init(selfTaskId: store.taskId, commands: sessionId != nil, commandsCwd: drawn.place.cwd, commandsHost: drawn.place.host),
-                                             onSend: lightSend))
+                                             drew: { lightThread($0.card)?.drawn_to }, onSend: lightSend))
         } else {
             list
         }

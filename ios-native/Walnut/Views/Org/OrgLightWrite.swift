@@ -6,6 +6,7 @@ import SwiftUI
 private struct OrgLightWrite: View {
     let writing: OrgLightWriting
     let scope: ComposerSuggestController.Scope
+    let drew: () -> String?
     let onClose: () -> Void
     let onSend: (String, [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome
 
@@ -32,7 +33,7 @@ private struct OrgLightWrite: View {
                      fieldLabel: "\(writing.heading): \(writing.title)", voiceBox: "thread-write",
                      draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                      failureNote: "Not sent. Your words and pictures are still here.", requiresWords: false, listOpensBelow: true,
-                     failureWords: refused, focusRequest: focus,
+                     failureWords: refused, focusRequest: focus, drew: drew,
                      under: AnyView(Button(action: onClose) { Text("Close").foregroundStyle(.primary) }.buttonStyle(.orgLight(.quiet)).padding(.leading, 6).accessibilityIdentifier("org.thread.write.close"))) { text, images in
                 refused = nil
                 let outcome = await onSend(text, images)
@@ -53,6 +54,8 @@ private struct OrgLightWrite: View {
 struct OrgLightWriteSheet: ViewModifier {
     let page: OrgLightPage
     let scope: ComposerSuggestController.Scope
+    /// How far the card he writes on goes now.
+    let drew: (OrgLightWriting) -> String?
     let onSend: (OrgLightWriting, String, [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome
     @State private var height: CGFloat = 230
 
@@ -61,7 +64,7 @@ struct OrgLightWriteSheet: ViewModifier {
         content
             .leavesTheKeyboard(look.writing != nil)
             .panel(item: Bindable(look).writing) { w in
-                OrgLightWrite(writing: w, scope: scope, onClose: { page.closes(w) }) { await onSend(w, $0, $1) }
+                OrgLightWrite(writing: w, scope: scope, drew: { drew(w) }, onClose: { page.closes(w) }) { await onSend(w, $0, $1) }
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                     .frame(maxHeight: .infinity, alignment: .top)

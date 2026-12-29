@@ -61,6 +61,8 @@ struct ReplyBox: View {
     var answers: AnswerFields? = nil
     /// Words this box sent, while they still stand where he typed them (a card his answer greyed).
     var sent: String? = nil
+    /// What stood before him as he begins, kept with his words (`ComposerDrafts.begins`): how far a thread's card went.
+    var drew: (() -> String?)? = nil
     /// The height of the owner's line right under the box, kept over the keyboard with it.
     var roomBelow: CGFloat = 0
     /// The keys stand on a row of their own under a taller field, this first in it (a writing sheet's Close). Nil: beside the field.
@@ -216,6 +218,9 @@ struct ReplyBox: View {
             joinAnswers(next)
         }
         // The `/` list is read once the box is used, never for every card on a board.
+        .onChange(of: !draft.wrappedValue.isEmpty || !pictures.wrappedValue.isEmpty) { _, holds in
+            if holds, let drew { drafts.begins(draftKey, on: drew(), anew: onItsWay != nil) }
+        }
         .onChange(of: focused) { _, isFocused in
             if isFocused { OrgThreadsPerf.tapped(); suggest.prefetchCommands() } else { onLeave?() }
         }

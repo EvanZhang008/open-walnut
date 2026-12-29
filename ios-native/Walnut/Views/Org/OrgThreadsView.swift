@@ -2547,7 +2547,7 @@ struct OrgThreadCard: View {
                 failureNote: "Not sent. Your words and pictures are still here.",
                 requiresWords: false,
                 letsGo: greyed, slim: true, inert: greyed,
-                failureWords: boxRefusals[b.key], focusRequest: focus
+                failureWords: boxRefusals[b.key], focusRequest: focus, drew: { t.drawn_to }
             ) { text, images in
                 guard let ref = OrgThreadBoxes.ref(b), OrgThreadFollowUpSends.shared.begin(card, from: key) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
@@ -2641,7 +2641,7 @@ struct OrgThreadCard: View {
                 draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                 busy: OrgThreadFollowUpSends.shared.inFlight.contains(card),
                 failureNote: "Not sent. Your words and pictures are still here.",
-                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, answers: answerFields
+                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, answers: answerFields, drew: { t.drawn_to }
             ) { text, images in
                 guard OrgThreadFollowUpSends.shared.begin(card, from: draft) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
@@ -2694,6 +2694,7 @@ struct OrgThreadCard: View {
             onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } },
             answers: answerFields,
             sent: held ? sentWords : nil,
+            drew: { t.drawn_to },
             roomBelow: fieldLine == nil ? 0 : lineHeight + 8
         ) { text, images in
             guard OrgThreadFollowUpSends.shared.begin(key, from: key) else { return false }

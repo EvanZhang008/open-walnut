@@ -393,6 +393,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
         let title: String; var count: Int? = nil; var via: String? = nil
     }
     var undoable: [Undoable]? = nil
+    /// How far the card as served goes: what he sends from it carries this back as it is (`threadDrewTo`), and reads nothing newer.
+    var drawn_to: String? = nil
     /// It went to another lead's list (a closed pointer here): that list's name.
     struct MovedTo: Codable, Equatable { let title: String }
     var movedTo: MovedTo? = nil
@@ -886,13 +888,15 @@ extension WalnutAPI {
     /// without it every reply under that message reads as read. Sent only to a server that says
     /// `thread-box-v1` (`ServerClientSettings.takesBox`).
     /// `press`: the question his words answer, and the option he pressed (`threadAsk`, `threadPick`); an older server reads neither.
+    /// `drew`: the `drawn_to` of the card he sent from, so nothing that came after it reads.
     func sendThreadFollowUp(sessionId: String, threadId: String, text: String, images: [ImagePayload] = [], messageId: String,
-                            box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil) async throws -> SessionSendReceipt {
+                            box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, drew: String? = nil) async throws -> SessionSendReceipt {
         struct Accepted: Decodable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(sessionId))/messages",
             body: ThreadFollowUpBody(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId,
-                                     threadRe: box?.re, threadReAt: box?.at, threadReplies: box?.reply, threadAsk: press?.ask, threadPick: press?.pick),
+                                     threadRe: box?.re, threadReAt: box?.at, threadReplies: box?.reply, threadAsk: press?.ask, threadPick: press?.pick,
+                                     threadDrewTo: drew),
             timeout: images.isEmpty ? nil : 180,
             retrySafe: true
         )
@@ -908,6 +912,6 @@ extension WalnutAPI {
     struct ThreadFollowUpBody: Encodable {
         let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String
         let threadRe: String?; let threadReAt: String?; let threadReplies: String?
-        var threadAsk: String? = nil; var threadPick: String? = nil
+        var threadAsk: String? = nil; var threadPick: String? = nil; var threadDrewTo: String? = nil
     }
 }

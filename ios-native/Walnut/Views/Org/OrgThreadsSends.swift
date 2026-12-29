@@ -5,6 +5,11 @@ import SwiftUI
 extension OrgThreadsView {
     private var stays: Bool { lightOn || OrgAckStay.inForce(ServerClientSettings.shared.isOn) }
 
+    /// How far the card before him went: as he began the words of `draftKey` (nil: the card's own field), an option he `picked`: as it is.
+    private func cardDrew(_ t: OrgThread, _ draftKey: String?, picked: Bool) -> String? {
+        (picked ? nil : ComposerDrafts.shared.begun(draftKey ?? OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id))) ?? t.drawn_to
+    }
+
     /// `decision`: his words answer the question the card asks (`asked`).
     func followUp(_ t: OrgThread, _ text: String, images: [SelectedImage], decision: OrgThreadCard.DecisionAnswer?, asked: OrgThreadAsked, draftKey: String?, stayed: Bool) async -> Bool {
         // A card greyed whole (his Acknowledge or his choice held) sends nothing: its field is
@@ -20,16 +25,16 @@ extension OrgThreadsView {
                  draftKey: String?, marksCard: Bool = false, asMessage: Bool = true, on: OrgThreadSent.On? = nil) async -> OrgThreadsStore.FollowUpOutcome {
         guard let sessionId else { return .notSent(nil) }
         feed.acted(t.id)
-        let reach = OrgThreadItems.reach(text, pick: pick, on: t)
+        let drew = cardDrew(t, draftKey, picked: pick != nil), reach = OrgThreadItems.reach(text, pick: pick, on: t, drew: drew)
         let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed, ask: asked?.id, reach: reach) } : nil
         let still = undo != nil || on != nil
         let outcome: OrgThreadsStore.FollowUpOutcome
         if let to = asked?.to {
             outcome = await store.followUpBox(t.id, sessionId: sessionId, box: to, draftKey: draftKey, text: text, images: images, marksCard: marksCard,
-                                              staysInPlace: still, asMessage: asMessage, question: asked?.id, on: on)
+                                              staysInPlace: still, asMessage: asMessage, question: asked?.id, on: on, drew: drew)
         } else {
             outcome = await store.followUp(t.id, sessionId: sessionId, text: text, images: images, marksCard: marksCard, staysInPlace: still,
-                                           draftKey: draftKey, asMessage: asMessage, press: asked?.press(pick), on: on)
+                                           draftKey: draftKey, asMessage: asMessage, press: asked?.press(pick), on: on, reach: reach, drew: drew)
         }
         if !outcome.went { undo?() }
         return outcome
@@ -46,10 +51,10 @@ extension OrgThreadsView {
         // question live in it (web stayFollowed). It keeps its place while it sends, and a
         // send not sent greys nothing.
         var press: (whole: Bool, ids: [String], key: String?)?
-        let reach = OrgThreadItems.reach(text, pick: on?.option?.label, on: t)
+        let drew = cardDrew(t, draftKey, picked: on?.option != nil), reach = OrgThreadItems.reach(text, pick: on?.option?.label, on: t, drew: drew)
         let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: draftKey, text: text, images: images,
-                                              staysInPlace: stays, on: on, reach: reach) {
-            if stays, let seen = ref.seen { press = pressFollowed(t, seen, reach: reach) }
+                                              staysInPlace: stays, on: on, reach: reach, drew: drew) {
+            if stays, let seen = ref.seen(upTo: drew, on: t) { press = pressFollowed(t, seen, reach: reach) }
         }
         if outcome == .taken, let key = press?.key {
             let threads = store.threads ?? []

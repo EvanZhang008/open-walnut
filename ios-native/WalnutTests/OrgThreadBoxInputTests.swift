@@ -134,6 +134,29 @@ final class OrgThreadBoxInputTests: XCTestCase {
         XCTAssertEqual(drafts.draft(gone), "")
     }
 
+    /// What came while he typed is not read by his words: they keep how far the card went as he began them, wherever they move.
+    func testHisWordsKeepHowFarTheCardWentAsHeBegan() {
+        let card = "thread-follow-up:test-\(UUID().uuidString)/th-1", under = OrgThreadFollowUpDraft.boxKey(card: card, box: "tm-1"), drafts = ComposerDrafts.shared
+        defer { for k in [card, under] { drafts.clear(k) } }
+        drafts.setDraft("oil", key: under)
+        drafts.begins(under, on: "09:10")
+        drafts.setDraft("oil it", key: under)
+        drafts.begins(under, on: "09:20")
+        XCTAssertEqual(drafts.begun(under), "09:10")
+        OrgThreadFollowUpDraft.rehome([under], into: card)
+        XCTAssertEqual(drafts.begun(card), "09:10")
+        XCTAssertNil(drafts.begun(under))
+        drafts.begins(card, on: "09:30", anew: true)
+        XCTAssertEqual(drafts.begun(card), "09:30", "the next words, while the ones before are on their way")
+        drafts.setDraft("", key: card)
+        XCTAssertNil(drafts.begun(card), "begun again, he has what stands there then")
+
+        let ref = OrgThreadBoxes.Ref(re: "tm-1", at: "2026-12-23T09:20:00.000Z")
+        XCTAssertNil(ref.seen(upTo: "2026-12-23T09:10:00.000Z", on: nil), "it said more after he began")
+        XCTAssertEqual(ref.seen(upTo: "2026-12-23T09:20:00.000Z", on: nil), ref.seen)
+        XCTAssertEqual(ref.seen(upTo: nil, on: nil), ref.seen)
+    }
+
     /// Written under a question, then out of sight once it was answered, and under the next question as if for it (2026-12-24).
     func testWordsUnderAQuestionThatIsOverGoToTheCardsFieldNeverToTheNextQuestion() {
         let card = "thread-follow-up:test-\(UUID().uuidString)/th-1", under = OrgThreadFollowUpDraft.boxKey(card: card, box: OrgThreadBoxes.decisionKey)
