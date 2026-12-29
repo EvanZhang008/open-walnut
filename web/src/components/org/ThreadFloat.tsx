@@ -23,7 +23,7 @@ function fieldIn(root: HTMLElement | null): boolean {
     && el.matches('textarea, input, select, [contenteditable=""], [contenteditable="true"]');
 }
 
-export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width, room = 0, since, threadId, title, onClose, children }: {
+export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width, room = 0, since, had, threadId, title, onClose, children }: {
   id?: string; testId: string;
   /** What it stands beside; a press in it is not outside the card. */
   anchorRef: RefObject<HTMLElement | null>;
@@ -37,6 +37,8 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   room?: number;
   /** It starts at what he has not read, newer than this ('': whenever it was written); none: at its top, or at his decision. */
   since?: string;
+  /** What of that he has had in sight here before (land-on-decision.ts newsKey). */
+  had?: ReadonlySet<string>;
   threadId: string; title: string; onClose: (reason: string) => void; children: ReactNode;
 }) {
   const floatRef = useRef<HTMLDivElement>(null);
@@ -55,8 +57,8 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   // Each card he pages to starts at its own top, or at what he decides; one he opened to read, at what he has not read (land-on-decision.ts).
   useLayoutEffect(() => {
     const box = floatRef.current;
-    return placed && box ? landOnDecision(box, since) : undefined;
-  }, [placed, threadId, since]);
+    return placed && box ? landOnDecision(box, since, had) : undefined;
+  }, [placed, threadId, since, had]);
   // The card's own menus (Snooze) are layers of their own above this one, so a press in them is never
   // outside, and their Escape is theirs. A field of the card (its reply box, with its @ and / lists)
   // takes Escape first; only one it leaves unclaimed closes the card (OrgSettingsMenu.tsx, the same rule).

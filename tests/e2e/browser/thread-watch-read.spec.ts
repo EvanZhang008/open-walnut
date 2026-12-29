@@ -15,7 +15,7 @@ import { nodeSays } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000'
+const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000'
 const PARA = 'The bed by the wall dries first, so it takes the water before the others. '
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -29,6 +29,8 @@ test.beforeAll(async ({ request }) => {
     { ...thread(BEANS, 'Stake the beans', [q(53, 'How tall?', 'Two metres.')], 45), ...watched },
     { ...thread(GATE, 'Hang the gate', [q(54, 'How is the gate?', 'It hangs straight, and it shuts by itself now. The post was two fingers off, so I moved it and put a stone under it.')], 46), ...watched },
     { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
+    { ...thread(CANS, 'Fill the cans', [q(56, 'How many cans?', 'Two of them.')], 48), ...watched },
+    { ...thread(TILES, 'Lay the tiles', [q(57, 'Which tiles?', 'The grey ones.')], 49), ...watched },
     { ...thread(INTO, 'Fix the pump', [q(52, 'Does it run?', 'It hums.')], 44) },
   ])
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, TIME_SERVER_ON)
@@ -157,7 +159,10 @@ test('on a phone words under the pinned rows of their Request are not seen, and 
   await nodeSays(request, look!.lead, GATE, { state: 'answered', reply: 'The hinge is oiled.' })
   const oiled = float.getByText('The hinge is oiled.').last()
   await expect(oiled).toBeAttached()
-  await oiled.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 10)
+  expect(await clear(words), 'what he reads stays where it is').toBe(true)
+  await float.hover()
+  await page.mouse.wheel(0, 100_000)
   await framesDrawn(page, 10)
   expect(await clear(oiled)).toBe(true)
   await onPhone(page, 'Order the bulbs')
@@ -312,4 +317,72 @@ test('with only the chat in view the Threads key has the dot, and says which thr
   await expect(pane.locator('[data-testid="thread-watch-open"][data-thread-id="' + POSTS + '"], [data-testid="thread-watch-more"]').first()).toHaveAttribute('data-news', '')
   await expect(dot, 'the list says it now').toHaveCount(0)
   await shot(page, 'read-8-chat-list')
+})
+
+/** Nothing pinned lies over the whole of its line, nor fades it. */
+const whole = (words: Locator) => words.evaluate((el) => {
+  const r = el.getBoundingClientRect(), x = r.left + 6
+  const row = (y: number) => document.elementFromPoint(x, y)?.closest('.org-thread-entry-meta, .is-card-field, .ask-card-answer, .org-thread-actions')
+  const hit = document.elementFromPoint(x, r.bottom - 2)
+  return !!hit && (el.contains(hit) || hit.contains(el)) && !row(r.bottom - 2) && !row(r.bottom + 8)
+})
+const room = (float: Locator) => float.evaluate((el) => Math.max(0, ...[...el.querySelectorAll<HTMLElement>('*')].map((x) => parseFloat(x.style.getPropertyValue('--land-room')) || 0)))
+const openAt = async (page: Page, width: number, id: string, name: string) => {
+  if (width === 390) { await onPhone(page, name); return }
+  await page.setViewportSize({ width, height: 950 })
+  await framesDrawn(page, 12)
+  const own = page.locator(`${RAIL} [data-testid="thread-watch-open"][data-thread-id="${id}"]:visible`)
+  if (await own.count()) await own.click()
+  else { await at(page, 'thread-watch-more').click(); await page.getByTestId('thread-watch-menu').getByRole('menuitem').filter({ hasText: name }).click() }
+  await expect(page.getByTestId('thread-watch-card')).toBeVisible()
+  await framesDrawn(page, 20)
+}
+/** What the server keeps of its dot: a phone's one eye stands for them all. */
+const lit = async (page: Page, id: string) => {
+  const r = await page.request.get(`/api/v1/tasks/${look!.lead}/threads`), list = (await r.json()).threads as Array<{ id: string; watched?: { newsAt?: string; seenAt?: string } }>
+  const w = list.find((t) => t.id === id)!.watched!
+  return !!w.newsAt && w.newsAt > (w.seenAt ?? '')
+}
+
+// 2026-12-29: opened again within a minute, it stood at words he had read there, the newest below its end, and its dot was out.
+for (const light of [false, true]) test(`each new reply is in sight as he opens it, however soon after the last${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
+  await open(page, 1568, ...(light ? ['threads_light_card'] : []))
+  const float = page.getByTestId('thread-watch-card')
+  for (let n = 1; n <= 6; n++) {
+    const said = `Can ${n} is full${light ? ' again' : ''}.`, width = n % 2 ? 1568 : 390
+    await nodeSays(request, look!.lead, CANS, { state: 'answered', reply: said })
+    await expect.poll(() => lit(page, CANS)).toBe(true)
+    await openAt(page, width, CANS, 'Fill the cans')
+    const words = float.getByText(said).last()
+    await expect(words).toBeInViewport({ ratio: 0.99 })
+    await shot(page, `read-13-${light ? 'light-' : ''}${width}-${n}`)
+    expect(await whole(words), `${width} px, reply ${n}: whole, over what is pinned under it`).toBe(true)
+    expect(await room(float), `${width} px, reply ${n}: no room is laid under it`).toBeLessThanOrEqual(12)
+    await expect.poll(() => lit(page, CANS), { message: `${width} px, reply ${n}: its dot goes` }).toBe(false)
+    await float.getByTestId('thread-watch-close').click()
+    await expect(float).toHaveCount(0)
+  }
+})
+
+test('more than the card has room for: the dot stays until the newest was in sight, and it opens where he left off', async ({ page, request }) => {
+  await open(page, 1568)
+  const float = page.getByTestId('thread-watch-card'), row = (n: number) => float.getByTestId('org-request-response').filter({ hasText: `Row ${n} is laid.` }).last()
+  for (let n = 1; n <= 6; n++) await nodeSays(request, look!.lead, TILES, { state: 'answered', reply: `Row ${n} is laid. ${PARA.repeat(6)}` })
+  await expect.poll(() => lit(page, TILES)).toBe(true)
+  await openAt(page, 1568, TILES, 'Lay the tiles')
+  await expect(row(1), 'from the first of them').toBeInViewport()
+  await expect(row(6)).not.toBeInViewport()
+  await shot(page, 'read-14-more')
+  await framesDrawn(page, 30)
+  expect(await lit(page, TILES), 'the newest is not in sight yet').toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(float).toHaveCount(0)
+  await openAt(page, 1568, TILES, 'Lay the tiles')
+  await expect(row(6)).not.toBeInViewport()
+  await expect(row(1), 'he had that one').not.toBeInViewport()
+  await float.hover()
+  for (let i = 0; i < 40 && await lit(page, TILES); i++) { await page.mouse.wheel(0, 120); await framesDrawn(page, 6) }
+  await expect(row(6)).toBeInViewport()
+  await expect.poll(() => lit(page, TILES)).toBe(false)
+  await expect(float, 'it stays open under his eyes').toBeVisible()
 })

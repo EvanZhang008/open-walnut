@@ -176,7 +176,7 @@ export interface OrgThread {
   /** Put aside until `until` (core/org/thread-view.ts snoozedNow says whether it still is). */
   snoozed?: { until: string; at: string; by: string };
   /** On his Watching list, whatever its state, and in its own group too (core/org/thread-view.ts watchingOf). */
-  watched?: { at: string; by: string; newsAt?: string; seenAt?: string };
+  watched?: { at: string; by: string; newsAt?: string; newsFrom?: string; seenAt?: string };
   /** When it entered its group, stamped by the server (core/org/thread-entered.ts): the order of a group with threads_feed_stable on. */
   entered?: { group: ThreadGroup; at: string };
   /** Walnut woke the node about this thread's overdue stretch (core/org/thread-recheck.ts). */

@@ -13,6 +13,8 @@ export interface WatchedOpen {
   at: HTMLElement; bar: HTMLElement | null; pane: HTMLElement | null;
   /** What was new to him as he opened it is newer than this ('': nothing was). */
   since: string;
+  /** The mark of its newest words then: another one, and something came while it was open. */
+  newsAt?: string | undefined;
   /** Its key was pressed again while it was open: something new had come. */
   again?: true;
   /** The same while it is open (null: nothing new came), and his having it in front of him. */
@@ -27,4 +29,9 @@ export function onLeaving(tell: () => void): () => void { leaving = tell; return
 export function openWatched(next: WatchedOpen | null): void { if (open === next) return; if (open && open.id !== next?.id) leaving?.(); open = next; for (const cb of [...listeners]) cb(); }
 /** `bar` is gone from the page: its card with it (another list of the same node keeps its own). */
 export function closeWatchedOf(bar: HTMLElement | null): void { if (bar && open?.bar === bar) openWatched(null); }
+/** What new on each thread he has had in sight in its card (land-on-decision.ts newsKey), while its dot is lit: opened again, it starts past that. */
+const had = new Map<string, Set<string>>();
+export function hadInSight(id: string): Set<string> { let set = had.get(id); if (!set) had.set(id, set = new Set()); return set; }
+/** Its dot is out: what comes next is all new. */
+export function forgetSight(id: string): void { had.delete(id); }
 export const useWatchedOpen = (): WatchedOpen | null => useSyncExternalStore(subscribe, () => open, () => null);

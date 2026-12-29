@@ -1,7 +1,7 @@
 /**
  * The threads he watches, one key each, in the middle of the bar over the Threads list (experiment threads_watch_bar; 2026-12-28,
  * the user: "show each watched one in the global bar, so that when I want to monitor some thread I can"). A key has the thread's
- * name and, from the first word written on it for him until he opens it here, the red dot (core/org/thread-watch-news.ts). A press
+ * name and, from the first word written on it for him until he has it in sight here, the red dot (core/org/thread-watch-news.ts). A press
  * opens the thread's whole card under the key (ThreadRefCard.tsx); the list under it stays as it is.
  *
  * Nothing here moves by itself: the keys stand in the order he watched them, or dragged them into, whatever happens on them; the
@@ -27,7 +27,7 @@ import { useCardIds } from './card-ids';
 import { watchingReorder } from './OrgThreadsWatching';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { BarThread, WatchWrite } from './useWatchedThreads';
-import { closeWatchedOf, openWatched, useWatchedOpen } from './watched-card-open';
+import { closeWatchedOf, forgetSight, openWatched, useWatchedOpen } from './watched-card-open';
 import { watchKeysThatFit } from './thread-watch-fit';
 import '@/styles/thread-watch-bar.css';
 
@@ -88,16 +88,17 @@ export const ThreadWatchBar = memo(function ThreadWatchBar({ node, threads, upda
   }, [said]);
   const seen = useLeanCallback((id: string) => {
     const t = threads.find((x) => x.id === id);
-    if (t && hasWatchNews(t)) update(id, { watch_seen: true });
+    if (!t || !hasWatchNews(t)) return;
+    update(id, { watch_seen: true });
+    forgetSight(id);
   }, [threads, update]);
   const newsOf = useLeanCallback((id: string) => { const t = threads.find((x) => x.id === id); return t ? newsSince(t) : null; }, [threads]);
   const press = useLeanCallback((id: string, at: HTMLElement) => {
-    // Written while he had it open: its dot is lit again, and a press brings that up; else a second press closes it.
+    // Written while he had it open: a press brings that up; else a second press closes it, with what he has not scrolled to still new.
     const t = threads.find((x) => x.id === id), again = open?.id === id;
-    if (again && !(t && hasWatchNews(t))) { openWatched(null); return; }
+    if (again && !(t && hasWatchNews(t) && t.watched?.newsAt !== open.newsAt)) { openWatched(null); return; }
     log.info('thread-watch', 'watched thread opened from the bar', { threadId: id, node });
-    openWatched({ id, ...(again ? { again } : {}), viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', news: () => newsOf(id), seen: () => seen(id) });
-    seen(id);
+    openWatched({ id, ...(again ? { again } : {}), viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', newsAt: t?.watched?.newsAt, news: () => newsOf(id), seen: () => seen(id) });
   }, [open, seen, newsOf, node, threads]);
   // The list gone from the page (another node, another page) takes its card with it.
   useEffect(() => { const bar = root.current; return () => closeWatchedOf(bar); }, [node]);

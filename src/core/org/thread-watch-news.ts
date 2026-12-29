@@ -8,10 +8,15 @@ export const hasWatchNews = (t: { watched?: { newsAt?: string; seenAt?: string }
 /** Words filed with a write may say a time a little before it. */
 export const filedFrom = (at: string): string => new Date(Date.parse(at) - 60_000).toISOString();
 
-/** From when what is on it is new to him, while its dot is lit; null: nothing is. */
-export function newsSince(t: { watched?: { newsAt?: string; seenAt?: string } | undefined }): string | null {
+/**
+ * From when what is on it is new to him, while its dot is lit: the time its first new words say (that time included); null: nothing is.
+ * A record from before `newsFrom` says it by its two marks, up to a minute too early (2026-12-29: he opened a card a minute after he
+ * had read it, and it stood at the words he had read, the newest below its end).
+ */
+export function newsSince(t: { watched?: { newsAt?: string; newsFrom?: string; seenAt?: string } | undefined }): string | null {
   const w = t.watched;
   if (!w || !hasWatchNews(t)) return null;
+  if (w.newsFrom) return w.newsFrom;
   const filed = filedFrom(w.newsAt!);
   return w.seenAt && w.seenAt < filed ? w.seenAt : filed;
 }

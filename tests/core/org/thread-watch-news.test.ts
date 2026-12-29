@@ -87,13 +87,25 @@ describe('the red dot of a watched thread', () => {
     const { f, id } = one()
     const g = write(f, id, { watch: true }, 'human', 2)
     expect(newsSince(thread(g, id))).toBeNull()
-    // Never opened here: from its first news on, not from when he took it to watch, and a second word moves nothing.
+    // From its first news on, not from when he took it to watch, and a second word moves nothing.
     const first = write(g, id, { reply: 'Option 3.' }, NODE, 9)
-    expect(newsSince(thread(first, id))).toBe(at(8))
-    expect(newsSince(thread(write(first, id, { reply: 'Option 4.' }, NODE, 30), id))).toBe(at(8))
+    expect(newsSince(thread(first, id))).toBe(at(9))
+    expect(newsSince(thread(write(first, id, { reply: 'Option 4.' }, NODE, 30), id))).toBe(at(9))
     const seen = write(write(g, id, { reply: 'Option 3.' }, NODE, 5), id, { watch_seen: true }, 'human', 6)
     expect(newsSince(thread(seen, id))).toBeNull()
-    expect(newsSince(thread(write(seen, id, { reply: 'Option 4.' }, NODE, 6.5), id))).toBe(at(5.5))
+    // Half a minute after he saw it, only the new words are: not the ones he read (2026-12-29: anything of the last minute was).
+    expect(newsSince(thread(write(seen, id, { reply: 'Option 4.' }, NODE, 6.5), id))).toBe(at(6.5))
+  })
+
+  it('takes the time its new words say, at most a minute before they were filed; a record from before says it by its marks', () => {
+    const { f, id, msg } = one()
+    const g = write(f, id, { watch: true }, 'human', 2)
+    const answered = (said: number, filed?: number) => thread(stampWatchNews(g, setAnswers(g, new Map([[msg, { text: 'Option 2.', at: at(said), ...(filed ? { filedAt: at(filed) } : {}) }]])).file, at(9)), id)
+    expect(newsSince(answered(8.5))).toBe(at(8.5))
+    expect(newsSince(answered(3))).toBe(at(8))
+    expect(newsSince(answered(3, 9))).toBe(at(9))
+    expect(newsSince({ watched: { newsAt: at(9), seenAt: at(2) } })).toBe(at(2))
+    expect(newsSince({ watched: { newsAt: at(9), seenAt: at(8.5) } })).toBe(at(8))
   })
 
   it('is lit by a question its task\'s report placed on it, once', () => {

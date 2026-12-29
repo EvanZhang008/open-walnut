@@ -153,6 +153,8 @@ export interface ThreadWatched {
   by: ThreadWriter;
   /** When something was last written on it for him, and when he last opened it from the bar: its red dot (thread-watch-news.ts). */
   newsAt?: string;
+  /** The time the first of the words he has not seen says (thread-watch-news.ts newsSince). An older version keeps it unread. */
+  newsFrom?: string;
   seenAt?: string;
 }
 

@@ -36,7 +36,7 @@ const shot = async (page: Page, name: string) => { if (SHOTS) { await framesDraw
 const everyKeyIsClear = async (page: Page, when: string) => {
   const under = await at(page, 'thread-list-bar').evaluate((bar) => {
     const view = bar.getBoundingClientRect()
-    const keys = [...bar.querySelectorAll('button')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => ({ b, r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() }))
+    const keys = [...bar.querySelectorAll<HTMLElement>('button, label')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => ({ b, r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() }))
     return keys.flatMap(({ b, r, name }, i) => {
       if (r.left < view.left - 1 || r.right > view.right + 1) return [`${name} leaves the bar`]
       if ([r.left + 6, r.x + r.width / 2, r.right - 6].map((x) => document.elementFromPoint(x, r.y + r.height / 2)).some((hit) => bar.contains(hit) && !b.contains(hit))) return [`${name} is covered`]
