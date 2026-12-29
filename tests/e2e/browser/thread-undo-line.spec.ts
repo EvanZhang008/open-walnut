@@ -9,6 +9,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { storedThreads } from '../../helpers/numbered-threads.js'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
@@ -65,7 +66,8 @@ test.beforeAll(async ({ request }) => {
     thread(tid(w, '7'), `Gate latch ${no}`, [q(200, 'Does the latch hold?', 'It holds since Monday.')]),
   ])
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads: seed }))
+  // Each message with its number, as every stored card has it: a merge into a card with none yet writes no message (merge-message.ts).
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: seed }))
   await expect.poll(async () => (await rows(request)).length, { timeout: 60_000 }).toBe(seed.length)
   const sid = leadSid = await startNode(request, lead)
   const url = (id: string) => `/api/v1/tasks/${lead}/threads/${id}`
@@ -157,13 +159,15 @@ for (const w of WIDTHS) test(`${w.width} px wide: Undo on what the lead's sessio
 
   const into = await openCard(page, tid(w.key, '1'))
   // A merge is one message, handled from the start: it asks nothing, and no line under the title names it. Its Undo is on the merged thread's own row (thread-merged-row.spec.ts).
-  for (const x of await into.getByText(/^(Update )?Merged in:/).all()) await expect(x.locator('xpath=ancestor-or-self::*[@data-testid="org-thread-entry" or @data-testid="org-thread-box-line"][1]')).toContainText('Acknowledged')
-  // Folded, it reads as plain words: the link as its title.
+  // What he is through with is one line that says the word alone, no number; it opens to both.
+  const fold = into.getByTestId('org-request-fold')
+  await expect(fold).toHaveText(/^\W*Acknowledged\s*$/)
+  await expect(fold).toHaveAttribute('data-holds', '2')
+  await fold.getByRole('button', { name: /^Acknowledged$/ }).click()
+  // Each reads as plain words: the link as its title.
   const folded = into.getByTestId('org-thread-box-line').filter({ hasText: 'Merged in:' })
-  const run = into.getByRole('button', { name: /^2 updates/ })
-  await expect(folded.or(run).first()).toBeVisible()
-  if (await run.count()) await run.click()
-  await expect(folded.first()).toBeVisible()
+  await expect(folded).toHaveCount(2)
+  for (const x of await folded.all()) await expect(x).toContainText('Acknowledged')
   for (const x of await folded.all()) expect(await x.innerText()).not.toMatch(/[[\]()]/)
   await folded.first().scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${SHOTS}/merged-folded-${w.width}.png` })
