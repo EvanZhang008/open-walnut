@@ -15,6 +15,8 @@ import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountH
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
 import { readDeclared } from '../ask-decision.js';
+import { openOwed } from '../peers/structured-reply.js';
+import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, type HoldChange } from './hold-items.js';
 import { askFactsOf, askStamped, leavesQuestion, withOpenQuestion } from '../open-ask-kept.js';
 import { askSnoozeCarried } from '../action-needed.js';
 import { closeWhyOf } from '../org/thread-node-close.js';
@@ -205,10 +207,15 @@ export async function markCardAnswerTold(taskId: string, place: string, toldAt: 
     const held = r?.decision_owner;
     if (!r || !held || (held.thread ?? held.letter) !== place || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;
     const { told_at: _was, ...pointer } = held;
-    return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt }) } } };
+    // How a letter ended is no answer of his by itself: its question ends with the task's next report (heldWith).
+    return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt }) } }, ...(held.thread ? heldTold(cur, r, toldAt, undo) : {}) };
   }, { push: false, source: 'card-answered' });
   return marked.changed;
 }
+
+/** The task was told at `toldAt` what he answered where its report left its question: that question is off its hold (hold-items.ts), and on it again with `undo`, when the word never reached the task. */
+const heldTold = (cur: Pick<Task, 'result_report'>, r: StatusReport, toldAt: string, undo: boolean): HoldChange =>
+  (undo ? heldAgain(cur.result_report, (e) => e.at === toldAt) : endHeld(cur.result_report, { ask: r.ask, id: r.ask_id }, { at: toldAt, by: 'human', note: ANSWERED_THERE }));
 
 /**
  * Put `to` where the report's pointer stands as `from` (sessions/owner-answered.ts), under the task's lock.
@@ -220,7 +227,9 @@ export async function movePointer(taskId: string, from: DecisionPointer, to: Dec
   if (was === JSON.stringify(to)) return false;
   const moved = await updateTaskRaw(taskId, (cur) => {
     const r = cur.status_report;
-    return r?.decision_owner && JSON.stringify(r.decision_owner) === was ? { status_report: { ...r, same_as: to.taskId, decision_owner: to } } : null;
+    if (!r?.decision_owner || JSON.stringify(r.decision_owner) !== was) return null;
+    const told = to.told_at ?? from.told_at;
+    return { status_report: { ...r, same_as: to.taskId, decision_owner: to }, ...(told && to.told_at !== from.told_at ? heldTold(cur, r, told, !to.told_at) : {}) };
   }, { push: false, emitEvent: true, source: 'card-answered' });
   return moved.changed;
 }
@@ -234,9 +243,17 @@ export async function changeReportAsk(taskId: string, next: (r: StatusReport) =>
   const [{ updateTaskRaw }, { withTakenCarried }] = await Promise.all([import('../task-manager.js'), import('../org/ask-taken-report.js')]);
   const { changed } = await updateTaskRaw(taskId, (cur) => {
     const r = cur.status_report, report = r && cur.phase !== 'COMPLETE' && cur.status !== 'done' ? next(r) : null;
-    return report ? { status_report: withTakenCarried(report, r) } : null;
+    return report ? { status_report: withTakenCarried(report, r), ...heldAfterReport(cur.result_report, r, report, false) } : null;
   }, { emitEvent: true, source: 'status-report' });
   return changed;
+}
+
+/** What the task's hold of now becomes with the report `next` in place of `prev` (hold-items.ts heldAfterReport), for the write that stores it. */
+export async function heldWith(task: Task, prev: StatusReport | null | undefined): Promise<(cur: Pick<Task, 'result_report'>, next: StatusReport) => HoldChange> {
+  if (!openOwed(task.result_report)) return () => ({});
+  const { answeredWhereLeft } = await import('../decision-owner.js');
+  const answered = await answeredWhereLeft(task, prev);
+  return (cur, next) => heldAfterReport(cur.result_report, prev, next, answered);
 }
 
 /** What a report that asks nothing is told of the question it left standing: how to end it. */
@@ -322,7 +339,8 @@ async function saveTaskReport(
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withTakenCarried } = await import('../org/ask-taken-report.js');
-  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report), ...askSnoozeCarried(cur, report) }), { emitEvent: true, source: 'report-set' });
+  const held = await heldWith(task, prev);
+  await updateTaskRaw(task.id, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, task.status_report), ...askSnoozeCarried(cur, report), ...held(cur, report) }), { emitEvent: true, source: 'report-set' });
   // The question of one of its cards: what this report says under it goes on that card (org/ask-explained.ts).
   await (await import('../org/ask-explained.js')).explainOnCard(task.id, task.status_report);
   // The line that an earlier place did not hold (status-question.ts) is over: this one does.

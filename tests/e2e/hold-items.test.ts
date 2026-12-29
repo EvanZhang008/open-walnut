@@ -189,6 +189,67 @@ async function past(w: Node, d: Decision, netting = false): Promise<void> {
 }
 const notes = (w: Node, words: string): Promise<string[]> => told.told(w.sid, (m) => m.includes('<walnut-message') && m.includes(words))
 
+describe('the question a task left at its refused close is answered where its report left it', () => {
+  it.each([['alone', false], ['beside a step of his', true]])('on the card above, %s: it does not come back when the task goes on working', async (how, netting) => {
+    const D: Decision = { ask: `Which bed takes the squash, ${how}?`, picks: ['The north bed', 'The south bed'] }
+    const shed = await node('Shed'), squash = await node('Squash', shed.id)
+    await refused(squash, D, netting)
+    const above = await asking(shed, 'The squash', D)
+    went(await reportAsks(squash, D, { same_as: above }))
+    await allPasses(squash, shed)
+    expect(await waits(shed, above)).toBe(true)
+    await says(shed, above, D.picks[0]!)
+    await vi.waitFor(async () => { await runCardAnswers(); expect(await notes(squash, D.picks[0]!)).toHaveLength(1) }, SOON)
+    await allPasses(squash, shed)
+    await past(squash, D, netting)
+    await works(squash)
+    await allPasses(squash, shed)
+    await past(squash, D, netting)
+    expect(await notes(squash, D.picks[0]!), 'told his answer once').toHaveLength(1)
+  })
+  it('on the card above, and the task goes on working before Walnut told it: it does not come back either', async () => {
+    const D: Decision = { ask: 'Which bed takes the pumpkins?', picks: ['The north bed', 'The south bed'] }
+    const shed = await node('Shed'), squash = await node('Squash', shed.id)
+    await refused(squash, D)
+    const above = await asking(shed, 'The pumpkins', D)
+    went(await reportAsks(squash, D, { same_as: above }))
+    await allPasses(squash, shed)
+    // His team is stopped, so no note goes out.
+    await updateTaskRaw(shed.id, { team_stop: { at: new Date().toISOString(), members: [{ id: squash.id }] } } as never, { source: 'test' })
+    await says(shed, above, D.picks[1]!)
+    await works(squash)
+    await updateTaskRaw(shed.id, { team_stop: null } as never, { source: 'test' })
+    await allPasses(squash, shed)
+    await past(squash, D)
+  })
+  it('on the card above, which nobody answered: the task goes on working, and the question stays with him', async () => {
+    const D: Decision = { ask: 'Which bed takes the leeks?', picks: ['The north bed', 'The south bed'] }
+    const shed = await node('Shed'), leeks = await node('Leeks', shed.id)
+    await refused(leeks, D)
+    const above = await asking(shed, 'The leeks', D)
+    went(await reportAsks(leeks, D, { same_as: above }))
+    await works(leeks)
+    await allPasses(leeks, shed)
+    expect(await owes(leeks)).toEqual([D.ask])
+    expect(await waits(shed, above)).toBe(true)
+  })
+  it('in another task: it does not come back when the task goes on working', async () => {
+    const D: Decision = { ask: 'Which post holds the trellis?', picks: ['The oak post', 'The ash post'] }
+    const shed = await node('Shed'), post = await node('Post', shed.id), trellis = await node('Trellis', shed.id)
+    await refused(trellis, D)
+    went(await reportAsks(post, D))
+    const card = (await reportCard(post, D)).id
+    went(await reportAsks(trellis, D, { same_as: post.id }))
+    await vi.waitFor(async () => expect((await statusOf(trellis))?.sameAsk?.id).toBe(post.id), SOON)
+    await says(post, card, D.picks[0]!)
+    await works(post)
+    await vi.waitFor(async () => { await runCardAnswers(); expect((await getTask(trellis.id)).status_report?.decision_owner?.told_at).toBeDefined() }, SOON)
+    await works(trellis)
+    await allPasses(trellis, post)
+    await past(trellis, D)
+  })
+})
+
 describe('a task left him two things at its refused close', () => {
   it('both are before him, each once; he answers one on its card, and the other alone stays', async () => {
     const D: Decision = { ask: 'Which bed for the squash?', picks: ['The north bed', 'The south bed'] }

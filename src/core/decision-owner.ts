@@ -168,6 +168,17 @@ export function toldAnswered(report: StatusReport | null | undefined, byId: Read
 export const foldKept = (s: UserStatus | undefined, ask: string | undefined): SameAskFold | undefined =>
   s?.sameAsk ?? (s?.heldFold && ask ? { ...s.heldFold, ask } : undefined);
 
+/** He answered the question `report` asks at the place it left it to: as the status holds it, or as that place reads now. A place where he only wrote is none. */
+export async function answeredWhereLeft(task: Task, report: StatusReport | null | undefined): Promise<boolean> {
+  const ref = report?.state === 'needs' ? report.decision_owner : undefined, fold = foldKept(task.user_status, task.status_report?.ask);
+  if (!ref || ref.apart) return false;
+  if ((ref.told_at && !ref.letter) || (fold?.answered && !fold.spoke && fold.id === ref.taskId && fold.key === askKey(report!.ask))) return true;
+  const all = await (await import('./task-manager.js')).taskStoreSnapshot(), chain = ownerChain(ref.taskId, tasksByIdOf(all));
+  const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters([...pointedLettersOf(chain), ...(ref.letter ? [ref] : [])])]);
+  const there = resolveDecisionOwner(task, ref.taskId, all, ref, (id) => held.get(id), undefined, lettersOf);
+  return !!there?.answered && !there.spoke;
+}
+
 /** The decision a needs thread of `owner` carries: the one `ref` names, else the one of the decision id `folded`. */
 function decisionFor(owner: Task, held: HolderThreads | undefined, ref: Ref | undefined, folded: string | undefined): ThreadDecision | null {
   const want = ref ? { ...(ref.decisionId ? { id: ref.decisionId } : {}), key: ref.askKey } : folded ? { id: folded } : null;

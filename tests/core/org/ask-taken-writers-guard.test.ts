@@ -46,13 +46,13 @@ type Case = 'carries' | 'keeps the stored report' | 'takes' | 'asks it again'
 /** Every write of a task's report under src/, per file, with its case and the text that makes it. */
 const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = {
   'src/core/sessions/status-question.ts': [
-    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, prev\), \.\.\.askSnoozeCarried\(cur, report\) \}\)/ },
+    { what: 'the turn-end status answer (saveStatusAnswer)', case: 'carries', re: /updateTaskRaw\(taskId, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, prev\), \.\.\.askSnoozeCarried\(cur, report\), \.\.\.held\(cur, report\) \}\)/ },
   ],
   'src/core/sessions/report-set.ts': [
-    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\), \.\.\.askSnoozeCarried\(cur, report\) \}\)/ },
+    { what: 'task_report_set and PUT /tasks/:id/report (saveTaskReport), his own too', case: 'carries', re: /updateTaskRaw\(task\.id, \(cur\) => \(\{ status_report: withTakenCarried\(report, cur\.status_report, task\.status_report\), \.\.\.askSnoozeCarried\(cur, report\), \.\.\.held\(cur, report\) \}\)/ },
     { what: 'the mark that he answered the card the report points at, set or taken off again (markCardAnswerTold): only on the stored pointer', case: 'keeps the stored report', re: /status_report: \{ \.\.\.r, decision_owner: \{ \.\.\.pointer, [^\n]*told_at: / },
-    { what: 'the pointer to a task whose ask changed (movePointer): only while the stored pointer is the one read', case: 'keeps the stored report', re: /JSON\.stringify\(r\.decision_owner\) === was \? \{ status_report: \{ \.\.\.r, same_as: to\.taskId, decision_owner: to \} \}/ },
-    { what: 'changeReportAsk: his answer on another card ends the question, or it is asked again as it was once he takes that back', case: 'carries', re: /const r = cur\.status_report, report = [^\n]*next\(r\) : null;\s*return report \? \{ status_report: withTakenCarried\(report, r\) \} : null;/ },
+    { what: 'the pointer to a task whose ask changed (movePointer): only while the stored pointer is the one read', case: 'keeps the stored report', re: /JSON\.stringify\(r\.decision_owner\) !== was\) return null;[^{}]*\{ status_report: \{ \.\.\.r, same_as: to\.taskId, decision_owner: to \}/ },
+    { what: 'changeReportAsk: his answer on another card ends the question, or it is asked again as it was once he takes that back', case: 'carries', re: /const r = cur\.status_report, report = [^\n]*next\(r\) : null;\s*return report \? \{ status_report: withTakenCarried\(report, r\), \.\.\.heldAfterReport\(cur\.result_report, r, report, false\) \} : null;/ },
   ],
   'src/core/org/thread-report-ask.ts': [
     { what: 'askTakenBack: one taken ask asked again on the report it was taken from, the ones his word settled taken off, the others kept', case: 'asks it again', re: /status_report: takenAskedBack\(now, back, settled, / },

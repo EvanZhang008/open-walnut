@@ -260,6 +260,7 @@ async function saveStatusAnswer(
   // The writer is the session asked, recorded here; a session_id the parsed answer carried is dropped.
   const stamp = (r: StatusReport): StatusReport => ({ ...r, rule: STATUS_RULE_VERSION, ...(endedAt ? { turn_ended_at: endedAt } : {}), ...(answered ? { answered_person: true } : {}), session_id: sessionId });
   const derive: Parameters<typeof turnEndReport>[6] = { taskId, holdsAsk, midTurn: opts.midTurn };
+  const held = await (await import('./report-set.js')).heldWith(current, prev);
   // What the session wrote itself in this turn (task_report_set) is this turn's report, as written (own-ask-write.ts).
   const { ownWriteOfTurn, keepOwnTurnWrite, cardForOwnAsk } = await import('./own-ask-write.js');
   const { askSnoozeCarried } = await import('../action-needed.js');
@@ -279,7 +280,7 @@ async function saveStatusAnswer(
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // read against the report as stored at the write; `prev` is what this one was made from, so an ask
   // asked again meanwhile is not lost (org/ask-taken-report.ts withTakenCarried).
-  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev), ...askSnoozeCarried(cur, report) }), {
+  await updateTaskRaw(taskId, (cur) => ({ status_report: withTakenCarried(report, cur.status_report, prev), ...askSnoozeCarried(cur, report), ...held(cur, report) }), {
     emitEvent: true, source: 'status-report',
     // Checked again inside the write: a report put while the answer was being stored wins too.
     shouldUpdate: (cur) => {
