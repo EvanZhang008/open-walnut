@@ -1,6 +1,6 @@
 /**
- * Any task writes any thread, whoever holds it (2026-12-19, the user: "No just keep it simple every
- * task can change the thread status"; 2026-12-21: no rule of its own keeps a write off another
+ * Any task writes any thread, whoever holds it (decided 2026-12-19: every task can change a thread's
+ * status, which keeps the rule simple; 2026-12-21: no separate rule keeps a write off another
  * task's thread), on a real server with only the CLI faked (src/core/org/card-line-below.ts,
  * reply-card-stop.ts, routes/org-threads-v1.ts thread_update, thread-tree-merge.ts mergeAcrossNodes).
  *

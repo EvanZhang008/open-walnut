@@ -2,10 +2,10 @@
  * The session header's title row: the title, the state pills (the wait, Cron, Trigger,
  * Worker, Leader), ONE folded control for the link tags, and the kebab.
  *
- * 2026-11-02, the user: "idle and running don't need to show ... the tag still noisy, all
- * collapse, user can click". 2026-11-03, the user: "only tag go there, other should still
- * outside, like trigger ... leader ... worker", and "worker when click should not directly
- * jump, should show a list of leader and all worker".
+ * Since 2026-11-02 the header shows no idle or running state, and link tags fold into one
+ * clickable control to keep the row quiet. Since 2026-11-03 only link tags fold: Trigger,
+ * Leader and Worker stay on the row, and a click on Worker lists the leader and every
+ * worker instead of jumping straight to a task.
  *
  *   - tags + Trigger + Leader: the row holds trigger, leader, the tags control and the kebab;
  *     the control counts the tags alone and its flyout lists only tags, inside the window;
@@ -359,8 +359,8 @@ test('only a Worker: no tags control, and the Worker pill opens its team', async
 })
 
 test('a narrow row puts the labels on a line under the title, each in full', async ({ page, browserName }) => {
-  // 2026-11-04, the user, on a narrow column whose title read "Aut..." beside "Wait un...":
-  // "maybe we shoud make the lable another line if the space is narrow".
+  // Until 2026-11-04 a narrow column cut the title to "Aut..." beside "Wait un...", so the
+  // labels move to their own line when the row is too narrow for both.
   test.setTimeout(150_000)
   const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
   const { taskId: lead, sessionId } = await ownSession(`Header narrow lead ${stamp}`)
