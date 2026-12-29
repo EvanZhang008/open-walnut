@@ -63,6 +63,7 @@ import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
 import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
+import { markedAnswer } from './thread-said.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
@@ -722,9 +723,9 @@ function joinedAsk(text: string, whole: string, now: string, ask: string | undef
  */
 function askToItsQuestions(e: Edit, written: readonly Msg[], place: SaidPlace | null, at: string, write: string | undefined): void {
   const bySlot = new Map<string, Msg[]>();
-  for (const m of written) { const sig = `${m.answer!.at}\u0001${m.answer!.text}`; bySlot.set(sig, [...(bySlot.get(sig) ?? []), m]); }
+  for (const m of written) { const sig = answerMark(markedAnswer(m)!); bySlot.set(sig, [...(bySlot.get(sig) ?? []), m]); }
   for (const all of bySlot.values()) {
-    const a = all[0]!.answer!;
+    const a = markedAnswer(all[0]!)!;
     // Same words alone never move a reply: only its own turn names it (sameWrite).
     const its = (r: ThreadReply): boolean => r.kind === 'ask' && (!r.acted || hisOwnAct(r.acted.how)) && sameWrite(r, { at: a.at, msgId: a.msgId, write }) && norm(r.text) === norm(a.text) && r.at >= all[0]!.at;
     for (const key of e.keys()) {
