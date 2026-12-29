@@ -25,6 +25,7 @@ import { notesIn, splitEarlier } from './thread-reply-view.js';
 import { answerTo } from './thread-said.js';
 import { settledByWords } from './thread-answered-list.js';
 import { NOT_MARKED } from './thread-read-by-time.js';
+import { untitledCounts, untitledOn, type Untitled, type UntitledCounts } from './thread-requests-untitled.js';
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
 export const HERE = 'cache/threads-before-wip-here';
@@ -93,7 +94,7 @@ export interface Counts {
 /** One of SAME; `counts`: not what the dry run said; `refused`: a card or task the steps would not take; `run`: it stopped on the way; `cut_short`: the run before this one did; `way_back`. */
 type Failed = (typeof SAME)[number] | 'counts' | 'refused' | 'run' | 'cut_short' | 'way_back';
 export type CountsAnswer = { counts_only: true } & (
-  | { ok: true; dry_run: boolean; at: string; counts: Counts; /** Of a dry run: his messages, as the cards stand now, that only their plain words keep from waiting for an answer (thread-answered-list.ts settledByWords). No step touches them. */ by_words?: ByWordsCount; /** Cards somebody wrote on while it ran: they keep that. */ written_on?: number }
+  | { ok: true; dry_run: boolean; at: string; counts: Counts; /** Of a dry run: his messages, as the cards stand now, that only their plain words keep from waiting for an answer (thread-answered-list.ts settledByWords). No step touches them. */ by_words?: ByWordsCount; /** Of a dry run: the Requests on open cards with no title, and the AI's messages of the last 24 hours in none. */ requests_untitled?: UntitledCounts; /** Cards somebody wrote on while it ran: they keep that. */ written_on?: number }
   | { ok: true; restored: true } | { ok: false; failed: Failed; /** None when nothing had been written. */ taken_back?: boolean; written_on?: number });
 const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, ok: false, failed, ...(back ? { taken_back: back.whole, written_on: back.written_on } : {}) });
 
@@ -111,20 +112,21 @@ const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   message_ids: { made: r.ids!.copies, left: r.ids!.left.count, unnamed: r.ids!.unnamed },
 });
 interface ByWordsCount { count: number; /** Those of them on open cards. */ open: number }
-/** How many of his messages on the cards of `nodes` only their words settle. */
-async function byWordsOf(nodes: readonly string[]): Promise<ByWordsCount> {
-  const out: ByWordsCount = { count: 0, open: 0 };
+/** What no step touches, on the cards of `nodes` as they stand at `now`: how many of his messages only their words settle, and the Requests with no title. */
+async function onlyCounted(nodes: readonly string[], now: number): Promise<{ by_words: ByWordsCount; requests_untitled: UntitledCounts }> {
+  const words: ByWordsCount = { count: 0, open: 0 }, untitled: Untitled[] = [];
   for (const n of nodes) {
     const { stored, read: readRaw } = await storedThreads(n), all = (stored as { threads?: unknown[] } | null)?.threads ?? [];
     // A card the server cannot read is in `unreadable`.
     const read = (t: unknown): ReturnType<typeof readRaw> | undefined => { try { return readRaw(t); } catch { return undefined; } };
     for (const [i, kept] of all.filter(isRaw).entries()) {
       if (i % 8 === 7) await yieldLoopTurn();
-      const t = read(kept), its = t ? settledByWords(kept, t, read) : [];
-      out.count += its.length; out.open += its.filter((x) => x.open).length;
+      const t = read(kept), its = t ? settledByWords(kept, t, read) : [], u = t && !isRaw(kept.mergedInto) ? untitledOn(t, now) : null;
+      words.count += its.length; words.open += its.filter((x) => x.open).length;
+      if (u) untitled.push(u);
     }
   }
-  return out;
+  return { by_words: words, requests_untitled: untitledCounts(untitled) };
 }
 /** Why a run is none to go on with: what did not hold on a card, by its name, or that a card or task was refused. */
 const refusedBy = (r: ShapeReport): Failed | undefined => (!r.nodes.refused && !r.nodes.skipped && !r.not_adding_up.count ? undefined : SAME.find((k) => r.not_adding_up.first.some((x) => x.what === k)) ?? 'refused');
@@ -223,7 +225,7 @@ export const countsOnly = (o: { tasks?: readonly string[]; dryRunAt?: string; re
     const r = await its.run({ steps: STEPS, nodes, dryRun: true, holds }), failed = refusedBy(r);
     if (failed) return no(failed);
     dryRun = { at: r.at, nodes, counts: countsOf(r, nodes.length) };
-    return { counts_only: true, ok: true, dry_run: true, at: r.at, counts: dryRun.counts, by_words: await byWordsOf(nodes) };
+    return { counts_only: true, ok: true, dry_run: true, at: r.at, counts: dryRun.counts, ...await onlyCounted(nodes, Date.parse(r.at)) };
   } catch (err) {
     // Another's words may hold an id or a piece of a card.
     if (err instanceof ShapeRefused && ['unknown_task', 'dry_run_first', 'stopping'].includes(err.code)) throw err;

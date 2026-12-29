@@ -81,6 +81,8 @@
  *                                                later, or that came at most a minute before; `settled` with unread gives it back.
  *                                                Its `typed_missed` (settled marks each) and `lost_decisions` (asks: true where it
  *                                                `waits`): core/org/thread-missed.ts
+ *     { step: "requests_untitled", dry_run: true }   only counted, by id: Requests on open cards with no title, first posts apart, and
+ *                                                the AI's messages of the last 24 hours that are in no Request, by door
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a

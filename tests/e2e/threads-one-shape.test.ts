@@ -89,6 +89,9 @@ it('counts, writes only what was counted, and takes it back', async () => {
   expect((await call('POST', SHAPE, { dry_run: true, step: 'answered_by' })).body).toMatchObject({ dry_run: true, nodes: { to_write: 0 }, answered_by: { early: { count: 0 }, by_words: { count: 0, open: 0 } } })
   const nobody = await call('POST', SHAPE, { dry_run: true, step: 'answered_by', answers: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1' }], no_answer: [{ thread: 'th-1', message: 'tm-2' }] })
   expect([nobody.status, nobody.body.answered_by]).toEqual([200, { answers: [], no_answer: [], did_ask: [], not_by: [], early: { count: 0, first: [], more: 0 }, by_words: { count: 0, first: [], more: 0, open: 0 }, refused: [{ thread: 'th-1', message: 'tm-1', reply: 'rp-1', why: 'no_thread' }, { thread: 'th-1', message: 'tm-2', why: 'no_thread' }] }])
+  // Requests with no title: only counted, and never written.
+  const bare = await call('POST', SHAPE, { dry_run: true, step: 'requests_untitled' })
+  expect([bare.status, bare.body.nodes.to_write, typeof bare.body.requests_untitled.untitled, typeof bare.body.requests_untitled.last_24h.no_request]).toEqual([200, 0, 'number', 'number'])
   // The list of words to put otherwise: at most 50, each named in full, for its own dry run alone.
   const word = { thread: 'th-1', reply: 'rp-1', from: 'a pear', to: 'a plum' }
   for (const o of [{}, { reword: [] }, { reword: [{ ...word, to: '' }] }, { reword: [{ ...word, at: 'now' }] }, { reword: Array.from({ length: 51 }, () => word) }, { dry_run: false, reword: [word] }, { step: 'settled', reword: [word] }]) {

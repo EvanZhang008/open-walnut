@@ -114,7 +114,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const was = await everything(), { dry, wrote } = await both(), is = await everything()
     expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 62, unreadable: 0 } })
     for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time', 'message_ids']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
-    const { by_words: _now, ...told } = dry.body
+    const { by_words: _now, requests_untitled: _bare, ...told } = dry.body
     expect(wrote.body).toEqual({ ...told, dry_run: false, at: expect.any(String), written_on: 0 })
     expect([is[OTHER], is[A] === was[A]]).toEqual([was[OTHER], false])
     expect(is[A]).not.toEqual(was[A])
@@ -148,7 +148,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     for (const n of [B, OTHER]) await fsp.writeFile(path.join(dir, `${n}.json`), JSON.stringify({ version: 1, taskId: n, threads: cards }))
     expect(await useThreadsDb()).toBe(onDb)
     logged.length = said.length = 0
-    expect((await counts({ dry_run: true }, [B])).body).toMatchObject({ ok: true, by_words: { count: 2, open: 1 } })
+    expect((await counts({ dry_run: true }, [B])).body).toMatchObject({ ok: true, by_words: { count: 2, open: 1 }, requests_untitled: { cards: 1, titled: 0, first_posts: 0, last_24h: { written: 0, no_request: 0 } } })
     onlyCounts()
   })
 
@@ -211,7 +211,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const dry = await counts({ dry_run: true })
     let is: Raw | undefined
     _atNodeWriteForTesting(async (side, node) => { if (side === 'before' && node === B) { await act(); is = (await stored(A)).find((t) => t.id === th(n)) } })
-    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ ...dry.body, by_words: undefined, dry_run: false, at: expect.any(String), written_on: 1 })
+    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ ...dry.body, by_words: undefined, requests_untitled: undefined, dry_run: false, at: expect.any(String), written_on: 1 })
     expect((await stored(A)).find((t) => t.id === th(n))).toEqual(is)
     onlyCounts()
   })

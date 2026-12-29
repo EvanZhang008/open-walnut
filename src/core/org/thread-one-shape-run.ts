@@ -41,6 +41,7 @@
  * - `message_ids` is named alone too: a first post's copy stored with no id gets the post's (thread-message-ids.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
+ * - `requests_untitled` is named alone too, and only counts: Requests on open cards with no title, and the AI's messages in none (thread-requests-untitled.ts).
  * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts), with what his typed answers did not mark read and the decisions stored as plain messages (thread-missed.ts).
  * - `decision_pairs` is named alone too: a decision and the answer beside it that were one block of one turn are one message (thread-decision-pairs.ts).
  * - `last_word_id` is named alone too: a card gets the id of the message its words are (thread-last-id.ts); its dry run also counts the cards whose id and words no longer agree.
@@ -85,6 +86,7 @@ import type { IdsGiven } from './thread-message-ids.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import type { LostDecision, Missed, TypedMissed } from './thread-missed.js';
 import { BANDS, type UnseenRead } from './thread-read-unseen.js';
+import { untitledCounts, writerState, type Untitled, type UntitledCounts, type WriterState } from './thread-requests-untitled.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
@@ -205,6 +207,8 @@ export interface ShapeReport {
   /** Named by the same step: what an answer he typed in a decision's field did not mark read though his card had drawn it, and decisions stored as plain messages (thread-missed.ts). */
   typed_missed?: Array<ThreadRef & TypedMissed & { closed?: true }>;
   lost_decisions?: Array<ThreadRef & LostDecision & { closed?: true }>;
+  /** What `requests_untitled` counted on open cards, and where: all of it by id, for whoever writes the titles. */
+  requests_untitled?: UntitledCounts & { /** The tasks they are on, and whether one can still write there: `open`, `finished`, `no_session` (none ever ran), `gone`. */ tasks: Array<{ node: string; state: WriterState; untitled: number; first_posts: number }>; where: { his: Array<ThreadRef & Untitled['his'][number]>; first_posts: Array<ThreadRef & { made_by: string }>; no_request: Array<ThreadRef & Untitled['loose'][number]> } };
   decision_pairs?: PairsReport;
   /** First posts' `copies` that `message_ids` gave the post's id; `unnamed`: other messages without one, which the next write of their card names. `left`: threads that stay as they are, with why. */
   ids?: { threads: number; copies: number; unnamed: number; left: Listed<ThreadRef & { why: NonNullable<IdsGiven['left']> }> };
@@ -572,6 +576,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('merges_said')) out.merges = mergesOf(threads);
   if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
   if (asked.includes('read_unseen')) { out.read_unseen = unseenOf(threads); out.typed_missed = missedOf(threads, 'typed'); out.lost_decisions = missedOf(threads, 'lost'); }
+  if (asked.includes('requests_untitled')) out.requests_untitled = await untitledOf(threads);
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
@@ -678,6 +683,21 @@ function unseenOf(threads: Worked['made']): NonNullable<ShapeReport['read_unseen
   const all = (k: 'aside' | 'after') => threads.flatMap(({ at, is }) => (is.unseen?.[k] ?? []).map((x) => ({ ...at, ...x, ...(isRaw(is.made.closed) ? { closed: true as const } : {}) })));
   const after = all('after'), upTo = (s: number) => after.filter((x) => x.gap <= s);
   return { aside: all('aside'), after: upTo(BANDS[1]), within: { s10: upTo(BANDS[0]).length, s60: upTo(BANDS[1]).length, s300: after.length } };
+}
+
+/** What `requests_untitled` found on these threads. */
+async function untitledOf(threads: Worked['made']): Promise<NonNullable<ShapeReport['requests_untitled']>> {
+  const its = threads.flatMap(({ at, is }) => (is.untitled ? [{ at, u: is.untitled }] : [])), nodes = [...new Set(its.flatMap(({ at, u }) => (u.first || u.his.length ? [at.node] : [])))];
+  const { listTasksByIds } = await import('../task-manager.js'), tasks = new Map((await listTasksByIds(nodes)).map((t) => [t.id, t]));
+  const on = (node: string) => its.filter((x) => x.at.node === node).map((x) => x.u);
+  return {
+    ...untitledCounts(its.map((x) => x.u)),
+    tasks: nodes.map((node) => ({ node, state: writerState(tasks.get(node)), untitled: on(node).reduce((n, u) => n + u.his.length, 0), first_posts: on(node).filter((u) => u.first).length })),
+    where: {
+      his: its.flatMap(({ at, u }) => u.his.map((x) => ({ ...at, ...x }))), first_posts: its.flatMap(({ at, u }) => (u.first ? [{ ...at, made_by: u.first }] : [])),
+      no_request: its.flatMap(({ at, u }) => u.loose.map((x) => ({ ...at, ...x }))),
+    },
+  };
 }
 
 /** What `copies_joined` made one text of on these threads. */
