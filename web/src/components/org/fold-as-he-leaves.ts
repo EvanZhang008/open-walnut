@@ -3,6 +3,7 @@
  * gone, switched out and back, what is grayed out goes back to hidden"). He leaves as another page of Walnut covers Home, or as the
  * window or its tab is hidden: nothing of it is on the screen then, so no row moves under his eyes, and what he read
  * nearest the middle of his view stands where it stood as he comes back. A list taken off the page is drawn anew as it returns.
+ * What was done with elsewhere meanwhile (his phone, the agent) folds as he comes back, before the first frame he sees of it.
  */
 import { flushSync } from 'react-dom';
 import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/scroll-jump';
@@ -11,8 +12,10 @@ import { insideAwayHome } from '@/utils/home-away';
 /** What a thread is drawn as: its card, or an item of By conversation. */
 export const CARDS = '.org-thread, .thread-time-item';
 
+/** Words he did not send are in a field of it: its box stays open, grey or not (2026-12-29: held by another row, what he wrote in went 2,502 px down). */
+const holdsWords = (x: Element): boolean => [...x.querySelectorAll('textarea')].some((f) => !!f.value.trim());
 /** It asks him or is not done with: no fold takes it. */
-const standsAsHeFolds = (x: Element): boolean => !x.matches('.org-request-fold, .is-line') && (x.matches('[data-kind="decision"]') || !!x.querySelector('[data-needs-him]') || !x.matches('[data-grey], [data-late]'));
+const standsAsHeFolds = (x: Element): boolean => !x.matches('.org-request-fold, .is-line') && (x.matches('[data-kind="decision"]') || !!x.querySelector('[data-needs-him]') || holdsWords(x) || !x.matches('[data-grey], [data-late]'));
 /**
  * What can stand still in `card` as others of it fold, best first: the rows he sees that ask him or are not done with, then
  * the other whole ones, then the lines. A row that folds is drawn as another element, so the first of these still there
@@ -31,6 +34,11 @@ interface Leaving { /** It holds something to fold, and he does not type or spea
 /** What folds as he leaves: a card, or a list of items, by its element. */
 const folds = new Map<HTMLElement, Leaving>();
 const homes = new WeakMap<Element, true>();
+/** The greys of a list (stay-clear-all.ts): what he pressed and could still undo there is let go as he leaves, so none of it stands open for that. */
+const greys = new Set<Greys>();
+interface Greys { /** It holds a grey it can let go. */ any: () => boolean; letGo: () => void }
+/** `of` lets go of its greys as he leaves the page. The returned undo ends that. */
+export function greysTillHeLeaves(of: Greys): () => void { greys.add(of); return () => { greys.delete(of); }; }
 
 /** One thing that may stand still, and the place it stands at. `id`: the thread of a card, which may be drawn anew as its one line. */
 interface Hold { el: HTMLElement; at: Place; id?: string | undefined }
@@ -55,17 +63,17 @@ function toHold(box: HTMLElement | null): Hold[] {
 
 type Held = ReadonlyMap<HTMLElement | null, readonly Hold[]>;
 function leave(of: (el: HTMLElement) => boolean): Held | null {
-  const held = new Map<HTMLElement | null, Hold[]>(), go: Leaving[] = [];
+  const held = new Map<HTMLElement | null, Hold[]>(), go: Leaving[] = [], greyed = [...greys].filter((x) => x.any());
   // Every place is read before the first of them folds.
   for (const [el, x] of folds) {
-    if (!of(el) || !el.getClientRects().length || !x.ends()) continue;
+    if (!of(el) || !el.getClientRects().length || !(greyed.length || x.ends())) continue;
     const box = scrollerOf(el);
     if (!held.has(box)) held.set(box, toHold(box));
-    go.push(x);
+    if (x.ends()) go.push(x);
   }
-  if (!go.length) return null;
+  if (!go.length && !greyed.length) return null;
   // Drawn now, not a moment later: he may be back by then, and it would move under his eyes.
-  flushSync(() => { for (const x of go) x.fold(); });
+  flushSync(() => { for (const x of greyed) x.letGo(); for (const x of go) x.fold(); });
   return held;
 }
 
@@ -82,7 +90,13 @@ function stand(held: Held): void {
   }
 }
 
-const hidden = (): void => { const held = document.visibilityState === 'hidden' ? leave(() => true) : null; if (held) stand(held); };
+let gone = false;
+const hidden = (): void => {
+  const was = gone;
+  gone = document.visibilityState === 'hidden';
+  const held = gone || was ? leave(() => true) : null;
+  if (held) stand(held);
+};
 
 /** Folds what is done with in `el`, a card or a list, as he leaves the page it is on. The returned undo ends that. */
 export function onLeaving(el: HTMLElement, x: Leaving): () => void {
@@ -97,7 +111,11 @@ export function onLeaving(el: HTMLElement, x: Leaving): () => void {
       const was = away;
       away = insideAwayHome(home);
       if (away === was) return;
-      if (away) held = leave((c) => home.contains(c)); else if (held) { stand(held); held = null; }
+      const now = leave((c) => home.contains(c));
+      if (away) { held = now; return; }
+      // What he read as he left says where he comes back to, not what folded since.
+      if (held ?? now) stand((held ?? now)!);
+      held = null;
     }).observe(home, { attributes: true, attributeFilter: ['class'] });
   }
   return () => { if (folds.get(el) === x) folds.delete(el); if (!folds.size) document.removeEventListener('visibilitychange', hidden); };

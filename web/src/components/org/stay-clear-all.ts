@@ -11,13 +11,14 @@
  * It only lets go of what the page holds; the server had his presses already. So its Undo (`back`) puts
  * the same greyed cards and messages back where they stood and writes nothing.
  */
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { greysSome, type AckStays } from './ack-stay';
 import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
 import { DONE_IN, DONE_OPEN, foldAll, noteBack, noteCleared, type StayClear } from './ack-stay-release';
 import { drawnAtClear, keepAtClear } from './drawn-open';
+import { greysTillHeLeaves } from './fold-as-he-leaves';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
 import { cardsWithWords } from './stay-writing';
 
@@ -98,6 +99,15 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
     if (later.length) keepAtClear(later, true);
     foldAll();
   }, [letGo]);
+  // As he leaves the page all of it goes, as at a reload, and with no Undo of its own: he pressed nothing. What he writes in stays, and so does one whose write is on its way.
+  useEffect(() => {
+    const going = () => { const seen = drawn.current; return goes(seen, new Set([...cardsWithWords(seen.stays.keys()), ...[...seen.stays].filter(([id, s]) => out.current.has(id) || s.pending).map(([id]) => id)])); };
+    return on ? greysTillHeLeaves({ any: () => going().went.stays.size > 0, letGo: () => {
+      const { c, went } = going();
+      noteCleared(went.stays.keys(), c.ids, c.boxes);
+      setModel((now) => clearPast(now, new Set([...now.stays].filter(([id]) => !went.stays.has(id)).map(([id]) => id))).next);
+    } }) : undefined;
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps -- refs, and the list's own setter
   // Those that waited, once nothing of his on them is on its way: with nothing of them greyed any more (refused, or news that needs him) they stay.
   useLayoutEffect(() => {
     const w = waits.current;

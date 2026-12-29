@@ -217,5 +217,11 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await framesDrawn(page, 10)
     await shot(page, one, `done-asks-${look.replace(' ', '-')}-chose`)
     await expect(one.getByText('Needs you').filter({ visible: true })).toHaveCount(0)
+    // 2026-12-29: it stood open whenever he came back to the page, till a reload.
+    for (const to of ['hidden', 'visible']) { await page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, to); await framesDrawn(page, 30) }
+    // As after a reload: nothing of it asks him, so it is in its own group further down, folded.
+    await expect(card(page, run, 0)).toBeVisible()
+    await expect(one.getByTestId('org-answer-option').filter({ visible: true }), 'he left and came back').toHaveCount(0)
+    await shot(page, card(page, run, 0), `done-asks-${look.replace(' ', '-')}-back`)
   })
 }

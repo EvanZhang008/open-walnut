@@ -118,7 +118,8 @@ describe.each([['every unread box has its own Acknowledge', true], ['only some d
     const said = host.textContent!
     expect(said.split('ok, thanks').length - 1, said).toBe(1)
     expect(said).not.toContain('No reply')
-    expect(said).toMatch(/What shade do the ferns get\?.*Acknowledged \u00b7 1.*ok, thanks.*Both stand in pots at the nursery\./)
+    // His question went into the line with the answer he read; the words right above what waits stay out of it.
+    expect(said).toMatch(/Acknowledgedok, thanks.*Both stand in pots at the nursery\./)
     // All of it in the one Request, the decision among it.
     expect([...host.querySelectorAll('[data-request]')].filter((el) => el.textContent!.includes('ok, thanks') && el.querySelector('.is-decision')), said).toHaveLength(1)
   })

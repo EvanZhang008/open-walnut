@@ -269,8 +269,30 @@ for (const way of ['another page of Walnut', 'the window hidden'] as const) {
     await turn(true)
     await turn(false)
     await stood(page, 'he is back')
-    const now = [await tall(above), await tall(mine)]
+    // A card he is done with whole goes under Done, as after a reload; his own card keeps what still asks him.
+    const now = [await above.count() ? await tall(above) : 0, await tall(mine)]
     expect(now[0], `the card he is done with, ${grey[0]} px before`).toBeLessThan(grey[0]! / 2)
     expect(now[1], `what he is done with in his card, ${grey[1]} px before`).toBeLessThan(grey[1]! - 100)
   })
 }
+
+// 2026-12-29: his field stood in a Request he was done with, another row was held for it, and what he wrote in was 2,502 px away.
+test('he leaves half a sentence in a Request he is done with: its field stands where it was as he comes back', async ({ page }) => {
+  await open(page)
+  const his = page.locator(`${BOX()} ${CARD}`).nth(3), mine = page.locator(`${BOX()} ${CARD}[data-thread-id="${await his.getAttribute('data-thread-id')}"]`)
+  const key = mine.getByRole('button', { name: /^Acknowledge( all \d+)?$/ }).filter({ visible: true })
+  while (await key.count()) { await key.last().click(); await rests(page, 400) }
+  await mine.getByTestId('org-thread-box-reply').filter({ visible: true }).nth(1).click()
+  const field = mine.locator('textarea:focus')
+  await field.pressSequentially('And the far row')
+  await field.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  // What is typed in a field is its value, no text a locator can filter by.
+  const top = () => mine.evaluate((x) => { const f = [...x.querySelectorAll('textarea')].find((t) => t.value === 'And the far row'); return f?.getClientRects().length ? Math.round(f.getBoundingClientRect().y) : null })
+  await rests(page, 1200)
+  const at = await top()
+  expect(at, 'his field is on the page').not.toBeNull()
+  for (const to of ['Settings', 'Home']) { await page.locator('#primary-sidebar').getByRole('link', { name: to, exact: true }).click(); await rests(page, 1500) }
+  const back = await top()
+  expect(back, 'his field, with his words in it, is on the page').not.toBeNull()
+  expect(Math.abs(back! - at!), 'his field moved (px)').toBeLessThanOrEqual(1)
+})

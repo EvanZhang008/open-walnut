@@ -93,6 +93,8 @@ async function beside(box: Locator, words: readonly string[], when: string): Pro
   await expect(box.getByText('No reply yet'), when).toHaveCount(whole ? words.length : 1)
   if (whole) for (const w of words) await expect(box.locator('.org-request-said').filter({ hasText: w }).locator('.org-request-when'), `${when}: ${w}`).toContainText('No reply yet')
 }
+/** Neither the Request nor a sentence of his in it says Acknowledged; the line that holds what he did read there may. */
+const saysNotRead = (box: Locator, when: string) => expect(box.locator('.org-request-title, .org-request-said').filter({ hasText: 'Acknowledged' }), when).toHaveCount(0)
 /** What he typed last stands on the thread; its number there. */
 async function numberOf(request: APIRequestContext, task: string, id: string, words: string): Promise<number> {
   let no: number | undefined
@@ -131,7 +133,7 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
     // Loaded anew, one with nothing to read in it is a line that says it still waits; whole, his words stand in it.
     if ((await box(n).getAttribute('data-folded')) === null) await expect(box(n)).toContainText(words)
     await beside(box(n), [words], `Request ${n} waits`)
-    await expect(box(n), `Request ${n}`).not.toContainText('Acknowledged')
+    await saysNotRead(box(n), `Request ${n}`)
   }
   await look('1-asked', async () => { await waits(1, FAR); await waits(2, NEAR) })
 
@@ -192,7 +194,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   const both = async (when: string) => {
     for (const words of [FAR, AGAIN]) await expect(box(1), when).toContainText(words)
     await beside(box(1), [FAR, AGAIN], when)
-    await expect(box(1), when).not.toContainText('Acknowledged')
+    await saysNotRead(box(1), when)
     expect(await waiting(), when).toEqual([FAR, AGAIN])
   }
   await both('asked')
