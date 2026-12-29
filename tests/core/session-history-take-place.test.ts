@@ -1,7 +1,7 @@
 /**
  * A sent message sits in history where Claude Code TOOK it, over every send path.
  *
- * 2026-10-31 (the user: "my own input jumped above the answer"): a mid-turn send
+ * Seen 2026-10-31: a sent message showed above text written before it. A mid-turn send
  * was placed at its `enqueue`, so the words the model wrote between the send and
  * the take (written before it saw the message) read as its answer, and a line
  * still waiting in the queue sat above the reply streaming under it. Now:

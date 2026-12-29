@@ -1,8 +1,7 @@
 /**
  * A task's lines (src/core/task-lines.ts): each thing it asks, does and waits on at once, with its
- * own state (2026-11-19, the user: "它这个里面至少有几个小 thread……那这几个 thread 这这个 status
- * 是什么？……总体的 status 当然就是一个 aggregate"). The status stays the authority in this first
- * step; the lines must never contradict it: its state always has a line, and a Needs you line is
+ * own state. One task can hold several threads of work at once, so each needs its own status and
+ * the task's overall status is their aggregate. The status stays the authority in this first
  * there exactly when the task is Needs you.
  */
 import { describe, it, expect } from 'vitest'

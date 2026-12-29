@@ -1,8 +1,8 @@
 /**
- * The task's status agrees with its thread lines (src/core/sessions/status-threads.ts; 2026-11-20,
- * the user: "ask it also the actual status of this, if there are multiple thread please ask for
- * multiple thread, then set the status correctly. like in this case, it is basically a waiting
- * status right"). The case: a task watching a rollout answered FOR_USER_STATE needs-you with no
+ * The task's status agrees with its thread lines (src/core/sessions/status-threads.ts). The status
+ * question asks for the state of each thread when a task has several, and the task's status must
+ * follow from those answers. The case (2026-11-20): a task watching a rollout, which should have
+ * read Waiting, answered FOR_USER_STATE needs-you with no
  * FOR_USER_ASK and read "It answered your question" while all that was left was the rollout outside.
  *
  * The class: every combination of up to three thread lines (working, waiting, answered, done),

@@ -1,7 +1,6 @@
 /**
- * Walnut keeps the Threads (src/core/sessions/status-threads.ts;
- * 2026-11-22, the user, on a VP that wrote a thread before each reply: "every thread is being
- * updated, every question has to do this ... that's unbelievable, and very wasteful").
+ * Walnut keeps the Threads (src/core/sessions/status-threads.ts). On 2026-11-22 a VP was seen
+ * writing a thread before each reply; a thread update on every question is wasted work.
  *
  * Main and every lead are asked about their threads at the turn's end like any task that keeps
  * them; the answer's lines name an untitled thread and the answers he reacted to, and Walnut writes

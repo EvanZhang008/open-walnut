@@ -10,7 +10,7 @@
  * real account on 2026-09-21: the folder badge said 4 unread, the cache held 12 rows, and eight of
  * them had been read elsewhere hours earlier. IMAP has it too: its poll costs nothing on a quiet
  * folder (UIDNEXT says nothing is new, so nothing is fetched), so a flag flipped in Gmail on mail the
- * cache already holds never arrives (2026-11-11: two interview mails read in Gmail a day earlier
+ * cache already holds never arrives (2026-11-11: two mails read in Gmail a day earlier
  * still showed unread, the folder's own count already 0). IMAP answers the exact form of the
  * question instead, `unreadIds` (`reconcileReadState` below): which of the cache's own rows are
  * unread, ids only, in both directions.

@@ -1,6 +1,6 @@
 /**
- * `walnut-plugin validate` warns on a plugin that makes a task itself (2026-11-02, the user: every
- * plugin offers Talk to CEO and New task, never its own "make a task" from a message). The matcher
+ * `walnut-plugin validate` warns on a plugin that makes a task itself (2026-11-02): every plugin
+ * offers Talk to CEO and New task, never its own "make a task" from a message. The matcher
  * is the one tests/core/content-to-task-ratchet.test.ts holds Walnut's own plugins to
  * (packages/plugin-cli/src/content-task-scan.ts).
  */

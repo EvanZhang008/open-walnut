@@ -1,9 +1,9 @@
 /**
  * `walnut-plugin validate` (and build, dev, publish-check, which run it) warns on a view choice a
  * plugin's web code keeps only in `useState`: it comes back reset when the App mounts again (the
- * plugin reloads, the page reloads, the user visits another page). 2026-11-02, the user, on a
- * practice plugin that lost its open panes: "can we make it default feature in walnut no matter
- * where include plugin, remember the state". The matcher is the one tests/web/view-memory-guard
+ * plugin reloads, the page reloads, the user visits another page). On 2026-11-02 a practice plugin
+ * lost its open panes this way. Keeping view state is the default across Walnut, plugins
+ * included. The matcher is the one tests/web/view-memory-guard
  * runs on Walnut's own code (packages/plugin-cli/src/view-state-scan.ts).
  */
 import fs from 'node:fs/promises'

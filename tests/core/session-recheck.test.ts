@@ -1,9 +1,9 @@
 /**
- * recheckSession — "at least when I open it, it should go check whether it's
- * connected" (user report 2026-09-03: a remote session's record sat in
+ * recheckSession: opening a session checks whether its connection is live.
+ * On 2026-09-03 a remote session's record sat in
  * process_status 'error' with a stale "Connection lost — unable to reach remote
  * host" for over two hours AFTER the tunnel reconnected, while the same host's
- * files opened fine in the Files tab).
+ * files opened fine in the Files tab.
  *
  * Contract pinned here:
  *   - no message is sent, nothing is spawned, no --resume;

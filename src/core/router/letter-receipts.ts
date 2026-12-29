@@ -1,6 +1,6 @@
 /**
  * Which not_routed items the router sent the person as an inbox letter, so the item's line says
- * "Letter to you" instead of "Not routed" (2026-11-16: a DoorDash interview invitation the router
+ * "Letter to you" instead of "Not routed" (2026-11-16: a workshop invitation the router
  * had sent the person read as a grey "Not routed", as if nobody had it).
  *
  * A letter's id is written on its row once it is sent (service.ts). A row an older build wrote has

@@ -505,7 +505,7 @@ describe('the MEMORY.md route and the task lists', () => {
     await freshMemory(lead.id, '# Garden\n- one')
   })
 
-  // 2026-10-27, the user: "all human action can be done by agent also". A person writes any
+  // An agent can do every action a person can (decided 2026-10-27). A person writes any
   // task's MEMORY.md, so another task's session may too; the write is logged with who wrote it.
   it("another task's session writes it too, logged with its session and task", async () => {
     const { log } = await import('../../../src/logging/index.js')

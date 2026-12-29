@@ -1,9 +1,8 @@
 /**
  * An Ask here question names its thread id and name in its send, and its answer must sit in a tag
- * with the same id and name (2026-11-03, the user: "we must make it strict ... the thread-id and
- * thread name in a html tag format, in the first send"; "each question has a thread id and thread
- * name, and they must match, each ask from us in that thread also remind model about this, the
- * thread can be nested"). A turn that ends with one still answered outside its tag is held by the
+ * with the same id and name (strict since 2026-11-03). The first send gives both in an HTML-style
+ * tag, every later ask in that thread reminds the model of them, and threads can be nested.
+ * A turn that ends with one still answered outside its tag is held by the
  * Stop hook, which reads the ids from the session's own transcript.
  */
 import { describe, expect, it } from 'vitest';

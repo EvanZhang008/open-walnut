@@ -164,7 +164,7 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('pins the two words for every reader: a subagent is the Agent tool, a subtask is a Walnut task', async () => {
-    // 2026-09-30: asked to "use a subagent", a session filed a Walnut subtask.
+    // 2026-09-30: a session filed a Walnut subtask where a subagent was meant.
     // Both a worker and an ask get the same two definitions.
     const { task: ask } = await addTask({ title: 'Chat', project: 'Ask Walnut', walnut_agent: true })
     for (const id of ['', await seedTask('marina'), ask.id]) {
@@ -211,7 +211,7 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('says a task you create is a teammate owning an area, one per ask, and its follow-ups go to it', async () => {
-    // 2026-10-01: one "use a subtask" ask was split into a task per sentence,
+    // 2026-10-01: a single request to use a subtask was split into a task per sentence,
     // and the third one's follow-up became a fourth task in the second's area.
     const { systemPrompt } = await buildSessionContext('')
     expect(systemPrompt).toMatch(/a task you create is a teammate owning one area with a clear goal, never a step/i)
@@ -450,14 +450,14 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('makes waiting the session\'s job: arm a trigger itself, park only when only the wait is left', async () => {
-    // 2026-10-04: a session reported a review was pending and asked the user to
-    // watch it; the user had to say "make a trigger" and then "don't ask me".
+    // 2026-10-04: a session reported a review was pending and left the user to watch it,
+    // instead of arming a trigger itself without asking.
     for (const id of ['', await seedTask('marina')]) {
       const { systemPrompt } = await buildSessionContext(id)
       expect(systemPrompt).toMatch(/arm a trigger yourself \(walnut-trigger skill\), so they need not watch/i)
-      // 2026-10-31, the user: "a trigger does not always mean it goes into wait"; never right after answering him.
+      // Arming a trigger does not by itself park the task, and a session never parks right after answering the user.
       expect(systemPrompt).toMatch(/It does not park this task: pass wait:true only once nothing is left for the user to read, never when answering them \(a parked task leaves their list\); the fire brings it back/)
-      // 2026-10-30, the user: park only on an outside wait; the user's move is Needs you.
+      // Park only on a wait outside Walnut and the user; when the next move is the user's, it is Needs you.
       expect(systemPrompt).toMatch(/waits on something outside Walnut and the user/i)
       expect(systemPrompt).toMatch(/when the next move is the user's \(input, a review, a decision\), it is Needs you \(NEED_ACTION\), never Waiting/i)
       expect(systemPrompt).not.toMatch(/receipt/i)
@@ -465,8 +465,8 @@ describe('buildSessionContext (identity note)', () => {
   })
 
   it('gives every park a short clock, and makes the clock running out a check on the trigger', async () => {
-    // 2026-10-05, the user: nobody knows yet whether a new trigger works, so the
-    // wait must not run for days, and each time it runs out the session re-checks.
+    // A new trigger is unproven, so its park gets a short clock rather than days,
+    // and the session checks the trigger again each time the clock runs out.
     for (const id of ['', await seedTask('marina')]) {
       const { systemPrompt } = await buildSessionContext(id)
       expect(systemPrompt).toMatch(/give a trigger's park a short wait_until for when you expect it/i)

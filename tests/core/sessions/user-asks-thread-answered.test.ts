@@ -3,7 +3,7 @@
  * user-asks-threads.ts, user-asks-model.ts owedAsks).
  *
  * 2026-12-07, the Personal VP: from 12-02 every team note said a worker owed the user an answer to
- * "why it is broken, not runing and ujust didn't monitor correctly" (filed 12-01 18:27:36Z). The task
+ * an ask about something broken that had not been monitored correctly (filed 12-01 18:27:36Z). The task
  * had answered it on its thread at 18:27:50Z (the card read answered), but its turn-end verdict at
  * 18:27:58Z named the ask owed, the next verdict was never recorded, and its session never ran again:
  * the note repeated the ask for six days and the lead could not clear it.

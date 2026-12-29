@@ -362,7 +362,7 @@ const LANGUAGE_RECHECK_MAX_MS = 5000;
 /**
  * After a preview's second hearing stayed English, the speaker is talking
  * English: previews skip that hearing for a minute (2026-11-20, a 7.8 min mock
- * interview in English: 78 of its 117 previews were heard twice for nothing).
+ * call in English: 78 of its 117 previews were heard twice for nothing).
  * The final whole-clip text is always checked; a hearing that came back
  * Chinese ends the pause.
  */
@@ -448,7 +448,7 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
         if (!opts.comparison) englishPreviewsUntil = chinese ? 0 : req.preview ? Date.now() + ENGLISH_PREVIEW_PAUSE_MS : englishPreviewsUntil;
         // Info, not warn: both outcomes are this check working. A take or a
         // ~10 s take-ahead piece spoken in English logs it every time (2026-11-30:
-        // 31 in an hour of an English interview raised a log-spike alarm).
+        // 31 in an hour of an English call raised a log-spike alarm).
         log.stt.info(chinese
           ? 'Language recheck: an English answer for a speaker who writes Chinese came back in Chinese, kept that'
           : 'Language recheck: an English answer for a speaker who writes Chinese stayed English, kept the first');
@@ -461,8 +461,8 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
     }
   }
   // The engine's words are the text: no list rewrites them afterwards
-  // (2026-11-09, the user: "just what ever we said it should send it, without
-  // modify"). Only its read-back of its own context, words never said, goes.
+  // (decided 2026-11-09), so the text sent matches what was spoken.
+  // Only its read-back of its own context, words never said, goes.
   noteTakeHeard(result.durationMs, result.audioMs);
   return { ...result, engine: engine.name, ...(engine.model ? { model: engine.model } : {}) };
 }

@@ -1,6 +1,6 @@
 /**
  * The user's explicit words switch a task's Threads (src/core/org/threads-word-switch.ts). On
- * 2026-11-21 a message in the Interview task ordered replies in the chat instead of the thread; the
+ * 2026-11-21 a message in a task ordered replies in the chat instead of the thread; the
  * next message was filed as a new thread anyway. Only an order counts: a long discussion of Threads,
  * a question whether to, or words about closing one thread leave them as they are.
  */

@@ -1,7 +1,7 @@
 /**
  * The Ask here hint rides every message of a question's thread, so it stays one short line
- * (2026-11-12, the user, of a ~900-character block on each message: "what is this ask here...
- * hmm"). The line is self-contained: nothing of it moves into the prompt every request carries.
+ * (until 2026-11-12 it was a ~900-character block on each message, and its purpose was unclear
+ * to a reader). The line is self-contained: nothing of it moves into the prompt every request carries.
  */
 import { describe, expect, it } from 'vitest'
 import { askHintText, askNameOf } from '../../../src/core/sessions/ask-thread'

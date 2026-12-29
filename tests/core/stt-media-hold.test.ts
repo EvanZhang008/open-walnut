@@ -1,8 +1,8 @@
 /**
  * Voice input's media hold (src/core/stt/media-hold.ts), against a pretend player.
  *
- * Contract under test (the user, 2026-11-20: "when the voice to text, make sure the music
- * is paused, and afterward it is restarted, default on, can be turned off"):
+ * Contract under test (a setting, on by default: music pauses during voice input and
+ * resumes when it ends):
  *   - setting on: a hold pauses what plays; its end plays again ONLY what Walnut paused.
  *   - setting off: neither a pause nor a resume reaches the player.
  *   - nothing playing: nothing is resumed afterwards.

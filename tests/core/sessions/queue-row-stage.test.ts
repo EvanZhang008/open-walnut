@@ -131,8 +131,8 @@ describe('a queued row says how far it got', () => {
     expect(queueRowFacts({ id: 'other', status: 'processing', message: 'x' }, SID, live)).toEqual({ stage: 'written', delivered: false })
   })
 
-  // 2026-11-11, the user: "the new conversation take like 7 second to even get the message
-  // delivered". A cold resume's first line is reported delivered at the spawn (0.8 s) and read
+  // Seen 2026-11-11: a new conversation's first message showed as delivered only after about 7 s.
+  // A cold resume's first line is reported delivered at the spawn (0.8 s) and read
   // once the new CLI has booted (4.3 s on the dev host); the queue read in between said
   // `waiting`, so the web flipped the bubble back to Queued until its next read, 7.4 s in.
   it('a cold resume\'s first line reads written from the spawn until the new process reads it, then taken', async () => {

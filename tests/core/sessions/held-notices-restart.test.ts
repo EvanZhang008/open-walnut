@@ -10,8 +10,8 @@
  *    next message, once (a later restart, or a replay of the same send, holds nothing again);
  *  - a riding notice and a request's deadline notice survive a restart the same way;
  *  - a task's own note (the sender is a session) is never dropped by age and is kept whole; only
- *    its target being gone with nothing going on for it drops it (2026-11-23, the user: no message
- *    is ever lost, and an error keeps retrying);
+ *    its target being gone with nothing going on for it drops it (since 2026-11-23: messages must
+ *    not be lost, and a failed delivery is tried again);
  *  - a note dropped anyway (its target session gone, a script's by its age limit) is recorded
  *    dropped and its sending session is told, riding that session's next message (or its task's
  *    session's, when the sender's own is gone); a session that took over (an engine switch's)

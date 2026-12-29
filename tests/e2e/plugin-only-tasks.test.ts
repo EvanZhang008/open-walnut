@@ -3,7 +3,7 @@
  * its own view (Task.plugin_only), through a REAL server with two real plugins installed in the
  * data home: `keeper` declares the option, `plain` does not.
  *
- * 2026-10-26, the user: the tasks an interview practice plugin made for its AI partner showed on
+ * Until 2026-10-26 the tasks a practice plugin made for its AI partner showed on
  * the board, in the Org page and as three "needs you", although nobody can use them outside the
  * plugin. Checked here: the create stamp (op and direct create), every general list leaving the
  * row out (web list, v1 list, the phone's snapshot, Org counts, project counts, search), the

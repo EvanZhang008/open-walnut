@@ -2,7 +2,7 @@
  * A finished task the router finds as an item's owner takes the item up again
  * (src/core/router/service.ts reopenFinishedOwner).
  *
- * Why (2026-11-17, the user: "every router can route to any task, just need to search it up"): a
+ * Why (decision 2026-11-17): any task may own an item, whatever its role or state, and a
  * search finds open and finished tasks alike. A live session's send reopens a finished task itself,
  * but a task with no session starts one with the item, and a start is no deliberate reopen: without
  * this, the task took the item and stayed finished, and nobody saw it. Real task store; names invented.

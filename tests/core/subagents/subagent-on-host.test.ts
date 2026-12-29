@@ -6,7 +6,7 @@
  * subagent's session start is caught (it is checked to be a full task-session start), and the fake
  * "session" works in the copy, leaves files, and answers.
  *
- * Guards (2026-11-15, Evan: "it should be the same as create a task have full power"):
+ * Guards (2026-11-15: a subagent on another host has the same full power as a created task):
  *   - the subagent gets the caller's commits, uncommitted change (still uncommitted) and untracked file;
  *   - the caller's own folder is left exactly as it was;
  *   - its files come back into the caller's task directory;

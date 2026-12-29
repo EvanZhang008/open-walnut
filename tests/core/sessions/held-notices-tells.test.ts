@@ -1,6 +1,6 @@
 /**
- * The tell that a held note was dropped is never lost either (2026-11-23, the user: no message is
- * ever lost, and an error keeps retrying). src/core/sessions/held-notices-sweep.ts flushDropTells:
+ * The tell that a held note was dropped must not be lost either (since 2026-11-23: messages must not
+ * be lost, and a failed delivery is tried again). src/core/sessions/held-notices-sweep.ts flushDropTells:
  *  - the tell is held for the sender's next message as a `whole` part under DROP_TELL_KEY, so no
  *    age limit or fold cap drops it once it is counted told;
  *  - a tell whose sender cannot be looked up (an error) waits and is tried again, kept in the

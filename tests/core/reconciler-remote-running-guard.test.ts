@@ -7,7 +7,7 @@
  * cachedIsAlive→false; the legacy 'remote_unreachable' breadcrumb write was
  * SUPPRESSED by the snapshot gate's enforce mode, so the old guard — which only
  * checked status_reason — didn't match, and the reconciler painted a live
- * session's task red: "Running 又是 Await Human Action 这不对吧").
+ * session's task red, as awaiting human action while it was still running).
  *
  * The guard now treats EITHER signal as "connectivity noise, not death":
  *   status_reason === 'remote_unreachable'  (legacy breadcrumb, shadow mode)

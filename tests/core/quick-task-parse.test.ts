@@ -345,7 +345,7 @@ describe('parseQuickTask', () => {
     expect(system).toContain('Judge it from the work itself');
   });
 
-  // The retired Parked tier (2026-11-11, "just have 2 focus, satellite, remove park") is never
+  // The Parked tier (retired 2026-11-11, leaving the focus tiers and satellite) is never
   // recommended: someday or blocked work is left unpinned. The policy and the wire keep it.
   it('never recommends the retired Parked tier, though the policy and the wire keep it', async () => {
     sendMessageMock.mockResolvedValue(textResult('{"title":"Pay invoice"}'));

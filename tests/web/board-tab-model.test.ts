@@ -16,7 +16,7 @@ describe('boardTabState', () => {
   it('the store says no open subtasks: hidden at once, with no server answer', () => {
     expect(boardTabState({ taskId: 't', storeOpenSubtasks: 0, owner: undefined })).toBe('hidden');
   });
-  it('an old Board of its own and no open subtasks: hidden (the Interview task, 2026-11-19)', () => {
+  it('an old Board of its own and no open subtasks: hidden (a task, 2026-11-19)', () => {
     expect(boardTabState({ taskId: 't', storeOpenSubtasks: 0, owner: { own_board: true, open_subtasks: 0 } })).toBe('hidden');
     expect(boardTabState({ taskId: 't', storeOpenSubtasks: null, owner: { own_board: true, open_subtasks: 0 } })).toBe('hidden');
   });

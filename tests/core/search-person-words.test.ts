@@ -96,8 +96,8 @@ describe('a task is found by what the user wrote in it', () => {
     expect(rows.indexOf(chat.id)).toBeGreaterThan(rows.indexOf(about.id));
   });
 
-  // He types fast and searches spelled right: "permission" must find the task he wrote "permisison" in.
-  it('a search spelled right finds the words he mistyped', async () => {
+  // A typo in the stored text must not hide the task: "permission" must find the task that has "permisison" in it.
+  it('a search spelled right finds words stored with a typo', async () => {
     const bus = new EventBus();
     wiring = startSearchV2Wiring(bus, { firstPassDelayMs: null });
     const index = getSearchV2Index();

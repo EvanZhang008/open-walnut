@@ -252,8 +252,8 @@ describe('area routing on the real server', () => {
     });
   }
 
-  // 2026-11-16 (the user: it can search, as his Slack monitor does): a router finds
-  // an item's owner itself, with Walnut's search and one task's details; it still writes nothing else.
+  // Since 2026-11-16 a router finds an item's owner itself, with Walnut's search and one task's
+  // details; it still writes nothing else.
   it('lets a router session search all tasks and read one, and nothing more', async () => {
     const found = await call('GET', '/api/v1/search?q=Garden&types=task', personalSid);
     expect(found.status).toBe(200);
@@ -267,8 +267,8 @@ describe('area routing on the real server', () => {
     }
   });
 
-  // 2026-11-17 (the user: "every router can route to any task, just need to search it up"): the
-  // owner of an interview invitation is an ordinary task, not a VP, and a finished one counts too.
+  // Since 2026-11-17 a router may pick any task that search finds as an item's owner: the owner of
+  // an invitation is an ordinary task, not a VP, and a finished one counts too.
   it('a router session finds the ordinary task that owns an item, a finished one too, with no VP in between', async () => {
     const interviewId = (await addTask({ title: 'Interview loop: Maple Delivery onsite', project: 'Career' })).task.id;
     const screenId = (await addTask({ title: 'Maple Delivery recruiter screen', project: 'Career' })).task.id;

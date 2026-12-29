@@ -1,7 +1,6 @@
 /**
- * A status line never shows him again what he already has (src/core/org/thread-known.ts lineHeHas
- * and lineMay; 2026-11-23, the user, of cards that came back "New since you acknowledged" after each
- * Acknowledge: "what I acknowledged all stays there", "this thread system has a big problem").
+ * A status line never shows the user again what he already has (src/core/org/thread-known.ts lineHeHas
+ * and lineMay). Until 2026-11-23 cards came back "New since you acknowledged" after each Acknowledge.
  *
  * The bug: his Acknowledge put the thread pending, and the node's next turn-end line (answered or
  * done, in new words) wrote it answered with a fresh summary, so it was news on his card again; he
@@ -160,8 +159,8 @@ describe('what still reaches him on a thread he acknowledged', () => {
   })
 
   it('the node placed it in Working or Waiting itself: its lines still bring nothing back, a done line closes it', () => {
-    // 2026-11-23, the user ("bro ... I already ack, but how it come back"): a card the node placed
-    // Waiting for a pipeline came back every turn, each line rewording the result he had.
+    // Until 2026-11-23 an acknowledged card the node placed Waiting for a pipeline came back every
+    // turn, each line rewording the result the user already had.
     const a = answered()
     const f = ackKnown(a.f, a.id, at(20)).file
     for (const by of ['node', 'walnut'] as const) {

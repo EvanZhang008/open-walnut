@@ -1,8 +1,8 @@
 /**
  * The Brief (src/core/sessions/brief.ts): Main and every lead keep a short letter for the user at
- * the top of their chat, and Walnut keeps it current. 2026-10-26, the user: "All the leader or main
- * agent, or VP need to utilize this", and it "must be up to date". 2026-10-31: it is a document
- * the node edits itself with brief_write, never asked at a turn end ("这就是一个 file"). This
+ * the top of their chat, and Walnut keeps it current. Since 2026-10-26 this covers Main, every
+ * lead and every VP. Since 2026-10-31 it is a document, a plain file
+ * the node edits itself with brief_write, never asked at a turn end. This
  * ratchet keeps the rule in the default prompt of Main and of every lead (and out of a worker's),
  * the turn-end self-report free of it, and the team model the page and brief_read share.
  */

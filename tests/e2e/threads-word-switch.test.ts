@@ -1,7 +1,7 @@
 /**
- * His words switch a task's Threads, on a real server (src/core/org/threads-word-switch.ts,
- * thread-capture.ts prepareThreadCapture). 2026-11-21, the user in the Interview task: "你不要再回复
- * 这个 thread 了，就回复我就好了"; the next message was filed as a new thread all the same, and the
+ * The user's words switch a task's Threads, on a real server (src/core/org/threads-word-switch.ts,
+ * thread-capture.ts prepareThreadCapture). Until 2026-11-21 a message telling the agent to stop
+ * using Threads had no effect: the next message was filed as a new thread all the same, and the
  * agent was told to title it. Now:
  *
  *   1. his order turns Threads off (the ⋮ menu's same switch): that message is not filed, the agent

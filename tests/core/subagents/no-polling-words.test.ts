@@ -1,8 +1,8 @@
 /**
  * A Walnut subagent's answer comes back by itself (registry.ts tellParent), as a native background
  * Agent's does, so nothing Walnut tells a caller may send it to poll: no `subagent_read`, no
- * `wait_ms` loop, in the answer of a running call or in an op's description (2026-11-16, Evan: "u
- * don't need to do anything, the agent will return automatically"; the old answer said
+ * `wait_ms` loop, in the answer of a running call or in an op's description. The caller has nothing
+ * to do for the answer to arrive (until 2026-11-16 the answer of a running call said
  * `subagent_read '{"wait_ms":600000}' waits for it`). The behaviour itself (the end reaching an
  * idle caller with no read) is pinned in subagent-on-host.test.ts "NO POLLING".
  */

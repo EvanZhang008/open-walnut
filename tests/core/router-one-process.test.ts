@@ -3,10 +3,10 @@
  * search all tasks alike, check each candidate, keep looking, and only then write to the person.
  * No VP tier: no list of VPs to pick from, no "else the VP of its project, else Main".
  *
- * Why (2026-11-17, the user: "don't add the work with VP, I think this concept is confusing, every
- * router can route to any task, just need to search it up ... need to check first if it is this
- * message, right if not keep looking"): a DoorDash interview invitation went to the person as a
- * letter while an ordinary "Interview" task owned it, because the router was handed only the VPs.
+ * Why (decision 2026-11-17): a VP tier is confusing and hides owners. Any task may own an item, so
+ * the router searches for candidates and confirms that one owns the message before routing, moving on
+ * to the next when it does not. What went wrong: a workshop invitation went to the person as a
+ * letter while an ordinary task owned it, because the router was handed only the VPs.
  *
  * The class guard reads every router source file and every op a router uses: a new text that
  * brings back a VP tier fails here. All names below are invented.

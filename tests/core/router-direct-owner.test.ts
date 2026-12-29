@@ -1,8 +1,8 @@
 /**
  * The router hands an item straight to its owner (src/core/router/service.ts `routeItem`,
  * `routedText`): any open task, a VP or Main, with the router's brief, the reason, a `mail_read`
- * reference and the original text itself (decision 2026-11-14, Evan: "he goes straight to the right
- * person and gives them the original text and a reference"). Never a router, never complete work.
+ * reference and the original text itself (decision 2026-11-14: the owner gets the item directly, with
+ * its source text and where to read it). Never a router, never complete work.
  *
  * A real RouterStore and areas file under this test's own temp home; the message cache, the task
  * store and the send are fakes that record their calls. All names are invented.
@@ -91,7 +91,7 @@ afterEach(async () => {
 })
 
 describe('who may own a routed item', () => {
-  // Every task counts alike, whatever its role, open or finished (2026-11-17: "every router can route to any task").
+  // Every task counts alike, whatever its role, open or finished (decision 2026-11-17).
   for (const [label, taskId, at] of [['an open task in no area', 'owner', 0], ['a VP', 'vp', 1], ['Main', 'main', 2], ['a finished task (the delivery reopens it)', 'done', 0]] as const) {
     it(`hands the item to ${label}`, async () => {
       const f = fakes()

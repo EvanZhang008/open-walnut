@@ -2,7 +2,7 @@
  * Only a real ask reaches Needs you, and an agent never takes a summary for the live ask
  * (2026-11-02, the user through Main). Main told the user two things waited on him that he had
  * answered in the task chats, because it read the tasks' `summary`; and two finished triage runs, a
- * finished Interview task and a Q&A answer sat in Needs you on Walnut's own sentences ("It
+ * finished task and a Q&A answer sat in Needs you on Walnut's own sentences ("It
  * finished: read the result and close it", "Its turn ended ...").
  *
  * Guards for the class:

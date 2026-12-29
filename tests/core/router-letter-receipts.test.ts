@@ -2,7 +2,7 @@
  * A letter to the person is recorded as such (src/core/router/letter-receipts.ts, store.ts
  * `noteLetter`), so an item the router sent the person never reads as a grey "Not routed".
  *
- * Why (2026-11-16): a DoorDash interview invitation the router had sent the person as an inbox
+ * Why (2026-11-16): a workshop invitation the router had sent the person as an inbox
  * letter showed "Not routed" in Mail, and the person read it as nobody having it.
  *
  * A real RouterStore under this test's own temp home; the letter sender and the inbox lookup are

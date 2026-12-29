@@ -2,8 +2,8 @@
  * The session message queue never loses a write, never writes for nothing, and nobody holds
  * its file lock across other work.
  *
- * 2026-11-09, the user: "everything shows queued, why every session freeze without any warning",
- * then "the newer message is delivered but the older one still queued". A Codex session's
+ * Until 2026-11-09 messages stayed queued in every session with no warning, and an older message
+ * could stay queued after a newer one was delivered. A Codex session's
  * delivery loop wrote the queue file 20 to 50 times a second for 40 minutes, almost all writes
  * that changed nothing; every other session's queue write timed out on the file lock after one
  * 10 s round; a timed-out write went to the in-memory cache only, and the next write read the

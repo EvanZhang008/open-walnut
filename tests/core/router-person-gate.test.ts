@@ -1,10 +1,10 @@
 /**
  * The person gate (src/core/router/person-gate.ts): a router letter never repeats a mail the person
- * already has (2026-11-21, the user, on a row of "For you:" letters for a bill, a form, a beta
- * invitation, a password reset and two login codes: "I have the email, you forward it to me again,
- * what is the point"; "even the verification code gets forwarded to me again").
+ * already has. Until 2026-11-21 the router sent a row of "For you:" letters for a bill, a form, a beta
+ * invitation, a password reset and two login codes, all of them already in the person's mailbox, so
+ * the letters added nothing.
  *
- * The subjects below are the shapes of the letters that reached him, with neutral names.
+ * The subjects below are the shapes of those letters, with neutral names.
  */
 import fs from 'node:fs'
 import path from 'node:path'

@@ -471,8 +471,7 @@ describe('reconcileProcessStatus — convergence (incidents B/D shape)', () => {
     expect(after?.errorMessage).toContain('reconciled')
   })
 
-  // SEMANTICS REVERSED 2026-08-28 (inc-1787893885321, user decision: "如果是
-  // Running Background 那当然应该是一个 Running 状态"). A live detached
+  // SEMANTICS REVERSED 2026-08-28 (inc-1787893885321). A live detached
   // (run_in_background) command means the session IS working — the 'running'
   // record is truthful, so the reconciler must refuse to converge it (it would
   // fight the snapshot lane, which projects detachedBgCount>0 as 'running').

@@ -631,8 +631,8 @@ test('a group read to zero under the pointer keeps its receipt row until the poi
   expect(errors).toEqual([]);
 });
 
-// 2026-11-16, the user on a DoorDash invitation the router had sent him as a letter, shown as a grey
-// "Not routed": "can we have 2 status, first does it go to processed by router abc, and then the decision".
+// Until 2026-11-16 a workshop invitation the router had sent on as a letter showed a grey "Not routed".
+// The row must show two statuses: which router processed the mail, then what it decided.
 test('a letter to the person reads as one, under the router that processed it; both open what they name', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

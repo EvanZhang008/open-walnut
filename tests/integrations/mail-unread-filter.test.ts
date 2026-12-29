@@ -847,8 +847,8 @@ describe('the unread filter asks the provider first', () => {
  *
  * A smart list ("All Inboxes") waits only a moment for the provider and then answers from the cache,
  * leaving the unread call to run on. A real Outlook helper routinely takes seconds, so the page on
- * screen kept showing mail read on a phone while the cache under it had already been corrected: the
- * reported "I already read these, why are they still here". `unread-reconciled` is how the open page
+ * screen kept showing mail read on a phone while the cache under it had already been corrected.
+ * `unread-reconciled` is how the open page
  * learns to read again, and it must be said only when rows were actually cleared.
  */
 describe('a late unread correction is announced', () => {
@@ -943,7 +943,7 @@ describe('a late unread correction is announced', () => {
 });
 
 /**
- * The poll loop asks by itself (2026-09-24: "make sure it is periodically checking, and efficient").
+ * The poll loop asks by itself, on a regular clock and without needless calls (2026-09-24).
  *
  * Before, the provider's unread list was only ever asked from a page, so mail read on a phone stayed
  * unread in the cache until somebody opened the list, and the list then had to wait for the answer.
@@ -1186,7 +1186,7 @@ describe('the poll loop checks unread mail by itself', () => {
 /**
  * Mail read (or marked unread) on another device, on a provider whose poll never lists a quiet folder
  * again and which can say which of the cache's rows are unread (IMAP's `UID SEARCH UNSEEN UID <set>`,
- * contract 1.13.0). 2026-11-11: two interview mails read in Gmail a day earlier still showed unread in
+ * contract 1.13.0). 2026-11-11: two mails read in Gmail a day earlier still showed unread in
  * All Inboxes, the folder's own count already 0, because the IMAP provider had no way at all to say so.
  */
 describe('a provider that answers the read state of cached rows', () => {

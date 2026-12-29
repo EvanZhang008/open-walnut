@@ -1409,7 +1409,7 @@ describe('a body', () => {
 
 /**
  * Mail read on another device, which no poll can carry: a quiet folder costs a SELECT and no FETCH.
- * 2026-11-11: two interview mails read in Gmail a day earlier still showed unread in the console.
+ * 2026-11-11: two mails read in Gmail a day earlier still showed unread in the console.
  */
 describe('the read state of cached messages', () => {
   const ids = (...uids: number[]) => uids.map((uid) => `INBOX:9001:${uid}`);

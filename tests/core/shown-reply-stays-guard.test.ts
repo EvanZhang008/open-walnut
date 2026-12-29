@@ -1,8 +1,8 @@
 /**
  * A reply the person was shown is never taken out of the chat; what the session writes after it comes below it.
  *
- * 2026-12-23, the user: "it quickly show the conversaiston show like 10s and then gone, it start show some wip
- * and show tool calls ... only show after anoyher 10s of inly show working". A Stop hook (the readback check)
+ * 2026-12-23: a reply was on screen for about 10 s and then disappeared; the chat showed only work in progress
+ * and tool calls for about 10 s more before the reply came back. A Stop hook (the readback check)
  * held the reply the turn had ended on, the server dropped it from every chat, and the session wrote it again.
  *
  * The class: every note a Stop hook writes after a reply. For each, all the readers that build chat rows (the

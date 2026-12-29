@@ -1,6 +1,7 @@
 /**
- * The class guard for "at most 15 minutes, or until 10 wait" (2026-12-11, the user), as the timers
- * really run it. 2026-12-23, the audit: 83 of 222 held messages went out past 15.5 minutes, because
+ * The class guard for the hold limit (a held note goes out within 15 minutes, or sooner once 10 are
+ * waiting), as the timers really run it. 2026-12-23, the audit: 83 of 222 held messages went out past
+ * 15.5 minutes, because
  *  - a lap took only what was already due, so a note went at 15 to 16 minutes, and a restart's first
  *    lap came another minute late;
  *  - a target running a turn when its notes fell due kept them until the turn ended (17 to 33 minutes);

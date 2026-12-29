@@ -1,12 +1,11 @@
 /**
  * The text of a dictation is the engine's own words, byte for byte.
  *
- * 2026-11-09, the user: "just send full, idc, just what ever we said it should
- * send it, without modify". Until then a correction list rewrote known
- * mishearings after the engine ("Cloud Deep" -> "clouddev"), on the final pass,
- * the drafts, the phone's live pieces and the hosted fallback. What stays: the
- * engine's read-back of its own context (words never said) is taken off or heard
- * again without the context (stt-context-echo.test.ts).
+ * A dictation is sent in full and unmodified. Until 2026-11-09 a correction list
+ * rewrote known mishearings after the engine ("Cloud Deep" -> "clouddev"), on the
+ * final pass, the drafts, the phone's live pieces and the hosted fallback. What
+ * stays: the engine's read-back of its own context (words never said) is taken off
+ * or heard again without the context (stt-context-echo.test.ts).
  *
  * The ratchet below lists every place in the speech code that assigns a
  * transcript's text, so a new rewrite cannot come in unseen.

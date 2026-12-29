@@ -1,7 +1,7 @@
 /**
  * The always-loaded prompt stays within its caps (src/core/sessions/prompt-blocks.ts).
- * 2026-11-12, the user: "programmatically restrict the length of the always loading thing".
- * Main carried 90.7 KB on every request, a lead about 31 KB.
+ * The caps are enforced in code because the prompt had grown too long: on 2026-11-12 Main carried
+ * 90.7 KB on every request, a lead about 31 KB.
  *
  * Fails when:
  * - a block of a composed prompt (Main, a lead, a worker, an ask, on a realistic full load, also

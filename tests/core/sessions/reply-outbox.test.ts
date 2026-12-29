@@ -190,7 +190,7 @@ describe('a server that died between the settle and the queue delivers the answe
   });
 
   it('a delivery that keeps failing is tried again on every pass, never given up, and goes once it can', async () => {
-    // 2026-11-23, the user: no message is ever lost, and an error is retried.
+    // Every message must be kept until it is delivered, and a failed send must be retried.
     const died = await answerAndDie('done');
     sendMessageToSession.mockRejectedValue(new Error('queue write failed'));
     // Past the 5th failure each try waits longer (at most an hour): a pass inside the wait skips it.

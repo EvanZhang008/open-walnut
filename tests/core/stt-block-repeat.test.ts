@@ -166,9 +166,9 @@ describe('shortenLongSilences', () => {
   });
 
   // 2026-11-25: a MacBook's built-in mic in the Mac app records about the first 3 s of a
-  // take some 14 dB quieter; the user's words there sat at 0.0005 to 0.0018 RMS over a
-  // 0.00004 floor, under the 0.0015 silence floor, and 1.6 s of "update 吧。现在是还有什么没有
-  // merge" were cut, so the 3 s take came back as four characters.
+  // take some 14 dB quieter; speech there sat at 0.0005 to 0.0018 RMS over a 0.00004
+  // floor, under the 0.0015 silence floor, and 1.6 s of it was cut, so the 3 s take came
+  // back as four characters.
   describe('speech in a capture that starts dimmed', () => {
     const p90Rms = (f: Float32Array) => {
       const rms: number[] = [];

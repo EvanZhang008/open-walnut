@@ -1,7 +1,7 @@
 /**
  * The chat's word on a parked row is the server's retry rule, never its own guess (pain pn-79fe0af3,
- * 2026-11-22, the user on a row the chat called "Not delivered. Auto-retry stopped (Not
- * acknowledged: Claude Code read past this message ...)": "why not keep retrying it"). Since
+ * 2026-11-22: the chat called a row "Not delivered. Auto-retry stopped (Not acknowledged: Claude
+ * Code read past this message ...)", though such a row should go on being retried). Since
  * 2026-11-23 the clock tries such a row again for good (delivery-retry.ts, its class guard in
  * delivery-retry.test.ts "every park reason in src/ is classified"), but the chat still said it had
  * stopped. Pinned here:

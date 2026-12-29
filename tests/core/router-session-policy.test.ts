@@ -48,9 +48,9 @@ describe('routerAreaProfile', () => {
     expect(prompt).not.toMatch(/new_task_title/)
   })
 
-  // 2026-11-16: a DoorDash interview invitation went to the person as a letter while the
-  // "Interview" task owned it ("this is fucking the interview why not route to interview");
-  // 2026-11-17: one search for every task alike, checked one by one ("if not keep looking").
+  // 2026-11-16: a workshop invitation went to the person as a letter while the
+  // owning task was right there, so the router must find the owning task before it writes a letter;
+  // 2026-11-17: one search for every task alike, candidates checked one by one until one owns the item.
   it('tells the router to search every task, check each candidate and keep looking before a letter', () => {
     const prompt = routerAreaProfile('personal').systemPrompt ?? ''
     const search = prompt.indexOf('1) Search all of the person\'s tasks')

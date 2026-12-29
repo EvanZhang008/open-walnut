@@ -1,8 +1,7 @@
 /**
- * Not started means no session ever ran the task (2026-11-16, the user: "why this si nto stared, I
- * mean not starrted means no sesisonc reate"). Five tasks imported from outside Walnut sat under
- * Not started with a finished session and a full result, because their phase stayed TODO and the
- * status read TODO alone.
+ * Not started means no session ever ran the task. Seen on 2026-11-16: five tasks imported from
+ * outside Walnut sat under Not started with a finished session and a full result, because their
+ * phase stayed TODO and the status read TODO alone.
  *
  * The class: every way a session gets attached to a task. Three guards:
  *   1. deriveUserStatus never answers Not started for a task with a session that ran, whatever its

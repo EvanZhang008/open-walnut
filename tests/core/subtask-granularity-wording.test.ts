@@ -2,7 +2,7 @@
  * What a Walnut subtask IS, in the two places a session reads before it files
  * one: the task_create description and the walnut skill.
  *
- * 2026-10-01: asked for one quiet mitigation "with a subtask", a session filed
+ * 2026-10-01: given a brief for one mitigation to do in a subtask, a session filed
  * one task per sentence of the brief, then a fourth for the third one's
  * follow-up (in the second one's area), then a fifth for a write-up. The old
  * words invited it: "want to talk to or steer each part" and "one task per unit

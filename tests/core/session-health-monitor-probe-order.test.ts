@@ -12,7 +12,7 @@
  *     timestamps that say whether a message is even outstanding
  *
  * Serial × 71 live sessions = 6.0-6.6s (idle) + 1.3-2.2s (hung) inside a single
- * check(), which is what "I type and Walnut freezes" was on 2026-09-01 (206 of
+ * check(), which froze Walnut during typing on 2026-09-01 (206 of
  * 220 event-loop stalls named health-monitor.check, worst 2.7s).
  *
  * The probe can only ever SUPPRESS an action, so deferring it behind the cheap

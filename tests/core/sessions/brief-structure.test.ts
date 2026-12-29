@@ -1,8 +1,8 @@
 /**
- * The Brief's fixed shape (src/core/sessions/brief-structure.ts). 2026-10-30, the user, on a VP's
- * Brief that was one flat list with Walnut's footers under it: "what is being done, what does not
- * need me, what needs me ... we must put this whole structure in", and "brief 就是 AI 写的一个
- * brief. That's it". Every stored Brief has three sections, Needs you, Working, Waiting,
+ * The Brief's fixed shape (src/core/sessions/brief-structure.ts). Until 2026-10-30 a VP's Brief
+ * could be one flat list with Walnut's footers under it, which did not separate the work under way
+ * from what needs the user and what does not. The Brief is only the letter the AI writes, with no
+ * footers. Every stored Brief has three sections, Needs you, Working, Waiting,
  * each task's line under the section of its own live status; the Brief view shows that letter only.
  */
 import fs from 'node:fs'

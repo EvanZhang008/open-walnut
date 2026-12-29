@@ -1,7 +1,7 @@
 /**
  * A queue file that exists but cannot be read never turns into an empty queue that the next write
- * saves over every session's rows (src/core/session-queue-store.ts persist; 2026-11-23, the user:
- * no message is ever lost). The read throws, the change waits for a later write, and every row
+ * saves over every session's rows (src/core/session-queue-store.ts persist), so a failed read cannot
+ * drop queued messages. The read throws, the change waits for a later write, and every row
  * already on disk is still there once the file reads again.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';

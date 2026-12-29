@@ -3,8 +3,8 @@
  * note that waits past its max hold tells its sender it is not delivered yet, unless its wait
  * clears by itself soon. Two notes waited 6 h and 16 h for stopped sessions and their senders never
  * heard. From 2026-12-08 to 12-11 a quiet note never went on its own, so an idle target was a wait
- * too; since 12-11 (the user: at most 15 minutes, or until 10 wait) the notes go on their own by that
- * rule (quiet-notes-never-alone.test.ts), and what still holds them past it (a running turn, a
+ * too; since 12-11 the notes go on their own after 15 minutes at the latest, or sooner once 10 are
+ * held (quiet-notes-never-alone.test.ts), and what still holds them past that (a running turn, a
  * switch, a snooze, the org off) tells their senders.
  *
  * src/core/sessions/held-notices-sweep.ts: every reason the quiet lap leaves a note waiting is a

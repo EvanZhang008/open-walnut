@@ -85,8 +85,9 @@ describe('when an idle session compacts', () => {
     expect(idleCompactionWindow(facts(), T0 + 1000)).toEqual({ fireAtMs: T0 + ONE_HOUR_MS - IDLE_COMPACT_LEAD_MS, expiresAtMs: T0 + ONE_HOUR_MS });
   });
 
-  // 2026-11-04, Evan: "it should be 80% of the auto compaction limit defined ... if can't find use max,
-  // if don't know don't do" (80% by default since 2026-11-16, 85 before). A 300K session under a 500K window is left alone.
+  // The threshold is a share of the session's auto-compaction limit. With no such limit found, the maximum
+  // is used; when that is unknown too, the session is not compacted (80% by default since 2026-11-16, 85 before).
+  // A 300K session under a 500K window is left alone.
   it('only past its share of where it compacts by itself, and never when that is unknown', () => {
     expect(idleCompactionWindow(facts({ tokens: 300_000, compactsAt: 500_000 }), T0)).toBeNull();
     expect(idleCompactionWindow(facts({ tokens: 425_000, compactsAt: 500_000 }), T0)).not.toBeNull();

@@ -1,7 +1,7 @@
 /**
  * A snoozed task (a start date still to come, src/core/snooze.ts) asks nothing of the user until
- * that date (2026-10-30, the user, after snoozing a task for two weeks: "if something you look at is
- * already snoozed, don't remind me again, unless you have a particular reason"). Its session's own
+ * that date, unless there is a specific reason to remind earlier. Seen 2026-10-30 on a task snoozed
+ * for two weeks: its session's own
  * report kept it under Needs you; the derived status now holds it back, the re-checks wait, and the
  * clock starts again when the date comes.
  */

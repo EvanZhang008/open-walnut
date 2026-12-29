@@ -1,8 +1,8 @@
 /**
  * One decision is drawn once above the chat (web/src/components/org/top-thread-model.ts
- * actionsNotThreads, HELD_BY_THREAD; 2026-11-21, the user, on the Interview task: the top card and
+ * actionsNotThreads, HELD_BY_THREAD). Until 2026-11-21 it was drawn twice: the top card and
  * "1 thread (1 needs you) · Show"; Show drew the same question twice, once in the task's own
- * Action needed strip and once in the thread above the chat that holds it).
+ * Action needed strip and once in the thread above the chat that holds it.
  *
  *   1. A task with Threads on asks him (its turn-end report), and Walnut puts the ask on its thread:
  *      above the chat the thread card holds the ask, and the strip does not draw it again. One card
@@ -10,8 +10,8 @@
  *   1b. A second thread for him: on it, the bar names the decision on the other thread and steps
  *      to it; the strip never redraws it, so the arrows stay where they were (review 2026-11-22).
  *   2. The top hidden to its line: the line names the question, and the strip does not draw it
- *      (2026-11-23, the user, on a hidden top under the same question in the strip, in his words
- *      "merge these two into one"); shown again, the thread holds it: still one.
+ *      (until 2026-11-23 a hidden top sat under the same question in the strip, so one decision
+ *      took two places); shown again, the thread holds it: still one.
  *   2b. The task's Threads view open beside the chat: the ask is in it once, and the top draws no
  *      thread then.
  *   3. With the top thread off (top_thread), the strip draws the ask alone: nothing is lost.
@@ -38,7 +38,7 @@ import { serverFlags } from './server-flags'
 import { choiceOptions } from '../../helpers/choice-card'
 
 interface PlayOption { label: string; recommended?: boolean }
-/** A real thread to play: what the user's own Interview task showed (TOP_ASK_DATA). */
+/** A real thread to play: what a real task showed (TOP_ASK_DATA). */
 interface PlayData { title: string; reply: string; words: string; ask: string; ask_more?: string; options?: PlayOption[]; second?: { title: string; words: string; reply: string }; flags?: Record<string, boolean>; viewport?: { width: number; height: number }; captions?: Partial<Record<CaptionKey, string>> }
 /** The video's captions; the data may give them in the user's language. */
 const CAPTIONS = {

@@ -1121,7 +1121,7 @@ describe('retire + list', () => {
 
   /** Filing an aside must not make the NEXT ask wait. The terminate is a daemon RPC
    *  bounded at 8s and `createThread`/`ensureStandby` share this parent's queue, so
-   *  holding it for the kill is felt as "I filed one and the new question hung". Only
+   *  holding it for the kill would stall a new question asked right after filing. Only
    *  the stamp is serialized; the promote race is closed by the re-read, not the lock. */
   it('archiveThread does not hold the parent queue while the process is terminating', async () => {
     const a = await askThread(PARENT, { question: 'a' })

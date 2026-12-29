@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// "I'm not blaming you, but this thing is called answered" in Chinese, with its English words.
+// A Chinese sentence with English words mixed in.
 const ZH = '哦，不是我错怪你了，但是这有一个东西叫做 answered，为什么有两个呀'
 const EN = 'Oh, not me. I blame you. But the problem is, this has a thing called answered.'
 // A 62 s take of 2026-11-19 (neutral words): its first stretch came back as English
@@ -239,7 +239,7 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     expect(r.text).toBe(EN)
   })
 
-  // 2026-11-30: an English interview's take-ahead pieces (one every ~10 s) each
+  // 2026-11-30: an English call's take-ahead pieces (one every ~10 s) each
   // logged the recheck at warn, 31 in an hour, and raised a log-spike alarm.
   // Every outcome of a recheck that ran is the check working; only a recheck
   // that failed is worth a warning. A new warn on any healthy path fails here.

@@ -1,8 +1,8 @@
 /**
  * Pin order must be STABLE (2026-08-22 fix).
  *
- * Reported: "它的 order 一直在变 … 我把这个东西拖到最前面然后 … 如果是有新的
- * conversation … 它就会直接跑到最前面". Two independent server-side causes:
+ * A hand-arranged order did not hold: after a task was dragged to the top, a new
+ * conversation would land above it. Two independent server-side causes:
  *
  *  1. togglePin() prepended (pin_order = min - 1). Pinning is also AUTOMATIC — a fork
  *     inherits its source's pin, a launcher can pin with a preset tier — so a new

@@ -388,8 +388,8 @@ describe('when it fires', () => {
     expect(h.ic.armedFor(SID)).toBe(newer.requestAt);
   });
 
-  // The rule (2026-11-04, Evan: "compact is user's own decision, only time we can do it auto or warn
-  // is the cache almost expired"): once the cache has expired, nothing compacts it, whichever way in.
+  // The rule (2026-11-04): compacting is left to the user, and an automatic compaction or a warning is
+  // allowed only shortly before the cache expires. Once it has expired, nothing compacts it, whichever way in.
   it('once the cache has expired it never compacts: a late timer, a boot, a settings change, a reap', async () => {
     const cfg = { pct: 85 };
     const h = harness({ config: async () => resolveIdleCompactionConfig({ idle_compaction: { limit_percent: cfg.pct } }, {}) });

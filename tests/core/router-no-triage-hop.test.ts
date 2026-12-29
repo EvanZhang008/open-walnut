@@ -1,8 +1,8 @@
 /**
  * Guard: no separate triage hop between a mailbox and its router.
  *
- * Decision 2026-11-14, Evan: "mailbox goes straight to the router; the router itself is the triage;
- * no separate triage in between". The router hands each item straight to the open task, VP or Main
+ * Decision 2026-11-14: mailbox items reach the router directly, and triage is the router's own job,
+ * not a separate step. The router hands each item straight to the open task, VP or Main
  * that owns it and never creates tasks. If any of these fail, a triage hop (router-made work, a
  * person-confirmed hand-off, rules) is coming back: talk to the owner before changing this file.
  *

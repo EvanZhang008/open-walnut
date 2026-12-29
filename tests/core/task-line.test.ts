@@ -1,7 +1,7 @@
 /**
- * A task's own line (2026-10-31, the user: "each task shoud be giving the what is waiting next other
- * like vp can chaneg it but each task mange it self"): user_status.line from its current report
- * (user-status.ts lineOf), and a change from outside its turn checked (sessions/report-set.ts).
+ * A task's own line: each task keeps its own statement of what it waits on next, and others, such
+ * as a VP, can change it. Covers user_status.line from its current report (user-status.ts lineOf),
+ * and a change from outside its turn checked (sessions/report-set.ts).
  */
 import { describe, expect, it } from 'vitest'
 import { deriveUserStatus, type StatusReport, type UserStatusInput } from '../../src/core/user-status.js'

@@ -1,6 +1,6 @@
 /**
- * Every plugin can be configured by an AI (2026-11-16, the user: "all plugin should be configured
- * by ai"). The AI's writer (plugin_settings_set) is generic: it reads each plugin's own manifest
+ * An AI must be able to configure every plugin (decided 2026-11-16). The AI's writer
+ * (plugin_settings_set) is generic: it reads each plugin's own manifest
  * `configSchema`, so a plugin is covered only if every field it declares is one the writer can
  * check and write. This ratchet finds every plugin manifest in the repo by walking the folders
  * plugins ship from, so a NEW plugin (or a new field of an old one) is held to it the day it lands:

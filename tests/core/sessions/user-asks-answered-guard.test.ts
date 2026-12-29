@@ -2,8 +2,8 @@
  * An ask the task answered is owed to no one (src/core/sessions/user-asks-model.ts owedAsks).
  *
  * 2026-11-10, a VP's reflection: the "Owes the user an answer" line of a lead's team note
- * kept listing a user message long after the task answered it. One worker: he wrote at
- * 07:48Z "clean up the old photo thumbnails"; the task gave him a dry run and
+ * kept listing a user message long after the task answered it. One worker: a request to clean up
+ * old thumbnails came in at 07:48Z; the task gave the user a dry run and
  * "start with this plan?" at 08:59Z (status needs), yet its turn-end verdict kept naming the ask
  * owed (the cleanup was not done), so the note listed it at 6, 10, 12 and 13 hours and an idle wake
  * fired at 18:19Z. Another: the benchmark he asked for was delivered at 03:08Z (status

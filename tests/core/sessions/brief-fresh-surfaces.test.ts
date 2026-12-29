@@ -1,6 +1,6 @@
 /**
- * Guard: every surface that shows a Brief's letter also shows how current it is (2026-10-31, the
- * user on a VP's Brief 3.5 hours old: "明显的感觉现在已经不是 up to date了"). The letter's words are
+ * Guard: every surface that shows a Brief's letter also shows how current it is (on 2026-10-31 a
+ * VP's Brief 3.5 hours old was visibly out of date). The letter's words are
  * only as new as the node's last turn, so a surface that prints them must mark what moved since
  * (src/core/sessions/brief-fresh.ts briefFreshness) and the refresh on its way (briefUpdating).
  *

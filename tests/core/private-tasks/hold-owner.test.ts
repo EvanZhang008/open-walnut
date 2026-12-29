@@ -1,5 +1,5 @@
 /**
- * A project-level change never lifts a task's own hold (2026-11-21, the lead: making a project
+ * A project-level change never lifts a task's own hold (decided 2026-11-21: making a project
  * local only stops syncing to the outside service; clearing a task's `private` or `chosen` hold
  * would put a private task back on every host's copies). Class guard: every kind in
  * SYNC_HOLD_STATES, with every `by`, survives each project-level path; only a hold a project step

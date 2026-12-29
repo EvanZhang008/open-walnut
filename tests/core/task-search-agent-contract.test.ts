@@ -157,10 +157,10 @@ describe('normalizeQueryKey', () => {
 });
 
 /**
- * v5 prompt contract (2026-09-05). Live failure: "side quesiton ask walnut"
+ * v5 prompt contract (2026-09-05). Live failure: a query with a misspelled word
  * had TWO genuine matches in the seed rows; "Usually ONE result" made the
- * model return only the task whose title shared the user's typo, and the
- * IN_PROGRESS task the user meant never showed. The prompt is now a
+ * model return only the task whose title shared the typo, and the matching
+ * IN_PROGRESS task never showed. The prompt is now a
  * results-list contract with explicit typo + recency rules, and rows carry
  * phase/updated so recency is judgeable. Pin the load-bearing sentences.
  */

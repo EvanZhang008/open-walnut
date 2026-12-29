@@ -1,6 +1,6 @@
 /**
- * Status moves go one level at a time (2026-10-31, the user: worker to its leader, top-level task to
- * its VP, VP to Main), so no node hears the same change twice (src/core/sessions/status-push.ts).
+ * Status moves go one level at a time (worker to its leader, top-level task to its VP, VP to
+ * Main), so no node hears the same change twice (src/core/sessions/status-push.ts).
  * Guard: every task shape has at most one follower (the first open node with a session in an ordered
  * chain, so a worker whose leader completed is still heard), the chain up ends at Main without a loop, and
  * the push adds a follower in exactly one place (a second fan-out path fails here).

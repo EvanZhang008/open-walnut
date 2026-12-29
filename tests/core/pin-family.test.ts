@@ -3,7 +3,7 @@
  * is pinned, unpinned or moved to another tier. One rule for the server's pin writes and the
  * page's instant move.
  *
- * 2026-12-07, the user: "if the parent is moved all the children also moved". A leader taken
+ * Subtasks follow their parent to its new tier. Bug seen 2026-12-07: a leader taken
  * out of Focus from the task menu had left its workers in Focus.
  */
 import { describe, it, expect } from 'vitest';

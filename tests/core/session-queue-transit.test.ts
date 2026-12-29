@@ -1,7 +1,7 @@
 /**
  * Rows on their way between queues are never only in memory (src/core/session-queue-transit.ts;
- * 2026-11-23, the user: a message is never lost, a restart or crash included, and an error keeps
- * being retried). An engine switch or a move took the old session's rows in one write and put them
+ * 2026-11-23): queued messages must survive a restart or a crash, and a failed step must go on
+ * retrying. An engine switch or a move took the old session's rows in one write and put them
  * on the new session in another, minutes later; a host hand took a session's lines until the host
  * answered. A crash, or a failed write, between the two left a row in no queue.
  *

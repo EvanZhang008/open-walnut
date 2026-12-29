@@ -1,19 +1,18 @@
 /**
- * The ONE status the user sees for a task (2026-10-25, the user: "I don't even know what
- * needs me, what not, and what exactly it is waiting for"). Five states, the same on the
- * Board, the Org page, the task list and the phone:
+ * The ONE status the user sees for a task: whether it needs them and, when it is blocked, on
+ * what. Five states, the same on the Board, the Org page, the task list and the phone:
  *
  *   needs    Needs you: the task's phase is NEED_ACTION (or a live prompt blocks on the user).
  *            Always says what to do: the prompt, the letter, the Board choice, the failure, or
  *            the session's own ask.
  *   read     To read: nothing is asked, only something to read (ToRead): it finished and its
- *            result is there, or its turn answered the user's message (2026-11-02, the user:
- *            these sat under Waiting wearing the needs ring, "this is not waiting").
+ *            result is there, or its turn answered the user's message (until 2026-11-02 these
+ *            sat under Waiting wearing the needs ring, though they were not waiting).
  *   working  Working: a turn runs, or the task's own work goes on without one (its build, test
  *            run, CI run, deploy or land, which wakes it: ownWork), or its session's own work runs
  *            on after its turn (a background subagent or command, a team, a wakeup or a /loop:
- *            sessions/outliving-work.ts). 2026-11-02, the user: "it is not finish it is working
- *            right, the implementaiton is working, then why it is waiting".
+ *            sessions/outliving-work.ts). Such a task is not finished and its work still runs,
+ *            so it must not read Waiting.
  *   waiting  Waiting: really blocked outside its own work (a person's review or reply, another
  *            task, its lead, a set time, this machine, not started yet), or snoozed;
  *            `stuck` when it was in progress and nothing will wake it.
@@ -123,8 +122,7 @@ export function waitIsUsers(report: StatusReport | null | undefined): boolean {
   return true;
 }
 
-/** The names a person reads, the same on every surface (2026-10-30, the user: "we make the
- *  whole system's naming clear ... the same everywhere ... four small tabs"; To read joined them
+/** The names a person reads, the same on every surface (since 2026-10-30; To read joined them
  *  2026-11-02). No other words for them: not "need you", "needs me", "handed back" or "stuck" as a state. */
 export const USER_STATE_LABELS: Record<UserState, string> = {
   needs: 'Needs you', read: 'To read', working: 'Working', waiting: 'Waiting', done: 'Completed',
@@ -192,9 +190,9 @@ export interface StatusReport {
   /** needs: which of the user's own kinds the ask is, and why (org/user-kind.ts). */
   ask_own?: { kind: string; why: string };
   /**
-   * The report named an ask but no kind of the user's own (2026-11-02, the user: "why ask me, just go"):
-   * the ask is no ask of the user, so it reads as a report to its lead (waiting_kind lead, its words in
-   * waiting_on), and a task with no lead above it reads as finished, to read and close.
+   * The report named an ask but no kind of the user's own (2026-11-02): the ask is no ask of the
+   * user, so it reads as a report to its lead (waiting_kind lead, its words in waiting_on), and a
+   * task with no lead above it reads as finished, to read and close.
    */
   kindless_ask?: true;
   /** The ask is the session's own write (task_report_set), kept over its turn-end summaries while it
@@ -298,11 +296,11 @@ export const ASK_MORE_MAX = 2000;
 export { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds };
 
 /**
- * A session's ask in a shape a person answers in one click (2026-10-31, the user: "don't put too many
- * options to just occupied space, put actually valuable one, they can just yes and no, or single or
- * multiple choice, or text right, ideally prefer non text, and show the summary of the issue very
- * clear, with potentially a more section"). `ask` stays its plain text for older readers. Yes / No
- * carry no options (ids `yes`, `no`); single and multi carry 1 to 5 (one to pick several from is a single); text none.
+ * A session's ask in a shape a person answers in one click: a clear short summary, only options
+ * worth choosing between (filler just takes up space), an answer by yes / no, single or multiple
+ * choice in preference to text, and an optional `more` section. `ask` stays its plain text for
+ * older readers. Yes / No carry no options (ids `yes`, `no`); single and multi carry 1 to 5 (one
+ * to pick several from is a single); text none.
  */
 export interface AskForm {
   summary: string;
@@ -315,9 +313,9 @@ export interface AskForm {
 export type StatusLineBy = 'self' | 'human' | 'unknown' | `task:${string}`;
 
 /**
- * The task's own words for where it stands (2026-10-31, the user: "each task shoud be giving the what
- * is waiting next ... vp can chaneg it but each task mange it self"): the concrete ask when it needs
- * the user, on whom or what it waits when waiting, its next step when working. From its current report
+ * The task's own words for where it stands. Each task keeps its own line, and its VP can change
+ * it: the concrete ask when it needs the user, on whom or what it waits when waiting, its next
+ * step when working. From its current report
  * (its turn-end self-report, or a change its lead, VP, Main or a person made), only while that report
  * says the state the facts give.
  */
@@ -461,17 +459,17 @@ export interface UserStatusInput {
   snoozedUntil?: string | null;
 }
 
-/** 2026-10-27, the user: "If the task is closed, mostly close by me means I already verified ...
- *  this is generic rules". Every agent-facing text that lists or reports tasks says it. */
+/** A closed task counts as already verified, since it is mostly the user who closes it. This holds
+ *  for every task: every agent-facing text that lists or reports tasks says it. */
 /** The ask of a task handed back only because its turn ended, with nothing asked of its own
  *  (user-status-sync.ts holds it a moment: the next turn often starts within seconds). */
 /** The ask an older build stored for a bare hand-back: read only to recognise a stored status. */
 export const HANDED_BACK_ASK = 'Its turn ended and handed the task back to you: read it and reply.';
 
 /**
- * Nothing is asked of the user, only something to read (2026-11-02, the user through Main: "only a
- * real ask reaches Needs you"; two finished triage runs, a finished Interview task and a Q&A answer
- * sat in Needs you on Walnut's own sentences). `result`: its own report says it finished and no lead
+ * Nothing is asked of the user, only something to read. Needs you holds real asks only: until
+ * 2026-11-02 two finished triage runs, a finished task and a Q&A answer sat there on
+ * Walnut's own sentences. `result`: its own report says it finished and no lead
  * checks it. `answer`: its turn answered the user's message. `turn`: its turn ended with no report
  * asking anything (its last words, sessions/last-words.ts, once read). Each reads To read with these
  * words in `waitingOn` (2026-11-02, the user: under Waiting they looked like they waited on him),
@@ -569,7 +567,7 @@ export interface UserStatus {
   watchedAt?: string;
   /** needs from its session, confirmed by the session longer ago than UNVERIFIED_AFTER_MS:
    *  the user may have done it outside Walnut, so it reads "not verified", never as fact
-   *  (2026-10-28, the user: "I've already resolved some of these. You should at least verify"). */
+   *  (2026-10-28: asks that were already resolved were still shown as open). */
   unverified?: boolean;
   /** Between a turn's end and its report (sessions/report-pending.ts): the report decides the
    *  status in a moment, so a change into this is no news (sessions/status-push.ts). */
@@ -623,8 +621,8 @@ export function reportSourceOf(s: Pick<UserStatus, 'reportBy' | 'reportSessionId
   return { ...(s.reportBy ? { reportBy: s.reportBy } : {}), ...(s.reportSessionId ? { reportSessionId: s.reportSessionId } : {}) };
 }
 
-/** One question a subtask asks the user, as its leader carries it up (2026-10-31, the user: asks
- *  roll up level by level; answering it at the leader answers the task that asked). */
+/** One question a subtask asks the user, as its leader carries it up: asks roll up level by
+ *  level, and answering one at the leader answers the task that asked. */
 export interface RolledAsk {
   /** The task that asks (answering it answers this task). */
   id: string;
@@ -951,8 +949,8 @@ function toRead(what: ToRead, waitingOn: string, w: Partial<UserStatus>): UserSt
 }
 
 /**
- * The task's own work goes on with no turn running (2026-11-02, the user: a task parked on its own
- * build "is working right, the implementaiton is working, then why it is waiting"): its current
+ * The task's own work goes on with no turn running (a task parked on its own build is
+ * working as it should, so it must not read as waiting): its current
  * report says so (FOR_USER_STATE working, or a wait of kind `own`: its build, test run, CI run,
  * deploy or land), and something brings it back when that work ends: its live process (a
  * background command), an armed watch, or its WAITING clock. Null otherwise: a claim of work with
@@ -989,8 +987,8 @@ function ownWork(input: UserStatusInput, report: StatusReport | null, w: ReturnT
   // trigger or background command; its task read Working until the idle reap ended it. Only an armed
   // watch or its WAITING clock brings it back (sessions/nothing-wakes.ts tells the session so).
   // Its outliving work unknown here (outlivingUnknown): its live CLI is taken to carry it, as before,
-  // unless its subtasks are at work: then what goes on is its team's work, not its own (2026-11-23,
-  // the user: "I don't even know if they are actually working or stopped"), read as waiting on them.
+  // unless its subtasks are at work: then what goes on is its team's work, not its own (2026-11-23:
+  // Working did not tell whether the task itself ran or had stopped), read as waiting on them.
   const teamWorks = (input.workersAtWork ?? []).some((t) => clean(t));
   const carriesOn = input.outlivingUnknown && input.processStatus === 'idle' && !teamWorks ? 'process' : carrierOf(input, nowMs);
   if (!carriesOn) return null;
@@ -1108,7 +1106,7 @@ export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: s
 
 /**
  * A task with a session was started, whatever its phase says: Not started means no session ever
- * ran it (2026-11-16, the user: "not starrted means no sesisonc reate"). A TODO with one (a session
+ * ran it. A TODO with one (a session
  * imported from outside Walnut, a completed task reopened, a side thread promoted) is read as a
  * turn that ended: Working while it runs, else what that turn left (a result to read, its lead to
  * look, the user's next message for Main or a lead). Not a start on the way (derive reads it as
@@ -1167,9 +1165,8 @@ export function deriveUserStatus(raw: UserStatusInput, nowMs: number = Date.now(
 }
 
 /**
- * What the user does with a row under Needs you, from facts Walnut holds, never a model's guess
- * (2026-11-03, the user: "I think shoudl shoudlbe in need aciton but I love ur idea of give more
- * category, I guess, read, makde decison, review, see if can closed"):
+ * What the user does with a row under Needs you, from facts Walnut holds, never a model's guess.
+ * These rows stay under Needs you, and the category says which action each one calls for:
  *   look    it answered the user's message, its turn ended, or it failed: take a look
  *   decide  a real ask: its own question, a Board choice, a decision letter, a permission prompt
  *   review  it sent a review letter that is still open
@@ -1191,7 +1188,7 @@ export function needsCategoryOf(s: Pick<UserStatus, 'state' | 'source' | 'toRead
 }
 
 /** The group a state is drawn in for the user: To read sits under Needs you, its line saying what
- *  to do with it (2026-11-03, the user: "I dont wnat serpeate to read"). The stored state keeps
+ *  to do with it, rather than in a group of its own. The stored state keeps
  *  `read` apart, so nothing re-checks or wakes a task for it. Pure. */
 export function shownState<S extends UserState>(state: S): Exclude<S, 'read'> | 'needs' {
   return (state === 'read' ? 'needs' : state) as Exclude<S, 'read'> | 'needs';
@@ -1458,15 +1455,13 @@ export function wakesByItself(input: Pick<UserStatusInput, 'triggers' | 'waiting
 }
 
 /**
- * Needs you is only ever an individual task (2026-10-31, the user: a VP's copy of a task's ask, a
- * task he had snoozed, stood in Main's Needs you: "这个都是 individual task is needs you ... We can
- * choose talk to VP"). Main or a lead whose status would ask the user waits instead: on its teams,
- * with its question in its chat, where he talks to it. A decision that belongs to no task goes on a
- * task of its own. Its prompt or failure is in its chat too. His own requests to it are its Threads:
- * the node carries their counts (`threads`), and every Org surface shows them as threads ("3
- * threads" and the newest's title), never as a task's status (2026-11-03, the user, after a thread
- * waiting on him had made each VP read Needs you everywhere: "All replaced to Need Action which is
- * the same as the task status, is this right?"; before: "thread is better than need u").
+ * Needs you is only ever an individual task (2026-10-31: a VP's copy of the ask of a task that was
+ * already snoozed stood in Main's Needs you). Main or a lead whose status would ask the user waits
+ * instead: on its teams, with its question in its chat, where he talks to it. A decision that belongs
+ * to no task goes on a task of its own. Its prompt or failure is in its chat too. His own requests to
+ * it are its Threads: the node carries their counts (`threads`), and every Org surface shows them as
+ * threads ("3 threads" and the newest's title), never as a task's status (2026-11-03: a thread
+ * waiting on him had made each VP read Needs you everywhere).
  */
 function orgNodeNeverNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
   if (!(input.isMain || input.isLead)) return s;
@@ -1478,7 +1473,7 @@ function orgNodeNeverNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
 /**
  * A task the user turned Threads on for (org/keeps-threads.ts; its facts carry `threads` only then)
  * reads Needs you while one of its threads waits on him, as a VP's thread would reach him
- * (2026-11-18, Walnut VP for the user: "needs 线程要和 VP 的一样：任务显示 Needs you"). A turn
+ * (decided 2026-11-18). A turn
  * running stays Working, a finished task Done, and its own ask (not Walnut's generic hand-back) speaks first. Main and the leads
  * carry their threads as counts instead (orgNodeNeverNeeds).
  */
@@ -1558,9 +1553,9 @@ function asOrgNode(s: UserStatus): UserStatus {
 
 /**
  * The task's open ask of the user, or null: read before every branch that can say Waiting, in every
- * phase (2026-11-19, the user, on a task parked on its watches while it waited for his yes: "如果这个
- * 东西需要人去 respond，他就不应该放在 wait ... 你必须要只有那个在等 external 时候才放在 wait"). A
- * watch, a trigger, a wait clock, its own work or a park only say what else wakes it.
+ * phase (2026-11-19: a task parked on its watches read Waiting while it needed the user's yes). A task
+ * that needs a person's answer never reads Waiting; that is only for one held up by something external
+ * alone. A watch, a trigger, a wait clock, its own work or a park only say what else wakes it.
  *
  * In order: its report's ask, a wait its report names that is the user's (2026-10-30: "other: the
  * meeting notes"), its unanswered decision letter, an unanswered Board choice about it (the task's own
@@ -1632,9 +1627,8 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   if (input.pendingPermissionTool) {
     return strip({ state: 'needs', source: 'prompt', ask: `Answer the ${input.pendingPermissionTool} prompt in its session.`, ...w, stale: undefined });
   }
-  // Working is a turn running right now, whatever its phase says (2026-10-31, the user: "working 就是
-  // 他现在必须正在 working"), or its own work going on without one (ownWork, 2026-11-02, the user:
-  // "if it is runnig it shoud be i progress right?"), read below once nothing asks the user.
+  // Working is a turn running right now, whatever its phase says (2026-10-31), or its own work going
+  // on without one (ownWork, 2026-11-02), read below once nothing asks the user.
   if (running) return strip({ state: 'working', ...w });
   // Its session waits for the person's choice about its workspace (a failed setup, a file to allow).
   if (!none(input.workspaceHold)) return strip({ state: 'needs', source: 'error', ask: clean(input.workspaceHold!), ...w });
@@ -1660,9 +1654,9 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   // their own wait on the user's next message below. A turn that answered a person in their chat
   // and then parked on its own trigger keeps the park: they read the answer as it came (the
   // answered_person rule below; tests/core/own-park-survives-turn-end.test.ts).
-  // Not a task parked on its own wait, though (2026-11-20 and 11-22, the user, of a check its wait
-  // clock woke that found nothing new: "it is basically a waiting status right", "this seems like
-  // should be wait but why it is need me"): its park says what it waits on, read below.
+  // Not a task parked on its own wait, though (2026-11-20 and 11-22: a check its wait clock woke
+  // that found nothing new read as Needs you while it was only waiting): its park says what it
+  // waits on, read below.
   // Nor a program's run nobody asked for: it has no one's question to answer, so words with no ask
   // are its program's to take (2026-11-22: a ticket run reported needs-you with "nothing for you to
   // decide" and read "It answered your question"); its real ask was read above.
@@ -1677,15 +1671,15 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
     return strip({ state: 'waiting', kind: 'machine', waitingOn: queuedWaitingOn(input.startQueue), ...w });
   }
   // Its start did not happen (no host had room, the spawn failed) and nothing ran since: the row
-  // says why, so its lead and the user see it (2026-11-06, the user: a start that did not start is
+  // says why, so its lead and the user see it (2026-11-06: a start that did not happen counts as
   // an error). A person's own mark of Needs you still says so.
   // A TODO's start that made a session record before it failed: that record never ran a turn.
   if (input.startFailed && (!input.hasSession || input.phase === 'TODO') && !input.markedByPerson) {
     return strip({ state: 'waiting', kind: 'not-started', waitingOn: clipped(input.startFailed.startsWith('Did not start') ? input.startFailed : `Did not start: ${input.startFailed}`, 240), ...w });
   }
 
-  // The state is the task's own phase (2026-10-26, the user: "this status need to be self updated
-  // by task, can also be updated by leader ... task has status, we already have good task system").
+  // The state is the task's own phase (2026-10-26): the task updates it itself, and its leader
+  // can update it too. The task system already holds a status, so this uses that one.
   // The task sets it (its turn's own report moves it, session-hooks/builtins.ts), its leader or the
   // user may set it, and nothing here overrides it: what follows only says why, in words.
   if (input.phase === 'NEED_ACTION') {
@@ -1725,8 +1719,8 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
     }
     // A person set it to need them: their own ask, whatever its turn said.
     if (input.markedByPerson) return strip({ state: 'needs', ask: MARKED_ASK, ...w });
-    // It answered the user's message (2026-10-31, the user: "I have not even read it and it is put
-    // into wait"): the answer is the user's to read first, so its phase keeps it on their list until
+    // It answered the user's message (until 2026-10-31 such a task went to Waiting before the answer
+    // was read): the answer is the user's to read first, so its phase keeps it on their list until
     // they write again or a turn of its own (a trigger it armed) parks it; it asks nothing, so it is
     // no Needs you (2026-11-02) and no 4-hour re-check (needs-recheck.ts reads only Needs you).
     if (report && report.answered_person && report.state !== 'done' && !input.isMain && !input.isLead) {
@@ -1763,8 +1757,8 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
       return strip({ state: 'waiting', kind: 'other', waitingOn: 'Its report on the turn that just ended', ...w, transient: true });
     }
     if (watch) return watch;
-    // No ask of its own (2026-10-31, the user on the CEO node's list: "u can show VP sure, but u need
-    // to show what are actually waiting"): Needs you always carries a concrete ask. A worker whose
+    // No ask of its own (decided 2026-10-31): a Needs you list must show what is actually being
+    // waited on, not just the lead's name, so Needs you always carries a concrete ask. A worker whose
     // turn ended without one waits on its lead, idle or stopped; Main and a lead wait on the user's
     // next message (or their teams' news), and their node lists its tasks' asks, not itself.
     if (input.isMain || input.isLead) return strip({ state: 'waiting', kind: 'you', waitingOn: 'Your next message, or news from its teams', ...w });
@@ -1821,7 +1815,7 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
   const reportedKind = report?.state === 'waiting' ? reportWaitKind(report, hasAbove(input)) : undefined;
   if (machine) return machine;
   // Parked on its own work (its build, its test run, a deploy of its change): that is Working, not a
-  // wait (2026-11-02, the user: "wait is not waintg wait is just acutally waitng").
+  // wait (2026-11-02): Waiting is only for a task held up by something other than its own work.
   if (own && !tasks.length) return own;
   if (tasks.length) return strip({ state: 'waiting', kind: 'task', waitingOn: reported || `A reply from ${tasks.join(', ')}`, ...w, ...(reported ? waitSrc : {}) });
   // Parked on the user (an older writer, a person's park): the user's ask, never a Waiting on them.
@@ -1950,9 +1944,9 @@ export { briefTeam, type BriefTask } from './brief-team.js';
 // ── The Brief's three sections: what needs the user, what works, what waits ──
 
 /**
- * Every Brief has these sections, in this order, under these headings (2026-10-30, the user:
- * "what is being done, what does not need me, what needs me ... this task itself actually has this
- * status ... we must put this whole structure in"). A task's line goes in the section of its own
+ * Every Brief has these sections, in this order, under these headings (decided 2026-10-30), so it
+ * shows apart what needs the user, what is in progress and what waits. The sections follow the
+ * status each task already has: a task's line goes in the section of its own
  * live status (Task.user_status), whose Waiting covers a snoozed or parked task, and To read (2026-11-02)
  * a finished result or an answer with nothing asked. Done work has no section: it leaves the Brief. sessions/brief-structure.ts keeps every stored Brief in this shape.
  */

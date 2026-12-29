@@ -47,9 +47,9 @@ function makeState(opts: { machineRecord?: boolean } = {}): CronServiceState {
 
 async function addTrigger(state: CronServiceState, opts: { host?: string; everyMs?: number; name?: string } = {}) {
   return await ops.add(state, {
-    name: opts.name ?? 'DoorDash reschedule mail', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: opts.everyMs ?? 5 * MIN },
+    name: opts.name ?? 'Northwind reschedule mail', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: opts.everyMs ?? 5 * MIN },
     executor: { type: 'session', config: { target: 't-owner', prompt: 'p' } },
-    check: { run: `walnut trigger-check mail:new-mail '{"from":"doordash"}'`, host: opts.host ?? '__local__' },
+    check: { run: `walnut trigger-check mail:new-mail '{"from":"northwind"}'`, host: opts.host ?? '__local__' },
   } as any)
 }
 

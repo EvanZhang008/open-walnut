@@ -2145,7 +2145,7 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
   }, 60_000);
 });
 
-describe('task_transfer keeps the task (2026-12-18: "the trasnfer shoudl always be the same task")', () => {
+describe('task_transfer keeps the task', () => {
   /** The task works in an isolated git worktree of the Mac's checkout (core/workspaces), outside its task directory. */
   async function taskInWorkspace(): Promise<{ taskId: string; sid: string; wt: string; head: string }> {
     const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);

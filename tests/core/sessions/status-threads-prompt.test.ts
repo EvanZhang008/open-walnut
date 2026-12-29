@@ -1,6 +1,6 @@
 /**
  * The status question lists every open thread of the task (src/core/sessions/status-threads.ts;
- * 2026-11-20, the user: "if there are multiple thread please ask for multiple thread"). The threads
+ * since 2026-11-20): a task with several threads is asked about each of them. The threads
  * are enumerated from a threads file on disk, so a thread the question leaves out fails here: an
  * open one (whatever its state, watched, snoozed) is listed by its ref, a closed one is not, and the
  * list stops at THREAD_LIST_MAX, by need first (status-thread-pick.ts). Main and the leads keep their own thread rules and
