@@ -155,8 +155,8 @@ describe('the node keeps a thread current', () => {
 })
 
 describe('a pending thread: only handed off or being worked on, out of his sight until there is news', () => {
-  // 2026-11-01, the user: "if it is just assigned no need to tell me, or doing, unless there are
-  // some update ... there can be thread pending, which is auto hide like closed".
+  // Since 2026-11-01: a thread that is only assigned or in progress is hidden automatically, like a
+  // closed one, until it has an update.
   const pending = () => {
     const f0 = file('build the Threads view')
     const id = f0.threads[0].id

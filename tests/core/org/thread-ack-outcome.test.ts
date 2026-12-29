@@ -1,8 +1,7 @@
 /**
  * Where Walnut's rule says a card he acknowledged goes (src/core/org/thread-ack-outcome.ts
- * ackOutcome: the node's hint, and the placement when the node has not decided in time; 2026-11-20,
- * the user: "if I ack and ai should determine if it should go to closed or wait or wip", "If U know
- * why not close"). The rule: its own result delivered and he acknowledged it: Closed, unless a task
+ * ackOutcome: the node's hint, and the placement when the node has not decided in time).
+ * The rule: its own result delivered and he acknowledged it: Closed, unless a task
  * it lists still works on this thread's subject (Working) or waits on someone, something or a time
  * (Waiting). Fixtures: four real cards of 2026-11-20, in invented words, same shapes.
  */

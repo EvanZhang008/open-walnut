@@ -2,8 +2,8 @@
  * Three rules of his Threads view (2026-11-07, the user, with three cards from his VP's Threads):
  *
  *   1. A thread shows only once there is a real reply for him: a working thread with the node's
- *      chat answer on it (one that only said who took it) stays out ("about 20 s later it replies;
- *      before it replies, what is the use?").
+ *      chat answer on it (one that only said who took it) stays out: the real reply follows about
+ *      20 s later, and the card has no value to him until then.
  *   2. A newer summary replaces the older answer on the card: the card never shows both.
  *   3. A thread that waits too long with nothing from the node is a fault: when it is a message of his
  *      with no reply Walnut wakes the node once (thread-recheck.ts), and his view says so either way.
@@ -268,8 +268,8 @@ describe('the note is an interruption of a wait, never what the wait waited for'
 })
 
 describe('4. every card leads with a summary line', () => {
-  // 2026-11-08, the user, on a card with only the node's answer and the Conversation toggle:
-  // "no summary at all ... I should not need to open it".
+  // Until 2026-11-08 a card with only the node's answer and the Conversation toggle had no summary
+  // line, so it had to be opened to learn what it held.
   const answer = 'Good: the version that never opens the app.\n\n- a big **Send** button on the lock screen;\n- press the action button again.\n\nAbout <walnut-about ids="t1"/>'
   const shapes: Record<string, T> = {
     'node summary': thread({ state: 'answered', reply: 'Ships in the next build.', replyAt: iso(MIN), messages: [msg('tm-1', 0, { atMs: 20_000, text: 'ok' })] }),
@@ -287,7 +287,7 @@ describe('4. every card leads with a summary line', () => {
       expect(c.summary.text.trim(), name).not.toBe('')
       expect(c.summary.by, name).toBe(name === 'node summary' ? 'node' : 'walnut')
     }
-    // His own words are never echoed back as the line (2026-11-01: "you don't need to put it in this thread").
+    // The user's own message is never repeated as the summary line.
     expect(cardView(shapes['only a long message of his']).summary).toEqual({ text: 'No answer yet', by: 'walnut', from: 'none' })
     // Every card a view of real-looking threads shows has one too.
     for (const t of Object.values(shapes)) if (shownToHim(t, new Set(), T0 + NEEDS_QUIET_MS)) expect(cardView(t).summary.text).not.toBe('')
@@ -324,8 +324,8 @@ describe('4. every card leads with a summary line', () => {
 })
 
 describe('5. his message outdates the summary until the node rewrites it', () => {
-  // 2026-11-08, the user, twice: "I already replied, but this thread is not updated at all"; "Walnut
-  // needs to make sure it doesn't happen".
+  // Seen 2026-11-08: after the user replied in a thread, the thread showed no update. Walnut itself
+  // must guard against this.
   const answered = () => {
     let f = fileMessage(emptyThreads('vp'), { text: 'is it you?', via: 'chat', at: iso(0) }).file
     const id = f.threads[0].id

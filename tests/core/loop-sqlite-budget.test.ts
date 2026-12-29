@@ -222,7 +222,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     const { spellingFixesOf } = await import('../../src/core/search/build.js')
     const index = createSearchIndex({ dbPath: searchFile })
     try {
-      // His typos of words the index holds ("sessoin", "qeury", "thraed"), and common words around them.
+      // Typos of words the index holds ("sessoin", "qeury", "thraed"), and common words around them.
       const words = 'please check the permisison of the sessoin before the build and write a plan for the sesion review then '
         + 'read the task note and the thraed reply with the status of the project folder and the server worker loop qeury'
       const fixes = await drive('spellingFixesOf', () => spellingFixesOf(index as never, words))

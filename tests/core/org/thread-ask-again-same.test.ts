@@ -3,10 +3,10 @@
  * asked before, and none on another decision, drops it. Only his own question with no answer yet comes first
  * (2026-12-23, src/core/org/thread-return.ts returnLack, thread-supersede.ts refuseOverHisReply).
  *
- * The case, with invented garden data: he picked "Looks right, publish" on a change's card, then wrote "wait, what
- * does this mean?". The session answered and asked the decision again on that card, with its choices and kind. It was
- * refused for the word decision="same", so he read "please decide" with no buttons; the session was told to put it
- * before him, was refused again for the decision another card holds on another change, and then told to only answer
+ * The case, with invented garden data: a choice was picked on a change's card, then a question about its meaning was
+ * written there. The session answered and asked the decision again on that card, with its choices and kind. It was
+ * refused for the word decision="same", so the card asked for a decision with no buttons; the session was told to put
+ * it before him, was refused again for the decision another card holds on another change, and then told to only answer
  * him. It wrote its answer a second time to satisfy the last of these.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

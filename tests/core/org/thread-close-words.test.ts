@@ -2,8 +2,8 @@
  * His words about a thread go with it (src/core/org/threads-model.ts carryHisWords, called by the
  * store's close and merge: threads-store.ts patchThread, mergeThread).
  *
- * 2026-11-26, a trial with a real session, 7 runs of 7: he wrote "that first one is done, close it".
- * The thread he meant was closed, and his message, filed right after another one and then taken out
+ * 2026-11-26, a trial with a real session, 7 runs of 7: a message asked to close a finished thread.
+ * The thread it meant was closed, and the message, filed right after another one and then taken out
  * as a subject of its own, stayed as a card telling him the thread was closed, waiting for his
  * Acknowledge.
  *

@@ -1,7 +1,7 @@
 /**
  * A project created by a task under a name Walnut has never seen is Local, unless someone chose
- * its service (2026-11-01, the user: "all project should be created local by default, unless user
- * or ai explicitly choose"). The personal list plugin claims every name, so before this every new
+ * its service: a person or an agent has to pick another one on purpose.
+ * The personal list plugin claims every name, so until 2026-11-01 every new
  * name became one of its lists and every task in it was pushed there. What still counts as a
  * choice: a source the caller names, and a plugin set up for that exact name (a tracker's
  * configured category). A project that already has a row keeps its service.

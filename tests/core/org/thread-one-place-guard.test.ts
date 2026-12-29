@@ -1,8 +1,7 @@
 /**
- * Guard: one place per update, the thread first (2026-11-04, the user, after a VP sent each thread
- * result as a letter too while he was away: "Only choose one, put it in thread or inbox, don't
- * cluster and duplicate everything everywhere, inbox leave for something else ... if it is just a
- * thread just put it there without sending it to inbox").
+ * Guard: one place per update, the thread first. On 2026-11-04 a VP sent each thread result as a
+ * letter too while the user was away, so the same update sat in two places. A thread's result goes
+ * to the thread only; the inbox is for what has no thread.
  *
  * Fails when a place an Org node reads (its prompt, human_inbox_send) loses THREAD_ONE_PLACE_RULE,
  * or a node that keeps Threads reads it neither in its always-loaded prompt nor in the thread op it
@@ -10,9 +9,8 @@
  * leave the rules to the prompt); when ANY text a node reads (every prompt line,
  * hint, op and param description, built-in skill) tells it again to send a thread's result to the
  * inbox, or that a result he asked for goes there while he is away; and when any of them says
- * again that Walnut refuses such a letter. The rule is prompt text only (2026-11-04, the user: "I
- * think there's no need for programmatic ... thread itself is a text ... just a prompt"): a letter
- * about a thread is sent like any other.
+ * again that Walnut refuses such a letter. The rule is prompt text only, with no check in code
+ * (decided 2026-11-04): a letter about a thread is sent like any other.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'

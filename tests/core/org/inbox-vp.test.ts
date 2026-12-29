@@ -1,6 +1,6 @@
 /**
- * The Inbox is a VP like every other project (2026-11-21, the user: now that the Inbox is a
- * project, it is a VP itself; the Inbox became a real project the same day). Its lead,
+ * The Inbox is a VP like every other project (since 2026-11-21, the day the Inbox became a real
+ * project). Its lead,
  * the Inbox VP, is made on first contact; the Inbox can go under another VP and back, and the
  * Inbox VP can lead other projects. The org keeps the Inbox's node at the key '' it always had.
  *

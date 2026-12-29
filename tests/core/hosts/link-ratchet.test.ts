@@ -1,8 +1,8 @@
 /**
  * Link ratchet: a feature reaches another host through `link(host)`
  * (src/core/hosts/link.ts), never by building an SSH target and dialling, and
- * never by running ssh itself. The user, 2026-10-31: "each connection is an
- * abstraction ... SSH direct, or via the companion ... as long as they connect".
+ * never by running ssh itself. Callers depend only on having a connection, so the
+ * transport (direct SSH or the companion) stays hidden behind the link.
  * Before the link layer ~25 call sites built their own `{hostname, user, port}`,
  * some without `shell_setup`, and the pool kept whichever target dialled first.
  *

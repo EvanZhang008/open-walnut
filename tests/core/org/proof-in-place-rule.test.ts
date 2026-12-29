@@ -1,9 +1,8 @@
 /**
  * Guard: the proof of a result goes where the user reads the result, never only in a letter,
- * and a reference to a letter is a link to it (2026-11-02, the user, after thread summaries
- * said "video in the letter": "the link shoudl be here, why it is in the letter, update the
- * wlanut isntruction etc, the way to verify shoudl be here, or u cna give me a link to the
- * letter"). Fails when a place an agent reads the rule loses it. A task that keeps Threads reads it
+ * and a reference to a letter is a link to it. Until 2026-11-02 thread summaries said "video in
+ * the letter", with neither the proof nor a link to the letter in the summary itself.
+ * Fails when a place an agent reads the rule loses it. A task that keeps Threads reads it
  * in the few words of its Threads rules, and whole on the letter op, where it would be broken.
  */
 import { describe, it, expect } from 'vitest'

@@ -1,8 +1,8 @@
 /**
- * Pure leader (src/core/org/pure-leader.ts; 2026-12-10, the user: "turn a button on, pure leader, so it
- * shoudl only orchedtraer, do task delegation, make decision, plan and for detiala or subtask, acreate
- * the subagtne or usubtask"): which tasks the switch holds for, the block their prompt carries, that a
- * running session hears it turned on and gone, and the hand-on hint's words.
+ * Pure leader (src/core/org/pure-leader.ts, 2026-12-10): a switch that limits a task to planning,
+ * deciding and delegating, with detailed work handed to subagents or subtasks. Covers which tasks the
+ * switch holds for, the block their prompt carries, that a running session hears it turned on and
+ * gone, and the hand-on hint's words.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
@@ -137,8 +137,8 @@ describe('the prompt block', () => {
     // 2026-12-12: its workers conclude; a doubt goes back or to a fresh agent.
     expect(prompt).toContain('do it and draw its conclusions')
     expect(prompt).toContain('start a fresh agent on it')
-    // 2026-12-15, the user: "if anytask that is bigger require writing code for a task, liek issueing a cr, it shoudl be a new task";
-    // "the quesiton just need to forward to that task right, why u have tos tart a new subagwent".
+    // 2026-12-15: larger work that writes code or opens a CR gets its own subtask, and a question about
+    // that work is passed on to the same subtask, not to a new subagent.
     expect(prompt).toContain('Work that lasts, writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s')
     expect(prompt).toContain('a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send)')
     expect(prompt).not.toContain('a check, a build) goes to a subagent')

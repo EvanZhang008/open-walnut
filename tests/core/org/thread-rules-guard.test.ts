@@ -1,9 +1,9 @@
 /**
  * Guard: the rule every Org node follows to keep its Threads clean stays a Walnut feature, said
- * in every place a node reads it and enforced where it writes (2026-11-01, the user: "make sure
- * this is a Walnut feature, not just your memory"; then, after a node closed a thread right after
- * answering it: "I had not replied ... so clearly I had not acknowledged it ... you cannot remove
- * it"; and "you can also create a new thread even if it is not from me").
+ * in every place a node reads it and enforced where it writes, so it does not depend on one agent's
+ * memory. On 2026-11-01 a node closed a thread right after answering it, before the user had replied:
+ * an answer with no reply is not acknowledged, so the node may not remove it. A node may also open a
+ * thread that did not start from a user message.
  *
  * Fails when a node that keeps Threads does not read the paragraph its thread ops point to, when the
  * hint again tells the node it may close on its own say, when Walnut lets a node close or fold an
@@ -149,7 +149,7 @@ describe('Walnut enforces it', () => {
     expect(() => updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(4))).toThrow(/has not written to you since/)
   })
 
-  // 2026-11-07: a VP opened a thread asking him to decide, he wrote back "... close this thread" (72
+  // 2026-11-07: a VP opened a thread asking for a decision, the reply asked to close the thread (72
   // characters, so not a short acknowledgement), and both of the VP's closes were refused.
   const CLOSE_ASK = "don't want to use it, can we not ask me every day, close this thread"
   const opened = () => openThread(emptyThreads('lead-1'), { title: 'Career budget', text: 'Use the yearly budget or let it lapse?', options: [{ label: 'Use the yearly budget' }, { label: 'Let it lapse' }], from: 'node', user_kind: 'user_own', user_kind_why: 'His own benefit and his own call' }, 'task:lead-1', at(0))

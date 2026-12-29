@@ -2,8 +2,7 @@
  * Ratchet: a watch of the task's own work (watches:"own") counts as that work going on only while
  * the work is in flight (task-wait-wake.ts ownWorkInFlight), never because it is armed.
  *
- * 2026-11-23, the user: "I don't even know if they are actually working or stopped". A task read
- * Working with its session idle and its Mac queue empty: the queue arms an own-work watch for every
+ * On 2026-11-23 it was impossible to tell whether a task was working or had stopped: a task read
  * task that ever used it, and it stays armed until the task completes. Its check now prints
  * `"idle": true` when nothing is queued, running or unread, and the server keeps that on the
  * trigger's lastCheck (trigger-apply.ts).

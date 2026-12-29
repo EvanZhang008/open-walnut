@@ -9,8 +9,8 @@
  * next message two minutes later about A's subject went to a new thread C, so A's card stayed up.
  *  1. A node's thread he cannot see does not break the conversation: his next words join A. Since
  *     2026-11-23 a join by timing alone moves nothing on an answered A until the node's status answer
- *     checked it (the user: his words on another subject took a card out of his view, "我随便一聊，它就
- *     直接就消失"); once checked as A's subject, his words read as his reaction and the stale card leaves.
+ *     checked it (words on another subject had taken a card out of view); once checked as A's
+ *     subject, his words read as his reaction and the stale card leaves.
  *  2. A thread the node opened that he can see (needs, answered) still starts a new conversation.
  *  3. A thread waiting on his decision (needs) is the node's turn again when he follows up within
  *     the window: no thread stays on "needs you" after his reply. An answered or pending one keeps its

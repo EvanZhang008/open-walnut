@@ -1,8 +1,8 @@
 /**
- * Ratchet: every code path that writes WAITING goes through the park gate (2026-10-30, the user:
- * "try to avoid until u are actually wait something like pipeline flowing, slack, or cr approval";
- * src/core/sessions/outside-wait.ts). A task parks only on a wait outside Walnut and the user; a
- * wait on the user's input, review or decision is Needs you.
+ * Ratchet: every code path that writes WAITING goes through the park gate (since 2026-10-30;
+ * src/core/sessions/outside-wait.ts). A task parks only on a wait outside Walnut and the user,
+ * such as a running pipeline, a Slack reply or a CR approval; a wait on the user's input, review
+ * or decision is Needs you.
  *
  * Scans src/ for a literal WAITING write (`phase: 'WAITING'`, `newPhase = 'WAITING'`, a
  * `? 'WAITING'` branch, `return 'WAITING'`, SQL `SET phase = 'WAITING'`) and fails on one no entry
@@ -29,13 +29,13 @@ function code(text: string): string {
 }
 
 /**
- * `answered`: how the site keeps a turn that answered the user's message off WAITING (2026-10-31,
- * the user: "wait should be wait external"; tests/core/answered-turn-stays-needs.test.ts), and the
+ * `answered`: how the site keeps a turn that answered the user's message off WAITING, which is for
+ * external waits only (since 2026-10-31; tests/core/answered-turn-stays-needs.test.ts), and the
  * code that does it. A new site names its own, or is not a park after a turn.
  */
 /**
- * `chosen`: whose choice the park is, and the code that keeps it that (2026-11-18, the user: Waiting
- * only when the task "really waits for something external", and "it puts itself there"). Every site
+ * `chosen`: whose choice the park is, and the code that keeps it that (decided 2026-11-18: a task is
+ * Waiting only when it is blocked on an external event and has itself chosen to park). Every site
  * is the task's own explicit choice (its call, its turn's report), a person's or its lead's
  * deliberate one, or Walnut bringing back a park the task had set before. Walnut never makes one.
  */

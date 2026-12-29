@@ -1,8 +1,8 @@
 /**
  * Guard: what holds a card at his Acknowledge is only work on its own subject, whatever its state
- * (src/core/org/thread-ack-outcome.ts ackOutcome via thread-ack.ts ackWaitsOf; 2026-11-20, the
- * user: "if I ack and ai should determine if it should go to closed or wait or wip", "If U know why
- * not close"). Every kind of wait is enumerated from its own answer: each, alone and all together,
+ * (src/core/org/thread-ack-outcome.ts ackOutcome via thread-ack.ts ackWaitsOf): an acknowledged card
+ * goes to Closed, Working or Waiting by the work left on it, and closes when nothing holds it.
+ * Every kind of wait is enumerated from its own answer: each, alone and all together,
  * holds a thread in every state, an answered one (its result delivered) included, and a task off
  * its subject never does. A new kind of wait with no case here fails the test.
  *

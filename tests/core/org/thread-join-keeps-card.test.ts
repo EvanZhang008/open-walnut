@@ -1,8 +1,7 @@
 /**
  * His word on a card moves it; a message of his that only came right after his last one does not
- * (2026-11-23, the user, of a card he had just read that turned Working and left his Threads view
- * when he sent the next chat message on another subject: "本来是 need you，然后我随便
- * 一聊，它就直接就消失，直接就消失了").
+ * (2026-11-23: a Need you card he had just read turned Working and left his Threads view when he
+ * sent the next chat message on another subject).
  *
  * The class: every way fileMessage files his message into an open thread. No message joins a thread
  * for its timing any more (the agent alone files his messages); his own word on that thread (a

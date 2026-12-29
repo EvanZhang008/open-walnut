@@ -1,6 +1,6 @@
 /**
- * His message goes to the thread he is on (2026-11-10, the user: "I send but u don't know which
- * thread", "this is crazy"). A Follow up on a thread that was closed opens it again, whoever closed
+ * His message goes to the thread he is on (2026-11-10: a sent message was not matched to its
+ * thread). A Follow up on a thread that was closed opens it again, whoever closed
  * it and however long ago (2026-12-19: a thread is one request of his); a chat message right after
  * his last one is no longer joined to that thread by its timing (the session decides where it goes:
  * src/core/org/thread-explicit-open.ts); the Follow up box on every surface names the thread it goes to.

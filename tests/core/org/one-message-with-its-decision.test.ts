@@ -1,6 +1,6 @@
 /**
- * Words that put a decision to him are that decision's message (2026-12-24, the user: "it is just one message plus
- * decision"): stored once however the card is opened, one status always, never acknowledged when he pressed nothing, and a
+ * Words that put a decision to the user are that decision's message, never a second message beside it:
+ * stored once however the card is opened, one status always, never acknowledged when he pressed nothing, and a
  * merge brings that one message with its decision (src/core/org/thread-requests.ts postReplies and postAsk,
  * thread-status5.ts `ended`, thread-message-numbers.ts carryFirstPosts).
  *

@@ -1,7 +1,7 @@
 /**
- * His Acknowledge means he knows (experiment ack_means_known, src/core/org/thread-ack.ts; 2026-11-20,
- * the user: "a human acknowledge means I now know the situation; the thread is truly closed only
- * when the problem is really solved"). The pure steps: what is still open on a thread, the ack that
+ * Acknowledge means the person knows the situation, not that the matter is over (experiment
+ * ack_means_known, src/core/org/thread-ack.ts; 2026-11-20): a thread closes for good only once its
+ * problem is solved. The pure steps: what is still open on a thread, the ack that
  * sends it to Acknowledged (pending and known), the node's place and close it allows, the card's
  * line, the lines the node hears, and each step Walnut takes on one (thread-known.ts knownStep).
  */

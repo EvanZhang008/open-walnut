@@ -1,8 +1,8 @@
 /**
  * Snoozing a thread (src/core/org/threads-model.ts `snooze`, src/core/org/thread-view.ts snoozedNow;
- * 2026-11-02, the user: "low priority, will follow up later, actually in thread has a snoozed
- * section, also a snoozed button"): it leaves his view (and the tab's dot) until its date, comes back
- * then, or earlier on real news, and the node's tidy reminder leaves it alone meanwhile.
+ * added 2026-11-02 so a low-priority thread can be put off for later, with a snooze button and a
+ * Snoozed section in the thread list): it leaves the user's view (and the tab's dot) until its date,
+ * comes back then, or earlier on real news, and the node's tidy reminder leaves it alone meanwhile.
  */
 import { describe, it, expect } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, ThreadError, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'

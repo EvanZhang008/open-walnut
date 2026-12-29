@@ -1,8 +1,8 @@
 /**
  * The invite script's closing lines, run for real (sh): which coding agents the new
- * machine has. 2026-11-03, the user: "We don't bind to Claude Code, user can choose to
- * install it, but we don't install for them automatically". The one line sets up Walnut
- * and joins; it installs no agent, and says how to add one when there is none.
+ * machine has. Walnut is not tied to one coding agent, so which agent to install is left to
+ * the person at that machine. The one line sets up Walnut and joins; it installs no agent,
+ * and says how to add one when there is none.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'

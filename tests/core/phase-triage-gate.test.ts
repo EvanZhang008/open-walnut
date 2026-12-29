@@ -442,9 +442,9 @@ describe('applySessionPhase: read/unread marker rides the phase write', () => {
   })
 })
 
-// ── session:input reopens a COMPLETE task (2026-09-23 user call) ──
+// ── session:input reopens a COMPLETE task (since 2026-09-23) ──
 //
-// "if a completed task gets re-messaged it should go back to in progress".
+// A message sent to a completed task moves it back to IN_PROGRESS.
 // Completing a task kills its CLI (completeTaskSessions), so a message that
 // reaches the session afterwards is someone deliberately resuming the work.
 // The reopen has to be the FULL leave-COMPLETE: phase, read marker AND the

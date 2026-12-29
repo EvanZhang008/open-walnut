@@ -1,6 +1,6 @@
 /**
- * A VP's task is titled "<project> VP" (2026-11-02, the user: "after we rename it from lead to vp,
- * why the task name still walnut lead, it should rename as Walnut VP"). Three parts: every place
+ * A VP's task is titled "<project> VP" (until 2026-11-02 it still read "<project> lead" after the
+ * role was renamed from lead to VP). Three parts: every place
  * that makes a VP's task names it through vpTaskTitle (a source scan that fails on a new one that
  * does not), the two makers do so for real, and the boot migration renames an open VP an older
  * build titled "<project> lead" while leaving a title the user wrote and a closed VP alone.

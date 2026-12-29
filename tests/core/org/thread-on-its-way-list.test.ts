@@ -1,8 +1,8 @@
 /**
  * A plain Threads list draws a card from a task below that is listed only while his reply to it is
- * on its way with the ones in progress, never among the cards for him (thread-view.ts forHimInList;
- * 2026-11-23, the user, of such a card at the top of a task's Threads: "why this is working but
- * still show in the up there"). The groups already drew it in Working (thread-groups.ts).
+ * on its way with the ones in progress, never among the cards for him (thread-view.ts forHimInList).
+ * Until 2026-11-23 such a card stayed at the top of a task's Threads while it was being worked on.
+ * The groups already drew it in Working (thread-groups.ts).
  */
 import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'

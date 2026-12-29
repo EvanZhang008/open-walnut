@@ -1,6 +1,6 @@
 /**
- * Directors (src/core/org/org-directors.ts, src/core/task-director.ts; 2026-11-20, the user:
- * "leader default is director ... we can also de-promote or promote any task to director"):
+ * Directors (src/core/org/org-directors.ts, src/core/task-director.ts; since 2026-11-20 a leader
+ * is a director by default, and any task can be promoted to director or demoted from it):
  * a leader (an open task with an open worker) is a Director by default, Task.director 'yes' makes
  * any task one, 'no' takes a leader off, and a task that is no Director passes the Directors under
  * it up to the nearest one above.
@@ -68,7 +68,7 @@ describe('buildOrgTree director per node', () => {
 })
 
 describe('directorsOf', () => {
-  // 2026-11-24, the user: only the first layer of leaders is listed, never a leader of a leader.
+  // Only top-level leaders appear in the list; a leader who reports to another leader is left out.
   it('lists only the first Director on each path; what is under a Director is never listed', () => {
     // top (auto) -> mid (no, leads) -> deep (auto, leads) -> leaf
     //           \-> plain (no team)

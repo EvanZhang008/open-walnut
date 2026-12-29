@@ -105,7 +105,7 @@ describe('judgeHost', () => {
   it('the caps follow the env', () => {
     expect(placementCaps({ WALNUT_PLACE_MAX_LOAD_PER_CPU: '10', WALNUT_PLACE_MIN_DISK_GB: '5' })).toMatchObject({ loadPerCpu: 10, diskFreeBytes: 5 * GB });
   });
-  it('new work stops only under 3 GB of free disk by default (2026-11-21: "20gb is too aggressive, like 3gb is good")', () => {
+  it('new work stops only under 3 GB of free disk by default (2026-11-21: a 20 GB floor was too strict)', () => {
     expect(DEFAULT_PLACE_MIN_DISK_GB).toBe(3);
     expect(placementCaps({}).diskFreeBytes).toBe(3 * GB);
     // The Mac at 13 GB free while its tasks build: room, no disk reason.
@@ -528,8 +528,8 @@ describe('placement weights', () => {
   });
 });
 
-// 2026-11-05, the user: "per host can handle x amount ... make limit per host, and auto able
-// to assign based on each host". Each host's slots come from its own size.
+// Hosts differ in how much work they can take, so the limit is per host and automatic
+// placement follows it. Each host's slots come from its own size.
 describe('each host\'s slots', () => {
   const dflt = (k: string) => (k === 'local' ? 7 : 20);
   it('one per two CPUs and per 3 GB of memory, whichever is fewer, 2 to 32; the host\'s setting wins', () => {

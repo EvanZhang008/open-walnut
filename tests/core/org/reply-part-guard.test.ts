@@ -2,9 +2,9 @@
  * Guard, the class: with threads_reply_is_card on, every place that writes a card's description
  * from a session's line or status answer goes through the reply-part rule (src/core/org/reply-part.ts):
  * a card line's words are its part of the reply (partWords), a status answer's words are the latest
- * line (statusLineWords), and a decision line's description is its part (needsPatch). 2026-12-02,
- * the user, paraphrased: the card showed a summary written apart that differed from the reply he
- * had just read; the reply itself is the description, in Threads on and Threads only alike.
+ * line (statusLineWords), and a decision line's description is its part (needsPatch). Seen on
+ * 2026-12-02: a card showed a separately written summary that did not match the reply in the chat.
+ * The description must be the reply's own text, both in Threads on and in Threads only.
  *
  * Read from the source, not listed by hand: every place in the line modules (src/core/org/reply-card*.ts,
  * src/core/sessions/status-thread*.ts, status-threads.ts) that puts a line's words into a line

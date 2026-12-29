@@ -25,7 +25,7 @@ describe('words marked working', () => {
     expect(countThread(s.made, s.thread, NOW)).toEqual({ ...countThread(raw, read(raw), NOW), working: 0 })
     expect(faultsOf(raw, s.made, countThread(raw, read(raw), NOW), countThread(s.made, s.thread, NOW))).toEqual([])
   }
-  // The last words of the thread, with nothing of his after them: "these are fine, I do not need to read them" (the user, 2026-12-24).
+  // The last words of the thread, with nothing of the user's after them: a last word from the agent that asks nothing is not owed a read.
   it.each(['answered', 'needs', 'working', 'pending', 'new'])('the last words of a thread that is %s only tell: nothing new for him to read', (state) => quiet(thread([reply()], { state })))
   it.each<[string, Raw]>([
     ['a closed thread', thread([reply()], { closed: { how: 'acked', at: at(30), by: 'human' } })],

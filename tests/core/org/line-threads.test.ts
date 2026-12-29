@@ -1,6 +1,6 @@
 /**
- * A task's lines read as threads of its own (src/core/org/line-threads.ts; 2026-11-19, the user:
- * "let's make all a thread, thread auto open for all task"): one per line, opened and gone with it,
+ * A task's lines read as threads of its own (src/core/org/line-threads.ts; 2026-11-19), so every
+ * task has threads without anyone opening them: one per line, opened and gone with it,
  * never stored, and every line state reads as a thread state.
  */
 import { describe, it, expect } from 'vitest'

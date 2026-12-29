@@ -1,7 +1,7 @@
 /**
  * A session's "needs you" says when it was last checked, and stops reading as fact once that is
- * too long ago (2026-10-28, the user: "I've already resolved some of these. You should at least
- * verify"): the status stamps it (user-status.ts), every surface prints the same words
+ * too long ago (the matter may have been settled since, so an old ask needs a fresh check
+ * before it is shown as current): the status stamps it (user-status.ts), every surface prints the same words
  * (checkedLine), Main's and a lead's Brief prompt lists the asks with their time (briefSectionLines),
  * and the re-check clock asks the owning session again (sessions/needs-recheck.ts recheckDue).
  */

@@ -51,8 +51,8 @@ describe('the thread a threads hint names', () => {
     expect(threadOfHints([{ kind: 'threads', text: threadHintText({ ...base, followUp: true }) }])?.id).toBe(base.threadId)
   })
 
-  // 2026-11-20, the user, on three plain chat messages each under "Answer to ...": "why it show,
-  // repy to taht thread always even if I am not, i am just tlaiing in main chat".
+  // Until 2026-11-20 plain chat messages each showed under "Answer to ...". A message typed in the main chat
+  // is not a reply to a thread, so it must not show that line.
   for (const c of CASES) {
     it(`a line only for a message sent on its thread: ${c.name}`, () => {
       const got = threadOfHints([{ kind: 'threads', text: threadHintText(c.state) }])

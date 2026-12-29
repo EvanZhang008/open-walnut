@@ -1,7 +1,6 @@
 /**
- * Every leader keeps its own threads true (2026-12-01, the user, in a lead's chat: "all leader need
- * to actively maintain all the thread, also try to make sure they are still accurate and up to
- * date"). Pinned here:
+ * Every leader keeps its own threads true: it maintains them actively, so that each one stays
+ * correct and current (decided 2026-12-01). Pinned here:
  *  - the rule's words (src/core/org/thread-upkeep.ts) and that it is in the default instructions of
  *    every leader role, Main and lead (a VP is a lead), once;
  *  - every way a leader's core instructions are written (Walnut's default, the default with lines

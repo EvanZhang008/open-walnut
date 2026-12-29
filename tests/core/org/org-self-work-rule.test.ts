@@ -1,8 +1,8 @@
 /**
- * Main and every VP never do the work themselves (2026-11-03, the user: "U never never nver do it
- * urslef unless it is under 3 command run ... this si the most improt rule, for a VP or CEO"). After a
- * compaction the Walnut VP's start was refused for a full slot, the refusal said "or do this part with
- * your own tools", and it investigated with host_exec itself.
+ * Main and every VP never do the work themselves, except a job of fewer than 3 commands. This is the
+ * top rule for both roles. What went wrong (2026-11-03): after a compaction the Walnut VP's start was
+ * refused for a full slot, the refusal said "or do this part with your own tools", and it investigated
+ * with host_exec itself.
  *
  * Pinned here: the rule is the FIRST line of both default core instructions, it still holds under the
  * user's own words, the prompt an org node reads carries no line that tells it to do the work itself
@@ -51,7 +51,7 @@ describe('Main and a VP never do the work themselves', () => {
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')[0]).toBe(orgSelfWorkRule(role))
       expect(orgSelfWorkRule(role)).toMatch(/^You orchestrate, your team does the work(, an investigation, script, build, review or test included)?: what lasts or writes code goes to a task/)
-      // 2026-12-22, the user: say why, and what to do when it lacks a fact.
+      // The rule says why, and what to do when the agent lacks a fact.
       expect(orgSelfWorkRule(role)).toContain(`${LEAD_WHY} ${LEAD_ORDER}`)
       expect(orgSelfWorkRule(role)).toMatch(/A start with no free slot waits and starts by itself: do not retry it/)
       expect(orgSelfWorkRule(role)).toMatch(/task_create/)
@@ -101,7 +101,7 @@ describe('Main and a VP never do the work themselves', () => {
     expect(ORG_HAND_ON_HINT).toContain('a look of your own is the rare exception')
     // Short: it rides a message.
     expect(ORG_HAND_ON_HINT.length).toBeLessThan(550)
-    // 2026-11-04: "remove this shodln;'t do this at all".
+    // No command limit is enforced, so no text may claim that a command is refused.
     for (const role of ['main', 'lead'] as const) {
       for (const text of [orgSelfWorkRule(role), ORG_HAND_ON_HINT, defaultInstructions({ org_role: role, project: 'Walnut' })]) {
         expect(text).not.toMatch(/Walnut refuses (your|the) (next|4th)|refuses? (your|the) 4th/)
@@ -111,10 +111,10 @@ describe('Main and a VP never do the work themselves', () => {
 })
 
 /**
- * The class: no path refuses Main's or a VP's own command (2026-11-03, the user: "walnut probally shoudo't
- * stoop it"; 2026-11-04, of a switch that refused the 4th: "remove this shodln;'t do this at all"). An org
- * role adds no hook that runs before a tool, no hook it adds prints a permission decision, and no source
- * file may tie a deny to an org role, except the ones listed here with why.
+ * The class: no path refuses Main's or a VP's own command. A switch that refused the 4th command was
+ * dropped on 2026-11-04: Walnut must not block these commands at all. An org role adds no hook that runs
+ * before a tool, no hook it adds prints a permission decision, and no source file may tie a deny to an
+ * org role, except the ones listed here with why.
  */
 const ORG_DENY_EXEMPT: Record<string, string> = {
   'src/providers/claude-code-session.ts': 'the permission prompt answers the user\'s own allow or deny, for every session alike; the org role only picks the readback hook',

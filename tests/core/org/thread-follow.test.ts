@@ -52,7 +52,7 @@ describe('the node a task works for', () => {
 })
 
 describe('which threads move (planThreadFollows): only a retired lead\'s, to its successor', () => {
-  // 2026-12-22, the user: a thread is global; handing its work on, or the work changing teams, moves nothing.
+  // Where a thread sits does not depend on its work (decided 2026-12-22): a hand-off or a change of team leaves it in place.
   it('a thread stays whatever its work does: a task moved to another lead\'s project, adopted, handed to another lead and finished, or another lead listed itself', () => {
     expect(plan([threadListing(['t1'])], [task('t1', { project: 'Walnut' })])).toEqual([])
     expect(plan([threadListing(['t1'])], [task('t1', { project: 'Marina', parent_task_id: 'w1' }), task('w1', { parent_task_id: walnut.id })])).toEqual([])

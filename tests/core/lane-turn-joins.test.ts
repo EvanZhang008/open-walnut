@@ -3,8 +3,8 @@
  * core/sessions/lane-turn-joins.ts).
  *
  * The phone's Chat tab sends a message written while the Personal AI answers
- * straight into that turn (2026-11-09, the owner: "不要queue了 就像网页版也一样直接发出去",
- * then "而且order一定要对"). Pinned on the real runner, gate and event bus: when the
+ * straight into that turn, as the web app does, instead of queueing it, and the
+ * messages must keep their order. Pinned on the real runner, gate and event bus: when the
  * turn takes a message, that it goes to the lane in the order offered, that the turn
  * ends only once every message it took has an answer (in the same CLI turn or in
  * one of its own), that a result read before the CLI took the line never counts as

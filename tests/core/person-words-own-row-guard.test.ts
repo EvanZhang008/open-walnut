@@ -2,9 +2,9 @@
  * GUARD: the words a person sends are always a row of their own that reads as theirs,
  * whatever Claude Code stored them beside.
  *
- * 2026-11-21 (the user: "why the word I see not render as my word?"): a peer's reply
- * and his message were queued while a turn ran, and Claude Code drained both into
- * one stored line. The row held an envelope, so the chat drew his words as plain
+ * Until 2026-11-21 a person's words could render as someone else's: a peer's reply
+ * and the person's message were queued while a turn ran, and Claude Code drained both into
+ * one stored line. The row held an envelope, so the chat drew the person's words as plain
  * text inside the reply's card (no bubble) and the phone read the row as an
  * agent's. Earlier fixes covered one member each: Walnut's notes in front of the
  * words (history-walnut-riders.ts), notes after them (splitTrailingRiders), a

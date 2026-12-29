@@ -2,8 +2,8 @@
  * Guard: the thread line under his message ("replied in <thread>", src/core/org/reply-thread.ts)
  * comes only from a send that named the thread itself: a card's box or option, a Follow up, a reply
  * on a task's card. Words he only typed in a chat are filed for the node but read as a plain message
- * (2026-11-20, the user: "why it show, repy to taht thread always even if I am not, i am just
- * tlaiing in main chat").
+ * (seen 2026-11-20: messages typed in the main chat always showed as replies to a thread they did
+ * not name).
  *
  * The line is read off the `threads` hint (sentOnThread: its heads "his reply in thread" and "a
  * follow-up in thread"). So:

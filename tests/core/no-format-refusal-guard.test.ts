@@ -1,8 +1,8 @@
 /**
  * Guard: no send is refused for the formats its text holds (review or ticket numbers, another task's
  * paths). Whether work is a task's own deliverable is the sender's judgment, by meaning (the task
- * routing contract); a check that matched numbers in a message was removed on 2026-11-17 (the user:
- * too specific to one way of numbering work). This fails when such a check comes back: a refusal code
+ * routing contract); a check that matched numbers in a message was removed on 2026-11-17 because
+ * it only fit one numbering scheme. This fails when such a check comes back: a refusal code
  * for it, its escape hatch, or the host daemon reading those formats out of a send again.
  */
 import { readFileSync, readdirSync } from 'node:fs'

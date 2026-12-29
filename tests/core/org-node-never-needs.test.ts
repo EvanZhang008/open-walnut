@@ -1,16 +1,15 @@
 /**
- * Needs you is only ever an individual task (2026-10-31, the user: "这个都是 individual task is needs
- * you ... We can choose talk to VP"). Main, a VP or a lead never stands as Needs you, whatever fact
+ * Needs you is only ever an individual task; a VP is there for the user to talk to when they
+ * choose. Main, a VP or a lead never stands as Needs you, whatever fact
  * would make an individual task ask the user (a prompt, an error, a letter, a Board choice, its own
  * ask, a NEED_ACTION phase), and no turn-end report moves it to NEED_ACTION. Every surface that
  * counts Needs you (Org, Board, Brief, task rows, the phone) reads the derived status, so the
  * derivation is the one place to hold it. Guard: the org roles are read from the source, so a new
  * role fails here until it is covered.
  *
- * His own requests to a node are its Threads, and a thread waiting on him is no exception: the node
- * carries the counts and the Org page shows them as threads (2026-11-03, the user, after a thread
- * had made every VP read Needs you on each surface: "All replaced to Need Action which is the same
- * as the task status, is this right?"; before that: "thread is better than need u").
+ * The user's own requests to a node are its Threads, and a thread waiting on the user is no
+ * exception: the node carries the counts and the Org page shows them as threads, not as Needs you.
+ * Until 2026-11-03 a thread made every VP read Needs you on each surface.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'

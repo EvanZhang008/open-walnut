@@ -1,6 +1,6 @@
 /**
- * One reply of the node drawn once (2026-12-19, the user of a card that drew its newest reply twice:
- * "why it is 6 repliy?", "only one"). A reply that answered two of his messages can be filed whole
+ * One reply of the node drawn once (2026-12-19: a card drew its newest reply twice).
+ * A reply that answered two of the user's messages can be filed whole
  * under one (the chat's read, thread-answers.ts) and in part under the other (the line's part,
  * reply-part-answers.ts), or as the same part under both by two ends of one turn: the same words
  * then drew in two boxes. thread-view.ts exchangesOf reads such answers as one reply (oneReply): one

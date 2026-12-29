@@ -1,6 +1,6 @@
 /**
- * Ratchet: each reply is stored once (src/core/org/thread-answer-refs.ts; 2026-11-21, the user: "To
- * save token, be efficient"; the Walnut VP's threads kept 1.73 copies a reply, one reply 7 times).
+ * Ratchet: each reply is stored once (src/core/org/thread-answer-refs.ts; 2026-11-21: repeated copies
+ * waste tokens; the Walnut VP's threads kept 1.73 copies a reply, one reply 7 times).
  * In the Threads database a message row whose answer is an earlier message's holds a reference, and
  * every read gives each message its answer as before. The JSON files keep every reply whole: they are
  * what an older build reads, and the database is schema 2, which a build of schema 1 refuses (review

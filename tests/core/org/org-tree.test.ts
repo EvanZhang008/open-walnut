@@ -153,7 +153,7 @@ describe('org-tree', () => {
   })
 
   it('the Inbox is a project like any other: a lead of its own (the Inbox VP), keyed as before', () => {
-    // 2026-11-21, the user: the Inbox is a project now, so it is a VP like every other project.
+    // Since 2026-11-21 the Inbox counts as a project, so it needs its own lead as any project does.
     const one = findProjectNode(buildOrgTree([t({ project: '' })]), 'Inbox')!
     expect(one).toMatchObject({ project: '', needsLead: true })
     expect(one.contactId).toBeUndefined()

@@ -1,7 +1,7 @@
 /**
  * A task that parks itself in its turn stays parked when that turn ends, unless its report asks
- * the user something concrete (2026-11-18, the user: "if this task already ahve a trigger and just
- * wating wh not it self mark it as snoozed, waiting"). Incident: a task answered the user's letter
+ * the user something concrete: a task that already has a trigger and is only waiting on it must
+ * read as waiting. Incident (2026-11-18): a task answered the user's letter
  * reply, armed an hourly trigger and set itself WAITING; 10 s after the turn ended its status
  * report (needs-you because the turn answered him, no ask) moved it back to NEED_ACTION, and the
  * card read Needs you with the letter's question, which he had already answered in its thread.
@@ -140,7 +140,7 @@ describe('a watch of its own work reads Working, never "A watch" to wait on', ()
   })
 })
 
-// 2026-11-23, the user: "I don't even know if they are actually working or stopped". A task read
+// The status must tell a task that is working from one that has stopped. On 2026-11-23 a task read
 // Working with its session idle and nothing of its own in flight: the Mac queue arms a "Mac queue
 // results of <task>" watch (watches:"own") for every task that ever used the queue, and it stays
 // armed until the task completes. A watch of its own work is that work going on only while the work

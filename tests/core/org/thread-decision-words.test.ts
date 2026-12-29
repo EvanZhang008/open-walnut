@@ -1,8 +1,8 @@
 /**
  * What his words on a decision card mean for the decision (src/core/org/thread-decision-words.ts,
- * experiment threads_answer_before_ask). Chinese test data is escaped. The first line of ASKS is what
- * he wrote on 2026-12-22 when the decision came back at him; the first of DECIDES, how he decides one
- * in his own words ("approved, I will click it in the review page").
+ * experiment threads_answer_before_ask). Chinese test data is escaped. The first line of ASKS is a
+ * reply to a decision that was put back on the card without an answer (2026-12-22); the first of
+ * DECIDES settles a decision in free words instead of picking a choice.
  */
 import { describe, expect, it } from 'vitest'
 import { asksAboutDecision, asksForChoices, decidesInWords } from '../../../src/core/org/thread-decision-words.js'

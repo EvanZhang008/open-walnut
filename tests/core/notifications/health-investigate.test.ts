@@ -1,7 +1,7 @@
 /**
  * Walnut Health looks into its own errors (src/core/notifications/health-investigate.ts and
- * the health monitor's `health.errors` alarm). 2026-11-17, the user: errors resolve themselves,
- * an agent looks into them, fixes what has no risk, and only a possible problem reaches him.
+ * the health monitor's `health.errors` alarm). An agent investigates each recurring error and
+ * makes the safe fixes itself; the person is told only when something may really be wrong.
  *
  *  - only Walnut Health's open errors that keep happening count, per category, so a category
  *    is one investigation however many errors it holds;

@@ -1,6 +1,6 @@
 /**
- * His Acknowledge of a question in words (review r1 of stage 2, finding 2; his design: "Needs you
- * (Acknowledge or a reply-to it makes it Acknowledged)"): with the switch's reading on (his own press,
+ * His Acknowledge of a question in words (review r1 of stage 2, finding 2): a message that needs him
+ * becomes Acknowledged by an Acknowledge or by a reply to it. With the switch's reading on (his own press,
  * threads_conversation_status), an ask with no choices is read like any reply for him (thread-requests-ack.ts
  * namedRepliesRead, thread-requests-write.ts actOnNamed) and reads Acknowledged; an ask WITH choices is
  * still refused (`no_answer`) and never marked; without the reading, both as before. Invented garden data.

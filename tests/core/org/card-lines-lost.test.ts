@@ -1,6 +1,6 @@
 /**
- * Class guard: a turn's card lines Walnut could not write are told to the session that wrote them, never only a log row (2026-12-19, the user's 12-08
- * question relayed by Walnut VP: "like these will it show error to ai if failed?"). Two ways a
+ * Class guard: a turn's card lines Walnut could not write are told to the session that wrote them,
+ * never only a log row (2026-12-19). Two ways a
  * turn's lines went unheard:
  *  - applyReplyCards threw: its catch only logged, and a throw before the lines were read told nothing;
  *  - the turn end's queued write threw outside applyReplyCards: the queue swallows it

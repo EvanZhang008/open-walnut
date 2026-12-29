@@ -1,7 +1,7 @@
 /**
  * Making a VP or a project from the Org page, naming a VP, and the user's own instructions for
- * the CEO or a VP (src/core/org/org-node-edit.ts; 2026-10-26, the user: "in org chart should be
- * able to create VP or Project ... I can define VP name, some Instruction"). The instructions ride
+ * the CEO or a VP (src/core/org/org-node-edit.ts). The Org page must be able to create both kinds of
+ * node, with a name and instructions set by the user for a VP. The instructions ride
  * the node's prompt, so a session spawned before an edit is told it with its next message.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -304,8 +304,8 @@ describe('the user\'s own instructions for the CEO or a VP', () => {
 });
 
 describe('Walnut\'s default core instructions for the CEO and a VP', () => {
-  // 2026-10-27, the user: "inject the core instruction for each agent ... main, u don't do task
-  // yourself, u delegate to other VP or task directly".
+  // Every agent gets core instructions for its role. The main agent does not do task work itself: it
+  // delegates to a VP or directly to a task.
   // The default's own words: its second line. The first, Walnut's 3-command rule (orgSelfWorkRule), is
   // still said under the user's own words, so it cannot tell which instructions a prompt carries.
   const first = (role: 'main' | 'lead') => DEFAULT_ORG_INSTRUCTIONS[role].split('\n')[1]!;

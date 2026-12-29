@@ -230,7 +230,7 @@ describe('beyond the table', () => {
     expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), { ...second, text: 'ok, thanks' }], { state: 'answered' }), 'an ok waits for nothing').toEqual({ [one]: 'acknowledged', [two]: 'acknowledged' })
   })
 
-  // 2026-12-23, the user: "if already acked, why still show?"
+  // Until 2026-12-23 a result was still shown after it had been acknowledged.
   it('a result he acknowledged is Done at once; the node still moves it; one he read while work goes on stays WIP', () => {
     const read = [his([reply('answer', { acted: { at: at(6), how: 'ack' } })])]
     const acked = { state: 'pending', ackedAt: at(6), reactedAt: at(6), ackedResult: true } as Partial<OrgThread>

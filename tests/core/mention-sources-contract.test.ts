@@ -1,7 +1,7 @@
 /**
- * GUARD: every "@" source follows the same rules, whoever registers it (2026-10-31, the user:
- * All must search everything, tasks first, the remote sources below and never blocking, and
- * "AI知道我在说什么吗": what is sent must say what each reference is, like a URI).
+ * GUARD: every "@" source follows the same rules, whoever registers it. All searches every
+ * source, with tasks first and the remote sources below, never blocking the list. What is sent
+ * must say what each reference is, like a URI, so the AI can tell what is being referred to.
  *
  *   - it is listed with a lane (`top` only for core's own sources; a plugin is `below`) and
  *     marked `inAll`, so the picker asks it in All;

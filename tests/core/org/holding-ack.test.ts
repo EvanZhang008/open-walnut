@@ -1,7 +1,7 @@
 /**
- * Holding words he can read get their own Acknowledge (experiment threads_holding_ack; 2026-12-07,
- * the user, paraphrased: a question has two things, the first response he reads and acknowledges,
- * and the final result he waits for). Read through the same pure rules the server and the web read
+ * Holding words the user can read get their own Acknowledge (experiment threads_holding_ack,
+ * 2026-12-07): a question can get holding words first and its final result later, and reading the
+ * first must not close the wait for the second. Read through the same pure rules the server and the web read
  * (core/org/thread-answer-facts.ts readableWords, heldBeforeSwitch; thread-view.ts; thread-answer-ack.ts;
  * web/src/components/org/thread-card-boxes-model.ts, thread-left.ts):
  *   H1 non-bare holding words he has not reacted to: an Acknowledge on their box, the card in the

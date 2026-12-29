@@ -1,9 +1,9 @@
 /**
- * Every org duty is wired into the one generic switch (2026-11-19, the user: "each VP can turn on
- * some capability, we need to make it generic"; the lead: a test that fails when a new duty is not
- * wired in). A duty is a manifest `src/core/org/duties/<id>.duty.ts`; this fails when one is not in
- * the registry, when its id or text is off, or when a switch surface stops reading the registry and
- * names a duty of its own (the route, the op, the settings panel, the boot start).
+ * Every org duty is wired into the one generic switch, so that any capability a VP can turn on works
+ * the same way, and a new duty that is not wired in fails a test. A duty is a manifest
+ * `src/core/org/duties/<id>.duty.ts`; this fails when one is not in the registry, when its id or text
+ * is off, or when a switch surface stops reading the registry and names a duty of its own (the route,
+ * the op, the settings panel, the boot start).
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'

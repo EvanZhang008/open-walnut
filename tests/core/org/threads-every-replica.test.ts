@@ -1,6 +1,6 @@
 /**
- * Only the leader keeps Threads, and every replica knows it, not only the companion (2026-11-10,
- * the user: "cloud companion is just walnut replica server with some special capability"; a host
+ * Only the leader keeps Threads, and every replica knows it, not only the companion, which is a
+ * replica server with some extra capabilities (2026-11-10: a host
  * replica read and wrote its own empty Threads files while the companion refused).
  *
  *   1. The real store and the real server role, not in cloud mode: a host replica (either env a

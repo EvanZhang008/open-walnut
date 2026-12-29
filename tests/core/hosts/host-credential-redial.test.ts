@@ -1,6 +1,6 @@
 /**
- * The 2026-09-29 report, end to end below the ssh layer: "SSH is already fixed,
- * why is it still not connected?" The certificate expired, the host's reconnect
+ * The 2026-09-29 incident, end to end below the ssh layer: a host stayed disconnected
+ * after ssh to it worked again. The certificate expired, the host's reconnect
  * loop reached its hourly credential wait, the user renewed the certificate, and
  *   1. nothing noticed the renewal (next attempt 32 minutes away), and
  *   2. the session banner's Reconnect failed fast on the standing cause without

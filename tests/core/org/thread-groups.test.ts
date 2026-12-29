@@ -1,8 +1,8 @@
 /**
- * The groups of a node's Threads in the user's own words (src/core/org/thread-groups.ts; 2026-11-20,
- * the user: "No Need you, Done, waiting / snoozed, Acknowlegde, closed, archived", then of
- * Acknowledge: "if I ack and ai should determine if it should go to closed or wait or wip", "keep
- * Acknowledged, simpler").
+ * The groups of a node's Threads (src/core/org/thread-groups.ts; decided 2026-11-20): Need you,
+ * Done, Waiting / Snoozed, Acknowledged, Closed, Archived. An acknowledged thread stays in
+ * Acknowledged; having the AI sort it into closed, waiting or in progress was considered, and
+ * keeping the group was chosen as simpler.
  *
  *  - The groups are exactly Needs you (to decide, to read), Working, Waiting, Acknowledged, Done, Closed,
  *    Archived, plus All, which shows every group but Archived.
