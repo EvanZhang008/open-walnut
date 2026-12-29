@@ -84,7 +84,7 @@
 }
 .thread-light { --title-over: 12px; }
 .thread-light .org-thread-box > .org-request-title:not(:last-child) { margin-bottom: 0; }
-.thread-light .org-thread-box > .org-request-title + * { margin-top: 0; }
+.thread-light .org-thread-box > .org-request-title + :is(.org-request-asked, .org-request-decision) { margin-top: 0; }
 .thread-light .is-line > .org-request-title { --title-over: 0px; display: block; padding: 0; }
 .thread-light .org-request-head { flex: 0 1 auto; max-width: 100%; line-height: 22px; }
 .thread-light .org-request-name { margin-inline-end: 6px; }

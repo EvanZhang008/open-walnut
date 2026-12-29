@@ -28,7 +28,7 @@
 /* It leaves with the last line of its words: over the rows of keys under them it named nothing he could still read (2026-12-26). A pinned
    thing stops where its own margin meets its box's end; the row after it gives the margin back, so nothing stands elsewhere. */
 .org-thread-box > .org-request-title:not(:last-child) { margin-bottom: var(--name-leaves); }
-.org-thread-box > .org-request-title + * { margin-top: calc(-1 * var(--name-leaves)); }
+.org-thread-box > .org-request-title + :is(.org-request-about, .org-request-asked, .org-request-decision) { margin-top: calc(-1 * var(--name-leaves)); }
 .org-thread-box.is-request { background-color: var(--card-bg); }
 .org-request-head { margin: 0; flex: 1; min-width: 0; font-size: var(--font-size-lg); line-height: 22px; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
 /* The word beside it comes and goes; its room does not, so the name never wraps anew. */
