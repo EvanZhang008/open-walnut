@@ -37,9 +37,10 @@ describe('the Request a decision stands in', () => {
     expect(homeOf(heads, t, decision())).toBe('m1')
     expect(runOfBox(heads, decision(), homeOf(heads, t, decision()))).toBe('m1')
   })
-  it('none asked by no message of his: a box of its own, as every decision with the switch off', () => {
+  it('none asked by no message of his: the newest before it; a box of its own with the switch off', () => {
     const own = { ...t, messages: t.messages.map((m) => ({ ...m, replies: [] })) } as OrgThread
-    expect(homeOf(requestHeads(own), own, decision())).toBeUndefined()
+    expect(homeOf(requestHeads(own), own, decision())).toBe('m2')
+    expect(homeOf(null, own, decision())).toBeUndefined()
     expect(runOfBox(heads, decision())).toBe('decision decision')
   })
   it('his words, held by its box or drawn nowhere, stand over it once; its place on the card is theirs', () => {

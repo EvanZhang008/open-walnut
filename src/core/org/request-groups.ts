@@ -154,12 +154,19 @@ export function newestRequestAt(t: { messages: ReadonlyArray<{ id: string; at: s
   return (of.filter((m) => m.at <= at).at(-1) ?? of[0])?.id;
 }
 
-/** Whether his words were typed on the first post (its ids `post`): in its box, as a Reply to one of `its` replies, or on a question kept there that no message of his holds. */
+/** The card's own words, as a box he types in names them (box-ref.ts): the store keeps them under the first post or a message of his. */
+const SUMMARY = 'description';
+/**
+ * Whether his words were typed on the first post (its ids `post`): in its box, as a Reply to one of `its` replies, or on a question kept there that no
+ * message of his holds. Typed on the card's own words (`re` SUMMARY) they are where those are kept: the reply he named, else the newest there was as he wrote.
+ */
 function onPost(msgs: readonly Msg[], post: readonly string[], its: readonly ThreadReply[]): (m: Msg) => boolean {
   const ids = new Set([...post, ...its.flatMap((r) => (r.id ? [r.id] : []))]), asks = new Set(its.flatMap((r) => (r.askId ? [r.askId] : [])));
+  const newest = (by: string): ThreadReply | undefined => [...its, ...msgs.flatMap((x) => x.replies ?? [])].filter((r) => r.at <= by).reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
   return (m) => {
-    if (m.re && !ids.has(m.re)) return false;
-    const asked = answeredAsk(m), typed = ids.has(m.re ?? '') || ids.has(m.replyTo?.id ?? '') || (!!asked && asks.has(asked));
+    const own = m.re === SUMMARY;
+    if (m.re && !own && !ids.has(m.re)) return false;
+    const asked = answeredAsk(m), typed = ids.has(m.re ?? '') || (own && !m.replyTo && its.includes(newest(m.at ?? '')!)) || ids.has(m.replyTo?.id ?? '') || (!!asked && asks.has(asked));
     // Last, for it looks through every message: most of his are typed nowhere near the post.
     return typed && !placeOf(msgs, m);
   };

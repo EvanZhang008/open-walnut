@@ -22,7 +22,7 @@ import { waitsIn } from './waits-on';
 import { withLastWordOnce, withOlderWords } from './request-older-words';
 import { withAnsweredAt } from './request-answered-at';
 import { withAnswersInPlace } from './decision-answer';
-import { withDecidedQuestions, withQuestionAtHome } from './request-decided';
+import { withAnsweredAtHome, withDecidedQuestions, withQuestionAtHome } from './request-decided';
 import { withUnreadInView } from './request-unread-in-view';
 import { withUnnamed } from './request-unnamed';
 import { readsWait } from './drawn-keys';
@@ -134,7 +134,7 @@ export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: nu
   const made = boxesAsking(stored, cardView(stored, shared, { reply: true }), shared, decides, now);
   const card = facts.everyAck ? everyBoxAck(made) : made;
   // Words that name none of his messages are on none of them: each is an item of its own (request-unnamed.ts).
-  const heads = facts.once ? requestHeads(t) : null, { boxes: own, kept, whole } = facts.once ? asStored(card, t) : { boxes: card, kept: t, whole: t };
+  const heads = facts.once ? requestHeads(t) : null, { boxes: stands, kept, whole } = facts.once ? asStored(card, t) : { boxes: card, kept: t, whole: t }, own = facts.once ? withAnsweredAtHome(stands, t) : stands;
   const homed = (b: CardBox<OrgThreadMessage>): string | undefined => homeOf(heads, t, b);
   const each = withStoredReplies(withUpdatesUnder(heads ? withOwnAnswers(own, kept, undefined, heads) : own, kept, { requests: facts.once, news: facts.once }), kept, storedAlone(!!card.decision, facts.once));
   // What asks him goes by his acts on each reply, as on the card (request-unread-in-view.ts).
