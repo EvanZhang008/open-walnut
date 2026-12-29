@@ -8,8 +8,8 @@
  */
 import fsp from 'node:fs/promises'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { inServerProcess } from '../../src/lib/server-process.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { inServerProcess } from '../../src/lib/server-process.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-store-second-copy'))
 
