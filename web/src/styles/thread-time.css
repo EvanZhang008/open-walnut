@@ -38,6 +38,8 @@
 .thread-time-item .org-request-title[data-titled], .thread-time-item:not(.is-line, [data-titled]) > .thread-time-head {
   position: sticky; top: var(--head-top); z-index: var(--over-words, 2); background: var(--item-ground); box-shadow: 0 -6px 0 var(--item-ground); clip-path: inset(-6px -16px var(--line-gone, 0px));
 }
+/* His press clears every ground in the box it greys (thread-ack-stay.css); the pinned title keeps that box's own, as in the List (thread-keys-below.css), or the words that scroll under it show through it (2026-12-29). */
+.thread-time-item:not(.thread-light) .org-thread-box[data-ack-stay-box] > .org-request-title[data-titled] { background-color: var(--ack-stay-ground) !important; box-shadow: 0 -6px 0 var(--ack-stay-ground) !important; }
 .thread-time-item [data-one-line] > .thread-time-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* It scrolls away under the pinned name: a part of a column keeps its layer though it is not pinned (2026-12-26: "Message" was drawn over that name). */
 .thread-time-item .org-request-title:not([data-titled]) { position: static; z-index: auto; }
