@@ -47,6 +47,7 @@ import { endpointWaitEnabled, endpointGaveUpWords } from './endpoint-unreachable
 export { endpointWaitEnabled, endpointGaveUpWords }
 import { AUTO_CONTINUE_SOURCE } from '../session-auto-continue.js'
 import { heldByPersonStop } from './person-stop.js'
+import { endReadsAsPersons } from './end-cause.js'
 import { isQuietTurn } from './quiet-turn.js'
 import { noteTurnAttempt, turnRetryEnded, type TurnRetrier } from './turn-run.js'
 import { eventRowId, wakeKey, wakeRowId } from './event-rows.js'
@@ -601,10 +602,11 @@ function defaultDeps(gaveUp: EndpointWaitDeps['gaveUp']): EndpointWaitDeps {
   }
 }
 
-/** A person stopped the session, its task is closed or gone, or its team was stopped (team_stop on it
+/** A person stopped the session, it was ended on purpose, its task is closed or gone, or its team was stopped (team_stop on it
  *  or any task above it, which also pauses this wake source: sessions/team-stop.ts). */
 async function defaultHoldsOff(rec: SessionRecord): Promise<string | null> {
-  if (personStopped(rec)) return 'person-stopped'
+  const ended = endedOver(rec)
+  if (ended) return ended
   if (!rec.taskId) return null
   const { taskStanding, teamStopAbove } = await import('./task-standing.js')
   const asker = { by: 'wait', sessionId: rec.claudeSessionId }
@@ -616,11 +618,16 @@ async function defaultHoldsOff(rec: SessionRecord): Promise<string | null> {
   // The leader took its time: a person's stop meanwhile counts.
   const { getSessionByClaudeId } = await import('../session-tracker.js')
   const now = await getSessionByClaudeId(rec.claudeSessionId).catch(() => null)
-  return now && personStopped(now) ? 'person-stopped' : null
+  return now ? endedOver(now) : null
 }
 
-const personStopped = (rec: SessionRecord): boolean =>
-  !!heldByPersonStop(rec) || rec.status_changed_by === 'user' || rec.status_reason === 'user_stopped' || rec.status_reason === 'user_terminated'
+/** Why no wait of Walnut's own continues `rec`: a person stopped it, or another task or Walnut ended it for good
+ *  reason (end-cause.ts), which a continue would undo. A machine's end (an idle exit, a restart) is neither, and a
+ *  completed task's holds only while the task is closed (asked below): reopened, its session goes on. */
+function endedOver(rec: SessionRecord): 'person-stopped' | 'ended-on-purpose' | null {
+  if (heldByPersonStop(rec) || endReadsAsPersons(rec)) return 'person-stopped'
+  return rec.status_reason === 'expected_teardown' && rec.endCause && rec.endCause.why !== 'task_completed' ? 'ended-on-purpose' : null
+}
 
 /** The same check for every wait that continues a session by itself (sessions/usage-limit-wait.ts too). */
 export const sessionWaitHoldsOff = defaultHoldsOff

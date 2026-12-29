@@ -9,7 +9,8 @@ import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
 import { turnEvidenceAt } from './sessions/turn-evidence.js';
-import { acpPromptOverPersonEnd, endedByPerson, endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
+import { acpPromptOverPersonEnd, endedByPerson, endedOnPurpose, endedSince, isEndedProcessEcho, isEndedStatus, type EndedPidRow, type RowAtDecision } from './sessions/ended-since.js';
+import { endStamp } from './sessions/end-cause.js';
 import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
@@ -2566,7 +2567,7 @@ export async function createSessionRecord(
     decidedOn?: RowAtDecision;
     /** The caller has just found the process of `pid` alive (a turn end's own liveness check): the
      *  pid is a live process's, never read as the echo of a machine's end that cleared it
-     *  (isEndedProcessEcho); a person's end keeps it as the echo (endedByPerson). */
+     *  (isEndedProcessEcho); a person's end keeps it as the echo (endedOnPurpose). */
     liveProcess?: boolean;
     /** Why the row starts in `initialProcessStatus` (e.g. 'awaiting_spawn' for a
      *  record seeded before its CLI process exists). */
@@ -2602,7 +2603,7 @@ export async function createSessionRecord(
         // again on the still-ended row (the runner's echo of the process it ended): neither written
         // back nor read as a new process (sessions/ended-since.ts).
         const pid = (extra?.decidedOn && endedSince(existing, extra.decidedOn))
-          || (!(extra?.liveProcess && !endedByPerson(existing)) && isEndedProcessEcho(existing, extra?.pid))
+          || (!(extra?.liveProcess && !endedOnPurpose(existing)) && isEndedProcessEcho(existing, extra?.pid))
           ? undefined : extra?.pid;
         initializeStatusVersion(existing);
         const beforeStatus = canonicalStatusProjection(existing);
@@ -2661,6 +2662,7 @@ export async function createSessionRecord(
           existing.pid = pid;
           // A live pid: a later end records afresh.
           delete (existing as EndedPidRow).endedPid;
+          delete existing.endCause;
           if (spawnConfirmed) {
             // Snapshot intake excludes reservations until the confirmed PID releases them.
             existing.status_reason = 'session_started';
@@ -2765,9 +2767,9 @@ export interface AcpPromptAcceptanceResult {
   keptPersonEnd?: boolean;
 }
 
-/** The time of the person's end `row` holds (its newest status move), or null when it is none (endedByPerson). */
+/** The time of the person's end `row` holds (its newest status move), or null when it is none (endedOnPurpose). */
 function personEndAt(row: SessionRecord): string | null {
-  return endedByPerson(row) ? row.status_history?.[0]?.timestamp ?? null : null;
+  return endedOnPurpose(row) ? row.status_history?.[0]?.timestamp ?? null : null;
 }
 
 /**
@@ -3339,12 +3341,14 @@ function applyUpdateToSession(
   const prevPid = session.pid;
   const now = new Date().toISOString();
   // A person's end over another writer's end of the same status is a move of its own: the newest move
-  // names who ended the row (sessions/ended-since.ts endedByPerson). The CLI's exit while a Stop is
+  // names who ended the row (sessions/ended-since.ts endedOnPurpose). The CLI's exit while a Stop is
   // still unanswered writes the row stopped by the system (an expected teardown), then the host's
   // confirm writes the person's Stop; with no move of its own the row read as no person's end,
   // though its reason and author said theirs.
-  const personOverOtherEnd = updates.process_status !== undefined && updates.process_status === prevStatus
-    && isEndedStatus(prevStatus) && (updates as any).status_changed_by === 'user' && !endedByPerson(session);
+  // A stop Walnut or another task asked for (its endCause) is one too: it is written only where it takes the
+  // place of the end before it (sessions/end-cause.ts endStamp).
+  const askedOverOtherEnd = updates.process_status !== undefined && updates.process_status === prevStatus && isEndedStatus(prevStatus)
+    && (updates.status_changed_by === 'user' ? !endedByPerson(session) : !!updates.endCause && !endedByPerson(session));
   // A value this patch changes moves to the end of the record, and so of its row's payload: the
   // values that change often gather at the payload's tail (session-payload-layout.ts).
   assignToTail(session, updates);
@@ -3353,18 +3357,22 @@ function applyUpdateToSession(
   if (firstTurnAt) session.firstTurnAt = firstTurnAt;
   if (speedTotals) assignToTail(session, { speedTotals });
 
-  if ((updates.process_status && updates.process_status !== prevStatus) || personOverOtherEnd) {
+  if ((updates.process_status && updates.process_status !== prevStatus) || askedOverOtherEnd) {
     const transition: StatusTransition = {
       timestamp: now,
       process_status: updates.process_status as ProcessStatus,
       reason: (updates as any).status_reason ?? 'unknown',
       changed_by: (updates as any).status_changed_by ?? 'unknown',
       message: (updates as any).errorMessage ?? null,
+      ...(updates.endCause ? { endCause: updates.endCause } : {}),
     };
     assignToTail(session, { status_history: [transition, ...(session.status_history ?? [])].slice(0, MAX_STATUS_HISTORY) });
     // The history keeps ten moves; a count of errors outlives it (usage/engine-compare.ts reads it).
-    if (updates.process_status === 'error' && !personOverOtherEnd) assignToTail(session, { errorCount: (session.errorCount ?? 0) + 1 });
+    if (updates.process_status === 'error' && !askedOverOtherEnd) assignToTail(session, { errorCount: (session.errorCount ?? 0) + 1 });
   }
+
+  // The cause goes with the end it is of: a session that moved on, or whose end was stamped anew, has none.
+  if (!updates.endCause && (updates.status_reason !== undefined || session.process_status !== prevStatus)) delete session.endCause;
 
   // Terminal-state PID clear. Prevents stale PID orphan kills when OS recycles PIDs.
   const livePidSupplied = session.process_status === 'error' && updates.pid != null && updates.pid === session.pid;
@@ -4245,7 +4253,8 @@ export async function completeTaskSessions(
   // complete task): a session its host judges is asked to stop at its turn's end, never mid-turn.
   // That holds an idle session with background work too, up to the turn-end wait's limit (24 h,
   // SELF_COMPLETE_STOP_MAX_MS), where such a pass used to stop it at once.
-  opts?: { actorSid?: string; gentle?: boolean },
+  // `why`: the task is being deleted, not completed: its sessions' records say so (end-cause.ts).
+  opts?: { actorSid?: string; gentle?: boolean; why?: 'task_deleted' },
 ): Promise<number> {
   const writeCall = sessionWriteCall('tracker.complete-task-sessions');
   if (!sessionIds.length) return 0;
@@ -4341,7 +4350,7 @@ export async function completeTaskSessions(
           // pass that did not just decide the completion finds live.
           const midTurnActor = !!opts?.actorSid && (sid === opts.actorSid || session.acpRuntimeId === opts.actorSid) && session.process_status === 'running';
           const when = midTurnActor || opts?.gentle ? 'turn_end' : 'now';
-          hostStops.push({ sid, host: session.host!, when });
+          hostStops.push({ sid, host: session.host!, when, ...(opts?.why ? { why: opts.why } : {}) });
           if (when === 'now') updated++;
           continue;
         }
@@ -4409,8 +4418,14 @@ export async function completeTaskSessions(
         // intentional-teardown reason and keeps the label 'stopped' (2026-08-23:
         // compare-task session showed red Error after finishing its work and
         // completing its task).
-        session.status_reason = 'expected_teardown';
-        session.status_changed_by = 'system';
+        const stamp = endStamp(session, { by: 'walnut', why: opts?.why ?? 'task_completed' });
+        if (stamp.status_reason) {
+          Object.assign(session, stamp);
+          // A move of its own, as applyUpdateToSession writes one: what the CLI or worker still reports as it
+          // ends (its cut turn's 'idle') then keeps this end (sessions/ended-since.ts endedOnPurpose).
+          const move: StatusTransition = { timestamp: now, process_status: 'stopped', reason: stamp.status_reason, changed_by: 'system', message: null, endCause: stamp.endCause };
+          session.status_history = [move, ...(session.status_history ?? [])].slice(0, MAX_STATUS_HISTORY);
+        }
         if (session.pid != null) {
           log.session.info('clearing stale PID on task completion', { sessionId: sid, pid: session.pid });
           // Kept as applyUpdateToSession keeps it: a later persist of it is the ended process's echo.

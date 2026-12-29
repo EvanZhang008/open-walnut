@@ -34,6 +34,7 @@ import { bus, EventNames } from '../event-bus.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { heldByPersonStop } from '../sessions/person-stop.js';
+import { stopWasAsked } from '../sessions/end-cause.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { handedClock, OVERDUE_SHOW_MS, REPLY_DUE_MS, sharedAnswers, snoozedNow, type ThreadOverdue } from './thread-view.js';
 import { cutEnd } from '../text-cut.js';
@@ -60,12 +61,13 @@ export const MAX_PER_NOTE = 8;
 /** A note that did not go in (a failed send, a restart before it) is tried again after this. */
 export const RETRY_MS = 10 * 60_000;
 
-/** The user stopped the node's session himself: it is not woken (his view still says the thread is overdue). */
-export function personStopped(s: { claudeSessionId?: string; process_status?: string; status_reason?: string; status_changed_by?: string; personStop?: SessionRecord['personStop'] }): boolean {
+/** The user stopped the node's session, or another task did: it is not woken (the user's view still says the
+ *  thread is overdue). One Walnut ended for a reason of its own (a switch that failed) is woken as any is. */
+export function personStopped(s: { claudeSessionId?: string; process_status?: string; status_reason?: string; status_changed_by?: string; endCause?: SessionRecord['endCause']; personStop?: SessionRecord['personStop'] }): boolean {
   // A Stop of the turn alone leaves the process idle; it is the same word (sessions/person-stop.ts).
   if (heldByPersonStop({ claudeSessionId: s.claudeSessionId ?? '', personStop: s.personStop })) return true;
   if (s.process_status === 'running') return false;
-  return s.status_changed_by === 'user' || s.status_reason === 'user_stopped' || s.status_reason === 'user_terminated';
+  return stopWasAsked(s);
 }
 
 /** `named`: his messages the line is about; `told`: those with the ones told before, for the mark. */

@@ -539,7 +539,7 @@ export async function executeCompactSession(
     log.web.info('execute-compact: stopping session process before injection', { planSessionId: actualPlanSessionId });
     const { sessionRunner } = await import('../../providers/claude-code-session.js');
     const liveSession = sessionRunner.findByClaudeId(actualPlanSessionId);
-    if (liveSession) await liveSession.stopProcess();
+    if (liveSession) await liveSession.stopProcess({ by: 'walnut', why: 'history_rewritten' });
   }
 
   // Inject compact boundary + plan summary into the JSONL.

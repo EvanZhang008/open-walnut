@@ -281,7 +281,7 @@ describe('a person\'s Stop through terminate (sessions/session-lifecycle.ts term
       const runner = sessionRunner as unknown as { acpSessions: Map<string, unknown> }
       runner.acpSessions.set(t.sessionId, t.acp)
       try {
-        expect(await terminateSession(t.sessionId)).toMatchObject({ status: 'terminated' })
+        expect(await terminateSession(t.sessionId, { by: 'human', why: 'asked' })).toMatchObject({ status: 'terminated' })
         const row = await getSessionByClaudeId(t.sessionId)
         expect(row).toMatchObject({ process_status: 'stopped', status_changed_by: 'user' })
         expect(endedByPerson(row!)).toBe(true)
@@ -298,13 +298,13 @@ describe('a person\'s Stop through terminate (sessions/session-lifecycle.ts term
     const runner = sessionRunner as unknown as { acpSessions: Map<string, unknown> }
     runner.acpSessions.set(s.sessionId, s.acp)
     try {
-      expect(await terminateSession(s.sessionId)).toMatchObject({ status: 'terminated' })
+      expect(await terminateSession(s.sessionId, { by: 'human', why: 'asked' })).toMatchObject({ status: 'terminated' })
       const first = await getSessionByClaudeId(s.sessionId)
       expect(endedByPerson(first!)).toBe(true)
       // The second click, in a later millisecond than the first Stop's move (a tie would hide a newer stamp).
       const firstMove = Date.parse(first!.status_history![0]!.timestamp)
       await vi.waitFor(() => { expect(Date.now()).toBeGreaterThan(firstMove) })
-      expect(await terminateSession(s.sessionId)).toMatchObject({ status: 'terminated' })
+      expect(await terminateSession(s.sessionId, { by: 'human', why: 'asked' })).toMatchObject({ status: 'terminated' })
       const again = await getSessionByClaudeId(s.sessionId)
       // The turn the worker had taken before the Stops: its accept read now keeps the person's end.
       const commandId = 'acp-prompt:qm-stopped-twice'

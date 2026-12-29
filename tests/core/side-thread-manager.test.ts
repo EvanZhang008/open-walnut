@@ -197,7 +197,7 @@ describe('standby prewarm', () => {
     await settle()
 
     expect(mocks.markExpectedTeardown).toHaveBeenCalledWith(sid, 'side_thread_standby_ttl')
-    expect(mocks.terminateSession).toHaveBeenCalledWith(sid, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(sid, { force: true, by: 'walnut', why: 'side_thread_ended' })
     const record = await getSessionByClaudeId(sid!)
     expect(record?.archived).toBe(true)
     expect(record?.archive_reason).toBe('side_thread_standby_ttl')
@@ -215,7 +215,7 @@ describe('standby prewarm', () => {
     expect(started).toHaveLength(2)
     // The stale standby's retire is fire-and-forget (out of the ask path).
     await settle()
-    expect(mocks.terminateSession).toHaveBeenCalledWith(stale, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(stale, { force: true, by: 'walnut', why: 'side_thread_ended' })
     expect((await getSessionByClaudeId(stale!))?.archived).toBe(true)
   })
 })
@@ -319,7 +319,7 @@ describe('a parent another server judges', () => {
       expect(started).toHaveLength(2)
       expect(started[1]!.lane).toBe(`side:${HOSTED}:${thread.id}`)
       expect(started[1]!.message).toContain('why hasPipe?')
-      expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+      expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true, by: 'walnut', why: 'side_thread_ended' })
       // Nothing of the rename was written here: the row is not this question's.
       expect((await getSessionByClaudeId(standby))?.lane).toBe(STANDBY_LANE)
     })
@@ -359,7 +359,7 @@ describe('a parent another server judges', () => {
       await vi.advanceTimersByTimeAsync(120_000)
       await settle()
       expect(mocks.terminateSession).toHaveBeenCalledTimes(1)
-      expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+      expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true, by: 'walnut', why: 'side_thread_ended' })
       // Not archived: every reaper skips an archived row, and its CLI may still run there.
       expect((await getSessionByClaudeId(standby))?.archived).toBeFalsy()
 
@@ -446,7 +446,7 @@ describe('a parent another server judges', () => {
     expect(started).toHaveLength(2)
     expect(started[1]!.lane).toBe(`side:${HOSTED}:${thread.id}`)
     expect(mocks.terminateSession).toHaveBeenCalledTimes(1)
-    expect(mocks.terminateSession).toHaveBeenCalledWith(leftover, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(leftover, { force: true, by: 'walnut', why: 'side_thread_ended' })
     expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBeFalsy()
   })
 
@@ -512,7 +512,7 @@ describe('warmStandby (retired warm-up endpoint)', () => {
     // The standby keeps its plain 2-minute TTL — nothing extended it.
     await vi.advanceTimersByTimeAsync(120_000)
     await settle()
-    expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true, by: 'walnut', why: 'side_thread_ended' })
   })
 
   it('answers the same with no standby at all', async () => {
@@ -715,7 +715,7 @@ describe('createThread', () => {
     expect(started).toHaveLength(2)
     expect(started[1]!.mode).toBe('default')
     await settle()
-    expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(standby, { force: true, by: 'walnut', why: 'side_thread_ended' })
   })
 
   it('still consumes the standby when the parent\'s mode is the one it was forked in', async () => {
@@ -902,7 +902,7 @@ describe('createThread', () => {
 
     // Oldest one evicted — and only its PROCESS: the record stays resumable.
     expect(mocks.terminateSession).toHaveBeenCalledTimes(1)
-    expect(mocks.terminateSession).toHaveBeenCalledWith(ids[0], { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(ids[0], { force: true, by: 'walnut', why: 'side_thread_ended' })
     expect(mocks.markExpectedTeardown).toHaveBeenCalledWith(ids[0], 'side_thread_live_cap')
     expect((await getSessionByClaudeId(ids[0]!))?.archived).toBeFalsy()
   })
@@ -1010,7 +1010,7 @@ describe('retire + list', () => {
     await settle()
     await sideThreadManager.retireThread(PARENT, thread.id)
 
-    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true, by: 'walnut', why: 'side_thread_ended' })
     expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBe(true)
     expect(await listSideQuestions(PARENT)).toHaveLength(0)
   })
@@ -1028,7 +1028,7 @@ describe('retire + list', () => {
     const { archivedAt } = await sideThreadManager.archiveThread(PARENT, thread.id)
 
     expect(archivedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
-    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true, by: 'walnut', why: 'side_thread_ended' })
     const entries = await listSideQuestions(PARENT)
     expect(entries).toHaveLength(1)
     expect(entries[0]!.archivedAt).toBe(archivedAt)
@@ -1196,7 +1196,7 @@ describe('sweeps', () => {
     sideThreadManager.start()
     await settle()
 
-    expect(mocks.terminateSession).toHaveBeenCalledWith(orphan, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(orphan, { force: true, by: 'walnut', why: 'side_thread_ended' })
     // The archive is a real store write after the terminate: on a slow runner it
     // lands after settle()'s microtask rounds, so wait for the record itself.
     await vi.waitFor(async () => {
@@ -1216,7 +1216,7 @@ describe('sweeps', () => {
     await settle()
 
     expect(mocks.markExpectedTeardown).toHaveBeenCalledWith(thread.threadSessionId, 'side_thread_idle')
-    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true })
+    expect(mocks.terminateSession).toHaveBeenCalledWith(thread.threadSessionId, { force: true, by: 'walnut', why: 'side_thread_ended' })
     expect((await getSessionByClaudeId(thread.threadSessionId))?.archived).toBeFalsy()
   })
 })

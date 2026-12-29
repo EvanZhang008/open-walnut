@@ -178,7 +178,7 @@ describe('an ephemeral server and a daemon without owner-home-v1: no path sends 
   it('a person\'s stop fails with a reason instead of being sent, and holds nothing', async () => {
     const conn = fakeConn(OLD_DAEMON)
     const { coordinator, saved } = coordinatorOn(conn)
-    const request = await coordinator.request('sid-user')
+    const request = await coordinator.request('sid-user', { by: 'human', why: 'asked' })
     expect(conn.calls).toEqual([])
     expect(request.state).toBe('failed')
     expect(saved.at(-1)).toMatchObject({ state: 'failed', refused: true, error: expect.stringContaining(STOP_NOT_SENT_NO_OWNERSHIP_CHECK) })
@@ -197,7 +197,7 @@ describe('an ephemeral server and a daemon without owner-home-v1: no path sends 
   it('with owner-home-v1 every path sends a strict, named stop', async () => {
     const conn = fakeConn(CHECKING_DAEMON)
     await stopThroughOwner({ claudeSessionId: 'sid-a' }, 'idle', 'test', { connection: async () => conn })
-    await coordinatorOn(conn).coordinator.request('sid-user')
+    await coordinatorOn(conn).coordinator.request('sid-user', { by: 'human', why: 'asked' })
     const mgr = managerOn(conn, 'sid-m')
     await mgr.stop('user')
     mgr.kill('idle')
@@ -214,7 +214,7 @@ describe('a production server', () => {
     const refusing = fakeConn(CHECKING_DAEMON, { ok: true, stopped: false, reason: 'not_owned', detail: 'other_walnut' })
     expect(await stopThroughOwner({ claudeSessionId: 'sid-a' }, 'maintenance', 'task_completed', { connection: async () => refusing })).toBe('refused')
     const { coordinator, saved } = coordinatorOn(refusing)
-    await coordinator.request('sid-user')
+    await coordinator.request('sid-user', { by: 'human', why: 'asked' })
     expect(saved.at(-1)).toMatchObject({ state: 'failed', refused: true, error: expect.stringContaining('Not stopped: the host\'s Walnut server records this session as started by another Walnut') })
     await expect(managerOn(refusing).stop('user')).rejects.toThrow('started by another Walnut')
     for (const call of refusing.calls) {
@@ -226,7 +226,7 @@ describe('a production server', () => {
   it('sends today\'s unlabelled stop to an older daemon', async () => {
     const conn = fakeConn(OLD_DAEMON)
     await stopThroughOwner({ claudeSessionId: 'sid-a' }, 'idle', 'test', { connection: async () => conn })
-    await coordinatorOn(conn).coordinator.request('sid-user')
+    await coordinatorOn(conn).coordinator.request('sid-user', { by: 'human', why: 'asked' })
     await managerOn(conn, 'sid-m').stop('maintenance')
     expect(conn.calls.map((c) => c.args)).toEqual([
       { sid: 'sid-a', reason: 'idle' },

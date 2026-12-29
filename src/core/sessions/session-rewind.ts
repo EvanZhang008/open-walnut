@@ -705,7 +705,7 @@ async function rewindNow(
   // ── 2. Stop the branch being abandoned ──
   try {
     const { terminateSession } = await import('./session-lifecycle.js');
-    await terminateSession(sessionId, { force: true });
+    await terminateSession(sessionId, { force: true, by: 'walnut', why: 'session_replaced' });
   } catch (err) {
     // Already dead / never spawned / cron-owner refusal with force — none of
     // these should block the rewind.

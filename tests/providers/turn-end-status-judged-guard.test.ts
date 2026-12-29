@@ -5,7 +5,7 @@
  * stopped. The CLI or worker they stopped can still read lines it already had (a turn's end, a withheld
  * turn end, a late mid-turn line, a new turn's init, an ACP turn end) before it ends,
  * and each of those used to write 'idle' or 'running' over the stop: a row left live for a process
- * about to end (src/core/sessions/ended-since.ts endedByPerson). The session's status commit
+ * about to end (src/core/sessions/ended-since.ts endedOnPurpose). The session's status commit
  * (emitStatusChanged) judges every write by default; only new work opts out (a delivery the CLI took,
  * a start decided on the row it read).
  *
@@ -14,7 +14,7 @@
  *   (ClaudeCodeSession) and the runner writes a turn's end (SessionRunner):
  *   - emitStatusChanged writes its patch as it is only for a delivery, judges every other write
  *     through keepPersonEnd, and every conditional write in it is judged (keepPersonEnd, endedSince,
- *     or a predicate that reads endedByPerson); its three judgements (the default arrow, the decidedOn
+ *     or a predicate that reads endedOnPurpose); its three judgements (the default arrow, the decidedOn
  *     condition, the merge path's person's-end line) read word for word as they do today;
  *   - keepPersonEnd keeps its one rule and its list of the fields a person's end keeps;
  *   - the process exit (handleRemoteProcessExit: an expected teardown, a daemon-reported exit, an exit
@@ -63,7 +63,7 @@
  * - whether an 'end' is judged against a person's end: kind 'end' says only that the literal is
  *   stopped or error and that its function writes through a conditional write with no plain one;
  *   the predicate it passes is not read;
- * - a write that names no process_status but moves last_status_change over a person's end (endedByPerson
+ * - a write that names no process_status but moves last_status_change over a person's end (endedOnPurpose
  *   then reads false with no status write at all): only process_status is keyed on;
  * - for the conditional writes' rule: a getter or setter a property read or write runs, a constructor
  *   (`new X()`), `super`'s methods, a global's method called on another value (`.call`, `.apply`), a
@@ -96,7 +96,7 @@ const OPT_OUTS = new Map<string, { count: number; reason: string }>([
 ])
 
 /** The fields a person's end keeps (keepPersonEnd): its status, and who and why and when. */
-const PERSON_END_KEEPS = ['activity', 'errorKind', 'errorMessage', 'last_status_change', 'pid', 'process_status', 'status_changed_by', 'status_reason']
+const PERSON_END_KEEPS = ['activity', 'endCause', 'errorKind', 'errorMessage', 'last_status_change', 'pid', 'process_status', 'status_changed_by', 'status_reason']
 
 type Kind = 'judged' | 'end' | 'reviewed'
 /** Writes of process_status (object literals, assignments), by file and the function that builds them. */
@@ -326,11 +326,11 @@ describe('a session\'s status writes judge a row a person ended', () => {
       while (!ts.isIfStatement(n)) n = n.parent
       return squash((n as ts.IfStatement).expression)
     })
-    expect(decided).toEqual(['!endedSince(row,decidedOn)&&!(opts?.personEndHolds&&endedByPerson(row))'])
+    expect(decided).toEqual(['!endedSince(row,decidedOn)&&!(opts?.personEndHolds&&endedOnPurpose(row))'])
     // The merge path after the runner's write: a person's end drops every field it keeps.
     const merges: string[] = []
-    walk(emit, (n) => { if (ts.isIfStatement(n) && squash(n.expression) === 'endedByPerson(current)') merges.push(squash(n)) })
-    expect(merges).toEqual(['if(endedByPerson(current))for(constkeyofPERSON_END_KEEPS)deleteleft[key]'])
+    walk(emit, (n) => { if (ts.isIfStatement(n) && squash(n.expression) === 'endedOnPurpose(current)') merges.push(squash(n)) })
+    expect(merges).toEqual(['if(endedOnPurpose(current))for(constkeyofPERSON_END_KEEPS)deleteleft[key]'])
   })
 
   it('every conditional write in the status commit is judged by the row', () => {
@@ -342,8 +342,8 @@ describe('a session\'s status writes judge a row a person ended', () => {
       const updates = fnOf(emit, updatesArg)
       const predicate = fnOf(emit, predicateArg)
       // The updates judge the row they are built on, or the predicate reads a person's end on it.
-      const judgedUpdates = !!updates && (calls(updates, 'keepPersonEnd').length > 0 || calls(updates, 'endedSince').length > 0 || mentions(updates, ['endedByPerson']))
-      const judgedPredicate = !!predicate && mentions(predicate, ['endedByPerson'])
+      const judgedUpdates = !!updates && (calls(updates, 'keepPersonEnd').length > 0 || calls(updates, 'endedSince').length > 0 || mentions(updates, ['endedOnPurpose']))
+      const judgedPredicate = !!predicate && mentions(predicate, ['endedOnPurpose'])
       expect(judgedUpdates || judgedPredicate, `line ${line(call)}: a conditional write in emitStatusChanged that judges no row`).toBe(true)
       // A section may run again (the session writer's conflict): its updates and predicate change
       // nothing but what they declare, so a second pass judges the whole patch on the row it finds.
@@ -357,7 +357,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
     const keep = functionNamed('keepPersonEnd')
     const ifs: ts.IfStatement[] = []
     walk(keep, (n) => { if (ts.isIfStatement(n)) ifs.push(n) })
-    expect(ifs.map((s) => [squash(s.expression), squash(s.thenStatement)])).toEqual([['!endedByPerson(row)', 'returnpatch']])
+    expect(ifs.map((s) => [squash(s.expression), squash(s.thenStatement)])).toEqual([['!endedOnPurpose(row)', 'returnpatch']])
     const returns: string[] = []
     walk(keep, (n) => { if (ts.isReturnStatement(n)) returns.push(squash(n)) })
     expect(returns).toEqual(['returnpatch', 'returnrest'])
@@ -404,7 +404,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
     // The one judgment: a person's end, made at or after the exiting process was spawned.
     const judge: string[] = []
     walk(functionNamed('personEndOutlives'), (n) => { if (ts.isReturnStatement(n)) judge.push(squash(n)) })
-    expect(judge).toEqual(['returnendedByPerson(row)&&exiting.spawnedAtMs<=Date.parse(row.status_history![0]!.timestamp)'])
+    expect(judge).toEqual(['returnendedOnPurpose(row)&&exiting.spawnedAtMs<=Date.parse(row.status_history![0]!.timestamp)'])
     // The process it reads is read before the exit forgets it.
     expect(squash(exit).includes('constexiting:ExitingProcess={spawnedAtMs:this._spawnedAtMs,pid:this.pid,lost:code===-1}')).toBe(true)
   })
@@ -465,7 +465,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
       while (!isFn(fn)) fn = fn.parent
       return fn
     })
-    expect(judged.some((fn) => mentions(fn, ['personEndHolds']) && mentions(fn, ['endedByPerson'])), 'the decidedOn write judges a person\'s end when asked').toBe(true)
+    expect(judged.some((fn) => mentions(fn, ['personEndHolds']) && mentions(fn, ['endedOnPurpose'])), 'the decidedOn write judges a person\'s end when asked').toBe(true)
   })
 
   it('every process_status write is judged by the row, an end, or reviewed', () => {
@@ -496,7 +496,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
         if (kind === 'judged') {
           // Judged inside the write: the conditional write, and the person's end read on its row.
           expect(at.fn && calls(at.fn, 'updateSessionRecordConditionally').length > 0, `${site} line ${at.line}: a conditional write`).toBe(true)
-          expect(at.fn && mentions(at.fn, ['endedByPerson', 'keepPersonEnd', 'exitWriteOn']), `${site} line ${at.line}: judges a person's end`).toBe(true)
+          expect(at.fn && mentions(at.fn, ['endedOnPurpose', 'keepPersonEnd', 'exitWriteOn']), `${site} line ${at.line}: judges a person's end`).toBe(true)
           // No plain write beside it but the listed ones (one reusing the judged patch would pass the above).
           expect(at.fn ? calls(at.fn, 'updateSessionRecord').length : -1, `${site}: plain updateSessionRecord calls`).toBe(JUDGED_PLAIN.get(site))
         } else if (kind === 'end') {
@@ -584,7 +584,7 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  98: a turn of an ACP engine a restart cut is written stopped, patch and predicate (sessions/cut-acp-turns.ts).
  *  100: his inputs are stamped, and taken back, each with a patch and a predicate read, one site each in JUDGED_CLEAN
  *  (sessions/person-input-stamp.ts). */
-const CHECKED = 100 + JUDGED_CLEAN.size
+const CHECKED = 104 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

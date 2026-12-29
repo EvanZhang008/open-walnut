@@ -1048,11 +1048,11 @@ export async function parentHearsNothing(target: import('../types.js').SessionRe
   const { isLiveSessionStatus } = await import('../routines/session-target.js')
   if (target.archived) return 'its session is archived'
   // Stopped by a person, its task closed or gone, its team stopped: it stays as it is (the same
-  // check every wait that continues a session by itself makes). Stopped by Walnut (its idle exit,
-  // a restart, the live limit): the notice resumes it, as a message to it would.
+  // check every wait that continues a session by itself makes), and so is one ended on purpose (end-cause.ts).
+  // Stopped by the machine or by Walnut's limits (its idle exit, a restart, the live limit): the notice resumes it, as a message to it would.
   if (!isLiveSessionStatus(target.process_status)) {
     const { sessionWaitHoldsOff } = await import('../sessions/endpoint-wait.js')
-    const held = PERSON_STOPS.has(String(target.status_reason ?? '')) ? 'person-stopped' : await sessionWaitHoldsOff(target)
+    const held = await sessionWaitHoldsOff(target)
     if (held) return `its session stays stopped (${held})`
   }
   if (target.taskId) {
@@ -1062,9 +1062,6 @@ export async function parentHearsNothing(target: import('../types.js').SessionRe
   }
   return null
 }
-
-/** A stop that was a person's own: their session is never resumed by a subagent's end. */
-const PERSON_STOPS = new Set(['user_stopped', 'user_terminated'])
 
 /**
  * The caller's session now: its record by id, or, when that id is gone (a resume that came back

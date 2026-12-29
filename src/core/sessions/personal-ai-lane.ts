@@ -113,7 +113,7 @@ export async function archiveLaneForConversation(
 
     try {
       const { terminateSession } = await import('./session-lifecycle.js');
-      await terminateSession(sessionId, { force: true });
+      await terminateSession(sessionId, { force: true, by: 'walnut', why: 'chat_cleared' });
     } catch (err) {
       log.session.warn('Personal AI lane: stopping the CLI failed; archiving anyway', {
         lane, sessionId, error: err instanceof Error ? err.message : String(err),

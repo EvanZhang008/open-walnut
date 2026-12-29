@@ -2013,7 +2013,7 @@ tasksRouter.delete('/:id', async (req: Request, res: Response, next: NextFunctio
         // Force mode: stop sessions and retry
         const { completeTaskSessions } = await import('../../core/session-tracker.js')
         const { clearSessionSlot, clearSession } = await import('../../core/task-manager.js')
-        await completeTaskSessions(err.activeSessionIds)
+        await completeTaskSessions(err.activeSessionIds, { why: 'task_deleted' })
         // Release every slot deleteTask guards: plan/exec AND the primary
         // session_id, or the retry below throws the same ActiveSessionError.
         for (const sid of err.activeSessionIds) {

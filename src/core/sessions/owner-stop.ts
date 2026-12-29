@@ -165,7 +165,7 @@ async function stopOnJudgingHost(sid: string, reason: OwnerStopReason, why: stri
   }
   try {
     const { terminateOnHost } = await import('./host-judged-controls.js')
-    const res = await terminateOnHost(sid, { force: true, by: why })
+    const res = await terminateOnHost(sid, { force: true, by: 'walnut', why: why === 'task_completed' ? why : 'unknown' })
     return res?.status === 'terminated' ? 'stopped' : 'unknown'
   } catch (err) {
     log.session.warn('owner stop: its host did not take the stop of a session it runs', { sessionId: sid, why, error: err instanceof Error ? err.message : String(err) })

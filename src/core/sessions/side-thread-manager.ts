@@ -851,7 +851,7 @@ class SideThreadManager {
       // Bounded: the kill can be a daemon RPC over SSH (30s command timeout) and
       // every caller here is best-effort — a wedged host must not pin a route or
       // a sweep. The RPC keeps running past the deadline; only the wait ends.
-      const kill = terminateSession(sessionId, { force: true });
+      const kill = terminateSession(sessionId, { force: true, by: 'walnut', why: 'side_thread_ended' });
       // A post-deadline rejection must not become an unhandledRejection.
       kill.catch((err) => log.session.warn('side thread: terminate failed (late)', {
         sessionId, reason, error: err instanceof Error ? err.message : String(err),

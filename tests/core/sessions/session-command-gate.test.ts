@@ -171,7 +171,7 @@ describe('controls go to the host\'s service', () => {
     const link = countingLink()
     m.hostAnswer = { status: 'terminated', sessionId: JUDGED }
     expect(await stopThroughOwner(row(JUDGED), 'maintenance', 'task_completed', { connection: async () => link.conn as never })).toBe('stopped')
-    expect(m.hostCalls).toEqual([{ sid: JUDGED, member: 'terminateSession', args: [{ force: true, by: 'task_completed' }] }])
+    expect(m.hostCalls).toEqual([{ sid: JUDGED, member: 'terminateSession', args: [{ force: true, by: 'walnut', why: 'task_completed' }] }])
     expect(await stopAcpThroughOwner({ ...row(JUDGED), acpRuntimeId: 'acp-9' }, 'task_completed', { connection: async () => link.conn as never })).toBe('stopped')
     expect(link.sent).toEqual([])
   })

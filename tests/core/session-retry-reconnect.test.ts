@@ -380,7 +380,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
       }
       return rename(from, to)
     })
-    await session.stopProcess()
+    await session.stopProcess({ by: 'human', why: 'asked' })
     await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.process_status).toBe('stopped'))
     expect(failures).toBe(1)
     expect(await getQueue(SID)).toEqual(batch)
@@ -565,7 +565,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
       return rename(from, to)
     })
     try {
-      const stopping = session.stopProcess()
+      const stopping = session.stopProcess({ by: 'human', why: 'asked' })
       if (timing === 'while its queue write is held') {
         await started
         inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: uuid, state: 'completed' }))
@@ -601,7 +601,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     vi.spyOn(sessionRunner, 'findSessionByClaudeId').mockImplementation((sid) => sid === SID ? session : undefined)
     const cap = captureLaunchEvents()
     try {
-      await session.stopProcess()
+      await session.stopProcess({ by: 'human', why: 'asked' })
       expect((await readQueueFileFresh()).queues[SID]?.map((r) => [r.id, r.status, r.lineUuid])).toEqual([[row.id, 'parked', uuid]])
       expect(await retrySession(SID)).toMatchObject({ status: 'resuming', sessionId: SID, restoredMessages: 1 })
       expect((await getQueue(SID)).map((r) => [r.id, r.status, r.lineUuid])).toEqual([[row.id, 'pending', uuid]])
@@ -633,7 +633,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     bus.subscribe('web-ui', (e) => { if (e.name === EventNames.SESSION_QUEUED_CANCELLED) cancelled.push([...((e.data as { messageIds: string[] }).messageIds)]) })
     const cap = captureLaunchEvents()
     try {
-      const stopping = session.stopProcess()
+      const stopping = session.stopProcess({ by: 'human', why: 'asked' })
       await stopRequested
       inner.handleQuietProcessExit()
       await session.lineReclaimSettled()
@@ -667,7 +667,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     awaitLine(SID, uuid, batch)
     const cancelled: unknown[] = []
     bus.subscribe('web-ui', (e) => { if (e.name === EventNames.SESSION_QUEUED_CANCELLED) cancelled.push(e.data) })
-    const stopping = session.stopProcess()
+    const stopping = session.stopProcess({ by: 'human', why: 'asked' })
     const outcome = expect(stopping).rejects.toThrow('stop refused')
     await requested
     inner.handleQuietProcessExit()
@@ -743,7 +743,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     Object.assign(session, { claudeSessionId: SID, _processStatus: 'running', _active: true, _sawCommandLifecycle: true,
       _transport: { judgesAnswers: true, fileSize: 0, stopTail: vi.fn(), interrupt: async () => { entered(); await ack; throw new Error('stop refused') } } })
     awaitLine(SID, uuid, batch)
-    const stopping = session.stopProcess()
+    const stopping = session.stopProcess({ by: 'human', why: 'asked' })
     const outcome = expect(stopping).rejects.toThrow('stop refused')
     await requested
     inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: uuid, state: 'started' }))
@@ -1900,7 +1900,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       try {
         const running = cold.run()
         await vi.waitFor(() => expect(cold.prompt).toHaveBeenCalledOnce())
-        const stop = await sessionStops.request(SID)
+        const stop = await sessionStops.request(SID, { by: 'human', why: 'asked' })
         expect(stop.state).toBe('confirmed')
         writes.state.failing = true
         cold.release()
@@ -1932,7 +1932,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
         const running = cold.run()
         await vi.waitFor(() => expect(cold.prompt).toHaveBeenCalledOnce())
         writes.state.failing = true
-        await expect(sessionStops.request(SID)).rejects.toThrow('injected queue write failure')
+        await expect(sessionStops.request(SID, { by: 'human', why: 'asked' })).rejects.toThrow('injected queue write failure')
         expect((await getSessionByClaudeId(SID))!.stopRequest?.state).toBe('pending')
         cold.release()
         await running
@@ -1965,7 +1965,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       try {
         const running = cold.run()
         await vi.waitFor(() => expect(cold.prompt).toHaveBeenCalledOnce())
-        expect((await sessionStops.request(SID)).state).toBe('confirmed')
+        expect((await sessionStops.request(SID, { by: 'human', why: 'asked' })).state).toBe('confirmed')
         cold.release()
         await running
         expect(cold.send).not.toHaveBeenCalled()

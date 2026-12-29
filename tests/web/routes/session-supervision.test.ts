@@ -155,7 +155,7 @@ describe('session supervision API with real stop persistence', () => {
     try {
       await entered
       connection.connected = false
-      await sessionStops.request(SID)
+      await sessionStops.request(SID, { by: 'human', why: 'asked' })
     } finally { release({ ok: true, cronSupervision: null }) }
     const response = await reading
     expect(response.status).toBe(200)
@@ -208,7 +208,7 @@ describe('session supervision API with real stop persistence', () => {
       const { connection, send } = daemon()
       await request(app()).get(`/api/sessions/${SID}/supervision`)
       connection.connected = false
-      await sessionStops.request(SID)
+      await sessionStops.request(SID, { by: 'human', why: 'asked' })
       connection.connected = true
       send.mockRejectedValueOnce(timeout())
       const response = await request(app()).get(`/api/sessions/${SID}/supervision`)

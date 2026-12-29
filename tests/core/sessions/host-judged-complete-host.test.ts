@@ -209,7 +209,7 @@ describe('a host stops its own completed session', () => {
     expect(stops, 'the turn that completed the task goes on').toEqual([])
 
     await turnEnds(sid)
-    await vi.waitFor(() => expect(stops).toEqual([{ sid, force: true, by: 'task_completed' }]), { timeout: 5_000 })
+    await vi.waitFor(() => expect(stops).toEqual([{ sid, force: true, by: 'walnut', why: 'task_completed' }]), { timeout: 5_000 })
     await vi.waitFor(async () => expect((await tracker.getSessionByClaudeId(sid))?.taskCompleteStop).toBeUndefined())
     expect(_pendingSelfCompleteStopsForTest()).toEqual([])
     // The leader asks again after its own restart: the session is stopped, nothing more happens.

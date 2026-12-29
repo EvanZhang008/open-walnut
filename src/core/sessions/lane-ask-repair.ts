@@ -55,7 +55,7 @@ export async function deleteAskTask(taskId: string): Promise<void> {
   } catch (err) {
     if (!(err instanceof tm.ActiveSessionError)) throw err;
     const { completeTaskSessions } = await import('../session-tracker.js');
-    await completeTaskSessions(err.activeSessionIds);
+    await completeTaskSessions(err.activeSessionIds, { why: 'task_deleted' });
     for (const sid of err.activeSessionIds) {
       await tm.clearSessionSlot(taskId, sid).catch(() => {});
       await tm.clearSession(taskId, sid).catch(() => {});

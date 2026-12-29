@@ -40,7 +40,7 @@ import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/wal
 import { frameStartData } from '../core/sessions/send-frame.js'
 import { inputsTakenBack, personInputStamp } from '../core/sessions/person-input-stamp.js'
 import { turnEvidenceAt } from '../core/sessions/turn-evidence.js'
-import { endedByPerson, endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
+import { endedOnPurpose, endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
 import { hostJudgedSession, installHostJudgedRouting, recoversCancelled, routeHostJudgedEvent, startGoesToHost, startOnJudgingHost } from './host-judged-runner.js'
@@ -266,7 +266,8 @@ import { clearModeUntold, markModeUntold, modeIsUntold, savedModeToStartIn } fro
 import { takeModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 import { noteLiveSession } from './claude-code-session-census.js'
-import { endPersonStop, keepsStopped, markPersonStop, personStopHolds, personStopNow } from '../core/sessions/person-stop.js'
+import { endPersonStop, keepsStopped, markPersonStop, personStopHolds, personStopNow, type StoppedBy } from '../core/sessions/person-stop.js'
+import { isPersonsEnd, type EndCause } from '../core/sessions/end-cause.js'
 import { holdQueueForPersonStop } from '../core/session-queue-park.js'
 
 /** stale-notice.ts, loaded when a line is written (its imports reach most of the core). */
@@ -389,8 +390,9 @@ function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<
 }
 
 /**
- * The fields a session's status write does not write over a row a person ended (a Stop the host
- * confirmed, the runner's own Stop, terminate: ended-since.ts endedByPerson): its status, what goes
+ * The fields a session's status write does not write over a row a person, or a stop Walnut or another
+ * task asked for, ended (a stop the host confirmed, the runner's own Stop: ended-since.ts endedOnPurpose;
+ * "a person's end" below is any of them): its status, what goes
  * with a live one, and who ended it, why and when. The CLI they stopped may still live and report a
  * turn's end, a new turn or a late line, about to exit (its 'idle' or 'running' made the row live
  * again), or end with a stamp of its own (a quiet exit, a refused start, a spawn whose outcome is not
@@ -399,7 +401,7 @@ function trackerLater<T>(work: (tracker: SessionTrackerPort) => T | PromiseLike<
 const PERSON_END_KEEPS = [
   'process_status', 'activity', 'errorMessage', 'pid',
   // Who ended it, why and when: a stamped end over it (a quiet exit, a refused start) is no new work.
-  'status_reason', 'status_changed_by', 'last_status_change', 'errorKind',
+  'status_reason', 'status_changed_by', 'endCause', 'last_status_change', 'errorKind',
 ] as const satisfies ReadonlyArray<keyof SessionRecord>
 
 /**
@@ -412,8 +414,8 @@ const PERSON_END_KEEPS = [
  * whenever they made it.
  */
 function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessionId: string, phase: string): Partial<SessionRecord> {
-  if (!endedByPerson(row)) return patch
-  log.session.info('status write: the row keeps the end a person made; the session writes no status, reason or time over it', {
+  if (!endedOnPurpose(row)) return patch
+  log.session.info('status write: the row was ended on purpose and keeps that end; the session writes no status, reason or time over it', {
     sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
   })
   const rest: Partial<SessionRecord> = { ...patch }
@@ -433,7 +435,7 @@ interface ExitingProcess { spawnedAtMs: number; pid: number | null; lost?: boole
  * Retry): its exit is a real exit.
  */
 function personEndOutlives(row: SessionRecord, exiting: ExitingProcess): boolean {
-  return endedByPerson(row) && exiting.spawnedAtMs <= Date.parse(row.status_history![0]!.timestamp)
+  return endedOnPurpose(row) && exiting.spawnedAtMs <= Date.parse(row.status_history![0]!.timestamp)
 }
 
 /**
@@ -1032,8 +1034,8 @@ export const LINE_NOT_ACKNOWLEDGED_REASON = 'Claude Code did not acknowledge thi
 const UNACKNOWLEDGED_LINE = 'unacknowledged'
 const LINE_UNACKNOWLEDGED_KEPT_REASON = 'Not acknowledged: Claude Code read past this message and Walnut could not write it again. '
   + 'The message is kept: if Claude Code runs it later, it shows then. Retry sends it again without making a second copy.'
-/** Teardowns that are the user's own choice (a Stop, the task completed); any other one Walnut chose itself. */
-const USER_TEARDOWNS = new Set(['user_terminated', 'task_completed'])
+/** Teardowns asked for (a Stop, the task completed, a session another took the place of: terminateSession); any other one is a limit of Walnut's. */
+const ASKED_TEARDOWNS = new Set(['user_terminated', 'stop_asked', 'task_completed'])
 /**
  * Walnut ended the process itself (idle reap, capacity, orphan cleanup) while a
  * line it took waited for its answer: parked, not sent again on its own (that
@@ -2534,7 +2536,7 @@ export class ClaudeCodeSession {
             ...(this._host ? { host: this._host } : {}),
           }
           // All of it or none: its stamp and time over a person's end would read as an end no longer theirs.
-          return updateSessionRecordConditionally(sid, (row) => endedByPerson(row) ? {} : patch, () => true, { judgeStub: true }).catch(() => {})
+          return updateSessionRecordConditionally(sid, (row) => endedOnPurpose(row) ? {} : patch, () => true, { judgeStub: true }).catch(() => {})
         }).catch(() => {})
       }
     }
@@ -6288,17 +6290,20 @@ export class ClaudeCodeSession {
 
   /** This stop is a person's, and the session stays stopped (sessions/person-stop.ts): what its CLI would start by itself ends too. */
   private _staysStopped = false
+  /** Who asked for the interrupt under way, when it is a Stop of the turn: what a process it has to end is recorded as ended by. */
+  private _interruptBy: StoppedBy | undefined
 
   /** `afterSpawn`: a person's Stop, which waits for a start on its way; else it makes room for another message. */
-  interrupt(afterSpawn = false, staysStopped = false): Promise<void> {
+  interrupt(afterSpawn = false, stoppedBy?: StoppedBy): Promise<void> {
     if (afterSpawn) this._stopByPerson = true
-    this._staysStopped = staysStopped || (!!this._interruptPromise && this._staysStopped)
+    this._staysStopped = keepsStopped(stoppedBy) || (!!this._interruptPromise && this._staysStopped)
+    this._interruptBy = stoppedBy
     if (this._interruptPromise) return this._interruptPromise
     this._stopByPerson = afterSpawn
     this._stopEpoch++
     const pending = (async () => {
       if (afterSpawn) await this.awaitSpawn()
-      if (!(await this.interruptTurnInPlace())) await this.hardInterrupt()
+      if (!(await this.interruptTurnInPlace())) await this.hardInterrupt(this._staysStopped ? { by: 'human', why: 'asked' } : { by: this._interruptBy === 'agent' ? 'agent' : 'walnut', why: 'turn_stopped' })
     })().finally(() => {
       this._interruptRequested = false
       this._interruptSettle = undefined
@@ -6627,7 +6632,7 @@ export class ClaudeCodeSession {
     }
     if (this._expectedTeardown) {
       // Its uuid is in the CLI's transcript: a Retry goes out under a new one.
-      this.parkLineRows(rows, USER_TEARDOWNS.has(this._teardownReason ?? '') ? LINE_ENDED_UNANSWERED_REASON : lineTornDownReason(this._teardownReason), true, true)
+      this.parkLineRows(rows, ASKED_TEARDOWNS.has(this._teardownReason ?? '') ? LINE_ENDED_UNANSWERED_REASON : lineTornDownReason(this._teardownReason), true, true)
       return
     }
     log.session.warn('the CLI ended before answering lines it took: they go back to the queue for the daemon to judge', {
@@ -7060,7 +7065,7 @@ export class ClaudeCodeSession {
     const line = this._startLine
     const sid = this.claudeSessionId
     if (!line || !sid || this._initSeenThisProcess || this._startDeathOffered) return
-    const byPerson = how === 'stopped' || this._stopByPerson || (this._expectedTeardown && USER_TEARDOWNS.has(this._teardownReason ?? ''))
+    const byPerson = how === 'stopped' || this._stopByPerson || (this._expectedTeardown && ASKED_TEARDOWNS.has(this._teardownReason ?? ''))
     if (how === 'ended' && !byPerson && !this._expectedTeardown) return
     const reason = byPerson ? STOP_PARKED_REASON : how === 'cancelled' ? CANCELLED_UNRUN_REASON : lineUnreadTornDownReason(this._teardownReason)
     this._startLine = null
@@ -7853,13 +7858,13 @@ export class ClaudeCodeSession {
 
   /** Stop the CLI process itself. interrupt() only aborts the running turn and keeps
    *  the process, so a caller that rewrites the transcript on disk (compact) or ends
-   *  the session needs this, awaited until the daemon confirms the stop. */
-  async stopProcess(): Promise<void> {
+   *  the session needs this, awaited until the daemon confirms the stop. `cause`: who ends it, and why. */
+  async stopProcess(cause: EndCause): Promise<void> {
     await this._interruptPromise?.catch(() => {})
-    await this.hardInterrupt()
+    await this.hardInterrupt(cause)
   }
 
-  private async hardInterrupt(): Promise<void> {
+  private async hardInterrupt(cause: EndCause): Promise<void> {
     log.session.info('session interrupted', { taskId: this.taskId, pid: this.pid })
     this.resultEmitted = true
     this._deferredOutcome = undefined // #870: a cancelled hold never settles later
@@ -7916,7 +7921,10 @@ export class ClaudeCodeSession {
     // The daemon confirmed the stop, and its exit event lands after stopMonitoring(),
     // so nothing else reports it: the record would stay 'running' with a dead pid.
     this.pid = null
-    this.emitStatusChanged('NEED_ACTION', undefined, { status_reason: 'user_stopped', status_changed_by: 'user' })
+    // A person's Stop is theirs; one another task asked for, or a message sent over the turn, is not (end-cause.ts).
+    this.emitStatusChanged('NEED_ACTION', undefined, isPersonsEnd(cause)
+      ? { status_reason: 'user_stopped', status_changed_by: 'user' }
+      : { status_reason: 'expected_teardown', status_changed_by: 'system', endCause: cause })
     const sid = this.claudeSessionId
     if (sid) {
       trackerLater(({ updateSessionRecord }) =>
@@ -11786,6 +11794,7 @@ export class ClaudeCodeSession {
     status_reason: StatusReason
     status_changed_by: StatusChangedBy
     errorKind?: SessionErrorKind
+    endCause?: EndCause
   }, opts?: {
     rowMayNotExistYet?: boolean
     /** What the row said when the runner decided this write (the event it answers), for a status
@@ -11873,7 +11882,7 @@ export class ClaudeCodeSession {
         // reads only the row's own fields (judgeStub): no prompt text is read for it.
         const written = decidedOn && !isEndedStatus(patch.process_status)
           ? await updateSessionRecordConditionally(sessionId, (row) => {
-            if (!endedSince(row, decidedOn) && !(opts?.personEndHolds && endedByPerson(row))) return patch
+            if (!endedSince(row, decidedOn) && !(opts?.personEndHolds && endedOnPurpose(row))) return patch
             log.session.info('session status left as another writer ended it after the runner decided', {
               sessionId, phase, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: patch.process_status,
             })
@@ -11911,8 +11920,8 @@ export class ClaudeCodeSession {
               if (!isNoOpUpdate(current, { [key]: ran[key] } as Partial<SessionRecord>)) delete left[key]
             }
             // A row a person ended keeps their end (the runner's write kept it too, so `ran` holds it):
-            // this commit's status over it is dropped, the rest lands (ended-since.ts endedByPerson).
-            if (endedByPerson(current)) for (const key of PERSON_END_KEEPS) delete left[key]
+            // this commit's status over it is dropped, the rest lands (ended-since.ts endedOnPurpose).
+            if (endedOnPurpose(current)) for (const key of PERSON_END_KEEPS) delete left[key]
             // Where the snapshot gate strips this un-stamped status write's status and text (enforce
             // mode, a covered session: session-tracker.ts applyUpdateToSession), a write left
             // without its status is no longer that shape: its text is dropped as the gate would.
@@ -15295,7 +15304,7 @@ export class SessionRunner {
             catch (err) { log.session.warn('bare interrupt: sdk interrupt failed', { sessionId, error: err instanceof Error ? err.message : String(err) }) }
             break
           }
-          await this.interruptNativeSession(sessionId, 'stop', stays)
+          await this.interruptNativeSession(sessionId, 'stop', stoppedBy)
         }
           break
 
@@ -15386,8 +15395,8 @@ export class SessionRunner {
                     })
                     return {}
                   }
-                  if (!endedByPerson(row)) return patch
-                  log.session.info('turn end: the row keeps the end a person made; the runner writes no status over it', {
+                  if (!endedOnPurpose(row)) return patch
+                  log.session.info('turn end: the row was ended on purpose and keeps that end; the runner writes no status over it', {
                     sessionId, rowStatus: row.process_status, rowReason: row.status_reason ?? null, held: status,
                   })
                   return {}
@@ -18163,7 +18172,7 @@ export class SessionRunner {
   }
 
   /** `send-now`: a send that interrupts the turn to go out itself, which cancels no batch still preparing. */
-  private interruptNativeSession(sessionId: string, why: 'stop' | 'send-now' = 'stop', staysStopped = false): Promise<void> {
+  private interruptNativeSession(sessionId: string, why: 'stop' | 'send-now' = 'stop', stoppedBy?: StoppedBy): Promise<void> {
     this.cancelHeldSendRetry(sessionId)
     this.cancelBudgetRetry(sessionId)
     // Marked before any wrapper lookup: the delivery may not have found or built its wrapper yet.
@@ -18174,7 +18183,7 @@ export class SessionRunner {
     const session = this.findSessionByClaudeId(sessionId)
     if (!session) return Promise.resolve()
     const interruptedBatch = this.batchMessageIds.get(sessionId)
-    const stopped = why === 'stop' ? session.interrupt(true, staysStopped) : undefined
+    const stopped = why === 'stop' ? session.interrupt(true, stoppedBy) : undefined
     void stopped?.catch(() => {})
     const pending = Promise.resolve().then(async () => {
       await session.awaitSpawn()
@@ -19445,7 +19454,7 @@ export class SessionRunner {
         const { updateSessionRecord, emitSessionStatusChanged } = await sessionPort().records.loadTracker()
         const updated = await updateSessionRecord(restoredId, {
           process_status: 'idle', errorMessage: undefined, activity: undefined,
-          status_reason: 'restart_reinitialize', status_changed_by: 'user',
+          status_reason: 'restart_reinitialize', status_changed_by: by,
         })
         emitSessionStatusChanged(updated, {}, ['*'], { source: 'session-runner' })
       } finally {

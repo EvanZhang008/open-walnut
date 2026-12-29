@@ -31,6 +31,7 @@ import { judgeOf } from './judge-of.js';
 import { markModeUntold } from './untold-mode.js';
 import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
 import { endedByPerson } from './ended-since.js';
+import { endCauseOf, endStamp, isPersonsEnd, type EndCause } from './end-cause.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
@@ -776,7 +777,7 @@ export async function patchSession(sessionId: string, input: SessionPatchInput):
   // A session its host runs is stopped there already (its row says so): the host judged it.
   if (archived === true && !isAcpEngine(existingRecord.engine) && judgeOf(sessionId) !== 'host') {
     const { sessionStops } = await import('./session-stop.js');
-    await sessionStops.request(sessionId);
+    await sessionStops.request(sessionId, { by: 'walnut', why: 'archived' });
   }
 
   const updates: Partial<SessionRecord> = {};
@@ -867,15 +868,21 @@ export interface TerminateResult {
   stopRequest?: { id: string; requestedAt: string; state: string; error?: string; refused?: true }
 }
 
+/** What the process's own object is told it ends for (markExpectedTeardown): a stop someone or Walnut asked for, never a crash. */
+const teardownReasonOf = (cause: EndCause): string => (isPersonsEnd(cause) ? 'user_terminated' : 'stop_asked');
+
 /**
  * Close the CLI process, full stop. No respawn, no queue drain, no error
  * banner — the intentional kill is suppressed via the live session's
  * stopProcess() (sets resultEmitted so the daemon's reap isn't surfaced as
  * "exited with code -1"). Pending messages stay in the queue.
+ *
+ * `by` and `why` are what the record says of the end (end-cause.ts): every caller names both, so an
+ * end Walnut made never reads as a person's. `by` 'human' is a person's own Stop and nothing else.
  */
 export async function terminateSession(
   sessionId: string,
-  opts: { force?: boolean; /** 'human' or 'task:<id>', kept on a lost session's record. */ by?: string } = {},
+  opts: { force?: boolean } & EndCause,
 ): Promise<TerminateResult> {
   const startedAt = Date.now();
   const { getSessionByClaudeId, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
@@ -887,7 +894,9 @@ export async function terminateSession(
 
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   // Refused below for its crons, nothing is stopped and nothing is marked.
-  const byPerson = opts.by === 'human';
+  const cause = endCauseOf(opts);
+  // Their Stop of this session, not of its team (end-cause.ts PERSON_BY_TEAM).
+  const byPerson = cause.by === 'human';
 
   // A durable cron is shared by the whole directory, so it is not deleted when the process terminates.
   if (!opts.force && sessionRunner.isCronArmed?.(sessionId)) {
@@ -908,15 +917,15 @@ export async function terminateSession(
   if (acpLive) {
     log.session.info('session terminate: stopping ACP session', { sessionId });
     await acpLive.gracefulStop();
-    const stop: Partial<SessionRecord> = {
-      process_status: 'stopped', activity: undefined,
-      last_status_change: new Date().toISOString(),
-      status_reason: 'user_stopped', status_changed_by: 'user',
+    const at = new Date().toISOString();
+    const stop = (row: SessionRecord): Partial<SessionRecord> => {
+      const stamp = endStamp(row, cause, 'user_stopped');
+      return endedByPerson(row) || !stamp.status_reason ? {} : { process_status: 'stopped', activity: undefined, last_status_change: at, ...stamp };
     };
-    // A second Stop over a person's end keeps that end whole: a newer last_status_change with no status
-    // move would make endedByPerson read false, and a later ACP acceptance would write running over it.
+    // A second stop over an end made on purpose keeps that end whole (a person's over Walnut's is theirs): a newer last_status_change with no status
+    // move would make endedOnPurpose read false, and a later ACP acceptance would write running over it.
     const stopped = await updateSessionRecordConditionally(
-      sessionId, (row) => (endedByPerson(row) ? {} : stop), () => true, { judgeStub: true },
+      sessionId, stop, () => true, { judgeStub: true },
     ).catch(() => null);
     // Without this the open panel kept saying Idle for a stopped Codex session.
     if (stopped) emitSessionStatusChanged(stopped, {}, ['*'], { source: 'terminate' });
@@ -925,10 +934,10 @@ export async function terminateSession(
   if (!isAcpEngine(record.engine)) {
     const { sessionStops } = await import('./session-stop.js');
     const live = sessionRunner.findSessionByClaudeId(sessionId);
-    const undoTeardown = live?.markExpectedTeardown('user_terminated');
+    const undoTeardown = live?.markExpectedTeardown(teardownReasonOf(cause));
     let confirmed = false;
     try {
-      const request = await sessionStops.request(sessionId, opts.by);
+      const request = await sessionStops.request(sessionId, cause);
       // The host refused it: the session runs on, so nobody's messages wait for a word.
       if (byPerson && request.state === 'failed' && await undoPersonStop(sessionId, 'its host refused the stop') === 'over') {
         await (await import('./cold-hold.js')).releaseAndSend(sessionId, 'its host refused the stop');
@@ -954,7 +963,7 @@ export async function terminateSession(
   const live = sessionRunner.findSessionByClaudeId(sessionId);
   if (live) {
     log.session.info('session terminate: stopping live session process', { sessionId, host: record.host });
-    await live.stopProcess();
+    await live.stopProcess(cause);
   } else {
     const { getRegisteredSessionManager } = await import('../../providers/session-manager.js');
     const mgr = getRegisteredSessionManager(sessionId);
@@ -968,7 +977,7 @@ export async function terminateSession(
       // never signals a pid it read from a record (it used to SIGTERM this one's
       // process group); see sessions/owner-stop.ts.
       const { stopAcpThroughOwner } = await import('./owner-stop.js');
-      const outcome = await stopAcpThroughOwner(record, 'user_terminated');
+      const outcome = await stopAcpThroughOwner(record, teardownReasonOf(cause));
       log.session.info('session terminate: detached ACP session, asked its daemon', {
         sessionId, host: record.host, runtimeId: record.acpRuntimeId, outcome,
       });
@@ -988,14 +997,13 @@ export async function terminateSession(
   // recovery) is no new turn, so the stop still lands.
   const runsAgain = (current: SessionRecord): boolean => current.acpRuntimeId !== record.acpRuntimeId
     || current.lastAcceptedAcpCommandId !== record.lastAcceptedAcpCommandId;
-  const updated = await updateSessionRecordConditionally(sessionId, {
-    process_status: 'stopped',
+  const updated = await updateSessionRecordConditionally(sessionId, (row) => ({
+    process_status: 'stopped' as const,
     errorMessage: undefined,
     activity: undefined,
     pid: undefined,
-    status_reason: 'user_terminated',
-    status_changed_by: 'user',
-  } as Record<string, unknown>, (current) => !runsAgain(current), { judgeStub: true });
+    ...endStamp(row, cause),
+  }), (current) => !runsAgain(current), { judgeStub: true });
   if (updated) emitSessionStatusChanged(updated, {}, ['*'], { source: 'terminate' });
   else log.session.info('session terminate: a new turn was accepted meanwhile; it is left running', { sessionId });
 

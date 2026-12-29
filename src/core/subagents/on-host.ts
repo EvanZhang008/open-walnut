@@ -539,7 +539,7 @@ export async function retireSubagentSession(sessionId: string, reason: string, c
   let ok = true
   try {
     const { terminateSession } = await import('../sessions/session-lifecycle.js')
-    const r = await terminateSession(sessionId, { force: true })
+    const r = await terminateSession(sessionId, { force: true, by: 'walnut', why: 'subagent_ended' })
     // pending: its owner did not confirm the CLI ended; hostLost: its host ends it when it reconnects.
     if (r.status !== 'terminated' || r.hostLost) ok = false
   } catch (err) {

@@ -100,7 +100,7 @@ describe('terminateSession on a detached ACP session', () => {
     daemon()
     await seedAcp('acp-local')
 
-    const result = await terminateSession('acp-local')
+    const result = await terminateSession('acp-local', { by: 'human', why: 'asked' })
 
     expect(result.status).toBe('terminated')
     expect(state.hosts).toEqual(['__local__'])
@@ -113,7 +113,7 @@ describe('terminateSession on a detached ACP session', () => {
   it('a production server asks a remote host\'s daemon', async () => {
     daemon()
     await seedAcp('acp-remote', 'devbox')
-    await terminateSession('acp-remote')
+    await terminateSession('acp-remote', { by: 'human', why: 'asked' })
     expect(state.hosts).toEqual(['devbox'])
     expect(calls).toEqual([{ command: 'acpStop', args: { sid: 'rt-acp-remote' } }])
   })
@@ -122,7 +122,7 @@ describe('terminateSession on a detached ACP session', () => {
     state.ephemeral = true
     daemon()
     await seedAcp('acp-copied', 'devbox')
-    const result = await terminateSession('acp-copied')
+    const result = await terminateSession('acp-copied', { by: 'human', why: 'asked' })
     expect(result.status).toBe('terminated')
     expect(calls).toEqual([])
   })
@@ -153,7 +153,7 @@ describe('terminateSession on a detached ACP session', () => {
     await seedWith('acp-runs-again', 'idle')
     daemonWhile(() => acceptAcpPrompt('acp-runs-again', 'cmd-after-stop'))
 
-    const result = await terminateSession('acp-runs-again')
+    const result = await terminateSession('acp-runs-again', { by: 'human', why: 'asked' })
 
     expect(result.status).toBe('terminated')
     expect(calls).toEqual([{ command: 'acpStop', args: { sid: 'rt-acp-runs-again' } }])
@@ -170,7 +170,7 @@ describe('terminateSession on a detached ACP session', () => {
       status_reason: 'daemon_reported_exit', status_changed_by: 'daemon',
     } as never))
 
-    await terminateSession('acp-recovered')
+    await terminateSession('acp-recovered', { by: 'human', why: 'asked' })
 
     const rec = await getSessionByClaudeId('acp-recovered')
     expect(rec).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', lastAcceptedAcpCommandId: 'cmd-before-stop' })
@@ -182,7 +182,7 @@ describe('terminateSession on a detached ACP session', () => {
     await seedWith('acp-turn-ends', 'running')
     daemonWhile(() => updateSessionRecord('acp-turn-ends', { process_status: 'idle', activity: undefined } as never))
 
-    await terminateSession('acp-turn-ends')
+    await terminateSession('acp-turn-ends', { by: 'human', why: 'asked' })
 
     const rec = await getSessionByClaudeId('acp-turn-ends')
     expect(rec).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated' })
@@ -192,11 +192,11 @@ describe('terminateSession on a detached ACP session', () => {
   it('a disconnected or refusing daemon still signals nothing', async () => {
     await seedAcp('acp-offline')
     state.conn = { connected: false, hasCapability: () => true, send: async () => { throw new Error('must not send') } }
-    await terminateSession('acp-offline')
+    await terminateSession('acp-offline', { by: 'human', why: 'asked' })
 
     daemon({ ok: false, error: 'acpStop: unknown runtime' })
     await seedAcp('acp-refused')
-    await terminateSession('acp-refused')
+    await terminateSession('acp-refused', { by: 'human', why: 'asked' })
     expect(calls).toHaveLength(1)
   })
 })

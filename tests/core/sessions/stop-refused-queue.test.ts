@@ -51,7 +51,7 @@ const rows = async () => Object.fromEntries((await getQueue(SID)).map((r) => [r.
 describe('the queue after a stop the host refused', () => {
   it('puts back and sends what was in line, and only that', async () => {
     m.reply = { ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' }
-    const stop = await sessionStops.request(SID)
+    const stop = await sessionStops.request(SID, { by: 'human', why: 'asked' })
     expect(stop).toMatchObject({ state: 'failed', refused: true })
     expect(await rows()).toEqual({ 'qm-on-its-way': STOP_PARKED_REASON, 'qm-waiting': 'pending', 'qm-after-turn': STOP_PARKED_REASON })
     // Under the session's fence now, so its delivery is not parked as one a stop came ahead of.
@@ -61,8 +61,8 @@ describe('the queue after a stop the host refused', () => {
   })
 
   it.each([
-    ['the person, stopping the whole session after its turn', async () => { await terminateSession(SID, { by: 'human', force: true }) }],
-    ['another task', async () => { await sessionStops.request(SID) }],
+    ['the person, stopping the whole session after its turn', async () => { await terminateSession(SID, { by: 'human', why: 'asked', force: true }) }],
+    ['another task', async () => { await sessionStops.request(SID, { by: 'task:mk1', why: 'asked' }) }],
   ])('leaves a person\'s stop of its turn standing, whoever asked for the one refused: %s', async (_who, stop) => {
     m.reply = { ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' }
     await markPersonStop(SID, 'person', 'turn')
@@ -75,7 +75,7 @@ describe('the queue after a stop the host refused', () => {
 
   it('a withdrawn stop sends nothing by itself', async () => {
     m.reply = { ok: false, error: 'stop: process identity changed; no further signals sent' }
-    const stop = await sessionStops.request(SID)
+    const stop = await sessionStops.request(SID, { by: 'human', why: 'asked' })
     expect(stop.state).toBe('pending')
     expect(await sessionStops.withdraw(SID, stop.id, 'the move did not go ahead')).toBe(true)
     expect((await rows())['qm-waiting']).toBe('pending')
@@ -85,7 +85,7 @@ describe('the queue after a stop the host refused', () => {
 
   it('a stop that worked leaves every row aside, and sends nothing', async () => {
     m.reply = { ok: true, stopped: true }
-    await sessionStops.request(SID)
+    await sessionStops.request(SID, { by: 'human', why: 'asked' })
     expect(new Set(Object.values(await rows()))).toEqual(new Set([STOP_PARKED_REASON]))
     expect(sends).toEqual([])
   })

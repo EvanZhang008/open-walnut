@@ -174,7 +174,7 @@ export async function retireLane(lane: string, reason: string): Promise<boolean>
   if (!record) return false
   try {
     const { terminateSession } = await import('../sessions/session-lifecycle.js')
-    await terminateSession(record.claudeSessionId, { force: true })
+    await terminateSession(record.claudeSessionId, { force: true, by: 'walnut', why: 'ai_run_ended' })
   } catch (error) {
     log.session.warn('ai lane: stop failed, archiving anyway', {
       lane, sessionId: record.claudeSessionId, error: error instanceof Error ? error.message : String(error),

@@ -514,7 +514,7 @@ describe('a permission mode saved before a CLI of the session could be told', ()
     await land(session, sid)
     await vi.waitFor(() => expect(told()).toEqual(['plan']))
 
-    await session.stopProcess()
+    await session.stopProcess({ by: 'human', why: 'asked' })
     await storeWorkDone()
     // Not taken back to the launch mode: the stopped session's record still says the pick.
     expect((await rowOf(sid)).process_status).toBe('stopped')

@@ -42,7 +42,7 @@ export const SESSION_FIELD_OWNER = {
   promptRefresh: H, planContent: H, lastTurnSpeed: H, speedTotals: H, firstTurnAt: H, errorMessage: H,
   errorKind: H, autoRecover: H, restartLoss: H, endpointWait: H, turn: H, usageLimit: H, usageLimitContinued: H,
   humanInputAt: H, chatInputAt: H, personInputs: H, heldElsewhere: H, cwdGone: H, workspaceTold: H, folderMoved: H,
-  cwdByPerson: H, ownFolderMove: H, startRefused: H, switchContext: H, taskCompleteStop: H, hostLost: H,
+  cwdByPerson: H, ownFolderMove: H, startRefused: H, switchContext: H, taskCompleteStop: H, hostLost: H, endCause: H,
   status_reason: H, status_changed_by: H, status_history: H, errorCount: H, statusRevision: H,
   statusUpdatedAt: H, pendingPermission: H, promptAnswerLines: H, consumedOffset: H, followupSaidV: H, streamEpoch: H,
   costWatermark: H, costWatermarkPid: H, lineLifecyclePid: H, lineQueuedPid: H, profile: H, lane: H, judge: H,
@@ -148,7 +148,7 @@ export function mergeHostFacts(
 }
 
 /** The host fields a stop's end writes (session-stop.ts confirm): an older record's never undo it. */
-const STOP_ENDS: ReadonlySet<string> = new Set(['stopRequest', 'process_status', 'pid', 'activity', 'errorMessage', 'status_reason', 'status_changed_by'])
+const STOP_ENDS: ReadonlySet<string> = new Set(['stopRequest', 'process_status', 'pid', 'activity', 'errorMessage', 'status_reason', 'status_changed_by', 'endCause'])
 
 function stopWentBack(held: SessionRecord['stopRequest'] | undefined, next: unknown): boolean {
   if (!held || held.state === 'pending' || !next || typeof next !== 'object') return false

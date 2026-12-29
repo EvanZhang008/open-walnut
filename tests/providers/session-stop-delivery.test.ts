@@ -66,7 +66,7 @@ describe('stop supersedes delayed delivery', () => {
     const rejected = expect(writing).rejects.toBeInstanceOf(SessionStopSupersededError)
     try {
       await entered.promise
-      expect((await sessionStops.request(SID)).state).toBe('confirmed')
+      expect((await sessionStops.request(SID, { by: 'human', why: 'asked' })).state).toBe('confirmed')
     } finally { upload.resolve('old message') }
     await rejected
     expect(onDispatch).not.toHaveBeenCalled()
@@ -94,7 +94,7 @@ describe('stop supersedes delayed delivery', () => {
     const injecting = internals.injectMidTurn(SID)
     try {
       await entered.promise
-      expect((await sessionStops.request(SID)).state).toBe('confirmed')
+      expect((await sessionStops.request(SID, { by: 'human', why: 'asked' })).state).toBe('confirmed')
     } finally { upload.resolve('old batch') }
     await injecting
     await vi.waitFor(async () => expect((await getQueue(SID))[0].status).toBe('parked'))
@@ -109,7 +109,7 @@ describe('stop supersedes delayed delivery', () => {
   it('parks an old enqueue that lands after stop; new input and explicit Retry use the new fence', async () => {
     manager()
     const oldFence = await sessionStops.fence(SID)
-    const stop = await sessionStops.request(SID)
+    const stop = await sessionStops.request(SID, { by: 'human', why: 'asked' })
     expect(stop.state).toBe('confirmed')
     vi.spyOn(sessionStops, 'fence').mockResolvedValueOnce(oldFence)
     const old = await enqueueMessage(SID, 'late old message')
@@ -128,7 +128,7 @@ describe('stop supersedes delayed delivery', () => {
   it('refuses new input while the host has not acknowledged the saved stop', async () => {
     const { connection, send } = manager()
     connection.connected = false
-    expect((await sessionStops.request(SID)).state).toBe('pending')
+    expect((await sessionStops.request(SID, { by: 'human', why: 'asked' })).state).toBe('pending')
     await expect(enqueueMessage(SID, 'not yet')).rejects.toBeInstanceOf(SessionStopSupersededError)
     expect(await getQueue(SID)).toEqual([])
     expect(send).not.toHaveBeenCalled()
@@ -353,7 +353,7 @@ describe('a Stop that comes while a fresh start is still in its steps before the
     // The start read its fence, then went into its steps before the spawn. The Stop comes now:
     // no link to ask yet, so it stays unconfirmed.
     const fenceAtStart = await sessionStops.fence(SID)
-    expect((await sessionStops.request(SID)).state).toBe('pending')
+    expect((await sessionStops.request(SID, { by: 'human', why: 'asked' })).state).toBe('pending')
     expect(send).not.toHaveBeenCalled()
 
     // The start reaches its dispatch: refused, and nothing leaves.

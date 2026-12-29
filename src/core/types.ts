@@ -5,6 +5,7 @@ import { SESSION_EFFORT_IDS, type SessionEffort } from './session-effort.js';
 import type { StatusReport, TaskBrief, UserStatus } from './user-status.js';
 import type { TaskResultReport, TaskReviewScore } from './peers/structured-reply.js';
 import type { AskAnswer, AskAnswerWithdrawal } from './same-ask.js';
+import type { EndCause } from './sessions/end-cause.js';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
 /**
  * The one state field. WAITING (added 0.5.2) is a task set aside until something
@@ -3572,6 +3573,8 @@ export interface StatusTransition {
   reason: StatusReason;
   changed_by: StatusChangedBy;
   message?: string | null;
+  /** A confirmed stop no person asked for: who asked, and why (SessionRecord.endCause). */
+  endCause?: EndCause;
 }
 
 /**
@@ -4707,7 +4710,11 @@ export interface SessionRecord {
    *  'stand-in': a browser under automation or a test run pressed it. Written by the stop itself and
    *  cleared by a person's word, never by a status write, a snapshot or a turn's end. */
   personStop?: { id: string; at: string; by: 'person' | 'stand-in'; how: 'turn' | 'session'; /** A whole-session stop pressed over a turn's: that one stands again if the host refuses this one. */ over?: { id: string; at: string; by: 'person' | 'stand-in' } };
-  stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; error?: string; /** Failed because the host refused it (sessions/stop-refusals.ts): nothing was stopped. */ refused?: true };
+  /** The session was ended and no person asked for it: who did, and why (sessions/end-cause.ts). Beside
+   *  status_reason 'expected_teardown'; gone once the session moves on. A person's end is 'user_terminated'. */
+  endCause?: EndCause;
+  /** The newest stop asked of it. `by`, `why`: who asked and why (EndCause); absent on one from before 2026-12-29. */
+  stopRequest?: { id: string; requestedAt: string; state: 'pending' | 'confirmed' | 'failed'; by?: string; why?: EndCause['why']; error?: string; /** Failed because the host refused it (sessions/stop-refusals.ts): nothing was stopped. */ refused?: true };
   /** The stop its completed task decided that has not reached its CLI yet (sessions/task-complete-stop.ts):
    *  'turn_end', it completed its own task mid-turn and is stopped when that turn ends (watched again
    *  after a restart, deadline from `at`); 'undelivered', its host's daemon was not connected, so the

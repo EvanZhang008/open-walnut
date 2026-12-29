@@ -25,7 +25,8 @@
  */
 import { log } from '../logging/index.js'
 import { sessionPort } from '../core/sessions/session-port.js'
-import { endedByPerson } from '../core/sessions/ended-since.js'
+import { endedOnPurpose } from '../core/sessions/ended-since.js'
+import { stopRequestStamp } from '../core/sessions/end-cause.js'
 import { STOP_PARKED_REASON } from '../core/relay-fates.js'
 import { dropModelHeldForSpawn } from '../core/sessions/model-held-for-spawn.js'
 import { START_NOT_SENT, type SessionEffort, type SessionRecord } from '../core/types.js'
@@ -40,7 +41,7 @@ export interface SeedAtStart {
   effort?: SessionEffort
 }
 
-const stoppedByPerson = (row: SessionRecord | null | undefined): boolean => !!row && row.process_status === 'stopped' && endedByPerson(row)
+const stoppedByPerson = (row: SessionRecord | null | undefined): boolean => !!row && row.process_status === 'stopped' && endedOnPurpose(row)
 
 /** The seed `sid` as its start begins, or 'stopped': a stop of it is waiting for its host, so no start goes. */
 export async function seedAsStartBegins(sid: string): Promise<SeedAtStart | 'stopped'> {
@@ -94,7 +95,7 @@ export async function pickedSinceStartBegan(sid: string, seed: SeedAtStart): Pro
 
 /**
  * The seed's start was stopped before it was handed to its host: no start was sent. Its row says
- * stopped by the person, unless it says how it ended already (the stop's own confirmation writes
+ * stopped by whoever asked for that stop, unless it says how it ended already (the stop's own confirmation writes
  * the same) or a process of it is known. Answers what the start answers.
  *
  * `fresh`: the start was of a new conversation (no source it continues). No CLI ran under its id,
@@ -110,10 +111,10 @@ export async function seedStoppedBeforeHandOver(sid: string, host: string, taskI
   try {
     const tracker = await sessionPort().records.loadTracker()
     const at = new Date().toISOString()
-    const stopped = await tracker.updateSessionRecordConditionally(sid, {
-      process_status: 'stopped', activity: undefined, errorMessage: undefined, status_reason: 'user_terminated', status_changed_by: 'user',
+    const stopped = await tracker.updateSessionRecordConditionally(sid, (row) => ({
+      process_status: 'stopped' as const, activity: undefined, errorMessage: undefined, ...stopRequestStamp(row),
       ...(fresh ? { startRefused: { at, kind: START_NOT_SENT } } : {}),
-    }, (row) => !(typeof row.pid === 'number' && row.pid > 1) && row.status_reason === 'awaiting_spawn', { judgeStub: true })
+    }), (row) => !(typeof row.pid === 'number' && row.pid > 1) && row.status_reason === 'awaiting_spawn', { judgeStub: true })
     if (stopped) tracker.emitSessionStatusChanged(stopped, {}, ['*'])
     // The stop's own confirmation wrote the end already: the mark is all that is left to write.
     else if (fresh) {

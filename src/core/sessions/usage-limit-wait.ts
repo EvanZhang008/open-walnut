@@ -329,7 +329,7 @@ export class UsageLimitWaiter {
       log.session.info('usage-limit wait: closed', { sessionId: sid, taskId: rec.taskId, why })
       // A hand-back the wait held goes ahead now, unless a new turn took the session over (turn-run.ts).
       turnRetryEnded(sid, 'usage_limit')
-      if (why === 'person-stopped' && held && rec.process_status !== 'running') {
+      if ((why === 'person-stopped' || why === 'ended-on-purpose') && held && rec.process_status !== 'running') {
         await this.deps.release(rec, why).catch((err) => {
           log.session.warn('usage-limit wait: release failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
         })

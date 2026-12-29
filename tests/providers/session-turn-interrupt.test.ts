@@ -149,7 +149,7 @@ describe('stream-json turn interruption', () => {
 
   it('stopProcess stops the process even when no turn is running', async () => {
     inner._processStatus = 'idle'
-    await session.stopProcess()
+    await session.stopProcess({ by: 'human', why: 'asked' })
     expect(transport.writeRaw).not.toHaveBeenCalled()
     expect(transport.interrupt).toHaveBeenCalledTimes(1)
     expect(session.processStatus).toBe('stopped')
@@ -318,7 +318,7 @@ describe('stream-json turn interruption', () => {
 
     it('a CLI that never reports line fates gets nothing returned on a process stop', async () => {
       await queueLine('may already have run', 'qm-7')
-      await session.stopProcess()
+      await session.stopProcess({ by: 'human', why: 'asked' })
       await vi.advanceTimersByTimeAsync(10)
       expect(returned()).toEqual([])
     })
@@ -327,7 +327,7 @@ describe('stream-json turn interruption', () => {
       inner._processStatus = 'idle'
       expect(await queueLine('new question', 'qm-6')).toBeUndefined()
       inner._processStatus = 'running'
-      await session.stopProcess()
+      await session.stopProcess({ by: 'human', why: 'asked' })
       await vi.advanceTimersByTimeAsync(10)
       expect(returned()).toEqual([])
     })

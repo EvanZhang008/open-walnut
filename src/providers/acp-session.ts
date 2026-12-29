@@ -81,11 +81,11 @@ import {
   snapshotAcpModels,
 } from './acp-worker/protocol.js'
 import { callThrough, sessionPort, type SessionQueuePort, type SessionTrackerPort } from '../core/sessions/session-port.js'
-import { acpPromptOverPersonEnd, endedByPerson } from '../core/sessions/ended-since.js'
+import { acpPromptOverPersonEnd, endedOnPurpose } from '../core/sessions/ended-since.js'
 
 /** The person's end `row` holds: the time of that Stop (status_history's newest move), or null. */
 function personEndOf(row: SessionRecord | null | undefined): string | null {
-  return row && endedByPerson(row) ? row.status_history?.[0]?.timestamp ?? null : null
+  return row && endedOnPurpose(row) ? row.status_history?.[0]?.timestamp ?? null : null
 }
 
 // Session records and the message queue, through the session port (core/sessions/session-port.ts).
@@ -3140,7 +3140,7 @@ export class AcpSession {
       // sent over that same Stop (a message after it) is new work: its end is written
       // (acpPromptOverPersonEnd). Judged on the row inside the write's own section.
       const updated = await updateSessionRecordConditionally(sessionId, (row) => {
-        if (!endedByPerson(row)) return patch
+        if (!endedOnPurpose(row)) return patch
         const endAt = personEndOf(row)
         if (endAt !== null && acpPromptOverPersonEnd(endAt, sentOver, takenAt)) return patch
         log.session.info('acp: turn end over a row a person ended; its status is kept', {

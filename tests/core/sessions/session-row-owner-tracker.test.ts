@@ -91,7 +91,7 @@ describe('on the leader, a host\'s row', () => {
     // The ask is on its way when completeTaskSessions returns: wait for it, not for a second of wall clock
     // (its cold imports outlast vi.waitFor's 1 s default on a busy machine).
     await _completionAsksSettledForTesting()
-    expect(hostStops).toEqual([{ sid: 'sid-host-2', opts: { force: true, by: 'task_completed' } }])
+    expect(hostStops).toEqual([{ sid: 'sid-host-2', opts: { force: true, by: 'walnut', why: 'task_completed' } }])
     expect(ownerStops).toEqual([])
     const after = await tracker.getSessionByClaudeId('sid-host-2')
     expect(after).toMatchObject({ process_status: 'running', pid: 4242, judge: 'host' })

@@ -315,7 +315,7 @@ describe('an older host (no session-complete-stop-v1): the old way', () => {
 
     connected.add(HOST)
     retryCompletionStopsFor(HOST)
-    await vi.waitFor(() => expect(handed).toEqual([{ sid: 'self', force: true, by: 'task_completed' }]))
+    await vi.waitFor(() => expect(handed).toEqual([{ sid: 'self', force: true, by: 'walnut', why: 'task_completed' }]))
     expect(_completionStopsWaitingForTesting(HOST)).toEqual([])
   })
 

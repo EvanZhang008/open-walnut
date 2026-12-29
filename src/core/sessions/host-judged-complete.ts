@@ -47,9 +47,11 @@ export interface HostCompletionAsk {
   reopens?: number
   /** false: this leader will not summarize the last turn (its summary hook is off, or skips such a session): the host does not wait for a word. */
   summary?: false
+  /** The task is being deleted, not completed (end-cause.ts); a host from before it records it as completed. */
+  why?: 'task_deleted'
 }
 
-export interface HostCompletionStop { sid: string; host: string; when: HostCompletionAsk['when'] }
+export interface HostCompletionStop { sid: string; host: string; when: HostCompletionAsk['when']; why?: HostCompletionAsk['why'] }
 
 /** What a host's last report says of it: takes the ask itself, an older Walnut, or not known yet. */
 export type HostCompleteStopState = 'takes' | 'old' | 'down'
@@ -117,12 +119,12 @@ async function askOneNow(s: HostCompletionStop): Promise<void> {
         stopWhenTurnEnds(s.sid)
       } else {
         const { terminateOnHost } = await import('./host-judged-controls.js')
-        await terminateOnHost(s.sid, { force: true, by: 'task_completed' })
+        await terminateOnHost(s.sid, { force: true, by: 'walnut', why: s.why ?? 'task_completed' })
       }
     } else {
       const { onJudgingHost } = await import('./host-judged-controls.js')
       const ask: HostCompletionAsk = {
-        at: new Date().toISOString(), when: s.when, ...await reopensOf(s.sid),
+        at: new Date().toISOString(), when: s.when, ...(s.why ? { why: s.why } : {}), ...await reopensOf(s.sid),
         ...(s.when === 'turn_end' && !await leaderSummarizes(s.sid) ? { summary: false as const } : {}),
       }
       const answer = await onJudgingHost(s.sid, 'takeCompletionStop', [ask]) as HostCompletionAnswer
@@ -287,7 +289,7 @@ export async function takeCompletionStop(sid: string, ask: HostCompletionAsk): P
   // A session already waiting for its turn's end keeps waiting (as on the leader: a later
   // completion of its task does not cut the turn it completed it in).
   if (ask?.when === 'now' && !marked && !self.isAwaitingTurnEnd(sid)) {
-    await stopOwnCompleted(sid)
+    await stopOwnCompleted(sid, ask.why === 'task_deleted' ? 'task_deleted' : 'task_completed')
     return { state: 'stopped' }
   }
   const at = typeof ask?.at === 'string' && Number.isFinite(Date.parse(ask.at)) ? ask.at : new Date().toISOString()
@@ -380,7 +382,7 @@ function forgetHostCompletion(sid: string): void {
 }
 
 /** The stop of one of this host's own completed sessions, then its marker goes; a stop that failed keeps it and tries again, a few times. */
-export async function stopOwnCompleted(sid: string): Promise<void> {
+export async function stopOwnCompleted(sid: string, why: 'task_completed' | 'task_deleted' = 'task_completed'): Promise<void> {
   const { clearTaskCompleteStop } = await import('./task-complete-stop.js')
   const { getSessionByClaudeId } = await import('../session-tracker.js')
   try {
@@ -392,7 +394,7 @@ export async function stopOwnCompleted(sid: string): Promise<void> {
       return
     }
     const { terminateSession } = await import('./session-lifecycle.js')
-    const refused = refusedStop(await terminateSession(sid, { force: true, by: 'task_completed' }))
+    const refused = refusedStop(await terminateSession(sid, { force: true, by: 'walnut', why }))
     if (refused) throw new Error(refused)
     await clearTaskCompleteStop(sid, 'turn_end')
     forgetHostCompletion(sid)

@@ -50,8 +50,8 @@ describe('a light subagent tells its parent only through the gate', () => {
     const reg = files.find((f) => f.file.endsWith('/registry.ts'))!.code
     const gate = reg.slice(reg.indexOf('export async function parentHearsNothing('), reg.indexOf('async function tellParent('))
     expect(gate).toMatch(/isLiveSessionStatus\(/)
-    expect(gate).toMatch(/PERSON_STOPS\.has\(/)
-    expect(reg).toMatch(/const PERSON_STOPS = new Set\(\['user_stopped', 'user_terminated'\]\)/)
+    // Who stopped it, or ended it on purpose, is judged once for every wait (sessions/endpoint-wait.ts).
+    expect(gate).toMatch(/await sessionWaitHoldsOff\(target\)/)
     expect(gate).toMatch(/archived/)
     expect(gate).toMatch(/phase === 'COMPLETE'/)
   })

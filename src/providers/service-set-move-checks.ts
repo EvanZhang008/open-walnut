@@ -105,7 +105,7 @@ async function defaultHolder(link: MoveCheckLink, sid: string): Promise<CliHolde
 
 async function defaultTerminate(id: string): Promise<TerminateResult> {
   const { terminateSession } = await import('../core/sessions/session-lifecycle.js')
-  return terminateSession(id, { by: 'walnut' })
+  return terminateSession(id, { by: 'walnut', why: 'service_moved' })
 }
 
 async function defaultStartedHere(jobId: string): Promise<boolean> {

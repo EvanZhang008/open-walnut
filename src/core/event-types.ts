@@ -390,7 +390,7 @@ export interface SessionErrorEvent {
   /** The parked message's own row says this error, with its Retry: the panel adds no error row. */
   saidOnMessage?: boolean;
   /**
-   * The exit of the process a person's Stop ended (the row keeps their end:
+   * The exit of the process a person's Stop ended, or a stop Walnut or another task asked for (the row keeps that end:
    * providers/claude-code-session.ts personEndOutlives). Still the turn's end, for the runner and
    * the queue's hand-on; nothing else: no error card, push, phase move, turn-error hook or error row.
    */

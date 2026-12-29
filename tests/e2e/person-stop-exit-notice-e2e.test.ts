@@ -190,7 +190,7 @@ async function settled(a: Attached): Promise<void> {
 /** A person's Stop the host does not confirm at once: it stays pending, and the teardown mark is undone. */
 async function stopLeftPending(c: Case): Promise<void> {
   daemon.refuseNextCommand('stop', 'stop: process did not exit after SIGTERM')
-  expect(await terminateSession(c.sid)).toMatchObject({ status: 'pending', stopRequest: { state: 'pending' } })
+  expect(await terminateSession(c.sid, { by: 'human', why: 'asked' })).toMatchObject({ status: 'pending', stopRequest: { state: 'pending' } })
   expect(c.a._expectedTeardown).toBe(false)
 }
 
@@ -266,7 +266,7 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
     expect(saidFor(c)).toEqual([expect.not.objectContaining({ endedByPerson: expect.anything() })])
 
     // The Stop after it: the host holds no process and answers stopped; nothing more is told.
-    expect(await terminateSession(c.sid)).toMatchObject({ stopRequest: { state: 'confirmed' } })
+    expect(await terminateSession(c.sid, { by: 'human', why: 'asked' })).toMatchObject({ stopRequest: { state: 'confirmed' } })
     await settled(c.a)
     expect(await told(c, 1)).toEqual({ cards: 1, needsYou: true })
     expect(saidFor(c)).toHaveLength(1)
@@ -411,7 +411,7 @@ describe('random orders of a person\'s Stop, its answer, the CLI\'s exit and a r
         if (ev === 'stop') {
           if (atOnce) {
             // Answered at once: the person's end, and the teardown mark stays.
-            expect(await terminateSession(c.sid), why('a Stop answered at once')).toMatchObject({ stopRequest: { state: 'confirmed' } })
+            expect(await terminateSession(c.sid, { by: 'human', why: 'asked' }), why('a Stop answered at once')).toMatchObject({ stopRequest: { state: 'confirmed' } })
             expect(c.a._expectedTeardown, why('a Stop answered at once leaves the teardown mark')).toBe(true)
             expect(c.a._active, why('a Stop answered at once lets go of the session object (detached)')).toBe(false)
             personEndOfThis = true
@@ -419,7 +419,7 @@ describe('random orders of a person\'s Stop, its answer, the CLI\'s exit and a r
             letGo = true
           } else {
             daemon.refuseNextCommand('stop', 'stop: process did not exit after SIGTERM')
-            expect(await terminateSession(c.sid), why('a Stop left pending')).toMatchObject({ stopRequest: { state: 'pending' } })
+            expect(await terminateSession(c.sid, { by: 'human', why: 'asked' }), why('a Stop left pending')).toMatchObject({ stopRequest: { state: 'pending' } })
             pending = true
             marked = false
           }

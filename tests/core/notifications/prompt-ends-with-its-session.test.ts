@@ -335,7 +335,7 @@ const PATCH = 'a patch handed to updateSessionRecord (applyUpdateToSession drops
  * themselves or say why it is safe. A new one fails here until it is listed.
  */
 const STOPPED_WRITES: Record<string, { count: number; why: string }> = {
-  'src/core/session-tracker.ts': { count: 4, why: `completeTaskSessions drops the prompt of each row it stops; fixStaleRecords and the idle eviction are patches; an imported record is born stopped with no prompt` },
+  'src/core/session-tracker.ts': { count: 5, why: `completeTaskSessions drops the prompt of each row it stops, and names that same stop in the row's history; fixStaleRecords and the idle eviction are patches; an imported record is born stopped with no prompt` },
   'src/core/session-channel/rows-snapshot.ts': { count: 1, why: 'orphanedRow: the host does not name the row, so its prompt goes with it and its card is expired by the writer' },
   'src/core/session-channel/host-stale-repair.ts': { count: 1, why: `${PATCH}; the stop keeps the prompt for a rescue (dead includes "no answer"), settled after it only when the process is known gone (settleStoppedPrompt)` },
   'src/core/session-health-monitor.ts': { count: 6, why: PATCH },

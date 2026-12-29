@@ -893,7 +893,7 @@ async function handOver(
     } else if (sessionId) {
       try {
         const { terminateSession } = await import('./session-lifecycle.js');
-        await terminateSession(sessionId, { force: true });
+        await terminateSession(sessionId, { force: true, by: 'walnut', why: 'start_failed' });
       } catch { /* not running */ }
     }
     // A stop cut it: that stop may not have reached it (its link is down); the next boot stops it through its owner.
@@ -1294,7 +1294,7 @@ async function stopTurnForSwitch(sessionId: string): Promise<void> {
   log.session.warn('engine switch: the running turn did not stop in time; its process is stopped', { sessionId, waitedMs: switchTurnStopMs });
   try {
     const { terminateSession } = await import('./session-lifecycle.js');
-    await terminateSession(sessionId, { force: true });
+    await terminateSession(sessionId, { force: true, by: 'walnut', why: 'session_replaced' });
   } catch (err) {
     log.session.warn('engine switch: stopping the old process failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
   }

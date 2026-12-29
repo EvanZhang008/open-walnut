@@ -421,7 +421,7 @@ export async function interruptViaHost(t: OperatedSession, stoppedBy: StoppedBy,
  * TerminateResult (a `pending` one is the route's stop_pending), or the refusal.
  */
 export async function stopViaHost(t: OperatedSession, opts: { force: boolean; by: string }, timeoutMs = 30_000): Promise<{ ok: true; result: Record<string, unknown> } | { ok: false; answer: HostAnswer }> {
-  const r = await call(t, '/host-api/sessions/call', { sid: t.row.claudeSessionId, target: 'lifecycle', member: 'terminateSession', ...callArgsOut([{ force: opts.force, by: opts.by }]) }, timeoutMs)
+  const r = await call(t, '/host-api/sessions/call', { sid: t.row.claudeSessionId, target: 'lifecycle', member: 'terminateSession', ...callArgsOut([{ force: opts.force, by: opts.by, why: 'asked' }]) }, timeoutMs)
   if (!r.ok) return r
   const value = r.body.value && typeof r.body.value === 'object' ? r.body.value as Record<string, unknown> : {}
   return { ok: true, result: { ...value, viaHost: true } }

@@ -7863,7 +7863,7 @@ export async function deleteTasksByIds(
     }
     // Force: stop the sessions and clear the slots, then the task is deletable.
     const { completeTaskSessions } = await import('./session-tracker.js');
-    await completeTaskSessions(activeIds);
+    await completeTaskSessions(activeIds, { why: 'task_deleted' });
     for (const sid of activeIds) {
       try { await clearSessionSlot(task.id, sid); } catch { /* best-effort */ }
     }

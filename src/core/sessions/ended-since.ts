@@ -27,7 +27,7 @@
  * Pure and import-free (type-only imports vanish): the tracker's createSessionRecord and
  * renameSessionId and the session runner's status commit all ask it.
  */
-import type { SessionRecord } from '../types.js'
+import type { SessionRecord, StatusTransition } from '../types.js'
 
 /** What a runner read of its row when it decided a write. */
 export interface RowAtDecision {
@@ -78,10 +78,28 @@ export function isEndedProcessEcho(row: Pick<SessionRecord, 'process_status' | '
  * status set after that move (a resume's new pid sets running and last_status_change, adding no
  * entry) makes the entry no longer this status's: then no person's end is read.
  */
-export function endedByPerson(row: Pick<SessionRecord, 'process_status' | 'status_history' | 'last_status_change'>): boolean {
+export function endedByPerson(row: EndRow): boolean {
+  return endMoveOf(row)?.changed_by === 'user'
+}
+
+type EndRow = Pick<SessionRecord, 'process_status' | 'status_history' | 'last_status_change'>
+
+/** The move into the row's current end, or null: it runs, or its status was set after that move. */
+function endMoveOf(row: EndRow): StatusTransition | null {
   const move = row.status_history?.[0]
-  return isEndedStatus(row.process_status) && move?.process_status === row.process_status && move.changed_by === 'user'
-    && (!row.last_status_change || move.timestamp >= row.last_status_change)
+  return move && isEndedStatus(row.process_status) && move.process_status === row.process_status
+    && (!row.last_status_change || move.timestamp >= row.last_status_change) ? move : null
+}
+
+/**
+ * Was the row's current end asked for and done: a person's, or a stop Walnut or another task asked
+ * for that its host confirmed (the move's endCause, sessions/end-cause.ts)? What the process it ended
+ * still reports, about to exit, is no news of the session, so no late write takes the end back.
+ * Whether a PERSON meant it is endedByPerson.
+ */
+export function endedOnPurpose(row: EndRow): boolean {
+  const move = endMoveOf(row)
+  return !!move && (move.changed_by === 'user' || !!move.endCause)
 }
 
 /**

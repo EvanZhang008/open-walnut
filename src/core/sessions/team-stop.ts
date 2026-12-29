@@ -24,6 +24,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { TurnEndWait } from './turn-end-wait.js';
 import { refusedStop } from './stop-refusals.js';
+import { PERSON_BY_TEAM } from './end-cause.js';
 import type { TeamStopMember, TeamStopRecord } from './task-record-types.js';
 export type { TeamStopMember, TeamStopRecord } from './task-record-types.js';
 
@@ -80,12 +81,12 @@ export function teamOf(root: Task, all: readonly Task[], includeRoot = true): Ta
 
 const LIVE = new Set(['running', 'idle']);
 
-async function stopSession(sessionId: string): Promise<string | null> {
+async function stopSession(sessionId: string, by: string): Promise<string | null> {
   try {
     // Loaded once by the caller before stops run in parallel (concurrent first imports of one
     // module can resolve differently under bun's test runner).
     const { terminateSession } = await lifecycle();
-    const r = await terminateSession(sessionId, { force: false });
+    const r = await terminateSession(sessionId, { force: false, by: by === 'human' ? PERSON_BY_TEAM : by, why: 'team_stopped' });
     return refusedStop(r) ?? (r.status === 'pending' ? 'its host has not confirmed the stop yet' : null);
   } catch (err) {
     const code = (err as { extra?: { code?: string } }).extra?.code;
@@ -122,12 +123,13 @@ const turnEnd = new TurnEndWait<TurnEndWaitData>({
   act: async (sessionId, wait, verdict) => {
     // Resumed while the look read: nothing to stop.
     const { getTask } = await taskManager();
-    if ((await getTask(wait.rootId).catch(() => null))?.team_stop?.at !== wait.at) return;
+    const teamStop = (await getTask(wait.rootId).catch(() => null))?.team_stop;
+    if (teamStop?.at !== wait.at) return;
     const { getSessionByClaudeId } = await tracker();
     const rec = await getSessionByClaudeId(sessionId).catch(() => null);
     if (rec && LIVE.has(rec.process_status)) {
       quietUntil.set(wait.taskId, Date.now() + QUIET_MS);
-      const why = await stopSession(sessionId);
+      const why = await stopSession(sessionId, teamStop.by);
       log.session.info('team stop: session stopped at its turn end', {
         rootId: wait.rootId, taskId: wait.taskId, sessionId, ...(verdict !== 'run' ? { verdict } : {}), ...(why ? { kept: why } : {}),
       });
@@ -355,7 +357,7 @@ export async function stopTeam(rootRef: string, opts: {
       result.atTurnEnd.push(ref);
       return;
     }
-    const why = await stopSession(s.claudeSessionId);
+    const why = await stopSession(s.claudeSessionId, opts.by);
     if (why) result.kept.push({ ...ref, why }); else result.stopped.push(ref);
   });
   if (result.atTurnEnd.length) {

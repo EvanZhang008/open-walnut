@@ -32,6 +32,7 @@ import type { ModelChoice } from './model-restore.js'
 import type { RewindResult } from './session-rewind.js'
 import type { TerminateResult } from './session-lifecycle.js'
 import type { StoppedBy } from './person-stop.js'
+import type { EndCause } from './end-cause.js'
 import type { HOST_CALL_ALLOWLIST } from '../session-channel/host-calls.js'
 import { hostTakesChecks } from './session-command-gate.js'
 import { log } from '../../logging/index.js'
@@ -136,7 +137,7 @@ const STOP_NOT_READY = 'The host that runs this session is not ready to stop it 
  * against an older record of the same stop that still says `pending`. A hand-over taken back while
  * the stop waited for it (waitOutHandOver) left the session this server's: stopped here.
  */
-export async function terminateOnHost(sessionId: string, opts: { force?: boolean; by?: string }): Promise<TerminateResult> {
+export async function terminateOnHost(sessionId: string, opts: { force?: boolean } & EndCause): Promise<TerminateResult> {
   const { hosts } = await waitOutHandOver(sessionId, 'terminateSession', STOP_HAND_OVER_WAIT_MS)
   if (!hosts) return (await import('./session-lifecycle.js')).terminateSession(sessionId, opts)
   let result: TerminateResult

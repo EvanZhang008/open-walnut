@@ -210,7 +210,8 @@ export function isRescuableStoppedRecord(record: Pick<SessionRecord,
   'process_status' | 'errorKind' | 'status_reason' | 'errorMessage'
   | 'status_changed_by' | 'last_status_change'>, nowMs: number = Date.now()): boolean {
   if (record.process_status !== 'stopped') return false
-  if (record.status_changed_by === 'user') return false
+  // An end someone asked for, whatever an older error left in errorKind.
+  if (record.status_changed_by === 'user' || record.status_reason === 'expected_teardown') return false
   if (classifySessionError(record) === 'terminal') return false
   const changedAt = record.last_status_change ? Date.parse(record.last_status_change) : NaN
   // No/unparsable timestamp → treat as settled history, not a fresh wedge.

@@ -67,7 +67,7 @@ describe('a stop on a host that cannot be reached', () => {
     onTestFinished(() => { vi.useRealTimers() })
     const h = harness([record('s1')], () => ({ reachable: false, error: 'ssh: connect timed out' }))
     const c = h.build()
-    const request = await c.request('s1', 'human')
+    const request = await c.request('s1', { by: 'human', why: 'asked' })
     expect(request.state).toBe('pending')
     expect(isHostLostStopError(request.error)).toBe(true)
     const rec = h.read('s1')
@@ -87,7 +87,7 @@ describe('a stop on a host that cannot be reached', () => {
     const d = daemon()
     // The connect the probe made is what connection() then finds.
     h.deps.probe = vi.fn(async () => { up = true; h.conns.set('laptop', d.conn); return { reachable: true } as const })
-    const request = await h.build().request('s1')
+    const request = await h.build().request('s1', { by: 'human', why: 'asked' })
     expect(request.state).toBe('confirmed')
     expect(d.send).toHaveBeenCalledWith('stop', expect.objectContaining({ sid: 's1' }), 10_000)
     expect(h.read('s1').hostLost).toBeUndefined()
@@ -96,7 +96,7 @@ describe('a stop on a host that cannot be reached', () => {
   it('the host coming back ends the process first and records it; the session takes messages again', async () => {
     const h = harness([record('s1')], () => ({ reachable: false, error: 'down' }))
     const c = h.build()
-    await c.request('s1', 'task:lead-1')
+    await c.request('s1', { by: 'task:lead-1', why: 'asked' })
     const d = daemon({ ok: true, stopped: true })
     await c.flush('laptop', d.conn)
     expect(d.send).toHaveBeenCalledTimes(1)
@@ -111,10 +111,10 @@ describe('a stop on a host that cannot be reached', () => {
   it('a second stop of a lost session keeps its first record and asks nothing new of the host', async () => {
     const h = harness([record('s1')], () => ({ reachable: false, error: 'down' }))
     const c = h.build()
-    await c.request('s1', 'human')
+    await c.request('s1', { by: 'human', why: 'asked' })
     const first = h.read('s1').hostLost!
     await settled()
-    await c.request('s1', 'task:other')
+    await c.request('s1', { by: 'task:other', why: 'asked' })
     expect(h.read('s1').hostLost).toEqual(first)
     expect(h.scheduled.filter((e) => !e.cancelled)).toHaveLength(1)
   })
@@ -122,7 +122,7 @@ describe('a stop on a host that cannot be reached', () => {
   it('a lost stop whose host never comes back fails at its deadline; a restart arms that deadline again', async () => {
     const h = harness([record('s1')], () => ({ reachable: false, error: 'down' }))
     const c = h.build()
-    await c.request('s1')
+    await c.request('s1', { by: 'human', why: 'asked' })
     const restarted = new SessionStopCoordinator({ ...h.deps, pendingAll: async () => [h.read('s1')] })
     expect(await restarted.resumeDeadlines()).toBe(1)
     const armed = h.scheduled.filter((e) => !e.cancelled)
@@ -134,7 +134,7 @@ describe('a stop on a host that cannot be reached', () => {
   it('a host that is only slow to answer the stop (connected) is never called lost', async () => {
     const h = harness([record('s1')], () => ({ reachable: false, error: 'must not be asked' }))
     h.conns.set('laptop', daemon({ ok: false, error: 'stop: process liveness is unknown; refusing to signal' }).conn)
-    const request = await h.build().request('s1')
+    const request = await h.build().request('s1', { by: 'human', why: 'asked' })
     expect(h.probe).not.toHaveBeenCalled()
     expect(request.state).toBe('pending')
     expect(isHostLostStopError(request.error)).toBe(false)

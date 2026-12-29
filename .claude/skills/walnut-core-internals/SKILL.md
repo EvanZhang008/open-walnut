@@ -178,6 +178,11 @@ How each path ends a process now:
   `idle_eviction`, with a usable pid, past a 2-minute grace, no pending user stop. An observation
   (`normal_completion`, `liveness_check_failed`, no reason) is a claim a live process refutes: the
   recovery loop relabels those rows and the daemon's idle reaper ends a CLI that really is idle.
+- **Who ended a session** (`src/core/sessions/end-cause.ts`): `user_terminated` / `user_stopped` by `user`
+  is a person's Stop and nothing else. Any other end `terminateSession` makes (another task, a completed
+  task, an engine switch, a side thread) is `expected_teardown` by `system` with `endCause { by, why }` on
+  the record and on the history move. A new caller names both; a new reader asks `endedOnPurpose` (may a
+  late write take the end back?) or `endedByPerson` / `heldByPersonStop` (did a person mean it?), never both in one.
 - **The daemon's orphan proof** (`orphanStopRefusal`): the sid is in ITS registry with
   exactly `expectPid`, the `.pgid` file in its streams dir names the same group, the spawn journal's
   first line for the sid names the asking Walnut (`home`, its data dir: a remote host's daemon is shared

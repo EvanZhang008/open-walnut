@@ -454,7 +454,7 @@ sessionLifecycleV1Router.post('/sessions/:id/terminate', async (req: Request, re
     const { sendStopNotDone } = await import('./session-stop-v1.js')
     try {
       const { stopperOf } = await import('../../core/sessions/host-lost.js')
-      const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req) })
+      const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req), why: 'asked' })
       if (await sendStopNotDone(res, sessionId, result)) return
       res.status(200).json(result)
     } catch (err) {

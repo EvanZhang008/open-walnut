@@ -175,7 +175,7 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', remote.conn)
     const coordinator = h.build()
 
-    const inFlight = coordinator.request('s1')
+    const inFlight = coordinator.request('s1', { by: 'human', why: 'asked' })
     await remote.entered()
 
     expect(h.log).toEqual(['save:s1', 'changed:s1:pending:running', 'park:s1', 'connection:devbox', 'send:s1'])
@@ -192,9 +192,9 @@ describe('SessionStopCoordinator.request', () => {
     expect(result.state).toBe('confirmed')
     expect(h.confirmStates()).toEqual(['confirmed'])
     const [, confirmed] = h.confirm.mock.calls[0]!
-    expect(confirmed).toEqual({ id: result.id, requestedAt: result.requestedAt, state: 'confirmed' })
+    expect(confirmed).toEqual({ id: result.id, requestedAt: result.requestedAt, by: 'human', why: 'asked', state: 'confirmed' })
     const stored = h.read('s1')
-    expect(stored.stopRequest).toEqual({ id: result.id, requestedAt: result.requestedAt, state: 'confirmed' })
+    expect(stored.stopRequest).toEqual({ id: result.id, requestedAt: result.requestedAt, by: 'human', why: 'asked', state: 'confirmed' })
     expect(stored.process_status).toBe('stopped')
     expect(stored.pid).toBeUndefined()
     expect(stored.activity).toBeUndefined()
@@ -205,7 +205,7 @@ describe('SessionStopCoordinator.request', () => {
 
   it('throws for an unknown session without saving or parking anything', async () => {
     const h = makeHarness([])
-    await expect(h.build().request('ghost')).rejects.toThrow('Session not found')
+    await expect(h.build().request('ghost', { by: 'human', why: 'asked' })).rejects.toThrow('Session not found')
     expect(h.save).not.toHaveBeenCalled()
     expect(h.park).not.toHaveBeenCalled()
     expect(h.connection).not.toHaveBeenCalled()
@@ -221,7 +221,7 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', offline?.conn ?? null)
     const coordinator = h.build()
 
-    const result = await coordinator.request('s1')
+    const result = await coordinator.request('s1', { by: 'human', why: 'asked' })
 
     expect(result.state).toBe('pending')
     expect(result.error).toBe('Host unavailable; waiting for stop confirmation')
@@ -241,7 +241,7 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', makeConnection(h.log, { auto: { ok: true, stopped: true } }).conn)
     h.save.mockRejectedValueOnce(new Error('store unavailable'))
 
-    await expect(h.build().request('s1')).rejects.toThrow('store unavailable')
+    await expect(h.build().request('s1', { by: 'human', why: 'asked' })).rejects.toThrow('store unavailable')
 
     expect(h.park).not.toHaveBeenCalled()
     expect(h.connection).not.toHaveBeenCalled()
@@ -256,7 +256,7 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', remote.conn)
     h.park.mockRejectedValueOnce(new Error('queue locked'))
 
-    await expect(h.build().request('s1')).rejects.toThrow('queue locked')
+    await expect(h.build().request('s1', { by: 'human', why: 'asked' })).rejects.toThrow('queue locked')
 
     expect(h.connection).not.toHaveBeenCalled()
     expect(remote.send).not.toHaveBeenCalled()
@@ -281,7 +281,7 @@ describe('SessionStopCoordinator.request', () => {
     const remote = makeConnection(h.log)
     h.setConnection('devbox', remote.conn)
 
-    const inFlight = h.build().request('s1')
+    const inFlight = h.build().request('s1', { by: 'human', why: 'asked' })
     await remote.entered()
     if (fail !== undefined) remote.fail(0, fail)
     else remote.reply(0, reply!)
@@ -291,7 +291,7 @@ describe('SessionStopCoordinator.request', () => {
     expect(result.error).toBe(error)
     expect(h.confirmStates()).toEqual(['pending'])
     const stored = h.read('s1')
-    expect(stored.stopRequest).toEqual({ id: result.id, requestedAt: result.requestedAt, state: 'pending', error })
+    expect(stored.stopRequest).toEqual({ id: result.id, requestedAt: result.requestedAt, by: 'human', why: 'asked', state: 'pending', error })
     expect(stored.process_status).toBe('running')
     expect(stored.pid).toBe(4242)
   })
@@ -301,7 +301,7 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', makeConnection(h.log, { auto: { ok: true, stopped: true } }).conn)
     h.confirm.mockResolvedValueOnce(null) // the conditional write did not match
 
-    const result = await h.build().request('s1')
+    const result = await h.build().request('s1', { by: 'human', why: 'asked' })
 
     expect(result.state).toBe('pending')
     expect(result.error).toBeUndefined()
@@ -318,7 +318,7 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', makeConnection(h.log, { auto: { ok: true, stopped: true } }).conn)
     h.confirm.mockImplementationOnce(async () => { throw new Error('conditional write failed') })
 
-    const result = await h.build().request('s1')
+    const result = await h.build().request('s1', { by: 'human', why: 'asked' })
 
     expect(result).toMatchObject({ state: 'pending', error: 'conditional write failed' })
     expect(h.confirmStates()).toEqual(['confirmed', 'pending'])
@@ -334,8 +334,8 @@ describe('SessionStopCoordinator.request', () => {
     h.setConnection('devbox', remote.conn)
     const coordinator = h.build()
 
-    const first = coordinator.request('s1')
-    const second = coordinator.request('s1')
+    const first = coordinator.request('s1', { by: 'human', why: 'asked' })
+    const second = coordinator.request('s1', { by: 'human', why: 'asked' })
     await remote.entered(0)
 
     expect(remote.send).toHaveBeenCalledTimes(1)
@@ -363,7 +363,7 @@ describe('SessionStopCoordinator late acknowledgements', () => {
     const remote = makeConnection(h.log)
     h.setConnection('devbox', remote.conn)
 
-    const inFlight = h.build().request('s1')
+    const inFlight = h.build().request('s1', { by: 'human', why: 'asked' })
     await remote.entered()
     const replacement = newRequest('replacement-id')
     h.replaceStopRequest('s1', replacement)
@@ -385,7 +385,7 @@ describe('SessionStopCoordinator late acknowledgements', () => {
     const remote = makeConnection(h.log)
     h.setConnection('devbox', remote.conn)
 
-    const inFlight = h.build().request('s1')
+    const inFlight = h.build().request('s1', { by: 'human', why: 'asked' })
     await remote.entered()
     const replacement = newRequest('replacement-id')
     h.replaceStopRequest('s1', replacement)
@@ -403,7 +403,7 @@ describe('SessionStopCoordinator late acknowledgements', () => {
     const remote = makeConnection(h.log)
     h.setConnection('devbox', remote.conn)
 
-    const inFlight = h.build().request('s1')
+    const inFlight = h.build().request('s1', { by: 'human', why: 'asked' })
     await remote.entered()
     const original = h.read('s1').stopRequest!
     const replacement = newRequest('raced-in-id')
@@ -427,7 +427,7 @@ describe('SessionStopCoordinator.flush', () => {
   it('delivers a request saved by an earlier coordinator, over the connection it is handed', async () => {
     const h = makeHarness([makeRecord('s1')])
     h.setConnection('devbox', null)
-    const first = await h.build().request('s1')
+    const first = await h.build().request('s1', { by: 'human', why: 'asked' })
     expect(first.state).toBe('pending')
     const connectCalls = h.connection.mock.calls.length
 
@@ -438,7 +438,7 @@ describe('SessionStopCoordinator.flush', () => {
     expect(h.connection.mock.calls).toHaveLength(connectCalls)
     expect(h.confirmStates()).toEqual(['pending', 'confirmed'])
     const stored = h.read('s1')
-    expect(stored.stopRequest).toEqual({ id: first.id, requestedAt: first.requestedAt, state: 'confirmed' })
+    expect(stored.stopRequest).toEqual({ id: first.id, requestedAt: first.requestedAt, by: 'human', why: 'asked', state: 'confirmed' })
     expect(stored.process_status).toBe('stopped')
     expect(await h.pending('devbox')).toEqual([])
   })
@@ -468,7 +468,7 @@ describe('SessionStopCoordinator.flush', () => {
   it('treats a hostless session as the local host, for both the flush key and the connection lookup', async () => {
     const h = makeHarness([makeRecord('s1', { host: undefined })])
     h.setConnection('__local__', null)
-    await h.build().request('s1')
+    await h.build().request('s1', { by: 'human', why: 'asked' })
     expect(h.connection).toHaveBeenCalledWith('__local__', 's1')
 
     const local = makeConnection(h.log, { auto: { ok: true, stopped: true } })
@@ -484,7 +484,7 @@ describe('SessionStopCoordinator.flush', () => {
     h.setConnection('devbox', remote.conn)
     const coordinator = h.build()
 
-    const inFlight = coordinator.request('s1')
+    const inFlight = coordinator.request('s1', { by: 'human', why: 'asked' })
     await remote.entered(0)
     const flushed = coordinator.flush('devbox', remote.conn)
 
@@ -547,7 +547,7 @@ describe('SessionStopCoordinator fence + dispatch', () => {
 
     const fence = await coordinator.fence('s1')
     expect(fence).toBeNull()
-    const stop = await coordinator.request('s1')
+    const stop = await coordinator.request('s1', { by: 'human', why: 'asked' })
     expect(stop.state).toBe('confirmed')
 
     const send = vi.fn(async () => 'delivered')
@@ -579,7 +579,7 @@ describe('SessionStopCoordinator fence + dispatch', () => {
     await entered.promise
 
     const getsBefore = h.get.mock.calls.length
-    const stopping = coordinator.request('s1')
+    const stopping = coordinator.request('s1', { by: 'human', why: 'asked' })
     await Promise.resolve() // yield two extra microtasks so a queued stop gets a chance to cut in
     await Promise.resolve()
     expect(h.get.mock.calls).toHaveLength(getsBefore)
@@ -608,7 +608,7 @@ describe('SessionStopCoordinator fence + dispatch', () => {
 
     const fence = await coordinator.fence('s1')
     const failing = coordinator.dispatch('s1', fence, async () => { throw new Error('upload failed') })
-    const stopping = coordinator.request('s1')
+    const stopping = coordinator.request('s1', { by: 'human', why: 'asked' })
 
     await expect(failing).rejects.toThrow('upload failed')
     await expect(stopping).resolves.toMatchObject({ state: 'confirmed' })
@@ -632,7 +632,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
       { ok: false, error: 'stop: process identity changed; no further signals sent' },
       { ok: true, stopped: true, noop: true, reason: 'not_in_registry' },
     ]))
-    const first = await h.build().request('s1')
+    const first = await h.build().request('s1', { by: 'human', why: 'asked' })
     expect(first.state).toBe('pending')
     expect(first.error).toContain('process identity changed')
     expect(h.scheduled.map((e) => e.ms)).toEqual([STOP_RETRY_DELAYS_MS[0]])
@@ -652,7 +652,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     h.setConnection('devbox', conn)
     const unpark = vi.fn(async () => {})
     const c = new SessionStopCoordinator({ ...h.deps, unpark })
-    const req = await c.request('s1')
+    const req = await c.request('s1', { by: 'human', why: 'asked' })
     expect(req.state).toBe('pending')
     expect(h.scheduled).toHaveLength(1)
     expect(await c.withdraw('s1', 'not-this-one', 'x')).toBe(false)
@@ -679,7 +679,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     const conn = replying([{ ok: false, error: 'stop: process group still exists without its original leader; stop confirmation is pending' }])
     h.setConnection('devbox', conn)
     const c = h.build()
-    await c.request('s1')
+    await c.request('s1', { by: 'human', why: 'asked' })
     await expect(c.fence('s1')).rejects.toThrow('awaiting host confirmation')
     for (let i = 0; i < STOP_RETRY_DELAYS_MS.length; i++) {
       expect(h.scheduled).toHaveLength(i + 1)
@@ -707,8 +707,8 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     const h = makeHarness([makeRecord('s1'), makeRecord('s2')])
     const c = h.build()
     // No connection to devbox: every try reads "host unavailable".
-    await c.request('s1')
-    await c.request('s2')
+    await c.request('s1', { by: 'human', why: 'asked' })
+    await c.request('s2', { by: 'human', why: 'asked' })
     const drain = async () => {
       for (let n = 0; n < 2 * STOP_RETRY_DELAYS_MS.length; n++) {
         const next = h.scheduled.find((e) => !(e as { ran?: boolean }).ran && e.ms !== STOP_OFFLINE_MAX_MS && e.ms <= 300_000)
@@ -755,7 +755,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     const h = makeHarness([makeRecord('s1'), makeRecord('s2')])
     const conn = replying([{ ok: false, error: 'stop: process liveness is unknown; refusing to signal' }, { ok: true, stopped: true }])
     h.setConnection('devbox', conn)
-    await h.build().request('s1')
+    await h.build().request('s1', { by: 'human', why: 'asked' })
     expect(h.ended).not.toHaveBeenCalled()
     h.scheduled[0]!.fn()
     await vi.waitFor(() => expect(h.read('s1').stopRequest?.state).toBe('confirmed'))
@@ -763,7 +763,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     // A host given up on settles it here too.
     h.setConnection('devbox', null)
     const c = new SessionStopCoordinator({ ...h.deps, probe: async () => ({ reachable: false, error: 'no route' }) as never, lost: async (sid, request) => h.deps.save(sid, { stopRequest: request }) })
-    await c.request('s2')
+    await c.request('s2', { by: 'human', why: 'asked' })
     expect(h.ended.mock.calls).toEqual([['s1'], ['s2']])
   })
 
@@ -771,7 +771,7 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     const h = makeHarness([makeRecord('s1')])
     const conn = replying([{ ok: false, error: 'stop: process liveness is unknown; refusing to signal' }])
     h.setConnection('devbox', conn)
-    await h.build().request('s1')
+    await h.build().request('s1', { by: 'human', why: 'asked' })
     const id = h.read('s1').stopRequest!.id
     h.replaceStopRequest('s1', { id, requestedAt: '2026-09-11T00:20:00.000Z', state: 'confirmed' })
     h.scheduled[0]!.fn()

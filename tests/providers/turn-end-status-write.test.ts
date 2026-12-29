@@ -345,7 +345,7 @@ describe('a turn end over a row a person stopped', () => {
     hold()
     await turnRuns()
     transport(true, { interrupt: async () => {} })
-    await session.stopProcess()
+    await session.stopProcess({ by: 'human', why: 'asked' })
     stoppedNoPid(await settled())
     const row = await turnEnds()
     stoppedNoPid(row)

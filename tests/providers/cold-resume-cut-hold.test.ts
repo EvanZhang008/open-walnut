@@ -423,7 +423,7 @@ describe('every cancellation return waits for durable deletion', () => {
       const gate = holdQueueDeletion()
       const cancel = () => path === 'daemon fate'
         ? h.inner.settleLineFate(h.uuid, h.batch, h.markers, { fate: 'cancelled' })
-        : path === 'lifecycle and receipt' ? h.inner.returnCancelledLines([h.uuid, h.uuid]) : h.session.stopProcess()
+        : path === 'lifecycle and receipt' ? h.inner.returnCancelledLines([h.uuid, h.uuid]) : h.session.stopProcess({ by: 'human', why: 'asked' })
       try {
         const first = cancel()
         await gate.started
@@ -456,7 +456,7 @@ describe('every cancellation return waits for durable deletion', () => {
       const fault = failQueueDeletion()
       const cancel = () => path === 'daemon fate'
         ? h.inner.settleLineFate(h.uuid, h.batch, h.markers, { fate: 'cancelled' })
-        : path === 'lifecycle and receipt' ? h.inner.returnCancelledLines([h.uuid]) : h.session.stopProcess()
+        : path === 'lifecycle and receipt' ? h.inner.returnCancelledLines([h.uuid]) : h.session.stopProcess({ by: 'human', why: 'asked' })
       try {
         await cancel()
         await vi.waitFor(() => expect(fault!.failures()).toBe(1))
@@ -480,7 +480,7 @@ describe('every cancellation return waits for durable deletion', () => {
   it('a rebuilt instance after boot keeps the stopped line uuid, asks its durable daemon fate and returns cancellation without another write', async () => {
     const stopped = await cancellationHarness()
     const fault = failQueueDeletion()
-    await stopped.session.stopProcess()
+    await stopped.session.stopProcess({ by: 'human', why: 'asked' })
     expect(fault.failures()).toBe(1)
     expect(await getQueue(SID)).toEqual(stopped.batch)
     fault.mockRestore()

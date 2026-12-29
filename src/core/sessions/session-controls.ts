@@ -1443,7 +1443,7 @@ export async function handleSessionControlRelay(
       }
       case 'terminate': {
         const { terminateSession } = await import('./session-lifecycle.js');
-        result = await terminateSession(sessionId, { force: p.force === true, ...(p.person !== false ? { by: 'human' } : {}) }) as unknown as Record<string, unknown>;
+        result = await terminateSession(sessionId, { force: p.force === true, by: p.person !== false ? 'human' : 'agent', why: 'asked' }) as unknown as Record<string, unknown>;
         break;
       }
       case 'restart': {

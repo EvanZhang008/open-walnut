@@ -3974,7 +3974,7 @@ sessionsRouter.post('/:sessionId/terminate', async (req: Request, res: Response,
   try {
     const force = req.body?.force === true || req.query?.force === '1'
     const { stopperOf } = await import('../../core/sessions/host-lost.js')
-    const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req) })
+    const result = await terminateSession(sessionId, { force, by: callerSidHeader(req) ? await stopperOf(callerSidHeader(req)) : await changedBy(req), why: 'asked' })
     log.web.info('session terminate: complete', { sessionId, durationMs: Date.now() - startedAt })
     res.json(result)
   } catch (err) {

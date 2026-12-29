@@ -8,8 +8,16 @@ import { HOST_LOST_STOP_MAX_MS, hostLostFenceText, hostLostStopError, isHostLost
 import { leaveParked } from '../queue-held-spans.js'
 import { cliHostOf, thisHostKey } from './session-row-owner.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
+import { endStamp, outranks, type EndCause } from './end-cause.js'
 
 type StopRequest = NonNullable<SessionRecord['stopRequest']>
+
+/** Who asked for `request` and why; undefined on one recorded before stops kept it. */
+const causeOf = (request: StopRequest): EndCause | undefined => (request.by ? { by: request.by, why: request.why ?? 'unknown' } : undefined)
+/** What a settled request keeps of the one that was asked. */
+const asked = (request: StopRequest): Pick<StopRequest, 'id' | 'requestedAt' | 'by' | 'why'> => ({
+  id: request.id, requestedAt: request.requestedAt, ...(request.by ? { by: request.by, why: request.why } : {}),
+})
 
 export class SessionStopSupersededError extends Error {
   readonly code = 'SESSION_STOP_SUPERSEDED'
@@ -137,17 +145,23 @@ export class SessionStopCoordinator {
     })
   }
 
-  async request(sid: string, by?: string): Promise<StopRequest> {
+  /** `cause`: who asks and why, kept on the request, so a try made later still writes the end as theirs. */
+  async request(sid: string, cause: EndCause): Promise<StopRequest> {
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (!current) throw new Error('Session not found')
-      const stopRequest: StopRequest = current.stopRequest?.state === 'pending'
-        ? current.stopRequest
-        : { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending' }
+      const waiting = current.stopRequest?.state === 'pending' ? current.stopRequest : undefined
+      // A person who presses Stop while another's stop still waits for its host makes that stop theirs, as a
+      // task's stop does over one of Walnut's own.
+      const held = waiting && causeOf(waiting)
+      const theirs = !!held && !!cause && outranks(cause, held)
+      const stopRequest: StopRequest = waiting
+        ? { ...waiting, ...(theirs ? { by: cause.by, why: cause.why } : {}) }
+        : { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
       if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
-      return this.settle(sid, await this.deliver(record, undefined, by))
+      return this.settle(sid, await this.deliver(record))
     })
   }
 
@@ -347,7 +361,7 @@ export class SessionStopCoordinator {
       // A lost session the task moved away from: nobody needs its fence lifted, and its host's
       // reconnect must still end it, so its stop stays for that host (host-lost.ts).
       if (current?.archived && current.hostLost && !current.hostLost.endedAt) return
-      const failed: StopRequest = { id, requestedAt: request.requestedAt, state: 'failed', error: stopFailedText(request.error, tries) }
+      const failed: StopRequest = { ...asked(request), state: 'failed', error: stopFailedText(request.error, tries) }
       this.asides.delete(id)
       const updated = await this.deps.confirm(sid, failed)
       if (updated) this.deps.changed(updated)
@@ -356,7 +370,7 @@ export class SessionStopCoordinator {
     }).catch(() => {})
   }
 
-  private async deliver(record: SessionRecord, connection?: SessionStopConnection, by?: string): Promise<StopRequest> {
+  private async deliver(record: SessionRecord, connection?: SessionStopConnection): Promise<StopRequest> {
     const sid = record.claudeSessionId
     const request = record.stopRequest!
     const parked = await this.deps.park(sid)
@@ -370,7 +384,7 @@ export class SessionStopCoordinator {
         // that does not makes the session lost here (host-lost.ts), the task free to go on.
         const reach = await this.deps.probe(host)
         if (reach.reachable) conn = await this.deps.connection(host, sid)
-        else return await this.markLost(record, request, host, reach.error, by)
+        else return await this.markLost(record, request, host, reach.error)
       }
       // A person's stop names this Walnut, so a daemon that records the session
       // for another Walnut refuses it (owner-home-v1, stop-provenance.ts).
@@ -380,7 +394,7 @@ export class SessionStopCoordinator {
       else {
         const reply = await conn.send('stop', { sid, reason: 'user', stopRequestId: request.id, ...provenance }, 10_000)
         if (reply.ok === true && reply.stopped === true) {
-          const confirmed: StopRequest = { id: request.id, requestedAt: request.requestedAt, state: 'confirmed' }
+          const confirmed: StopRequest = { ...asked(request), state: 'confirmed' }
           let updated = await this.deps.confirm(sid, confirmed)
           // A lost session's host came back and ended it: the record says so.
           if (updated?.hostLost && !updated.hostLost.endedAt) {
@@ -413,7 +427,7 @@ export class SessionStopCoordinator {
    */
   private async refuse(record: SessionRecord, request: StopRequest, why: string): Promise<StopRequest> {
     const sid = record.claudeSessionId
-    const failed: StopRequest = { id: request.id, requestedAt: request.requestedAt, state: 'failed', refused: true, error: `${clause(why)}. ${STOP_REFUSED_LEAVES}` }
+    const failed: StopRequest = { ...asked(request), state: 'failed', refused: true, error: `${clause(why)}. ${STOP_REFUSED_LEAVES}` }
     const updated = await this.deps.confirm(sid, failed)
     if (updated) {
       const aside = this.asides.get(request.id)
@@ -425,8 +439,9 @@ export class SessionStopCoordinator {
     return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? failed
   }
 
-  private async markLost(record: SessionRecord, request: StopRequest, host: string, why: string, by?: string): Promise<StopRequest> {
+  private async markLost(record: SessionRecord, request: StopRequest, host: string, why: string): Promise<StopRequest> {
     const sid = record.claudeSessionId
+    const by = request.by
     const pending: StopRequest = { ...request, error: hostLostStopError(host, why) }
     const hostLost = record.hostLost && !record.hostLost.endedAt
       ? record.hostLost
@@ -465,22 +480,22 @@ export const sessionStops = new SessionStopCoordinator({
   save: async (sid, updates) => (await import('../session-tracker.js')).updateSessionRecord(sid, updates),
   confirm: async (sid, request) => {
     const { updateSessionRecordConditionally } = await import('../session-tracker.js')
-    return updateSessionRecordConditionally(sid, {
+    return updateSessionRecordConditionally(sid, (row) => ({
       stopRequest: request,
       ...(request.state === 'confirmed' ? {
         process_status: 'stopped' as const, pid: undefined,
         errorMessage: undefined, activity: undefined,
-        status_reason: 'user_terminated' as const, status_changed_by: 'user' as const,
+        ...endStamp(row, causeOf(request)),
       } : {}),
-    }, (current) => current.stopRequest?.id === request.id && current.stopRequest.state === 'pending')
+    }), (current) => current.stopRequest?.id === request.id && current.stopRequest.state === 'pending')
   },
   lost: async (sid, request, hostLost, extra) => {
     const { updateSessionRecordConditionally } = await import('../session-tracker.js')
-    return updateSessionRecordConditionally(sid, {
+    return updateSessionRecordConditionally(sid, (row) => ({
       ...(extra ?? {}), stopRequest: request, hostLost,
       process_status: 'stopped' as const, pid: undefined, errorMessage: undefined, activity: undefined,
-      status_reason: 'user_terminated' as const, status_changed_by: 'user' as const,
-    }, (current) => current.stopRequest?.id === request.id && current.stopRequest.state === 'pending')
+      ...endStamp(row, causeOf(request)),
+    }), (current) => current.stopRequest?.id === request.id && current.stopRequest.state === 'pending')
   },
   probe: async (host) => (await import('./host-lost.js')).probeHost(host),
   // A host that runs its own sessions carries out their stops itself (session-lifecycle.ts terminateSession).

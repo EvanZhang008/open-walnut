@@ -225,7 +225,7 @@ taskV1Router.delete('/tasks/:id', async (req: Request, res: Response, next: Next
       if (err instanceof tm.ActiveSessionError && force) {
         // Force mode: stop sessions and retry — same flow as the web route.
         const { completeTaskSessions } = await import('../../core/session-tracker.js')
-        await completeTaskSessions(err.activeSessionIds)
+        await completeTaskSessions(err.activeSessionIds, { why: 'task_deleted' })
         for (const sid of err.activeSessionIds) {
           try { await tm.clearSessionSlot(id, sid) } catch { /* best-effort */ }
           try { await tm.clearSession(id, sid) } catch { /* best-effort */ }

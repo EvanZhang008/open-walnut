@@ -157,7 +157,7 @@ describe('the CLI exits with no code after a person\'s Stop the coordinator conf
     const a = await cliRuns()
     // The host does not confirm the first stop: it stays pending, and the teardown mark is undone.
     daemon.refuseNextCommand('stop', 'stop: process did not exit after SIGTERM')
-    expect(await terminateSession(SID)).toMatchObject({ status: 'pending', stopRequest: { state: 'pending' } })
+    expect(await terminateSession(SID, { by: 'human', why: 'asked' })).toMatchObject({ status: 'pending', stopRequest: { state: 'pending' } })
     expect(a._expectedTeardown).toBe(false)
     expect((await tracker.getSessionByClaudeId(SID))?.process_status).toBe('running')
 

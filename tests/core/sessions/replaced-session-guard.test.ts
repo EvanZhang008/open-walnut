@@ -126,7 +126,7 @@ describe('endReplacedSession', () => {
     term.result = { status: 'terminated', sessionId: 'old-sid' };
     for (const by of ['human', 'task:mt-1', undefined]) await endReplacedSession(rec, { by });
     // 'human' is what makes terminateSession mark a person's Stop (person-stop.ts).
-    expect(term.by).toEqual(['walnut', 'task:mt-1', undefined]);
+    expect(term.by).toEqual(['walnut', 'task:mt-1', 'walnut']);
   });
 
   it('a lost host: the stop stands here and its host ends the CLI on return', async () => {

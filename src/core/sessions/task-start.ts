@@ -1105,7 +1105,7 @@ async function stoppedAsLost(record: { claudeSessionId: string }, host: string):
   const { hostGone } = await import('./host-lost.js');
   if (!(await hostGone(host)).gone) return false;
   const { terminateSession } = await import('./session-lifecycle.js');
-  const stopped = await terminateSession(record.claudeSessionId, { force: true }).catch(() => null);
+  const stopped = await terminateSession(record.claudeSessionId, { force: true, by: 'walnut', why: 'start_failed' }).catch(() => null);
   return !!stopped?.hostLost;
 }
 
