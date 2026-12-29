@@ -76,7 +76,7 @@ export const WAKE_TURNS_ENV = 'WALNUT_WAKE_TURNS'
  */
 export const TURN_ORDER = [
   'health-monitor.check', 'health-monitor.reaps', 'git-tick', 'wait-until',
-  'change-watch', 'pr-watch', 'budget-letters', 'history-ready', 'title-reconciler', 'host-learning', 'pin-retirement',
+  'change-watch', 'pr-watch', 'budget-letters', 'history-ready', 'title-reconciler', 'private-holds', 'host-learning', 'pin-retirement',
 ] as const
 /** Nobody reads what these do: the collectors, then the prunes of month-old rows, then work done ahead of its first use. */
 export const TURN_LAST = ['usage-collect', 'workspace-merge-recheck', 'applied-ops-prune', 'handed-lines-prune', 'thread-benchmark', 'mirror-evict', 'plugin-packages'] as const

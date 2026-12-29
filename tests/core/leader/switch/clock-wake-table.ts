@@ -85,6 +85,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/plugins/backend-runner.ts': [UNREAD],
   'src/core/plugins/plugin-bundle-files.ts': [UNREAD],
   'src/core/plugins/plugin-file-area.ts': [UNREAD],
+  'src/core/private-tasks/hold-tending.ts': [['turn', 'its tick asks withBackgroundTurn(\'private-holds\'): it reads the rows and asks a model again about each task whose check came due']],
   'src/core/projection-cache.ts': [UNREAD],
   'src/core/pull-requests/pr-watch.ts': [['turn', 'runPeriodic(\'pr-watch\')']],
   'src/core/push/push-test.ts': [['light', 'armed only while a test push waits for the Mac to be away (the companion); a tick reads one small file (local/push-test.json) and the backup leader\'s status in memory, and sends one push at most once']],
@@ -285,6 +286,7 @@ export const WAKE_LATER = 259
 export const WAKE_ASKERS: Record<string, [string, string]> = {
   'src/web/server.ts': ['git-tick', 'the git auto-commit and sync tick (a setTimeout re-armed from runGitTick)'],
   'src/core/task-wait-until.ts': ['wait-until', 'the sweep of passed wait_until deadlines (one timer for the nearest)'],
+  'src/core/private-tasks/hold-tending.ts': ['private-holds', 'the look at tasks kept out of their service whose reason may be gone (every 5 min)'],
   'src/core/hosts/host-learning.ts': ['host-learning', 'the per-host refresh after a recap (a 60 s debounce)'],
   'src/core/history-ready-refresh.ts': ['history-ready', 'the start of each host\'s reconnect pass, `history-ready:<host>` (one host at a time; its fetches drain at their own pace)'],
   'src/core/session-title-reconciler.ts': ['title-reconciler', 'the placeholder-title sweep (every 5 min)'],

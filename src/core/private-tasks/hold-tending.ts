@@ -19,6 +19,7 @@
  */
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
+import { withBackgroundTurn } from '../background-turns.js';
 import { bus, EventNames } from '../event-bus.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { SyncHold, Task } from '../types.js';
@@ -140,7 +141,10 @@ let beat: WatchLoop | null = null;
 export async function startHoldTending(): Promise<void> {
   if (!timer) {
     beat = watchLoop('private-holds', EVERY_MS, { hungMs: HUNG_MS });
-    timer = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => tendHolds()); }, EVERY_MS);
+    timer = setInterval(() => {
+      if (homeWritesStopped()) return;
+      beat?.tick(() => withBackgroundTurn('private-holds', async () => (homeWritesStopped() ? 0 : tendHolds())));
+    }, EVERY_MS);
     timer.unref?.();
     bus.subscribe(SUBSCRIBER, (event) => {
       const { task, fields } = (event.data ?? {}) as { task?: Task; fields?: string[] };
