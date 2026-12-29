@@ -34,7 +34,7 @@ const LISTED: Record<string, string> = {
   ".app-shell-navigation .task-board-pane :is(button, [role='button'], [role='tab']):not(.kanban-card, .kanban-card *)": NOT_WALKED,
   '.app-shell.app-shell-navigation .page-search-row :is(button, a.btn):not(.wn-field *)': NOT_WALKED,
   '.empty-state-actions > button': "the empty state's own definition (a family part, not a screen)",
-  ".app-shell-navigation .ask-card:where(:not(.thread-light > .ask-card)) :is(button, [role='button'], a[href], input:not([type='hidden']), textarea, select)": "the ask card's own definition (a family part, not a screen)",
+  ".app-shell-navigation .ask-card:where(:not(.thread-light > .ask-card)) :is(button, [role='button'], a[href], input:not([type='hidden'], [type='checkbox'], [type='radio']), textarea, select)": "the ask card's own definition (a family part, not a screen)",
 };
 
 const isPhone = (d: Decl, sel: string) => /\.app-shell-navigation|\.is-phone-layer/.test(sel) || d.atRules.some((a) => /max-width:\s*\d+px/.test(a));

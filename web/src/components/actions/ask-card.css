@@ -292,7 +292,7 @@
 /* A phone: every control is a finger's size and every word 12 px at least (phone-pages.css). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   /* The card of a task below in the lighter look is left out: its keys have the room for a finger that every lighter card's have. */
-  .app-shell-navigation .ask-card:where(:not(.thread-light > .ask-card)) :is(button, [role='button'], a[href], input:not([type='hidden']), textarea, select) {
+  .app-shell-navigation .ask-card:where(:not(.thread-light > .ask-card)) :is(button, [role='button'], a[href], input:not([type='hidden'], [type='checkbox'], [type='radio']), textarea, select) {
     min-height: 44px;
     min-width: 44px;
   }
