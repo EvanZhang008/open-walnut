@@ -120,4 +120,24 @@ describe.each([['files', false], ['the database', true]] as const)('through the 
     const all = saying(await thread(), WORDS)
     expect(all.map((r) => [r.kind, r.askId, r.options?.length ?? r.choices?.length])).toEqual([['ask', askId, 2]])
   })
+
+  // An end that knows no turn has the two writes of a thread_update under two names, so nothing says they are one: left out here.
+  // He often answers at once, while the turn that asked still runs (2026-12-29: the end of that turn gave him the same words again as an answer).
+  it.each(['Yes', 'Friday is too late, do it today'].flatMap((says) => [[1], [2], [1, 2]].flatMap((of) => (['a card line', 'a thread_update'] as const).flatMap((door) => (door === 'a card line' ? [true, false] : [true]).map((knows) => [says, of, door, knows] as const)))))('he answers "%s" before the end of the turn, which answers his messages %j, asked by %s, its turn known %s: one message, his answer on it, and none of his waits', async (his2, of, door, knows) => {
+    vi.setSystemTime(T0 + 60 * 60_000)
+    await writtenByTurn({ sid: SID, at: at(60), ...(door === 'a card line' ? { row: ROW } : { op: 'thread_update', call: 'toolu_garden_9' }) } as Any, () => patchThread(id, T, { state: 'needs', ask: ASK, reply: WORDS, user_kind: 'spending', user_kind_why: 'It is his money', options: [{ label: 'Yes' }, { label: 'No' }] } as Any, `task:${id}` as Any, { sid: SID, host: '__local__' } as Any))
+    const askId = (await thread()).askId
+    vi.setSystemTime(T0 + 60 * 60_000 + 10_000)
+    await fileThreadMessage(id, { text: his2, via: 'follow-up', threadId: T, at: new Date().toISOString(), sid: SID, ...(his2 === 'Yes' ? { chose: { ask_id: askId, label: 'Yes' }, answers: { ask_id: askId } } : { answers: { ask_id: askId } }) } as Any)
+    const before = saying(await thread(), WORDS)
+    expect(before.map((r) => [r.kind, r.askId, !!r.acted])).toEqual([['ask', askId, true]])
+    vi.setSystemTime(T0 + 60 * 60_000 + 20_000)
+    const under = of.map((i) => his[i]!), slot = { text: WORDS, at: new Date().toISOString(), sid: SID, part: true, msgId: ROW }
+    await setThreadAnswers(id, new Map(under.map((m) => [m, slot])) as Any, (knows ? { asked: { sid: SID, began: at(60), since: at(60), replies: new Map([[T, { ask: true, text: WORDS, under }]]) } } : {}) as Any)
+    if (onDb) closeThreadsDb()
+    const t = await thread(), all = saying(t, WORDS)
+    expect(all.map((r) => [r.id, r.kind, r.acted?.how, r.under])).toEqual([[before[0].id, 'ask', before[0].acted.how, before[0].under]])
+    const named = [all[0].under, ...(all[0].for ?? [])]
+    expect(t.messages.filter((m: Any) => under.includes(m.id)).map((m: Any) => m.req).filter((no: number) => !named.includes(no))).toEqual([])
+  })
 })

@@ -51,7 +51,7 @@ import { CUT_MARK, fillsRoom } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { sameDoor, sameEnd, type FromWrite } from './one-reply.js';
-import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { actedOn, answerMark, answerSays, oldAnswerSays, decisionSettled, carriesWords, FIRST_ROUND, higherSays, hisOwnAct, isTold, sayingNow, TOLD, wasQuestion, requestKey, requestOn, splitRequestKey, standingAsk, validReplies, type ReplyKind, type ReplySays, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
@@ -646,7 +646,7 @@ function placeCardReply(e: Edit, asked: AskedBy, written: readonly Msg[], place:
   if (!mine) return;
   const { standing } = mine;
   // The decision that waits, by its id; one filed before it had its id has none yet. One that answers him with another block of the turn is never written over.
-  const its = (r: ThreadReply): boolean => standing !== undefined ? r.kind === 'ask' && r.from !== 'opener' && !actedOn(r) && (!r.askId || !e.t.askId || r.askId === e.t.askId) : (r.kind === 'ask') === mine.ask && (r.from !== 'answer' || (mine.ask && norm(r.text) === norm(mine.text))) && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done')
+  const its = (r: ThreadReply): boolean => standing !== undefined ? r.kind === 'ask' && r.from !== 'opener' && !actedOn(r) && (!r.askId || !e.t.askId || r.askId === e.t.askId) : (r.kind === 'ask') === mine.ask && (r.from !== 'answer' || (mine.ask && norm(r.text) === norm(mine.text))) && r.from !== 'opener' && (!actedOn(r) || r.acted?.how === 'done' || (mine.ask && hisOwnAct(r.acted?.how) && norm(r.text) === norm(mine.text)))
     && (!r.sid || r.sid === asked.sid) && r.filedAt >= (mine.ask ? asked.since : asked.began);
   let was: { key: string; r: ThreadReply } | undefined;
   for (const key of e.keys()) (e.head(key)?.replies() ?? []).forEach((r) => { if (its(r) && (!was || r.filedAt > was.r.filedAt || (r.filedAt === was.r.filedAt && r.at >= was.r.at))) was = { key, r }; });
@@ -663,6 +663,14 @@ function answerWith(e: Edit, was: { key: string; r: ThreadReply }, text: string,
   const first = was.r.from === 'answer' && !was.r.noAnswer ? e.msgs[from.home(was.r)] : undefined;
   // A reply names messages of one numbering alone (`for`): one of another keeps its own answer.
   const node = (first?.req !== undefined ? first : all.at(-1))?.reqNode ?? '', his = all.filter((m) => (m.reqNode ?? '') === node);
+  // He answered it while the turn still ran: it stays where he answered it, with his act, and names what else it answers (2026-12-29: the
+  // end of the turn gave him the same words again as an answer).
+  if (was.r.kind === 'ask' && hisOwnAct(was.r.acted?.how)) {
+    const at = splitRequestKey(was.key), its = all.filter((m) => (m.reqNode ?? '') === (at.node ?? '') && m.at <= was.r.at), others = [...new Set([...(was.r.for ?? []), ...its.map((m) => m.req!)])].filter((no) => no !== at.req);
+    if (others.length) from.set({ replies: from.replies().map((r) => (r.name === was.r.name ? { ...r, for: others } : r)) });
+    for (const m of its) e.setMessage(e.msgs.indexOf(m), { answerFiled: answerMark(m.answer!) });
+    return;
+  }
   const on = first && first.req !== undefined && his.length && !his.includes(first) ? e.msgs.filter((m) => m === first || his.includes(m)) : his, last = on.at(-1);
   const key = last && !place ? requestKey(last.req!, last.reqNode) : was.key;
   const to = e.head(key);
@@ -718,7 +726,7 @@ function askToItsQuestions(e: Edit, written: readonly Msg[], place: SaidPlace | 
   for (const all of bySlot.values()) {
     const a = all[0]!.answer!;
     // Same words alone never move a reply: only its own turn names it (sameWrite).
-    const its = (r: ThreadReply): boolean => r.kind === 'ask' && !r.acted && sameWrite(r, { at: a.at, msgId: a.msgId, write }) && norm(r.text) === norm(a.text) && r.at >= all[0]!.at;
+    const its = (r: ThreadReply): boolean => r.kind === 'ask' && (!r.acted || hisOwnAct(r.acted.how)) && sameWrite(r, { at: a.at, msgId: a.msgId, write }) && norm(r.text) === norm(a.text) && r.at >= all[0]!.at;
     for (const key of e.keys()) {
       const r = e.head(key)?.replies().filter(its).at(-1);
       if (!r) continue;
