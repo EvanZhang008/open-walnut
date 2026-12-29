@@ -92,6 +92,22 @@ final class VoiceBesideTests: XCTestCase {
         XCTAssertEqual(p.cuts, [])
     }
 
+    /// The answer begins as the words beside the step end: what comes back of those is not the person, however
+    /// softly the person talks.
+    func testAnAnswerRightAfterAnotherReadingIsNotStoppedByThatOnesEcho() async {
+        let p = await working(says: beside)
+        defer { p.end() }
+        p.room.echoDB = -36
+        await talk(p)
+        await waitUntil("the words beside the step") { p.room.said.last == self.beside }
+        p.duplex.theirDB = -34
+        p.answer("The build is done.")
+        await waitUntil("the answer") { p.room.said.last == "The build is done." }
+        await waitUntil("its end") { p.voice.phase == .listening || p.voice.phase == .ready }
+        XCTAssertEqual(p.cuts, [])
+        XCTAssertEqual(p.sent.count, 2)
+    }
+
     /// A car goes by as the words come: they are said once its take holds nothing.
     func testASoundOnlyHoldsTheWordsUp() async {
         let p = await working(says: beside)

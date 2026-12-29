@@ -69,7 +69,7 @@ struct TalkPauseDetector {
     private var voiceDB: Float?
     private var voiceReadings: Float = 0
     /// The same, with nothing learned from a far sound.
-    private var talkerDB: Float?
+    private(set) var talkerDB: Float?
     private var onlyFarSince: TimeInterval?
 
     /// How long nothing at all was heard, not even a sound softer than speech; nil right after

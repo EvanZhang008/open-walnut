@@ -35,6 +35,8 @@ extension VoiceModeController {
         VoiceSpeed.learn()
         if let duplex {
             duplex.onBargeIn = { [weak self] in self?.bargeIn() }
+            // From before its first sound: no words in it do not mean that the voice stopped itself.
+            duplex.onBeganWithTheVoice = { [weak self] in self?.bargeIn(from: 1.5, overNothing: true) }
             followTheHardware(duplex)
             // The engine first, so the first answer and the first take both go through it.
             Task {
@@ -132,7 +134,7 @@ extension VoiceModeController {
     /// them from their first word, which may be longer ago than `bargeInPreRoll` when they
     /// talked before the voice began.
     /// `from`: how much of what was heard starts the take, when that is known.
-    func bargeIn(from: TimeInterval? = nil) {
+    func bargeIn(from: TimeInterval? = nil, overNothing: Bool = false) {
         guard handsFree, recorder.state == .idle, !takeOpens, speaker.isSpeaking,
               isPresent, !pausedForAway else { return }
         listensOnItsOwn = true
@@ -142,7 +144,7 @@ extension VoiceModeController {
         speakingSoon = false
         let said = speaker.reading.map { BargeIn.said(of: $0.text, at: $0.spoken) } ?? ""
         speaker.stop(handoff: true)
-        saidOver = said
+        saidOver = overNothing ? "" : said
         speechBeforeTake = true
         let talked = from ?? duplex?.unrecordedTalk ?? 0
         Task { await startTake(fromTap: true, preRoll: max(Self.bargeInPreRoll, talked)) }
@@ -410,6 +412,7 @@ extension VoiceModeController {
         monitor = nil
         takeStartedAt = nil
         takeFromTap = false
+        if let db = detector.talkerDB { duplex?.theirDB = db }
         if takeHeardSpeech { takeHeardSpeech = false }
         if takeHeardSoftVoice { takeHeardSoftVoice = false }
     }

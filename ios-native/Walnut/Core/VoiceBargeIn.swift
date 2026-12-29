@@ -117,7 +117,9 @@ struct BargeIn {
         }
         let since = soundingSince ?? now
         soundingSince = since
-        if now.timeIntervalSince(since) < calibrateSeconds {
+        // What comes back is known from a reading before: whoever talks as the voice begins is told from it at
+        // once, not taken for its start.
+        if now.timeIntervalSince(since) < calibrateSeconds, !(knowsLeak && own != nil) {
             // Talking already when it began: goes on being the person. A single loud reading
             // is not: the voice's own first echo would go on from it.
             if talkingSeconds(at: now) != nil, reading >= roomThresholdDB { return held(reading, over: roomThresholdDB, at: now) }

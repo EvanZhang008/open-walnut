@@ -200,6 +200,27 @@ final class VoiceDuplexTests: XCTestCase {
         }
     }
 
+    /// Once it is known how much of the voice comes back, a short word said just as the next reading begins
+    /// stops it: it was taken for the voice's own start, and lost. The voice's start alone does not.
+    func testAWordAsAKnownVoiceBeginsStopsItAndItsOwnStartDoesNot() {
+        for talks in [true, false] {
+            var b = BargeIn()
+            var at = 0.0, fired = false
+            func hear(_ seconds: Double, _ level: Float, playing: Bool) {
+                for _ in 0..<Int(seconds / 0.05) {
+                    at += 0.05
+                    fired = b.feed(level: level, playing: playing, own: playing ? -12 : nil, at: t0.addingTimeInterval(at), voiced: { true }) || fired
+                }
+            }
+            hear(1, -62, playing: false)
+            hear(4, -50, playing: true)
+            hear(1, -62, playing: false)
+            XCTAssertFalse(fired)
+            hear(0.35, talks ? -22 : -50, playing: true)
+            XCTAssertEqual(fired, talks)
+        }
+    }
+
     /// What a reading told holds for the next one, until the volume or the headset changes.
     func testHowMuchComesBackIsKeptForTheNextReading() {
         var b = BargeIn()

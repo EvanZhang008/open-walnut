@@ -33,11 +33,12 @@ final class VoiceReadOnTests: XCTestCase {
     /// session has written of it so far; nil, and it is all there.
     private func soundOverTheAnswer(
         hears words: String, written: String? = nil, sound: [Float] = SilentRoom.words(seconds: 1), roomDB: Float? = nil,
-        ahead: ((Double) async throws -> String?)? = nil
+        talkDB: Double = -28, ahead: ((Double) async throws -> String?)? = nil
     ) async -> SilentPhone {
         let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
         p.hears = [words]
         p.hearsAhead = ahead
+        p.talkDB = talkDB
         if let roomDB { p.room.noiseDB = roomDB }
         p.voice.begin()
         await waitUntil("listening") { p.voice.phase == .listening }
@@ -150,14 +151,15 @@ final class VoiceReadOnTests: XCTestCase {
         XCTAssertEqual(p.sent, [])
     }
 
-    /// Too soft to count as speech, and over the room.
+    /// Too soft to count as speech, and over the room. On a street it keeps the take open, so that the part
+    /// heard ahead holds it too; then the whole take is heard for it.
     func testASoftWordAfterTheSoundHasTheWholeTakeHeard() async {
         for (roomDB, word): (Float, Float) in [(-65, -52), (-44, -32)] {
             let p = await soundOverTheAnswer(
-                hears: "turn them off", sound: SilentRoom.words(seconds: 1) + Self.silence(0.75) + SilentRoom.words(seconds: 0.4, db: word), roomDB: roomDB
-            ) { _ in
+                hears: "turn them off", sound: SilentRoom.words(seconds: 1) + Self.silence(0.75) + SilentRoom.words(seconds: 0.4, db: word), roomDB: roomDB, talkDB: -35
+            ) { talked in
                 try await Task.sleep(for: .milliseconds(500))
-                return ""
+                return talked > 1.2 ? "turn them off" : ""
             }
             await waitUntil("sent, room \(roomDB)") { p.sent == ["turn them off"] }
             XCTAssertFalse(p.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")

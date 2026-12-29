@@ -66,6 +66,26 @@ final class VoiceGoesOnTests: XCTestCase {
         XCTAssertEqual(p.room.said, [], "it read over them")
     }
 
+    /// They go on just as the voice begins: a short word that is half before it is in neither's hands.
+    func testAShortWordAsTheAnswerBeginsIsSent() async {
+        for (early, roomDB): (Double, Float) in [(0.05, -65), (0.1, -65), (0.15, -65), (0.1, -44)] {
+            let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
+            p.hearsHowLong = true
+            p.room.noiseDB = roomDB
+            p.room.synthesisDelay = .seconds(early)
+            p.voice.begin()
+            await waitUntil("listening") { p.voice.phase == .listening }
+            p.room.talk(SilentRoom.words(seconds: 1))
+            await waitUntil("the first words") { p.sent.count == 1 }
+            p.answer("The lights are on. The heating is set to come on at seven.")
+            await waitUntil("about to be read") { p.voice.phase == .speaking }
+            p.room.talk(SilentRoom.words(seconds: 0.5))
+            await waitUntil("sent too, \(early) s, room \(roomDB)") { p.sent.count == 2 }
+            XCTAssertEqual(seconds(p).last ?? 0, 0.45, accuracy: 0.15, "cut, \(early) s, room \(roomDB): \(p.sent)")
+            p.end()
+        }
+    }
+
     /// A passer-by, whose sound does not keep a take open, opens none either.
     func testAPasserByOpensNoTake() async {
         let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))

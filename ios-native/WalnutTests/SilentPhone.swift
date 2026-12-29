@@ -40,6 +40,8 @@ final class SilentPhone {
     /// What it hears in a take while the closing pause is waited out, given how many seconds of it
     /// someone talks in; nil: the server gives previews only.
     var hearsAhead: ((Double) async throws -> String?)?
+    /// What of a take counts as talk in what it is told.
+    var talkDB = -28.0
     var heardAhead: [Double] = []
     /// It hears how long someone talks in a take, and writes that: "1.0".
     var hearsHowLong = false
@@ -110,7 +112,7 @@ final class SilentPhone {
         guard let hearsAhead else { return nil }
         let seconds = Double(wav.count - VoiceLiveWords.wavHeaderBytes) / 32_000
         heardAhead.append(seconds)
-        return try await hearsAhead(Self.talked(in: wav))
+        return try await hearsAhead(Self.talked(in: wav, over: talkDB))
     }
 
     private static func howLong(_ wav: Data) -> String {
@@ -119,14 +121,14 @@ final class SilentPhone {
     }
 
     /// Seconds of the take as loud as someone near: 20 ms at a time.
-    private static func talked(in wav: Data) -> Double {
+    private static func talked(in wav: Data, over talkDB: Double = -28) -> Double {
         let bytes = [UInt8](wav.dropFirst(VoiceLiveWords.wavHeaderBytes))
         let loud = stride(from: 0, to: bytes.count - 640, by: 640).filter { from in
             let sum = stride(from: from, to: from + 640, by: 2).reduce(0.0) {
                 let sample = Double(Int16(bitPattern: UInt16(bytes[$1]) | UInt16(bytes[$1 + 1]) << 8)) / 32_768
                 return $0 + sample * sample
             }
-            return 10 * log10(max(sum / 320, 1e-16)) > -28
+            return 10 * log10(max(sum / 320, 1e-16)) > talkDB
         }
         return Double(loud.count) * 0.02
     }

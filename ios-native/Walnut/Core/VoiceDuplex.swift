@@ -292,6 +292,12 @@ final class VoiceDuplex {
         return input.beginTake(url: url, preRoll: preRoll)
     }
 
+    /// How loud they were in the last take that told it.
+    var theirDB: Float?
+    static let asLoudAsThem: Float = 8
+    /// They were talking already, too shortly for a take, as the voice made its first sound.
+    var onBeganWithTheVoice: (() -> Void)?
+
     /// The microphone's loudness now, in dBFS.
     var level: Float { input.level }
 
@@ -348,6 +354,7 @@ final class VoiceDuplex {
         ticker = Task { @MainActor [weak self] in
             var wasPlaying = false
             var sounded: String?
+            var soundedAt = Date.distantPast
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, !Task.isCancelled else { return }
@@ -358,9 +365,19 @@ final class VoiceDuplex {
                 if wasPlaying, !playing { AppLog.info("voice-mode", "heard under the voice", self.levels) }
                 if !wasPlaying, playing { self.noteOutput() }
                 // The end of the wait for an answer, which starts at "a pause sends the take".
+                if self.speaker.sounds, let id = self.speaker.reading?.id, id == sounded { soundedAt = self.now }
                 if self.speaker.sounds, let id = self.speaker.reading?.id, id != sounded {
                     sounded = id
                     AppLog.info("voice-mode", "the voice sounds", ["id": id])
+                    // Whoever began just before it: `bargeIn` below would take them for the voice's own start.
+                    // The reading before, and what of it is still on its way back, is not them.
+                    let heard = min(0.7, self.now.timeIntervalSince(soundedAt) - 0.3)
+                    soundedAt = self.now
+                    if !self.input.writing, let theirDB = self.theirDB,
+                       self.input.hasVoice(over: theirDB - Self.asLoudAsThem, last: heard, but: 0.1) {
+                        AppLog.info("voice-mode", "the person began as the voice did", self.levels)
+                        self.onBeganWithTheVoice?()
+                    }
                 }
                 wasPlaying = playing
                 if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds,
@@ -408,6 +425,28 @@ final class DuplexInput: @unchecked Sendable {
             }
         }
         return VoicePitch.isIn(heard, repeats: repeats)
+    }
+
+    /// A voice as loud as `level` for 0.06 s or more in the `last` seconds, `but` the newest of them.
+    func hasVoice(over level: Float, last: TimeInterval, but newest: TimeInterval) -> Bool {
+        let rate = Int(takeFormat.sampleRate), step = rate / 50
+        var heard: [Float] = []
+        lock.withLock {
+            for buffer in recent.reversed() where heard.count < Int(last * Double(rate)) + VoicePitch.samples {
+                guard let samples = buffer.int16ChannelData?[0] else { continue }
+                heard.insert(contentsOf: (0..<Int(buffer.frameLength)).map { Float(samples[$0]) / 32_768 }, at: 0)
+            }
+        }
+        guard last > newest else { return false }
+        let end = heard.count - Int(newest * Double(rate))
+        let floor = pow(10, level / 20)
+        var loud: [Int] = []
+        for at in stride(from: end, to: max(step, end - Int((last - newest) * Double(rate))), by: -step) {
+            let sound = heard[(at - step)..<at]
+            if (sound.reduce(0) { $0 + $1 * $1 } / Float(step)).squareRoot() >= floor { loud.append(at) }
+        }
+        guard loud.count >= 3 else { return false }
+        return loud.contains { $0 >= VoicePitch.samples && VoicePitch.isIn(Array(heard[($0 - VoicePitch.samples)..<$0])) }
     }
 
     func prepare(format: AVAudioFormat) {
