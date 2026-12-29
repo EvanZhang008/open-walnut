@@ -65,12 +65,8 @@ export function samePath(a: string, b: string): boolean {
  * snapshots the real process. Only consulted for the production dir: an isolated
  * WALNUT_DAEMON_DIR is always allowed, that IS the correct posture.
  *
- * Deliberately NOT a rule: a throwaway DATA dir. An ephemeral server runs on a
- * snapshot of production data and is documented to share this machine's local
- * daemon ("same machine + same binary version means ensureRunning() reuses
- * rather than fights", see DaemonConnection.isReadOnlyRemote). A different
- * registry is a difference of opinion about tasks; a different HOME is a broken
- * toolchain, and only the second one can never be legitimate.
+ * Another DATA dir is the next question, not this one: it may use a process
+ * manager that runs here as a program, and never starts one (daemon-dir-owner.ts).
  */
 export function prodDaemonClaimRefusal(p: ProdClaimPosture, dir: string = PROD_DAEMON_DIR): string | null {
   const suffix =

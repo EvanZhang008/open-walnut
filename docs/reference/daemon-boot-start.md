@@ -190,6 +190,18 @@ The service writes the launcher's `heartbeat` and `ready` itself (`src/web/serve
 the runtime inside it writes none, so there is one writer. `ready` means the runtime adopted its
 sessions, the door answers, and the server answers `GET /api/v1/instance`.
 
+### Whose production dir it is
+
+A production server dir (`~/.cache/open-walnut`, `/tmp/open-walnut`, a service set's runtime dir) keeps
+the data dir it belongs to in `daemon.home`, written by each allowed start
+(`src/providers/daemon-dir-owner.ts`). A process with another data dir never starts the process manager
+there: it takes no lock, loads no trigger and stops nothing, whatever `WALNUT_DAEMON_DIR` it inherited
+(every process a session starts inherits it). It is told to name a dir of its own. A service the launcher
+runs is always allowed, and so is a data dir whose recorded predecessor is gone from the disk (it moved).
+With no record yet (an update from an older version), only a session's child with another data dir is
+refused. A server with another data dir may still use a process manager that runs there as a program, as it
+is. A start that finds its dir held by another process exits 76, so the launcher blames no version.
+
 ## Commands on the host
 
 ```bash

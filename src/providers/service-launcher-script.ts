@@ -75,9 +75,14 @@ export const STOP_DETACHED_SECONDS = 60
 /**
  * A handover's new version that could not take over (src/web/handover/takeover.ts HandoverError)
  * exits with this, before it touched the home: the handover failed, not the version, so it is not
- * refused for a day. Any other death in its trial is the version's.
+ * refused for a day. So does a version that found its dir held by another process (AnotherServiceError):
+ * none would have started. Any other death in its trial is the version's.
  */
 export const HANDOVER_FAILED_EXIT = 76
+/** A start that failed on something outside its version (by the error's name: the start's modules are not loaded here). */
+export function failedOutsideTheVersion(err: unknown): err is Error {
+  return err instanceof Error && (err.name === 'HandoverError' || err.name === 'AnotherServiceError')
+}
 const LOG_MAX_BYTES = 1024 * 1024
 
 export interface LauncherScriptOptions {
@@ -398,7 +403,8 @@ l_exited() {
     trial) l_rollback "the new version $le_why, before it was ready" "$([ "$1" = ${HANDOVER_FAILED_EXIT} ] && echo keep)"; return;;
     probation)
       # Any exit it did not announce: a build that quits with 0 again and again is no better.
-      s_crash=$((s_crash + 1)); l_write
+      # One stopped by something outside it (${HANDOVER_FAILED_EXIT}: its dir is held) counts for nothing: the next start tries again.
+      [ "$1" = ${HANDOVER_FAILED_EXIT} ] || { s_crash=$((s_crash + 1)); l_write; }
       if [ "$s_crash" -ge ${PROBATION_CRASHES} ]; then l_rollback "the new version failed $s_crash times in its first $((K_PROB / 60)) minutes (last: $le_why)"; return; fi;;
   esac
   if [ "$1" = 0 ] || [ "$le_up" -ge 60 ]; then fails=0; else fails=$((fails + 1)); fi

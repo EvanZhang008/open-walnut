@@ -341,13 +341,14 @@ export async function runWeb(options: {
 }
 
 /**
- * A handover that could not happen (web/handover/takeover.ts): nothing of the home was touched, and the
- * launcher reads this exit as the handover's failure, not the version's (service-launcher-script.ts). Any
- * other failure of a start is thrown on.
+ * A start that something outside this version stopped: a handover that could not happen (web/handover/takeover.ts),
+ * or a dir another process holds. Nothing of the home was touched, and the launcher reads this exit as no
+ * fault of the version (service-launcher-script.ts). Any other failure of a start is thrown on.
  */
 async function endFailedHandover(err: unknown, exitTraceFile: () => string): Promise<never> {
-  if (!(err instanceof Error && err.name === 'HandoverError')) throw err
-  const { HANDOVER_FAILED_EXIT } = await import('../providers/service-launcher-script.js')
+  // 2026-12-28: a good version was refused for a day because a test script held the dir while it started.
+  const { HANDOVER_FAILED_EXIT, failedOutsideTheVersion } = await import('../providers/service-launcher-script.js')
+  if (!failedOutsideTheVersion(err)) throw err
   try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${err.message} pid=${process.pid}\n`) } catch { /* best-effort */ }
   console.error(err.message)
   process.exit(HANDOVER_FAILED_EXIT)

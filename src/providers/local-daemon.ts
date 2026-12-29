@@ -37,7 +37,7 @@ import { execRunsReason, execRunsWait, holdingJobs } from './exec-runs-hold.js'
 import { daemonUpdateOverdue } from './daemon-update-behind.js'
 import { fenceDaemonFileChanges } from './daemon-file-fence.js'
 import { OVER_BUSY_FLAG } from './daemon-over-busy.js'
-import { DAEMON_BINARIES_DIR, IMAGES_DIR } from '../constants.js'
+import { DAEMON_BINARIES_DIR, IMAGES_DIR, WALNUT_HOME } from '../constants.js'
 import { parseServes, thisWalnutSharedVerdict, REPLACE_BREAKER_MS, type DaemonServes } from './daemon-shared.js'
 import { daemonServiceConfigFiles, serviceConfigGovernsDir } from './daemon-service-config.js'
 import { resolveClaudeCliExecutable } from '../core/claude-cli-detect.js'
@@ -50,6 +50,7 @@ import {
   prodDaemonClaimRefusal,
   type DaemonOwnerStamp,
 } from './daemon-ownership.js'
+import { dirStartRefusal, recordOwnerHome, startedInSession, type DirStart } from './daemon-dir-owner.js'
 import { resolveDaemonSourceVersion } from './daemon-version-resolve.js'
 import { daemonRuntimeCandidates } from './in-process-daemon.js'
 import { resolveSessionHostLaunch } from './session-host.js'
@@ -455,6 +456,17 @@ export class LocalDaemon {
     // beside itself; a host's one service failed that start). The daemon program path adopts or
     // updates it: a spawn beside it only exits on that lock, and its port file never comes.
     await this.recoverLostDaemon()
+    // This server's data dir is not the one the dir belongs to: it starts nothing here, in process or as a
+    // program, and stops or replaces nothing. A process manager that runs as a program it may still use, as it is.
+    const notOurs = this.startRefusal()
+    if (notOurs) {
+      const inside = !!this.inProcess && !this._inProcessDeclined && await this.inProcess()
+      const port = inside ? null : this.readPortFile()
+      const hello = port ? await this.ping(port) : null
+      if (!port || !hello?.alive) throw new Error(notOurs)
+      this.serveFrom(port, hello.instanceId)
+      return port
+    }
     if (this.inProcess && !this._inProcessDeclined && await this.inProcess()) {
       const service = this.service
       const verdict = await this.startInProcess()
@@ -466,6 +478,23 @@ export class LocalDaemon {
     }
     return this.ensureRunningInner()
   }
+
+  /** The running process manager this server uses: who dials it reads these (local-daemon-dial.ts). */
+  private serveFrom(port: number, instanceId: string | undefined): void {
+    this._port = port
+    this._wsUrl = `ws://localhost:${port}`
+    this._instanceId = instanceId ?? this.readInstanceIdFile()
+  }
+
+  private dirStart(): DirStart {
+    return {
+      dir: this.daemonDir, home: WALNUT_HOME, production: isProductionDaemonDir(this.daemonDir), service: !!this.service,
+      defaultHome: path.join(currentProdClaimPosture().realHome || os.homedir(), '.open-walnut'), fromSession: startedInSession(process.env),
+    }
+  }
+
+  /** Why this server must not start the dir's process manager (daemon-dir-owner.ts), or null. */
+  private startRefusal(): string | null { return dirStartRefusal(this.dirStart()) }
 
   /** The in-process start (ensureInProcessDaemon) with this instance's dir, env and stop rules. */
   private async startInProcess(): Promise<InProcessVerdict> {
@@ -527,6 +556,8 @@ export class LocalDaemon {
       const refusal = prodDaemonClaimRefusal(currentProdClaimPosture(), this.daemonDir)
       if (refusal) return { kind: 'declined', why: refusal }
     }
+    const notOurs = this.startRefusal()
+    if (notOurs) return { kind: 'declined', why: notOurs }
     if (!this.inProcess || !(await this.inProcess())) return { kind: 'declined', why: 'the process manager does not run inside this server here' }
     return this.startInProcess()
   }
@@ -709,9 +740,7 @@ export class LocalDaemon {
         // Another Walnut uses this daemon and this build brings nothing it lacks: keep it,
         // or each Walnut would put its own build back on every start (daemon-shared.ts).
         if (expectedVersion && helloResult.version && helloResult.version !== expectedVersion && await this.keepSharedDaemon(helloResult, expectedVersion)) {
-          this._port = existingPort
-          this._wsUrl = `ws://localhost:${existingPort}`
-          this._instanceId = helloResult.instanceId ?? this.readInstanceIdFile()
+          this.serveFrom(existingPort, helloResult.instanceId)
           this.auditOwnerOnAdopt(this._instanceId)
           return existingPort
         }
@@ -725,9 +754,7 @@ export class LocalDaemon {
           // server's listen waited on it (2026-11-04 review 4: the trial, two stays and a 60 s ready
           // wait could pass a deploy's readiness window, which rolled the deploy back).
           if (expectedVersion && helloResult.version !== expectedVersion) this.startManagedUpdate(binaryPath, expectedVersion, helloResult.version ?? null)
-          this._port = existingPort
-          this._wsUrl = `ws://localhost:${existingPort}`
-          this._instanceId = helloResult.instanceId ?? this.readInstanceIdFile()
+          this.serveFrom(existingPort, helloResult.instanceId)
           this.auditOwnerOnAdopt(this._instanceId)
           return existingPort
         }
@@ -758,9 +785,7 @@ export class LocalDaemon {
               expected: expectedVersion,
               busySids,
             })
-            this._port = existingPort
-            this._wsUrl = `ws://localhost:${existingPort}`
-            this._instanceId = helloResult.instanceId ?? this.readInstanceIdFile()
+            this.serveFrom(existingPort, helloResult.instanceId)
             // Deferring the upgrade still means driving that daemon, so it gets
             // the same ownership audit as the version-match path below.
             this.auditOwnerOnAdopt(this._instanceId)
@@ -778,9 +803,7 @@ export class LocalDaemon {
               running: helloResult.version,
               expected: expectedVersion,
             })
-            this._port = existingPort
-            this._wsUrl = `ws://localhost:${existingPort}`
-            this._instanceId = helloResult.instanceId ?? this.readInstanceIdFile()
+            this.serveFrom(existingPort, helloResult.instanceId)
             this.auditOwnerOnAdopt(this._instanceId)
             return existingPort
           }
@@ -798,9 +821,7 @@ export class LocalDaemon {
               log.session.error('local daemon: the running daemon\'s file could not be kept to go back to, so it keeps serving', {
                 running: helloResult.version, expected: expectedVersion, error: error instanceof Error ? error.message : String(error),
               })
-              this._port = existingPort
-              this._wsUrl = `ws://localhost:${existingPort}`
-              this._instanceId = helloResult.instanceId ?? this.readInstanceIdFile()
+              this.serveFrom(existingPort, helloResult.instanceId)
               this.auditOwnerOnAdopt(this._instanceId)
               this.scheduleUpgradeRecheck()
               return existingPort
@@ -836,9 +857,7 @@ export class LocalDaemon {
           }
           this.noteDaemonReplaced()
         } else {
-          this._port = existingPort
-          this._wsUrl = `ws://localhost:${existingPort}`
-          this._instanceId = helloResult.instanceId ?? this.readInstanceIdFile()
+          this.serveFrom(existingPort, helloResult.instanceId)
           this.checkDaemonSessionInBackground(existingPort, helloResult)
           // The build on disk is the one that runs: its file is kept for its own replacement later,
           // once it stayed serving (keepServing).
@@ -1091,6 +1110,8 @@ export class LocalDaemon {
   }
 
   private adoptSpawned(port: number, expectedVersion: string | null): number {
+    // A program is started without its server's data dir in its env, so its server keeps the record.
+    recordOwnerHome(this.dirStart())
     this._port = port
     this._wsUrl = `ws://localhost:${port}`
     // Pick up instance id from hello (spawnDaemon did one) or fall back to file

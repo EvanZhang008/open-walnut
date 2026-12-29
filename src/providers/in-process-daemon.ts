@@ -24,6 +24,7 @@ import { log } from '../logging/index.js'
 import { noteDiskAppend, noteDiskWrite } from '../core/observability/disk-writes.js'
 import os from 'node:os'
 import { readDaemonInstanceOwner, type DaemonLockOwnerInfo } from './daemon-instance-lock.js'
+import { startedInSession } from './daemon-dir-owner.js'
 import { serviceRuntime } from '../core/server-role.js'
 import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
 import { foldPrewarmLogLine, type FoldPrewarmReport } from './fold-prewarm.js'
@@ -273,6 +274,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       ...(startPath.later ? { bootPathLater: startPath.later } : {}),
       // Its lock banner names this server's data dir: a second server's refusal says which one runs (AnotherServiceError).
       serverHome: WALNUT_HOME,
+      fromSession: startedInSession(process.env),
       // The door stays open for everyone this server does not call directly (walnut-net, a
       // host's follower server, hub forwards, a leader's tunnel): turning the experiment on
       // takes none of them away. No daemon.pid: this pid is the server's, never a daemon's to signal.

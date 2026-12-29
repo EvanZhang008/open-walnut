@@ -87,11 +87,7 @@ describe('prodDaemonClaimRefusal', () => {
     expect(prodDaemonClaimRefusal(prodPosture({ isTestEnv: true }))).toContain('test process')
   })
 
-  it('ALLOWS a throwaway data dir under the real home: ephemeral local-daemon sharing is by design', () => {
-    // An ephemeral server snapshots prod data into a temp dir and is documented
-    // to share this machine's local daemon (DaemonConnection.isReadOnlyRemote:
-    // "__local__ is exempt"). A different registry is not a broken toolchain, so
-    // refusing here would break a shipped feature to fix a different bug.
+  it('leaves another data dir to the owner check (daemon-dir-owner.test.ts)', () => {
     expect(prodDaemonClaimRefusal(prodPosture({
       walnutHome: path.join(os.tmpdir(), 'open-walnut-12345-abc'),
     }))).toBeNull()

@@ -97,6 +97,8 @@ export interface DaemonRuntimeOptions {
   netSurvivesRestart?: boolean
   /** With listen false: the data dir of the server this runtime runs in (its lock banner names it: in-process-daemon.ts AnotherServiceError). */
   serverHome?: string
+  /** The process that runs this runtime was started inside a session (daemon-dir-owner.ts startedInSession). Absent: read from `env`. */
+  fromSession?: boolean
   /** With listen false: the launcher's facts for hello, from the process that writes its marks (serve-launcher-beat.ts). */
   launcherFacts?: () => unknown
   /** The program that runs this daemon (the `walnut` shim re-runs it): its executable and script (argv[1], '' for none). */

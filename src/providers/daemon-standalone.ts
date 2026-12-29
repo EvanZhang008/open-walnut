@@ -121,6 +121,8 @@ import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
 import { accountInfo, knownAccount, primeAccount } from '../lib/account.js'
 import { fillAccountEnv } from '../lib/account-env.js'
+import { dirStartRefusal, recordOwnerHome, startedInSession, type DirStart } from './daemon-dir-owner.js'
+import { isProductionDaemonDir } from '../lib/daemon-dir.js'
 import { SHARED_PLACES_LEFT_ALONE, defaultDaemonDir, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
@@ -7916,6 +7918,15 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   if (ISOLATED_FOR && (IS_PROD_DAEMON_DIR || SERVICE_MODE)) {
     throw new Error('isolated Walnut server: refusing to start it in the production runtime dir or as a service (WALNUT_DAEMON_ISOLATED_FOR names a test server)')
   }
+  // A production dir's process manager is started by the Walnut it belongs to, never by one with another
+  // data dir that inherited the dir's name (daemon-dir-owner.ts): before the lock, the registry and the triggers.
+  const dirStart: DirStart = {
+    dir: DAEMON_DIR, home: options.serverHome || daemonEnv.OPEN_WALNUT_HOME || '',
+    production: isProductionDaemonDir(DAEMON_DIR, daemonEnv),
+    service: SERVICE_MODE, defaultHome: path.join(HOME_DIR, '.open-walnut'), fromSession: options.fromSession ?? startedInSession(daemonEnv),
+  }
+  const notOurs = dirStartRefusal(dirStart)
+  if (notOurs) throw new Error(notOurs)
   fs.mkdirSync(DAEMON_DIR, { recursive: true, mode: 0o700 })
   // A daemon started from a session's shell or terminal is no session's: what it spawns
   // (an editor server, a helper) would be listed as that session's servers (port-scan-core.ts).
@@ -7985,6 +7996,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
     return { kind: 'existing', port: String(lock.owner.wsPort) }
   }
   daemonInstanceLock = await withSharedDirLock(lock)
+  recordOwnerHome(dirStart)
   bootStep('lock')
   if (SERVICE_MODE) {
     fs.mkdirSync(DAEMON_STATE_DIR!, { recursive: true, mode: 0o700 })

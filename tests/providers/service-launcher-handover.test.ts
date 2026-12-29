@@ -18,7 +18,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { HANDOVER_FAILED_EXIT, renderLauncherScript } from '../../src/providers/service-launcher-script.js'
+import { HANDOVER_FAILED_EXIT, failedOutsideTheVersion, renderLauncherScript } from '../../src/providers/service-launcher-script.js'
+import { AnotherServiceError } from '../../src/providers/in-process-daemon.js'
+import { HandoverError } from '../../src/web/handover/takeover.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { adoptsText, listedWork, registryOf, type ListedWork } from '../helpers/listed-work.js'
 import { loadScaled } from '../helpers/load-timeout-scale.js'
@@ -46,6 +48,7 @@ function kv(file: string): Record<string, string> {
  * ignored). As a new one, by its mode: `good` asks the old one to let go, waits for it to end, then is
  * ready; `early` exits 1 before asking; `refused` exits HANDOVER_FAILED_EXIT before asking (its takeover
  * failed); `loading` beats and never asks; `late` asks, waits for the old one to end, then exits 1;
+ * `held`: as `late`, but exits HANDOVER_FAILED_EXIT (another process took the dir in between);
  * `goexit` asks and exits 1 once the old one wrote its leaving mark (it is still stopping).
  */
 function stub(name: string, mode = 'good'): string {
@@ -67,6 +70,7 @@ function stub(name: string, mode = 'good'): string {
     '  [ "$m" = goexit ] && { while [ ! -f "$d/left.$from" ]; do /bin/sleep 0.05; done; exit 1; }',
     '  while kill -0 "$from" 2>/dev/null && [ -d "$d" ]; do case $(ps -o stat= -p "$from" 2>/dev/null) in *Z*) break;; esac; beat; /bin/sleep 0.1; done',
     '  [ "$m" = late ] && exit 1',
+    `  [ "$m" = held ] && exit ${HANDOVER_FAILED_EXIT}`,
     'fi',
     '[ -f "$d/$n.adopts" ] && cat "$d/$n.adopts" > "$WALNUT_LAUNCHER_DIR/../detached/adopts"',
     'h=; [ "$m" = plain ] || h="handover=1"',
@@ -217,6 +221,26 @@ describe.each(SHELLS)('the service launcher\'s handover under %s', (_label, bin)
     expect(result().outcome).not.toBe('refused')
     expect(alive(old.pid)).toBe(true)
   }, 60_000)
+
+  it('put back, not refused: the dir was taken by another process once the old one let go (2026-12-28)', async () => {
+    const v1 = stub('v1'); const v2 = stub('v2', 'held')
+    launch(writeLauncher(v1))
+    await until(() => kv(path.join(L, 'ready')).handover === '1', 'v1 ready')
+    const id = request(v2)
+    await until(() => result().id === id, 'an answer')
+    expect(result()).toMatchObject({ outcome: 'interrupted' })
+    expect(read(path.join(L, 'bad'))).toBe('')
+    await until(() => live('v1').length === 1, 'v1 started again')
+    expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed' })
+  }, 60_000)
+
+  it('the start errors that blame no version are the ones their modules throw', () => {
+    expect(failedOutsideTheVersion(new AnotherServiceError('/d', { pid: 1 }))).toBe(true)
+    expect(failedOutsideTheVersion(new HandoverError('x'))).toBe(true)
+    expect(failedOutsideTheVersion(new Error('x'))).toBe(false)
+    const web = fs.readFileSync(path.resolve(__dirname, '../../src/commands/web.ts'), 'utf8')
+    expect(web).toContain('await startServer({ port, dev: !!options.dev }).catch((err: unknown) => endFailedHandover(err, exitTraceFile))')
+  })
 
   /** The launcher dies (no signal it can answer) while v2 loads beside v1; both live on. */
   async function launcherDiesMidHandover() {
