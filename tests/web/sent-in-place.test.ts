@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
+import { withFootSent } from '../../web/src/components/org/foot-sent'
 import { boxesBesideSent, filedAs, pairSends, sendOf, sentNow, settle } from '../../web/src/components/org/sent-in-place'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
@@ -97,5 +98,23 @@ describe('one record per send: each is one stored message, and no message is two
     expect(sendOf(t.id, { ...to('m0', 'go'), delivery: { state: 'pending', by: 'agent' } } as never)).toBeUndefined()
     settle(s, 'failed')
     expect(sendOf(t.id, to('m1', 'go'))).toBeUndefined()
+  })
+})
+
+// 2026-12-28: his reply in a Request left the messages beside it on "Needs you" till the server had answered.
+describe('what his words from a Reply read', () => {
+  const at = '2026-12-01T10:00:00.000Z', said = (n: number) => ({ id: `rp-00000000000${n}`, name: `A${n}`, kind: 'answer', from: 'answer', at, filedAt: at, text: `Bed ${n} is dug.` })
+  const beds = (...more: OrgThreadMessage[]) => ({ id: 'th-00000000000b', title: 'Beds', state: 'answered', createdAt: at, updatedAt: at, messages: [{ ...message('tm-000000000001', 'Are they dug?'), via: 'chat', req: 1, round: 'A', replies: [said(1), said(2)] }, { ...message('tm-000000000002', 'And the path?'), via: 'chat', req: 2, round: 'B', asks: 'The path', replies: [{ ...said(3), name: 'B1' }] }, ...more] }) as unknown as OrgThread
+  const acts = (t: OrgThread) => t.messages.flatMap((m) => ((m as unknown as { replies?: Array<{ acted?: { how: string } }> }).replies ?? []).map((r) => r.acted?.how))
+  it('all of that Request is read from his press on, no message of his is added, and nothing is drawn over what the server holds', () => {
+    const t = beds(), s = sentNow(t, 'Plant them on Monday', { from: 'reply', re: 'tm-000000000001', replies: ['A1'] })
+    const now = withFootSent(t, [s])
+    expect(acts(now)).toEqual(['reply', 'reply', undefined])
+    expect(now.messages).toHaveLength(2)
+    expect(acts(withFootSent(t, [sentNow(t, 'ok, thanks', { from: 'reply', re: 'tm-000000000001', replies: ['A1'] })])), 'thanks reads what the server says').toEqual([undefined, undefined, undefined])
+    const filed = beds({ ...message('tm-000000000003', 'Plant them on Monday'), re: 'tm-000000000001', via: 'follow-up' } as OrgThreadMessage)
+    expect(withFootSent(filed, [s])).toBe(filed)
+    // Taken to another card later, it is read here by the server's word alone.
+    expect(withFootSent(t, [s])).toBe(t)
   })
 })

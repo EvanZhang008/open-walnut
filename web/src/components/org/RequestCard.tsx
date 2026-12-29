@@ -246,7 +246,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const folded = useReadAsDrawn(t.id, all, puts, (x) => pressed.includes(x.key), stands);
   const doneIn = puts && all.some((x) => isThrough(x) && !stands(x) && !folded(x) && !!x.p.text?.trim());
   useStandsDone(!!doneHere || doneIn);
-  const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
+  // What he sent from this Request's Reply stands in that Reply's place, said there once, a question it answered here too.
+  const answer = (x: Piece): ReactNode => { const m = x.p.answered?.[0]; return m && !saidThere(m) && !sentAs(m) ? <AnswerGiven m={m} pick={x.p.chose?.pick} t={t} now={now} heads={heads} onShow={beside ? (y) => onShow(y, x.b) : null} /> : null; };
   // His sentence, drawn where he sent it from, in its place by time, or as his answer under a decision here; else in the decision's own field, and a part with nothing else takes no room here.
   const inTimeHere = (b: Box, m: OrgThreadMessage): boolean => !!sentAs(m) || (!saidThere(m) && !b.inDecision?.includes(m.id));
   const drawnHere = (m: OrgThreadMessage): boolean => !run.some(({ b }) => saidWith(b).includes(m)) || run.some(({ b }) => b.messages.includes(m) && inTimeHere(b, m)) || (!saidThere(m) && all.some((x) => x.p.answered?.[0]?.id === m.id && !!answerGiven(m, x.p.chose?.pick, t)));

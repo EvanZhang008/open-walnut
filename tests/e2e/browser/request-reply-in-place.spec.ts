@@ -152,7 +152,9 @@ for (const s of SIZES) {
     await expect(mine.getByTestId('org-thread-bubble')).toHaveText(words)
     await expect(mine.locator('.org-request-when'), 'its time, as under his other messages').toHaveText(/\d+:\d\d/)
     const place = async () => ({ mine: (await mine.boundingBox())!, row: (await row.boundingBox())!, last: (await box.getByText('One had a torn fin').boundingBox())! })
-    const now = await place()
+    // Read once all three are drawn: his words are the server's own a moment after his press.
+    let now = await place()
+    await expect.poll(async () => { now = await place(); return !!now.mine && !!now.row && !!now.last }).toBe(true)
     expect(now.mine.y, 'after the answers before it').toBeGreaterThan(now.last.y)
     expect(now.mine.y + now.mine.height, 'over the row with Reply').toBeLessThanOrEqual(now.row.y + 1)
     const still0 = async () => { expect(Math.abs((await top(box)) - before.name), 'the Request he wrote in').toBeLessThan(1); expect(Math.abs((await top(cardN(card, 3))) - before.next), 'the Request under it').toBeLessThan(1) }
@@ -166,6 +168,9 @@ for (const s of SIZES) {
     // The page opened anew.
     card = await openCard(page, s)
     await expect(card.locator('[data-request]'), 'no Request more').toHaveCount(3)
+    // His words read all of it (request-replied.ts), so it is its one line; opened, they stand in it once.
+    const opened = () => cardN(card, 2).getByRole('button', { name: /Did the fish mind/ }).first().click()
+    await opened()
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
     await expect(card.getByText(words)).toHaveCount(1)
     await still(page, '2-reload', s)
@@ -181,6 +186,7 @@ for (const s of SIZES) {
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     card = await openCard(page, s)
     await expect(card.locator('[data-request]'), 'no Request more').toHaveCount(3)
+    await opened()
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     await expect(card.getByText(thanks)).toHaveCount(1)
     await still(page, '3-thanks', s)

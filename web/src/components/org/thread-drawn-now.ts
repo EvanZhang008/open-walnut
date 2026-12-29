@@ -95,6 +95,10 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
 }
 
+/** `t` as his words `said` from a message's Reply read it, from his press on: the words stand in that Reply's place, the messages they reply to are read here (foot-sent.ts). */
+export const repliedOn = (t: OrgThread, words: string, at: string, box: HeardBox): OrgThread =>
+  requestRead(t, t, { at, text: words, via: 'follow-up', ...(box.pictures ? { images: [''] } : {}), ...inRequest(t, box) }, at);
+
 /** Every reply of the Request his words `said` reply to, read at `at`, as the server files them (request-replied.ts). A decision there is the server's to end. */
 function requestRead(t: OrgThread, was: OrgThread, said: object, at: string): OrgThread {
   const its = handledBy(was as unknown as Parameters<typeof handledBy>[0], said as Parameters<typeof handledBy>[1]).reads;

@@ -19,7 +19,7 @@ import { endInList, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/
 import { coveredTop } from '@/utils/open-at-newest';
 import { drawnRun } from './drawn-open';
 import { filedAs, pairSends, sentNow, settle, unansweredYet, type SentInPlace } from './sent-in-place';
-import { askedOn, heardOn } from './thread-drawn-now';
+import { askedOn, heardOn, repliedOn, type HeardBox } from './thread-drawn-now';
 import { boxReplyRef } from './box-reply-ref';
 import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import { pinEnd, pinnedOf } from './keys-below';
@@ -31,17 +31,20 @@ import { sentLine, type SentLine } from './thread-sending';
 /** The words of a send are this card's to pair (sent-in-place.ts sendOf): the same words the thread holds already are another send's. */
 const NOT_FILED = () => undefined;
 
-/** `t` with what he sent from the card's foot and it does not hold yet. `t` itself with none. */
+/** The box his send names. */
+const boxOf = (s: SentInPlace): HeardBox | undefined => (s.re ? { re: s.re, ...(s.replies ? { replies: s.replies } : {}), ...(s.reply ? { reply: s.reply } : {}), seen: null, ...(s.images || s.pictures ? { pictures: true as const } : {}) } : undefined);
+/** `t` with what he sent from the card's foot and it does not hold yet, and with what his words from a message's Reply read, till it holds those. `t` itself with none. */
 export function withFootSent(t: OrgThread, sent: readonly SentInPlace[]): OrgThread {
   pairSends(t.id, t.messages);
   let out = t;
   for (const s of sent) {
-    if (s.from !== 'foot') continue;
+    if (s.from !== 'foot' && !(s.from === 'reply' && s.re)) continue;
     const mine = t.messages.filter((m) => filedAs(s, m));
     if (mine.some((m) => m.id === s.filed)) s.held = true;
     if (s.held || mine.length) continue;
+    if (s.from === 'reply') { out = repliedOn(out, s.words, s.at, boxOf(s)!); continue; }
     const { heldAsk } = out;
-    out = heardOn(out, undefined, s.words, s.at, s.re ? { re: s.re, ...(s.replies ? { replies: s.replies } : {}), ...(s.reply ? { reply: s.reply } : {}), seen: null, ...(s.images ? { pictures: true as const } : {}) } : undefined, undefined, NOT_FILED);
+    out = heardOn(out, undefined, s.words, s.at, boxOf(s), undefined, NOT_FILED);
     if (heldAsk) out = { ...out, heldAsk };
   }
   return out;
