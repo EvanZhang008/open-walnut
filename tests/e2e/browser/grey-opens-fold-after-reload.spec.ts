@@ -56,6 +56,8 @@ const side = (c: string) => ({ ...cardBase(STAMP, ID(c), 'The shed', 'answered',
 }) })
 const THREADS = () => [
   card('a1', 'Garden jobs', 20, 5, 3), side('a2'), card('a4', 'Reply begun', 26, 3, 0), card('a5', 'Reply empty', 27, 3, 0),
+  // Acknowledged on his phone, one for each look that walks it.
+  card('b1', 'Phone, lighter', 21, 3, 0), card('b2', 'Phone, requests', 22, 3, 0),
   card('a6', 'All handled', 28, 3, 3), card('a7', 'Watched, new', 29, 5, 3, { watched: { at: ago(300), by: 'human' } }), card('a8', 'Watched, handled', 30, 3, 3, { watched: { at: ago(299), by: 'human' } }),
 ]
 
@@ -90,8 +92,6 @@ interface Part {
   on: string; says: string
   /** It draws what he is done with. */
   grey: boolean
-  /** Its open is the card's own state, no line of drawn-open.ts. */
-  plain?: true
   open: (page: Page) => Promise<void>; isOpen: (page: Page) => Promise<boolean>
   /** Ways that cannot be walked with it open, and why. */
   not?: Partial<Record<Way, string>>
@@ -109,15 +109,15 @@ const reply = (on: string, says: string, words: string, more: Partial<Part> = {}
   isOpen: async (page) => (await one(page, on).locator('.light-foot-field textarea').count()) > 0 && (await one(page, on).locator('.light-foot-field textarea').inputValue()) === words,
 })
 const watching = (on: string, says: string, grey: boolean): Part =>
-  ({ on, says, grey, plain: true, open: (page) => copyOf(page, on).getByTestId('org-thread-state').first().click(), isOpen: async (page) => (await copyOf(page, on).count()) > 0 && (await copyOf(page, on).getAttribute('data-folded')) !== 'true' })
+  ({ on, says, grey, open: (page) => copyOf(page, on).getByTestId('org-thread-state').first().click(), isOpen: async (page) => (await copyOf(page, on).count()) > 0 && (await copyOf(page, on).getAttribute('data-folded')) !== 'true' })
 const folded: Part = { on: 'a6', says: 'card folded by its state', grey: true, open: (page) => one(page, 'a6').getByTestId('org-thread-show').click(), isOpen: async (page) => (await one(page, 'a6').count()) > 0 && (await one(page, 'a6').getByTestId('org-thread-folded').count()) === 0 }
 const COPIES = [watching('a7', 'Watching row, something new', false), watching('a8', 'Watching row, all handled', true)]
 const PARTS: Record<Look, readonly Part[]> = {
   lighter: [handledLine('line of handled Requests', 'org-thread-handled', true), key('a2', 'handled line in a Request', 'org-request-earlier', true), folded, ...COPIES,
     reply('a4', 'reply, words not sent', 'And the gate?', { not: { build: 'a page with words not sent never moves itself (hidden-page-moves-itself.spec.ts)' } }), reply('a5', 'reply, no words', '')],
   requests: [handledLine('Acknowledged line', 'org-request-read', false), key('a2', 'Acknowledged line in a Request', 'org-request-read', true), folded, ...COPIES],
-  boxes: [{ ...key('a1', 'Load earlier', 'org-thread-history', true), plain: true }, ...COPIES],
-  plain: [{ ...key('a1', 'Conversation', 'org-thread-history', true), plain: true }, ...COPIES],
+  boxes: [key('a1', 'Load earlier', 'org-thread-history', true), ...COPIES],
+  plain: [key('a1', 'Conversation', 'org-thread-history', true), ...COPIES],
 }
 
 /** The handled jobs of the card that stand whole on the page: what a grey part draws. */
@@ -176,14 +176,47 @@ for (const look of Object.keys(LOOKS) as Look[]) for (const way of ['page', 'tab
     }
     if (WALK) for (const p of PARTS[look].filter((x) => x.not?.[way])) fs.appendFileSync(WALK, `${JSON.stringify({ look, way, part: p.says, notWalked: p.not![way] })}\n`)
     for (const [p, open, after] of found) {
-      // Shown again, the page was never drawn anew: what is plain state stands as it stood. No rule of card-opens.ts, so not judged here.
-      if (way === 'tab' && p.plain) continue
       if (p.grey) expect(after, `${p.says}: what he is done with is out of sight`).toBe('')
       if (p.grey) expect(open, p.says).toBe(false)
+      // The page was never drawn anew, and something in the row is for him: he finds it as he left it.
+      if (!p.grey && p.says.startsWith('Watching') && way === 'tab') expect(open, `${p.says}: as he left it`).toBe(true)
       if (!p.grey && !p.says.startsWith('Watching') && (way === 'reload' || way === 'build')) expect(open, `${p.says}: as he left it`).toBe(true)
     }
   })
 }
+
+const PHONE = { lighter: 'b1', requests: 'b2' } as const
+for (const look of ['lighter', 'requests'] as const) test(`${look}: acknowledged on his phone while the tab is hidden, a message is in its line as he comes back, and what he has not read stands where it stood`, async ({ page, request }) => {
+  const { on, off } = LOOKS[look]
+  await hidesOnDemand(page)
+  await preparePage(page, { width: 1568, height: 900, theme: 'light' }, on, off)
+  await openLead(page, PROJECT, ID(PHONE[look]))
+  await groupsOpen(page)
+  const mine = one(page, PHONE[look]), job = (n: number) => mine.getByText(`Job ${n} is done.`).filter({ visible: true }).first()
+  await job(3).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 40)
+  for (const n of [1, 2, 3]) await expect(job(n), 'whole before he goes').toHaveCount(1)
+  // As the page names one: the answer by its number, and his message.
+  const onHisPhone = async (n: number) => {
+    const m = (await threadsOf(request, lead)).find((t) => t.id === ID(PHONE[look]))!.messages[n - 1] as unknown as { id: string; answer: { at: string; text: string } }
+    await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${ID(PHONE[look])}`, { ack_answers: [{ id: `#${n} A1`, at: m.answer.at, words: m.answer.text }, { id: m.id, at: m.answer.at }] })
+  }
+  const top = async () => (await job(3).boundingBox())!.y, before = await top()
+  await setHidden(page, true)
+  await onHisPhone(1)
+  await page.clock.runFor(3_000)
+  await setHidden(page, false)
+  await page.clock.runFor(1_500)
+  await expect(job(1), 'handled on his phone').toHaveCount(0, { timeout: 10_000 })
+  for (const n of [2, 3]) await expect(job(n), 'not read yet').toHaveCount(1)
+  await framesDrawn(page, 40)
+  expect(Math.abs(await top() - before), 'the line he reads moved (px)').toBeLessThanOrEqual(1)
+  // Later ones come while he looks: grey, and whole.
+  await onHisPhone(2)
+  await page.clock.runFor(3_000)
+  await framesDrawn(page, 40)
+  await expect(job(2), 'handled while he looks').toHaveCount(1)
+})
 
 test('he read inside what is folded now: the page that moved itself puts the list back and stays on', async ({ page }) => {
   test.skip(process.env.PW_BUILT_SPA !== '1', 'Bundle drift needs the hashed production build')

@@ -121,17 +121,19 @@ describe('only what he is not done with is kept', () => {
     const calls = (readdirSync(web, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('card-opens.ts'))
       .flatMap((f) => readFileSync(join(web, f), 'utf8').split('\n').flatMap((line, i) => [...line.matchAll(/\buseKeptOpen\s*[<(](?:[^'\n]*?,\s*'([^']*)')?/g)].map((m) => ({ at: `${f}:${i + 1}`, part: m[1] ?? 'not said in words' }))))
     expect(calls.length, 'the calls are found').toBeGreaterThan(0)
-    expect(calls.filter((c) => !(c.part in NEVER_GREY)), 'a part kept over a reload comes back open: name it in NEVER_GREY with why it never draws what he is done with, or make it useState').toEqual([])
+    expect(calls.filter((c) => !(c.part in NEVER_GREY)), 'a part kept over a reload comes back open: name it in NEVER_GREY with why it never draws what he is done with, or make it useOpenTillHeLeaves').toEqual([])
     expect(Object.keys(NEVER_GREY).filter((part) => !calls.some((c) => c.part === part)), 'a reason for a part no card keeps').toEqual([])
   })
 
   it.each([
-    ['OrgThreads.tsx', ['unfolded', 'replies'], ['open', 'openAt', 'copyOpen', 'earlierOpen']],
-    ['PoppedThreadCard.tsx', ['replies'], ['earlierOpen']],
-  ])('%s: what he goes on with is kept, what he looks back at is not', (file, kept, plain) => {
+    ['OrgThreads.tsx', ['unfolded', 'replies'], ['openAt'], ['open', 'copyOpen', 'earlierOpen']],
+    ['PoppedThreadCard.tsx', ['replies'], [], ['earlierOpen']],
+  ])('%s: what he goes on with is kept, what he looks back at is not', (file, kept, plain, shuts) => {
     const source = read(file)
     for (const part of kept) expect(new RegExp(`useKeptOpen\\([^,]+, '${part}'\\)`).test(source), part).toBe(true)
     for (const state of plain) expect(new RegExp(`\\[${state}, set\\w+\\] = useState`).test(source), state).toBe(true)
+    // Each can hold what he is done with: it shuts as he leaves the page, the window hidden too (open-till-he-leaves.ts).
+    for (const state of shuts) expect(new RegExp(`\\[${state}, set\\w+\\] = useOpenTillHeLeaves\\(`).test(source), state).toBe(true)
   })
 
   it('the list names itself to its cards', () => {

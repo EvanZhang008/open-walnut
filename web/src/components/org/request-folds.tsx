@@ -185,7 +185,7 @@ export function RunFold({ id, holds, answered, says, onTurn, replies, children }
 
 const FIELDS = 'textarea, [contenteditable="true"]';
 /** He types or speaks here. Words he left keep the box they are in open, and that alone (thread-box-draft.ts repliesIn). */
-const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIELDS) && card.contains(document.activeElement))
+export const busy = (card: Element): boolean => (!!document.activeElement?.matches(FIELDS) && card.contains(document.activeElement))
   || speaks(card);
 /** What he says goes with its field. */
 const speaks = (card: Element | null | undefined): boolean => !!card?.querySelector(MIC_AT_WORK);

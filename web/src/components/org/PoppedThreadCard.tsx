@@ -78,6 +78,8 @@ import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardDescriptionOf } from './thread-description';
 import { cardAckKept, replyBoxOf, storedOfHeld } from './thread-card-boxes-model';
+import { throughWithEarlier, useOpenTillHeLeaves } from './open-till-he-leaves';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
@@ -377,7 +379,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
   const entriesDrawn = replyBody && card ? entryWords(card.entries ?? [], card.waiting.filter(isInterim)) : null;
   // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
-  const [earlierOpen, setEarlierOpen] = useState(false);
+  const cardEl = useRef<HTMLLIElement | null>(null), cardRef = useLeanCallback((el: HTMLLIElement | null) => { fold.cardRef(el); cardEl.current = el; }, [fold.cardRef]);
+  const [earlierOpen, setEarlierOpen] = useOpenTillHeLeaves(cardEl, () => throughWithEarlier(t, boxes, Date.now()));
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
   const question = t.heldAsk?.ask || asks.ask?.trim() || t.title;
   const headDrawn = drawnOnPoppedCard(boxed ? { ask: decides ? null : askRow, detail: heldWords?.detail, boxes, earlierOpen, questions: questionsDrawn(t, decides && !t.heldAsk, decides ? t.heldAsk?.ask : undefined), description: description?.text } : { ask: askRow, detail: detailShown, summary: card?.summary.whole ? card.summary.text : null, entries: entriesDrawn });
@@ -416,7 +419,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     <CardFieldSlotContext.Provider value={slot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li ref={fold.cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}${lightCard ? ` ${LIGHT_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-asks={asksHim(t) ? '' : undefined} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li ref={cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}${lightCard ? ` ${LIGHT_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-asks={asksHim(t) ? '' : undefined} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame

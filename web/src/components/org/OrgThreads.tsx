@@ -99,7 +99,7 @@ import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
 import type { ServedStatus5 } from './conversation-status';
-import { needsHim5 } from '../../../../src/core/org/thread-status5';
+import { needsHim5, OPENER_KEY } from '../../../../src/core/org/thread-status5';
 import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
@@ -110,6 +110,7 @@ import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-c
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { KeepReading } from './keep-reading';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
+import { throughWith, throughWithEarlier, useOpenTillHeLeaves } from './open-till-he-leaves';
 import { useReplacedLater } from './replaced-words-later';
 import { boxKeysOf } from './thread-box-draft';
 import { CardField } from './thread-card-field';
@@ -308,7 +309,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its reply and the answers he has not seen, opened, are there again after a reload of the page (card-opens.ts); a Watching copy is a card of its own.
   const cardName = `${t.id}${copy ? '-watching' : ''}`;
   /** The whole conversation shown, in place of what the card keeps. What he is done with is in it, so a reload folds it. */
-  const [open, setOpen] = useState(false);
+  const headRef = useRef<HTMLDivElement>(null), heldIn = useRef<readonly string[] | undefined>(undefined);
+  const [open, setOpen] = useOpenTillHeLeaves(headRef, () => throughWith(t, Date.now(), heldIn.current));
   // Opened, it shows its newest message (in its own box above the chat, else brought into view in the list).
   const conversationRef = useRef<HTMLOListElement>(null);
   // Opened from the You asked line (threads_reply_is_card): at that message, else at the newest.
@@ -379,7 +381,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const elsewhere = useContext(SeenElsewhere);
   const origin = threadOrigin(t, name, elsewhere);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
-  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useOpenTillHeLeaves(headRef, () => throughWith(t, Date.now()));
   const folded = !!copy && !copyOpen;
   const toggleOpen = () => { setOpenAt(null); setOpen(!open); };
   const onHead = () => (copy ? setCopyOpen(!copyOpen) : onReadWhole ? onReadWhole() : toggleOpen());
@@ -460,7 +462,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const below = useKeysBelow() && boxed;
   // Drawn lighter (threads_light_card, light-card.ts).
   const light = useLightCard() && boxed && !compact;
-  const headRef = useRef<HTMLDivElement>(null);
   const boxInput = boxInputOn && takesBoxInput(t);
   // What he just sent from a Reply is said there, or by its box: never both (sent-in-place.ts).
   const beside = useMemo(() => boxesBesideSent(boxes, fieldSlot.sent), [boxes, fieldSlot.sent]);
@@ -520,6 +521,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const everyExchange = useMemo(() => exchangesOf(t), [t]);
   // With entries drawn the conversation folds only what they do not show (Earlier).
   const exchanges = useMemo(() => (drawn ? everyExchange.filter((x) => (x.opener ? !entries.some((e) => e.kind === 'opener') : !x.messages.some((m) => onEntries.has(m.id)))) : everyExchange), [everyExchange, drawn, entries, onEntries]);
+  // The messages the conversation alone shows: the others stand on the card, folded or not.
+  heldIn.current = drawn ? exchanges.flatMap((x) => [...(x.opener ? [OPENER_KEY] : []), ...x.messages.map((m) => m.id)]) : undefined;
   const follows = t.follows ? all.find((x) => x.id === t.follows) : undefined;
   // A message joined only for its timing is not on the card until the node checked it (thread-view.ts uncheckedJoin).
   const onCard = cardMessages(t);
@@ -540,7 +543,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList, status: headStatus?.status, boxKeys: useMemo(() => boxKeysOf(boxed ? boxes : null), [boxed, boxes]) });
   // Its boxes behind Load earlier, open or not: kept here, so its head counts them only while they show (thread-card-text.tsx CardEarlierOpen).
-  const [earlierOpen, setEarlierOpen] = useState(false);
+  const [earlierOpen, setEarlierOpen] = useOpenTillHeLeaves(headRef, () => throughWithEarlier(t, boxes, Date.now()));
   const earlier = useMemo(() => [earlierOpen, setEarlierOpen] as const, [earlierOpen]);
   // Every whole text the card draws besides its title: its head's line is none of them whole (thread-tldr.ts drawnOnNodeCard).
   // Folded in Watching it draws its head alone; its latest line counts only while the head draws it.

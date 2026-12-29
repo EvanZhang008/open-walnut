@@ -21,6 +21,9 @@ const REQUESTS = Object.fromEntries(`
   threads_layers_auto threads_line_words_current threads_modes threads_one_card threads_one_matter threads_pop_up threads_reply_is_card
   threads_reply_tag threads_sqlite threads_cards_tree threads_conversation_status threads_requests threads_holding_ack threads_leave_at_once
   threads_keys_below threads_time_view threads_choice_reads_box threads_request_response`.trim().split(/\s+/).map((f) => [f, true]))
+/** The older looks (grey-opens-fold-after-reload.spec.ts): boxes with Load earlier, and a card with its whole Conversation. */
+const OLDER = Object.fromEntries('sessions_attach_read_on threads_ack_stays threads_box_input threads_card_boxes threads_done_group threads_one_card threads_one_matter threads_reply_is_card threads_reply_tag hidden_page_rests brief_off'.split(' ').map((f) => [f, true]))
+const PLAIN = { ...OLDER, threads_card_boxes: false, threads_reply_is_card: false }
 const flags: Record<string, boolean> = {}
 const server = vi.hoisted(() => ({ list: [] as unknown[], holds: false, waiting: [] as Array<() => void>, readsWait: false, reads: [] as Array<() => void>, changed: new Set<(d: unknown) => void>() }))
 const fresh = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -314,5 +317,49 @@ describe('handled on his phone while the window is hidden', () => {
     expect(opened.alone).toEqual(['1', '2', '3', '4'])
     await readsCome()
     expect(drawn(FOURTH)).toEqual(opened)
+  })
+})
+
+// 2026-12-29: each of these he opened by hand; the tab hidden and shown, it stood open.
+describe('what he opened by hand, all of it handled, as the window is hidden and shown', () => {
+  const watched = { watched: { at: at(299), by: 'human' } }
+  const handled = (k: number, title: string, more: object = {}) => thread(k, title, [asked(k, 1, 90, 'Is the hose in?', 'The hose is in.', true), asked(k, 2, 80, 'Is the tap shut?', 'The tap is shut.', true)], more)
+  const unread = (k: number, title: string, more: object = {}) => thread(k, title, [asked(k, 1, 90, 'Is the hose in?', 'The hose is in.', true), asked(k, 2, 80, 'Is the tap shut?', 'The tap is shut.')], more)
+  const waits = (k: number, title: string) => { const t = handled(k, title) as unknown as { messages: object[] }; return { ...t, state: 'working', messages: [...t.messages, { id: `tm-0c0000000${k}09`, at: at(5), text: 'And the gate?', via: 'chat', req: 3, round: 'A', asks: 'The gate' }] } as unknown as OrgThread }
+  const copy = (t: OrgThread) => host.querySelector(`[data-testid="org-thread"][data-copy="watching"][data-thread-id="${t.id}"]`) as HTMLElement
+  const own = (t: OrgThread) => host.querySelector(`[data-testid="org-thread"][data-thread-id="${t.id}"]:not([data-copy])`) as HTMLElement
+  const away = async () => { await turn('hidden'); await step(() => {}, 3_000); await turn('visible'); await opensGroups() }
+  const openCopy = (t: OrgThread) => copy(t).getAttribute('data-folded') !== 'true'
+  const history = (t: OrgThread) => own(t).querySelector('[data-testid="org-thread-history"]') as HTMLElement
+  const openHistory = (t: OrgThread) => history(t).getAttribute('aria-expanded') === 'true'
+
+  it.each([['Requests', REQUESTS], ['boxes', OLDER], ['no boxes', PLAIN]] as const)('a Watching row opened into its card folds, and one with something for him stays: %s', async (_name, on) => {
+    const done = handled(1, 'The hose', watched), news = unread(2, 'The tap', watched)
+    await opensPage(on, [done, news])
+    for (const t of [done, news]) { await step(() => click(copy(t).querySelector('[data-testid="org-thread-head"]')!)); expect(openCopy(t), 'he opened it').toBe(true) }
+    await away()
+    expect(openCopy(done), 'all of it handled').toBe(false)
+    expect(openCopy(news), 'something for him in it').toBe(true)
+  })
+
+  it('the boxes behind Load earlier fold', async () => {
+    const t = unread(1, 'The hose')
+    await opensPage(OLDER, [t])
+    await step(() => click(history(t)))
+    expect(openHistory(t), 'he opened it').toBe(true)
+    await away()
+    expect(openHistory(t)).toBe(false)
+    expect(own(t).textContent, 'what he has not read stands').toContain('The tap is shut.')
+  })
+
+  it('the whole Conversation folds, but for one that holds a message that waits', async () => {
+    // What he has not read stands on the card itself, so the conversation of `news` holds what he is done with alone.
+    const done = handled(1, 'The hose'), news = unread(2, 'The tap'), asks = waits(3, 'The gate')
+    await opensPage(PLAIN, [done, news, asks])
+    for (const t of [done, asks]) await step(() => click(own(t).querySelector('[data-testid="org-thread-show"]')!))
+    for (const t of [done, news, asks]) { await step(() => click(history(t))); expect(openHistory(t), 'he opened it').toBe(true) }
+    await away()
+    expect([done, news, asks].map(openHistory)).toEqual([false, false, true])
+    expect(own(news).textContent).toContain('The tap is shut.')
   })
 })
