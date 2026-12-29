@@ -224,6 +224,9 @@ final class OrgAckStayUndoTests: XCTestCase {
         let unack = try XCTUnwrap(json["unack"] as? [String: Any])
         XCTAssertEqual(unack["at"] as? String, "2026-12-09T09:10:00.000Z")
         XCTAssertEqual(unack["boxes"] as? [String], ["tm-1"])
+        // "Mark unread": exactly the replies it names, with no time.
+        let again = try JSONSerialization.jsonObject(with: JSONEncoder().encode(OrgThreadEdit.unack(at: nil, boxes: ["#1 A1"]).body)) as? [String: [String: [String]]]
+        XCTAssertEqual(again, ["unack": ["boxes": ["#1 A1"]]])
         // The write's answer: the thread with its records; one record of another shape is dropped, not the thread.
         let answer = try JSONDecoder().decode(OrgThreadWriteAnswer.self, from: Data("""
         {"task_id":"t-1","thread":{"id":"th-u1","title":"Seedling light","state":"answered","createdAt":"2026-12-09T09:00:00.000Z",

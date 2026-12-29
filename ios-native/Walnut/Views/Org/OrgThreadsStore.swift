@@ -786,7 +786,7 @@ final class OrgThreadsStore {
     /// His Undo of one press (`unack`): nothing is guessed while it goes; done, the thread is drawn as
     /// the answer returned it and the outcome told at once, the list read again after. Refused, the card says why ("Too late to undo." for
     /// `undo_gone`).
-    func undo(_ threadId: String, at: String, boxes: [String], waits: @escaping () -> Void = {}) async -> UndoOutcome {
+    func undo(_ threadId: String, at: String?, boxes: [String], waits: @escaping () -> Void = {}) async -> UndoOutcome {
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         do {
             let edit = OrgThreadEdit.unack(at: at, boxes: boxes)

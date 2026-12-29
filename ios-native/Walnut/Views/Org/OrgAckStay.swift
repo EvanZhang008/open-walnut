@@ -427,6 +427,11 @@ enum OrgAckStay {
             stays[id] = s
         }
 
+        /// "Mark unread" of the replies `names`, on a card held as it stood at an earlier press of his.
+        mutating func unreads(_ id: String, _ names: [String]) {
+            if let row = stays[id]?.row { stays[id]?.row = OrgThreadItems.unreading(row, ids: Set(names)) }
+        }
+
         /// The timer ran out: these leave (the list draws them as it holds them).
         mutating func release(_ ids: Set<String>) {
             for id in ids { stays[id] = nil }

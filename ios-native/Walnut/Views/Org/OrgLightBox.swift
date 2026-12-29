@@ -16,6 +16,8 @@ struct OrgLightActs {
     var snooze: (OrgLightCard.Row, Date) -> Void = { _, _ in }
     /// What the card's three dots do to the thread.
     var edit: (OrgThreadEdit) -> Void = { _ in }
+    /// "Mark unread": what he handled of it is his to read again.
+    var unread: ((OrgLightCard.Row) -> Void)? = nil
     var chat: ((OrgLightCard.Row) -> Void)? = nil
 
     /// The draft of the card itself, and of the box of one of its replies.
@@ -253,6 +255,9 @@ struct OrgLightBox: View {
                 Section("Snooze this reply") {
                     ForEach(OrgLight.snoozes(now: Date()), id: \.label) { s in Button(s.label) { acts.snooze(row, s.until) } }
                 }
+            }
+            if let unread = acts.unread, !OrgLightCard.handled(row, on: thread).isEmpty {
+                Button("Mark unread", systemImage: "envelope.badge") { unread(row) }.accessibilityIdentifier("org.thread.box.markUnread")
             }
             if !box.messages.isEmpty, box.sending == nil, let chat = acts.chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = MessageAboutTag.strip(CardTagLines.strip(box.text ?? box.messages.map(\.text).joined(separator: "\n"))) }.accessibilityIdentifier("org.thread.box.copy")

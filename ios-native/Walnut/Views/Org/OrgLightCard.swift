@@ -255,6 +255,11 @@ struct OrgLightCard: Equatable {
         if b.named?.reply == nil, b.kind == .decision { return "\(t.ask ?? "")\n\(t.replyAt ?? "")" }
         return "\(b.named?.re ?? "")\n\(b.named?.reply ?? "")"
     }
+    /// What "Mark unread" of `row` names (`OrgThreadItems.handled`). None where its Undo still stands: that takes it back.
+    static func handled(_ row: Row, on t: OrgThread) -> [String] {
+        guard !row.state.waits, row.state.ended.map({ $0.undo == nil && !$0.snoozed }) ?? true, let r = reply(row.box, t) else { return [] }
+        return OrgThreadItems.handled(r, in: OrgThreadItems.of(t) ?? [], first: t.opener?.id)
+    }
     /// What he does on `b`, for the record of its send.
     static func on(_ b: OrgThreadBoxes.Box, of t: OrgThread, said: String? = nil, option: OrgThread.Option? = nil, visit: UUID) -> OrgThreadSent.On {
         .init(box: b.key, reply: drawn(b, t), said: said, option: option, visit: visit, id: reply(b, t).flatMap { OrgThreadItems.idOf($0, first: t.opener?.id) },

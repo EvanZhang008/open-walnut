@@ -54,6 +54,17 @@ enum OrgThreadItems {
     }
 
     static func isReply(_ id: String) -> Bool { Name(id) != nil }
+
+    /// What "Mark unread" of the reply `r` names: itself and its copies, once he is through with it by a press or words of his
+    /// (web request-each.ts `unread`). None for a question, or for words that only tell how the work goes.
+    static func handled(_ r: OrgThreadReply, in items: [Item], first: String?) -> [String] {
+        guard let i = items.first(where: { $0.reply == r || $0.copies.contains { $0.reply == r } }), i.status == "acknowledged" else { return [] }
+        return ([i] + i.copies).compactMap { one in
+            guard let r = one.reply, r.kind != "ask", let how = r.acted.map({ $0.how ?? "" }), how != "told", how != "done" else { return nil }
+            return one.name ?? idOf(r, first: first)
+        }
+    }
+
     /// `id` names words the server lists apart from the messages (`status5.unrecorded`).
     static func lists(_ id: String, _ t: OrgThread) -> Bool { t.status5?.unrecorded?[id] != nil }
 

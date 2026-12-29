@@ -281,6 +281,37 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertEqual(el("org.thread.row").frame.minY, was, accuracy: 2, "folded, the row is not where it was")
     }
 
+    /// What he handled at any time is his to read again, from the three dots of its answer, and it stays where it stands.
+    func testWhatHeHandledIsHisToReadAgain() throws {
+        let data = WalkData(light: true)
+        try launch(data, push: D.long)
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
+        rest(4)
+        let line = el(D.long, "org.thread.handled")
+        reach(line)
+        line.tap()
+        rest(1)
+        let words = element(D.long).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'The slab is level and dry'")).firstMatch
+        reach(words)
+        shot("97-a-handled-answer")
+        let had = count, foot = words.frame.maxY
+        func under(_ id: String) -> XCUIElementSnapshot? {
+            (try? app.snapshot())?.allNodes.filter { $0.identifier == id && $0.frame.minY > foot - 30 }.min { $0.frame.minY < $1.frame.minY }
+        }
+        try tap(XCTUnwrap(under("org.thread.box.time"), "no time under it"))
+        rest(1)
+        try tap(XCTUnwrap(under("org.thread.box.more"), "no three dots on it"))
+        let unread = app.buttons["Mark unread"].firstMatch
+        XCTAssertTrue(unread.waitForExistence(timeout: 5), "no Mark unread")
+        shot("98-mark-unread")
+        unread.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take it back: \(had)")
+        rest(1)
+        XCTAssertTrue(words.exists, "it left the page")
+        XCTAssertNotNil(under("org.thread.box.ack"), "it has no Acknowledge")
+        shot("99-unread-again")
+    }
+
     /// The eye beside a card's title puts the thread in the bar's list; news lights the bar's eye; a row opens the whole card and the dot goes.
     func testTheEyeWatchesAndTheBarTakesHimToWhatIsNew() throws {
         let data = WalkData(light: true)

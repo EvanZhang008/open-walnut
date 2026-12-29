@@ -149,9 +149,9 @@ struct OrgThreadsView: View {
     @State var drawnOpen = OrgDrawnOpen()
     /// Where the reader's focus goes after a press greys a card whole (`orgAckFocusCard`).
     @State private var ackFocusCard: String?
-    @State private var ackFocusCount = 0
+    @State var ackFocusCount = 0
     /// Where the reader's focus goes after his Undo put a box back live: `"<thread id>\n<ack id>#<n>"`.
-    @State private var ackRestoreFocus: String?
+    @State var ackRestoreFocus: String?
     @Environment(\.scenePhase) private var scenePhase
     /// A list that never jumps (threads_feed_stable): each group newest first, kept
     /// as drawn for the visit, a new card waiting behind a dot where it would push what he sees, and

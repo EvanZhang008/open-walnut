@@ -416,6 +416,12 @@ final class WalkData: @unchecked Sendable {
                 cards[c].closed = nil
                 return true
             }
+            // "Mark unread": the replies it names, whenever he handled them.
+            if let boxes = (json["unack"] as? [String: Any])?["boxes"] as? [String] {
+                each(c, { name, _ in boxes.contains(name) }) { $0.acted = nil }
+                cards[c].closed = nil
+                return true
+            }
             let names = ((json["ack_replies"] as? [[String: Any]]) ?? []).compactMap { r -> String? in
                 guard let req = r["req"] as? Int, let name = r["name"] as? String else { return nil }
                 return "#\(req) \(name)"

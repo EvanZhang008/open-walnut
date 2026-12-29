@@ -343,6 +343,15 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(OrgThreadsStore.replacing(t, newer).drawn_to, t.drawn_to)
     }
 
+    /// "Mark unread" names a reply he read, its copies with it; never one he has not read, a question, or words that only tell.
+    func testMarkUnreadNamesWhatHeHandled() throws {
+        let t = try thread("answered", "read", served: ["rp-000000000081": "acknowledged", "rp-000000000082": "acknowledged", "rp-000000000083": "acknowledged", "rp-000000000084": "read"],
+                           his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("81", "A1", "09:10", "It is dry.", read: true), reply("82", "A2", "09:11", "Looking.", told: true),
+                               reply("83", "A3", "09:12", "Oil it?", kind: "ask", from: "ask", read: true), reply("84", "A4", "09:20", "It creaks.")))
+        let items = try XCTUnwrap(OrgThreadItems.of(t)), all = try XCTUnwrap(t.messages.first?.replies?.list)
+        XCTAssertEqual(all.map { OrgThreadItems.handled($0, in: items, first: nil) }, [["#1 A1"], [], [], []])
+    }
+
     /// His words on the one box read it wherever the reply is filed.
     func testAReplyOnAReplyFiledTwiceReadsBoth() throws {
         let t = try thread("answered", "read", served: ["rp-000000000051": "read", "rp-000000000052": "read"],

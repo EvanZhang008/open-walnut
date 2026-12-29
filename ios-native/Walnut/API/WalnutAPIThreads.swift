@@ -697,7 +697,8 @@ enum OrgThreadEdit: Codable, Equatable {
     case ackAnswers([OrgThreadAckSeen])
     /// His Undo of one press the server filed (`ackUndo`): its time and the boxes it named ([]: the
     /// card's own Acknowledge). It goes alone; `409 undo_gone` when that press can no longer be taken back.
-    case unack(at: String, boxes: [String])
+    /// With no time, exactly the replies `boxes` names are his to read again, whenever he handled them ("Mark unread").
+    case unack(at: String?, boxes: [String])
 
     /// What a newer change of his replaces: where the card stands, its watch, its place, its words. Nil: it
     /// names what he read or took back, and stands beside every other.
@@ -753,7 +754,7 @@ enum OrgThreadEdit: Codable, Equatable {
         case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
         case .ackHeld(let id, let at): return Self.ackAnswersBody([OrgThreadAckSeen(id: id, at: at)])
         case .ackAnswers(let seen): return Self.ackAnswersBody(seen)
-        case .unack(let at, let boxes): return ["unack": AnyEncodable(OrgThreadAckPress(at: at, boxes: boxes))]
+        case .unack(let at, let boxes): return ["unack": at.map { AnyEncodable(OrgThreadAckPress(at: $0, boxes: boxes)) } ?? AnyEncodable(["boxes": boxes])]
         }
     }
 

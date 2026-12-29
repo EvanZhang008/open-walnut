@@ -222,6 +222,10 @@ extension OrgThreadsView {
             case .decision: if let d = lightPage.row(box, on: t.id)?.decision { OrgDecisionAcks.shared.takesBack(OrgDecisionAck.key(d.asked, on: t)) }
             }
         }
+        acts.unread = { row in
+            at(row.box.key)
+            markUnread(t, OrgLightCard.handled(row, on: t))
+        }
         acts.snooze = { row, until in
             at(row.box.key)
             lightSnooze(t, row.box.key, until: until)
@@ -255,6 +259,20 @@ extension OrgThreadsView {
         }
         acts.send = { w, draft, text, images in await lightSend(t.id, w, draft, text, images) }
         return acts
+    }
+
+    /// The replies `names` are his to read again: the server's answer draws them, in their place.
+    private func markUnread(_ t: OrgThread, _ names: [String]) {
+        guard !names.isEmpty else { return }
+        Task {
+            guard await store.undo(t.id, at: nil, boxes: names) == .done else {
+                AccessibilityNotification.Announcement(store.refusedWhy ?? OrgThreadsStore.refusedWords).post()
+                return
+            }
+            ackStays.unreads(t.id, names)
+            ackFocusCount += 1
+            ackRestoreFocus = "\(t.id)\n\(names[0])#\(ackFocusCount)"
+        }
     }
 
     /// Thread `id` as the list draws it now.
