@@ -225,7 +225,7 @@ describe('what the keeper lets in at the very top: a change in which rows stand 
   it('the keeper asks only while the list may show new things at its top, and reads the pointer\'s row as ever', () => {
     const keeper = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
     expect(keeper).toContain('const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current, held.line));')
-    expect(keeper).toContain('if (held && place && !letIn) {')
+    expect(keeper).toContain('if (held && place && !letIn && !topStays) {')
     expect(keeper).toContain('pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look())')
   })
 })

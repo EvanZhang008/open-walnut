@@ -179,6 +179,23 @@ for (const where of ['his pointer on the card', 'his pointer in the chat', 'writ
 
 // His own press on a group's head, with no card under his pointer (a tap leaves none there): what it opens or shuts is laid out from the
 // head, which stays in his sight. Held by the line at the middle, it went 750 px up or 650 px down (review, 2026-12-29).
+// 2026-12-29: at the very top nothing is over what he reads, so another width leaves him there: held by the line at the middle, the list went down
+// by all its rows grew over it, and what stands first in it went from his sight.
+test('the window gets narrower as he is at the top of the list: he stays at the top', async ({ page }) => {
+  await open(page)
+  const list = page.locator(BOX())
+  await rests(page, 3800)
+  expect(await list.evaluate((b) => b.scrollTop)).toBe(0)
+  const wide = await list.evaluate((b) => b.clientWidth)
+  await page.setViewportSize({ width: 900, height: 950 })
+  await expect.poll(() => list.evaluate((b) => b.clientWidth)).toBeLessThan(wide - 100)
+  await rests(page, 1500)
+  expect(await list.evaluate((b) => b.scrollTop), 'narrow').toBe(0)
+  await page.setViewportSize({ width: 1500, height: 950 })
+  await rests(page, 1500)
+  expect(await list.evaluate((b) => b.scrollTop), 'and wide again').toBe(0)
+})
+
 test('he presses a group head with his pointer off the list: the head stays in his sight', async ({ page }) => {
   await open(page)
   const list = (await page.locator(BOX()).boundingBox())!, field = (await page.locator(`${panel()} .chat-input-textarea`).last().boundingBox())!

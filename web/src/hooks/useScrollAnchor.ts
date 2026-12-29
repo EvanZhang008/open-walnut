@@ -133,6 +133,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // The line at the middle holds while he does nothing: a press of his lays out from the row at the top, as before (the head he
   // pressed stays under his finger, what it opens goes below), and a list just opened stays at its top as it settles.
   const settled = useRef(false);
+  // Its time to settle, begun again (`attach` below), and the width its rows were last laid out for.
+  const settle = useRef<(() => void) | null>(null);
+  const width = useRef(0);
   const middle = (): boolean => stillRef.current && !acts.current?.act() && (settled.current || (ref.current?.scrollTop ?? 0) > 0);
   const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current, middle: middle(), field: caret.current!.field() } : undefined);
   // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
@@ -286,6 +289,12 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   function keepAt(box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null, his: boolean): void {
     if (from === 'putback' && standsDown(box)) { putBackHeld(box, his); return; }
     const held = standsDown(box) ? null : anchor.current;
+    // Another width wraps every row anew, over the middle and under it. At its very top a list is then as one just opened: it
+    // stays there (2026-12-29: turned to a phone's width, the filter over the first card went up under the list's bar).
+    const wide = stillRef.current ? box.clientWidth : 0, rewrapped = wide > 0 && wide !== width.current && width.current > 0;
+    if (wide > 0) width.current = wide;
+    const topStays = rewrapped && !!held && !held.read && !acts.current?.act() && box.scrollTop <= 0 && held.scrollTop <= 0 && room.top.px === 0;
+    if (topStays) settle.current?.();
     if (held) followRedrawn(held, box, rowsRef.current, rowKeyRef.current);
     // The held row; for a row that left its place in a box with `reading`, a neighbour: the row being
     // read, the one before it, else after it; the top of the view, gone (drawn again in another group),
@@ -303,7 +312,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // Room kept at the top (a row above left at scroll 0) goes to the row let in first: no blank band above it.
     const went = letIn ? place!.el.getBoundingClientRect().top - box.getBoundingClientRect().top - (place!.top - (box.scrollTop - held!.scrollTop)) : 0;
     if (letIn && room.top.px > 0) room.top.set(box, roomAfterLetIn(room.top.px, went));
-    if (held && place && !letIn) {
+    if (held && place && !letIn && !topStays) {
       const top = place.el.getBoundingClientRect().top - box.getBoundingClientRect().top;
       const max = box.scrollHeight - box.clientHeight;
       // The engine's pull is no scroll of the person's: it is taken out of the mark's scroll.
@@ -543,7 +552,13 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       if (!held.read && held.foot !== undefined) repick();
       requestAnimationFrame(() => setTimeout(() => { if (anchor.current && !acts.current?.act()) repick(); }, 0));
     };
-    const settling = setTimeout(() => { settled.current = true; if (stillRef.current && anchor.current) repick(); }, SETTLES_MS);
+    let settling: ReturnType<typeof setTimeout> | undefined;
+    settle.current = () => {
+      clearTimeout(settling);
+      settled.current = false;
+      settling = setTimeout(() => { settled.current = true; if (stillRef.current && anchor.current) repick(); }, SETTLES_MS);
+    };
+    settle.current();
     const onCaret = (e: Event) => { if (partsRef.current) caret.current!.focused(e.target); };
     // He writes: the field holds from here if it did not (he had sent from it). Its last word out is his doing, no send.
     const onWords = (e: Event) => {
@@ -648,7 +663,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         for (const t of HIS_ACT_EVENTS) window.removeEventListener(t, onAct, true);
         clearTimeout(settling);
+        settle.current = null;
         settled.current = false;
+        width.current = 0;
         acts.current?.stop();
         acts.current = null;
         ro?.disconnect();
