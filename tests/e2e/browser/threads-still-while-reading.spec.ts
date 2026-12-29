@@ -200,3 +200,37 @@ test('he presses a group head with his pointer off the list: the head stays in h
     }
   }
 })
+
+// 2026-12-28, the user: a card of a subtask went to its one line 2 to 4 s after he wrote on it, and he lost what he read.
+test('he writes at the foot of a card a subtask works on: it stands open as its work begins, goes on and is answered', async ({ page, request }) => {
+  const id = await thread(request)
+  ids.threads.push(id)
+  const { task: child } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Netting ${STAMP}`, source: 'local', parent_task_id: ids.task })
+  await agent(request, id, { tasks: [child.id] })
+  await open(page)
+  const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`)
+  await expect(card).toBeVisible({ timeout: 40_000 })
+  const field = card.getByTestId('org-thread-follow-input').last()
+  await field.scrollIntoViewIfNeeded()
+  await field.click()
+  await page.keyboard.type('Then put the netting on')
+  const tall = (await card.boundingBox())!.height
+  await page.keyboard.press('Enter')
+  await expect(card).toContainText('Then put the netting on')
+  await card.evaluate((el) => {
+    const w = window as unknown as { __low: { px: number; from: number; at: number } }
+    w.__low = { px: Infinity, from: performance.now(), at: 0 }
+    const look = () => { w.__low.px = Math.min(w.__low.px, el.isConnected ? el.getBoundingClientRect().height : 0); w.__low.at = performance.now() - w.__low.from; requestAnimationFrame(look) }
+    look()
+  })
+  const low = () => page.evaluate(() => (window as unknown as { __low: { px: number; at: number } }).__low)
+  const open6s = async (what: string) => {
+    const from = (await low()).at
+    await expect.poll(async () => (await low()).at, { timeout: 60_000 }).toBeGreaterThan(from + 6000)
+    expect((await low()).px, `${what}: the card stands open, as tall as he left it`).toBeGreaterThanOrEqual(tall - 60)
+  }
+  await agent(request, id, { state: 'working' }); await open6s('its work begins')
+  await agent(request, id, { state: 'pending' }); await open6s('it waits on the subtask')
+  await agent(request, id, { latest: 'The netting is on', reply: 'The netting is on, held by nine pegs.', state: 'answered' }); await shows(page, id, 'nine pegs'); await open6s('it is answered')
+  await request.delete(`/api/tasks/${child.id}?force=true`)
+})
