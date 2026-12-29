@@ -1,7 +1,6 @@
 # UI quality review prompt (for an independent Sol subagent)
 
-Every design or UI result goes through this review before the user sees it (2026-11-20, the user:
-"have some quality ensure agent", "ask that session to have some sol quality assure"). The task
+Every design or UI result goes through this review before the user sees it. The task
 that made the change starts ONE independent subagent on GPT-6.2 Sol (Agent tool, `subagent_type:
 "sol"`), gives it the prompt below with the blanks filled, and fixes what it finds before handing
 the result on. Report the three scores with the result. Fix what it finds;
@@ -87,9 +86,9 @@ Do not soften: a score of 8 or more means you would ship it to the user as it is
 
 ## Why each check exists
 
-- 1 and 2: 2026-11-21, the user on one screen with a question card (grey rounded option buttons)
-  and a result card (filled blue Acknowledge, outlined Snooze, an outlined pin): "why they are not
-  even consistent come on".
+- 1 and 2: 2026-11-21, one screen showed a question card (grey rounded option buttons) and a
+  result card (filled blue Acknowledge, outlined Snooze, an outlined pin) whose buttons did not
+  match.
 - 5: 2026-11-20, an expanded card filled the whole window; the Threads view scrolled sideways.
 - 6: 2026-11-20, the Needs you card's hard corners and solid orange block.
 - 7: 2026-11-20, a card's reply vanished in a redesign.
