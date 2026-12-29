@@ -16,8 +16,8 @@ enum ChatDrawerView: String, CaseIterable, Identifiable {
 }
 
 /// The drawer's org view: the CEO on top, then one row per VP, as plain as the web Org list: the
-/// avatar, the name and one red dot when its threads (or asks) wait on the user (2026-11-22, the
-/// user: "just show name of vp icon, read dot for thread"). Its state, line and counts are in the
+/// avatar, the name and one red dot when its threads (or asks) wait on the user (since
+/// 2026-11-22). Its state, line and counts are in the
 /// VoiceOver label (`accessibilityText`, from `ChatOrgModel`). A tap opens that node's chat.
 ///
 /// With Directors on (`DirectorsSettings.enabled`), each VP's Directors show in the layout the
@@ -195,8 +195,8 @@ struct ChatOrgRowView: View {
     var body: some View {
         HStack(spacing: 10) {
             avatar
-            // Only the name: no line under it, no count, no time and no state mark (2026-11-22, the
-            // user: "We need to be super simple"); VoiceOver reads the rest (accessibility label).
+            // Only the name, to keep the row minimal: no line under it, no count, no time and no
+            // state mark (since 2026-11-22); VoiceOver reads the rest (accessibility label).
             Text(verbatim: row.name)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)

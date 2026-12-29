@@ -5,9 +5,8 @@ import Foundation
 /// `chat_send_keeps_place`, src/core/experimental.ts; the web's rule is
 /// web/src/utils/send-keeps-place.ts).
 ///
-/// 2026-12-15, the user: "walnut shouldn't auto go to bottom if user is reply not at bottom, most
-/// of the time I want to discuss at a point, and then I send message it directly go to bottom".
-/// He reads a point earlier in a conversation, writes about it, and the send threw him to the
+/// Why (2026-12-15): a reader often answers a point earlier in a conversation and wants to stay
+/// there to go on with it, but the send threw him to the
 /// newest message. With the experiment on, a send goes there only when he is there already: the
 /// conversation is pinned to its end, or its end is within `nearEnd` points under what he sees
 /// (the web's band; the pin alone lets go 200 points up and comes back only within 40, so a

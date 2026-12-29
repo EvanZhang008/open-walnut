@@ -871,7 +871,7 @@ final class TasksStore {
     /// the local list immediately AND registered as a pending overlay — on a
     /// REPLICA the GET projection lags the create by the outbox → primary →
     /// git-sync round trip, so without the overlay the very next refresh
-    /// would silently delete the row ("created it but can't find it").
+    /// would silently delete the row.
     /// The overlay survives refreshes (and restarts, via DiskCache) until the
     /// server list contains the id. Throws on failure — the sheet surfaces it.
     /// `startDate`/`endDate` create the task already on the calendar (the

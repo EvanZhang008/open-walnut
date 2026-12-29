@@ -44,8 +44,8 @@ struct TalkToWalnutIntent: TalkPressIntent, AudioRecordingIntent, LiveActivityIn
 
 /// Dictate: the same take as Talk to Walnut, but its words open on one page, exactly as
 /// heard, with Send (to the CEO chat) and Copy (to paste anywhere); nothing goes anywhere
-/// before the person picks one (the user, 2026-11-11: "just one page that can send and can
-/// copy"). The page needs Walnut in front, so the press opens Walnut and listens there.
+/// before the person picks one. The page needs Walnut in front, so the press opens Walnut
+/// and listens there.
 /// Locked, iOS asks for Face ID first, as for Talk to Walnut.
 ///
 /// The type keeps its first name: an Action Button set to it in iOS stays set across the

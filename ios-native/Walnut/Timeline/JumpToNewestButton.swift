@@ -9,8 +9,8 @@ import SwiftUI
 /// that failed sits at that end, out of sight: the button then carries a red dot and says so.
 ///
 /// Place it as an overlay of the timeline, at the bottom and centred, as the web's jump button is
-/// (the user, 2026-11-22, of a jump button at the lower right: "need to be round and in middle, and
-/// glass"): the timeline ends where the composer begins (the composer is the page's bottom inset),
+/// (a glass circle, centred and not at the lower right):
+/// the timeline ends where the composer begins (the composer is the page's bottom inset),
 /// so the button rides above the composer and the keyboard with it. The collapsed file preview's
 /// seat (`FilePreviewDockBar`) is drawn over the page there, so while it is drawn the button stands
 /// above it (`FilePreviewDock.seatRoom`).

@@ -794,8 +794,8 @@ struct ChatStats: Codable {
 /// model now: it reports `model` / `effort` / `models` and the picker writes
 /// through `PUT /v1/chat/model`. Every one of those three is optional, because a
 /// server predating that change sends only `model` — the pill stays selectable
-/// with a one-row catalog in that case rather than going read-only, which is the
-/// state the user reported ("this should ALWAYS be selectable").
+/// with a one-row catalog in that case rather than going read-only, which was
+/// a bug: the pill must stay selectable in every case.
 ///
 /// A REPLICA that cannot reach the primary answers 503 `primary_unreachable`
 /// rather than describing its OWN config, so this payload never carries a model

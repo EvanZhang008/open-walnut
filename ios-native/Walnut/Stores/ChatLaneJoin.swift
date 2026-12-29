@@ -1,8 +1,8 @@
 import Foundation
 
 /// A message sent while the chat's turn runs goes straight into that turn, as on the
-/// web (2026-11-09, the owner: "不要queue了 就像网页版也一样直接发出去 显示quue或者deliver
-/// for each message", then "而且order一定要对").
+/// web, instead of waiting in a queue on the phone. Each message shows whether it is
+/// Queued or Delivered, and the messages must stay in the right order (2026-11-09).
 ///
 /// The server decides: the phone posts the message with `join: true`, and the turn
 /// running on the conversation's lane either takes it, then answers it before it

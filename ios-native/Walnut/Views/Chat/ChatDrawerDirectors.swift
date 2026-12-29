@@ -33,7 +33,7 @@ struct ChatDirectorFold: View {
         ViewMemory.key("chatDrawer", "directorsOpen", id: vpRowId)
     }
 
-    /// Snug to the left (2026-11-25, the user: not this much whitespace, closer to the left): a short
+    /// A small inset, so the fold leaves little empty space on its left (since 2026-11-25): a short
     /// step right of the VP's avatar (its row's 20pt inset), so a Director's title starts about where
     /// the VP's name does (20 + 34 + 10), as on the web's fold.
     static let nameInset: CGFloat = 30
@@ -109,7 +109,7 @@ struct ChatDirectorFold: View {
 
 /// One Director in an opened fold, drawn as the org list's own plain row (`ChatOrgRowView`): its Org
 /// avatar, its title on one line and the list's red dot only when it waits on the user; no state dot
-/// (2026-11-25, as the web's fold row `DirectorListRow`; the user's "super simple" rows, 2026-11-22).
+/// (2026-11-25, as the web's fold row `DirectorListRow`), which keeps the row minimal.
 /// VoiceOver still reads its state (the fold's accessibility label).
 struct ChatDirectorFoldRow: View {
     let director: ChatDirectorsModel.Director

@@ -5,8 +5,8 @@ import Foundation
 /// A group is the board's TOP level: a tier band under tier grouping, a whole project
 /// (its loose rows and every folder band under it) under project grouping. Folding a
 /// project folds its folders with it, so "collapse all" leaves one heading per project
-/// and the board reads as an outline the user can scan, which is what it is for (the
-/// user: one key collapses it all, which makes things easier to find).
+/// and the board reads as an outline the user can scan, which is what it is for: one
+/// key collapses everything, so things are easier to find.
 ///
 /// Pure, so the rules are tested without a view (`BoardCollapseTests`).
 enum BoardCollapse {

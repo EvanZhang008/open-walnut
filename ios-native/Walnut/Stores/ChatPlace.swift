@@ -2,9 +2,8 @@ import Foundation
 
 /// Where the Chat tab was when the user left it, so every way back puts them there
 /// again: another tab and back, the app in the background and back, and a launch
-/// after the system ended the process (the user, 2026-11-02: "it should remember
-/// where I was ... if I am in the main chat, stay in the main chat, don't turn it
-/// into a new chat").
+/// after the system ended the process. A user who left from the main chat returns
+/// to that same conversation, not to a new chat.
 ///
 /// Three facts make up the place, each written where it changes:
 /// - the agent (`switchAgent`),

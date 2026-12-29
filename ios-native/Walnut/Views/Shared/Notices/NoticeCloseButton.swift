@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The one X of every card and notice on the phone (2026-11-22, the user: "why there is no x so that i
-/// cna close"; the standing rule: every card or notice in front of him has a visible close). The web's
+/// The one X of every card and notice on the phone. The standing rule: every card or notice on
+/// screen has a visible way to close it. The web's
 /// `NoticeClose` (web/src/components/common/NoticeClose.tsx): an `xmark` in caption semibold, the
 /// secondary grey, in a 44 pt square (`NoticeCard.closeSide`) whose glyph stays small.
 ///

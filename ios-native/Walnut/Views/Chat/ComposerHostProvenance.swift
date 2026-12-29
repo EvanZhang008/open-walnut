@@ -114,7 +114,7 @@ enum ComposerHostProvenance {
                 }
             case .mac, .macUnknown:
                 // Healthy: the machine's name is the whole story. The relay path is
-                // not the user's business (2026-10-03: "Mac or Cloud, no more words").
+                // not the user's business, so no sentence is added beside the name.
                 return nil
             case .macOfflineFromHost:
                 // The host replica refuses the turn (503 needs_leader); nothing answers it.

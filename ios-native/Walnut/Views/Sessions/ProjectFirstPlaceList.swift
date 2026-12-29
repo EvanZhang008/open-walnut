@@ -10,8 +10,8 @@ import SwiftUI
 ///        ~/notes                                          yesterday
 ///   …always five rows high; Most used says the starts instead of the time
 ///
-/// Evan, 2026-11-25: "I want at least 5 but in a nice way. like before right recently, most used
-/// also". A project's row names the place its pick restores, a folder's row that folder; one row
+/// The list shows at least 5 places, laid out cleanly, and offers a most-used order as well as the
+/// recent one. A project's row names the place its pick restores, a folder's row that folder; one row
 /// at most reads picked (`ProjectFirstDraft.placeRows`). Recent / Most used is one kept choice
 /// (`ProjectFirst.PlaceOrder`) the Where sheet's folders follow too; Browse folders opens it.
 struct ProjectFirstPlaceList: View {

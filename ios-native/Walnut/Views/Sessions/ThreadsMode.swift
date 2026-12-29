@@ -1,7 +1,7 @@
 import Foundation
 
-/// A task's Threads mode (experiment `threads_modes`, 2026-11-30, the user: "off ... on hybrid ...
-/// thread only mode"), picked from the composer's `+` menu as on the web (`web/src/components/
+/// A task's Threads mode (experiment `threads_modes`, 2026-11-30): off, on (chat and threads) or
+/// threads only, picked from the composer's `+` menu as on the web (`web/src/components/
 /// sessions/session-threads-model.ts` threadsModeOf). The rule of who keeps Threads is the
 /// server's (`src/core/org/keeps-threads.ts` keepsThreads, threadsOnlyFor), mirrored here.
 ///
@@ -87,7 +87,7 @@ struct ThreadsModeBody: Encodable, Equatable {
 
 /// Which thread a message from the Threads only page's bottom box was filed under (the web's
 /// `threads-only-sends.ts`). The box never names a thread: every message goes to the session, which
-/// files it by subject (2026-11-20, the user: plain typing is never an answer to a thread; the web's
+/// files it by subject (since 2026-11-20 text typed there is not taken as a reply to a thread; the web's
 /// 3299813f8a). Only a card's own box and option buttons answer a card.
 enum ThreadsOnlyFiling {
     private static func norm(_ s: String) -> String {

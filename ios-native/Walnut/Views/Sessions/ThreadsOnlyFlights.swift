@@ -11,9 +11,9 @@ struct ThreadsOnlySend: Identifiable, Equatable {
     var known: Set<String> = []
 }
 
-/// His message in Pending triage before Walnut filed it (2026-12-01, the user: "when i type a chat,
-/// it shoud immediately show up"): a card like the others, his words as its title, one quiet line
-/// on what happens next. The web's ThreadsOnlyView PendingCard.
+/// The user's message in Pending triage before Walnut filed it. The card appears as soon as the
+/// message is sent, without waiting for the filing (2026-12-01): a card like the others, the message
+/// text as its title, one quiet line on what happens next. The web's ThreadsOnlyView PendingCard.
 struct ThreadsOnlyPendingCard: View {
     let send: ThreadsOnlySend
     let name: String

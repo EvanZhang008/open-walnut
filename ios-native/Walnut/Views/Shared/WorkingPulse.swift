@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A Working task's status glyph breathes (2026-11-21, the user: a working task should blink):
+/// A Working task's status glyph breathes, to show that the task is working (2026-11-21):
 /// its opacity goes 1 to 0.55 and back every 2 seconds, and holds still under Reduce Motion. The
 /// web does the same in web/src/styles/working-pulse.css.
 struct WorkingPulse: ViewModifier {

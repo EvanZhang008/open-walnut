@@ -85,9 +85,9 @@ enum BoardFilterPrefs {
     ///
     /// Now, like the desktop, so the same tier shows the same rows and the same count on
     /// both (2026-10-23: Focus said 15 on the phone and 8 on the Mac). This used to be
-    /// All, because `now` HIDES rows and a task that started later looked lost ("I
-    /// created a task in Pinned and it just disappeared"); a task that starts later now
-    /// waits in the board's Waiting / snoozed section, so nothing the filter takes is lost.
+    /// All, because `now` HIDES rows and a task created in Pinned that started later
+    /// seemed to disappear; a task that starts later now waits in the board's
+    /// Waiting / snoozed section, so nothing the filter takes is lost.
     /// Only a MISSING key reads as the default: a choice the user stored, `all`
     /// included, is read back as it was.
     static let defaultGrouping = BoardGrouping.tier

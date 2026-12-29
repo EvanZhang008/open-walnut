@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The model sheet's first card: the models on the left, the effort levels on the
-/// right, side by side the way the web picker lays them out (design v2, the user,
-/// 2026-11-21: "左边是 model，右边是 effort"). The effort column is as wide as its
+/// right, side by side the way the web picker lays them out (design v2,
+/// 2026-11-21). The effort column is as wide as its
 /// longest level, so the model names get the rest of the card; a model with no
 /// effort axis gets the whole card.
 ///
@@ -80,8 +80,8 @@ struct PillSheetRow: View {
                 if let image = item.systemImage {
                     Image(systemName: image)
                 }
-                // The current one is its name in the tint, no checkmark (the user, 2026-11-14, on the
-                // web picker: "just show the name, and colour the selected one").
+                // The current one is marked by the tint on its name, with no checkmark,
+                // as in the web picker.
                 Text(item.title)
                     .fontWeight(item.checked ? .semibold : .regular)
                     .foregroundStyle(item.checked ? palette.tint : item.enabled ? Color.primary : Color.secondary)

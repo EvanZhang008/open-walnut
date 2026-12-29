@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// What the person says to the CEO about one piece of content, before anything is sent: Talk to
-/// CEO opens this first (2026-11-03, the user: "you at least give me an input box ... you can't
-/// just send it straight to the CEO"). The content rides along as an attachment; only Send sends.
+/// CEO opens this first, so that tapping it never sends the content straight to the CEO without
+/// a chance to add a message. The content rides along as an attachment; only Send sends.
 /// The words and pictures are kept per item in the composer draft store, so closing and
 /// reopening keeps them, and a send that fails leaves both for the next try (the pictures in
 /// memory only, as the chat's are).

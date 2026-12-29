@@ -913,9 +913,9 @@ final class FilePreviewDock {
     }
 
     /// The dock bar's `x` — the ONLY thing that really throws the preview away.
-    /// The remembered offset deliberately OUTLIVES it: "reopening remembers where
-    /// I was" is half of what was asked for, and one entry in a bounded table is
-    /// far too cheap to justify forgetting.
+    /// The remembered offset deliberately OUTLIVES it: a file opened again must
+    /// return to the place where the user left it, and one entry in a bounded
+    /// table is far too cheap to justify forgetting.
     func closeDocked() {
         captureLiveOffset()
         docked = nil

@@ -6,9 +6,9 @@ import Foundation
 /// `thread-reply-view.ts` (`descriptionOf`, `splitEarlier`, `answerIsDescription`) and
 /// `thread-answer-facts.ts` (`isInterim`); pinned in `OrgThreadEntriesTests`.
 ///
-/// 2026-12-03, the user: the card's description is the answer's own words; q1, q2, q3 asked apart
-/// each show their own a1, a2, a3, each to acknowledge on its own (or marked as needing him); a
-/// reply is cut into parts by thread (the server does it, the phone draws the part it gets).
+/// The card's description is the text of the answer itself. Questions sent separately (q1, q2, q3)
+/// each show their own answer (a1, a2, a3), acknowledged one by one (or marked as needing the user);
+/// a reply is cut into parts by thread (the server does it, the phone draws the part it gets).
 ///
 /// Every function here is a no-op for the phone until the caller passes the switch: with it off
 /// `OrgThreadModel.exchanges` reads as it always did.
@@ -253,8 +253,7 @@ enum OrgThreadEntries {
     /// The answer is the description: the same words, or the reply the description is a part of.
     /// `clipped`: the list read cut the answer to its head (`answer_max`, ending in an ellipsis), so
     /// it is the description when the description begins with that head. Without this the phone drew
-    /// one reply twice, the cut answer and the node's update in full (2026-12-05, the user: "the
-    /// same thing in two places").
+    /// one reply twice, the cut answer and the node's update in full (seen 2026-12-05).
     static func answerIsDescription(_ answer: String?, _ description: String, isReply: Bool, clipped: Bool = false) -> Bool {
         guard let answer else { return false }
         // The earlier note a write carried into the description's end is no part of its words.

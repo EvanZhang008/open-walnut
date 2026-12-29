@@ -1,8 +1,8 @@
 import Foundation
 
 /// The `@` and `/` lists every box the user writes to an agent in shares: the chat composer,
-/// a session's composer, a letter's reply and an ask card's words (2026-11-20, the user: "all
-/// the inbox like this should like input box ... the at works like the slash works"). The
+/// a session's composer, a letter's reply and an ask card's words. Every one of these boxes
+/// offers both lists, and `@` behaves the same way as `/`. The
 /// phone's twin of the web's `mention-trigger.ts`, `slash-trigger.ts` and `composer-refs.ts`:
 /// the same trigger rules and the same `<task-ref/>` markup, so a message reads the same
 /// wherever it was written.

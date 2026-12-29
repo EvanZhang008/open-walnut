@@ -24,7 +24,7 @@ struct SettingsView: View {
     @State private var sendingDiagnostics = false
     @State private var diagnosticsResult: String?
     @AppStorage(VoiceRecorder.micRouteKey, store: AppPrefs.defaults) private var micRoute = VoiceRecorder.MicRoute.automatic.rawValue
-    /// Default is `always` — "send them all", the behavior the user asked for.
+    /// Default is `always`: every notification is sent.
     @AppStorage(PushRegistration.modeKey, store: AppPrefs.defaults) private var notificationMode = PushRegistration.Mode.always.rawValue
     @AppStorage(WorkCardController.enabledKey, store: AppPrefs.defaults) private var workCardEnabled = WorkCardController.enabledByDefault
     @State private var push = PushRegistration.shared

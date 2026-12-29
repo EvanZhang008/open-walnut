@@ -138,7 +138,7 @@ struct OrgNodeTasksView: View {
 }
 
 /// One task of a node's work, as a Home row (`TaskRow`): its status circle and its name, nothing
-/// else (2026-11-23, the user: "就显示一个名字", "remve the time also"). A Needs you row also says
+/// else, not even a time (since 2026-11-23). A Needs you row also says
 /// what it asks, since that is what he answers; the web draws those as their ask cards.
 struct OrgTaskRow: View {
     let task: WalnutTask

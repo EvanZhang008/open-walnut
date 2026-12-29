@@ -31,7 +31,7 @@ struct NoticeCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 0) {
                 head
-                // Every notice can be closed (2026-11-22, the user: "why there is no x so that i cna close"):
+                // Every notice has an X, so that it can be closed:
                 // a live one (an upload, a reconnect) only leaves the screen; its work goes on.
                 if let onClose {
                     NoticeCloseButton("\(identifier).close", action: onClose)
@@ -56,9 +56,8 @@ struct NoticeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             shape.fill(ground)
-            // Light mode takes a grey tint over the glass, as the web's frost does (2026-11-20, the
-            // user, of a near-white card: "not glass, I want glass"): over a white page the
-            // material alone reads as a solid white card.
+            // Light mode takes a grey tint over the glass, as the web's frost does (since
+            // 2026-11-20): over a white page the material alone reads as a solid white card.
             if !reduceTransparency && scheme == .light {
                 shape.fill(Color(uiColor: .systemGray5).opacity(0.55))
             }

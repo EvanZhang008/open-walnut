@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - Pin tiers: the ONE rule for what the phone offers and shows
 //
-// Two built-in tiers are offered, Focus and Satellite (2026-11-11, the user: "just have 2
-// focus, satellite, remove park, but the vt we can still keep as it is from plugin"). Custom
+// Two built-in tiers are offered, Focus and Satellite. Park was removed on 2026-11-11;
+// the vt tier comes from a plugin and stays as it is. Custom
 // and plugin tiers (`ct_*`, a Virtual Teammate's included) stay exactly as the registry gives
 // them. Backlog and Wait (the "Parked" shelf) are retired from every picker, band and chip.
 //
@@ -17,7 +17,7 @@ import Foundation
 // The WAITING phase is a different thing that only shares a word: a task parked on something
 // outside. Nothing here reads or changes a phase, a snooze or the Waiting sections.
 //
-// Picking (the user: "don't need unpin also, another click of the selected one is unpin"):
+// Picking:
 // a tap on the tier a task is shown in unpins it, a tap on another tier moves it there, and
 // a tap on a tier of an unpinned task pins it into that tier. There is no separate Unpin.
 //

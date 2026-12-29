@@ -7,8 +7,8 @@ import Foundation
 ///
 /// Why this exists: the real store here carries 2,719 open tasks across 23
 /// projects, of which ~39 have any date at all. Before this, every dated task
-/// from every project landed in one band with no way to narrow it — the user's
-/// verdict was "not able to filter". The measured shape also decides the UI:
+/// from every project landed in one band with no way to narrow it.
+/// The measured shape also decides the UI:
 /// project is the axis worth filtering (23 values), and "tasks vs device
 /// events" is the other real split.
 struct CalendarFilter: Equatable, Codable {

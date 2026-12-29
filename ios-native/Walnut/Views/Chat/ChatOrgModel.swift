@@ -6,8 +6,8 @@ import Foundation
 ///   rows    a project under another project's VP folds into that VP's row (its counts are the
 ///           VP's), so a VP leading five projects is one row; the Inbox has no VP and no row here
 ///   threads the CEO's and a VP's own Threads (the user's own requests to it, `user_status.threads`)
-///           are its red (2026-11-03, the user: "the little red should be thread instead of
-///           need u"): one red dot while his view shows any (2026-11-22: a dot, never a number;
+///           are its red (since 2026-11-03 the red marks threads, not needs-you items): one
+///           red dot while the user's view shows any (since 2026-11-22 a dot, never a number;
 ///           none at 0), and the spoken line names them first ("1 thread: <title>");
 ///           a task's ask under such a row is in its Tasks, never the node's red
 ///   state   needs    on the CEO's and a VP's own row: a thread for him; on any other row a
@@ -183,8 +183,8 @@ enum ChatOrgModel {
         }
     }
 
-    /// The row's state in words; "Nothing open" for a quiet VP with no work. No "N open" count
-    /// (2026-11-03, the user, on the web's node header: "remove xx open not needed").
+    /// The row's state in words; "Nothing open" for a quiet VP with no work. No "N open" count,
+    /// which is not needed here or on the web's node header (since 2026-11-03).
     static func line(state: UserState, open: Int) -> String {
         open > 0 || state != .waiting ? state.label : "Nothing open"
     }

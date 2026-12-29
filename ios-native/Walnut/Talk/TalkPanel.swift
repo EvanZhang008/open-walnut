@@ -140,8 +140,7 @@ struct TalkPanelView: View {
     var body: some View {
         Group {
             if model.error == nil, case .review(let words) = talk.phase {
-                // One page for a dictation: its words, Send and Copy, nothing else
-                // (the user, 2026-11-11: "just one page that can send and can copy").
+                // One page for a dictation: its words, Send and Copy, nothing else.
                 TalkReviewPage(talk: talk, words: words, close: close)
             } else {
                 status
@@ -205,8 +204,8 @@ struct TalkPanelView: View {
         .padding(.horizontal, 24)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // While it listens the whole screen ends the take, easy to hit without looking (the
-        // user, 2026-11-07: "the listening screen, tap it and it sends"); Cancel keeps its button.
+        // While it listens the whole screen ends the take, easy to hit without looking;
+        // Cancel keeps its button.
         .contentShape(Rectangle())
         .onTapGesture { if model.error == nil, talk.phase == .listening { talk.finishSoon(source: "panel-tap") } }
     }

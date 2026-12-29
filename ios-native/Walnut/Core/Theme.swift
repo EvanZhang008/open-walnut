@@ -8,8 +8,8 @@ import UIKit
 enum Theme {
     /// The accent: Walnut's brown (light #8B5A2B, dark the golden #C99659). Links, selected
     /// things, icons that act, the text of a quiet action. The phone keeps it rather than the
-    /// web's blue (2026-11-24, the user: the earlier yellow-based look is nicer, "because it's
-    /// Walnut").
+    /// web's blue: the earlier yellow-based look is part of Walnut's identity (decided
+    /// 2026-11-24).
     static let tint = Color(dynamic: tintColor)
     /// Words and glyphs drawn on a solid `accent` (or `tint`) fill: white on the brown, a dark
     /// brown on the golden dark-mode fill (white on #C99659 reads only 2.2:1).
@@ -93,8 +93,8 @@ enum Theme {
     ))
 
     /// The chat's palette: grey, quiet, one set for every chat, the twin of the web's
-    /// `web/src/styles/chat-palette.css` (2026-11-24, the user: the phone's chat should look like the
-    /// web's, "white, black, grey, and maybe a bit of yellow as our main tone"). Inside a chat the
+    /// `web/src/styles/chat-palette.css` (since 2026-11-24, so a chat looks the same on the phone and
+    /// the web): neutral tones with at most a slight touch of yellow. Inside a chat the
     /// accent's coloured fills, links, pills and icons are these greys (`WalnutPalette.chat`); colour
     /// stays on what waits on the person (a pending permission or question card), which takes the
     /// app's brown back (`.walnutPalette(.app)`), and on an error (`Theme.danger`).

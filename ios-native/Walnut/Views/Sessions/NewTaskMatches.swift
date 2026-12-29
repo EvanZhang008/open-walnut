@@ -5,9 +5,7 @@ import SwiftUI
 /// searches the tasks with the Tasks tab's own search (its quick lane on what the phone holds and
 /// the server's `GET /v1/search`, arranged by `SearchArrangement`, the web board's rules) and lists
 /// the few that match in the places' slot, right over the Where block. A tap opens that task the
-/// way a board row does (`TaskSessionRouter`). The user, 11-24: "I want this to be abel to serach
-/// also, user teh same search of the walniut, also I can click and jump to the task, maybe be shift
-/// enter".
+/// way a board row does (`TaskSessionRouter`).
 ///
 /// The first line of the text is the query, from 3 characters on. Literal hits come first and
 /// never move when the search answers; the server's hits that show the words fill the slots left.

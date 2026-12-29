@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A thread card's Conversation opens at its newest message (2026-12-01, the user: "the
-/// conversation shoudl be like whne open it directly go ot bottom which is latest"; the web's
+/// A thread card's Conversation opens at its newest message, at the bottom, as the conversation
+/// does when it is opened directly (since 2026-12-01; the web's
 /// web/src/utils/open-at-newest.ts). The conversation unfolds inline in the Threads list, so the
 /// list scrolls down just until its last message is in view, never up, so nothing above the card
 /// he opened moves under him. It keeps it there while the opened conversation still grows for a

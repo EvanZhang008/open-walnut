@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// A picture attached and not sent yet, in any box that takes pictures: its thumbnail, which a tap
-/// opens large (2026-12-24, the user, on the web's twin: "sometimes I want to see what I am
-/// sending"). The box's own remove badge goes over it.
+/// opens large, so it can be checked before it is sent (the web's twin does the same). The box's
+/// own remove badge goes over it.
 struct ComposerPicture<S: Shape>: View {
     let image: SelectedImage
     let size: CGFloat

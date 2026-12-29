@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - The board's status sections, as pure values
 //
-// 2026-10-29, the user: the hidden work should not be behind filter switches ("Show done",
-// "Show waiting") but in sections, collapsed by default, that open on a tap. The web's home
+// Since 2026-10-29 the hidden work is not behind filter switches ("Show done", "Show waiting")
+// but in sections, collapsed by default, that open on a tap. The web's home
 // task panel and this board draw the same headings (`web/src/components/tasks/
 // status-sections.ts` is the web's half of this file):
 //
@@ -63,8 +63,8 @@ enum BoardStatusSection: String, CaseIterable, Identifiable {
     var defaultOpen: Bool { !autoFolds }
 
     /// Folds by default and again `BoardStatusSectionPrefs.autoCloseAfter` after it was opened,
-    /// the web's `section-fold-rule.ts` kind `auto` (2026-11-04, the user: "by default auto
-    /// collapse ... only thing need open constantly is watch and need me"). The rest keep the
+    /// the web's `section-fold-rule.ts` kind `auto` (since 2026-11-04: only Watching and Needs
+    /// you have to stay open all the time, so other sections fold by default). The rest keep the
     /// user's choice. The web folds Working too; here Working's rows are the board itself (its
     /// tier bands, each with its own fold), the whole Tasks screen, so it stays the user's choice.
     var autoFolds: Bool {

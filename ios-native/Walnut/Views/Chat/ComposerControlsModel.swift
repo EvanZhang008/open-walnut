@@ -308,8 +308,8 @@ final class ComposerControlsModel {
     /// The session the mode pill follows: the writable one, else the last one
     /// this source resolved. A re-ask, the Mac going away, or a new chat getting
     /// its id after the first send leaves nothing writable for a moment, and the
-    /// mode pill used to vanish for exactly that moment (user, 2026-10-04: "why
-    /// does the chat sometimes have Bypass and sometimes not").
+    /// mode pill used to vanish for exactly that moment (seen 2026-10-04: the
+    /// Bypass pill came and went in the same chat).
     var modeSessionID: String? { switchableSessionID ?? lastSessionID }
 
     /// The chat is answered in-process (an old server): there is no session, so

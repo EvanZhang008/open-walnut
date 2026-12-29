@@ -1475,8 +1475,8 @@ extension TimelineRichHTMLCell {
     /// the rows of its saved message (other ids, the same documents), and that is
     /// such a reload. A card or an island landing in another cell instance then
     /// loaded again, blank until it painted, its script started over: a flash
-    /// at the very moment the reply settled (2026-11-01, the user: streaming and
-    /// finished must look exactly the same, "no flash, no change of format").
+    /// at the very moment the reply settled (2026-11-01). A reply must render
+    /// identically while it streams and once it is saved.
     /// Until each of these cells is configured again, its document goes to the
     /// cell that is asked for the same document (`takeOverDocument`).
     static func offerDocuments(of cells: [UICollectionViewCell]) {

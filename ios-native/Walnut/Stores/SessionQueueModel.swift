@@ -103,8 +103,8 @@ final class SessionQueueModel {
 
     /// The rows the card above the composer still lists: only the ones that need a hand,
     /// set aside by a Stop or held on the companion. A waiting message is its own bubble in
-    /// the conversation, marked Queued (2026-11-09, the owner: "不要queue了 ... 显示queue或者deliver
-    /// for each message").
+    /// the conversation, marked Queued (since 2026-11-09), so each message shows its own
+    /// delivery state.
     var trayRows: [SessionQueuedMessage] { rows.filter { $0.status == "parked" || $0.status == "held" } }
 
     /// Follow a send this page made, from its acceptance until the session has it.
@@ -127,8 +127,8 @@ final class SessionQueueModel {
     /// The ids of the messages the session's own transcript holds (`walnutMessageId` on its
     /// rows). A message there was taken by the session, whatever the line said last: the
     /// line is only read now and then, and not at all while the page is away or the server
-    /// does not answer, so it is never the only way a Queued ends (2026-11-11, the owner's
-    /// phone: "it just show queued").
+    /// does not answer, so it is never the only way a Queued ends (2026-11-11: on a phone,
+    /// a message stayed marked Queued).
     @ObservationIgnored private(set) var inTranscript: Set<String> = []
 
     /// The transcript the page shows now (`SessionConversationStore.onTranscriptShows`).

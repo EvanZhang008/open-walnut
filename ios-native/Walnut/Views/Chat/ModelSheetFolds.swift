@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Under the model sheet's columns, for a session: three rows, "Cost $102",
-/// "Speed 128 tok/s avg" (the session's average on its model) and "Details", each opening its own page (design v2, the
-/// user, 2026-11-21: "cost 点开之后 ... 显示具体的 ... 就显示非常简约的 ... 点开之后再显示详细的";
-/// "speed is token /s not just time"). The web picker's fold bar
+/// "Speed 128 tok/s avg" (the session's average on its model) and "Details", each opening its own page (design v2,
+/// 2026-11-21). The rows stay minimal and the specifics wait on the page behind each;
+/// speed is a token rate, not only a duration. The web picker's fold bar
 /// (web/src/components/sessions/PickerFoldBar.tsx) is the same three, as toggles.
 ///
 /// A row whose page holds something that needs a look carries a dot: the budget

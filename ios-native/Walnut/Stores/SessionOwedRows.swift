@@ -4,9 +4,9 @@ import Foundation
 /// yet (a provisional row, `SessionConversationStore.reconcile`): how its words are
 /// compared with a saved row's, and where it stands among the saved rows.
 ///
-/// 2026-12-11, the owner's phone, a large session on a remote host while the Mac was off:
-/// "I sent a message, it shows for a second, then it is gone", back once the turn ended
-/// and the Mac answered. Two things met:
+/// 2026-12-11, on a phone, a large session on a remote host while the Mac was off:
+/// a message sent from the phone showed for about a second, then vanished, and came
+/// back once the turn ended and the Mac answered. Two things met:
 ///  - the replica built the page from the host's stream file with the slim parser, which
 ///    keeps the lines Walnut hides from a reply (a thread's card lines); the page's own
 ///    copy of that reply, drawn from the stream, has them taken out, so no read from the

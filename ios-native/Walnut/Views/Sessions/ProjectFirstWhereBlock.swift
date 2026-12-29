@@ -7,8 +7,8 @@ import SwiftUI
 ///   [WHERE              ] [REPO OR PACKAGE   ]
 ///   [● Mac › ✦ Auto     ] [⑂ Pebble        ⌄]                    56 pt, side by side
 ///
-/// Where comes first, then the repo or package (Evan, 2026-11-23: "the folder should be before");
-/// both sit on the composer (2026-11-24: "put these 2 down"). Narrow, as the web's narrow row: the
+/// Where comes first, then the repo or package;
+/// both sit on the composer. Narrow, as the web's narrow row: the
 /// host and Auto or the folder's name only; the field's accessibility label says all of it, and
 /// the line above and the Where sheet say what Auto makes. At the accessibility sizes the two
 /// fields stack. Every part has a fixed height, so no pick moves the composer, and Quick chat's

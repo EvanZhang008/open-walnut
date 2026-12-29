@@ -18,7 +18,7 @@ import SwiftUI
 ///
 /// Shape (standard.md "Shapes"): a small key is round (a capsule); a long one, an option row or a
 /// full-width key, is a rounded rectangle at the field corner (`Theme.Radius.md`), as every long
-/// block (Evan, 2026-11-22: "long and square is fine, small must be round"). `shape(_:fullWidth:)`
+/// block; only a small key must be round (decided 2026-11-22). `shape(_:fullWidth:)`
 /// gives it, so a ring drawn over a key (an armed or picked option) follows its corner.
 ///
 /// All of them: a 44 pt control (a small one draws 32 pt and keeps a

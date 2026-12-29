@@ -10,8 +10,8 @@ import SwiftUI
 /// look was cute, controls should be round, not squares. The rule (standard.md, "Shapes"): what you
 /// press and every tag is round (a capsule; a square one a circle); what you type or read in is a
 /// rounded rectangle from the corners below; no corner in between on a key. A long key (an option
-/// row, a full-width key) is a long block: `Radius.md`, never a capsule (2026-11-23, the user:
-/// long and square is fine, small must be round).
+/// row, a full-width key) is a long block: `Radius.md`, never a capsule; only short keys have to
+/// be round (decided 2026-11-23).
 extension Theme {
     /// Corners of surfaces (cards, fields, boxes, list rows). A control, a chip and a badge are never
     /// given one of these: they are round.

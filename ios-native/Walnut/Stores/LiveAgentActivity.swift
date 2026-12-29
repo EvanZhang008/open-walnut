@@ -83,8 +83,8 @@ struct LiveAgentActivity {
     var hasPendingThinking: Bool { !pendingThinking.isEmpty }
 
     /// Label for the activity row. A running tool WINS: it is the concrete thing
-    /// the agent is doing, and it is the thing the user asked to be able to see
-    /// ("I can't see what tool it used"). Otherwise nil, which the row renders as
+    /// the agent is doing, and the row has to show which tool is in use.
+    /// Otherwise nil, which the row renders as
     /// its plain "Thinking…" shimmer — the reasoning itself gets a row of its
     /// own now rather than being squeezed into this one line.
     var activityLabel: String? {

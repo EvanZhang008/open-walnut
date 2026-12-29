@@ -66,8 +66,8 @@ enum ChatDirectorsModel {
         }
     }
 
-    /// The first Director on each path down, one level only (2026-11-24, the user: only the first
-    /// layer of leaders, never a leader of a leader; the server's `directorsOf` reads the same rule).
+    /// The first Director on each path down, one level only (since 2026-11-24): a Director below
+    /// another Director is never listed (the server's `directorsOf` reads the same rule).
     /// A task that is no Director is transparent; everything under a Director is its own team, marked
     /// seen so another project's list does not show it either.
     private static func walk(

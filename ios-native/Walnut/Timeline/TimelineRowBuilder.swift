@@ -331,8 +331,8 @@ final class TimelineRowBuilder {
     }
 
     /// The mark in front of a thread line: one smooth quarter curve ending in a small arrowhead,
-    /// in the line's own gray, drawn for light and dark (web `ReplyArc`, the same 12-unit path:
-    /// 2026-11-20, the user: "not this stiff 90 degrees: a perfect curve with an arrow").
+    /// in the line's own gray, drawn for light and dark (web `ReplyArc`, the same 12-unit path).
+    /// A curve, not a right-angle corner, which looks rigid.
     static func replyArc(font: UIFont) -> NSAttributedString {
         let side = (font.capHeight * 1.35).rounded(.up)
         let size = CGSize(width: side, height: side)
@@ -1209,8 +1209,8 @@ final class TimelineRowBuilder {
     /// fold is: the chevron, then "Thinking", no icon and no first line. Its thinking
     /// row (the icon, the line, the tap that opens the whole thought) is inside, laid
     /// out under the line once it is opened (the web's `SessionThinking` outside a step
-    /// list; 2026-11-20, the user: "collpe like > Thinking ... just liek all other not
-    /// even icon icon isinside te collpes"). A thought inside an opened fold or run is
+    /// list), so a lone thought folds the same way as everything else.
+    /// A thought inside an opened fold or run is
     /// its thinking row, as before, and never goes through here.
     func thoughtFoldRows(_ thought: [TimelineRow], id: String, expanded: Bool,
                          running: Bool = false, width: CGFloat = 0) -> [TimelineRow] {

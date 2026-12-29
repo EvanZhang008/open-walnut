@@ -19,7 +19,7 @@ extension ProjectFirst {
         static let memoryKey = ViewMemory.key("newTask", "places")
     }
 
-    /// Rows the sheet's list shows (Evan, 2026-11-25: "I want at least 5").
+    /// Rows the sheet's list shows; must not go below 5.
     static let placeRowCount = 5
 
     /// A place used before: a known project (its folders added up, `place` the newest of them), or

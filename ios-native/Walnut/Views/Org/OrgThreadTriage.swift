@@ -1,16 +1,16 @@
 import Foundation
 
-/// Pending triage, the first group of his Threads (2026-12-01, the user, in Threads only: "when i
-/// type a chat, it shoud immediately show up ... we creat a thread, also shoudl have a new category,
-/// Pending triage", "put it first in pending triage not in working so messe"). The web's
+/// Pending triage, the first group of his Threads (since 2026-12-01, in Threads only): a chat
+/// message shows up there as a thread as soon as it is sent, and stays out of Working, which it
+/// would clutter, until it is placed. The web's
 /// `web/src/components/org/thread-triage.ts`, rule for rule:
 ///
 ///   - a thread Walnut opened for his chat message that the turn answering it has not placed yet
 ///     (its `forNow` mark, fresh, nothing waiting on him, no answer and no summary since);
-///   - one he acknowledged that the AI has not placed yet ("why this acked is in inprgess ... good to
-///     be in triateed, and then mention it is ackoneldged"), for at most half an hour;
-///   - one of those merged into another: its record stays there a minute, saying where it went
-///     ("show it in the triagte place and show it for like 1 min, and show it has been merged to xxx").
+///   - one he acknowledged that the AI has not placed yet (drawn here, not as in progress, and
+///     marked as acknowledged), for at most half an hour;
+///   - one of those merged into another: its record stays there a minute, saying which thread it
+///     went to.
 ///
 /// The server still counts them as Working; only the drawing differs. Pure, but for the page's
 /// memory of what it drew there (`seen`).
@@ -104,8 +104,8 @@ enum OrgThreadTriage {
 
     /// Acknowledge is on this card: open, and its result is in (or it waits on him, where its ask row
     /// is off). A card still on its way (Pending triage, Working, Waiting, the AI deciding after his
-    /// Acknowledge) has only Follow up (2026-12-01, the user: "if it is imporgress why it has ack? it
-    /// shoudl only has follow up right"; the web's thread-card-actions.ts showsAcknowledge).
+    /// Acknowledge) has only Follow up: work in progress has no result to acknowledge yet (since
+    /// 2026-12-01; the web's thread-card-actions.ts showsAcknowledge).
     static func showsAcknowledge(_ t: OrgThread) -> Bool {
         t.closed == nil && (t.state == "answered" || t.state == "needs")
     }

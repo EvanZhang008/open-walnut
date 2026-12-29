@@ -101,8 +101,7 @@ enum SendRetryPolicy {
     ///    bridge outage the app's two POSTs hit its own 30s URLSession timeout,
     ///    so the server never answered and this ladder — which used to key only
     ///    off a 503 RESPONSE — never engaged. The bubble went red on a session
-    ///    that was healthy and visibly streaming, which is the exact "not the
-    ///    connection, just delivery failed" report. Retrying is safe because the
+    ///    that was healthy and visibly streaming. Retrying is safe because the
     ///    bubble carries ONE stable `qm-*` id across every attempt.
     static func isRetryable(_ error: Error) -> Bool {
         if let apiError = error as? APIError {

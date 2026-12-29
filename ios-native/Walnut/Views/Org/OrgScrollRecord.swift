@@ -75,8 +75,8 @@ enum OrgHisScroll {
 }
 
 /// One line in the app's log for each scroll of the Threads list by a finger: how its frames came, on the
-/// phone and the list it happened on. Simulator runs on made-up lists missed what he felt on his own
-/// (2026-12-23, "every scroll is very slow"), and the freeze report starts at five seconds. The line holds
+/// phone and the list it happened on. Simulator runs on made-up lists missed the slow scrolling seen in
+/// real use (2026-12-23), and the freeze report starts at five seconds. The line holds
 /// numbers alone, never a word of a thread or its id, and goes where the app's log goes: the Walnut server
 /// the phone is paired with. Read with `scripts/ios-perf/phone-scrolls.mjs`.
 ///

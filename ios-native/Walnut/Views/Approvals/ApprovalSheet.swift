@@ -26,8 +26,8 @@ struct ApprovalSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("approval.error")
                     }
-                    // The request in words is read whole; only a technical detail folds (2026-11-14,
-                    // the user: "summayr一直都显示不需要点detail detail只是xommend detail啥的").
+                    // The request in words is always shown whole, with no tap to open it; only a
+                    // technical detail, such as a command, folds (2026-11-14).
                     if let words = approval.words {
                         Text(words).font(.body)
                             .fixedSize(horizontal: false, vertical: true)
@@ -81,7 +81,7 @@ struct ApprovalSheet: View {
                 Label("Needs your OK", systemImage: "checkmark.shield")
                 if !stacked { Spacer() }
                 if approval.isPending, approval.untilBack == true {
-                    // No clock of its own (2026-11-29, the user: "能不能他不要有 expiration 啊").
+                    // This approval does not expire, so it shows no countdown (2026-11-29).
                     Text("Waits for you")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -96,7 +96,7 @@ struct ApprovalSheet: View {
             }
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.secondary)
-            // What the step does and why, in full (2026-11-14, the user: "I need the summary AI write").
+            // What the step does and why, in full: the AI-written summary when there is one (2026-11-14).
             let lead = approval.lead
             Text(lead.text)
                 .font(.title3.weight(.semibold))
@@ -133,8 +133,8 @@ struct ApprovalSheet: View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let state = Self.footer(for: approval, now: ctx.date)
             footerBody(state)
-                // The whole bar, in every state: the end state once drew as a small box in the
-                // middle of the bar (the user, 2026-11-15: "just a small box of deny").
+                // The whole bar, in every state: until 2026-11-15 the end state drew as a small
+                // box in the middle of the bar.
                 .frame(maxWidth: .infinity)
                 .animation(.easeInOut(duration: 0.2), value: state)
         }

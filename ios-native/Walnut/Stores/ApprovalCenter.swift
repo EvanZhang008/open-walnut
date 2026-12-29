@@ -9,7 +9,7 @@ import UserNotifications
 /// a tap on it opens `ApprovalSheet`; its banner actions answer it without opening the app
 /// (the system asks for the passcode or Face ID first, `.authenticationRequired`). Every
 /// approval is one tap on any device the person is signed in on: this phone needs no key of
-/// its own (2026-11-21, the user: a signed-in device approves).
+/// its own (since 2026-11-21, any signed-in device can approve).
 @Observable
 @MainActor
 final class ApprovalCenter {

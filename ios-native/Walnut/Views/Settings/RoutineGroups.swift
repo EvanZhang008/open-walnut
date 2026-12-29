@@ -1,9 +1,9 @@
 import Foundation
 
 /// The Routines screen's shape, the same as the console's
-/// (web/src/components/routines/routine-groups.ts; 2026-11-04, the user: "routine
-/// page should be seperate by global routine and each project routine ... default
-/// first page show min info").
+/// (web/src/components/routines/routine-groups.ts): global routines are separate from
+/// each project's routines, and the first page shows minimal info by default
+/// (decided 2026-11-04).
 ///
 /// One group for the global routines (no task, or a task in the Inbox) first, then
 /// one per project, named by it, in name order. A routine's project is its task's

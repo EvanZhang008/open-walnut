@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import SwiftUI
 
-// Send waits for the words being spoken (2026-11-01, the user: "send doesn't wait
-// the voice button, I think it should wait, and send afterward").
+// Send waits for the words being spoken, then sends. Until 2026-11-01 it did not
+// wait for the voice button.
 //
 // The rule, in one place for every box whose words leave through a Send-type
 // button (the chat composer, a letter reply, a side question, an answer to the

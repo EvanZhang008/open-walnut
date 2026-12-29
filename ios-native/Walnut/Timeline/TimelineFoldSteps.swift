@@ -2,15 +2,13 @@ import Foundation
 
 /// The line a fold of quiet steps reads: counts only, "Received 12 messages · Sent 2
 /// · Ran 8 tools". Port of the web console's `fold-steps.ts`; the two must read the
-/// same. Who sent each one and where it went are in the opened fold (2026-10-31, the
-/// user: "just Received 1 message").
+/// same. Who sent each one and where it went are in the opened fold.
 ///
 /// Every stretch of quiet steps between two things the person reads (messages
 /// received and sent, finished tool calls, reasoning alone, the no-action line,
 /// whole turns that needed nothing) is one folded row. Its line counts what came
-/// in, what went out and what ran; the opened fold shows each step. 2026-10-28,
-/// the user, of a line that named every sender, notice and command and ran past
-/// the screen: show how many were received, sent and run, nothing more.
+/// in, what went out and what ran; the opened fold shows each step. A line that
+/// named every sender, notice and command ran past the screen (2026-10-28).
 enum TimelineFoldSteps {
     enum Step: Equatable {
         /// A message, notice, reply or trigger the session received (the web's

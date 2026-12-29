@@ -223,12 +223,12 @@ enum ActionNeededModel {
 private struct SnoozeBody: Encodable { let until: String? }
 private struct SnoozeAnswer: Decodable { let task_id: String? }
 
-/// The card (2026-11-20, the user, of the ten designs: "I mean 1 is good let's do it", the web's
+/// The card (design 1 of ten, chosen 2026-11-20; the web's
 /// ask-card.css): the family's frosted card (`.walnutCard(frosted: true)`), a 7pt orange dot for
-/// "needs you". Its answer (2026-11-21, of ten whole-card designs: "2 is good"), drawn with the
+/// "needs you". Its answer (design 2 of ten whole-card designs, chosen 2026-11-21), drawn with the
 /// phone's one button family (`WalnutButtonStyle`): the options as a list of rows, the one main
-/// action in the accent, the box under them, "Snooze ▾" as a quiet tool at the right of the last line. One ask at a time ("max shoudl 1 decision, and can left and
-/// right"): each ask is its own page with its own words, options and box, "‹ 1/3 ›" beside Snooze
+/// action in the accent, the box under them, "Snooze ▾" as a quiet tool at the right of the last
+/// line. One ask at a time: each ask is its own page with its own words, options and box, "‹ 1/3 ›" beside Snooze
 /// pages through them, and an answered page stays, marked with what was said.
 struct ActionNeededView: View {
     let task: WalnutTask
@@ -396,7 +396,7 @@ struct ActionNeededView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     // The agent's own words: markdown and file links as everywhere else (LetterAgentTextTests).
-                    // Whole, never cut (2026-11-24, the user, on a title cut to one line: "it should show this whole").
+                    // Whole, never cut to one line: the full title has to be readable here.
                     // Its own height in the list's cell, or the cell measures it one line high.
                     Text(MarkdownParser.inline(shown.summary))
                         .font(.subheadline.weight(.medium))
@@ -459,8 +459,8 @@ struct ActionNeededView: View {
                     .accessibilityIdentifier("action.unsnooze.\(item.id)")
                 }
             } else {
-                // Its options or key first, the words box under them (2026-11-20, the user: "butotn
-                // shoudl be before inbox"), then the pager and Snooze at the right of the last line.
+                // Its options or key first, the words box under them, then the pager and Snooze at
+                // the right of the last line.
                 answer(item)
                 wordsBox(item)
                 HStack(spacing: 8) { Spacer(minLength: 0); tools(item, index: index, count: count) }

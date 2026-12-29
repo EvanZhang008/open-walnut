@@ -1,6 +1,6 @@
 import Foundation
 
-/// "One reply is one thing" (2026-12-05, the user; threads_reply_is_card), the phone's twin of the
+/// A reply is drawn as a single item (2026-12-05; threads_reply_is_card), the phone's twin of the
 /// server's rules: which answer the stored summary is (`summaryHost`, sent as `reply_of`), when held
 /// words are history (`holdReplaced`), and the earlier note a write carried with the summary
 /// (`carriedNote`, `drawnSummary`). Ported from `src/core/org/thread-reply-view.ts` and

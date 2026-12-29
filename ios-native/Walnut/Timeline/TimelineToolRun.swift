@@ -173,8 +173,8 @@ enum TimelineToolRunFold {
             guard !run.isEmpty else { return }
             // Reasoning at the end of a run stays in it, even when it led to the
             // prose that follows: a "Thinking ›" row of its own between the run
-            // and the reply was one more line the reader did not ask for
-            // (2026-10-04: "thinking does not need to be pulled out on its own").
+            // and the reply was one more line with no use of its own (until
+            // 2026-10-04).
             emit(run[...])
             run.removeAll()
         }

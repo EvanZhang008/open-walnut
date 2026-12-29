@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// The model pill's picker: a sheet titled "Select model", the way the Claude
-/// app picks a model (user, 2026-10-04: "a drawer where I pick the model and the
-/// effort"). Its first card holds the models on the left and the effort levels on
-/// the right (`ModelEffortColumns`; design v2, 2026-11-21: "左边是 model，右边是
-/// effort"), as the web picker lays them out. Under it, for a session, three rows
+/// app picks a model, holding both the model and the effort choice.
+/// Its first card holds the models on the left and the effort levels on
+/// the right (`ModelEffortColumns`; design v2, 2026-11-21), as the web
+/// picker lays them out. Under it, for a session, three rows
 /// open the details (`ModelSheetFoldRows`): what it cost, how fast its last turn
 /// ran, its context.
 ///
