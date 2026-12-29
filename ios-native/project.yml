@@ -182,7 +182,10 @@ targets:
         # Walnut Connect's library (the build phase above writes it; the module map links it),
         # and what iroh calls on iOS.
         LIBRARY_SEARCH_PATHS: $(inherited) $(DERIVED_FILE_DIR)/walnut-connect
-        OTHER_LDFLAGS: $(inherited) -framework SystemConfiguration -framework Security -lresolv
+        OTHER_LDFLAGS: $(inherited) -framework SystemConfiguration -framework Security -lresolv $(MAIN_STACK)
+        # The main thread's stack (Core/MainStack.swift): iOS gives 1 MB, which a SwiftUI draw filled.
+        # Release only: a Debug build links the app as a library, where the linker refuses the flag.
+        MAIN_STACK: ""
         # The library phase runs cargo from ~/.cargo, outside the sandbox's declared files.
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
         # Which APNs gateway this build's device token belongs to. A Debug build
@@ -192,6 +195,7 @@ targets:
       configs:
         Release:
           APS_ENVIRONMENT: production
+          MAIN_STACK: -Wl,-stack_size,0x800000
   # The AutoFill credential provider: Walnut as a password app iOS offers in Safari and
   # other apps (docs/reference/passwords.md "iPhone"). It opens the vault itself from the
   # ciphertext the app keeps in the app group, with the vault key the Keychain holds behind

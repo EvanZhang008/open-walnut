@@ -71,7 +71,7 @@ struct WalnutApp: App {
             "launchedInBackground": LaunchGate.shared.launchedInBackground ? "true" : "false",
             "build": Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?",
             "memoryMB": String(FreezeContext.residentMemoryMB()),
-        ])
+        ].merging(MainStack.logFields) { a, _ in a })
         // The demo server lives in memory and starts again from its sample data
         // on every launch; the demo's cached copies go with it, before any store
         // reads them, so a relaunch is the same fresh demo and not a mix of the

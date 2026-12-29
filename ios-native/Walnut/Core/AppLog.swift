@@ -166,7 +166,7 @@ final class AppLog: @unchecked Sendable {
             self.errorFlushWorkItem = nil
             self.inBackground = true
             self.lock.unlock()
-            AppLog.info("lifecycle", "app entered background")
+            AppLog.info("lifecycle", "app entered background", MainStack.logFields)
             self.persistAsynchronously()
         }
         NotificationCenter.default.addObserver(
