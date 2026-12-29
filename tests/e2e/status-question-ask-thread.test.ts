@@ -1,7 +1,7 @@
 /**
  * The task's own ask lives on its thread, on a real server with only the CLI faked
- * (src/core/org/thread-report-ask.ts; 2026-11-20, the user, on a task with Threads on: its thread
- * read "Done" while its ask card waited for him above the chat, "the same thing shows twice").
+ * (src/core/org/thread-report-ask.ts; seen 2026-11-20 on a task with Threads on: its thread read
+ * "Done" while its ask card still waited for the user above the chat, so one ask had two entries that disagreed).
  *
  * Under the experiment task_threads, a task with two of his threads is asked where it stands; its
  * answer asks him a decision and names the thread it is about (FOR_USER_ASK_THREAD). The Threads

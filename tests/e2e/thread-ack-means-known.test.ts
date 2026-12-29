@@ -1,9 +1,9 @@
 /**
  * His Acknowledge means he knows, on a real server (experiment ack_means_known,
- * src/core/org/thread-ack.ts, src/core/org/thread-known.ts; 2026-11-20, the user: "I acknowledge it,
- * but that does not mean the thread is gone ... the thread is truly closed only when the problem is
- * really solved"; then "if I ack and ai should determine if it should go to closed or wait or wip",
- * and "keep Acknowledged, simpler").
+ * src/core/org/thread-ack.ts, src/core/org/thread-known.ts; decided 2026-11-20: an Acknowledge
+ * does not by itself close the thread, which is closed only once its problem is resolved. After an
+ * Acknowledge the AI decides whether the thread becomes closed, waiting or in progress. The
+ * Acknowledged state is kept because that is simpler).
  *
  *   Bakery lead (a session) ─ "Fix the oven timer" (open) ─ "Order the flour" (done)
  *

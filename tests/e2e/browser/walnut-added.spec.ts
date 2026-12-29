@@ -2,8 +2,7 @@
  * What Walnut added to a person's message (its notes in front, the context it put
  * first) shows by default (2026-10-31); a person who turns "Always show what
  * Walnut added" off gets the footer's "Walnut added N" instead. Its message hints
- * are never drawn (2026-11-01, the user, of the line under his message: "just
- * remove this, no idea why we need this"); the raw view shows them.
+ * are never drawn under the message (since 2026-11-01); the raw view shows them.
  *
  * Drives the real panel against the rider fixture (`pw-rider-session`,
  * test-server.ts): turn 10 is a status note in front of the person's words,

@@ -2,8 +2,8 @@
  * His reply on a card reaches a BUSY owner as his own message, written into its running turn, even
  * when the owner reads its Threads meanwhile (2026-11-30), and counts as read only once the CLI took it.
  *
- * The report: he answered two cards of one task within 22 seconds while its turn ran. The first
- * started that turn; the second ("re-cut the video ending") was held for the turn's end. Eleven
+ * What went wrong: the user answered two cards of one task within 22 seconds while its turn ran. The
+ * first started that turn; the second was held for the turn's end. Eleven
  * seconds later the turn called thread_list for the FIRST card's thread only; the server marked
  * every open thread's reply read and took the held row back, so the session never saw his words.
  *
@@ -125,9 +125,9 @@ afterAll(async () => {
 }, 60_000)
 
 describe('his reply to a busy owner', () => {
-  // 2026-12-02: his card reply "need to wait after i alignwiht design" waited 936 s for the end of
-  // the owner's running turn while it wrote code for 15 minutes. His words go into the running turn
-  // at once, as his chat does (session-message-queue.ts: his console words never wait for a turn).
+  // 2026-12-02: a card reply waited 936 s for the end of the owner's running turn while it wrote
+  // code for 15 minutes. A card reply goes into the running turn at once, as a chat message does
+  // (session-message-queue.ts: the user's console messages never wait for a turn).
   it('goes into the running turn at once, survives the owner reading its Threads, and goes once', async () => {
     const other = await answered(trays.taskId, 'Commit the tray labels and push them')
     const card = await ask(trays.taskId, 'Re-cut the ending of the tray video?')

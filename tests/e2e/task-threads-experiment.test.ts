@@ -1,6 +1,6 @@
 /**
- * The experiment task_threads on a real server (2026-11-19, the user: "let's make all a thread,
- * thread auto open for all task"): switched on in the config, a task no one turned Threads on for
+ * The experiment task_threads (every task gets Threads, opened automatically) on a real server:
+ * switched on in the config, a task no one turned Threads on for
  * keeps them; its lines (user_status.lines) read as threads of its own for a client that asks
  * (`lines=1`), a line answers 409 to a stored thread's writes, and the switch off again is today's
  * behavior: no Threads, no lines kept for a one-line task.

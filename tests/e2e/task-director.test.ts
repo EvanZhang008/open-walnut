@@ -1,7 +1,6 @@
 /**
- * Task.director on a real server (src/core/task-director.ts, src/core/org/org-directors.ts;
- * 2026-11-20, the user: "we can also de-promote or promote any task to director ... and we can
- * also create director"):
+ * Task.director on a real server (src/core/task-director.ts, src/core/org/org-directors.ts). Any
+ * task can be promoted to Director or demoted from it, and a Director can be created directly:
  *
  *   1. PATCH /api/tasks/:id and PATCH /api/v1/tasks/:id store yes and no, and auto / null delete
  *      the field; a bad value is 400 and changes nothing;

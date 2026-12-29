@@ -1,9 +1,8 @@
 /**
- * Walnut keeps what a view shows, by itself, plugin pages included (2026-11-02, the user, on a
- * practice plugin's page: "it keep lost my state like the open state of the session, like full
- * screen, file, can we make it default feature in walnut no matter where include plugin,
- * remember the state, like full store, file tab, tab location", then "a generic walnut thing not
- * only to this plugin").
+ * Walnut keeps what a view shows, by itself, plugin pages included. Bug seen 2026-11-02 on a
+ * practice plugin's page: the session's open state was lost, such as full screen, the open file
+ * and the tab location. Keeping it is a default of Walnut for every view, not a feature of one
+ * plugin.
  *
  * The fixture (plugin-mic-server.ts with PW_PLUGIN_FIXTURE=session) links a plugin whose App
  * shows one session in walnut.ui.views.SessionView, beside a button that hides it (kept with

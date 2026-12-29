@@ -1,6 +1,6 @@
 /**
- * Threads only (Task.threads_only, experiment threads_modes; 2026-11-30, the user: "thread only
- * mode ... no need to reply to this text directly, what it replies is the thread information"). On
+ * Threads only (Task.threads_only, experiment threads_modes): the agent answers through the thread
+ * information and owes no direct reply to the text in the chat. On
  * a real server: the + menu's switch stores it and refuses a value that is no boolean; under the
  * experiment the task's prompt says he reads its answers on the thread cards, and a running session
  * hears it (the versioned Threads block); the experiment off or Threads off, the prompt is the

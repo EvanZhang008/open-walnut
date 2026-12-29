@@ -1,7 +1,7 @@
 /**
  * The status side question keeps the task's threads current, on a real server with only the CLI
- * faked (src/core/sessions/status-threads.ts; 2026-11-20, the user: "also that side question will
- * also maintain the thread, also we prefer the thread instead of inbox"). Under the experiment
+ * faked (src/core/sessions/status-threads.ts). The same question maintains the threads because
+ * threads are preferred over the inbox. Under the experiment
  * task_threads, a task with three threads (one it opened, two of the user's) is asked where each
  * stands; its answer says needs-you with no ask (the motivating case), one subject waiting on a
  * rollout, the other two done, and one new subject. Walnut closes the thread the task opened,

@@ -1,8 +1,7 @@
 /**
  * Threads on a task that is no Org node, once the user turns them on (Task.threads_on,
- * src/core/org/keeps-threads.ts; 2026-11-18, the user, about a leader task whose asks piled up in
- * one chat: "we should be able to enable the thread for a leader, default off ... click the more
- * and select to open"). On a real server:
+ * src/core/org/keeps-threads.ts). Without Threads, a leader task's asks pile up in one chat; the
+ * switch is in the task's More menu and is off by default. On a real server:
  *
  *   1. off by default: the leader's chat files nothing, its Threads routes refuse, its prompt
  *      carries no Threads rules;
@@ -214,8 +213,8 @@ describe('Threads on a leader task', () => {
     expect(hintOf(await typeIntoChat('and the compost bin order?'))).toBe('')
     const refused = await threadsRes()
     expect(refused.status).toBe(409)
-    // Told plainly that he turned them off and what to do instead (2026-11-30, the user: "give enough
-    // instruction and error message ... the traditional Claude Code kind").
+    // The error says plainly that the user turned them off and what to do instead, so the agent has
+    // enough instruction to act on.
     expect(((await refused.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: 'threads_off', message: expect.stringContaining('Answer him in the chat') })
     expect(defaultInstructions(leader)).not.toContain(TASK_RULES.trim())
     expect(defaultInstructions(leader)).toContain(TASK_THREADS_OFF_LINE.trim())

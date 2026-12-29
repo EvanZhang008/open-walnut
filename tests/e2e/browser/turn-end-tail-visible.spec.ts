@@ -1,10 +1,10 @@
 /**
  * Playwright browser test: when a turn ends, the END of the reply is on screen.
  *
- * Reported (2026-09-17, screenshot): a long reply finished, the recap tip
+ * Seen 2026-09-17: a long reply finished, the recap tip
  * appeared above the composer, and the last lines of the answer sat under the
- * composer glass, fading out — with no ↓ arrow and no follow-bottom catching
- * up. "Why does it keep not showing the end?"
+ * composer glass, fading out, with no ↓ arrow and no follow-bottom catching
+ * up.
  *
  * This file replays that exact sequence with the captured-WS injection harness:
  * a stream of text deltas, then `session:result`, then the persisted message and

@@ -5,8 +5,7 @@
  * under, as that thread is when the rows are read.
  *
  *   0. a message he only typed in the chat is filed under a thread for the node, but carries no
- *      line, nor does its answer: it answered nothing (2026-11-20, the user: "i am just tlaiing in
- *      main chat");
+ *      line, nor does its answer: it answered nothing;
  *   1. two replies sent on two threads: each user row carries its own thread (the one its threads
  *      hint named), and the answer after each carries the same;
  *   2. a renamed thread reads under its new title; a closed one still carries its line;

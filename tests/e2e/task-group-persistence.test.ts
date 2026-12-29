@@ -2,8 +2,8 @@
  * E2E regression: a virtual task group (local-only `group_id`) must survive a
  * session phase transition that writes a payload-only field (`unread`).
  *
- * Background — the user-reported bug ("grouped session/incident tasks lose their
- * group after a while"): `group_id` has no dedicated SQLite column; it spills
+ * Background: grouped session/incident tasks lost their group over time.
+ * `group_id` has no dedicated SQLite column; it spills
  * into the `payload` JSON blob. The hot-path partial-update helper
  * `updateTaskRaw` (and its bulk sibling) rebuilt the `payload` column from
  * `taskToRow(prepared)` — i.e. from the PATCH alone. Every session phase

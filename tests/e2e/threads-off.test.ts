@@ -1,7 +1,7 @@
 /**
- * Threads are off for an install that never chose them (experimental.ts `threads`; 2026-12-16, the
- * user: "the thread thing should be disable for public customer, I think it is not ready will creat
- * so much confusing for people"). On a real server with no config.yaml and none of the test runs'
+ * Threads are off for an install that never chose them (experimental.ts `threads`; since 2026-12-16,
+ * because the feature is not ready for public installs and would confuse people). On a real server
+ * with no config.yaml and none of the test runs'
  * defaults: nobody keeps Threads, the CEO and a VP included; their prompts say nothing of Threads;
  * a person's read of their threads is empty, and a session's or any write answers 409 threads_off in
  * plain words. Turned on in Settings they work; turned

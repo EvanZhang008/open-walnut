@@ -1,7 +1,7 @@
 /**
  * The Org page's Watching end to end, on a real server (src/core/org/org-pins.ts, PUT / DELETE
- * /api/v1/org/pins/:taskId, op org_pin). 2026-11-02, the user: "if it watching then concideras
- * pinnedl rename this to watching ... same wathcing as regular home pannel":
+ * /api/v1/org/pins/:taskId, op org_pin). Since 2026-11-02 an Org pin is a watch, named Watching
+ * and the same as the one on Home:
  *   - the routes that pinned a task to a node now watch it, the same field Home's eye writes
  *     (Task.watched_at), with or without a node, and watching twice changes nothing
  *   - Home's own write (PATCH watched_at) and the Org route read each other's watch

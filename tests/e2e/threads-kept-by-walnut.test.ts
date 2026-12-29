@@ -1,8 +1,7 @@
 /**
  * Walnut keeps a lead's Threads from its status answer, on a real server with only the CLI faked
- * (src/core/sessions/status-threads.ts; 2026-11-22, the user, on a VP
- * that wrote a thread before each reply: "every thread is being updated, every question has to do
- * this ... that's unbelievable, and very wasteful").
+ * (src/core/sessions/status-threads.ts). Until 2026-11-22 a VP wrote a thread before each reply, so
+ * every question cost thread updates, which was wasteful.
  *
  * A lead holds two of his threads: one it answered that he wrote after, one new and untitled whose
  * summary his message outdated. The

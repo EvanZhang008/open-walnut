@@ -2,8 +2,9 @@
  * A decision line after his words on its thread, through a real turn end with only the CLI faked
  * (experiment threads_reply_tag; src/core/org/reply-card-decision.ts, reply-card-stop.ts).
  *
- * 2026-11-25, a live walk (turn d): a thread waited on him with a decision; he wrote on it ("forget
- * that, ask me instead ..."); the session's line put it in needs again with the new question. The
+ * 2026-11-25, a live walk (turn d): a thread waited on the user with a decision; a message written on
+ * it told the session to drop that decision and ask a different question instead; the session's line
+ * put it in needs again with the new question. The
  * store refused it with "Pass since_you_wrote ...", the session wrote since_you_wrote into its line,
  * and the line, which had no such attribute, was dropped with only a log row: the one send-back of
  * the turn was spent, and the decision reached him only through the status answer.

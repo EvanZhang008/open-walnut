@@ -4,9 +4,9 @@
  * until the CEO was started, then "0 threads · 3 Working · 1 Not started" while its Tasks panel
  * still held the worker's ask under Needs you).
  *
- * The rule (2026-11-03, the user: "the little red should be thread instead of need u, also, even
- * if no thread, show 0 thread"): a node that keeps Threads (the CEO, a VP) leads its header with its
- * threads and draws no Needs you pill; its tasks' asks are in its Tasks. That is what the node IS,
+ * The rule (2026-11-03): a node that keeps Threads (the CEO, a VP) leads its header with its
+ * threads, reading "0 threads" when it has none, and draws no Needs you pill; its tasks' asks are
+ * in its Tasks. That is what the node IS,
  * so the header reads the same before its task exists and once it runs. Every count the header
  * shows is the one its side bar's section shows, both made from orgTaskTabs over each task's own
  * user_status.
@@ -116,7 +116,7 @@ describe('an Org node\'s header and its Tasks agree, before and after its sessio
       expect(v.keepsThreads).toBe(true)
       expect(v.pills.needs, 'a node that keeps Threads draws no Needs you pill').toBeUndefined()
       expect(v.sections.needs, 'the worker\'s ask is in its Tasks').toBe(1)
-      // Working and waiting only (2430d9d476, the user's "xx working, yy waiting"): what nobody
+      // The header counts working and waiting tasks only (2430d9d476): what nobody
       // started stays in its own Tasks section, never a count in the header.
       expect(v.pills).toMatchObject({ working: 1 })
       expect(v.pills.notstarted, 'no "not started" count in the header').toBeUndefined()

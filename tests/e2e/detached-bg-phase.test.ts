@@ -1,8 +1,8 @@
 /**
  * E2E: a turn-over with a live detached (run_in_background) command must NOT
- * flip the task to NEED_ACTION (user decision 2026-08-28,
- * inc-1787893885321: "如果是 Running Background 那当然应该是一个 Running 状态"
- * — the session is still working, so the row is not handed back yet).
+ * flip the task to NEED_ACTION (decision 2026-08-28, inc-1787893885321:
+ * a session with a command running in the background counts as running.
+ * It is still working, so the row is not handed back yet).
  *
  * Wiring under test is the server.ts session:result bus subscriber (real
  * server, real bus, real task store):

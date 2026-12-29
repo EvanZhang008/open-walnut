@@ -1,6 +1,6 @@
 /**
- * Watching's rows drag to the user's own order (2026-11-09, the user: "I want this watch to be able
- * to reorder by drag"). The order is each task's `watched_at` (status-sections.ts watchReorder), so
+ * Watching's rows can be dragged into any order, and the order is kept (since 2026-11-09).
+ * The order is each task's `watched_at` (status-sections.ts watchReorder), so
  * a drop is one write the server keeps: it survives a reload and reaches every device. A new watch
  * lands at the bottom; a plain click still opens the row; the row menu never drags it.
  */

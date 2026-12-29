@@ -1,6 +1,6 @@
 /**
  * Watching belongs to the selected board tier, like every other status section, in both home
- * panel layouts (2026-11-11, the user: a watched task in Focus is Watching only inside Focus).
+ * panel layouts (since 2026-11-11): a watched task in Focus is under Watching only inside Focus.
  * For every tier tab, built-in and custom, only that tier's watched task is drawn under Watching.
  */
 import { test, expect } from './shortcut-test-fixture'

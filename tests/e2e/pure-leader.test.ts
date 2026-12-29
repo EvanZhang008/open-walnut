@@ -1,7 +1,7 @@
 /**
- * Pure leader on a real server (Task.pure_leader, src/core/org/pure-leader.ts; 2026-12-10, the user:
- * "turn a button on, pure leader, so it shoudl only orchedtraer, do task delegation, make decision,
- * plan and for detiala or subtask, acreate the subagtne or usubtask"):
+ * Pure leader on a real server (Task.pure_leader, src/core/org/pure-leader.ts). With the switch on,
+ * a lead only coordinates: it plans, decides and delegates, and hands detailed work to subagents or
+ * subtasks:
  *
  *   1. off by default, and with the experiment off the field changes nothing;
  *   2. the switch (PATCH /api/tasks/:id pure_leader) stores it, null clears it, a bad value is refused;

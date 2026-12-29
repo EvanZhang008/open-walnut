@@ -3,13 +3,12 @@
  * parkForTrigger, the api-v1 task PATCH), and no park sends a letter.
  *
  * 2026-10-04: a session finished its part, reported that a review was pending
- * and asked the user to watch it; the user had to say "make a trigger" and then
- * "don't ask me to do it". Now `trigger_create` with `wait:true` moves it to
- * WAITING in the same call.
+ * and left the user to watch it instead of arming a trigger itself. Now
+ * `trigger_create` with `wait:true` moves it to WAITING in the same call.
  *
- * 2026-10-31, the user: "a trigger does not always mean it goes into wait ...
- * don't overuse wait". A session that armed a watch right after answering him took
- * the answer off his list, so a trigger no longer parks by default: only wait:true.
+ * Until 2026-10-31 every trigger parked its task by default. A session that armed
+ * a watch right after answering the user took the answer off the user's list, so a
+ * trigger no longer parks by default: only wait:true.
  *
  * 2026-10-05: the inbox letter every park then sent ("Waiting: <title>") filled
  * the user's inbox, one per re-park after each fire. Parks are quiet now; a stray
@@ -351,9 +350,9 @@ describe('the turn that parks it', () => {
   })
 })
 
-// 2026-10-30, the user: "try to avoid until u are actually wait something like pipeline flowing,
-// slack, or cr approval". A session parks only on a wait outside Walnut and the user
-// (src/core/sessions/outside-wait.ts); waiting on the user is Needs you.
+// A session parks only on a wait outside Walnut and the user, such as a running pipeline, a
+// Slack reply or a code review approval (src/core/sessions/outside-wait.ts); waiting on the
+// user is Needs you.
 describe('a session parks only on a wait outside Walnut and the user', () => {
   it('a park with nothing outside armed is refused, and the task stays on the user', async () => {
     const { sid, taskId } = await startSession('write the summary from the meeting notes')
@@ -407,8 +406,8 @@ describe('a session parks only on a wait outside Walnut and the user', () => {
     expect(ok.status, JSON.stringify(ok.json)).toBe(200)
   })
 
-  // 2026-11-18, the user: Waiting only when the task "really waits for something external". A watch
-  // of the task's own test results (a queue runner arms one per task) parked tasks with work left.
+  // WAITING is only for a task blocked on something external. Until 2026-11-18 a watch of the
+  // task's own test results (a queue runner arms one per task) parked tasks with work left.
   it('a trigger on the task\'s own work never parks it, and does not count as an outside wait', async () => {
     const { sid, taskId } = await startSession('run my tests on the other host, then fix what fails')
     const r = await createTrigger(sid, { watches: 'own', wait: true })

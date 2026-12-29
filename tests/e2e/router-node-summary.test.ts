@@ -1,7 +1,7 @@
 /**
- * GET /api/v1/router/nodes/:id/summary: what a router's Org page shows above its chat (2026-11-11,
- * the person, on a router page that said only "No conversation history found": "why it is empty
- * that is weird it is not working or what"). Counts and the newest route's target only, never an
+ * GET /api/v1/router/nodes/:id/summary: what a router's Org page shows above its chat. Until
+ * 2026-11-11 a router page with no chat said only "No conversation history found", which did not
+ * tell an idle router from a broken one. Counts and the newest route's target only, never an
  * item's words; a session caller is refused like every other read of an area.
  */
 import fs from 'node:fs/promises';

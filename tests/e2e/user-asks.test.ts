@@ -1,7 +1,7 @@
 /**
  * The user's unanswered messages in a task's own chat, on a real server (src/core/sessions/user-asks.ts).
- * 2026-11-03, the user: "why do you miss things? I find that unforgivable" (his words, translated). He asked a worker in its own chat; it
- * said it would check first and get back to him, two compactions dropped the question, and its lead's
+ * Until 2026-11-03 such a message could be missed: a worker asked a question in its own chat said it
+ * would check first and report back, two compactions dropped the question, and its lead's
  * team note had counted it answered because the worker's turn ended after it.
  *
  *   1. a message he types into a worker's chat is kept as an ask it owes; a retry is one; a lead's

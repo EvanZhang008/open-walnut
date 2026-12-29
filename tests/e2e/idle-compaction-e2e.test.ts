@@ -210,8 +210,8 @@ describe('a big idle session with a 1-hour cache', () => {
     } finally { bus.unsubscribe(sub) }
   }, 90_000)
 
-  // 2026-11-04, Evan: a 300K session compacted while idle was "too sensitive"; only one near where it
-  // compacts by itself is (80% of its window here: 360K of 450K).
+  // Idle compaction is only for a session near where it compacts by itself (80% of its window here:
+  // 360K of 450K). On 2026-11-04 a 300K session was compacted while idle, well below that point.
   it('a 5-minute cache, a small session and a 300K one below the threshold are left alone', async () => {
     const short = await startBig('big-context-turn:400000:5m')
     const small = await startBig('big-context-turn:60000:1h')

@@ -1,7 +1,7 @@
 /**
  * E2E: a permission request / AskUserQuestion flips the TASK phase, not just the
- * session badge (2026-08-18 user call: "只要是 agent 完事要等,都是把它变成
- * Agent Complete" — permission, AskUserQuestion, plan approval, error alike).
+ * session badge. Since 2026-08-18 every stop where the agent waits on a person
+ * does so: permission, AskUserQuestion, plan approval, error alike.
  *
  * Wiring under test is the server.ts bus subscriber (real server, real bus,
  * real task store):

@@ -1,6 +1,6 @@
 /**
- * One reply is one thing on the card, for every client (2026-12-05, the user on his phone: "why is
- * this duplicated? the same thing in two places"; a card with one question and its answer showed the
+ * One reply is one thing on the card, for every client (2026-12-05, on the phone: a card with one
+ * question and its answer showed the same text in two places, the
  * answer and, under it, "<lead>'s update" with the same words). The phone reads the list with
  * `answer_max` and decides itself whether the summary is one of the answers, by comparing texts: the
  * answer the summary is was cut (it was neither unread nor the card's own summary exchange), so the

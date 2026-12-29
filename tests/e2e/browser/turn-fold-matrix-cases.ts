@@ -54,8 +54,8 @@ export const KINDS: Record<string, (k: number) => Step> = {
   subagent: (k) => toolStep(k, 'Agent', { description: `MX_AGENT_${k} look around`, prompt: 'Look around the repo.', subagent_type: 'Explore' }, 'Nothing odd.'),
 };
 
-/** The step sets: each kind twice (a run of one kind) and once (a lone step: 2026-11-12,
- *  the user: "event one shoudol be collpesed", "to keep ti simple clean"), every kind
+/** The step sets: each kind twice (a run of one kind) and once (a lone step folds too,
+ *  which keeps the view simple), every kind
  *  mixed, and mixed kinds that end on a received notice. */
 export const SETS: Record<string, string[]> = {
   ...Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, [kind, kind]])),
@@ -141,8 +141,7 @@ async function expectOneFold(history: Locator, label: string, opened = false): P
 }
 
 /** Every shut row (a turn's fold, a run) draws its line and nothing under it, running or not:
- *  the step it is on shows only once the reader opens it (2026-11-14, the user: "Even not
- *  showing the currently working command, below collpes, if people need people cna click intop"). */
+ *  the step it is on, even a command still running, shows only once the reader opens it. */
 export async function expectShutRowsLineOnly(history: Locator, label: string) {
   const extra = await history.evaluate((h) => Array.from(h.querySelectorAll('.tool-run-row'))
     .filter((row) => row.querySelector(':scope > .tool-run-toggle[aria-expanded="false"]'))

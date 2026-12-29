@@ -170,7 +170,7 @@ describe('the cached overview', () => {
     dev.conn.connected = false
     const away = byHost((await cached()).body).get('devbox')
     expect(away.now).toMatchObject({ cpuUtil: 0.5, stale: true })
-    // Its session count stays too, with when it was read (2026-11-04: "cache ... until the real data come").
+    // Its session count stays too, with when it was read: the cached value shows until a new read replaces it.
     expect(away.sessions).toMatchObject({ running: 3, source: 'host', at: away.now.at })
     expect(dev.asks).toBe(1)
   }, 30_000)

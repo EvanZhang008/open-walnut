@@ -4,7 +4,7 @@
  * runs before the first session starts (the draft says so, the waiting column
  * shows it, the workspace flyout keeps its output), the project's own scripts
  * edited in the dialog, and the teardown at completion. A session has no Scripts
- * chip (2026-11-19, the user: "it si fine, remove it no need"). Real UI, real
+ * chip (removed 2026-11-19 as unnecessary). Real UI, real
  * server, the MockDaemon running the REAL workspace core (real git worktree,
  * real shell); only the Claude CLI is mocked.
  *
@@ -398,7 +398,7 @@ test("a failed setup holds the person's session until they choose; the Workspace
   // Then how it ended: removed, or kept and why.
   await expect.poll(async () => (await readTask(page, taskId)).workspace?.state, { timeout: 60_000 }).toMatch(/^(removed|kept)$/)
   const ended = (await readTask(page, taskId)).workspace!
-  // Kept is told (and why); a cleanup that went well is silent (2026-11-20, Evan: not needed).
+  // Kept is told (and why); a cleanup that went well is silent (since 2026-11-20): it needs no notice.
   const endToast = page.getByText('Workspace kept', { exact: true }).first()
   if (ended.state === 'kept') await expect(endToast).toBeVisible({ timeout: 30_000 })
   // The Workspace row keeps how the cleanup ended (the notices point there for its output).

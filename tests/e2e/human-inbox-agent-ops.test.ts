@@ -5,7 +5,7 @@
  *
  * 2026-10-29 (the org reflection): a task answering for the user quotes the user's words, and an
  * answer approving a step that is hard to undo or leaves Walnut needs words that name it (Main had
- * answered "clear everything" as a history rewrite and an npm unpublish); a decision letter
+ * taken a general cleanup request as approval of a history rewrite and an npm unpublish); a decision letter
  * nobody needs any more is settled with a reason, and a completed task settles its own.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -160,7 +160,7 @@ describe('the inbox, read by an agent', () => {
       actions: [{ id: 'keep', label: 'Keep as is (recommended)' }, { id: 'rewrite-plan', label: 'Rewrite history, plan first' }],
       sender: { sessionId: 's-hist', taskId: 't-hist', host: 'local' },
     });
-    // What Main sent on 10-29: a text reply approving a rewrite, unpublish and deletes, on "clear everything".
+    // What Main sent on 10-29: a text reply approving a rewrite, unpublish and deletes, on words that named none of them.
     await expect(run('human_inbox_answer', {
       id: audit.id, user_words: 'clear everything about me',
       text: 'Rewrite the history, unpublish the npm versions we can, delete the old deploys.',

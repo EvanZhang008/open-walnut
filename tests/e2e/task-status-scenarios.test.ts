@@ -1,8 +1,7 @@
 /**
  * Task status scenarios, end to end on a real server: after every step of a real flow, every
- * surface shows the same state (2026-10-30, the user, after a snoozed task still showed as a red
- * Needs you card on the Org page: "fix the real root cause, the foundation ... testing is the most
- * important thing"). One place decides (src/core/user-status.ts deriveUserStatus, stored as
+ * surface shows the same state. On 2026-10-30 a snoozed task still showed as a red Needs you card
+ * on the Org page. One place decides (src/core/user-status.ts deriveUserStatus, stored as
  * task.user_status); this suite reads what each surface would show from the same server:
  *
  *   stored   task.user_status.state                       (the one decision)
@@ -323,8 +322,8 @@ describe('every surface shows the same state after every step', () => {
     }, { timeout: 10_000, interval: 250 })
   }, 120_000)
 
-  // 2026-11-02, the user, on a task parked on its own build: "if it is runnig it shoud be i
-  // progress right?", "it is working". Its own build is its work: Working everywhere, parked or not.
+  // A task parked on its own build is still in progress (decided 2026-11-02): its own build is its
+  // work, so it reads Working everywhere, parked or not.
   it('parked on its own build with its session idle -> Working everywhere -> the build ends', async () => {
     const { lead, worker, sid } = await team('Ownbuildflow')
     await updateSessionRecord(sid, { process_status: 'idle', ...LIVE_CLI })
@@ -348,9 +347,9 @@ describe('every surface shows the same state after every step', () => {
     await expectEverywhere(worker.id, lead.id, 'working', 'fired')
   }, 120_000)
 
-  // 2026-11-02, the user: finished work under Waiting "looks kike they are waiting for my
-  // input". Something to read with nothing asked is To read, drawn under Needs you (2026-11-03: "I
-  // dont wnat serpeate to read"), never Waiting.
+  // Finished work under Waiting reads as if it waits for the user's input (seen 2026-11-02).
+  // Something to read with nothing asked is To read, drawn under Needs you and not as a separate
+  // group (2026-11-03), never Waiting.
   it('a turn that answered the user -> To read under Needs you everywhere -> the user writes again', async () => {
     const { lead, worker, sid } = await team('Readflow')
     await turnEnds(worker, sid, { state: 'waiting', waiting_kind: 'outside', waiting_on: 'the code review', answered_person: true })

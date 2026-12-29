@@ -1,7 +1,7 @@
 /**
- * His reply on a card takes it out of Needs you at once, by every way he replies, before the task
- * reads it (2026-11-20, the user, on a task's card at its leader that stayed in Needs you after he
- * answered in its box: "why this even keep showing after I replied?"). The card leaves Needs you
+ * The user's reply on a card takes it out of Needs you at once, by every way of replying, before the
+ * task reads it (until 2026-11-20 a task's card at its leader stayed in Needs you after the user
+ * answered in its box). The card leaves Needs you
  * for the task's move (Working) and comes back only when the task asks again.
  *
  *   Orchard VP ─ "Plan the orchard" (lead of the card, Threads on) ─ "Order the seed trays" (owner)
@@ -320,8 +320,8 @@ describe('a reply on its way is sent once, across a restart too', () => {
   })
 
   // 2026-11-20: the owner read his reply in its own Threads while its queue row was held.
-  // 2026-11-30: a read that took his row back left "re-cut the video ending" unread for 9.5 hours,
-  // so a read now only lets an update answer it: his row still goes as his own message.
+  // 2026-11-30: a read that took the reply's row back left a reply unread for 9.5 hours,
+  // so a read now only lets an update answer it: the row still goes as the user's own message.
   it('the owner reading the thread whole may answer it; his row still goes, and a list read changes nothing', async () => {
     const qm = `qm-reply-${randomUUID()}`
     const { thread, message } = await claimed('Stack the trays in the barn or the shed?', 'In the barn', qm, 'Stack them in the barn', 'Stack them in the shed')

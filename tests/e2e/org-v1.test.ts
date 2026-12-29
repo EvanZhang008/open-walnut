@@ -748,8 +748,8 @@ describe('/api/v1/org', () => {
       expect((await api('POST', '/org/projects', { name: 'barn' })).json).toMatchObject({ code: 'project_exists' })
       expect((await api('PUT', `/org/nodes/${made.json.task.id}`, { name: 'Harvest' })).status).toBe(409)
       expect((await getTask(vp.json.task.id)).org_instructions).toMatchObject({ text: 'Own the harvest.', by: 'human' })
-      // 2026-10-27, the user: "all human action can be done by agent also". A session makes, names
-      // and instructs a VP like the user does, and the write records who it was.
+      // An agent can do every action a person can. A session makes, names and instructs a VP like
+      // the user does, and the write records who it was.
       const sid = '99999999-aaaa-4bbb-8ccc-dddddddddddd'
       const caller = (await addTask({ title: 'Sort the barn', project: 'Barn' })).task
       await createSessionRecord(sid, caller.id, 'Barn', WALNUT_HOME)
@@ -839,7 +839,7 @@ describe('/api/v1/org', () => {
     })
 
     it('there is no switch that refuses Main\'s or a VP\'s own commands; an older Walnut\'s value is ignored and dropped', async () => {
-      // 2026-11-04, the user, of a "Refuse their 4th command" switch: "remove this shodln;'t do this at all".
+      // The "Refuse their 4th command" switch was removed on 2026-11-04, with nothing in its place.
       const { sessionSettingsHooks } = await import('../../src/providers/session-settings-hooks.js')
       const { getConfig } = await import('../../src/core/config-manager.js')
       const { modifyConfigDoc } = await import('../../src/core/config-store.js')

@@ -1,7 +1,6 @@
 /**
- * A whole project stops syncing, through the route and the op a person or an agent uses
- * (2026-11-02, the user: "move all from microsoft to local ... using walnut existing tool or
- * process, migrate slowly and check, the old task in the ms should be archived"). Batches of
+ * A whole project stops syncing, through the route and the op a person or an agent uses.
+ * It runs in batches, so a large project can be moved in steps and verified between them. Batches of
  * `limit`: each synced task turns local with its content, its remote id released and its copy
  * there archived (finished ones too); a copy that cannot be closed is reported, the task is local
  * anyway; the project turns Local only once nothing in it syncs, and a pull of the service's list

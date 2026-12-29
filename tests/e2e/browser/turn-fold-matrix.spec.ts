@@ -1,9 +1,8 @@
 /**
  * Every step of a turn before its final answer is ONE fold row, whatever the
- * steps are and however the turn reached the screen (2026-11-11, the user, on a
- * live turn whose sent card and received message sat outside the fold: "why
- * still not collpes, can we test all the cases?", then "If they are togter they
- * need ot be collpesed").
+ * steps are and however the turn reached the screen. On 2026-11-11 a live turn
+ * drew its sent card and received message outside the fold; adjacent steps must
+ * fold together, so every case is tested here.
  *
  * The matrix: each kind of step (a command, a file read and edit, reasoning,
  * words between steps, a send to one task and to several, a received message, a
@@ -203,7 +202,7 @@ for (const live of [false, true]) {
 
 // F2: a turn of calls only, with no words and no answer, is the turn's ONE fold while it runs,
 // and stays that fold (same row, open if the reader opened it) once it ends with no answer:
-// never a bare run row (2026-11-13, the user's rule: "event one shoudol be collpesed").
+// never a bare run row, because a single step folds too.
 // Opened by the person's words, by a received notice, and in Conversation Mode; one call and several.
 for (const opener of ['person', 'notice', 'conversation'] as const) {
   for (const calls of [1, 3]) {

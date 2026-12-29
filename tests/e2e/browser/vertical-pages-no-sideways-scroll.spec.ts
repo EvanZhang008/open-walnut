@@ -1,7 +1,6 @@
 /**
- * Pages that scroll up and down never scroll sideways (2026-11-20, the user on the phone: "pages
- * like this scroll up and down, why must they also move left and right? these are all bugs ...
- * it was fixed in the inbox, now Threads has the same problem"). One block wider than its column
+ * Pages that scroll up and down never scroll sideways (bug seen 2026-11-20 on the phone: Threads
+ * also moved left and right, a problem already fixed in the Inbox). One block wider than its column
  * turns a vertical scroller into a two-way one, because CSS gives `overflow-y: auto` an
  * `overflow-x: auto` too; the fix is always to lay the block out to the width, never to clip the
  * page.

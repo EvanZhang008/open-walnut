@@ -452,7 +452,7 @@ test('the Custom period opens in full above the card edge, applies a range and c
 })
 
 test('a reopened pane shows its last report at once while the server is slow, then the server\'s replaces it', async ({ page }) => {
-  // 2026-11-04, the user: "cache should cache for long tie until the real data come".
+  // The cached report stays on screen until the server's data arrives, however long that takes.
   await page.goto('about:blank')
   let hold = false
   const held: Array<() => void> = []

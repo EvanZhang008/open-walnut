@@ -1,13 +1,13 @@
 /**
  * How many hint blocks a session's model receives over 10 messages, for a worker, a lead and Main,
- * against a real server (2026-11-05, the user, of the reply-language block under every message of
- * his: "I said don't do this every round remove thies"). Half the messages are the user's own,
+ * against a real server (2026-11-05: the reply-language block was going out under every message
+ * of the user's, which is repetition to avoid). Half the messages are the user's own,
  * typed in the chat (composed by session:send's pipeline, queued as `ui`); half are Walnut notices
  * (`walnut-notify`, composed by the queue); the first is the task's start message, composed as the
  * session runner composes a new conversation's. A compaction lands before the 6th.
  *
  * The rule this pins: a hint goes out only when one of its registry triggers holds, and the reply
- * language is no hint at all since 2026-11-06 (the user: "just remove reply language"; it is a line
+ * language is no hint at all since 2026-11-06 (it is a line
  * of the system prompt now), so a set reply language puts no block on any of the 10 messages, for
  * every role. Would fail if any path sent it on a message again (the old `everyTurnRoles` and
  * `everyPersonTurn` rules carried it 10 times out of 10).

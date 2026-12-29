@@ -1,7 +1,7 @@
 /**
  * Where a thread lives, on a real server (src/core/org/thread-follow.ts). A thread is global and stays
- * where it lives (2026-12-22, the user: "this is a global thread ... you do not need to transfer
- * ownership"; it replaces the 2026-11-08 rule that a thread goes with its work):
+ * where it lives: work changing hands does not change the thread's owner (2026-12-22; this
+ * replaces the 2026-11-08 rule that a thread goes with its work):
  *
  *   1. the user moves the task from Marina VP's project to Walnut's: his thread about it stays on
  *      Marina VP's Threads, open, listing the task;

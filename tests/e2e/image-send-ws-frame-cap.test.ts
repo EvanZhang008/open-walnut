@@ -28,8 +28,8 @@
  *      path is a true substitute for REST callers that still send inline.
  *   4. A stale/bogus ref refuses the send with the reason and queues nothing: the
  *      composer keeps the words and the picture. It used to degrade to a plain text
- *      send, and the agent answered about a picture it never saw (2026-11-23, the
- *      user: messages, and what they carry, are never lost).
+ *      send, and the agent answered about a picture it never saw (2026-11-23). A send
+ *      that fails must not lose the message or its attachments.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs/promises';

@@ -1,7 +1,7 @@
 /**
  * A thread that sat too long with nothing from the node wakes the node, on a real server
- * (2026-11-07, the user: "one that has had no reply for this long, something must be wrong: the AI
- * should go and answer it, and if not, our system reminds"; src/core/org/thread-recheck.ts).
+ * (since 2026-11-07: a thread left that long without a reply is treated as a fault, so the node is
+ * told to answer it, and if it does not, the system shows it; src/core/org/thread-recheck.ts).
  * Each case has its own lead with a session; a pass is run by hand at a chosen time (the timer
  * only calls the same function). Covered: one note into the lead's session naming the overdue
  * threads, recorded on each thread before the send; no second note for the same stretch; the
@@ -170,8 +170,8 @@ describe('a thread with no reply for too long', () => {
 });
 
 describe('his message outdates a thread summary', () => {
-  // 2026-11-08, the user: "I already replied, but this thread is not updated at all"; "Walnut needs to
-  // make sure it doesn't happen". The Stop hook names a thread its reply has no line for (reply-card-stop.ts).
+  // On 2026-11-08 a thread kept its old summary after a reply was sent in it. The system has to prevent
+  // that itself: the Stop hook names a thread its reply has no line for (reply-card-stop.ts).
   const stopHook = async (lead: Lead) => {
     const res = await fetch(`${root}/api/v1/me/open?hook=stop&last_lines=On%20it.`, { headers: { 'x-walnut-caller-sid': lead.sid } })
     return ((await res.json()) as { stop: { reason?: string; threads?: string[] } | null }).stop

@@ -4,8 +4,7 @@
  *
  * The count is ONE app-wide setting (`ui.session_panels`, also in Settings, General and
  * the session kebab's Columns row); the Display menu is a third surface for it because
- * the task panel is where the user is when the strip needs more or fewer panels
- * (2026-09-23: "this should show the number of session panels we can adjust"). So the
+ * the task panel is where the user is when the strip needs more or fewer panels. So the
  * assertions are about the shared setting, not a local copy: the menu reads the current
  * value, a pick moves the strip at once and reaches config, the session kebab agrees
  * (both ways, the same "Auto (fits N)" words), and under Auto the row names the count Auto

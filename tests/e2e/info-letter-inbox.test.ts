@@ -1,7 +1,7 @@
 /**
- * An info letter enters the inbox only when it is a report the user asked for (2026-11-20, the user
- * on a plugin's "Chat app: 1 new (0 mentions, 1 DM)" letter: "why send me this";
- * src/core/human-inbox/info-letter-rule.ts), against a real server:
+ * An info letter enters the inbox only when it is a report the user asked for. On 2026-11-20 a
+ * plugin's "Chat app: 1 new (0 mentions, 1 DM)" letter landed there unrequested. The rule
+ * (src/core/human-inbox/info-letter-rule.ts), against a real server:
  *
  *   - a plugin's letter with no actions becomes a notice of the plugin, the call still succeeds,
  *     and the inbox list never shows it; a newer count replaces the last notice;

@@ -1,9 +1,9 @@
 /**
  * A budget for Walnut's own share of a send.
  *
- * 2026-11-09, the user: messages must send instantly, so Walnut's own share of a send
- * (everything between the person pressing Send and the line reaching the CLI's stdin)
- * must be near zero. Production logs that day (35 person sends): RPC received ->
+ * Walnut's own share of a send (everything between the person pressing Send and the
+ * line reaching the CLI's stdin) must add almost no delay, so that a send does not
+ * feel slow. Production logs of 2026-11-09 (35 person sends): RPC received ->
  * 'message enqueued' p50 12 ms, p90 27 ms; 'session send requested' -> 'message
  * delivered' p50 74 ms. This test pins that share so a new slow step on the path (an
  * awaited host read, a model call, a lock held across the network) fails here, named
