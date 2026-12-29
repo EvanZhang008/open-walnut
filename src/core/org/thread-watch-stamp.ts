@@ -54,8 +54,8 @@ export function stampWatchNews(before: ThreadsFile, after: ThreadsFile, at: stri
     const news = !his && !t.closed ? newOn(was, t) : null;
     if (!news && !(hasWatchNews(t) && waitsForHim(was, at) && !waitsForHim(t, at))) return t;
     changed = true;
-    // Lit already: from the first he has not seen.
-    const from = (hasWatchNews(t) && t.watched.newsFrom) || news?.from;
+    // Lit already: from the first he has not seen, whichever of them was filed first (a turn's words can be filed after later ones).
+    const from = [hasWatchNews(t) ? t.watched.newsFrom : undefined, news?.from].flatMap((x) => (x ? [x] : [])).sort()[0];
     // Its first news here: what stood on it before that is not new to him, whenever he took it to watch.
     const { newsFrom: _was, ...marks } = t.watched;
     return { ...t, watched: news ? { ...marks, newsAt: at, ...(from ? { newsFrom: from } : {}), seenAt: marks.seenAt ?? filedFrom(at) } : { ...t.watched, seenAt: at } };

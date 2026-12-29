@@ -106,6 +106,9 @@ describe('the red dot of a watched thread', () => {
     expect(newsSince(answered(8.8, 9))).toBe(at(8.8))
     expect(newsSince(answered(3, 9))).toBe(at(3))
     expect(newsHasWords(answered(3, 9))).toBe(true)
+    // Said before the words that lit it, filed after them (2026-12-29 review).
+    const first = write(g, id, { reply: 'Option 3.' }, NODE, 8.85)
+    expect(newsSince(thread(stampWatchNews(first, setAnswers(first, new Map([[msg, { text: 'Option 2.', at: at(8.8), filedAt: at(9) }]])).file, at(9)), id))).toBe(at(8.8))
     const line = write(g, id, { latest: 'Trying option 3' }, NODE, 9)
     expect(newsHasWords(thread(line, id)), 'its latest line alone').toBe(false)
     expect(newsSince(thread(write(line, id, { reply: 'Option 3.' }, NODE, 9.5), id)), 'then a message').toBe(at(9.5))
