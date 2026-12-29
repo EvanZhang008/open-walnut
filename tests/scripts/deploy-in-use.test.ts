@@ -46,10 +46,15 @@ describe('Walnut in use holds restarts apart', () => {
     }
     expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '125' })).toBe('3600 1 [someone works at this Mac, 2 min ago]')
     expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '600' })).toMatch(/^3600 1 /)
-    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '601' })).toBe('600 0 []')
-    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '601', WALNUT_DEPLOY_IN_USE_TEST: 'input in the phone app, 1 min ago' })).toBe('600 0 [input in the phone app, 1 min ago]')
-    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: 'nonsense' })).toBe('600 0 []')
-    expect(read({})).toBe('600 0 []')
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '601' })).toBe('1200 0 []')
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '601', WALNUT_DEPLOY_IN_USE_TEST: 'input in the phone app, 1 min ago' })).toBe('1200 0 [input in the phone app, 1 min ago]')
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: 'nonsense' })).toBe('1200 0 []')
+    expect(read({})).toBe('1200 0 []')
+    // The fix they wait for in a chat waits the least gap in use, not the hour, also below deploy-committed.sh, which reads the file before dev-prod.sh does.
+    expect(read({ WALNUT_DEPLOY_MAC_IDLE_TEST: '125', WALNUT_DEPLOY_ASKED: '1' })).toBe('1200 1 [someone works at this Mac, 2 min ago]')
+    expect(spawnSync('bash', ['-c', `source "${LIB}"; bash -c 'source "${LIB}"; echo $DQ_ASKED'`], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, WALNUT_DEPLOY_ASKED: '1' } }).stdout.trim()).toBe('1')
+    // The server a deploy starts never sees the mark.
+    expect(fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')).toMatch(/^unset WALNUT_DEPLOY_URGENT WALNUT_DEPLOY_TARGET WALNUT_DEPLOY_ASKED$/m)
   })
 
   it('a fix the user waits for in a chat is told apart from a security or data fix, which comes first', () => {
@@ -131,14 +136,14 @@ describe('Walnut in use holds restarts apart', () => {
     const base = git('rev-parse', 'HEAD')
     commit('fix(threads): a card')
     const plain = git('rev-parse', 'HEAD')
-    commit('fix(store): keep the rows', 'Deploy-Urgent: a data fix')
+    commit('fix(store): keep the rows', 'Deploy-Urgent: data: the rows are kept')
     const fix = git('rev-parse', 'HEAD')
     commit('fix(threads): another card', 'Refs: nothing urgent')
     const urgent = (from: string, to: string) => spawnSync('bash', ['-c', `source "${LIB}"; dq_urgent "$1" "$2"`, 'x', from, to], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: r, SERVE_ROOT: r },
     }).stdout.trim()
     expect(urgent(base, plain)).toBe('')
-    expect(urgent(base, 'HEAD')).toBe(`${git('rev-parse', '--short', fix)} a data fix`)
+    expect(urgent(base, 'HEAD')).toBe(`${git('rev-parse', '--short', fix)} data: the rows are kept`)
     expect(urgent(fix, 'HEAD')).toBe('')
     expect(urgent('', 'HEAD')).toBe('')
     // One message lets one deploy through: what production holds a commit for already goes with the batch.
@@ -150,8 +155,8 @@ describe('Walnut in use holds restarts apart', () => {
     commit('fix(menu): it opens', 'Deploy-Urgent: asked m-2')
     const second = git('rev-parse', 'HEAD')
     expect(urgent(asked, 'HEAD')).toBe(`${git('rev-parse', '--short', second)} asked m-2`)
-    commit('fix(store): keep the rows again', 'Deploy-Urgent: a data fix')
-    expect(urgent(second, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} a data fix`)
+    commit('fix(store): keep the rows again', 'Deploy-Urgent: data: the rows are kept')
+    expect(urgent(second, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} data: the rows are kept`)
     // Several trailers in one commit are each judged; one that names no message waits.
     const third = git('rev-parse', 'HEAD')
     commit('fix(a): two', 'Deploy-Urgent: asked m-2\nDeploy-Urgent: asked m-3')
@@ -160,14 +165,22 @@ describe('Walnut in use holds restarts apart', () => {
     commit('fix(b): again', 'Deploy-Urgent: asked m-3')
     commit('fix(c): none named', 'Deploy-Urgent: asked')
     expect(urgent(both, 'HEAD')).toBe('')
-    commit('fix(d): rows', 'Deploy-Urgent: asked m-2\nDeploy-Urgent: lost rows; and more')
-    expect(urgent(both, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} lost rows; and more`)
+    commit('fix(d): rows', 'Deploy-Urgent: asked m-2\nDeploy-Urgent: broken: no page opens; all of them')
+    expect(urgent(both, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} broken: no page opens; all of them`)
+    // A why of no named kind, or a kind with no why, goes with the batch (2026-12-28: "the page jumps" restarted it three times).
+    const last = git('rev-parse', 'HEAD')
+    commit('fix(page): it stays', 'Deploy-Urgent: the page jumps while someone reads')
+    commit('fix(page): and stays', 'Deploy-Urgent: security:')
+    commit('fix(page): as it is', 'Deploy-Urgent: urgent: the page jumps')
+    expect(urgent(last, 'HEAD')).toBe('')
+    commit('fix(door): it closes', 'Deploy-Urgent: security: a door stood open')
+    expect(urgent(last, 'HEAD')).toBe(`${git('rev-parse', '--short', 'HEAD')} security: a door stood open`)
   })
 
-  it('defaults: one restart per 10 minutes, 5 once nobody uses Walnut, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
+  it('defaults: one restart per 20 minutes while someone uses Walnut, 10 as a base, 5 once nobody does, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
     const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'deploy-in-use.sh'), 'utf8')
-    expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-600\}"$/m)
-    expect(src).toMatch(/\|\| DQ_USE_GAP=600$/m)
+    expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-1200\}"$/m)
+    expect(src).toMatch(/\|\| DQ_USE_GAP=1200$/m)
     expect(src).toMatch(/^DQ_USE_IDLE="\$\{WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_IDLE=600$/m)
     const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"; dq_gap_pick 1; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"; dq_gap_pick 0; dq_prebuild_fit; echo "$DQ_GAP $DQ_PREBUILD $DQ_BUSY_GAP"`], {
@@ -177,7 +190,7 @@ describe('Walnut in use holds restarts apart', () => {
     const [gap, idle, base, floor, max] = first!.split(' ').map(Number)
     // The shorter gap: a build begins once dev-prod.sh's cooldown is over, and a busy Mac still holds it 55 s.
     expect([away, back]).toEqual(['300 175 180', '600 475 180'])
-    expect([gap, idle, floor, max]).toEqual([600, 600, 0, 600])
+    expect([gap, idle, floor, max]).toEqual([1200, 600, 0, 2400])
     expect(gap).toBeGreaterThanOrEqual(base)
     // Right after the gap's hold and before the server is stopped, never on a forced deploy.
     const dp = fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')
@@ -375,11 +388,11 @@ describe('Walnut in use holds restarts apart', () => {
       it('an urgent commit that lands meanwhile ends the wait: the queue builds again with it; right before the switch the restart goes', async () => {
         const r0 = home(); const g = (...a: string[]) => execFileSync('git', ['-C', r0, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { encoding: 'utf8', env: gitChildEnv() }).trim()
         g('init', '-q', '-b', 'main'); g('commit', '-q', '--allow-empty', '-m', 'built'); const built = g('rev-parse', 'HEAD')
-        g('commit', '-q', '--allow-empty', '-m', 'fix(store): keep the rows', '-m', 'Deploy-Urgent: a data fix')
+        g('commit', '-q', '--allow-empty', '-m', 'fix(store): keep the rows', '-m', 'Deploy-Urgent: data: the rows are kept')
         const with_ = { ...env, WALNUT_DEPLOY_TARGET: built }
         const first = await waitQuiet(with_, reading('0 web'), undefined, `SERVE_ROOT="${r0}"; ${spent(600)}`)
         expect(first.code).toBe(76)
-        expect(first.err).toMatch(/^Deploy deferred: an urgent commit landed while the restart waited for a pause \(\w+ a data fix\)/m)
+        expect(first.err).toMatch(/^Deploy deferred: an urgent commit landed while the restart waited for a pause \(\w+ data: the rows are kept\)/m)
         expect(fs.existsSync(path.join(first.queue, 'holding'))).toBe(false)
         const again = await waitQuiet(with_, reading('0 web'), undefined, `SERVE_ROOT="${r0}"; ${spent(600, 'dq_wait_quiet 60')}`)
         expect(again.code).toBe(0)
@@ -533,7 +546,7 @@ describe('Walnut in use holds restarts apart', () => {
       expect(dp.match(/^  dq_wait_quiet$/gm)).toHaveLength(1)
       // The caller's default wait covers the pause's cap.
       expect(q).toMatch(/DQ_BUSY_GAP\) \+ DQ_MOVE_HOLD \+ \(\$\{DQ_QUIET_GAP:-0\} > \$\{DQ_QUIET_MAX:-0\} \?/)
-      expect(q).toMatch(/WALNUT_DEPLOY_TARGET="\$on_head" WALNUT_DEPLOY_URGENT="\$urgent_now" bash "\$DQ_SCRIPT"/)
+      expect(q).toMatch(/WALNUT_DEPLOY_TARGET="\$on_head" WALNUT_DEPLOY_URGENT="\$urgent_now" WALNUT_DEPLOY_ASKED="\$DQ_ASKED" bash "\$DQ_SCRIPT"/)
       expect(q).toMatch(/dq_hold_in_use\(\) \{ :; \}; dq_wait_quiet\(\) \{ :; \}/)
     })
   })

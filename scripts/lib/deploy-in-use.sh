@@ -6,32 +6,22 @@
 # a reconnect and a reload of everything while the new server warms up for a minute or two. So while
 # someone used Walnut (a click, a key or a scroll in the web console, the Mac app or the phone app) in
 # the last WALNUT_DEPLOY_IN_USE_IDLE_SECS (600), a deploy that restarts waits until
-# WALNUT_DEPLOY_IN_USE_GAP_SECS (3600; 1800 from 12-10 to 12-11, as an hour counted from the restart
-# alone, with a cap of two hours from the commit, held lands too long) after the last restart, or
-# DQ_USE_FLOOR after the oldest commit waiting, whichever is later (counted from the restart alone, a commit long after it restarted at once mid-work, 12-10
-# 20:01Z), and the commits that land meanwhile go
-# out together; once nobody has used it for that long, the base gap holds as before. A commit with a
-# `Deploy-Urgent: <why>` trailer (a security or data fix) skips this wait; the base gap and the other
-# holds still apply. A web-only change swaps with no restart and never waits for it.
-# Each commit waits for this at least DQ_USE_FLOOR from its own request (a quarter of the gap: a
-# pause of 10 minutes comes first or not) and at most DQ_USE_MAX (the gap), so a commit never waits
-# longer than it did before and restarts the launcher makes (a crash) never hold it for good.
-# 2026-12-11, Walnut VP after the user's "why wlanut is still slow?": a gap of 30 minutes that every
-# commit also waited from itself still restarted production twice an hour while he worked (9 of the 13
-# restarts from 17:15Z on 12-10 came with him at it, 35 restarts that day, each a reconnect and a reload
-# of every window); an hour, with the commit's own wait cut to 15 minutes and capped at an hour, halves
-# them and keeps a commit's wait as it was (an hour at most, about half an hour on average; the stop's
-# wait for a pause in the input, dq_wait_quiet below, adds up to 20 minutes more since 2026-12-17).
+# WALNUT_DEPLOY_IN_USE_GAP_SECS (1200 since 2026-12-29; 600 from 12-23, 3600 and 1800 before) after the
+# last restart, and the commits that land meanwhile go out together; once nobody has used it for that
+# long, the shorter gap holds (DQ_AWAY_GAP). It is the least time between two restarts while anyone uses
+# Walnut, what they wait for in a chat included; only a dq_urgent of a named kind is sooner. A web-only
+# change swaps with no restart and does not wait for it. A commit waits for this at least DQ_USE_FLOOR
+# from its own request (0) and, for the hour at the Mac below, at most DQ_USE_MAX.
 # Guard: tests/scripts/deploy-in-use.test.ts.
-# 600 since 2026-12-23, the gap of an idle Walnut, and no floor of a commit's own: see DQ_GAP.
-DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-600}"
-[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=600
+DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-1200}"
+[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=1200
 DQ_USE_GAP=$(( 10#$DQ_USE_GAP )) # base 10 whatever the leading zeros (0900 is no octal error)
 (( DQ_USE_GAP >= ${DQ_GAP:-0} )) || DQ_USE_GAP=${DQ_GAP:-0}
 DQ_USE_FLOOR="${WALNUT_DEPLOY_IN_USE_FLOOR_SECS:-0}"
 [[ "$DQ_USE_FLOOR" =~ ^[0-9]+$ ]] || DQ_USE_FLOOR=0
-DQ_USE_MAX="${WALNUT_DEPLOY_IN_USE_MAX_SECS:-$DQ_USE_GAP}"
-[[ "$DQ_USE_MAX" =~ ^[0-9]+$ ]] || DQ_USE_MAX=$DQ_USE_GAP
+# Caps the hour at the Mac only: the runner never lets it bring a restart inside DQ_USE_GAP_ANY.
+DQ_USE_MAX="${WALNUT_DEPLOY_IN_USE_MAX_SECS:-$(( DQ_USE_GAP * 2 ))}"
+[[ "$DQ_USE_MAX" =~ ^[0-9]+$ ]] || DQ_USE_MAX=$(( DQ_USE_GAP * 2 ))
 DQ_USE_FLOOR=$(( 10#$DQ_USE_FLOOR )); DQ_USE_MAX=$(( 10#$DQ_USE_MAX ))
 (( DQ_USE_FLOOR <= DQ_USE_MAX )) || DQ_USE_FLOOR=$DQ_USE_MAX
 DQ_USE_IDLE="${WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600}"
@@ -44,10 +34,13 @@ DQ_USE_SETTLE="${WALNUT_DEPLOY_IN_USE_SETTLE_SECS:-90}"
 # any app), everything that would go live waits and goes together: one deploy per WALNUT_DEPLOY_MAC_USE_GAP_SECS
 # (3600), a swap of the web app too, since its build costs that person the same. 2026-12-28: 45 starts of the
 # server in 10 hours, each with a build on that machine, made it lag under its user. Away for DQ_USE_IDLE: what waited goes at once, on the gaps above. Use from a phone or a
-# remote page alone keeps DQ_USE_GAP. A Deploy-Urgent commit waits for none of it.
+# remote page alone keeps DQ_USE_GAP, and so does a deploy that holds the fix they wait for in a chat
+# (DQ_ASKED=1: dq_asked), wherever they are. A Deploy-Urgent commit of a named kind waits for none of it.
 DQ_MAC_GAP="${WALNUT_DEPLOY_MAC_USE_GAP_SECS:-3600}"
 [[ "$DQ_MAC_GAP" =~ ^[0-9]+$ ]] && DQ_MAC_GAP=$(( 10#$DQ_MAC_GAP )) || DQ_MAC_GAP=3600
 DQ_USE_GAP_ANY=$DQ_USE_GAP; DQ_USE_MAX_ANY=$DQ_USE_MAX
+# Set by the runner each round, and handed to the deploy it starts (dev-prod.sh drops it before it starts the server).
+DQ_ASKED="${WALNUT_DEPLOY_ASKED:-0}"
 # Seconds since the last key or mouse move on this Mac, the system's own count (it asks for no permission and
 # reads no screen), else nothing. A test's own queue, data dir or reading never sees the machine's:
 # WALNUT_DEPLOY_MAC_IDLE_TEST stands in (seconds, or a file holding them).
@@ -67,7 +60,8 @@ dq_use_read() {
   DQ_USE_GAP=$DQ_USE_GAP_ANY; DQ_USE_MAX=$DQ_USE_MAX_ANY; DQ_USE_MAC=0
   if [[ -n "$idle" ]] && (( idle <= DQ_USE_IDLE && DQ_MAC_GAP > DQ_USE_GAP )); then
     # No cap from the commit's own request: the hour counts from the last deploy (a crash's start holds one gap at most).
-    DQ_USE_MAC=1; DQ_USE_GAP=$DQ_MAC_GAP; DQ_USE_MAX=$(( DQ_MAC_GAP * 2 ))
+    DQ_USE_MAC=1
+    [[ "$DQ_ASKED" == 1 ]] || { DQ_USE_GAP=$DQ_MAC_GAP; DQ_USE_MAX=$(( DQ_MAC_GAP * 2 )); }
     DQ_USE_NOW="someone works at this Mac, $(( idle / 60 )) min ago"
   else DQ_USE_NOW="$(dq_in_use)"; fi
 }
@@ -165,8 +159,8 @@ dq_in_use() {
 # deploy never wait. Production keeps serving the whole time. A wait that held sets DQ_QUIET_HELD=1, and
 # dev-prod.sh then reads its holds before it again (a move, a freeze, a full wake: the Mac may have
 # slept meanwhile). Right before the switch, dq_quiet_recheck reads the input once more and waits again
-# within what is left of the cap. It adds up to that cap to a commit's wait: no commit waits over DQ_USE_MAX plus
-# DQ_QUIET_MAX (an hour and 20 minutes) for its restart. Guard: tests/scripts/deploy-in-use.test.ts.
+# within what is left of the cap. It adds up to that cap to a commit's wait: see DQ_USE_MAX
+# for the longest wait before it. Guard: tests/scripts/deploy-in-use.test.ts.
 # 15, 180 and 35 since 2026-12-23 (120, 1200 and 90 before; five waits of 12-22 took 7 to 20 minutes): a
 # window reads as ending up to a minute after its last click, so 15 is about a minute of nobody there.
 DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-15}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=15; DQ_QUIET=$(( 10#$DQ_QUIET ))
@@ -329,8 +323,11 @@ dq_quiet_recheck() {
   dq_wait_quiet "$left"
 }
 
-# "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer, else nothing. One whose
-# why starts "asked" (the user waits for it in a chat) only when no other is there: it still waits for a pause.
+# "<short commit> <why>" of the first commit in $1..$2 with a Deploy-Urgent trailer of a named kind, else
+# nothing: "broken:" (production is), "data:" (the user's words or data are lost), "security:", each with its why, which
+# waits for nothing; or, when none of those is there, "asked <message id>" (the user waits for it in a chat), which
+# waits for DQ_USE_GAP while they use Walnut and for a pause in what they type. Any other why is no kind and goes with
+# the batch (2026-12-28: "the page jumps" restarted production three times under its user).
 # One message lets one deploy through: a commit asked by a message that production ($1) already holds a commit for
 # goes with the batch, as any follow-up does, and so does one that names no message (2026-12-28: six commits of one message restarted it six times).
 DQ_ASKED_BACK=600
@@ -342,12 +339,11 @@ dq_urgent() {
         split($i, w, " ")
         if (w[1] == "") continue
         if ($1 == "served") { if (w[1] == "asked") had[w[2]] = 1; continue }
-        if (w[1] != "asked") { print $1 " " $i; f = 1; exit }
-        if (w[2] != "" && !(w[2] in had) && !a) a = $1 " " $i
+        if (w[1] ~ /^(broken|data|security):$/ && w[2] != "") { print $1 " " $i; f = 1; exit }
+        if (w[1] == "asked" && w[2] != "" && !(w[2] in had) && !a) a = $1 " " $i
       } } END { if (!f && a) print a }' || true
 }
-# $1, as dq_urgent says it, is a fix the user waits for in a chat: it skips the gap, never a pause in what they
-# type, and a restart that lacks it does not hurry for it.
+# $1, as dq_urgent says it, is a fix the user waits for in a chat: a restart that lacks it does not hurry for it.
 dq_asked() { [[ "${1#* }" == asked || "${1#* }" == asked\ * ]]; }
 
 # Right before the stop (dev-prod.sh), for a build the runner began while nobody used Walnut

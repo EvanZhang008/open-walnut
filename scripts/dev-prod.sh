@@ -1848,7 +1848,7 @@ if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then
     if declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
   fi
 fi
-unset WALNUT_DEPLOY_URGENT WALNUT_DEPLOY_TARGET
+unset WALNUT_DEPLOY_URGENT WALNUT_DEPLOY_TARGET WALNUT_DEPLOY_ASKED
 step_took "waits for a pause in the input, a move and the load"
 
 # ── The checkout's dist is the new build BEFORE the stop ─────────────────────
