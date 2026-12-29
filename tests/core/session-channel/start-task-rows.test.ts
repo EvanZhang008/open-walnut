@@ -77,15 +77,15 @@ describe('withTaskRows (leader)', () => {
 })
 
 describe('hostNamesOf (leader)', () => {
-  it('a host is every name the leader\'s links know it by (the alias resolver), never the leader itself', async () => {
+  it('a host is every name the leader\'s own links prove to be it, never one a hello claims, never the leader itself', async () => {
     expect(await hostNamesOf('devbox')).toEqual(['devbox'])
-    setRevokedHostResolver({ machineOf: () => null, aliasesOf: (k) => (k === 'devbox' ? ['devbox-alias', '__local__', 'devbox'] : []) })
+    setRevokedHostResolver({ machineOf: () => 'one-copied-id', aliasesOf: (k) => (k === 'devbox' ? ['claims-the-same-id'] : []), sameDaemonNow: (k) => (k === 'devbox' ? ['devbox-alias', '__local__', 'devbox'] : []) })
     try {
       expect(await hostNamesOf('devbox')).toEqual(['devbox', 'devbox-alias'])
       expect(await hostNamesOf('other')).toEqual(['other'])
     } finally { setRevokedHostResolver(null) }
     // A resolver that throws names nothing more; the key itself still counts.
-    setRevokedHostResolver({ machineOf: () => null, aliasesOf: () => { throw new Error('link gone') } })
+    setRevokedHostResolver({ machineOf: () => null, aliasesOf: () => [], sameDaemonNow: () => { throw new Error('link gone') } })
     try { expect(await hostNamesOf('devbox')).toEqual(['devbox']) } finally { setRevokedHostResolver(null) }
   })
 })

@@ -400,8 +400,8 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
 
   it('a held task that runs on this host, and its held worker, work whole while the Mac sleeps: read, listed, changed, messaged', async () => {
     keepLogsOnFailure(() => c, `host-calls-${twin}`)
-    const make = async (title: string, extra: object = {}): Promise<string> => {
-      const r = await c.mac('POST', '/api/v1/tasks', { title, project: 'Vault', local: true, ...extra })
+    const make = async (title: string): Promise<string> => {
+      const r = await c.mac('POST', '/api/v1/tasks', { title, project: 'Vault', local: true })
       expect(r.status, JSON.stringify(r.json)).toBe(201)
       expect(r.json.task.sync_hold, title).toBeTruthy()
       return String(r.json.task.id)
@@ -414,7 +414,10 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
       return sid
     }
     const lead = await make('Platform lead held for the service')
-    const worker = await make('Platform worker held with it', { parent_task_id: lead })
+    const worker = await make('Platform worker held with it')
+    const put = await c.mac('PATCH', `/api/v1/tasks/${worker}`, { parent_task_id: lead })
+    expect(put.status, JSON.stringify(put.json)).toBe(200)
+    expect(put.json.task.parent_task_id, 'the worker is under its lead').toBe(lead)
     const elsewhere = await make('Held, and run nowhere')
     const leadSid = await start(lead, 'hello platform lead')
     const workerSid = await start(worker, 'hello platform worker')

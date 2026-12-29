@@ -110,11 +110,11 @@ function parentReader(tasks: ReadonlyArray<PrivacyTask>): (t: PrivacyTask) => Pr
 /**
  * The tasks kept: each held task and everything under it. A subtask restates its lead's work,
  * so it is kept with it whether or not it carries a hold of its own. A loop in the parent chain
- * ends the walk there. `verdict`: a task's own answer, before its parent's is asked (true: kept,
+ * ends the walk there, as `atLoop` says. `verdict`: a task's own answer, before its parent's is asked (true: kept,
  * false: not, null: as its parent).
  */
 function keptTasksOf(
-  tasks: ReadonlyArray<PrivacyTask>, parentOf: (t: PrivacyTask) => PrivacyTask | undefined, verdict: (t: PrivacyTask) => boolean | null,
+  tasks: ReadonlyArray<PrivacyTask>, parentOf: (t: PrivacyTask) => PrivacyTask | undefined, verdict: (t: PrivacyTask) => boolean | null, atLoop = false,
 ): Set<string> {
   const kept = new Set<string>()
   const memo = new Map<string, boolean>()
@@ -126,7 +126,7 @@ function keptTasksOf(
     while (cur) {
       const known = memo.get(cur.id)
       if (known !== undefined) { result = known; break }
-      if (seen.has(cur.id)) break
+      if (seen.has(cur.id)) { result = atLoop; break }
       seen.add(cur.id)
       path.push(cur.id)
       const own = verdict(cur)
@@ -148,25 +148,30 @@ function placesTask(s: PrivacySession): boolean {
 
 const sigOf = (tasks: Iterable<string>, sessions: Iterable<string>): string => sha12(`${[...tasks].sort().join('\n')}\n--\n${[...sessions].sort().join('\n')}`)
 
+type SessionPlace = { sid: string; host: string; places: boolean }
+
 /**
- * What one host leaves out of the kept set `all`: a held task goes to a host one of its own sessions
- * runs on. One no session of which runs anywhere yet (just created) goes where its parent lives. A
- * task with no hold of its own, kept for a held task above it, goes where it runs or that task does.
- * A session of such a task that runs elsewhere stays off (its title and folder are that machine's).
+ * What one host leaves out of the kept set `all`. A task goes to the host when a session of its own
+ * runs there (`lives`). Else it goes where its parent goes, but for a held one only while no session of
+ * it was ever on another machine, archived or not: its work is there, and following its parent would
+ * carry it off that machine. A session of a task that goes, run elsewhere, stays off (its title and
+ * folder are that machine's).
  */
 function keptOn(
   names: readonly string[], all: ReadonlySet<string>, keptTasks: ReadonlyArray<PrivacyTask>, parentOf: (t: PrivacyTask) => PrivacyTask | undefined,
-  sessionsOf: ReadonlyMap<string, ReadonlyArray<{ sid: string; host: string; places: boolean }>>, base: HostPrivacy,
+  sessionsOf: ReadonlyMap<string, ReadonlyArray<SessionPlace>>, base: HostPrivacy,
 ): HostPrivacy {
   const here = new Set(names.map(normalizeHostKey))
   const lives = (id: string): boolean => sessionsOf.get(id)?.some((s) => s.places && here.has(s.host)) === true
-  const placed = (id: string): boolean => sessionsOf.get(id)?.some((s) => s.places) === true
+  const elsewhere = (id: string): boolean => sessionsOf.get(id)?.some((s) => !here.has(s.host)) === true
   const tasks = keptTasksOf(keptTasks, parentOf, (t) => {
     if (lives(t.id)) return false
-    if (!keptFromHosts(t)) return all.has(t.id) ? null : false
-    const parent = placed(t.id) ? undefined : parentOf(t)
-    return !(parent && lives(parent.id))
-  })
+    // Above the kept tasks: one that does not run here gives its children no reason to come.
+    if (!all.has(t.id)) return true
+    if (keptFromHosts(t) && elsewhere(t.id)) return true
+    // As its parent; with none, a held task that runs nowhere is on no host.
+    return parentOf(t) ? null : true
+  }, true)
   const sessions = new Set<string>()
   for (const id of all) {
     const off = tasks.has(id)
@@ -181,27 +186,32 @@ export function hostPrivacyOf(tasks: ReadonlyArray<PrivacyTask>, sessions: Reado
   const parentOf = parentReader(tasks)
   const kept = keptTasksOf(tasks, parentOf, (t) => (keptFromHosts(t) ? true : null))
   const sids = new Set<string>()
+  // The kept tasks and the tasks right above them: a held one that runs nowhere goes where that parent runs.
+  const keptTasks = tasks.filter((t) => kept.has(t.id))
+  const above = new Set<string>()
+  for (const t of keptTasks) { const p = parentOf(t); if (p && !kept.has(p.id)) above.add(p.id) }
   // Whose session each is: a session a newer one detached places no task, and is its old task's still.
-  const sessionsOf = new Map<string, Array<{ sid: string; host: string; places: boolean }>>()
-  const add = (id: string, row: { sid: string; host: string; places: boolean }): void => {
+  const sessionsOf = new Map<string, SessionPlace[]>()
+  const add = (id: string, row: SessionPlace): void => {
     const list = sessionsOf.get(id)
     if (list) list.push(row)
     else sessionsOf.set(id, [row])
   }
-  const where: string[] = []
+  // What a host's part is worked out from beside the ids: who holds, who is above, where each session runs.
+  const where = keptTasks.map((t) => `${t.id}<${parentOf(t)?.id ?? ''}${keptFromHosts(t) ? '!' : ''}`)
   for (const s of sessions) {
     const own = kept.has(s.taskId)
     const legacy = s.legacyTaskId !== undefined && kept.has(s.legacyTaskId)
-    if (!own && !legacy) continue
+    const over = !own && above.has(s.taskId)
+    if (!own && !legacy && !over) continue
     const sid = s.claudeSessionId
     const row = { sid, host: normalizeHostKey(s.host), places: placesTask(s) }
-    sids.add(sid)
-    if (own) add(s.taskId, row)
+    if (own || legacy) sids.add(sid)
+    if (own || over) add(s.taskId, row)
     if (legacy && s.legacyTaskId !== s.taskId) add(s.legacyTaskId!, { ...row, places: false })
-    // A session that moved to another machine moves its task: every host's copy is worked out again.
-    where.push(`${sid}@${row.places ? row.host : ''}`)
+    // A session that moved to another machine, or was put away, moves its task: every host's copy is worked out again.
+    where.push(`${sid}@${row.host}${row.places ? '' : '-'}`)
   }
-  const keptTasks = tasks.filter((t) => kept.has(t.id))
   const base: HostPrivacy = { tasks: kept, sessions: sids, sig: sigOf(kept, where), derived: new Map() }
   const byHost = new Map<string, HostPrivacy>()
   return {
@@ -322,7 +332,8 @@ export function _resetHostPrivacyMemoForTesting(): void { privacyMemo = null; ro
 /** A task change is read for a new kept set this long after it (a burst is one read). */
 export const PRIVACY_WATCH_MS = 2_000
 const privacyListeners = new Set<() => void>()
-let privacyWatch: { timer: ReturnType<typeof setTimeout> | null; sig: string | null; name: string } | null = null
+interface PrivacyWatch { timer: ReturnType<typeof setTimeout> | null; sig: string | null; name: string; offSessions?: () => void }
+let privacyWatch: PrivacyWatch | null = null
 
 /**
  * `fn` runs when the kept set changes (a task made local or created Local, a hold cleared, a
@@ -333,7 +344,7 @@ let privacyWatch: { timer: ReturnType<typeof setTimeout> | null; sig: string | n
 export function onHostPrivacyChange(fn: () => void, read: () => Promise<HostPrivacy> = () => hostPrivacyNow()): () => void {
   privacyListeners.add(fn)
   if (!privacyWatch) {
-    const w = { timer: null as ReturnType<typeof setTimeout> | null, sig: null as string | null, name: `host-privacy-${Math.random().toString(36).slice(2, 10)}` }
+    const w: PrivacyWatch = { timer: null, sig: null, name: `host-privacy-${Math.random().toString(36).slice(2, 10)}` }
     privacyWatch = w
     const check = async (): Promise<void> => {
       const sig = (await read()).sig
@@ -341,15 +352,18 @@ export function onHostPrivacyChange(fn: () => void, read: () => Promise<HostPriv
       w.sig = sig
       if (changed && privacyWatch === w) for (const l of [...privacyListeners]) { try { l() } catch { /* a listener's own failure */ } }
     }
+    const later = (): void => {
+      if (w.timer || privacyWatch !== w) return
+      w.timer = setTimeout(() => { w.timer = null; void check().catch(() => {}) }, PRIVACY_WATCH_MS)
+      w.timer.unref?.()
+    }
     void check().catch(() => {})
     void import('../event-bus.js').then(({ bus }) => {
       if (privacyWatch !== w) return
-      bus.subscribe(w.name, (event) => {
-        if (!event.name.startsWith('task:') || w.timer) return
-        w.timer = setTimeout(() => { w.timer = null; void check().catch(() => {}) }, PRIVACY_WATCH_MS)
-        w.timer.unref?.()
-      }, { global: true, interest: ['task:'] })
+      bus.subscribe(w.name, (event) => { if (event.name.startsWith('task:')) later() }, { global: true, interest: ['task:'] })
     }).catch(() => {})
+    // A session that moved machine or was archived changes no task, and moves one all the same.
+    void import('../session-tracker.js').then(({ onSessionStoreWrite }) => { if (privacyWatch === w) w.offSessions = onSessionStoreWrite(later) }).catch(() => {})
   }
   return () => {
     privacyListeners.delete(fn)
@@ -357,6 +371,7 @@ export function onHostPrivacyChange(fn: () => void, read: () => Promise<HostPriv
     const w = privacyWatch
     privacyWatch = null
     if (w.timer) clearTimeout(w.timer)
+    w.offSessions?.()
     void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(w.name)).catch(() => {})
   }
 }

@@ -97,6 +97,34 @@ describe('which tasks a host never holds', () => {
       expect([...at(p, 'devbox').tasks].sort()).toEqual(['alone', 'marked'])
     })
 
+    it('one whose sessions were all on the Mac stays there with them archived, under a lead that runs here', () => {
+      for (const over of [{ archived: true }, { provider: 'embedded' as const }, { provider: 'sdk' as const }]) {
+        const p = hostPrivacyOf(
+          [{ id: 'lead', sync_hold: HOLD }, { id: 'appraisal', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'under', parent_task_id: 'appraisal', sync_hold: HOLD }],
+          [on('s-l', 'lead', 'devbox'), on('s-a', 'appraisal', '__local__', over)],
+        )
+        expect([...at(p, 'devbox').tasks].sort(), JSON.stringify(over)).toEqual(['appraisal', 'under'])
+      }
+      const detached = hostPrivacyOf([{ id: 'lead', sync_hold: HOLD }, { id: 'old', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'open' }], [on('s-l', 'lead', 'devbox'), on('s', 'open', '__local__', { legacyTaskId: 'old' })])
+      expect([...at(detached, 'devbox').tasks]).toEqual(['old'])
+    })
+
+    it('one that runs nowhere goes with a parent of no hold that runs here, and so do the ones below it', () => {
+      const tasks = [{ id: 'open' }, { id: 'a', parent_task_id: 'open', sync_hold: HOLD }, { id: 'b', parent_task_id: 'a', sync_hold: HOLD }]
+      expect([...at(hostPrivacyOf(tasks, [on('s-o', 'open', 'devbox')]), 'devbox').tasks]).toEqual([])
+      expect([...at(hostPrivacyOf(tasks, [on('s-o', 'open', '__local__')]), 'devbox').tasks].sort()).toEqual(['a', 'b'])
+      // A loop in the parents names no place: no host takes them.
+      const loop = [{ id: 'x', parent_task_id: 'y', sync_hold: HOLD }, { id: 'y', parent_task_id: 'x', sync_hold: HOLD }]
+      expect([...at(hostPrivacyOf(loop, []), 'devbox').tasks].sort()).toEqual(['x', 'y'])
+    })
+
+    it('the signature moves with everything a host\'s part is worked out from: a hold, a parent, a session put away', () => {
+      const lead = { id: 'lead', sync_hold: HOLD }
+      const sig = (child: object, mac: object = {}) => hostPrivacyOf([lead, { id: 'mac-lead', sync_hold: HOLD }, { id: 'c', ...child }], [on('s-l', 'lead', 'devbox'), on('s-c', 'c', '__local__', mac)]).sig
+      const sigs = [sig({ parent_task_id: 'lead' }), sig({ parent_task_id: 'lead', sync_hold: HOLD }), sig({ parent_task_id: 'mac-lead' }), sig({ parent_task_id: 'lead' }, { archived: true })]
+      expect(new Set(sigs).size).toBe(sigs.length)
+    })
+
     it('its session on another machine stays that machine\'s; an archived one, a detached one or one of no CLI places nothing', () => {
       const p = hostPrivacyOf([{ id: 'kept', sync_hold: HOLD }], [on('s-here', 'kept', 'devbox'), on('s-mac', 'kept')])
       expect([[...at(p, 'devbox').tasks], [...at(p, 'devbox').sessions]]).toEqual([[], ['s-mac']])
@@ -153,6 +181,20 @@ describe('which tasks a host never holds', () => {
     } finally {
       stop()
     }
+  }, 15_000)
+
+  it('a session written with no task change is heard too: one that moved machine moves its task', async () => {
+    let kept: string[] = []
+    let reads = 0
+    let fired = 0
+    const stop = onHostPrivacyChange(() => { fired++ }, async () => { reads++; return privacy(kept) })
+    try {
+      await vi.waitFor(() => expect(reads).toBe(1))
+      const { createSessionRecord } = await import('../../../src/core/session-tracker.js')
+      kept = ['kept']
+      let n = 0
+      await vi.waitFor(async () => { await createSessionRecord(`00000000-0000-4000-8000-00000000000${n++}`, '', 'Work', '/srv/work'); expect(fired).toBe(1) }, { timeout: 10_000, interval: 1_000 })
+    } finally { stop() }
   }, 15_000)
 
   it('a ref names a kept task, a kept session, or a row of another kind left out this round', () => {

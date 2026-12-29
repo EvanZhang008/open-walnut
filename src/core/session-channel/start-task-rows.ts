@@ -73,10 +73,14 @@ export function rowsForHost(rows: readonly SessionRecord[], p: HostPrivacy): Ses
   return rows.filter((r) => ![r.taskId, r.legacyTaskId].some((id) => !!id && p.tasks.has(id)) && !p.sessions.has(r.claudeSessionId))
 }
 
-/** Every name the leader reaches `hostKey`'s machine by: the key and its aliases (revoked-hosts.ts hostAliasesNow). */
+/**
+ * Every name whose rows `hostKey`'s machine may be given: the key, and the names this leader's own
+ * links prove to reach the same live daemon now (revoked-hosts.ts sameDaemonKeysNow). A machine id a
+ * hello claims is no proof here: two boxes with one copied id would take each other's tasks.
+ */
 export async function hostNamesOf(hostKey: string): Promise<string[]> {
-  const [{ hostAliasesNow }, { normalizeHostKey }] = await Promise.all([import('./revoked-hosts.js'), import('../host-key.js')])
-  return [...new Set([hostKey, ...hostAliasesNow(hostKey).aliases].map(normalizeHostKey))]
+  const [{ sameDaemonKeysNow }, { normalizeHostKey }] = await Promise.all([import('./revoked-hosts.js'), import('../host-key.js')])
+  return [...new Set([hostKey, ...sameDaemonKeysNow(hostKey)].map(normalizeHostKey).filter((k) => k !== '__local__' || normalizeHostKey(hostKey) === '__local__'))]
 }
 
 /** The leader's rows of `taskId` that `hostKey` may hold, projected as the sessions copy sends them, newest first. */
