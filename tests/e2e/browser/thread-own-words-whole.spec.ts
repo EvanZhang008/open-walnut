@@ -21,7 +21,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_time_view', 'threads_choice_reads_box', 'threads_request_response', 'threads_answer_before_ask', 'threads_ack_clear', 'threads_organize', 'threads_ack_every_card', 'threads_sweep']
-const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_ack_stays', 'threads_reply_said', 'threads_request_response', 'threads_choice_reads_box', 'threads_answer_before_ask'].map((k) => [k, true]))
+const SERVER_ON = Object.fromEntries(['threads_kept_by_walnut', 'threads_card_stream', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_ack_stays', 'threads_reply_said', 'threads_request_response', 'threads_choice_reads_box', 'threads_answer_before_ask', 'letters_as_threads'].map((k) => [k, true]))
 const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SIZES = [[1568, 995], [390, 844]] as const
 const VIEWS = ['list', 'time', 'conversation'] as const
@@ -219,5 +219,117 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await anew('5-replied', false)
     await together('decide', LINES('Van'), '5-replied', false)
     await together('post', [POST], '5-replied', false)
+  })
+})
+
+/**
+ * What he answered a decision with stands where he gave it, in both looks (2026-12-29, a check on made-up cards): his words to a
+ * decision letter left the card as he sent them, his pick lay under the word beside it at 390, and on the lighter card a number
+ * took him back to a card he had answered and changed the answer.
+ */
+for (const [s, [w, h]] of SIZES.entries()) for (const light of [false, true]) test(`his answers stand where he gave them: ${light ? 'the lighter card' : 'the card'}, ${w}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const { walnutHome } = await discoverBrowserFixture(PORT), as = `${w}-${light ? 'light' : 'card'}`, project = `Vans ${as} ${STAMP}`
+  const [plum, pear] = [`th-0000d5${s}${light ? 1 : 0}10`, `th-0000d5${s}${light ? 1 : 0}20`]
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Order the plants', project, source: 'local' })).task.id)
+  const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+  made.push(task)
+  /** A decision, and beside it an answer he has not read; `waits`: words of his in the decision's Request that nobody answered. */
+  const both = (id: string, min: number, waits = false) => {
+    const t = threadOf(id, 'short') as unknown as { messages: object[] }, words = 'The gate is wide enough for it.'
+    return { ...t, updatedAt: at(min), messages: [{ id: `tm-${id.slice(3)}5`, at: at(25), text: 'Is the gate wide enough?', asks: 'Is the gate wide enough?', via: 'chat', readsNothing: true, req: 1, round: 'A', replies: [{ name: 'A1', id: `rp-${id.slice(3)}5`, at: at(24), filedAt: at(24), placed: true, kind: 'answer', from: 'answer', text: words }] }, ...t.messages.map((m) => ({ ...m, req: 2, round: 'B' })), ...(waits ? [{ id: `tm-${id.slice(3)}7`, at: at(8), text: 'And the pots?', via: 'chat', readsNothing: true, req: 2, round: 'B', sameAs: `tm-${id.slice(3)}1` }] : [])] }
+  }
+  writeLeadThreads(walnutHome, task, [both(plum, 7, true), both(pear, 10)])
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const res = await request.post('/api/v1/human-inbox', { headers: { 'x-walnut-caller-sid': sid }, data: { subject: `Who loads the van? ${STAMP}`, type: 'action_required', markdown: 'Two of us are free.', actions: [{ id: 'us', label: 'We do' }, { id: 'them', label: 'The porter does' }], user_kind: 'user_own', user_kind_why: 'He asked to decide it' } })
+  expect(res.ok(), await res.text()).toBe(true)
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [...PAGE_ON, 'letters_as_threads', ...(light ? ['threads_light_card'] : [])], light ? [] : ['threads_light_card'])
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  const card = (id: string) => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  const letter = pane.locator('[data-testid="org-thread"]').filter({ hasText: 'Who loads the van?' })
+  await expect(card(plum)).toBeVisible({ timeout: 60_000 })
+  await expect(letter.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 60_000 })
+
+  await test.step('his own words to a letter', async () => {
+    const field = letter.locator('[data-decision-box] textarea'), box = letter.locator('[data-decision-box]')
+    await field.scrollIntoViewIfNeeded()
+    await field.click()
+    await page.keyboard.insertText(SHORT)
+    await framesDrawn(page, 10)
+    await shot(page, `${as}-letter-1-typed`)
+    const tall = Math.round((await box.boundingBox())!.height)
+    await page.keyboard.press('Enter')
+    for (const when of ['sent', 'taken'] as const) {
+      await framesDrawn(page, when === 'sent' ? 10 : 200)
+      await shot(page, `${as}-letter-2-${when}`)
+      expect.soft(await readable(letter.first(), [SHORT]), `${when}: he reads his words`).toBe(1)
+      await expect.soft(letter.first().getByText(SHORT), `${when}: once`).toHaveCount(1)
+      expect.soft(Math.abs(Math.round((await box.boundingBox())!.height) - tall), `${when}: the decision is as tall as it was`).toBeLessThanOrEqual(1)
+    }
+  })
+
+  await test.step('his pick, with an answer beside it he has not read', async () => {
+    const box = card(plum).locator('[data-decision-box]')
+    await box.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 10)
+    await shot(page, `${as}-pick-1-before`)
+    await box.getByRole('button', { name: 'On Monday', exact: true }).click()
+    await framesDrawn(page, 120)
+    await box.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 10)
+    await shot(page, `${as}-pick-2-picked`)
+    // Every word and key of its last row is by itself, and whole inside the grey.
+    const last = await box.locator('.org-thread-entry-meta').evaluate((row) => {
+      const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT), at: { text: string; l: number; r: number; t: number; b: number }[] = []
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const el = n.parentElement!, r = document.createRange()
+        r.selectNodeContents(n)
+        const x = r.getBoundingClientRect(), cut = el.closest('.thread-ack-stay-said, .thread-ack-stay-label')?.getBoundingClientRect()
+        if (n.textContent!.trim() && x.width > 2 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).opacity !== '0' && !el.closest('[data-r1]')) at.push({ text: n.textContent!.trim(), l: x.left, r: Math.min(x.right, cut?.right ?? x.right), t: x.top, b: x.bottom })
+      }
+      return at.flatMap((a, i) => at.slice(i + 1).filter((b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 2).map((b) => `${a.text} on ${b.text}`))
+    })
+    expect.soft(last, 'nothing in its last row lies on anything else').toEqual([])
+    const grey = await box.evaluate((el) => { const b = el.getBoundingClientRect(), row = el.querySelector('.org-thread-entry-meta')!.getBoundingClientRect(); return { box: [b.left, b.right, b.bottom], row: [row.left, row.right, row.bottom], keys: [...el.querySelectorAll('.org-thread-box-end button')].map((k) => k.getBoundingClientRect().bottom) } })
+    if (!light) {
+      expect.soft(Math.abs(grey.row[0]! - grey.box[0]!) + Math.abs(grey.row[1]! - grey.box[1]!), `one width from its top to its foot: ${JSON.stringify(grey)}`).toBeLessThanOrEqual(2)
+      for (const k of grey.keys) expect.soft(k, `its keys are inside it: ${JSON.stringify(grey)}`).toBeLessThanOrEqual(grey.box[2]! + 1)
+    }
+  })
+  if (!light) return
+
+  await test.step('the numbers act on the card that waits, never on the one he answered', async () => {
+    const picks = async () => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.filter((t) => [plum, pear].includes(t.id)).map((t) => [t.id === plum ? 'plum' : 'pear', ...t.messages.map((m) => m.text).filter((x) => /^On /.test(x))])
+    await expect.poll(async () => (await picks()).find((x) => x[0] === 'plum')).toEqual(['plum', 'On Monday'])
+    await pane.getByTestId('thread-sweep-decide').click()
+    await expect(card(pear)).toHaveAttribute('data-sweep-keys', 'armed', { timeout: 15_000 })
+    await shot(page, `${as}-keys-1-second`)
+    await page.keyboard.press('2')
+    await expect.poll(async () => (await picks()).find((x) => x[0] === 'pear')).toEqual(['pear', 'On Friday'])
+    await framesDrawn(page, 120)
+    await shot(page, `${as}-keys-2-pressed`)
+    await page.keyboard.press('2')
+    await framesDrawn(page, 120)
+    expect((await picks()).find((x) => x[0] === 'plum'), 'his first answer is as he gave it').toEqual(['plum', 'On Monday'])
+    await expect(card(plum).locator('[data-decision-box][data-light-here]'), 'the mark is not on it').toHaveCount(0)
+  })
+  await test.step('words to the whole thread, and under the decision, say that nobody replied', async () => {
+    await card(pear).getByTestId('org-thread-reply-key').click()
+    await page.keyboard.insertText('And who brings the ramp?')
+    await page.keyboard.press('Enter')
+    await framesDrawn(page, 30)
+    await shot(page, `${as}-thread-reply`)
+    await expect.soft(card(pear).locator('.light-foot-sent')).toContainText(/no reply yet.*And who brings the ramp\?/)
+    await card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply"]').click()
+    await page.keyboard.insertText('Can it come before noon?')
+    await page.keyboard.press('Enter')
+    await framesDrawn(page, 30)
+    await shot(page, `${as}-decision-reply`)
+    await expect.soft(card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply-sent"]')).toContainText(/no reply yet.*Can it come before noon\?/)
   })
 })
