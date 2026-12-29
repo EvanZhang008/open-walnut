@@ -136,6 +136,24 @@ describe('task_list lean row', () => {
     expect(row.execution).toEqual({ state: 'stopped' })
   })
 
+  // 2026-12-29: an agent asked for ["id","title","execution"], as task_get takes them, and was refused twice.
+  it('fields named answers the id and those alone, from the lean row where it has them', async () => {
+    const asked: string[] = []
+    const run = async (fields: unknown) => await getOp('task_list')!.handler!({ fields, scope: 'all' }, async (_m, path) => {
+      asked.push(new URL(String(path), 'http://x').searchParams.get('fields') ?? '')
+      return { tasks: [FAT_ROW], total: 1 }
+    }) as { tasks: Record<string, unknown>[]; hint?: string }
+    const lean = await run(['title', 'execution', 'due_date'])
+    expect(lean.tasks).toEqual([{ id: FAT_ROW.id, title: FAT_ROW.title, execution: { state: 'stopped' } }])
+    // due_date is a field of a row, only unset here: nothing to say.
+    expect(lean.hint).toBeUndefined()
+    // The text form reads the same; a field only the whole task has asks the route for it.
+    expect((await run('title, source')).tasks).toEqual([{ id: FAT_ROW.id, title: FAT_ROW.title, source: 'local' }])
+    expect((await run(['no_such_field'])).hint).toContain('No task here has "no_such_field"')
+    expect((await run(['full'])).tasks[0]).toHaveProperty('has_note', true)
+    expect(asked).toEqual(['list', 'full', 'full', 'full'])
+  })
+
   it('leaves a non-object row alone instead of projecting garbage', async () => {
     // An unexpected 200 body must reach the caller as-is, not as an empty row
     // that reads like a real task with every field missing.

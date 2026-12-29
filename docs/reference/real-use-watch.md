@@ -64,7 +64,8 @@ Hourly rows are kept 30 days, problem events 14 days (at most 5,000), with no se
 
 `health-monitor/usage-alarms.ts` adds rows to Walnut Health: answers cut, tool errors (fewer for
 a watched tool), bad arguments as a share of the calls sessions made (its note names the session most of them came from, or
-says how many share them: `usage-watch/wrong-callers.ts`), slow reads, server errors per request, and
+says how many share them: `usage-watch/wrong-callers.ts`; one session counts for at most 3, so one
+agent's loop does not ring: `usage-watch/wrong-calls.ts`), slow reads, server errors per request, and
 page failures. Their action is `route` (`usage-watch/route.ts`): the armed watch whose ship is the
 latest owns the target; a complete owner's project lead hears it instead (an automated note never
 reopens a task), the Walnut project's when that project has none; with no watch, the Walnut project's lead; with no lead, the fix-task way. A

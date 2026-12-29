@@ -11,6 +11,7 @@
 import { count } from '../observability/metrics.js'
 import { reportGauge } from '../health-monitor/gauges.js'
 import { answerCapOf } from './answer-cap.js'
+import { BAD_ARGS_CODE, BAD_ARGS_CODES, NO_SESSION_SID, wrongCallsCounted } from './wrong-calls.js'
 import { OWN_FAULT_CLASSES, addCall, emptyAgg, heldMax, mergeAgg, sessionCalls, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
 import type { BudgetReport } from './client-budgets.js'
 import { addClientFailures, addEvents, addHours, addPageUses, addSlept, addToolErrors, clientFailureKnown, markAlive, pruneStore, readHours, readToolErrors, type ToolErrorRow, type UsageEvent } from './store.js'
@@ -203,16 +204,7 @@ export function recordToolError(row: Omit<ToolErrorRow, 'at'> & { at?: number },
  */
 export type ToolErrorVia = 'hook' | 'client' | 'gateway'
 
-/**
- * The codes of a call refused for its arguments, as each source names it: the gateway and an MCP
- * result say `bad_args` (normalize.ts toolErrorCode), the CLI's failure JSON `invalid_arguments`.
- * The gateway tells every such call, the hook only the one its agent read: told once.
- */
-export const BAD_ARGS_CODE = 'bad_args'
-export const BAD_ARGS_CODES: ReadonlySet<string> = new Set([BAD_ARGS_CODE, 'invalid_arguments', 'invalid_args'])
-
-/** The session a call is kept under when no session made it (a bare `walnut`, a script). */
-export const NO_SESSION_SID = 'no-session'
+export { BAD_ARGS_CODE, BAD_ARGS_CODES, NO_SESSION_SID }
 
 /**
  * Calls the gateway refused for their arguments, kept so the session hook reading the same refusal
@@ -532,7 +524,10 @@ export function badArgShareSince(now = Date.now()): number {
   return hourOf(lastBadArgs || now) - 23 * HOUR_MS
 }
 
-/** Bad-argument share per op of the calls sessions made (agg.ts sessionCalls) over the last 24 hours, for ops with 10 or more: a gauge the bad-args alarm reads. */
+/** Fewer wrong calls than this in 24 hours, one session's loop not counted in full (wrong-calls.ts), make no share. */
+const BAD_ARGS_LEAST = 10
+
+/** Bad-argument share per op of the calls sessions made (agg.ts sessionCalls) over the last 24 hours, for ops with BAD_ARGS_LEAST or more: a gauge the bad-args alarm reads. */
 const badArgGauges = new Set<string>()
 function reportBadArgShares(now: number): void {
   const since = badArgShareSince(now)
@@ -546,9 +541,11 @@ function reportBadArgShares(now: number): void {
   }
   const now24 = new Set<string>()
   for (const [op, p] of per) {
-    if (p.bad < 10 || !p.calls) continue
+    if (p.bad < BAD_ARGS_LEAST) continue
+    const { calls, bad } = wrongCallsCounted(op, since, p)
+    if (bad < BAD_ARGS_LEAST) continue
     const key = `usage.op.bad_args_pct{op=${labelValue(op)}}`
-    reportGauge(key, Math.round((p.bad / p.calls) * 1000) / 10)
+    reportGauge(key, Math.round((bad / calls) * 1000) / 10)
     now24.add(key)
   }
   for (const key of badArgGauges) if (!now24.has(key)) reportGauge(key, null)

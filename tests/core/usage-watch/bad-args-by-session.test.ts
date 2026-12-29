@@ -157,7 +157,7 @@ describe('how agents use a tool is read from the calls sessions made', () => {
   })
 
   it('agents that do call it wrong still ring, at their own share, and the note names their codes alone', async () => {
-    calls(12, { ...REFUSED, code: 'missing_title' }, agent)
+    for (const sid of [SID, 'b', 'c', 'd']) calls(3, { ...REFUSED, code: 'missing_title' }, { ...agent, sid })
     calls(8, { ok: true, result: { id: 'th-1' } }, agent)
     calls(200, { ok: true, result: { id: 'th-1' } }, { host: 'clouddev' })
     calls(30, REFUSED, { host: 'clouddev' })
@@ -168,6 +168,23 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     const line = alarmLine({ def: ALARM, inst: { id: 'usage.bad_args{x}', defId: 'usage.bad_args', value: 60 } as never }, { kind: 'op', name: 'thread_create' })
     expect(line).toContain('missing_title')
     expect(line).not.toContain('bad_input')
+  })
+
+  // Fourteen days of real alarms, by their shapes (usage-watch/wrong-calls.ts): only the tool that led
+  // twelve sessions wrong was a fault of the tool; the others were one session's loop each.
+  it('one session\'s loop never rings, however long; several sessions\' mistakes do', async () => {
+    const wrongBy = (...n: number[]) => n.forEach((times, i) => calls(times, { ...REFUSED, code: 'missing_title' }, { ...agent, sid: `session-${i}` }))
+    const right = (n: number) => calls(n, { ok: true, result: { id: 'th-1' } }, agent)
+    const share = async () => { await settle(); return shareOf('thread_create') }
+    wrongBy(9, 1); right(40)
+    expect(await share()).toBeNull()
+    _resetUsageRecorderForTesting(true)
+    wrongBy(80, 2, 1)
+    expect(await share()).toBeNull()
+    _resetUsageRecorderForTesting(true)
+    // Enough other sessions with it (3, 3, 1, 2 and 2 count): they ring at the share the loop's three calls leave.
+    wrongBy(0, 0, 0, 2, 2)
+    expect(await share()).toBe(Math.round((11 / 51) * 1000) / 10)
   })
 
   // 2026-12-27, 03:05 UTC: task_list rang as "Agents often call a tool wrong", and 14 of its 15 wrong
@@ -255,7 +272,7 @@ describe('how agents use a tool is read from the calls sessions made', () => {
   })
 
   it('a session through the gateway is an agent', async () => {
-    for (let i = 0; i < 12; i++) await badCall(SID, 'clouddev')
+    for (let i = 0; i < 12; i++) await badCall(`${SID.slice(0, -1)}${i % 4}`, 'clouddev')
     await settle()
     expect(shareOf('skill_read')).toBe(100)
     expect((await report('op:skill_read')).rows[0]).not.toHaveProperty('no_session')

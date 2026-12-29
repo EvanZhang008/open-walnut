@@ -267,7 +267,8 @@ describe('a list where the op takes one comma-separated string', () => {
   })
 
   it('task_list phases too', () => {
-    expect(refusal(op('task_list'), { phases: ['TODO', 'IN_PROGRESS'] })).toContain('e.g. "TODO,IN_PROGRESS", not a list')
+    const r = parseOpArgs(op('task_list'), { phases: ['TODO', 'IN_PROGRESS'] })
+    expect(r.ok && r.args.phases).toBe('TODO,IN_PROGRESS')
   })
 
   it('no example for a string field that is no comma list, a list of objects, or an empty list', () => {
@@ -588,8 +589,7 @@ describe('a value of the wrong kind names what its key takes', () => {
   it('an object key given a string, and a choice given a list, get the key\'s own description', () => {
     expect(refusal(op('host_exec'), { host: 'devbox', command: 'git log', wait_for: 'exit' }))
       .toMatch(/wait_for: Invalid input: expected object, received string; wait_for is: Return as soon as one holds/)
-    expect(refusal(op('task_list'), { scope: 'all', fields: ['id', 'title', 'phase'] }))
-      .toContain('; fields is: list = slim rows (default); full = every field')
+    expect(refusal(op('task_list'), { scope: 'all', sort: ['updated_desc'] })).toContain('; sort is: Result order')
   })
 
   it('a choice given a wrong word keeps zod\'s list of options alone; a key left out is told it is required, as before', () => {
@@ -600,7 +600,9 @@ describe('a value of the wrong kind names what its key takes', () => {
   })
 
   it('a list where one comma-separated string goes keeps its own spelled-out line', () => {
-    const msg = refusal(op('task_list'), { ids: ['mw72orri-8a87'] })
+    // Walnut's own comma keys take a list too (value-list.ts); a plugin's string key may not.
+    const plugin = { name: 'acme_rows', title: 'Rows', description: 'Rows by id.', input: { ids: z.string().describe('Comma list of row ids') }, tags: { readonly: true, remote: 'allow' } } as unknown as WalnutOp
+    const msg = refusal(plugin, { ids: ['mw72orri-8a87'] })
     expect(msg).toContain('ids takes one comma-separated string')
     expect(msg).not.toContain('ids is:')
   })

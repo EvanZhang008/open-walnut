@@ -73,4 +73,36 @@ describe('a comma list of set words', () => {
       for (const w of words) expect(said, JSON.stringify(query)).toContain(w)
     }
   })
+
+  // 2026-12-29: `phases: ["TODO"]` was refused while most tools take a list, and `phase` named no key.
+  it('takes a list as well as the text, and its singular name, on every op that has one', () => {
+    const keys: string[] = []
+    const bad: string[] = []
+    for (const op of listOps({ includeDeprecated: true })) {
+      const props = (opInputJsonSchema(op) as { properties?: Record<string, { description?: string }> })?.properties ?? {}
+      for (const [key, prop] of Object.entries(props)) {
+        const desc = prop.description ?? ''
+        if (!/comma[- ](?:separated )?list/i.test(desc) || /^(?!.*comma list of).*\bin a comma list\b/i.test(desc)) continue
+        keys.push(`${op.name}.${key}`)
+        const words = listedWords(desc)
+        const two = words.length > 1 ? words.slice(0, 2) : ['a1', 'b2']
+        // The other keys it requires fail it either way: only what is said of this one counts.
+        const said = (given: Record<string, unknown>, name: string) => { const r = parseOpArgs(op, given); return r.ok ? '' : r.message.split('; ').filter((m) => m.includes(name)).join('; ') }
+        const listed = said({ [key]: two }, `${key}: `) || said({ [key]: two }, `${key}.`)
+        if (listed) bad.push(`${op.name}.${key} takes no list: ${listed.slice(0, 160)}`)
+        const one = key.endsWith('ies') ? `${key.slice(0, -3)}y` : key.endsWith('s') ? key.slice(0, -1) : ''
+        if (one && op.name === 'task_list' && !(one in props) && said({ [one]: two[0] }, `"${one}"`)) bad.push(`${op.name}.${key} is not read from "${one}"`)
+      }
+    }
+    expect(bad, 'type the key with commaList or valueList (src/ops/value-list.ts)').toEqual([])
+    expect(keys).toEqual(expect.arrayContaining(['task_list.phases', 'task_list.ids', 'task_list.projects', 'task_list.tags_any', 'health_daily.metrics']))
+  })
+
+  it('a list reads as its text, and one value with a comma in it is refused, never read as two', () => {
+    const op = getOp('task_list')!
+    const r = parseOpArgs(op, { ids: ['a', 'b'], projects: ['Inbox'], completion: ['done', 'todo'], phase: ['TODO'] })
+    expect(r).toMatchObject({ ok: true, args: { ids: 'a,b', projects: 'Inbox', completion: 'complete,todo', phases: 'TODO' } })
+    const two = parseOpArgs(op, { projects: ['Home, garden', 'Work'] })
+    expect(two.ok ? '' : two.message).toContain('"Home, garden" holds a comma')
+  })
 })

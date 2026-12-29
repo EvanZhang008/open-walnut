@@ -16,7 +16,7 @@ import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
 import { startFailureKind, startFailureOf, startNeedsLeaderWords, startRefusedByDesign, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView, type StartFailure } from './task-execution.js'
 import { PHASE_ORDER } from '../core/phase-order.js'
 import { VALID_PRIORITIES } from '../core/types.js'
-import { valueList } from './value-list.js'
+import { commaList, valueList } from './value-list.js'
 import { KEPT_ENTRIES_HEADER, NOTE_LEFT_OUT_FILE, splitNote } from '../core/note-sections.js'
 import { NOTE_REORG_CAP } from '../core/note-budget.js'
 import { isInboxProject } from '../core/inbox-project.js'
@@ -199,6 +199,30 @@ export function leanTaskRow(row: unknown): unknown {
 }
 
 
+/** Every field a lean row can hold (leanTaskRow). */
+const LEAN_ROW_FIELDS: ReadonlySet<string> = new Set([
+  ...TASK_LIST_ALWAYS, 'user_state', 'snoozed_until', 'asks_below', 'user_status', 'execution', 'pinned', ...TASK_LIST_WHEN_SET,
+])
+
+/** The row fields task_list's `fields` names, or undefined for its two set answers (list, full). */
+function namedRowFields(fields: unknown): string[] | undefined {
+  const names = askedFields(fields)
+  return names && !(names.length === 1 && (names[0] === 'list' || names[0] === 'full')) ? names : undefined
+}
+
+/** A row's id and the fields asked for: a lean row's own form of one, else the task's. */
+function namedTaskRow(row: unknown, names: readonly string[], whole: (row: unknown) => unknown): unknown {
+  const lean = leanTaskRow(row) as Record<string, unknown> | null
+  if (lean === null || typeof lean !== 'object' || Array.isArray(lean)) return row
+  const all = names.every((f) => LEAN_ROW_FIELDS.has(f)) ? lean : whole(row) as Record<string, unknown>
+  const out: Record<string, unknown> = { id: lean.id }
+  for (const f of names) {
+    const value = LEAN_ROW_FIELDS.has(f) ? lean[f] : all[f]
+    if (value !== undefined) out[f] = value
+  }
+  return out
+}
+
 /** GET /api/v1/me — where the calling session stands (src/core/sessions/caller-placement.ts). */
 interface CallerMe {
   kind?: 'human' | 'external' | 'unknown' | 'untracked' | 'ask' | 'worker'
@@ -272,22 +296,22 @@ defineOp({
     completion: valueList(['todo', 'in_progress', 'complete'], { done: 'complete', completed: 'complete' }).optional().describe('Comma list of todo | in_progress | complete (in_progress includes NEED_ACTION); leave out for all'),
     phases: valueList(PHASE_ORDER).optional().describe(`Comma list of exact phases: ${PHASE_ORDER.join(' | ')}`),
     project: z.string().optional().describe('Project name (exact, case-insensitive); "Inbox" (or "") for the Inbox'),
-    projects: z.string().optional().describe('Comma list of project names'),
+    projects: commaList().optional().describe('Comma list of project names'),
     priorities: valueList(VALID_PRIORITIES).optional().describe('Comma list of immediate | important | backlog | none'),
     source: z.string().optional().describe('Task source (exact), e.g. "local"'),
     sprint: z.string().optional().describe('Sprint name (exact)'),
     tag: z.string().optional().describe('Exact tag match (single). Tags are key:value (a plain word means label:<word>); created:YYYY-MM-DD / updated:YYYY-MM-DD match the task\'s own dates'),
-    tags_any: z.string().optional().describe('Comma list — match tasks carrying ANY of these tags'),
-    tags_all: z.string().optional().describe('Comma list — match tasks carrying ALL of these tags'),
+    tags_any: commaList().optional().describe('Comma list — match tasks carrying ANY of these tags'),
+    tags_all: commaList().optional().describe('Comma list — match tasks carrying ALL of these tags'),
     pinned: z.boolean().optional().describe('Filter pinned/unpinned tasks'),
-    focus_tier: z.string().optional().describe('Comma list of pin tiers: focus | satellite | wait (Parked) | a custom ct_* id. Only pinned tasks match; satellite = pinned with no stored tier'),
+    focus_tier: commaList().optional().describe('Comma list of pin tiers: focus | satellite | wait (Parked) | a custom ct_* id. Only pinned tasks match; satellite = pinned with no stored tier'),
     working_set: z.boolean().optional().describe('Shortcut: the WHOLE pinned board (all tiers, completed pins included) sorted by pin_order — no default limit, so the board is never silently cut'),
     unread: z.boolean().optional().describe('Tasks with agent output the human has not opened yet'),
     blocked: z.boolean().optional().describe('Tasks blocked/unblocked by incomplete dependencies'),
     parent_task_id: z.string().optional().describe('Children of this parent task (exact id)'),
     group_id: z.string().optional().describe('Members of a virtual group (exact id, e.g. "g_xxx")'),
     q: z.string().optional().describe('Case-insensitive substring on the task title (title words only; the answer adds `by_meaning`: open tasks search finds for q by meaning, in any language)'),
-    ids: z.string().optional().describe('Comma list of exact task ids — fetch a specific set in one call'),
+    ids: commaList().optional().describe('Comma list of exact task ids — fetch a specific set in one call'),
     time_basis: TIME_BASIS.optional().describe('Which timestamp the window filters: created | updated (its record, a message into its session or its status, the latest: a row may show an older updated_at) | created_or_updated | due | completed'),
     last_hours: z.number().int().positive().optional().describe('Relative window: the last N hours'),
     last_days: z.number().int().positive().optional().describe('Relative window: the last N days'),
@@ -299,10 +323,12 @@ defineOp({
     // page size — but working_set means "the whole board", and a zod default
     // would cap it before the handler could tell the two apart.
     limit: z.number().int().min(1).max(200).optional().describe(`Max rows (1-200), applied after sort. Default ${DEFAULT_TASK_LIST_LIMIT}, EXCEPT working_set=true which returns the whole board unless you pass a limit`),
-    fields: z.enum(['list', 'full']).default('list').describe('list = slim rows (default); full = every field including note (heavy — combine with ids or a small limit)'),
+    fields: z.union([z.string().min(1).max(1_000), z.array(z.string().min(1)).max(LIST_MAX)]).default('list')
+      .describe('list = slim rows (default); full = every field including note (heavy — combine with ids or a small limit); or only the fields you name beside the id, e.g. ["title","execution"] (more rows fit)'),
     scope: z.enum(['folder', 'project', 'all']).optional().describe('How far around the caller to look: folder, project, or all (the whole board). From inside a task the DEFAULT is folder (project when your task has no folder); pass all for the board. A lookup (q, tag, tags_any, tags_all) with no hit there widens by itself to your project, then the board. Elsewhere the default is the whole board'),
   },
-  renamedInput: [{ from: 'parent', to: 'parent_task_id' }],
+  // A task has one `phase`, so an agent filters by that name (2026-12-29: four calls of one agent).
+  renamedInput: [{ from: 'parent', to: 'parent_task_id' }, { from: 'phase', to: 'phases' }, { from: 'priority', to: 'priorities' }, { from: 'id', to: 'ids' }],
   // Declared so the route-parity test and the generated docs keep pointing at
   // the real route; the handler below is what actually executes (it needs to
   // decide the limit from the args first).
@@ -312,6 +338,8 @@ defineOp({
     // partial board reads as "these are all your pinned tasks", which is a wrong
     // answer, not a small one. An explicit limit is still honored.
     const { scope: askedScope, ...effective } = args
+    const named = namedRowFields(args.fields)
+    effective.fields = named ? (named.every((f) => LEAN_ROW_FIELDS.has(f)) ? 'list' : 'full') : askedFields(args.fields)?.[0] ?? 'list'
     let scope = askedScope
     let me: CallerMe | undefined
     // From inside a task, "list tasks" means the work beside you: the folder
@@ -395,13 +423,15 @@ defineOp({
     const total = typeof body?.total === 'number' ? body.total : tasks.length
     const truncated = total > tasks.length
     // fields=full is the escape hatch and passes the route's row through intact.
-    const rows = args.fields === 'full'
-      ? tasks.map((t) => t && typeof t === 'object' && !Array.isArray(t) ? taskView(t as Record<string, unknown>) : t)
-      : tasks.map(leanTaskRow)
+    const whole = (t: unknown) => t && typeof t === 'object' && !Array.isArray(t) ? taskView(t as Record<string, unknown>) : t
+    const rows = named ? tasks.map((t) => namedTaskRow(t, named, whole)) : effective.fields === 'full' ? tasks.map(whole) : tasks.map(leanTaskRow)
+    // A name no task has is said once: an empty column must not read as "none set".
+    const unknown = named && tasks.length ? named.filter((f) => !LEAN_ROW_FIELDS.has(f) && !tasks.some((t) => (whole(t) as Record<string, unknown> | null)?.[f] !== undefined)) : []
     // q matches title words only: the open tasks search finds by meaning (any language) that q missed.
     const byMeaning = typeof args.q === 'string' && args.q.trim() ? await openTasksByMeaning(call, args.q.trim(), rows) : []
     const hints = [
       scopeNote ?? '',
+      unknown.length ? `No task here has ${unknown.map((f) => `"${f}"`).join(', ')}: a row's fields are ${[...LEAN_ROW_FIELDS].join(', ')}, and those of task_get.` : '',
       body?.visibility_note ?? '',
       byMeaning.length
         ? `q matches title words only; by_meaning lists ${byMeaning.length} open task(s) search finds by meaning (any language) that q missed, each with its deliverable: `

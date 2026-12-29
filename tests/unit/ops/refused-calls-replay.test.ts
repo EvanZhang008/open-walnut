@@ -20,6 +20,12 @@ const CASES: Case[] = [
   { op: 'host_exec', args: { host: '__local__', command: 'true', timeout: 60 }, told: /the time limit is "timeout_ms", in milliseconds/ },
   { op: 'host_exec_read', args: { host: '__local__', job_id: 'hx-1', wait_for: 'walnut drops' }, told: /wait_for is: Return as soon as one holds: \{output/ },
   { op: 'task_list', args: { scope: 'all', sort: 'updated', limit: 500 }, told: /did you mean "updated_desc"\?/ },
+  // 2026-12-29: one agent's nine calls in two minutes, its loops printing no refusal ("0 tasks").
+  { op: 'task_list', args: { scope: 'all', phase: 'NEED_ACTION', sort: 'updated_desc', limit: 200 }, read: { phases: 'NEED_ACTION' } },
+  {
+    op: 'task_list', args: { scope: 'all', phases: ['IN_PROGRESS', 'WAITING'], last_hours: 20, limit: 300, fields: ['id', 'title', 'updated_at', 'execution', 'project'] },
+    read: { phases: 'IN_PROGRESS,WAITING', limit: 200, fields: ['id', 'title', 'updated_at', 'execution', 'project'] },
+  },
   { op: 'task_get', args: { id: 't-1', compact: true }, told: /name "fields".*task_history "compact"/ },
   { op: 'trigger_list', args: { all: true }, told: new RegExp(`lists the triggers by default.*"limit" of them \\(default ${DEFAULT_LIMIT}, up to ${MAX_LIMIT}; "more" counts the rest\\)`) },
   { op: 'host_copy', args: { from_host: 'clouddev', src: '/a/b', dest: '/c/d' }, read: { from: '/a/b', to: '/c/d' } },

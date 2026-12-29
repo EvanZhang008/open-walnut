@@ -12,7 +12,7 @@
 import { z } from 'zod'
 import { defineOp } from './registry.js'
 import { runDayReview, DAY_REVIEW_SECTIONS } from './day-review.js'
-import { valueList } from './value-list.js'
+import { commaList, valueList } from './value-list.js'
 import { HEALTH_MAX_SAMPLE_ROWS as MAX_SAMPLE_ROWS, HEALTH_MAX_TYPE_LENGTH, HEALTH_METRICS } from '../core/health/catalog.js'
 import { HEALTH_LOCAL_ONLY_MESSAGE } from '../lib/caller-origin.js'
 
@@ -140,7 +140,7 @@ defineOp({
     last_days: z.number().int().min(1).max(90).optional().describe('How many days ending today (default 7, max 90)'),
     from: DATE.optional().describe('First date YYYY-MM-DD'),
     to: DATE.optional().describe('Last date YYYY-MM-DD'),
-    metrics: z.string().max(300).optional().describe('Comma list of sections (activity, vitals, workouts, mind, audio) or metric names; default all'),
+    metrics: commaList(300).optional().describe('Comma list of sections (activity, vitals, workouts, mind, audio) or metric names; default all'),
   },
   bind: { method: 'GET', path: '/api/health/daily' },
   localOnlyMessage: HEALTH_LOCAL_ONLY_MESSAGE,
