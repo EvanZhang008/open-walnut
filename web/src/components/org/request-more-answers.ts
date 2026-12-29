@@ -46,8 +46,8 @@ const anothers = (b: Box, t: OrgThread): boolean => b.messages.length > 0 || (b.
 const keptOnPost = (t: OrgThread): ThreadReply[] => ((t.opener as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => !isOpenerCopy(r));
 /** Its own words are his to read still: the box they are drawn in has their key (request-unread-in-view.ts). */
 const postUnread = (t: OrgThread): boolean => !!(t.opener as { replies?: ThreadReply[] } | undefined)?.replies?.some((r) => isOpenerCopy(r) && !r.acted);
-/** Those words are a message he has to read, by the server's word on it: those that put a decision wait with it, said there. */
-const postAsks = (t: OrgThread): boolean => { const of = (t as { status5?: { messages?: Record<string, string> } }).status5?.messages?.[(t.opener as { id?: string } | undefined)?.id ?? '']; return of === undefined ? postUnread(t) : of === 'read'; };
+/** Those words are a message he has to read, by the server's word on it: those that put a decision wait with it, said there. With no word of the server on them: unread, and not `said` by the decision's box already. */
+const postAsks = (t: OrgThread, said = ''): boolean => { const of = (t as { status5?: { messages?: Record<string, string> } }).status5?.messages?.[(t.opener as { id?: string } | undefined)?.id ?? '']; return of === undefined ? postUnread(t) && !within(said, t.opener!.text) : of === 'read'; };
 /**
  * `boxes` with a box for the thread's first post where none is drawn, its words being the card's title, and what was said under it
  * would go on a box of another message: it is its Request's (2026-12-29: a Board choice's end stood in the Request after it). The decision's box
@@ -56,7 +56,7 @@ const postAsks = (t: OrgThread): boolean => { const of = (t as { status5?: { mes
 export function withPost<B extends CardBoxes<OrgThreadMessage>>(boxes: B, t: OrgThread): B {
   const kept = keptOnPost(t), on = kept.length ? openerBoxOf(boxes) : undefined;
   if (!on || on.key === 'opener' || asksAlone(kept) || (on.kind !== 'decision' && (!anothers(on, t) || postUnread(t)))) return boxes;
-  return { ...boxes, earlier: [{ key: 'opener', ackId: 'opener', kind: 'opener', messages: [], at: t.opener!.at, ack: null, waits: false, ...(postAsks(t) ? { text: t.opener!.text } : {}) }, ...boxes.earlier] };
+  return { ...boxes, earlier: [{ key: 'opener', ackId: 'opener', kind: 'opener', messages: [], at: t.opener!.at, ack: null, waits: false, ...(postAsks(t, on.text) ? { text: t.opener!.text } : {}) }, ...boxes.earlier] };
 }
 /** `boxes` less such a box nothing was put on. */
 export const lessEmptyPost = <B extends CardBoxes<OrgThreadMessage>>(boxes: B): B => {
