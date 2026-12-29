@@ -1040,7 +1040,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);
   const watchBar = useWatchBar();
-  const inBar = useWatchedThreads(owner?.id, watchBar, state);
+  // From the rows as the server has them: one held in its place here after it was merged away (useAckStay.tsx) has left the bar.
+  const inBar = useWatchedThreads(owner?.id, watchBar, { threads: given.threads, update: state.update });
   const watches = useMemo(() => (watchBar ? { ids: inBar.ids, update: inBar.update } : null), [watchBar, inBar.ids, inBar.update]);
   const watchingList = all !== null && (
     <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={writeWatchOrder(state)} {...(folds.watching ? { fold: folds.watching, news: newsOf('watching', watching) } : {})} />

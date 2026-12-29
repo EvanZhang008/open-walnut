@@ -11,6 +11,10 @@ export interface WatchedOpen {
   viewer: string; node: string;
   /** Its key, the bar it is one of (a press there is not outside the card), and the pane the card stays in. */
   at: HTMLElement; bar: HTMLElement | null; pane: HTMLElement | null;
+  /** What was new to him as he opened it is newer than this ('': nothing was). */
+  since: string;
+  /** The same while it is open (null: nothing new came), and his having it in front of him. */
+  news: () => string | null; seen: () => void;
 }
 let open: WatchedOpen | null = null;
 const listeners = new Set<() => void>();

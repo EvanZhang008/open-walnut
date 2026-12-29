@@ -22,7 +22,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import { log } from '@/utils/log';
-import { hasWatchNews } from '../../../../src/core/org/thread-watch-news';
+import { hasWatchNews, newsSince } from '../../../../src/core/org/thread-watch-news';
 import { useCardIds } from './card-ids';
 import { watchingReorder } from './OrgThreadsWatching';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -43,7 +43,7 @@ export const WatchesContext = createContext<{ ids: ReadonlySet<string>; update: 
 /** The eye beside a card's name: one press watches it, the next stops. */
 export function WatchKey({ t, state }: { t: OrgThread; state: Pick<OrgThreadsState, 'update'> }) {
   const bar = useContext(WatchesContext), on = bar ? bar.ids.has(t.id) : !!t.watched;
-  const label = on ? 'Stop watching' : 'Watch: keep it in the bar on top';
+  const label = on ? 'Stop watching' : 'Watch: keep it in the bar over the Threads list';
   return (
     <button type="button" className="btn btn-ghost btn-icon btn-sm thread-watch-key" data-testid="org-thread-watch" aria-pressed={on} aria-label={`${on ? 'Stop watching' : 'Watch'} "${t.title}"`} title={label}
       onClick={(e) => { e.stopPropagation(); log.info('thread-watch', 'watch pressed', { threadId: t.id, on: !on }); if (bar) bar.update(t.id, { watch: !on }, t.owner?.task_id); else void state.update(t.id, { watch: !on }); }}>{on ? ICON_EYE_FILLED : ICON_EYE}</button>
@@ -90,14 +90,15 @@ export const ThreadWatchBar = memo(function ThreadWatchBar({ node, threads, upda
     const t = threads.find((x) => x.id === id);
     if (t && hasWatchNews(t)) update(id, { watch_seen: true });
   }, [threads, update]);
+  const newsOf = useLeanCallback((id: string) => { const t = threads.find((x) => x.id === id); return t ? newsSince(t) : null; }, [threads]);
   const press = useLeanCallback((id: string, at: HTMLElement) => {
     // Written while he had it open: its dot is lit again, and a press shows that; else a second press closes it.
     const t = threads.find((x) => x.id === id), again = open?.id === id;
     if (again && !(t && hasWatchNews(t))) { openWatched(null); return; }
     log.info('thread-watch', 'watched thread opened from the bar', { threadId: id, node });
-    if (!again) openWatched({ id, viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null });
+    if (!again) openWatched({ id, viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', news: () => newsOf(id), seen: () => seen(id) });
     seen(id);
-  }, [open, seen, node, threads]);
+  }, [open, seen, newsOf, node, threads]);
   // The list gone from the page (another node, another page) takes its card with it.
   useEffect(() => { const bar = root.current; return () => closeWatchedOf(bar); }, [node]);
   const sensors = useSensors(useSensor(PointerSensor, DRAG));

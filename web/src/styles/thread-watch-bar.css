@@ -17,7 +17,7 @@
    with its width: the eye is laid over the line's end instead.) */
 @container thread-list-bar (max-width: 640px) {
   .thread-list-bar.thread-light-bar.has-watch > .thread-sweep > .thread-light-keys-line { grid-column: 1 / -1; padding-right: 36px; }
-  .thread-list-bar.thread-light-bar.has-watch > .thread-watch-bar { position: absolute; right: 4px; bottom: 4px; width: 28px; height: 44px; justify-content: flex-end; }
+  .thread-list-bar.thread-light-bar.has-watch > .thread-watch-bar { position: absolute; z-index: 2; right: 4px; bottom: 4px; width: 28px; height: 44px; justify-content: flex-end; }
   .thread-list-bar.thread-light-bar.has-watch > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; justify-self: stretch; }
 }
 .thread-watch-bar { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; align-self: stretch; }

@@ -63,7 +63,7 @@ export const THIS_DECISION = "This thread's decision";
 /** What a decision he answered is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `decided`: one he answered, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to him or to what looks for one. */
-export function DecisionBox({ root, askedAgain = null, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** It asks him no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+export function DecisionBox({ root, saidAt, askedAgain = null, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** When it was put to him (land-on-decision.ts newsIn). */ saidAt?: string; /** It asks him no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : given5;
   const past = !!decided?.past, pick = decided?.pick, change = decided?.change;
   const has = !!decided;
@@ -86,7 +86,7 @@ export function DecisionBox({ root, askedAgain = null, parts, description: given
   const words = description && <div className="org-thread-decision-words">{description}</div>;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
-    <li ref={root} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-decision-box="" data-asked-again={askedAgain ? '' : undefined} {...(past ? PAST : {})} {...stay?.attrs}>
+    <li ref={root} {...parts.data} className="org-thread-box is-decision" data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-said-at={saidAt} data-decision-box="" data-asked-again={askedAgain ? '' : undefined} {...(past ? PAST : {})} {...stay?.attrs}>
       {/* Its slot for his choice's label drawn at his press (stay-label.tsx StayLabel `roots`; review ov6 r2 m4). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={ownField}><LightOptionsPlace>
           {/* `status`: its own status word (threads_conversation_status), in the same head row. */}

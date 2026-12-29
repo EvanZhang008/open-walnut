@@ -82,7 +82,7 @@ function PeekCard({ peek, onClose }: { peek: Peek; onClose: () => void }) {
   return (
     <>
       <span ref={spot} aria-hidden="true" className="thread-peek-spot" style={{ top: rect.top, left: rect.left, width: rect.width, height: rect.height }} />
-      <ThreadFloat testId="thread-peek" anchorRef={spot} {...(peek.pane ? { boundsRef: bounds } : {})} width={width} threadId={peek.id} title="Thread"
+      <ThreadFloat testId="thread-peek" anchorRef={spot} {...(peek.pane ? { boundsRef: bounds } : {})} width={width} since="" threadId={peek.id} title="Thread"
         onClose={(reason) => { onClose(); if (reason === 'escape' && peek.back?.isConnected) peek.back.focus({ preventScroll: true }); }}>
         <ThreadRefCard viewer={peek.viewer} node={peek.node} id={peek.id} below={peek.below} end={<NoticeClose onClose={onClose} label="Close this card" testId="thread-peek-close" />} />
       </ThreadFloat>

@@ -2,10 +2,11 @@
  * The whole card of a watched thread, under the key he pressed in the bar (ThreadWatchBar.tsx, watched-card-open.ts). One per
  * window, mounted beside the clicked-thread card (ThreadPeekHost.tsx), and like it closed when a task opens over the page.
  */
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
+import { newsIn } from './land-on-decision';
 import { ThreadFloat } from './ThreadFloat';
 import { ThreadRefCard } from './ThreadRefCard';
 import { openWatched, useWatchedOpen, type WatchedOpen } from './watched-card-open';
@@ -18,6 +19,14 @@ const widthIn = (pane: HTMLElement | null) => Math.min(CARD_PX, (pane?.clientWid
 export function WatchedCard() {
   const open = useWatchedOpen();
   return open ? <Card open={open} /> : null;
+}
+
+/** What came while the card was open was in front of him as he left it: the new messages in the float's view, or a new line in the card's head. */
+function sawNews(root: HTMLElement | null, since: string): boolean {
+  const box = root?.closest<HTMLElement>('.top-row-float'), card = box?.querySelector<HTMLElement>('.org-thread');
+  if (!box || !card || document.visibilityState !== 'visible') return false;
+  const view = box.getBoundingClientRect(), fresh = newsIn(card, since);
+  return fresh.every((el) => { const r = el.getBoundingClientRect(); return r.top < view.bottom - 1 && r.bottom > view.top + 1; });
 }
 
 function Card({ open }: { open: WatchedOpen }) {
@@ -36,10 +45,17 @@ function Card({ open }: { open: WatchedOpen }) {
     openWatched(null);
     if (reason !== 'outside' && reason !== 'anchor' && at.isConnected) at.focus({ preventScroll: true });
   }, [at, bar]);
+  // Its dot goes for what came while he had it open, whichever way he leaves it (another key, x, Escape, a press outside).
+  const root = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    return () => { const since = open.news(); if (since && sawNews(el, since)) open.seen(); };
+  }, [open]);
   const yields = useLeanCallback(() => openWatched(null), []);
   useYieldsToTaskOpen(yields);
   return (
-    <ThreadFloat testId="thread-watch-card" anchorRef={refs.at} insideRef={refs.bar} boundsRef={refs.pane} width={width} threadId={id} title="Watched thread" onClose={close}>
+    <ThreadFloat testId="thread-watch-card" anchorRef={refs.at} insideRef={refs.bar} boundsRef={refs.pane} width={width} since={open.since} threadId={id} title="Watched thread" onClose={close}>
+      <span ref={root} hidden />
       <ThreadRefCard key={id} viewer={viewer} node={node} id={id} below={viewer !== node} end={<NoticeClose onClose={() => close('close')} label="Close this card" testId="thread-watch-close" />} />
     </ThreadFloat>
   );

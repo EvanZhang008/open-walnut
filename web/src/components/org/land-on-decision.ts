@@ -7,15 +7,21 @@
  * old talk gives way first, a scroll up from it; then the decision's own long words, which scroll in the
  * room its question and choices leave (a phone: the choices were a screen further down). It lands again while the card still settles (a picture
  * above it loads), until his first input.
+ *
+ * A card opened to be read (`since`: a watched thread's, a clicked link's) starts at what he has not read: the first message for him
+ * written since then, else his decision, else the first message for him (2026-12-29: a watched thread opened at its old talk, the new
+ * answer 1772 px down, and its red dot was out).
  */
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 import { frameLater } from '@/utils/frame-later';
-import { groundOf, pinnedOf } from './keys-below';
+import { groundOf, pinEnd, pinnedOf } from './keys-below';
 import { DECISION_WORDS_BLOCK } from './top-word-blocks';
 
 const DECISION = '.org-thread-box[data-kind="decision"]';
 /** An answer of his that did not arrive, said over the card (undelivered-answers.tsx). */
 const UNDELIVERED = '[data-testid="top-undelivered"]';
+/** The float's own first row: whose card it is, and its close key (thread-ref-card.css). */
+const FLOAT_HEAD = ':scope > .thread-ref-card > .thread-ref-head';
 /** The float's own edge over its card (top-thread-row.css .top-row-float). */
 const EDGE = 6;
 /** The least of its words a decision keeps, over choices that then run on below (px, about four lines). */
@@ -62,6 +68,18 @@ export function decisionPastEnd(card: HTMLElement, room: number): { decision: HT
   return head > 0 && decision.getBoundingClientRect().bottom - card.getBoundingClientRect().top + last > room + 1 ? { decision, head } : null;
 }
 
+/** Every message for him on a card and every decision to make, the innermost of each, in the order they stand. */
+const FOR_HIM = `[data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"])`;
+/** Those written after `since` (each says when it was: data-said-at). */
+export const newsIn = (card: HTMLElement, since: string): HTMLElement[] => [...card.querySelectorAll<HTMLElement>(FOR_HIM)].filter((el) => (el.dataset.saidAt ?? '') > since);
+/** What a card he opens to read starts at. `since`: what is new to him is newer; '': nothing is. A latest line alone is new at the card's own top. */
+function unreadStart(card: HTMLElement, since: string): HTMLElement | null {
+  if (since) return newsIn(card, since)[0] ?? null;
+  return card.querySelector<HTMLElement>(DECISION) ?? card.querySelector<HTMLElement>(FOR_HIM);
+}
+/** How far down what stays pinned over `el` besides the card's name reaches: its Request's. */
+const nameOver = (el: Element): number => { const name = el.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title'); return name && !el.contains(name) ? pinEnd(name) : 0; };
+
 /** The first thing on a card of Requests that waits for him: a message to read, the agent's own post too, or a decision to make. */
 export const forHimIn = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>(`.is-requests :is([data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"]))`);
 
@@ -99,18 +117,23 @@ function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
  * he does something; one that says an answer of his did not arrive starts at that. It fills the box as long as it
  * is there. Answers its stop.
  */
-export function landOnDecision(box: HTMLElement): () => void {
+export function landOnDecision(box: HTMLElement, since?: string): () => void {
   let his = false;
   const land = () => {
     const card = box.querySelector<HTMLElement>('.org-thread');
     if (!card) return;
     if (his) { fillTo(box, card, box.scrollTop); return; }
-    const decision = box.querySelector(UNDELIVERED) ? null : box.querySelector(DECISION);
+    const at = box.querySelector(UNDELIVERED) ? null : since === undefined ? box.querySelector(DECISION) : unreadStart(card, since);
+    // A message is brought up as it stands; a decision's long words give way to its choices.
+    const decision = at, asks = !!at?.matches(DECISION);
     fillTo(box, card, decision ? box.scrollTop : 0);
     if (!decision) return;
     // The card's head and its last rows stay pinned over its words: what they cover is not in sight.
-    const { head, foot } = pinnedOf(card), view = box.getBoundingClientRect(), end = Math.min(view.bottom, foot);
-    fitWords(decision, end - view.top - head - 2 * EDGE);
+    const pinned = pinnedOf(card), { foot } = pinned, view = box.getBoundingClientRect(), end = Math.min(view.bottom, foot);
+    const over = box.querySelector<HTMLElement>(FLOAT_HEAD)?.offsetHeight ?? 0;
+    const down = pinned.head && Math.max(pinned.under, nameOver(decision));
+    const head = Math.max(over, down && down + (parseFloat(getComputedStyle(box).paddingTop) || 0));
+    if (asks) fitWords(decision, end - view.top - head - 2 * EDGE);
     box.style.scrollPaddingTop = `${head + EDGE}px`;
     const top = decision.getBoundingClientRect().top;
     if (top < view.top + head - 1 || endOf(decision) > end + 1 || box.scrollTop > 0) {

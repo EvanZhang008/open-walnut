@@ -4,10 +4,10 @@
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
-import { hasWatchNews, stampWatchNews } from '../../../src/core/org/thread-watch-news.js'
+import { hasWatchNews, newsSince, stampWatchNews } from '../../../src/core/org/thread-watch-news.js'
 import { watchKeysThatFit } from '../../../web/src/components/org/thread-watch-fit'
 
-const at = (min: number) => new Date(Date.UTC(2026, 11, 28, 18, min)).toISOString()
+const at = (min: number) => new Date(Date.UTC(2026, 11, 28, 18) + min * 60_000).toISOString()
 const NODE: ThreadWriter = 'task:lead-1'
 
 function one(): { f: ThreadsFile; id: string; msg: string } {
@@ -48,6 +48,31 @@ describe('the red dot of a watched thread', () => {
     const more = fileMessage(g, { text: 'and the docs?', via: 'thread', threadId: id, at: at(3) } as never).file
     expect(hasWatchNews(thread(stampWatchNews(g, more, at(3)), id))).toBe(false)
     expect(hasWatchNews(thread(write(g, id, { title: 'Routing' }, 'human', 4), id))).toBe(false)
+  })
+
+  it.each<[string, (f: ThreadsFile, id: string, msg: string) => ThreadsFile]>([
+    ['his Acknowledge', (f, id) => updateThread(f, id, { known: 'all' }, 'human', at(6)).file],
+    ['his reply', (f, id) => fileMessage(f, { text: 'then option 3', via: 'thread', threadId: id, at: at(6) } as never).file],
+    ['his close', (f, id) => updateThread(f, id, { close: 'acked' }, 'human', at(6)).file],
+  ])('goes with %s, wherever he does it', (_what, act) => {
+    const { f, id, msg } = one()
+    const lit = write(write(f, id, { watch: true }, 'human', 2), id, { reply: 'Option 3.' }, NODE, 5)
+    expect(hasWatchNews(thread(lit, id))).toBe(true)
+    const done = stampWatchNews(lit, act(lit, id, msg), at(6))
+    expect(hasWatchNews(thread(done, id))).toBe(false)
+  })
+
+  it('says from when what is on it is new to him, a write\'s words a little before it too', () => {
+    const { f, id } = one()
+    const g = write(f, id, { watch: true }, 'human', 2)
+    expect(newsSince(thread(g, id))).toBeNull()
+    // Never opened here: from its first news on, not from when he took it to watch, and a second word moves nothing.
+    const first = write(g, id, { reply: 'Option 3.' }, NODE, 9)
+    expect(newsSince(thread(first, id))).toBe(at(8))
+    expect(newsSince(thread(write(first, id, { reply: 'Option 4.' }, NODE, 30), id))).toBe(at(8))
+    const seen = write(write(g, id, { reply: 'Option 3.' }, NODE, 5), id, { watch_seen: true }, 'human', 6)
+    expect(newsSince(thread(seen, id))).toBeNull()
+    expect(newsSince(thread(write(seen, id, { reply: 'Option 4.' }, NODE, 6.5), id))).toBe(at(5.5))
   })
 
   it('is lit by a question its task\'s report placed on it, once', () => {

@@ -23,7 +23,7 @@ function fieldIn(root: HTMLElement | null): boolean {
     && el.matches('textarea, input, select, [contenteditable=""], [contenteditable="true"]');
 }
 
-export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width, room = 0, threadId, title, onClose, children }: {
+export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width, room = 0, since, threadId, title, onClose, children }: {
   id?: string; testId: string;
   /** What it stands beside; a press in it is not outside the card. */
   anchorRef: RefObject<HTMLElement | null>;
@@ -35,6 +35,8 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   width: number | null;
   /** The height its place has for it: it takes just that, all of it (none: what its card needs, up to its share of the window). */
   room?: number;
+  /** It starts at what he has not read, newer than this ('': whenever it was written); none: at its top, or at his decision. */
+  since?: string;
   threadId: string; title: string; onClose: (reason: string) => void; children: ReactNode;
 }) {
   const floatRef = useRef<HTMLDivElement>(null);
@@ -50,10 +52,12 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   useLayoutEffect(() => {
     if (placed) floatRef.current?.focus({ preventScroll: true });
   }, [placed]);
-  // Each card he pages to starts at its own top, or at what he decides (land-on-decision.ts).
+  // Each card he pages to starts at its own top, or at what he decides; one he opened to read, at what he has not read (land-on-decision.ts). As it was when he opened it.
+  const from = useRef(since);
+  from.current = since;
   useLayoutEffect(() => {
     const box = floatRef.current;
-    return placed && box ? landOnDecision(box) : undefined;
+    return placed && box ? landOnDecision(box, from.current) : undefined;
   }, [placed, threadId]);
   // The card's own menus (Snooze) are layers of their own above this one, so a press in them is never
   // outside, and their Escape is theirs. A field of the card (its reply box, with its @ and / lists)

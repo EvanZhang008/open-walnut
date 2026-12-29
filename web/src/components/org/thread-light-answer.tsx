@@ -85,7 +85,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
   const ask = acks.length > 0 && !done ? () => void leave.patch(ackAnswersPatch(lone?.acks ?? acks), lone?.id ?? own!.id) : undefined;
   return (
     <StandReadyContext.Provider value={reply.standReady}>
-      <div className="org-request-response" data-testid="org-request-response" data-each={says} data-needs-him={needs && !done ? '' : undefined} data-reply={own?.id} data-follows={follows ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
+      <div className="org-request-response" data-testid="org-request-response" data-each={says} data-needs-him={needs && !done ? '' : undefined} data-reply={own?.id} data-said-at={p.at || undefined} data-follows={follows ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
         {children}
         <div className="org-request-foot">
           <span className="org-request-when">
