@@ -295,6 +295,7 @@ take is transcribed to (the true words of the file played), and the answer's voi
 | `b-stop6`, `b-stopslow6` | a lone "Stop.", quick or slow, 6 s into the answer; needs `--stt` |
 | `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted`, `--bed` and `--stt` (without the bed the loop device gives exact zeros, and the listener waits for a microphone that has begun) |
 | `d-stop1` | the quick one with headphones 1 s into the answer; needs the same |
+| `a-cue`, `r-room-stop-near1-cue`, `d-stop1-cue` | the same as without `-cue`, but the answer comes 3 s after the question, a second after the waiting cue began (every other take's answer is there at once, so it has no cue before it) |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
 | `r-room-sentence-near`, `-1m`, `-3m` | the sentence as a made-up room gives it from that distance |
 | `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |

@@ -365,6 +365,11 @@ const SCENARIOS = [
     ...(stem.split('-')[1] === 'sentence' ? {} : { stt: ROOM_WORDS[stem.split('-')[1]] ?? { text: 'Stop.', draft: 'Stop' } }) }))),
   // Nobody talks over a second answer (used with --collect to learn its texts).
   { id: 'a-2nd', leak: 1, voice: 'none', what: 'answer', second: true },
+  // The answer comes 3 s after the question, not at once: the waiting cue sounds 2 s into the wait, so an
+  // answer follows it by a second, as in real use. (Every other take has no cue: its answer is there at once.)
+  { id: 'a-cue', leak: 1, voice: 'none', what: 'answer', waitMs: 3000 },
+  { id: 'r-room-stop-near1-cue', leak: 1, voice: 'near', phrase: 'stop', file: 'room-stop-near.wav', what: 'answer', atMs: 1000, waitMs: 3000, stt: { text: 'Stop.', draft: 'Stop' } },
+  { id: 'd-stop1-cue', leak: 0, voice: 'near', phrase: 'stop', what: 'answer', atMs: 1000, waitMs: 3000 },
 ]
 
 const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
@@ -647,6 +652,12 @@ async function takeOne(mic, set, sc, rep) {
       answerAt = Date.now()
       if (sc.voice !== 'none') setTimeout(() => { voiceRec = say(sc.voice, sc.phrase, sc.file) }, sc.atMs ?? 0)
       if (JUMP) jumpTimer = setTimeout(() => { jumped.at = Date.now(); JUMP.jump().then(() => { jumped.tookMs = Date.now() - jumped.at }, (e) => { jumped.error = String(e) }) }, JUMP.atMs)
+    }
+    if (sc.waitMs) {
+      await sleep(sc.waitMs)
+      // How long before the answer was handed to the page each note began.
+      result.cueNotesBeforeMs = ((await ev('window.__cueNotes')) ?? []).map((t) => Date.now() - t)
+      if (!result.cueNotesBeforeMs.length) return await save('setup: the waiting cue did not sound before the answer')
     }
     const injectedAt = Date.now()
     await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: sc.second ? `And one more thing. ${ANSWER}` : ANSWER })

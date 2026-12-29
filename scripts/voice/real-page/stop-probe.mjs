@@ -26,6 +26,10 @@ export const listenerScript = `(() => {
   window.__listenerClips = []
   window.__listenerFalls = []
   window.__listenerLines = []
+  // Each note the page starts: only the waiting cue is made of notes (web/src/voice/waiting-cue.ts).
+  window.__cueNotes = []
+  const start = OscillatorNode.prototype.start
+  OscillatorNode.prototype.start = function (...a) { window.__cueNotes.push(Math.round(performance.timeOrigin + performance.now())); return start.apply(this, a) }
   window.Worker = class extends Orig {
     constructor(...a) { super(...a); this.addEventListener('message', (e) => { const d = e.data; const t = Math.round(performance.timeOrigin + performance.now()); if (d && d.clip && 'lagMs' in d) window.__listenerClips.push({ t, lagMs: d.lagMs, ms: Math.round(d.clip.length / 16), behindMs: d.behindMs ?? null }); else if (d && typeof d.behindMs === 'number') window.__listenerFalls.push({ t, behindMs: d.behindMs }) }) }
     postMessage(msg, transfer) {
