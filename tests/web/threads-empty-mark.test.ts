@@ -28,7 +28,7 @@ beforeEach(() => { read = [] })
 afterEach(() => { React.act(() => root?.unmount()); root = null; document.body.innerHTML = '' })
 
 /** A list as OrgThreads draws it: a card or the empty line, `back` run where the close motion puts a leaving card back. */
-async function list(page: string): Promise<(state: { card?: boolean; line?: boolean; back?: () => void }) => void> {
+async function list(page: string, strict = false): Promise<(state: { card?: boolean; line?: boolean; back?: () => void }) => void> {
   document.body.innerHTML = page
   function List({ card, line, back }: { card?: boolean; line?: boolean; back?: () => void }) {
     React.useLayoutEffect(() => { back?.() })
@@ -37,7 +37,7 @@ async function list(page: string): Promise<(state: { card?: boolean; line?: bool
     return React.createElement(React.Fragment, null, card ? React.createElement('div', { className: 'org-thread', key: 'card' }) : null, line ? React.createElement(ThreadsEmpty, { line: ref, key: 'line' }) : null)
   }
   root = createRoot(document.getElementById('list') as never) as never
-  return (state) => React.act(() => root!.render(React.createElement(List, state)))
+  return (state) => React.act(() => root!.render(strict ? React.createElement(React.StrictMode, null, React.createElement(List, state)) : React.createElement(List, state)))
 }
 const card = () => Object.assign(document.createElement('div'), { className: 'org-thread' })
 
@@ -75,6 +75,20 @@ it('marks the pane alone where it stands beside no chat, and leaves nothing as t
   React.act(() => root!.unmount()); root = null
   expect(marked()).toEqual([])
   expect(changed).toEqual([])
+})
+
+// A development build (StrictMode) lets a new line's ref go and gives it again, with no draw of the list after it
+// (review of the series, 2026-12-29: 280 px at the commit, 720 px a frame later on a dev server).
+it('a line whose ref is taken away and given again in the same commit keeps its mark', async () => {
+  const draw = await list(BESIDE, true)
+  draw({ card: true })
+  draw({ line: true })
+  await Promise.resolve()
+  expect(marked()).toEqual(ALL)
+  draw({ card: true })
+  await Promise.resolve()
+  expect(marked()).toEqual([])
+  expect(changed, 'no line, no watcher').toEqual([])
 })
 
 it('a page that cannot watch still marks and unmarks at each draw of the list', async () => {

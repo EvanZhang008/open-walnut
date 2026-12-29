@@ -527,7 +527,7 @@ const AROUND_CARDS = /(?:^|[\s>+~(])(?:body|html)(?![\w-])|#root(?![\w-])|\[data
 const PANEL = /\.session-panel(-split|-diff-col)?(?![\w-])/;
 /** Rules that stand though they have the shape, each with why it costs him nothing. */
 const AROUND_KNOWN: Record<string, string> = {
-  ".app-shell-navigation .session-panel:has([data-session-gone='true']) .session-panel-input": 'a phone\'s sheet only (its @media): no desktop page holds the rule',
+  ".app-shell-navigation .session-panel:has([data-session-gone='true']) .session-panel-input": 'a phone\'s sheet and a window of 768 px or less (its @media, phone-fixes-r2.css): a wide desktop page holds no such rule. There a label put in a card still styles about 113 elements (review, 2026-12-29): the next one to rewrite',
 };
 
 /** Does the selector ask a box around the cards something the shape forbids, to style something else? */

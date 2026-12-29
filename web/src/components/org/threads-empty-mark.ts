@@ -28,10 +28,13 @@ interface EmptyMark { ref: RefCallback<HTMLElement>; look: () => void }
 function emptyMark(): EmptyMark {
   let line: HTMLElement | null = null, at: ReturnType<typeof boxesOf> = null, watch: MutationObserver | null = null;
   const say = () => { if (at) { const empty = !at.pane.querySelector('.org-thread'); for (const box of at.all) box.toggleAttribute(MARK, empty); } };
-  return {
+  const mark: EmptyMark = {
     // Its end runs as React takes the line out, before the cards that came in its place are measured.
     ref: (el) => {
       line = el;
+      // A development build takes a new line's ref away and gives it again (StrictMode) with no draw of the list
+      // after it, so the mark was gone a frame later: once the commit is over, look for the line that still stands.
+      queueMicrotask(() => { if (line === el) mark.look(); });
       return () => { watch?.disconnect(); for (const box of at?.all ?? []) box.removeAttribute(MARK); line = at = watch = null; };
     },
     look: () => {
@@ -43,6 +46,7 @@ function emptyMark(): EmptyMark {
       say();
     },
   };
+  return mark;
 }
 
 /** For the list that may draw the empty line: the ref the line takes (ThreadsEmpty). Called after useLeaveMotion, before useThreadsHold. */
