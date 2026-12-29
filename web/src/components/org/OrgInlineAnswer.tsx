@@ -32,13 +32,15 @@ import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type Wor
 import { DecidedPick, useDecisionField } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
+import type { OrgThread } from '@/api/org-threads';
+import { HeldField } from './stay-said';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { openLetterFor } from './org-answer-shape';
-import { useHoldsPresses } from './useAckStay';
+import { useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { useDecided } from './useDecided';
 import { usePickChange } from './pick-change';
 import { decidesHere } from '@open-walnut/thread-view';
@@ -123,6 +125,9 @@ const useDrewTo = (): ((draft?: string) => string | undefined) => {
   return (draft) => (card ? hadTo(card, draft) : undefined);
 };
 
+/** The thread whose decision box draws the answer (thread-card-decision.tsx), as it asks him: his words stand in the field he sent them from (stay-said.tsx HeldField). None: a row with no such box. */
+export const AnswerThread = createContext<OrgThread | null>(null);
+
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
 function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId }: {
@@ -133,13 +138,15 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   taskId?: string;
 }) {
   const decision = useContext(AnswerPlaceholder);
-  const hold = useContext(AnswerHoldHeight);
+  const of = useContext(AnswerThread), answered = useChoiceHeld(of?.id ?? '');
+  const hold = useContext(AnswerHoldHeight) || answered;
   const mayHold = useHoldsPresses();
   const onSend = withOption(useContext(AnswerFieldsContext), sendWords);
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
   const card = useContext(AnswerCard), past = !!useContext(DecidedPick)?.past;
   useDecisionField(hold ? null : draftKey);
-  return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} />;
+  const field = <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} />;
+  return of ? <HeldField t={of} draft={draftKey} field={field} /> : field;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */
@@ -384,7 +391,8 @@ function SessionAnswer({ alert, failure, onSend, sessionId, summary, shape, thre
           >Send{picked.size ? ` ${picked.size}` : ''}</button>
         </div>
       )}
-      {words}
+      {/* What he chose here is told from his own words by the thread's options alone, and these name none of theirs: nothing is said as typed. */}
+      {failed || shape === 'yes_no' || shape === 'multi' ? <AnswerThread.Provider value={null}>{words}</AnswerThread.Provider> : words}
       <Failed failure={failure} />
     </>
   );

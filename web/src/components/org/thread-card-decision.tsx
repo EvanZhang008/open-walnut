@@ -33,7 +33,7 @@ import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { AgentText } from '@/components/common/AgentText';
 import { useAskCardParts } from '@/components/actions/ActionNeeded';
-import type { AnswerSettle } from './OrgInlineAnswer';
+import { AnswerThread, type AnswerSettle } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { DecisionChoices, type OnFollowUp } from './thread-card-answer';
@@ -125,9 +125,11 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
       <AnswerFieldsContext.Provider value={fields}>
       <CardFieldSlotContext.Provider value={slot}>
       <AskedContext.Provider value={asks}>
+      <AnswerThread.Provider value={t}>
         <ThreadCardBoxes {...box} boxes={parts ? boxesWithDecision(boxes, parts, said) : boxes} {...(parts ? { decision: parts } : {})} />
         {field}
         {foot}
+      </AnswerThread.Provider>
       </AskedContext.Provider>
       </CardFieldSlotContext.Provider>
       </AnswerFieldsContext.Provider>
@@ -146,8 +148,8 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   if (kind === 'behind' && held) {
     return draw({ question: heldWords?.questionInTitle || repeats(held.ask) ? undefined : words(held.ask), ...(heldDesc ? { description: heldDesc } : {}), controls: choices, stayInField: true, data: { 'data-ask-id': held.id } });
   }
-  if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} /> });
-  if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} /> });
+  if (kind === 'letter') return draw({ question: ownQuestion, controls: <ThreadLetterAnswer t={t} leave={leave} />, stayInField: true });
+  if (kind === 'choice') return draw({ question: ownQuestion, controls: <ThreadChoiceAnswer t={t} leave={leave} />, stayInField: true });
   if (!kind) return draw();
   // His choice held greyed: the stay's word stands where the decision's field was (stay-said.tsx HeldField).
   return draw({ question: ownQuestion, controls: choices, stayInField: true });
