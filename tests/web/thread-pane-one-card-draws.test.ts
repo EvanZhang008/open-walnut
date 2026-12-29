@@ -106,6 +106,13 @@ function cardsDrawn(): string[] {
   return ids.sort()
 }
 
+/** How often the list itself was drawn since the last call (cardsDrawn takes the count away too). */
+function listDraws(): number {
+  const n = counts()['OrgThreads'] ?? 0
+  delete counts()['OrgThreads']
+  return n
+}
+
 let root: ReturnType<typeof createRoot> | undefined
 let host: HTMLElement
 let state: ReturnType<typeof useOrgThreads> | null = null
@@ -118,6 +125,8 @@ let clock: number | null = null
 let store: ReturnType<typeof makeTaskRowsForTests> | null = null
 function Pane() {
   state = useOrgThreads(NODE, true)
+  // The rows as every draw gets them, the changed ones and those his press is ahead of the server on too: a write in place throws.
+  frozen(state.threads)
   const pane = createElement(ChatBeside.Provider, { value: CHAT_IN_VIEW }, createElement(OrgThreads, { name: 'Garden', owner: owner as never, state, onFollowUp: followUp, place: 'chat-pane', ...(clock ? { now: clock } : {}) }))
   const page = createElement(MemoryRouter, null, found ? createElement(ThreadsFoundContext.Provider, { value: found }, pane) : pane)
   return store ? createElement(TaskRowsProviderForTests, { value: store }, page) : page
@@ -411,11 +420,31 @@ for (const [label, set] of SWITCHES) {
       await settle()
       expect(cardsDrawn(), 'the update came').toContain(target)
       // Its row, and the few cuts of it its own card makes for its boxes.
-      expect(exchangesWorkedOut() - was, `threads read again, of ${first.length}`).toBeLessThan(10)
+      expect.soft(exchangesWorkedOut() - was, `threads read again, of ${first.length}`).toBeLessThan(10)
+      // The list's clock a second on: the list draws, with no thread new.
       was = exchangesWorkedOut()
+      listDraws()
+      clock = Date.now()
       await act(async () => { root!.render(createElement(Pane)) })
       await settle()
+      expect(listDraws(), 'the list drew').toBeGreaterThan(0)
       expect(exchangesWorkedOut() - was, 'a draw with nothing new').toBe(0)
+    })
+
+    // 2026-12-28: after each press of his the page writes the node's own task (its status counts its threads), and so does
+    // every turn of its agent. Each such write drew the whole list for cards that all stayed as they were.
+    it('a status write of the node\'s own task draws no list', async () => {
+      await mountPane()
+      listDraws()
+      owner = { ...OWNER, updated_at: new Date().toISOString(), user_status: { state: 'waiting', now: 'Reading', threads: { needs: 12, answered: 35 } } }
+      await act(async () => { root!.render(createElement(Pane)) })
+      await settle()
+      expect(listDraws(), 'the status alone').toBe(0)
+      // Not green by never drawing: its name is on the cards.
+      owner = { ...owner, title: 'Kitchen garden' }
+      await act(async () => { root!.render(createElement(Pane)) })
+      await settle()
+      expect(listDraws(), 'its title').toBeGreaterThan(0)
     })
 
     // 2026-12-28, 42 cards of long answers: agents at work write their own tasks many times a minute, and
@@ -450,6 +479,13 @@ for (const [label, set] of SWITCHES) {
           expect(drawn, 'its own card drew').toEqual(own)
         })
       }
+
+      it('a status line of the node\'s own task, named by every thread, draws no list', async () => {
+        await mountPane()
+        listDraws()
+        await write(NODE, { updated_at: at(0), user_status: { state: 'waiting', now: 'Reading', at: at(0), threads: { needs: 3, answered: 9 } } })
+        expect(listDraws()).toBe(0)
+      })
 
       it('the node itself starts to work: only a card whose thread is with tasks draws', async () => {
         api.list = (api.list as OrgThread[]).map((t) => (t.id === 'th-garden0006' ? t : { ...t, tasks: [] } as OrgThread))

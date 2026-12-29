@@ -194,6 +194,7 @@ import type { TimeNeeds } from './time-needs';
 import { useNeedsHim } from './thread-needs-him';
 import { ThreadsFound } from './threads-found';
 import { sameItemProps } from './thread-item-same';
+import { sameListProps } from './thread-list-same';
 import { useCardsState } from './cards-state';
 import { useAckStayAttrs, useAckStaysOf } from './ack-stay-store';
 import '@/styles/org-threads.css';
@@ -815,6 +816,9 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
 /** A list's card: drawn again only for a change of its own (thread-item-same.ts). */
 const ListThreadItem = memo(ThreadItem, sameItemProps);
 
+/** The list: drawn again only when a card of it, or what stands around them, would be (thread-list-same.ts). */
+const KeptOrgThreadsCards = memo(OrgThreadsCards, sameListProps);
+
 /**
  * The node's Threads, as cards.
  * Drawn again only when what it is given or the tasks its threads read change: it reads those
@@ -826,7 +830,7 @@ export const OrgThreads = memo(function OrgThreads(given: Omit<Props, 'tasks'>) 
   const tasks = useThreadTasks(state.threads);
   const props: Props = { ...given, tasks };
   // Its first cards in the click's frame, the rest a few a frame after (cards-soon.tsx).
-  return <CardsSoon><OrgThreadsCards {...props} /></CardsSoon>;
+  return <CardsSoon><KeptOrgThreadsCards {...props} /></CardsSoon>;
 });
 
 /** The plain list's folds in the Time view: none, every thread is in its one list. */

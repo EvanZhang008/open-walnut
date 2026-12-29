@@ -258,27 +258,8 @@
     "the node's task is replaced, its thread counts alone changed": {
       "page": {
         "CardsSoon": 1,
-        "DisclosureButton": 1,
-        "DisclosureChevron": 1,
-        "FeedLayer": 1,
-        "GroupCount": 2,
-        "LightClear": 1,
-        "LightSweepTop": 1,
-        "MenuCaret": 1,
-        "OrganizeOn": 1,
         "OrgThreads": 1,
-        "OrgThreadsByState": 1,
-        "OrgThreadsCards": 1,
-        "OrgThreadsWatching": 1,
-        "Pane": 1,
-        "SweepBar": 1,
-        "ThreadGroupHead": 1,
-        "ThreadListBar": 1,
-        "ThreadOrganize": 1,
-        "ThreadOrganizeKey": 1,
-        "ThreadOrganizeRun": 1,
-        "ThreadsFound": 1,
-        "ThreadSweepBar": 1
+        "Pane": 1
       }
     },
     "the rows arrive again, equal": {},
