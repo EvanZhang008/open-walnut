@@ -41,6 +41,7 @@
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
  * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts).
+ * - `decision_pairs` is named alone too: a decision and the answer beside it that were one block of one turn are one message (thread-decision-pairs.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -74,6 +75,7 @@ import type { CopiesLeft, CopyApart } from './thread-copies-joined.js';
 import { lacksNumbers, numbersOf, type TextLeft, type TextPut } from './thread-text-said.js';
 import type { AskLeft, AskPut } from './thread-ask-said.js';
 import { readByTimeOf, type ReadByTimeReport } from './thread-read-by-time.js';
+import { pairsReportOf, type PairsReport } from './thread-decision-pairs.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { BANDS, type UnseenRead } from './thread-read-unseen.js';
@@ -194,6 +196,7 @@ export interface ShapeReport {
    * seconds), each by id. `within`: how many came in the 10, 60 and 300 seconds before it, the shorter times in the longer.
    */
   read_unseen?: { aside: UnseenAt[]; after: UnseenAt[]; within: { s10: number; s60: number; s300: number } };
+  decision_pairs?: PairsReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -541,6 +544,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('merges_said')) out.merges = mergesOf(threads);
   if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
   if (asked.includes('read_unseen')) out.read_unseen = unseenOf(threads);
+  if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
