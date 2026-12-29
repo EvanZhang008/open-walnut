@@ -611,8 +611,8 @@ test('leaving the session from inside a deep-linked letter leaves no fullscreen 
 
 /**
  * A task link in a letter opens that task on Home with its session, from any page
- * (2026-10-26, the user: opening a task from the Inbox landed on the separate task
- * page; "Inbox directly jumping to the home page is better").
+ * (2026-10-26: opening a task from the Inbox landed on the separate task page
+ * instead of going straight to Home).
  */
 test('a task link in a letter opens the task and its session on Home, from another page', async ({ page, request }) => {
   test.setTimeout(120_000)

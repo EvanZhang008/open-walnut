@@ -1,9 +1,8 @@
 /**
- * The Org page's "Needs you" rows (2026-10-26, the user: "it need to show the task link clickable,
- * just 2 button, quote just quote ... and answer ... answer this button should be rendered
- * differently each time, is it a yes or no, or multiple choice, just render it there"):
- *   - each row is the task's name (a link to it), Quote, Answer and Snooze, nothing else (2026-10-31,
- *     the user: "3 button, quote, answer, and snooze which after click will show snooze until x time")
+ * The Org page's "Needs you" rows (since 2026-10-26; Snooze added 2026-10-31):
+ *   - each row is the task's name (a link to it), Quote, Answer and Snooze, nothing else
+ *   - Answer renders in the row itself, in a form that fits the question: yes/no or multiple choice
+ *   - after a click, Snooze shows the time the row is snoozed until
  *   - Snooze opens the task panel's date picker; a pick writes the task's start date (the task
  *     menu's "Start / Snooze until") and the row reads "Snoozed until <time>" at once
  *   - Answer opens a dropdown shaped by the ask: a live question's options, a decision letter's
@@ -108,7 +107,7 @@ async function watchRowGone(page: Page, id: string): Promise<() => Promise<{ gon
   return () => page.evaluate(() => (window as unknown as { __rowGone: { gone: boolean; counts: string } }).__rowGone)
 }
 
-/** The ask's answer, right in its row: no click opens it (2026-10-31, the user: "so user can just click"). */
+/** The ask's answer, right in its row: no click is needed to open it, so a pick takes one click. */
 async function openAnswer(page: Page, id: string, shape: string) {
   const row = alertRow(page, id)
   await expect(row).toBeVisible({ timeout: 60_000 })
@@ -199,7 +198,7 @@ test('each row is its summary, its task, the answer and small Quote and Snooze; 
   // Every ask the fixture raised is listed: the letter, two choices, the live question and the
   // task whose turn handed it back (the VP's own is in its chat).
   await expect(page.getByTestId('org-alert')).toHaveCount(5, { timeout: 60_000 })
-  // No Needs you row without what it asks (the user: "u need to show what are actually waiting").
+  // Every Needs you row states what it asks; none is listed without it.
   const summaries = await page.getByTestId('org-alert').evaluateAll((els) => els.map((e) => e.querySelector('[data-testid="org-ask-summary"]')?.textContent?.trim() ?? ''))
   // Each one in its own words: no row falls back on a bare kind word.
   expect(summaries.filter((t) => !t || t === 'Needs you')).toEqual([])
@@ -370,8 +369,7 @@ test('a Board choice: its options, the recommended one marked; a pick answers it
   await expect(options.locator('[data-value="b"]')).toHaveClass(/btn-primary/)
   await expect(options.locator('[data-value="b"]')).toHaveAttribute('data-recommended', 'true')
   // The question is the row's summary (a clamped line once collapsed to nothing in WebKit), and
-  // the words box is shown with the options, no click opens it (2026-11-20, the user: "Why the fuck
-  // i need to clcik reply").
+  // the words box is shown with the options, no click opens it.
 
   const summary = alertRow(page, ids.choice).getByTestId('org-ask-summary')
   await expect(summary).toBeVisible()

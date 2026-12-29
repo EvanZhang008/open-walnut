@@ -1,6 +1,6 @@
 /**
- * Mail read on another device leaves an open All Inboxes list by itself (reported 2026-09-23: "I already
- * read these, why do they still show"; 2026-09-24: "make sure it is periodically checking").
+ * Mail read on another device leaves an open All Inboxes list by itself (bug of 2026-09-23: mail already
+ * read elsewhere stayed on the list; the open list must recheck at a regular interval).
  *
  * The production shape, reproduced by `PW_MAIL_READ_ELSEWHERE=1`: the provider's poll never lists an old
  * message again (so it cannot carry the new read flag), the folder's own count does drop, and the

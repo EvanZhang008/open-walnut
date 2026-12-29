@@ -2,7 +2,7 @@
  * E2E: every way a vault note names a picture draws it inline, and a click
  * opens it large.
  *
- * The reported bug (2026-11-05, "can images inside a note not be shown?"): a
+ * The bug (2026-11-05): a
  * standard markdown image with a relative path, `![](photo.png)`, drew nothing
  * in the notes editor (the plain Image node handed the browser the bare name),
  * and a percent-encoded one, `![](Untitled%201.png)`, was also 404 on the server.

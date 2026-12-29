@@ -1,7 +1,7 @@
 /**
  * ORG rules and memory in the UI (web/src/components/org/NodeOrgRules.tsx, experiment
- * `org_rules_panel`; 2026-12-11, the user: each level, the CEO, a VP or a Director, keeps at most 20
- * rules of 1 to 3 sentences, and a memory of what it learned):
+ * `org_rules_panel`; 2026-12-11). Each level, the CEO, a VP or a Director, keeps at most 20
+ * rules of 1 to 3 sentences, and a memory of what it learned:
  *   - off: the VP's Memory & instructions panel has no ORG rules section, and a Director's menu no row
  *   - on: the VP's panel shows Rules 0 / 20 and Memory 0 / 20; a fourth sentence turns the counter
  *     red and keeps Add off; a rule of two sentences is added, stamped "you", kept on the server, and

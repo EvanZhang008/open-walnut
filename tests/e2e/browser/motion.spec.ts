@@ -9,7 +9,7 @@
  *  - a fold its heading opens slides its rows down (web/src/utils/reveal.ts), once;
  *  - in a browser under automation (every other spec) nothing moves: data-motion="off".
  *
- * 2026-11-25, the user: "the transition, I want it very smooth ... learn from Apple".
+ * Transitions must look smooth, with Apple's interfaces as the reference (2026-11-25).
  * A spec sees the motion only with localStorage['walnut.motion'] = 'full' (web/src/utils/motion.ts).
  */
 import { test, expect, type Page } from '@playwright/test'

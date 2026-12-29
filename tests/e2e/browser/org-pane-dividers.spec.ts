@@ -1,6 +1,6 @@
 /**
- * The Org page's own dividers (web/src/components/org/OrgPaneHandle.tsx, OrgPage.tsx), 2026-11-02,
- * the user, pointing at the line between a node and a task opened beside it: "this line need ot move the bar".
+ * The Org page's own dividers (web/src/components/org/OrgPaneHandle.tsx, OrgPage.tsx), 2026-11-02.
+ * The divider between a node and a task opened beside it must be draggable:
  *   - the line before an opened task drags its width, kept across a reload; double-click resets it
  *   - the node between keeps 480px, an opened task 340px
  *   - the list's right edge drags too: 200 to 480px, kept, double-click back to 300px

@@ -1,8 +1,8 @@
 /**
  * Reply and Reply all on mail whose listing names people without their addresses.
  *
- * 2026-10-14: on an Outlook mailbox, Reply and Reply all opened the composer with an EMPTY `To`
- * ("where is the receiver"). The listing names everyone by display name only; the addresses arrive
+ * 2026-10-14: on an Outlook mailbox, Reply and Reply all opened the composer with an EMPTY `To`.
+ * The listing names everyone by display name only; the addresses arrive
  * with the body read, which the base now uses to fill them in. Engine-neutral, so the same file runs
  * in Chromium and (with `PW_WEBKIT=1 --project=webkit`) in WebKit, the engine the Mac app is.
  * The fixture (`PW_MAIL_NAMES_ONLY=1`, names-only-set.mjs) records every send, so the assertions are

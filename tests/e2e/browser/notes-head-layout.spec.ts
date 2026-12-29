@@ -2,7 +2,7 @@
  * The top of the Notes page lines up: the tab strip's keys on one line, the tab's name over the
  * breadcrumb, and nothing in the note's header row drawn over anything else.
  *
- * 2026-11-29, the user, of a screenshot of these rows with two red boxes: "UI is so bad". Measured
+ * Until 2026-11-29 these rows did not line up. Measured
  * then: the open tab sat at the 42 px strip's top edge, 8 px above "+" and AI; the tab's left edge
  * was 16 px off the breadcrumb's; and the Open in new window key floated over the header row
  * (position: absolute), drawn over the last 20 x 16 px of the time ("PM").

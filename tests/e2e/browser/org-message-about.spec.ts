@@ -66,8 +66,7 @@ test('a VP\'s reply shows the tasks it is about as live pills, and the line neve
   const about = chat.getByTestId('msg-about')
   await expect(about).toHaveCount(1, { timeout: 30_000 })
   await expect(about).toHaveAttribute('data-ids', `${ids.move},${ids.boxes}`)
-  // The thread line's arrow, then the tasks, shown as they are: nothing to open first (the user,
-  // 2026-11-23: "just show the little arrow and then show it").
+  // The thread line's arrow, then the tasks, visible at once: nothing to open first.
   await expect(about.getByTestId('msg-reply-thread-arc')).toHaveCount(1)
   await expect(about.getByRole('button', { name: /About \d+ tasks?/ })).toHaveCount(0)
   // The pills read as the tasks' names, not their ids.

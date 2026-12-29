@@ -1,8 +1,8 @@
 /**
  * Watching in a node's grouped Threads (experiment brief_off, the view the user runs;
- * web/src/components/org/OrgThreadsWatching.tsx, src/core/org/thread-view.ts watchingOf). 2026-11-23,
- * the user, translated: "turn the pin into a watch ... its own category ... of course it is still in
- * working or whatever, but at the same time it is in Watching ... the same idea as our tasks".
+ * web/src/components/org/OrgThreadsWatching.tsx, src/core/org/thread-view.ts watchingOf). Since
+ * 2026-11-23 the pin is a watch with its own group, as for tasks: a watched thread is listed in
+ * Watching and also stays in the group of its state (Working, Done).
  *  1. A thread pinned by the build before (`pinned` in its file) opens on Watching: the old pin is a watch.
  *  2. Watch on a Done card: Watching (first, open) lists it, and Done still holds it, wearing the eye;
  *     the Done count and the tab's count do not move. In Watching each card is one line (state,

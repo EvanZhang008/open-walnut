@@ -163,8 +163,8 @@ test('the session kebab fits the viewport and scrolls when the window is short',
     expect(scrolled, 'menu content did not scroll').toBeGreaterThan(0)
   }
 
-  // 3. The LAST item is reachable after scrolling to the bottom — the user's
-  //    actual complaint ("I can't see all of it").
+  // 3. The LAST item is reachable after scrolling to the bottom. The original
+  //    bug left part of the menu out of view.
   const items = menu.locator('.task-kebab-item')
   const last = items.last()
   await last.scrollIntoViewIfNeeded()

@@ -307,8 +307,7 @@ test('Cmd+Shift+D completes the task and closes its column, opens no other, puts
   await page.keyboard.press('Meta+Shift+D')
 
   await expect(col(page, 'b')).toHaveCount(0, { timeout: 15_000 })
-  // B is gone and nothing takes its place (the user, 2026-11-24: "it shoud be gone rigth why
-  // another task in middel appear"): C's column does not open, the strip is one shorter.
+  // B is gone and nothing takes its place: C's column does not open, the strip is one shorter.
   await expect.poll(() => stripIds(page)).toEqual([SID('a')])
   // The keys go on from C's row in the list, which the list selects.
   await expect.poll(() => caretRow(page), { timeout: 10_000 }).toBe(TID('c'))

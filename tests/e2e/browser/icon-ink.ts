@@ -1,8 +1,8 @@
 /**
  * Where an icon's ink sits in the box that holds it. An SVG icon can be centered by CSS
- * while its drawing sits off the middle of its viewBox (2026-11-06, the user: "this
- * minimize icon shoudl be middle"; the dash was drawn at y 12 of 16, so it sat low in the
- * header row however the button was aligned). This reads the drawn shapes' own boxes.
+ * while its drawing sits off the middle of its viewBox (2026-11-06: the minimize icon's
+ * dash was drawn at y 12 of 16, so it sat low in the header row however the button was
+ * aligned). This reads the drawn shapes' own boxes.
  */
 import type { Locator } from '@playwright/test'
 

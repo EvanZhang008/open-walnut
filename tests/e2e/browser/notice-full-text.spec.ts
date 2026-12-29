@@ -228,8 +228,8 @@ test.describe('on a phone', () => {
   })
 })
 
-// 2026-11-16, the user: "I said this notification is bottom left, bottom left, and you put it on top
-// again" (translated). Home and the Org page: the toast at the bottom left beside the rail, whole,
+// The toast belongs at the bottom left; by 2026-11-16 it had wrongly been moved to the top.
+// Home and the Org page: the toast at the bottom left beside the rail, whole,
 // one width, whatever the page has.
 test('the toast sits at the bottom left beside the rail, on Home and on the Org page', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 800 })
@@ -297,8 +297,8 @@ for (const size of [{ width: 1512, height: 900 }, { width: 2200, height: 1100 }]
   })
 }
 
-// 2026-11-06, the user: "Love the approval pop up, however, It doesn't make me able to click and jump
-// to that task". The asking task's name, a link on the card and in its dialog, opens that task on
+// Until 2026-11-06 the approval pop-up offered no way to reach the task that asked.
+// The asking task's name, a link on the card and in its dialog, opens that task on
 // Home, its row in sight and its session column on top, from a full-screen sheet and from another
 // page. The title still opens the whole request, so it is read before it is approved.
 /** The task status dot keeps its size where the link is a flex row (2026-11-07 review: a sliver),

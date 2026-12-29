@@ -236,7 +236,7 @@ test('acceptance 6, 5: four messages, four different answers, and every disabled
   const mailto = await unsubState(page, WRITER, MAILTO)
   expect(mailto).toEqual({ label: 'Unsubscribe', title: '', disabled: false })
 
-  // A one-click row is an ordinary action, NOT a Walnut row (2026-09-25: "show it, not under AI"): no
+  // A one-click row is an ordinary action, NOT a Walnut row (decided 2026-09-25): no
   // ✦ mark, and still no icon column, so every row's words stay flush left.
   await openRowMenu(page, WRITER, ONE_CLICK)
   await expect(unsubItem(page)).not.toHaveAttribute('data-ai', 'true')

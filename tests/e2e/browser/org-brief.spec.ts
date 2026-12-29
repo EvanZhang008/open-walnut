@@ -5,8 +5,8 @@
  *
  * The lead's writes go through the route its brief_write op calls, as its session would.
  *
- * Scenario matrix (2026-10-30, the user: the Brief is only the AI's letter, in three sections, and
- * the Needs you cards belong to the default view, Task, whose sections read like the home panel):
+ * Scenario matrix (since 2026-10-30 the Brief is only the AI's letter, in three sections, and the
+ * Needs you cards belong to the default view, Task, whose sections read like the home panel):
  *  1. a lead with a Brief: the node opens on Threads (tabs Threads, Tasks, Brief); Task shows All
  *     tasks with its Needs you section open (Latest, the cards), the switch
  *     offers Brief with a dot for a rewrite not read yet; Brief shows the letter alone, in its three
@@ -131,7 +131,7 @@ test('a lead opens on Task with its Needs you cards; its Brief is the letter alo
   await openNode(page, LED)
   const detail = page.getByTestId('org-detail')
   const top = detail.getByTestId('org-top')
-  // 2026-11-04, the user: "this thread shoudl also be the first ... and default ooen this".
+  // Threads is the first tab and the view a lead opens on (2026-11-04).
   await expect(top).toHaveAttribute('data-view', 'threads')
   expect(await detail.locator('.org-top-tabs .org-top-tab').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))))
     .toEqual(['org-top-threads', 'org-top-task', 'org-top-brief'])
@@ -311,8 +311,8 @@ test('Fold keeps the first lines and survives a reload; each node opens on the v
   await detail.getByTestId('org-top-brief').click()
   await detail.getByTestId('org-brief-fold').click()
   await expect(detail.getByTestId('org-brief')).toHaveClass(/is-folded/)
-  // A reload comes back on the Brief, still folded (2026-11-01, the user: "Walnut needs to
-  // remember what was open last time, permanently, on every page").
+  // A reload comes back on the Brief, still folded: each page restores the view it was left on
+  // (2026-11-01).
   // Every view the top shows from the first frame on, with the task list answering late: never
   // Task for a moment before the Brief.
   await page.addInitScript(() => {
@@ -423,8 +423,8 @@ test('a node whose contact keeps no Brief has no switch', async ({ page }) => {
 })
 
 test('the rail sits beside the chat at full height, or above it on a narrow window; they never overlap', async ({ page }) => {
-  // 2026-10-31: the user picked the rail beside the chat ("10"); before it, prod WebKit showed the
-  // chat running up under its own header right below the Task panel, read as the two overlapping.
+  // The rail sits beside the chat since 2026-10-31 (design 10); before it, prod WebKit showed the
+  // chat running up under its own header right below the Task panel, so the two seemed to overlap.
   await isolateUiPrefs(page)
   await loadHome(page)
   await openNode(page, LED)

@@ -1,10 +1,9 @@
 /**
  * The notice stack sits at the bottom left of the window, 16px right of the sidebar rail, one
  * width, whatever the page beside it has open (web/src/components/common/corner-stack.tsx).
- * 2026-11-16, the user: "in notificaiton side pannel and as notificaiton on bot let", "the
- * notificaiton pill will adopt the width based on other pannel on the right, I think not need",
- * and after a misreading put it at the top: "I said this notification is bottom left, bottom
- * left, and you put it on top again" (translated).
+ * Notices show both in the notification side panel and as a toast at the bottom left. The toast's
+ * width does not adapt to the panels on the right. By 2026-11-16 the stack had been put at the top
+ * by mistake; it belongs at the bottom left.
  *
  * A toast is raised on Home and measured with Home's right side empty and with a session column
  * open there, at two window widths: its place and width never follow that panel. The source half

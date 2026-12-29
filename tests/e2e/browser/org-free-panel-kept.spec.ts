@@ -1,8 +1,7 @@
 /**
- * Every panel beside an Org node stays as the user left it, locked or not (2026-11-17, the user: "I
- * have this task open, but I did not lock it. Then I switch to other chat, and come back, it should
- * be there ... whether it is locked or not, you can't change it every time I go out and come back").
- * Picking another node used to clear the free (unlocked) panel, so it was gone on the way back.
+ * Every panel beside an Org node stays as the user left it, locked or not, when they go to another
+ * chat and come back. Seen on 2026-11-17: picking another node cleared the free (unlocked) panel, so
+ * it was gone on the way back.
  *
  * Two VPs, each with its own panels (a pin and a free one under the first, a free one under the
  * second), picked back and forth, a new task opened under one, a reload, Home and back, a close:

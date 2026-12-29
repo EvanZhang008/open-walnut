@@ -1,7 +1,6 @@
 /**
  * A VP's duty switches in its Memory & instructions panel (web/src/components/org/NodeDuties.tsx;
- * 2026-11-19, the user: "each VP can turn on some capability, we need to make it generic", then the
- * name "duty"):
+ * the switches are generic, so any VP can turn on any duty):
  *   - the panel lists every duty the server's registry holds, each off for a new VP
  *   - a click turns it on: the server keeps it, and the panel says who turned it and when
  *   - closing and opening the panel again, and a reload, still show it on

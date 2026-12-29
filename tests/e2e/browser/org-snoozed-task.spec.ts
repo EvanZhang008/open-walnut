@@ -1,6 +1,6 @@
 /**
- * A snoozed task on the Org page (2026-10-30, the user: a snoozed task "still showing here" as a red
- * Needs you card; "if it is snoozed, it is not needs you"). Two tasks of one project hand back to the
+ * A snoozed task on the Org page. Until 2026-10-30 it still showed as a red Needs you card; a
+ * snoozed task must not count as Needs you. Two tasks of one project hand back to the
  * user; one has a start date two weeks out. Only the other one needs the user: the counts, the
  * alert list and the All tasks sections say so in the one set of names (src/core/user-status.ts), and the
  * snoozed one reads "Snoozed until <date>" under Waiting. Moving its start date to the past

@@ -1,7 +1,7 @@
 /**
- * A run imported from outside Walnut is never Not started (2026-11-16, the user, on five imports
- * with a full result under Home's Not started: "not starrted means no sesisonc reate"), and it
- * carries its prompt's title, never the "Claude session <id>" placeholder.
+ * A run imported from outside Walnut is never Not started, because that state is only for a task
+ * without a session (2026-11-16: five imports with a full result sat under Home's Not started), and
+ * it carries its prompt's title, never the "Claude session <id>" placeholder.
  *
  * The fixture server seeds the row an older importer left (TODO, its session in the slot, the
  * placeholder title) and the transcripts of two automation runs that open with Walnut's own

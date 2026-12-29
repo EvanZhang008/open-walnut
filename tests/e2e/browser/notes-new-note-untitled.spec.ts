@@ -1,9 +1,8 @@
 /**
  * New note makes the note at once, and its name follows the title written into it.
  *
- * 2026-11-11, the user, on the Notes tree's New note: "When we new a file please immediate
- * new the file, if nothing provided it is just md file name will be provided as the title,
- * by default if no name provided". It used to show an empty "note name" input first.
+ * New note must create the file immediately, with a default file name standing in as the
+ * title until one is written. Until 2026-11-11 it showed an empty "note name" input first.
  *
  * Now: the click creates `Untitled.md` (or the next free `Untitled N.md`) in the vault root
  * or the folder it was asked in, opens it with the caret in the editor, and once the first

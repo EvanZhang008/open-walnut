@@ -432,8 +432,8 @@ test.describe('four chats open on Home', () => {
 
   test('Home to /org and back draws no row of the hidden Home', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'counted on Chromium')
-    // 2026-12-09, the user: "from home to org itake liek 5s, tying is also slow". Home stays
-    // mounted behind /org, and every useNavigate()/useLocation() under it (the task list, each
+    // 2026-12-09: Home to /org took about 5 s, and typing was slow too. Home stays mounted
+    // behind /org, and every useNavigate()/useLocation() under it (the task list, each
     // chat panel, every message row) drew again for each move of the URL (HeldRouteLocation.tsx).
     const { rows, home } = await openFourChatsThenOrg(page)
 
@@ -473,7 +473,7 @@ test.describe('four chats open on Home', () => {
 
   test('Home to /org draws each row of the node\'s chat at most twice, hidden Home\'s panels and the Org page a few times', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'counted on Chromium')
-    // 2026-12-09, the user: Home to /org "take long time". The node's chat mounts afresh on each
+    // 2026-12-09: Home to /org was slow. The node's chat mounts afresh on each
     // visit and its parts come in after: the check of its cached copy came back the same and drew
     // every message row again (useSessionHistory.ts keeps equal rows now); the page put a bare /org
     // at its last place by a second move of the URL, which drew the page, the chat, its links and

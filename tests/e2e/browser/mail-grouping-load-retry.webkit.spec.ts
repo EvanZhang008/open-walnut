@@ -1,7 +1,7 @@
 /**
  * A group whose mail failed to load on a dropped link loads by itself, in WebKit (the Mac app's engine).
  *
- * 2026-11-09, the person: "why this is not reload correctly? automatically". A deploy restarted the
+ * On 2026-11-09 failed groups did not reload by themselves. A deploy restarted the
  * server under an open Mail window; five groups sat on WebKit's "Load failed" with a Retry button each.
  * Here the group page reads fail as network errors (the restart's shape), then the server answers
  * again: the groups fill with no click, the backoff gives way at once when the browser is back online,

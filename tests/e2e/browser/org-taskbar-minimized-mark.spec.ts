@@ -1,6 +1,6 @@
 /**
- * The minimized mark on the Org page (2026-12-15, the user: "a minized item can pop back to
- * minimized even if it was squeezed by anotehr task"; Home's half is
+ * The minimized mark on the Org page: a minimized item goes back to minimized even when another
+ * task took its place (2026-12-15; Home's half is
  * session-taskbar-minimized-mark.spec.ts). A chip opened from the bar on the Org page goes back
  * to the bar once the page stops showing it: another task opened in its free panel, another node
  * selected for a node's chat. × on its panel takes the mark away.

@@ -241,7 +241,7 @@ test('an action_required letter arrives, reads in the reader, and one click answ
   const panel = await openCenter(page)
 
   // A decision letter is Inbox mail, never Needs Action: that section is only what
-  // a session asks live (2026-11-01, the user: "two separate things").
+  // a session asks live (separate since 2026-11-01).
   await rail(panel, 'Needs you').click()
   await expect(rail(panel, 'Needs you')).toHaveAttribute('aria-current', 'page')
   await expect(panel.locator('.hib-row')).toHaveCount(0)
@@ -249,8 +249,7 @@ test('an action_required letter arrives, reads in the reader, and one click answ
 
   await openInbox(panel)
   expect(await railBadge(panel, 'Inbox')).toBeGreaterThanOrEqual(1)
-  // The Inbox holds the inbox alone: no per-project strip above the letters (2026-11-01,
-  // the user: "inbox shoudol only has inbox").
+  // The Inbox holds letters alone: no per-project strip above them (2026-11-01).
   await expect(panel.locator('.inbox-project-strip, [data-testid="inbox-project-strip"]')).toHaveCount(0)
   await expect(panel.getByRole('region', { name: 'Projects' })).toHaveCount(0)
 
@@ -527,7 +526,7 @@ test('opening the notification panel does not mark a letter read', async ({ page
 // ── 3b. A decision letter is Inbox mail through its whole life, never Needs Action ──
 
 /**
- * 2026-11-01, the user: Needs Action and Inbox are two separate things. Needs
+ * Needs Action and the Inbox are kept separate (since 2026-11-01). Needs
  * Action is only what a session asks live (a permission prompt, AskUserQuestion);
  * a letter, a decision letter included, lives in the Inbox with its buttons.
  * Before, an unread decision was counted and listed in Needs Action, and a read

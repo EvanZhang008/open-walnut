@@ -1,9 +1,9 @@
 /**
  * Every notice is one card in one place (web/src/components/common/NoticeCard.tsx, in the corner
- * stack at the bottom left): 2026-11-20, the user, of the quick bar's "Delivered" card: "把所有的
- * notification 都设计成这种", "整个 system 就那么一个 notification system", and of a coloured bar down
- * one side: "那个好丑". Notices of the kinds he sees every day, with the words his own Walnut sent
- * (an error that needs him, a permission ask, a plugin reminder, the quick bar's receipt), are
+ * stack at the bottom left): the app has a single notification system, so all notices share the look
+ * of the quick bar's "Delivered" card, with no coloured bar down one side. Notices of common kinds,
+ * with realistic wording
+ * (an error that needs the user, a permission ask, a plugin reminder, the quick bar's receipt), are
  * raised the way the server raises them (a `notification:new` frame on the socket) and checked:
  *   - each is a NoticeCard in the stack at the bottom left beside the rail, frosted glass, the same
  *     hairline on all four sides, a 14px radius, an avatar, a bold title and a status dot;

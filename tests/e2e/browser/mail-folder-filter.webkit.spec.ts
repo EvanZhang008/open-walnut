@@ -1,6 +1,6 @@
 /**
- * "Filter mails like these…" in WebKit, the Mac app's engine (2026-11-09, the person: "I want all of
- * these go to a filter folder, this is crazy too crowded").
+ * "Filter mails like these…" in WebKit, the Mac app's engine: similar mails move to a folder of
+ * their own, so they do not crowd the inbox.
  *
  * From a letter: the card starts with its sender and its group's name, says how many inbox mails
  * match, and Save files the mail into the folder in the account (the fixture's `moveMany`, which makes

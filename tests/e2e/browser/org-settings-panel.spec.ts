@@ -97,8 +97,7 @@ test('the Org page opens the org switch in place, and Settings → Org shows the
   await expect(gear).not.toContainText('Off')
   await gear.click()
   await expect(page.getByTestId('org-settings-menu').locator('#org-settings-enabled')).toBeChecked()
-  // No switch refuses Main's or a VP's own commands, here or in Settings → Org (2026-11-04, the user:
-  // "remove this shodln;'t do this at all").
+  // No switch refuses Main's or a VP's own commands, here or in Settings → Org (removed 2026-11-04).
   await expect(page.getByTestId('org-settings-menu')).not.toContainText(/Refuse|4th command/)
   await expect(page.getByTestId('org-settings-menu').locator('#org-settings-block-own')).toHaveCount(0)
 })

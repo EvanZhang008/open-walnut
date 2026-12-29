@@ -1,12 +1,13 @@
 /**
- * The Org page's reorg reminder (web/src/components/org/OrgReorgReminder.tsx; 2026-11-12, the
- * user: "if the VP more than 6 remind them to do reorg, if they select close we keep remind each
- * one more vp created, like remind in 6, 7, 8 but if they close, we at least don't remind in
- * current load, they can also choose never remind"):
+ * The Org page's reorg reminder (web/src/components/org/OrgReorgReminder.tsx; 2026-11-12). From 6
+ * VPs on, the page suggests a reorg. After a close, each further VP created brings the reminder back
+ * (6, 7, 8 and so on), but a closed reminder must at least not return within the current load. It can
+ * also be turned off for good:
  *   - from 6 VPs one line suggests merging some, with its x, Org chart and Never remind me
  *   - its x hides it for this load: leaving the page and coming back keeps it hidden
  *   - one more VP brings it back in the same load
- *   - a reload keeps a close at that count (2026-11-23: "我已经close了 ... 他就不要再提醒我了")
+ *   - a reload keeps a close at that count: once closed, the reminder stays closed at that count
+ *     (decided 2026-11-23)
  *   - Never remind me hides it for good, a reload included
  * The fixture is shared, so this file makes its own VPs (enough to reach 6) and removes them.
  */

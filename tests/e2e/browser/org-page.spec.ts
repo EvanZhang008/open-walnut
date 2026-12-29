@@ -117,9 +117,8 @@ test.afterAll(async ({ request }) => {
 test('the sidebar opens Main and the leads; a lead\'s red is its threads, its tasks\' asks are in its Tasks', async ({ page }) => {
   await openOrg(page)
   await expect(page.getByTestId('org-channel-main')).toBeVisible()
-  // The CEO's and a VP's own row: a red dot for its threads, never its tasks' asks, and no dot (no
-  // grey "0") with none (2026-11-03, the user: "the little red should be thread instead of need u";
-  // 2026-11-22: "the number of red change to simpel red dot").
+  // The CEO's and a VP's own row: a plain red dot for its threads, never its tasks' asks, and no
+  // dot (no grey "0") with none.
   const alpha = row(page, ALPHA)
   await expect(alpha).toHaveAttribute('title', hoverLine(`Asks you: Alpha ask ${STAMP}`), { timeout: 30_000 })
   await expect(alpha.getByTestId('org-channel-dot')).toHaveCount(0)
@@ -131,14 +130,14 @@ test('the sidebar opens Main and the leads; a lead\'s red is its threads, its ta
   await expect(alpha).toHaveAttribute('aria-selected', 'true')
   const detail = page.getByTestId('org-detail')
   await expect(detail.getByTestId('org-detail-title')).toHaveText(`${ALPHA} VP`)
-  // No "N open" pill (2026-11-03, the user: "remove xx open not needed").
+  // No "N open" pill in the header counts.
   await expect(detail.getByTestId('org-detail-counts')).not.toContainText(' open')
   // Its threads first ("0 threads"), then the one user status's words (src/core/user-status.ts):
   // the task nobody started is out of Waiting (2026-11-09) and no header count; the question is in
   // its Tasks, never a Needs you of the node.
   const counts = detail.getByTestId('org-detail-counts')
   await expect(counts.locator('> *').first()).toHaveAttribute('data-testid', 'org-pill-threads')
-  // In the user's short words (2026-11-23: "5 threads", "51 tasks working"), no "for you".
+  // Short count labels ("0 threads"), no "for you".
   await expect(counts.getByTestId('org-pill-threads')).toHaveText('0 threads')
   await expect(counts).not.toContainText(/needs? you/i)
   // Working and waiting only (2026-11-23, design 4): the task nobody started is in its Tasks.
@@ -507,7 +506,7 @@ test('the org\'s name and the user\'s role are renamed in place, kept, and the C
 })
 
 test('the Inbox is a VP like any project: its row offers its VP, and once contacted it is the Inbox VP', async ({ page, request }) => {
-  // 2026-11-21, the user: the Inbox is a project now, so it is a VP like the others. Two Inbox
+  // Since 2026-11-21 the Inbox is a project, so it is a VP like the others. Two Inbox
   // tasks (no project): two teams and no lead, so the row offers the VP its first chat makes.
   await createTask(request, `Inbox one ${STAMP}`, '')
   await createTask(request, `Inbox two ${STAMP}`, '')

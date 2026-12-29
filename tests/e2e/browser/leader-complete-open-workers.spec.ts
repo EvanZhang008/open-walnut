@@ -1,8 +1,8 @@
 /**
- * A leader completes with its workers still open (2026-10-04 report: "I mark it
- * complete and there is no way". The leader's only worker was a recurring daily
+ * A leader completes with its workers still open. On 2026-10-04 such a leader
+ * could not be completed: its only worker was a recurring daily
  * job; the header ring sent PATCH phase=COMPLETE, the server answered
- * 409 active_children three times, and the ring snapped back).
+ * 409 active_children three times, and the ring snapped back.
  *
  * Real UI path: the session column header's ring on a leader that has open
  * workers (one waiting on the user, one not started, one with a CJK title) and

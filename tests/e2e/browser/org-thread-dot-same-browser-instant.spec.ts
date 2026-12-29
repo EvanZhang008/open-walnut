@@ -1,7 +1,7 @@
 /**
  * A thread acted on in the Org page moves its node's dot and number in the same frame
- * (2026-11-19, the user: he acknowledged a thread and "the little red dot outside did not
- * go away, it went about twenty seconds later ... this is an instant thing").
+ * (2026-11-19: after a thread was acknowledged, the red dot on its node's row stayed for
+ * about twenty seconds; it must clear at once).
  *
  * Why it lagged: the thread cards were optimistic, but the node's row reads its count off
  * `task.user_status.threads`, a field the SERVER derives (src/core/user-status-sync.ts), and

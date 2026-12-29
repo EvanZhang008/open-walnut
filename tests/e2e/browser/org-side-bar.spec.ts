@@ -1,14 +1,13 @@
 /**
- * The Org node's one header and the side bar beside its chat (2026-11-02, the user picked design 1 of
- * the side-bar round: "1, also good choice on the changed files, terminal and board to be on top
- * right, but I think they are not actually relevant, hide all of them in the drop down button").
+ * The Org node's one header and the side bar beside its chat (2026-11-02). Changed, Files, Terminal
+ * and Board are not relevant enough for the header's top right, so they are all in its kebab.
  * web/src/components/org/OrgNodeDetail.tsx, OrgTaskRail.tsx, SessionPanel's headerSlot.
  *
  * Scenario matrix:
  *  1. one header: the node's name once (the chat draws no header of its own), no Chat / Team / Board
  *     tabs; on its right the chat's labels, its kebab and the side bar's switch, nothing else: Watch,
- *     Locate, Minimize and the Tags list are the kebab's first rows (2026-11-23, the user's pick of the
- *     header round, "just move all these to the drop done"), each doing what its key did;
+ *     Locate, Minimize and the Tags list are the kebab's first rows (since 2026-11-23), each doing
+ *     what its key did;
  *  2. the kebab holds Changed, Files, Terminal and Board: Files opens beside the chat (the chat
  *     stays), Board opens the side bar's Tasks on the lead's Board;
  *  3. the side bar's tabs: Tasks with its count, Brief, Threads; Tasks as All tasks or Board (two
@@ -76,8 +75,8 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
 
 /**
  * Where the parts of a node's header stand: the box of the avatar, the name, each count and each
- * key or pill at its right (2026-11-23, the user, of a header whose name, counts and tools stood at
- * three heights: "why this 3 part not aligned").
+ * key or pill at its right. They must line up: on 2026-11-23 a header's name, counts and tools
+ * stood at three different heights.
  */
 async function headParts(detail: Locator): Promise<{ avatar: Box; name: Box; counts: Box[]; tools: Box[] }> {
   return detail.locator('.org-detail-head').evaluate((head) => {
@@ -158,7 +157,7 @@ test('one header: the name once, the chat\'s labels and kebab on its right, its 
   expect((await chat.locator('> .session-panel-header').boundingBox())?.height ?? 0).toBeLessThanOrEqual(1)
   await expect(detail.getByText(`${LED} VP`, { exact: true }).filter({ visible: true })).toHaveCount(1)
   await expect(detail.locator('[data-testid^="org-tab-"]')).toHaveCount(0)
-  // Its counts are round keys in the user's words ("5 threads", "51 tasks working", "22 tasks waiting"), its
+  // Its counts are round keys that name their unit ("5 threads", "51 tasks working", "22 tasks waiting"), its
   // threads first, no "for you", the unit on a task count, and no dot on a task count.
   const counts = detail.getByTestId('org-detail-counts').locator('> button')
   await expect(counts.first()).toHaveAttribute('data-testid', 'org-pill-threads')
@@ -183,8 +182,8 @@ test('one header: the name once, the chat\'s labels and kebab on its right, its 
       : c.matches('.task-row-pill, .task-waiting-chip, [data-header-pill]') ? 'pill'
       : `UNKNOWN:${c.className}`))
   expect(kinds.filter((k) => k.startsWith('UNKNOWN')), `header tools: ${kinds}`).toEqual([])
-  // Only the labels and the kebab are on the row (2026-11-23, the user: "just move all these to the
-  // drop done"): no eye, crosshair, minus or tag count there, and the kebab is last.
+  // Only the labels and the kebab are on the row, the other controls are in the kebab's menu
+  // (since 2026-11-23): no eye, crosshair, minus or tag count there, and the kebab is last.
   expect(kinds.filter((k) => ['watch', 'locate', 'minimize', 'labels'].includes(k)), `header tools: ${kinds}`).toEqual([])
   await expect(detail.locator('.org-detail-head [data-testid="session-watch-btn"], .org-detail-head [data-testid="session-locate-btn"], .org-detail-head .session-panel-minimize')).toHaveCount(0)
   const order = kinds.filter((k) => k !== 'thread-mode')
@@ -429,7 +428,7 @@ test('Tasks as All tasks or Board, kept per node; sections fold by default; an o
   const detail = page.getByTestId('org-detail')
   await detail.getByTestId('org-top-task').click()
   await expect(detail.getByTestId('org-top-task')).toHaveText('Tasks 2')
-  // Two ways only (2026-11-12, the user: "under tasks, just show all taks, and then board").
+  // Two ways only: All tasks, then Board.
   await expect.poll(() => detail.getByTestId('org-task-modes').getByRole('radio').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid'))), { timeout: 30_000 })
     .toEqual(['org-task-mode-all', 'org-task-mode-board'])
   await expect(detail.getByTestId('org-task-modes').getByRole('radio')).toHaveText(['All tasks', 'Board'])

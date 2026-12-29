@@ -1,7 +1,7 @@
 /**
  * Every card and notice has its × (web/src/components/common/NoticeClose.tsx), and each × does what
- * its kind says (2026-11-22, the user: "why there is no x so that i cna close"; 2026-11-23, of a
- * question card over a session chat: asking for a way to collapse it). The source guard is
+ * its kind says: a notice can always be closed, and a question card over a session chat can be
+ * collapsed. The source guard is
  * tests/web/notice-close-guard.test.ts; this walks one member of each kind on the real UI:
  *
  *   1. a pushed toast: × removes it now; the bell's notification center still lists it;

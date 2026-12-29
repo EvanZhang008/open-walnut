@@ -1,16 +1,15 @@
 /**
  * Making a VP or a project inside the org chart, and a VP's name and instructions
- * (web/src/components/org/OrgNodeEditor.tsx, src/core/org/org-node-edit.ts; 2026-10-26, the user:
- * "in org chart should be able to create VP or Project, project has a VP automatically, Create vp
- * means a VP, don't have a project that is fine, I usually will drag, in org chart during regular
- * or creation, I can define VP name, some Instruction"):
+ * (web/src/components/org/OrgNodeEditor.tsx, src/core/org/org-node-edit.ts; 2026-10-26). Both can
+ * be created in the org chart; a project gets a VP automatically, while a VP may have no project
+ * until one is dragged onto it. A VP's name and instructions can be set at creation or later:
  *   - "+ New VP" makes a VP with no project: its card says so, and a project dragged onto it is its one
  *   - "+ New project" makes a project with its own VP card
  *   - a VP card's ⋯ (or a right-click) edits its name and instructions; a new VP's form opens on
  *     Walnut's default core instructions for a VP
  *   - a refused name keeps what was typed and says why; Escape closes the form before the sheet
- *   - an agent writes a VP's instructions as the user does (2026-10-27, the user: "all human action
- *     can be done by agent also"); the form says who wrote them and when, and the user writes back
+ *   - an agent writes a VP's instructions as the user does, since agents must be able to do every
+ *     action a person can (2026-10-27); the form says who wrote them and when, and the user writes back
  * The CEO's form lives in org-main-and-chart.spec.ts, the one file that may touch Main.
  * The fixture is shared, so this file makes its own names and removes what it made.
  */

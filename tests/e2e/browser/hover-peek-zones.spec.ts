@@ -3,10 +3,9 @@
  * side list of tasks (`data-peek-zone`: Home's task panel), never in a header there
  * (utils/truncation-peek-find.ts peekAllowed). Everywhere else, other text in the zone included (a
  * project head, a line that is no task's row), nothing opens: the cut text shows its full text as a
- * native tooltip. 2026-11-23, the user on the Org page head ("这个 title 不要，就是放上去之后还要放大")
- * and on a question card that opened down over the reply box ("但所有东西都放大真的是不太舒服");
- * 2026-11-24: "ANYTHING can easily show all by cusotmer shoudln't auto enarge it is so bad, the task
- * titide in sesion page in task pannel is fine". The zone list itself: tests/web/truncation-peek-zones.test.ts.
+ * native tooltip. Until 2026-11-23 text also widened on the Org page head, where it was not wanted, and
+ * on a question card, where it opened down over the reply box. Since 2026-11-24 only task titles in the
+ * task panel widen. The zone list itself: tests/web/truncation-peek-zones.test.ts.
  */
 import { expect, test, type Page } from '@playwright/test'
 import { loadHome } from './draft-helpers'

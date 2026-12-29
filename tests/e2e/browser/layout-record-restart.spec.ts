@@ -1,9 +1,9 @@
 /**
  * Home's and Org's layout survives a restart (web/src/utils/layout-record.ts).
  *
- * 2026-10-31, the user: "every time the Mac app restarts everything is gone ... these states
- * should be permanent, on disk", and for Org: "a lock icon in the org section ... and second
- * one come it will open next to it". The Mac app's web view drops sessionStorage on every
+ * Until 2026-10-31 every restart of the Mac app lost this state. It must be permanent, on disk.
+ * Org's side panels also have a lock: a locked panel stays, and the next one opens beside it.
+ * The Mac app's web view drops sessionStorage on every
  * relaunch, where Home's columns and their locks lived; they are layout record fields now,
  * mirrored to the server's ui-prefs.json and adopted before the first render.
  *
@@ -203,8 +203,8 @@ test('Home: a task detail open before a reload or relaunch does not come back ov
   await recycled.close()
 })
 
-// 2026-11-02, the user: "it keep lost my state like the open state of the session, like full
-// screen, file ... remember the state". A session panel's full screen is kept as its place
+// Until 2026-11-02 a session panel's open state, such as full screen or an open file, was lost.
+// A session panel's full screen is kept as its place
 // (hooks/fullscreen-owner.ts) until the user leaves it; the task detail above still never comes
 // back on its own.
 test('Home: a full-screen session panel comes back after a reload, until the user leaves it', async ({ page }) => {
@@ -326,8 +326,8 @@ test.describe('Org', () => {
     }
   })
 
-  // 2026-11-16, the user: "the page I lock shows on every VP ... I locked it under this VP, it
-  // should only show under this VP". Each pin stands beside the node it was locked under, only there.
+  // Until 2026-11-16 a panel locked under one VP showed beside every VP. Each pin stands beside
+  // the node it was locked under, only there.
   test('a panel locked under one VP stands only beside that VP, through switches and a reload', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 900 })
     await optIn(page)

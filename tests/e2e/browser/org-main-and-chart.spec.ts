@@ -306,8 +306,8 @@ test('Main\'s ⋮ opens its memory and instructions: the words save for its next
   await expect(panel.getByTestId('am-save')).toBeDisabled()
   const source = panel.getByTestId('am-instructions-source')
   const restore = panel.getByTestId('am-restore-default')
-  // 2026-10-27, the user: "inject the core instruction for each agent ... main, u don't do task
-  // yourself". A Main with no words of the user's opens on what it reads: Walnut's default.
+  // Every agent gets core instructions by default; Main's tell it to leave task work to others.
+  // A Main with no words of the user's opens on what it reads: Walnut's default.
   if (writes) {
     await expect(box).toHaveValue(DEFAULT_ORG_INSTRUCTIONS.main)
     await expect(source).toHaveText('Walnut\'s default')

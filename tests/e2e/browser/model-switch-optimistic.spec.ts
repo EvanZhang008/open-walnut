@@ -1,7 +1,6 @@
 /**
- * A model pick shows in the composer pill at once, before the server answers
- * (2026-12-08, the user: "I set it to fable and it take like 30s to actually
- * switch ... make sure it is set immediately").
+ * A model pick shows in the composer pill at once, before the server answers.
+ * Until 2026-12-08 a switch to Fable could take about 30 s to show.
  *
  * The cause: the pill named the live usage stream's model ahead of the
  * session's own, so after a reply had reported "Opus" a pick of Fable stayed

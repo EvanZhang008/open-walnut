@@ -1,10 +1,10 @@
 /**
  * A big mail and its attachments in the Mail reader, driven as a person drives it.
  *
- * 2026-11-13, the report: a Gmail message with a 2.2 MB PDF opened as "This message body is too big
- * to cache, so Walnut did not fetch it.", and clicking the attachment showed nothing. His words: "why
- * not see? also if I click attachment also not show, but please don't auto download, I will download
- * attachment if needed". The fixture (`PW_MAIL_ATTACHMENTS=1`, attachment-set.mjs) is that message:
+ * Until 2026-11-13 a Gmail message with a 2.2 MB PDF opened as "This message body is too big
+ * to cache, so Walnut did not fetch it.", and clicking the attachment showed nothing. The body must
+ * be readable and a click must show the attachment, but nothing is downloaded until the person asks
+ * for it. The fixture (`PW_MAIL_ATTACHMENTS=1`, attachment-set.mjs) is that message:
  * a source of about 2.4 MB whose text is a few hundred bytes, with a 2.3 MB PDF, a PNG and an html
  * file. In order, because each step is the next one's setup:
  *

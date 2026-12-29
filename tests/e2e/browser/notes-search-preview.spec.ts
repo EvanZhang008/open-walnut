@@ -1,6 +1,6 @@
 /**
- * The Notes sidebar search behaves like VS Code's search view (2026-11-02, the user:
- * "a click is only a preview ... you cannot make it vanish the moment I click"):
+ * The Notes sidebar search behaves like VS Code's search view: a single click previews
+ * a hit and must not close the search (2026-11-02):
  *   - a new or changed query shows its results from the top (the list used to keep
  *     the tree's scroll position, so a search opened halfway down);
  *   - a single click opens the hit and keeps the search: its query, its list and

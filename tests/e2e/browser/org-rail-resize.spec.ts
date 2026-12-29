@@ -1,6 +1,6 @@
 /**
- * The divider between an Org node's chat and its side rail (Task / Brief), 2026-10-31, the user:
- * translated, "this sidebar can't be adjusted, we want all of it customizable; can't this bar's width be changed?":
+ * The divider between an Org node's chat and its side rail (Task / Brief). Until 2026-10-31 the
+ * rail's width could not be changed; it must be adjustable:
  *   - a drag sets the rail's width; it is kept across a reload and reaches the synced prefs
  *     (every window and device), per surface: the CEO's and a VP's are their own
  *   - neither side gets unreadable: the rail stops at 300px, the chat at 420px

@@ -2,10 +2,9 @@
  * Playwright browser test: two sends Claude Code merged into ONE line never leave
  * a "Delivered ✓" bubble at the bottom of the chat.
  *
- * THE BUG (inc-1794638780357, 2026-11-14, "the last message keeps showing as the
- * last one, it is like 5 messages old"): while a turn ran the user sent
- * "cr why is it neede" and "is the draft cr done". Claude Code 2.1.322 drained both
- * into one user line, "cr why is it neede\nis the draft cr done", written under the
+ * THE BUG (inc-1794638780357, 2026-11-14: an old message stayed at the bottom of
+ * the chat, below newer ones): while a turn ran the user sent two messages.
+ * Claude Code 2.1.322 drained both into one user line, joined by a newline, written under the
  * SECOND send's uuid with the first one's in `mergedSendUuids`. The bubble dedup
  * proved the second bubble by that uuid and retired the line, so nothing could
  * prove the first: it stayed "Delivered ✓" below every later turn until a reload.

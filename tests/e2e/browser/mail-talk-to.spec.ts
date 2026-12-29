@@ -4,8 +4,8 @@ import { MailFixtureServer, type MailFixture, showAllMail } from './mail-review-
 
 /**
  * Talk to the router, the CEO or any VP about one mail, and New task, from the Mail reader, clicked
- * the way a person does (2026-11-16, the user: "a button to talk to router, talk to COE, create new
- * task, or talk to any VP by selection").
+ * the way a person does. The reader must offer a way to message the router or the COE, to start a
+ * new task, and to pick any one of the VPs and message them.
  *
  *   a. A routed mail's reader shows Ask router under the route line; it opens the Talk to box
  *      addressed to the router of the mail's area, its To row naming the CEO, the router and the VP.

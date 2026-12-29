@@ -141,9 +141,8 @@ test('Main is the CEO and each project a VP card: its avatar, name and count; a 
   await expect(page.getByTestId('org-chart-ceo')).toContainText('CEO')
   for (const name of [A, B]) {
     const card = vp(page, name)
-    // Closed: the VP's avatar, name and role, then how many it has open (2026-11-06, the user:
-    // "just show the name"; 2026-11-08: "after the name, how many it has, then what it is
-    // doing"; nothing here is at work, so no doing line), and its one project's name and count.
+    // Closed: the VP's avatar, name and role, then how many it has open, then what it is doing
+    // (nothing here is at work, so no doing line), and its one project's name and count.
     // No status words, asks, news, time, badge or menu.
     await expect(card.locator('.org-avatar')).toHaveCount(1)
     await expect(card.getByTestId('org-chart-vp-name')).toHaveText(name)
@@ -153,8 +152,8 @@ test('Main is the CEO and each project a VP card: its avatar, name and count; a 
     await expect(card.getByTestId('org-chart-vp-doing')).toHaveCount(0)
     await expect(card.locator('.oc-badge, .oc-more, .oc-dot, [data-testid="org-chart-vp-detail"], [data-testid="org-chart-tasks"]')).toHaveCount(0)
     await expect(card).not.toContainText(/Waiting|Needs you|Working|threads/)
-    // Opened, the card holds Open chat and nothing about asks (2026-11-08: the chart is "not for
-    // making decisions").
+    // Opened, the card holds Open chat and nothing about asks: decisions are not made in the
+    // chart.
     await expand(card.getByTestId('org-chart-vp-toggle'))
     await expect(card.getByTestId('org-chart-vp-open')).toBeVisible()
     await expect(card.getByTestId('org-chart-vp-detail')).not.toContainText(/Waiting|Needs you|threads/)
@@ -276,7 +275,7 @@ test('a drag onto another VP says what it does, asks first, and puts the project
   await expect(page).toHaveURL(new RegExp(`open=[^&]*${labelId}`))
 
   // On the Org page, B is part of A's channel now: no channel of its own, and A's names it on hover,
-  // never as a "+N" count on the row (2026-11-22, Evan: "why the fuck is +7 +1, remove").
+  // never as a "+N" count on the row.
   const channel = (name: string) => page.locator(`[data-testid="org-channel"][data-key="project:${name.toLowerCase()}"]`)
   await expect(channel(A)).toBeVisible()
   await expect(channel(B)).toHaveCount(0)

@@ -1,9 +1,8 @@
 /**
  * The Directors under a VP (web/src/components/org/OrgLeaders.tsx, the `org_leaders` experiment).
- * 2026-11-20, the user: "show the leaders under VP, also leader below them ... also in org chart, but
- * by default it should be collapsed", then: leaders sit under their project, and a watched leader
- * stay watched. Since 2026-11-22 (the user: "We need to be super simple") the Org list hangs nothing
- * under a VP's row: the fold lives on the Org chart's card. Checked here:
+ * Each leader sits under its project below the VP, with its own leaders below it, folded by default
+ * on the Org chart; a watched leader stays watched. Since 2026-11-22, to keep the Org list simple,
+ * it hangs nothing under a VP's row: the fold lives on the Org chart's card. Checked here:
  *   - off: no line anywhere
  *   - on: no fold in the list; on the chart's card one folded "N directors" line; opened, the
  *     project's name, then each leader (eye when watched, "leads N"); the leader under a leader
@@ -65,7 +64,7 @@ async function openOrg(page: Page): Promise<void> {
   await expect(page.locator(`[data-testid="org-channel"][data-key="${NODE}"]`)).toBeVisible()
 }
 
-/** The folded "N directors" line under a VP's row in the list (2026-11-25, the user: "where is my Director?"). */
+/** The folded "N directors" line under a VP's row in the list. */
 const listFolds = (page: Page) => page.locator('.org-list [data-testid="org-leaders"]')
 const card = (page: Page) => page.locator(`[data-testid="org-chart-vp"][data-project="${PROJECT}"]`)
 const chartLeaders = (page: Page) => card(page).getByTestId('org-leaders')
@@ -132,8 +131,8 @@ test('on: the list\'s VP row is plain, its Directors one folded line under it th
   expect(foldBox!.x).toBeLessThan(nameBox!.x - 12)
   await listToggle.click()
   await expect(listToggle).toHaveAttribute('data-open', 'true')
-  // Each Director is the list's own row (2026-11-25, the user on dots, counts and wrapped titles: "too
-  // ugly lol"): its avatar and its title on one line, nothing else; how many it leads is in its label.
+  // Each Director is the list's own row, with no dots, counts or wrapped titles, which cluttered it:
+  // its avatar and its title on one line, nothing else; how many it leads is in its label.
   const listed = listRow(listFold, ids.team)
   await expect(listed).toHaveAttribute('aria-label', /leads 2/)
   await expect(listed.locator('.org-channel-name')).toHaveText((await taskOf(request, ids.team)).title)
@@ -141,7 +140,7 @@ test('on: the list\'s VP row is plain, its Directors one folded line under it th
   await expect(listFold.locator('.org-leader-leads, .org-leader-open > i, [data-testid="org-leaders-project"]')).toHaveCount(0)
   const [vpName, rowName] = await Promise.all([vp.locator('.org-channel-name').boundingBox(), listed.locator('.org-channel-name').boundingBox()])
   expect(rowName!.height).toBeLessThanOrEqual(vpName!.height + 1)
-  // Snug to the left (2026-11-25, the user: "not this much whitespace"): a Director's avatar one short
+  // Snug to the left, so the indent wastes no space: a Director's avatar one short
   // step right of the VP's, its title starting about where the VP's name does.
   const [vpAvatar, rowAvatar] = await Promise.all([vp.locator('.org-avatar').first().boundingBox(), listed.locator('.org-avatar').first().boundingBox()])
   expect(rowAvatar!.x - vpAvatar!.x).toBeLessThanOrEqual(20)
@@ -172,8 +171,7 @@ test('on: the list\'s VP row is plain, its Directors one folded line under it th
   // A task with no team of its own is no leader.
   await expect(leaderRow(box, ids.solo)).toHaveCount(0)
 
-  // One level only (2026-11-24, the user: "only the first layer of leaders"): the leader inside the
-  // team is not listed, and a row has no fold of its own.
+  // One level only: the leader inside the team is not listed, and a row has no fold of its own.
   await expect(leaderRow(box, ids.sub)).toHaveCount(0)
   await expect(box.locator('.org-leader-fold')).toHaveCount(0)
 

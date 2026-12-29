@@ -182,7 +182,7 @@ test('a nightly reads "0.6.25 nightly" untruncated in the open rail; the collaps
   await routeUpdate(page, nightly({ state: 'downloading', version: v }))
   await loadApp(page)
   await expect(pill(page)).toHaveAttribute('data-status', 'updating', { timeout: 20_000 })
-  // The collapsed rail's key is the glyph alone (2026-11-23, the user: "not same style"); its peek names it.
+  // The collapsed rail's key is the glyph alone; its peek names it.
   const busyWord = async () => {
     const key = pill(page).locator('.stale-build-pill-action.is-status')
     await peekUpdateNotice(page)

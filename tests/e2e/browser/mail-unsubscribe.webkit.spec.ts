@@ -129,7 +129,7 @@ test('the Unsubscribe row is reachable over the row\'s own words in this engine'
   expect(selected.trim(), 'the word the press selected is dropped with it').toBe('')
 
   // And the row itself, in its ready state: enabled, and an ORDINARY row, because a one-click
-  // unsubscribe involves no model (2026-09-25: "show it, not under AI").
+  // unsubscribe involves no model, so it stays out of the AI group (decided 2026-09-25).
   await expect(unsubItem(page).locator('.wn-context-menu-label')).toHaveText('Unsubscribe')
   await expect(unsubItem(page)).toBeEnabled()
   await expect(unsubItem(page)).not.toHaveAttribute('data-ai', 'true')

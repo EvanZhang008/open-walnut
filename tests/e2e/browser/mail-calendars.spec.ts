@@ -3,7 +3,6 @@ import { appsHome, openAppsPage, useAppsFixture } from './apps-page-fixture'
 
 /**
  * A mail account set up once brings its calendar too (the `mail_calendars` experiment).
- * The user: "is it possible for the imap etc, we not only cover mail also cover cleander?"
  *
  * Against its own server (mail-calendar-server.ts): two IMAP accounts saved as the setup form
  * saves them, and a CalDAV server holding one event today. Real clicks, nothing routed:

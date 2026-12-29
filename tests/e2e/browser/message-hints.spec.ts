@@ -4,9 +4,8 @@
  *   - Settings > Sessions > Message hints changes a built-in's schedule, resets
  *     it, and adds and removes a custom hint, all read back from /api/v1/hints;
  *   - a message carrying a hint shows only the person's words, exactly as typed
- *     (a literal `<system-reminder>` and an old bracket line included), with a
- *     and no hint drawn under them, in any form (2026-11-01, the user: "just
- *     remove this");
+ *     (a literal `<system-reminder>` and an old bracket line included), with
+ *     no hint drawn under them, in any form (decided 2026-11-01);
  *   - the session menu's "Raw input & output" shows the input as the model got it.
  * The custom hint is limited to this spec's session, so parallel specs never see it.
  */

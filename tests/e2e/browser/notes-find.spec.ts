@@ -1,8 +1,7 @@
 /**
- * Cmd+F over a note searches the NOTE (2026-11-04, the user in the Mac app: "the
- * search should search in the notes not the whole page here it doesn't even find
- * it"; then, after a Notes search hit opened with "?/5" and nothing lit: "I click
- * this it should show highlight the search item right").
+ * Cmd+F over a note searches the NOTE, not the whole page, and opening a Notes
+ * search hit highlights the match. Until 2026-11-04, in the Mac app, the find
+ * missed text that was in the note, and a hit opened with "?/5" and nothing lit.
  *
  * The page find used to walk the whole page and skip every contenteditable, so a
  * note's own words never counted and the sidebar's did. Here a long invented note

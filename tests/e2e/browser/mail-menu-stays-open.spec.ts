@@ -1,6 +1,6 @@
 /**
- * The row menu must still be there a few seconds later (reported 2026-09-22: "the right click will
- * auto cancel, like disappear after like 2 seconds").
+ * The row menu must still be there a few seconds later (bug of 2026-09-22: a right-click menu closed
+ * by itself after about 2 seconds).
  *
  * The menu's dismissers include `scroll` in the CAPTURE phase on `window`, which sees every scroll in
  * the page, not just one the person performed. The mail list is reloaded wholesale whenever a sync or

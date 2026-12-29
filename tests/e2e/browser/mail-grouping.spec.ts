@@ -176,9 +176,9 @@ test.describe('the model answering', () => {
     ...(id.startsWith('u:') || (id.startsWith('s:') && id !== 's:unknown') ? ['Keep out of Inbox\u2026'] : []),
   ]
 
-  // 2026-12-08, the user, of a grouped inbox whose mail was a sender and a subject side by side with a
-  // grey state line under each: "so messy ... think about how iOS does it, or the mail client on the
-  // Mac". ONE row for every list: who and when, the subject, its first words, on the list's one edge.
+  // Until 2026-12-08 a grouped inbox set a mail's sender and subject side by side with a grey state
+  // line under each, which looked cluttered.
+  // ONE row for every list: who and when, the subject, its first words, on the list's one edge.
   test('one row in every list: sender, subject and preview stacked on the one text edge, no state line', async ({ page }) => {
     await openGrouped(page, fixture)
     // Every open group reads its pages one after another (MailGroupLine.tsx): read the list once

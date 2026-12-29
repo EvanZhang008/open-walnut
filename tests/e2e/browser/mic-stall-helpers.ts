@@ -3,8 +3,8 @@
  * the test sets. Shared by mic-stall.spec.ts (Chromium) and
  * mic-stall.webkit.spec.ts (the Mac app's engine).
  *
- * Reported 2026-10-31 on the Mac app: "while I talk it suddenly says not
- * available, and two seconds later it is available". Under heavy load WebKit's
+ * Seen 2026-10-31 on the Mac app: the warning appeared in the middle of speech
+ * and cleared about two seconds later. Under heavy load WebKit's
  * audio pipeline stops delivering samples for a few seconds; the analyser reads
  * digital zeros, and the old rule called that a dead mic after 3 s. A gain of
  * exactly 0 on the synthetic mic is that stall as the analyser sees it.

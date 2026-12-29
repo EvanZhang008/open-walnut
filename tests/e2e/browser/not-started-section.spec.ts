@@ -1,8 +1,8 @@
 /**
  * Flat's Not started section (web/src/components/tasks/status-sections.ts drawnSectionOf).
- * 2026-11-09, the user, on Focus's Waiting holding tasks whose menu said "Status: Not
- * started": "there shudl be a new category not started, to put the not stared one not mix in to
- * wait and snooze they are completeli differnet , auto collpes also, icon change also".
+ * Until 2026-11-09 Focus's Waiting also held tasks whose menu said "Status: Not started".
+ * Not started is a different state from waiting or snoozed, so it has its own section, with
+ * its own icon and the same automatic folding.
  *
  * A task nobody started folds under its own heading between Waiting and Completed, with
  * the dashed ring on its heading and its row; a parked task and a snoozed one stay in Waiting /

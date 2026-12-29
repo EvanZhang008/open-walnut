@@ -1,7 +1,7 @@
 /**
- * The Org page keeps what the user closed when they leave the page and come back (2026-11-15, the
- * user: "I close tread, and go out and go ack in it hsow the thread again, can each page literally
- * remmerbt hte last setting, permenently"). On a VP node with a panel Home locked beside it:
+ * The Org page keeps what the user closed when they leave the page and come back. Every page must
+ * store the state it was left in, with no expiry. Seen on 2026-11-15: a closed thread was open
+ * again after leaving the page and returning. On a VP node with a panel Home locked beside it:
  *  1. close the side bar (Threads) and the Home-locked panel beside the chat;
  *  2. go to Home and back to Org, several times: both stay closed;
  *  3. reload: both stay closed; Home's own lock is untouched throughout;
