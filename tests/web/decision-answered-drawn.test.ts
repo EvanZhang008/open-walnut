@@ -7,6 +7,7 @@
  * The real store writes each answer as its door does; the real card draws it, on a DOM. Invented garden data.
  */
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
@@ -258,5 +259,42 @@ describe.each(KINDS)('%s', (kind) => {
         expect([...document.querySelectorAll('[data-testid="org-thread-taken-back"]')].map((x) => x.textContent), says).toEqual([says])
       }
     }
+  })
+})
+
+describe.each([['his words opened it', false], ['the agent opened it', true]] as const)('two messages he has not read stand over the decision in its Request, %s', (_how, own) => {
+  const NEWS = ['The first load of gravel is here.', 'The edge is dug.']
+  /** The Request with its news and then the decision, as the store keeps them. */
+  async function withNews(): Promise<string> {
+    const id = 'th-0c0000000001', askId = 'ak-0c0000000001', words = `**${ASK}** ${WHY}`
+    const reply = (k: number, min: number, more: object) => ({ name: `A${k}`, id: `rp-0c000000000${k}`, at: at(min), filedAt: at(min), placed: true, ...more })
+    const replies = [...NEWS.map((text, i) => reply(i + 1, 10 + i, { kind: 'update', from: 'summary', text })), reply(3, 30, { kind: 'ask', from: 'ask', text: words, ask: ASK, askId, options: OPTIONS.map((o) => o.label) })]
+    const said = { at: at(0), req: 1, round: 'A', replies }
+    const thread = { id, title: 'The new path', titled: true, state: 'needs', createdAt: at(0), updatedAt: at(30), latest: 'Which bench goes', by: by(), ask: ASK, askId, needsAt: at(30), reply: words, replyAt: at(30), replyIs: 'reply', options: OPTIONS,
+      ...(own ? { opener: { ...said, id: 'rp-0c0000000000', from: 'node', by: by(), text: 'The new path is under way.' }, messages: [] } : { messages: [{ ...said, id: 'tm-0c0000000001', text: 'make the new path', via: 'chat', readsNothing: true, asks: 'Make the new path' }] }) }
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads: [thread] }))
+    return id
+  }
+  /** What the card says at its head and at each Request's name. */
+  const said = () => [...host.querySelectorAll('[data-testid="org-thread-state"], .org-request-title')].map((x) => x.textContent ?? '').join(' | ')
+
+  // 2026-12-29: his choice reads the news, and the head said WIP while the Request's own name said "Needs you" until a reload, with nothing left to press.
+  it('his choice reads them too, and nothing on the card says it needs him once it is filed', async () => {
+    const id = await withNews()
+    await draw(await read(id))
+    expect(said(), 'before').toMatch(/Needs you.*Request 1.*Needs you/)
+    let settle: ((ok?: boolean) => void) | undefined
+    await act(async () => { settle = list.state.hold!(id, 'choice', PICK.label) })
+    await answered('the task asks', id, null)
+    const after = await read(id)
+    expect(Object.values(after.status5!.messages ?? {}), 'as served').not.toContain('read')
+    await act(async () => { settle!(true) })
+    await draw(after)
+    expect(said(), 'as it is filed').not.toContain('Needs you')
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent), 'and nothing to acknowledge').not.toContain('Acknowledge')
+    await draw(after, true)
+    expect(said(), 'drawn anew').not.toContain('Needs you')
   })
 })
