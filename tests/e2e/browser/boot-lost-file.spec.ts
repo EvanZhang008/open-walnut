@@ -16,8 +16,9 @@
  *   stylesheet on demand   after the start, the first two asks for KaTeX's stylesheet (loaded the
  *                          first time a note shows math) fail: it loads, applied, with no reload
  *   script on demand       after the start, the first ask for the file viewer's chunk (a file link
- *                          clicked in a session) fails: the page loads again (nothing typed), and
- *                          the file opens on the next click
+ *                          clicked in a session) fails: the page he looks at stays, with the file's
+ *                          text, and loads again once he is away from it (nothing typed); the file
+ *                          then opens on the next click (stale-assets.ts, since 2026-12-29)
  *   never comes            every ask for the global stylesheets fails: after its reloads the page shows
  *                          "Walnut could not finish loading" and Try again; with the file back, Try
  *                          again brings the console up
@@ -207,7 +208,7 @@ test('a stylesheet asked for after the start and lost twice is asked again in pl
   expect(loads()).toBe(1)
 })
 
-test('a file opened after the start whose chunk is lost once loads the page again, then opens', async ({ page, browser, baseURL }) => {
+test('a file opened after the start whose chunk is lost once leaves the page he looks at, loads it again once hidden, then opens', async ({ page, browser, baseURL }) => {
   await builtOrSkip(page)
   const { js } = await filesOfTheClick(browser, baseURL!)
   expect(js.length, 'opening the file asks for a chunk of its own').toBeGreaterThan(0)
@@ -215,10 +216,19 @@ test('a file opened after the start whose chunk is lost once loads the page agai
   await page.goto('/')
   await openSessionFromTaskSearch(page, SESSION_ID, TASK_ID, sessionPanel(page), { readyMs: SHOWN_MS })
   const lost = await loseFirst(page, new RegExp(`/assets/${js[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), 1)
-  // The file's text shows at once; its Go grammar is the lost chunk. The stale-build recovery then
-  // loads the page again (nothing typed), and the file opens with its grammar on the next click.
+  // The file's text shows at once; its Go grammar is the lost chunk. The recovery puts the page's load
+  // off while he looks at it, and says so in the log.
+  const putOff = page.waitForEvent('console', { predicate: (m) => /\[assets\] .*failed to load.*deferred: ?true/.test(m.text()), timeout: SHOWN_MS })
   await openTheGoFile(page)
-  await expect.poll(() => loads(), { timeout: SHOWN_MS, message: 'the page loaded again' }).toBe(2)
+  await putOff
+  expect(loads(), 'the page he looks at is not loaded again').toBe(1)
+  await expect(sessionPanel(page).getByText('LAZY_GRAMMAR_MARKER')).toBeVisible()
+  // Away from it, with nothing typed, the recovery's next look (stale-assets.ts RETRY_MS) loads it again, and the file opens with its grammar.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => loads(), { timeout: SHOWN_MS, message: 'the hidden page loaded again' }).toBe(2)
   await openTheGoFile(page)
   // The reloaded page gets the chunk (WebKit keeps a failed one failed across a reload unless it was
   // asked for past the cache first, boot-guard-inline.ts).
