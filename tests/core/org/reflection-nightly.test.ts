@@ -12,7 +12,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
-import { messageOf, type HisMessage } from '../../../src/core/org/reflection/day-words.js'
+import { messageOf, type HisMessage, type ThreadWords } from '../../../src/core/org/reflection/day-words.js'
 import { guidanceFileOf, leftOutFileOf, waitingFileOf } from '../../../src/core/org/reflection/guidance-file.js'
 import { notePersonGuidanceEdit } from '../../../src/core/org/reflection/guidance-user-edit.js'
 import { nightlyNote, wordsFileOf, type NightlyDeps } from '../../../src/core/org/reflection/nightly.js'
@@ -24,11 +24,11 @@ const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: '
 const worker = { id: 'w-1', title: 'Upgrade the dock page', project: 'Marina', phase: 'IN_PROGRESS' } as Task
 
 let sent: string[] = []
-function deps(on: Record<string, HisMessage[]>, over: Partial<NightlyDeps> & { threads?: Record<string, Array<{ title: string; messages: HisMessage[] }>>; tasks?: Task[] } = {}): NightlyDeps {
+function deps(on: Record<string, HisMessage[]>, over: Partial<NightlyDeps> & { threads?: Record<string, Array<Omit<ThreadWords, 'id'> & { id?: string }>>; tasks?: Task[] } = {}): NightlyDeps {
   return {
     allTasks: async () => over.tasks ?? [vp, worker],
     readMessages: async (id) => on[id] ?? [],
-    readThreads: async (id) => over.threads?.[id] ?? [],
+    readThreads: async (id) => (over.threads?.[id] ?? []).map((t, i) => ({ id: `th-${id}-${i}`, ...t })),
     send: over.send ?? (async (_n, text) => { sent.push(text); return true }),
   }
 }
@@ -133,13 +133,31 @@ describe('the nightly note', () => {
     expect(await nightlyNote(vp, 'Marina VP', at(21, 20), deps({}, { tasks: [...tasks, asks('w-6', 'The pier')] }))).toBe('sent')
     expect(sent[1]).toContain('  - The pier (w-6): Paint it now? (w-6)')
     expect(sent[1]).toContain('(1 more you were told of before still wait)')
-    expect(sent[1]).toContain('wrote nothing to your team since the last note; your team has new questions for him.')
+    expect(sent[1]).toContain('wrote nothing to your team since the last note; new questions wait on him.')
     expect(sent[1]).not.toContain('w-3')
     // The same decision in other words, after an evening its task was in a turn, is no new question.
-    const kept = (ask: string, state = 'needs') => [vp, worker, asks('w-7', 'The mast', { ask, state, decision: { key: 'ask-mast' } })]
+    const kept = (ask: string, state = 'needs') => [vp, worker, asks('w-7', 'The mast', { ask, state, decision: { id: 'ask-mast', key: 'ask-mast' } })]
     expect(await nightlyNote(vp, 'Marina VP', at(22, 20), deps({}, { tasks: kept('Raise it?') }))).toBe('sent')
     await nightlyNote(vp, 'Marina VP', at(23, 20), deps({ [worker.id]: [said(at(23, 9), 'and the pier')] }, { tasks: kept('Raise it?', 'working') }))
     expect(await nightlyNote(vp, 'Marina VP', at(24, 20), deps({}, { tasks: kept('Shall I raise it now?') }))).toBe('none')
+  })
+
+  it('names each card that waits on his decision, the lead\'s own too, and a question that a card and its task both hold once', async () => {
+    // 2026-12-28, the first evening: the list was read from the tasks' status alone, and none of the lead's own cards was on it.
+    const task = { ...worker, id: 'w-8', title: 'The sail', user_status: { state: 'needs', ask: 'Red sail?', source: 'session', decision: { id: 'ask-sail', key: 'ask-sail|1' } } } as unknown as Task
+    const onThread = { ...worker, id: 'w-9', title: 'The keel', user_status: { state: 'needs', ask: 'Oak keel?', source: 'thread' } } as unknown as Task
+    const threads = {
+      [vp.id]: [{ id: 'th-own', title: 'The harbour light', messages: [], asking: [{ ask: 'Green light?', id: 'ask-light', at: iso(at(17, 9)) }, { ask: 'And the bell?', id: 'ask-bell' }] }, { id: 'th-sail', title: 'The sail', messages: [], asking: [{ ask: 'Red sail?', id: 'ask-sail' }] }],
+      'w-9': [{ id: 'th-keel', title: 'The keel', messages: [], asking: [{ ask: 'Oak keel?', id: 'ask-keel' }] }, { id: 'th-read', title: 'Read', messages: [] }],
+    }
+    const lead = { ...vp, user_status: { state: 'waiting', kind: 'you', chatAsk: 'Which rope?' } } as unknown as Task
+    expect(await nightlyNote(lead, 'Marina VP', at(19, 20), deps({}, { tasks: [lead, worker, task, onThread], threads }))).toBe('sent')
+    expect(sent[0]).toContain('  - Your own (vp-marina, card th-own, 2d ago): Green light?')
+    expect(sent[0]).toContain('  - Your own (vp-marina, card th-sail): Red sail?')
+    expect(sent[0]).toContain('  - The keel (w-9, card th-keel): Oak keel?')
+    expect(sent[0]).toContain('  - Your own (vp-marina, card th-own): And the bell?')
+    expect(sent[0]).toContain('  - Your own (vp-marina): Which rope?')
+    expect(sent[0].match(/ {2}- /g)).toHaveLength(5)
   })
 
   it('a picture sent alone is listed; two different ones at one moment are two', async () => {

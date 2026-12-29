@@ -16,7 +16,7 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { clause } from '../../../utils/format.js';
 import { nodeArtifactsDir } from '../../artifacts/paths.js';
-import { askingNow, messageOf, reflectedTeam, renderWords, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
+import { messageOf, renderWords, type Asking, wordsOfTeam, type TaskWords, type WordsDeps } from './day-words.js';
 import { guidanceFileOf, keepLeftOut, leftOutFileOf, linesGone, readGuidance, readWaitingKept, waitingFileOf } from './guidance-file.js';
 import { forgetPutBack, hisDeletedOf, olderKey } from './guidance-user-edit.js';
 import { GUIDANCE_QUOTED_ROOM, GUIDANCE_TEXT_ROOM } from './guidance-budget.js';
@@ -52,17 +52,22 @@ export function guidanceFacts(nodeId: string, nodeName: string, lines: readonly 
   ].join('\n');
 }
 
+const agoText = (at: string | undefined, nowMs: number): string => {
+  const h = at ? Math.floor((nowMs - Date.parse(at)) / 3600_000) : NaN;
+  return Number.isNaN(h) ? '' : h < 24 ? `, ${h}h ago` : `, ${Math.floor(h / 24)}d ago`;
+};
 /** The questions no note named yet: a list said again whole each night is read past. */
-const askingText = (asking: ReturnType<typeof askingNow>, before: number): string[] => [
-  `New questions your team asks him, as his Needs you shows them${before ? ` (${before} more you were told of before still wait)` : ''}. Nobody else checks a question he has not answered: is it his to decide, asked once, true, and answered at a glance? Where it is not, tell that task (task_send).`,
-  ...asking.map((a) => `  - ${a.title} (${a.id}): ${a.ask}`),
+const askingText = (nodeId: string, asking: readonly Asking[], before: number, nowMs: number): string[] => [
+  `Then go through every question below: they wait on him now, on a card or as a task's own question, and are new since your last note${before ? ` (${before} more you were told of before still wait)` : ''}. Nobody else checks them, and each one that should not be there costs him a read. Per question: is it his to decide, asked nowhere else, still true, and can he answer it at a glance? One that is right needs nothing. One that is not, put right now: on your own card yourself (thread_update: other words, or closed with why; asked in another place too, its ask_owner names the task that asks it), a task's by telling that task what is wrong with it (task_send).`,
+  ...asking.map((a) => `  - ${a.id === nodeId ? 'Your own' : a.title} (${a.id}${a.card ? `, card ${a.card}` : ''}${agoText(a.at, nowMs)}): ${a.ask}`),
 ];
 
 /** The note. Pure. */
-export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; asking: ReturnType<typeof askingNow>; askingBefore: number; file: string; guidance: string; pains: string }): string {
+export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; unread: ReadonlyArray<{ id: string; title: string }>; asking: readonly Asking[]; askingBefore: number; nowMs: number; file: string; guidance: string; pains: string }): string {
   const team = p.words.filter((w) => !w.own);
   const n = team.reduce((s, w) => s + w.messages.length, 0);
   const unread = p.unread.length ? [`Not in it, for its record could not be read: ${p.unread.map((t) => `${t.title} (${t.id})`).join(', ')}. The next note tries again.`] : [];
+  const asks = p.asking.length ? askingText(p.nodeId, p.asking, p.askingBefore, p.nowMs) : [];
   return [
     ...(n ? [
       `What the user ("he" below) wrote to your team since the last note, every message in his own words (${n} in ${team.length} task${team.length === 1 ? '' : 's'}): ${p.file} (on the machine Walnut runs on; from another host read it there with host_exec, host "__local__", and leave no copy)`,
@@ -77,11 +82,12 @@ export function nightlyText(p: { nodeId: string; words: readonly TaskWords[]; un
       '- About you, not your team: your MEMORY.md.',
       `- A complaint, about the product or about how an agent went about it, goes in the pain registry with his words, so its fix is followed up: POST /api/v1/org/nodes/${p.nodeId}/pains (the api op) with { "complaint": { "same_as": "<the pain it repeats, from pains.md beside your guidance when there is one; left out for a new one>", "title", "scope": "all_users" or "only_him", "quote": { "at", "text", "taskId", "images" } as the file shows them, "rootCause", "owner": { "taskId", "title" }, "habit": true when only about how an agent went about it (no test can guard that) } }.`,
       '',
-      'A day with nothing to learn is a good answer: write nothing then. Nothing here is his yes to a step his rules keep with him, and this needs no message to him.',
+      ...(asks.length ? [...asks, ''] : []),
+      'A day with nothing to learn is a good answer: write no lesson then. Nothing here is his yes to a step his rules keep with him, and this needs no message to him.',
       '',
       p.guidance,
-    ] : [`The user ("he" below) wrote nothing ${unread.length ? 'that could be read ' : ''}to your team since the last note; ${[p.asking.length ? 'your team has new questions for him' : '', p.pains ? 'the pain registry needs you' : ''].filter(Boolean).join(', and ')}.`, ...unread]),
-    ...(p.asking.length ? ['', ...askingText(p.asking, p.askingBefore)] : []),
+    ] : [`The user ("he" below) wrote nothing ${unread.length ? 'that could be read ' : ''}to your team since the last note; ${[p.asking.length ? 'new questions wait on him' : '', p.pains ? 'the pain registry needs you' : ''].filter(Boolean).join(', and ')}.`, ...unread]),
+    ...(!n && asks.length ? ['', ...asks] : []),
     ...(p.pains ? ['', p.pains] : []),
     '', 'No reply is needed.',
   ].join('\n');
@@ -127,7 +133,7 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
   const lookback = new Date(nowMs - LOOKBACK_MS).toISOString();
   // Read before the evening is marked done: a read that fails is tried again on the next tick.
   const all = await deps.allTasks();
-  const { words, unread } = await wordsOfTeam(node, all, listFrom > lookback ? listFrom : lookback, deps, nowMs, new Set(Object.keys(state.listed ?? {})));
+  const { words, unread, asking: askingNow } = await wordsOfTeam(node, all, listFrom > lookback ? listFrom : lookback, deps, nowMs, new Set(Object.keys(state.listed ?? {})));
 
   const lines = (await readGuidance(node.id)).map((l) => l.text);
   forgetPutBack(state, lines);
@@ -145,7 +151,7 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
   const pains = painsHash === state.painsNote ? '' : painsNow;
   // What he said to the node alone it read in its chat: that waits for a note that goes out anyway.
   const team = words.some((w) => !w.own);
-  const open = askingNow(reflectedTeam(node, all, nowMs)).map((a) => ({ ...a, key: hashOf(a.key) }));
+  const open = askingNow.map((a) => ({ ...a, key: hashOf(a.key) }));
   const asking = open.filter((a) => !state.askedTold?.[a.key]);
   if (!team && !pains && !asking.length) return 'none';
   const file = wordsFileOf(node.id, date);
@@ -154,7 +160,7 @@ export async function nightlyNote(node: Task, nodeName: string, nowMs: number, d
     await fsp.writeFile(file, renderWords(nodeName, new Date(nowMs).toISOString(), words));
   }
   const guidance = guidanceFacts(node.id, nodeName, lines, (await readWaitingKept(node.id).catch(() => [])).length, deleted, leftOut);
-  const ok = await deps.send(node, nightlyText({ nodeId: node.id, words, unread, asking, askingBefore: open.length - asking.length, file, guidance, pains }), 'Reflect on your team\'s day').catch((err) => {
+  const ok = await deps.send(node, nightlyText({ nodeId: node.id, words, unread, asking, askingBefore: open.length - asking.length, nowMs, file, guidance, pains }), 'Reflect on your team\'s day').catch((err) => {
     log.task.warn('reflection: the nightly note was not sent', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) });
     return false;
   });
@@ -181,7 +187,15 @@ export function nightlyDeps(): NightlyDeps {
   return {
     allTasks: async () => (await import('../org-store.js')).orgTasks(),
     readMessages: async (taskId) => (await (await import('../../sessions/user-asks.js')).readUserAsks(taskId)).asks.flatMap(messageOf),
-    readThreads: async (taskId) => (await (await import('../threads-store.js')).readThreads(taskId)).threads.map((t) => ({ title: t.title, messages: t.messages.flatMap(messageOf) })),
+    readThreads: async (taskId) => {
+      const [{ readThreads }, { decisionsAsked }, { threadAskText, snoozedNow }, { shownAskId }] = await Promise.all([
+        import('../threads-store.js'), import('../ask-alike.js'), import('../thread-view.js'), import('../ask-id-words.js'),
+      ]);
+      return (await readThreads(taskId)).threads.map((t) => {
+        const asking = snoozedNow(t) ? [] : decisionsAsked(t).map((as) => { const id = shownAskId(as); return { ask: threadAskText(as) ?? t.title, ...(id ? { id } : {}), ...(as.needsAt ? { at: as.needsAt } : {}) }; });
+        return { id: t.id, title: t.title, messages: t.messages.flatMap(messageOf), asking };
+      });
+    },
     send: async (node, text, title) => {
       const { performSessionSend } = await import('../../sessions/session-send-core.js');
       await performSessionSend({ to: node.id, text, title, source: 'org-reflection', expectReply: false });

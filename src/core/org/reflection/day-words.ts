@@ -25,9 +25,12 @@ const KEYLESS_COPY_MS = 24 * 3600_000;
 export interface HisMessage { ids: string[]; at: string; text: string; key?: string; images?: string[]; thread?: string; about?: string }
 export interface TaskWords { task: Pick<Task, 'id' | 'title'>; own: boolean; messages: HisMessage[] }
 
+/** A thread as read here: his messages, and the decisions that wait on him there (ask-alike.ts decisionsAsked). */
+export interface ThreadWords { id: string; title: string; messages: HisMessage[]; asking?: Array<{ ask: string; id?: string; at?: string }> }
+
 export interface WordsDeps {
   readMessages: (taskId: string) => Promise<HisMessage[]>;
-  readThreads: (taskId: string) => Promise<Array<{ title: string; messages: HisMessage[] }>>;
+  readThreads: (taskId: string) => Promise<ThreadWords[]>;
 }
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
@@ -65,29 +68,50 @@ export function reflectedTeam(node: Task, all: readonly Task[], nowMs: number): 
   return managed.filter((t) => !covered.has(t.id) && t.id !== node.id);
 }
 
-/** What the team asks him now, as his Needs you shows it: a record, not judged. `key`: the decision's own, so other words are no new question. Pure. */
-export const askingNow = (team: readonly Task[]): Array<{ id: string; title: string; ask: string; key: string }> => team.flatMap((t) => {
-  const us = t.user_status;
-  return t.phase !== 'COMPLETE' && us?.state === 'needs' && us.ask && !us.sameAsk ? [{ id: t.id, title: t.title, key: us.decision?.key ?? `${t.id} ${us.ask}`, ask: maskSecrets(us.ask).replace(/\s+/g, ' ').trim() }] : [];
-});
+/** A question that waits on him, as recorded. `key`: the decision's own, so other words are no new question; `card`: the thread it stands on. */
+export interface Asking { id: string; title: string; card?: string; at?: string; ask: string; key: string }
+
+const plainAsk = (s: string): string => maskSecrets(s).replace(/\s+/g, ' ').trim();
+/** What `task` asks him now: each card of its Threads that waits on his decision, and the question of its status when no card holds it. Pure. */
+export function askingOf(task: Task, cards: readonly ThreadWords[]): Asking[] {
+  const base = { id: task.id, title: task.title };
+  const onCards = cards.flatMap((t) => (t.asking ?? []).map((a): Asking => ({ ...base, card: t.id, ...(a.at ? { at: a.at } : {}), ask: plainAsk(a.ask), key: a.id ?? `${t.id} ${a.ask}` })));
+  const us = task.user_status;
+  // A lead's own question never makes it Needs you: it is folded into its chat (user-status.ts asOrgNode).
+  const ask = us?.state === 'needs' ? us.ask : us?.chatAsk;
+  if (task.phase === 'COMPLETE' || !us || !ask || us.sameAsk || (us.source === 'thread' && onCards.length)) return onCards;
+  const id = us.source === 'prompt' ? us.actions?.find((a) => a.kind === 'question' || a.kind === 'permission')?.id : us.decision?.id ?? task.status_report?.ask_id;
+  return [...onCards, { ...base, ...(us.at ? { at: us.at } : {}), ask: plainAsk(ask), key: id ?? `${task.id} ${ask}` }];
+}
+/** Each question once: a lead's card may hold its task's, and the card is what he sees. Pure. */
+export const askedOnce = (all: readonly Asking[]): Asking[] => {
+  const cards = new Set(all.filter((a) => a.card).map((a) => a.key));
+  return all.filter((a, i) => (a.card || !cards.has(a.key)) && all.findIndex((b) => b.key === a.key && !!b.card === !!a.card) === i);
+};
 
 /**
  * What he wrote since `since`, and no note listed yet, to the node and to each task it manages, most messages first, the node's own chat last.
  */
-export async function wordsOfTeam(node: Task, all: readonly Task[], since: string, deps: WordsDeps, nowMs: number, listed: ReadonlySet<string> = new Set()): Promise<{ words: TaskWords[]; unread: Array<{ id: string; title: string }> }> {
+export async function wordsOfTeam(node: Task, all: readonly Task[], since: string, deps: WordsDeps, nowMs: number, listed: ReadonlySet<string> = new Set()): Promise<{ words: TaskWords[]; unread: Array<{ id: string; title: string }>; asking: Asking[] }> {
   const out: TaskWords[] = [];
   const unread: Array<{ id: string; title: string }> = [];
+  const asking: Asking[] = [];
   for (const task of [...reflectedTeam(node, all, nowMs), node]) {
     let messages: HisMessage[];
-    try { messages = mergeMessages(await deps.readMessages(task.id), await deps.readThreads(task.id), since, listed); } catch (err) {
+    let threads: ThreadWords[] = [];
+    try {
+      threads = await deps.readThreads(task.id);
+      messages = mergeMessages(await deps.readMessages(task.id), threads, since, listed);
+    } catch (err) {
       // One broken file never holds back the rest: nothing of it counts as listed, so a later note has it.
       log.task.warn('reflection: a task\'s messages could not be read', { nodeId: node.id, taskId: task.id, error: err instanceof Error ? err.message : String(err) });
       unread.push({ id: task.id, title: task.title });
-      continue;
+      messages = [];
     }
+    asking.push(...askingOf(task, threads));
     if (messages.length) out.push({ task: { id: task.id, title: task.title }, own: task.id === node.id, messages });
   }
-  return { words: out.sort((a, b) => Number(a.own) - Number(b.own) || b.messages.length - a.messages.length), unread };
+  return { words: out.sort((a, b) => Number(a.own) - Number(b.own) || b.messages.length - a.messages.length), unread, asking: askedOnce(asking) };
 }
 
 /** A time to the minute, still a full ISO time: the node copies it into what it files. */

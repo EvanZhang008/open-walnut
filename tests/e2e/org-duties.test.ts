@@ -86,6 +86,8 @@ describe('org duties', () => {
     await fs.writeFile(path.join(WALNUT_HOME, 'user-asks', `${task.id}.json`), JSON.stringify({
       version: 1, taskId: task.id, asks: [{ id: 'ua-1', at: new Date(Date.now() - 3600_000).toISOString(), text: 'The list starts at the bottom, start it at the top', via: 'chat', state: 'open' }],
     }))
+    const { openNodeThread } = await import('../../src/core/org/threads-store.js')
+    const card = await openNodeThread(node.id, { title: 'The pier lamp', from: 'node', state: 'needs', text: 'Which lamp goes on the pier?', options: ['Green', 'White'], user_kind: 'user_own', user_kind_why: 'It is his own pier' } as never, 'node' as never)
     await api('PUT', `/org/nodes/${node.id}/duties/reflection`, { on: true })
     const evening = new Date(); evening.setHours(23, 50, 0, 0)
     expect(await reflectionPass(evening.getTime())).toBe(1)
@@ -95,6 +97,8 @@ describe('org duties', () => {
     // Framed: the session reads it as a note from Walnut, never as the user's own words.
     expect(rows[0]!.message).toMatch(/<walnut-message[^>]*kind="peer-note"/)
     expect(rows[0]!.message).toContain('Walnut (org-reflection)')
+    // His Needs you holds the lead's own card: the note names it for the lead to check.
+    expect(rows[0]!.message).toMatch(new RegExp(`Your own \\(${node.id}, card ${card!.id}[^)]*\\): Which lamp goes on the pier\\?`))
     const file = /own words \(1 in 1 task\): (\S+)/.exec(rows[0]!.message)![1]!
     expect(await fs.readFile(file, 'utf-8')).toContain('The list starts at the bottom, start it at the top')
   })
