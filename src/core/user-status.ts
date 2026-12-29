@@ -232,12 +232,13 @@ export interface StatusReport {
    *  `standing`: the mark it gives way by (sessions/standing-pointer.ts), another
    *  team's place; `quiet` when that place's title may not be told.
    *  `letter`: the open letter it points at (sessions/letter-pointer.ts), its id in `taskId` too, so an
+   *  `unanswered`, beside `told_at`: what it was told is that the place ended with no answer of his (sessions/letter-answered.ts).
    *  older Walnut finds no such task and shows the ask; `machine`: the one whose sign-in it waits for.
    *  `apart`, `answered_at`: written by an older Walnut. `apart`: the task it names asked him something else,
    *  so the pointer holds no more. `answered_at`: he wrote in that task's chat while it asked the named ask.
    *  `named`: the session itself named that card, which asks one question: his answer to this ask is one to
    *  that question too (sessions/decision-twins.ts). Never on a place Walnut found by the ask's words. */
-  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: 'other' | 'unread' | 'ended'; answered_at?: string; named?: true };
+  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string; standing?: string; quiet?: true; letter?: string; machine?: string; apart?: 'other' | 'unread' | 'ended'; answered_at?: string; named?: true; unanswered?: true };
   /** needs: the place this ask named that was no pointer, once its session was told so (sessions/status-question.ts). */
   same_as_unbound?: string;
   /** needs: the decision this ask is (ask-decision.ts): kept by the task across rewordings, a new one

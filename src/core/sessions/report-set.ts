@@ -197,18 +197,19 @@ export async function setTaskReport(
 /**
  * Mark the report's pointer to `place`, a card or a letter, as told at `toldAt` (sessions/card-answered.ts,
  * sessions/letter-answered.ts), or with
- * `undo` take that very mark off again (the send failed), under the task's lock. False when the
+ * `undo` take that very mark off again (the send failed), under the task's lock. `answered` false: the place ended with no
+ * answer of his, so his question is still open (hold-items.ts). False when the
  * report points there no more, or the mark is not this one's to set or take. Quiet.
  */
-export async function markCardAnswerTold(taskId: string, place: string, toldAt: string, undo = false): Promise<boolean> {
+export async function markCardAnswerTold(taskId: string, place: string, toldAt: string, undo = false, answered = true): Promise<boolean> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const marked = await updateTaskRaw(taskId, (cur) => {
     const r = cur.status_report;
     const held = r?.decision_owner;
     if (!r || !held || (held.thread ?? held.letter) !== place || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;
-    const { told_at: _was, ...pointer } = held;
+    const { told_at: _was, unanswered: _not, ...pointer } = held;
     // How a letter ended is no answer of his by itself: its question ends with the task's next report (heldWith).
-    return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt }) } }, ...(held.thread ? heldTold(cur, r, toldAt, undo) : {}) };
+    return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt, ...(answered ? {} : { unanswered: true as const }) }) } }, ...(held.thread && answered ? heldTold(cur, r, toldAt, undo) : {}) };
   }, { push: false, source: 'card-answered' });
   return marked.changed;
 }

@@ -151,7 +151,7 @@ export async function tellLetterEnded(taskId: string): Promise<boolean> {
   const { markCardAnswerTold } = await import('./report-set.js');
   const toldAt = new Date().toISOString();
   // Marked first: two passes never send two notes.
-  if (!(await markCardAnswerTold(taskId, place, toldAt))) return false;
+  if (!(await markCardAnswerTold(taskId, place, toldAt, false, end.how === 'answered'))) return false;
   if (end.how === 'answered' && l && bringsItItself(task, l)) return false;
   if (!(await sendPointerNote(task, to.sid, noteOf(letter, l, end, telling), { letterId: letter, end: end.how }))) {
     await markCardAnswerTold(taskId, place, toldAt, true);

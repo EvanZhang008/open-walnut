@@ -270,6 +270,26 @@ describe('a pointer that names the card ends as a pointer to its letter does', (
     await toldOnce(s, l)
   })
 
+  // His sign-in ends the letter with no word of his on what the task asks beside it: the thing its close left him stays his.
+  it('it left him that ask at a refused close: his sign-in answers nothing, so the ask is still owed to him, and stays so once the task works on', async () => {
+    const l = await codeLetter()
+    const s = await worker('Radish upload')
+    await onCard(s, await cardOf(l))
+    await updateTaskRaw(s.id, { result_report: { via: 'complete', at: new Date().toISOString(), not_done: [ASK], owed: { items: [ASK], ask: ASK, at: new Date().toISOString(), by: `task:${s.id}`, told: [s.id] } } } as never, { source: 'test' })
+    await settle()
+    expect((await getTask(s.id)).user_status?.state).toBe('waiting')
+    await settleLetter(l.id, { reason: 'signed in again' })
+    await syncSignInCard()
+    await toldOnce(s, l)
+    const owes = async () => { const o = (await getTask(s.id)).result_report?.owed; return o?.settled ? [] : o?.items }
+    expect(await owes()).toEqual([ASK])
+    expect((await getTask(s.id)).user_status?.state).toBe('needs')
+    expect((await report(s, { state: 'working', next: 'Sweep the path', ask: undefined, ask_more: undefined, user_kind: undefined, user_kind_why: undefined })).status).toBe(200)
+    await settle()
+    expect(await owes()).toEqual([ASK])
+    expect((await getTask(s.id)).user_status).toMatchObject({ state: 'needs', ask: expect.stringContaining(ASK) })
+  })
+
   it('its next report names it again: the pointer is the letter\'s from then on', async () => {
     const l = await codeLetter()
     const s = await worker('Lentil upload')

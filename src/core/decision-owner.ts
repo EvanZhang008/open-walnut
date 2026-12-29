@@ -174,7 +174,7 @@ export const foldKept = (s: UserStatus | undefined, ask: string | undefined): Sa
 export async function answeredWhereLeft(task: Task, report: StatusReport | null | undefined): Promise<boolean> {
   const ref = report?.state === 'needs' ? report.decision_owner : undefined, fold = foldKept(task.user_status, task.status_report?.ask);
   if (!ref || ref.apart) return false;
-  if ((ref.told_at && !ref.letter) || (fold?.answered && !fold.spoke && fold.id === ref.taskId && fold.key === askKey(report!.ask))) return true;
+  if ((ref.told_at && !ref.letter && !ref.unanswered) || (fold?.answered && !fold.spoke && fold.id === ref.taskId && fold.key === askKey(report!.ask))) return true;
   const all = await (await import('./task-manager.js')).taskStoreSnapshot(), chain = ownerChain(ref.taskId, tasksByIdOf(all));
   const [held, lettersOf] = await Promise.all([pointedThreads(chain), readPointedLetters([...pointedLettersOf(chain), ...(ref.letter ? [ref] : [])])]);
   const there = resolveDecisionOwner(task, ref.taskId, all, ref, (id) => held.get(id), undefined, lettersOf);
