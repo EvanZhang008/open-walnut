@@ -216,6 +216,50 @@ async function openAppsTab(page: Page): Promise<void> {
   await expect(page.getByTestId('time-app-apps')).toBeVisible({ timeout: 30_000 })
 }
 
+/** The routes the quick bar and the space menu press, so a press never waits on a menu here. */
+async function spaces(page: Page, method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<{ space?: { id: string } }> {
+  const answer = await page.request.fetch(`http://127.0.0.1:${fixture!.port}/api/v1/focus-spaces${path}`, { method, ...(body ? { data: body } : {}) })
+  expect(answer.ok(), `${method} ${path}: ${answer.status()}`).toBe(true)
+  return await answer.json() as { space?: { id: string } }
+}
+
+const FOCUS_WINDOWS: Array<{ where: string; phone: boolean }> = [{ where: 'the console', phone: false }, { where: 'the phone\'s app page', phone: true }]
+for (const { where, phone } of FOCUS_WINDOWS) {
+  test(`in a focus space Time starts fresh, and Main comes back as it was left: ${where}`, async ({ page }) => {
+    const view = (name: string) => page.getByTestId(`time-app-view-${name}`)
+    if (phone) {
+      await page.setViewportSize({ width: 390, height: 780 })
+      await page.goto(`http://127.0.0.1:${fixture!.port}/popout?view=phone-apps`)
+      await page.getByTestId('phone-apps-row-walnut-time:main').click()
+    } else await openTimeApp(page)
+    await page.getByTestId('time-app-tab-timeline').click()
+    await view('lanes').click()
+    await expect(view('lanes')).toHaveAttribute('aria-checked', 'true')
+
+    const { space } = await spaces(page, 'POST', '', { name: `Reading ${where}`, projects: ['Console'] })
+    const enter = () => spaces(page, 'PUT', '/active', { spaceId: space!.id })
+    const leave = () => spaces(page, 'DELETE', '/active')
+    try {
+      await enter()
+      // Its front door, not the page Main was on, and the view nobody picked yet.
+      await expect(page.getByTestId('time-app-panel-my-time')).toBeVisible()
+      await page.getByTestId('time-app-tab-timeline').click()
+      await expect(view('tape')).toHaveAttribute('aria-checked', 'true')
+      await view('chapters').click()
+      await expect(view('chapters')).toHaveAttribute('aria-checked', 'true')
+
+      await leave()
+      await expect(view('lanes')).toHaveAttribute('aria-checked', 'true')
+      await enter()
+      await expect(view('chapters')).toHaveAttribute('aria-checked', 'true')
+      if (process.env.PW_SHOT_DIR) await page.screenshot({ path: `${process.env.PW_SHOT_DIR}/focus-time-${phone ? 'phone' : 'console'}.png` })
+    } finally {
+      await leave()
+      await spaces(page, 'DELETE', `/${space!.id}`)
+    }
+  })
+}
+
 test.beforeAll(async () => {
   // A hook does NOT inherit the file's test timeout: it gets the config default (30s),
   // and booting a server plus Vite takes longer than that whenever the machine is busy.
@@ -689,7 +733,7 @@ test('all three timeline views hold up on the dense day', async ({ page }) => {
   // server-side): six get their own slate row, the tail folds into one.
   await expect(page.getByTestId('time-app-lanes-row-outside')).toHaveCount(6, { timeout: 30_000 })
   await expect(page.getByTestId('time-app-lanes-row-outside-others')).toHaveCount(1)
-  await expect(page.getByTestId('time-app-screen-total')).toContainText('Walnut 外')
+  await expect(page.getByTestId('time-app-screen-total')).toContainText('Screen outside Walnut')
   await shoot(page, 'views-app-lanes-screen')
 
   // …and that merged app row expands the same way the task one does.

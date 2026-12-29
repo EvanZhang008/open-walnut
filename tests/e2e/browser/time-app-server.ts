@@ -111,6 +111,7 @@ await fs.writeFile(path.join(tmpBase, 'config.yaml'), JSON.stringify({
   version: 1,
   defaults: { priority: 'none', platform: 'local' },
   provider: { type: 'claude-code' },
+  experimental: { focus_workspace: true },
   agent: {
     main_provider: 'time-app-cli',
     main_model: 'time-app-mock',

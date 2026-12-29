@@ -6,6 +6,7 @@
   "version": "0.1.0",
   "icon": "icon.svg",
   "apiVersion": 1,
+  "focusSpaces": "shared",
   "engines": {
     "walnut": ">=0.6.25"
   },

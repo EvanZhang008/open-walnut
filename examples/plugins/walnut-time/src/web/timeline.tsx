@@ -14,6 +14,7 @@ import { TimeChapters } from './chapters'
 import { TimeLanes } from './lanes'
 import { useScreenTime } from './screentime'
 import { Checkbox, Segmented } from './host-controls'
+import { viewLocal } from './space-storage'
 
 /**
  * Timeline — "how did my day actually go?", in three switchable readings of the
@@ -77,7 +78,7 @@ const VIEWS: Array<{ key: ViewKey; label: string; hint: string }> = [
 
 function readView(): ViewKey {
   try {
-    const raw = localStorage.getItem(LS_VIEW_KEY) ?? localStorage.getItem(LEGACY_VIEW_KEY)
+    const raw = viewLocal().getItem(LS_VIEW_KEY) ?? viewLocal().getItem(LEGACY_VIEW_KEY)
     if (raw === 'tape' || raw === 'chapters' || raw === 'lanes') return raw
   } catch { /* private mode */ }
   return 'tape'
@@ -85,7 +86,7 @@ function readView(): ViewKey {
 
 function readAgentsPref(): boolean {
   try {
-    return (localStorage.getItem(LS_AGENTS_KEY) ?? localStorage.getItem(LEGACY_AGENTS_KEY)) === '1'
+    return (viewLocal().getItem(LS_AGENTS_KEY) ?? viewLocal().getItem(LEGACY_AGENTS_KEY)) === '1'
   } catch {
     return false
   }
@@ -93,7 +94,7 @@ function readAgentsPref(): boolean {
 
 function readScreenPref(): boolean {
   try {
-    return localStorage.getItem(LS_SCREEN_KEY) === '1'
+    return viewLocal().getItem(LS_SCREEN_KEY) === '1'
   } catch {
     return false
   }
@@ -198,13 +199,13 @@ export function TimeTimeline({ api, log, dates, today, titleFor }: {
 
   const pickView = useCallback((next: ViewKey) => {
     setView(next)
-    try { localStorage.setItem(LS_VIEW_KEY, next) } catch { /* private mode */ }
+    try { viewLocal().setItem(LS_VIEW_KEY, next) } catch { /* private mode */ }
   }, [])
 
   const toggleAgents = useCallback(() => {
     setShowAgents((prev) => {
       const next = !prev
-      try { localStorage.setItem(LS_AGENTS_KEY, next ? '1' : '0') } catch { /* private mode */ }
+      try { viewLocal().setItem(LS_AGENTS_KEY, next ? '1' : '0') } catch { /* private mode */ }
       return next
     })
   }, [])
@@ -212,7 +213,7 @@ export function TimeTimeline({ api, log, dates, today, titleFor }: {
   const toggleScreen = useCallback(() => {
     setShowScreen((prev) => {
       const next = !prev
-      try { localStorage.setItem(LS_SCREEN_KEY, next ? '1' : '0') } catch { /* private mode */ }
+      try { viewLocal().setItem(LS_SCREEN_KEY, next ? '1' : '0') } catch { /* private mode */ }
       return next
     })
   }, [])
