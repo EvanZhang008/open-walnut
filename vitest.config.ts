@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 import { maxWorkers, workerExecArgv } from './tests/setup/worker-budget';
 import { runtimeAliases, runtimeDeps } from './tests/setup/runtime-deps';
 import { capFdLimit } from './tests/setup/fd-limit';
+import { refuseWholeTier } from './tests/setup/whole-tier-guard';
+
+refuseWholeTier();
 
 // Before any worker starts: a bun spawn costs ~0.6 us per descriptor the open-file limit allows (tests/setup/fd-limit.ts).
 capFdLimit();

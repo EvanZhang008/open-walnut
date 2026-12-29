@@ -19,8 +19,12 @@ export function bunExecutable(versions = process.versions, execPath = process.ex
   return typeof versions.bun === 'string' ? execPath : 'bun'
 }
 
-/** `{ cmd, args }` that run vitest on bun with the given arguments. */
+/**
+ * `{ cmd, args }` that run vitest on bun with the given arguments. A script's run may be a whole tier on
+ * purpose: its child is told so (tests/setup/whole-tier-guard.ts refuses one typed with no file).
+ */
 export function vitestCommand(args) {
+  process.env.WALNUT_WHOLE_TIER ??= '1'
   return { cmd: bunExecutable(), args: ['--bun', 'vitest', ...args] }
 }
 

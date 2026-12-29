@@ -114,7 +114,7 @@ bun run test:focus tests/core                        # one directory
 bun run test:focus tests/core -t 'reorder'           # one test by name, in the files named
 ```
 
-With no path the run is refused (`scripts/test-focus.mjs`): the focus config collects every test file, so an empty list from a shell line would start them all. A name filter alone is refused for the same reason, since vitest loads every file to find the name. `WALNUT_FOCUS_ALL=1` runs every file on purpose.
+With no path the run is refused (`scripts/test-focus.mjs`): the focus config collects every test file, so an empty list from a shell line would start them all. A name filter alone is refused for the same reason, since vitest loads every file to find the name. `WALNUT_FOCUS_ALL=1` runs every file on purpose. A `vitest run` typed by hand with no file is refused too, under every config built on `vitest.config.ts` (`tests/setup/whole-tier-guard.ts`): a tier meant whole goes through its package script, or `env WALNUT_WHOLE_TIER=1` right before `bun`.
 
 ## L3 — only the tiers your diff touches
 
