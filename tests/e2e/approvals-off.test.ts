@@ -1,6 +1,6 @@
 /**
- * The one Approvals switch on a real server (src/core/approvals/ask-me.ts; 2026-11-12, the user:
- * "I want it to be off by default don't need my approval for anything"):
+ * The one Approvals switch on a real server (src/core/approvals/ask-me.ts). It is off by default,
+ * so Walnut's own asks need no approval until the person turns it on:
  *
  *  - off (nothing stored): Walnut's own asks go ahead, recorded as not asked; an explicit
  *    `walnut approve` still asks the person and waits (2026-11-12, the user: an approval they put

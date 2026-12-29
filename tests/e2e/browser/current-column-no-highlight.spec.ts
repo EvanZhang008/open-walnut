@@ -1,8 +1,8 @@
 /**
  * The column the keys act on (`.main-page-session-column.is-current`, useHomeKeyboard.ts) wears no
  * mark of its own: a clicked column's header and composer look as every other column's do
- * (2026-11-10, the user, after a click turned a header blue: "who add this active when i clcik?
- * so ugly why u add so many feature without ask"). Real fixture columns, real click.
+ * (on 2026-11-10 a click turned a header blue, an ugly mark that was never a requirement).
+ * Real fixture columns, real click.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { homeColumns, loadHome, seedColumns, setPanelMode } from './draft-helpers'

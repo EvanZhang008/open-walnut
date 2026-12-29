@@ -1,7 +1,7 @@
 /**
- * A Home task's ask card never opens on hover (2026-11-24, the user: "please dont enlarge this
- * automtaiclLY, ANYTHING can easily show all by cusotmer shoudln't auto enarge it is so bad, the task
- * titide in sesion page in task pannel is fine, other debateable"). It sat in the task panel's peek
+ * A Home task's ask card never opens on hover (2026-11-24): a card must not enlarge by itself, since
+ * the user can easily show all of it on request. The task title in the session page's task panel may
+ * still widen; other places are debatable. The card sat in the task panel's peek
  * zone and opened downward in its column (2026-11-20, utils/truncation-peek-row.ts growsDown); now
  * only a task's own row widens there (utils/truncation-peek-find.ts peekAllowed):
  *   - the pointer resting on the card's text, or on its box, opens nothing and moves nothing, at a

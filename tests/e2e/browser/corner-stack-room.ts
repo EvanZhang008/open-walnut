@@ -118,9 +118,9 @@ export async function hideScrollbars(page: Page): Promise<void> {
 export interface UnderStack { bad: string[]; checked: string[] }
 
 /**
- * The chats the stack floats over by the user's choice (2026-11-16: "just show like notification
- * overlap"): a notice overlapping a chat beside the task panel, over a chat that moves under the
- * eyes whenever one comes or goes. A session column, and Home's Ask Walnut slot, which is a session
+ * The chats the stack floats over by design (decided 2026-11-16): a notice overlapping a chat
+ * beside the task panel is better than a chat that moves under the reader's eyes whenever one
+ * comes or goes. A session column, and Home's Ask Walnut slot, which is a session
  * panel too (its composer reaches under the stack's right half; review r3 found it judged by no
  * case, so it is named here rather than passed by the half-hidden rule).
  */

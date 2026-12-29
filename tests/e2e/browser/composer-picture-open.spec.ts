@@ -1,6 +1,6 @@
 /**
- * A picture attached and not sent yet opens large on a click (2026-12-24, the user: "when I click
- * this image it does not get bigger; sometimes I want to see what I am sending"). In each kind of box
+ * A picture attached and not sent yet opens large on a click, so it can be checked before it is
+ * sent. Until 2026-12-24 a click did not enlarge it. In each kind of box
  * that takes pictures: the session composer, the quick bar, and a comment card, which closes on a
  * press outside itself. A click on the large picture or Escape closes only it: the words, the
  * picture and the box stay.

@@ -2,12 +2,12 @@
  * Three asks of Evan's on 2026-11-21, through the homepage's calendar side panel and the real
  * fixture server:
  *
- *  - "why I can drag start at xx:15 can only start at 00or 30": every time picked by pointer
+ *  - A drag can start at any quarter hour, not only at :00 or :30: every time picked by pointer
  *    lands on a quarter hour (a click or a drag that makes an event, a move, a resize, an Alt
  *    copy), and what is saved is the time the grid showed;
- *  - "don't show this when calender item create so stupid, no need": a change he makes on the
+ *  - Creating or changing an item needs no confirmation notice: a change the user makes on the
  *    calendar shows on the grid and raises no notice (mod+z still takes it back);
- *  - "why sometimes the calender is not loaded and when i create it doesn;'t show up vents": a new
+ *  - The calendar sometimes stayed unloaded, and a new event did not show up on it: a new
  *    event is on the grid the moment it is made, and a load the server refuses (a restart answers
  *    503 for a few seconds) says so in the panel and loads by itself once the server is back.
  *

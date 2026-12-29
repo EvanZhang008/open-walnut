@@ -1,8 +1,8 @@
 /**
  * Ask the follow-up in the ✦ card itself — the small window in the task panel.
  *
- * The request (2026-09-17): "can we actually just ask a follow-up question in the
- * small window in the task side panel?" The answer already existed one click away
+ * The small window in the task side panel must accept a follow-up question
+ * (decided 2026-09-17). The answer already existed one click away
  * (the card's button opens the search's own session in a column); this keeps the
  * user in the search box instead. The first question ADOPTS that same session —
  * the identical request the button makes — so nothing re-runs and nothing new

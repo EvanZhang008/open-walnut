@@ -1,7 +1,7 @@
 /**
  * A picked reference is drawn as a pill IN the composer (ChatInput + ComposerRefLayer),
- * not as raw `@[Title]` text (2026-11-01, the user: "the input bar should render it
- * directly, not just text ... notes and the rest the same").
+ * not as raw `@[Title]` text. This holds for every kind of reference, notes included
+ * (decided 2026-11-01).
  *
  *   pick a note, a task, a file  → each is a pill of its kind in the box
  *   the text is unchanged        → the textarea still holds `@[...]` and sends the tag

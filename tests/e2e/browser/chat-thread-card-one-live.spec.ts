@@ -2,8 +2,8 @@
  * Two cards of one thread in one chat (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts).
  * 2026-12-16 QA on production: one decision drawn as two identical white "Needs you" cards, each with
  * Acknowledge, after a Stop hook refused the reply and the session wrote it again in the same turn; and two
- * cards of one thread from two replies, the older one white with its keys. The user (12-15, paraphrased):
- * why is this duplicated.
+ * cards of one thread from two replies, the older one white with its keys. One decision must not be
+ * drawn as duplicate live cards.
  *
  *  - A refused reply and its rewrite in one turn, the decision filed as the thread's summary: both cards
  *    found the one box (`ack`). The refused reply comes before the turn's answer, so it sits in the turn's

@@ -3,10 +3,9 @@ import { appsHome, openAppsPage, serverHoldsAppPreferences, useAppsFixture } fro
 import { backToApps, openBuiltinDetail } from './apps-store-helpers'
 
 /**
- * One card per app, each with its parts (Evan, 2026-11-21: "they are just one plugin, the
- * agentda is jsut a side abr of calender", "one app can have maultiple part each part can add
- * to the side bar or not", "why the cal app can not have a open there"). What it pins, through
- * real clicks:
+ * One card per app, each with its parts: Calendar and its Agenda side bar are one plugin, an app
+ * can have several parts, each put on the side bar or left off on its own, and the Calendar card
+ * needs an Open of its own. What it pins, through real clicks:
  *
  *   1. A search for "cal" finds ONE Calendar card: no plugin card of its own, no Agenda card.
  *   2. Calendar's card lists its parts (the page and the Agenda side bar), each with its own

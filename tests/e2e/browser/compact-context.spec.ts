@@ -186,8 +186,8 @@ test('the + menu compacts the session without typing /compact', async ({ page, r
   expect(errors).toEqual([])
 })
 
-// The rule (2026-11-04, Evan: "compact is user's own decision, only time we can do it auto or warn is the
-// cache almost expired"): once the cache has expired, Walnut neither compacts nor shows anything.
+// The rule (2026-11-04): compacting is left to the user; Walnut may compact or warn on its own only shortly
+// before the cache expires. Once the cache has expired, Walnut neither compacts nor shows anything.
 test('a cold cache: no line above the composer, and no /compact sent', async ({ page, request }, info) => {
   test.setTimeout(120_000)
   await resetIdleCompaction(request, false)
@@ -253,7 +253,7 @@ test('Settings has the idle compaction switch and its threshold', async ({ page,
 
 // Needs a server whose idle compaction fires right after a turn (WALNUT_IDLE_COMPACT_LEAD_MS=3580000) and a
 // mock that reports a 450K model window (MOCK_CONTEXT_WINDOW=450000): 400K is then past 80% of it.
-// 2026-11-04, Evan: the row says why it ran, and its setting can be changed "when they see this message".
+// The row says why the compaction ran, and its setting can be changed in the row itself (2026-11-04).
 test('the idle compaction row says why it ran and changes its setting in place', async ({ page, request }, info) => {
   test.skip(!process.env.WALNUT_IDLE_COMPACT_LEAD_MS || !process.env.MOCK_CONTEXT_WINDOW,
     'needs WALNUT_IDLE_COMPACT_LEAD_MS and MOCK_CONTEXT_WINDOW on the test server')
@@ -288,7 +288,7 @@ test('the idle compaction row says why it ran and changes its setting in place',
   expect(seen.running).toBe(0)
   const fold = history.getByText(/^Compacted by Walnut while idle/).last()
   await expect(fold).toBeVisible({ timeout: 60_000 })
-  // Closed until the reader clicks it (2026-11-09, the user: "auto hide cusotmer cna open if needed"):
+  // Closed until the reader clicks it (2026-11-09):
   // one line; the click opens it straight to the reason and the setting.
   await expect(history.getByTestId('idle-compact-line')).toHaveCount(0)
   await fold.click()

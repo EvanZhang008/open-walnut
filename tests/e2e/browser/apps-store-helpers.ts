@@ -7,7 +7,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
  * Open the Apps page the way a person does: its own row in the side bar. Settings holds no
- * row for it (2026-11-05, the user: "app is not in seting, app it just app").
+ * row for it, because Apps is a page of its own and not a setting.
  */
 export async function openApps(page: Page, timeout = 30_000): Promise<void> {
   await page.getByTestId('sidebar-core-app-apps').click()

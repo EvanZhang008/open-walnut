@@ -1,9 +1,9 @@
 /**
  * An ask only the user approves (credentials, spending...) answered in his place stands on his own
- * words, checked in Walnut's record (2026-11-17, the Personal VP's reflection: the user answered
- * "cahneg", his typo for "change", in the VP's thread about whether to change a portal password;
- * answers_ask refused it as too short, and the ask stayed on his Needs you). A real server, real
- * task, session, user-ask and thread stores.
+ * words, checked in Walnut's record (2026-11-17, the Personal VP's reflection: a one-word answer with
+ * a typo, in the VP's thread about whether to change a portal password, was refused by answers_ask as
+ * too short, and the ask stayed on the user's Needs you). A real server, real task, session, user-ask
+ * and thread stores.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'

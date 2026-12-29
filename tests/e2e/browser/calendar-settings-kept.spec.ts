@@ -1,5 +1,5 @@
 /**
- * Every calendar setting is kept (2026-11-17, the user: "also all settings is remembered").
+ * Every calendar setting is kept (required since 2026-11-17).
  * The person changes each one with real clicks, then:
  *   - reloads a bare /calendar (no ?view in the link): every one holds;
  *   - opens /calendar on ANOTHER device (a fresh browser context with nothing stored, the

@@ -1,7 +1,7 @@
 /**
  * Only his Acknowledge folds an older chat card, and only under a card that shows the very same words
- * (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts; 2026-12-23, the user,
- * paraphrased: why does a card I have not read fold; only my Acknowledge may).
+ * (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts; since 2026-12-23 an
+ * unread card never folds by itself).
  *
  *  - The same words twice, acknowledged: the older card is ONE compact row (the title, "Updated", "Latest
  *    reply"); a click opens and closes its old words, from the keyboard too, and Latest reply goes to the

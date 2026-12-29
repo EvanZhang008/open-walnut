@@ -1,6 +1,6 @@
 /**
- * The summary on top of an approval (src/core/approvals/summary.ts; 2026-11-14, the user: "Broi.....
- * I need the summary AI write"), on a real server with the model swapped for a writer that records
+ * The summary on top of an approval (src/core/approvals/summary.ts; 2026-11-14), which an AI must
+ * write, on a real server with the model swapped for a writer that records
  * what it was given:
  *  - an ask with no why (the Git gate, an older script) gets one written after it is made, kept on
  *    its context, and every screen hears it; asking never waits on it;

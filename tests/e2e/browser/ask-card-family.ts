@@ -4,9 +4,9 @@
  * recommended option is blue beside it), every key and the
  * box one height (34 px), every option a row of its own, and the keys above the box.
  *
- * 2026-11-21, the user, after cards shipped with different buttons from the design he had seen:
- * "the UI is so ugly ... can we have 10 design ... and actually implement it that way" (he picked
- * "2 is good"). Specs call this on every card kind they draw, so a card that drifts fails.
+ * By 2026-11-21 cards had shipped with different buttons from the design shown beforehand, and
+ * the UI looked poor. Design 2 was then chosen from a new set of 10, and the shipped cards must
+ * match it. Specs call this on every card kind they draw, so a card that drifts fails.
  */
 import { expect, type Locator } from '@playwright/test'
 import { NOT_OWN_KEY, OWN_KEY_DEPTH } from './ask-card-break'

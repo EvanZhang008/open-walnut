@@ -1,8 +1,8 @@
 /**
  * Playwright browser test: "Delivered" bubbles whose rows the client never loads.
  *
- * THE BUG (inc-1790922678361, reported as "my old messages pile up at the bottom
- * again, a refresh fixes it"): six sends landed mid-turn during a 13-minute turn.
+ * THE BUG (inc-1790922678361: old message bubbles piled up at the bottom of the
+ * chat until a refresh): six sends landed mid-turn during a 13-minute turn.
  * The server was redeployed before the turn ended, so its history cache was cold
  * and the panel's refetch came back as a byte-bounded TAIL WINDOW whose first row
  * was the compaction summary, minutes after those sends. Their rows sat above the

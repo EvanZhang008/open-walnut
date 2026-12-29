@@ -1,6 +1,6 @@
 /**
- * Retired pin tiers: Backlog (2026-10) and then Parked (2026-11-11, the user: "just have 2 focus,
- * satellite, remove park"). The board keeps Focus, Satellite and the custom tiers. The server
+ * Retired pin tiers: Backlog (2026-10) and then Parked (2026-11-11).
+ * The board keeps Focus, Satellite and the custom tiers. The server
  * still files the old names (Backlog folds into `wait`, and `wait` is stored as it is) so an
  * older phone build, a plugin or an agent keeps working, and every door the old names still
  * come through (a move from an old client, a launcher that remembered the tab) lands in

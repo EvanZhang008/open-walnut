@@ -7,8 +7,8 @@
  *
  * An App that fills its box and scrolls inside itself (a chat App: a list over a composer) gets no
  * spacer: one there only adds its own height of scroll to a box that had none, so a wheel push
- * moves the whole App up and the page's ground shows under it (2026-12-01, the user, with a notice
- * up over such an App: "the bottom has some big white"). corner-stack-room.ts reads which it is from
+ * moves the whole App up and the page's ground shows under it (seen 2026-12-01 with a notice up
+ * over such an App: a blank band at the bottom). corner-stack-room.ts reads which it is from
  * the App itself at every look, so no App declares anything and one that changes shape is followed.
  *
  * Its own server with the Quick Note fixture plugin linked (plugin-mic-server.ts, an App with a

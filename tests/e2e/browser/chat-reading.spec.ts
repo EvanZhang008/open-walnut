@@ -117,7 +117,7 @@ for (const width of [1280, 1512]) {
     const r = await proseReport(hist);
     console.log(`[chat-reading] ${width}px ${JSON.stringify(r)}`);
     // The chat fills the panel with its plain gutter: no centred column, no wide margins around
-    // the composer (the user, 2026-11-22, by voice: "why did you make the margins around it so big").
+    // the composer (decided 2026-11-22).
     expect(r.leftGap, `the prose starts at the panel's gutter (${r.leftGap} px in)`).toBeLessThanOrEqual(64);
     expect(r.rightGap, `the prose ends at the panel's gutter (${r.rightGap} px in)`).toBeLessThanOrEqual(64);
     expect(r.pre!.width, 'a code block stays in the panel').toBeLessThanOrEqual(r.column + 1);

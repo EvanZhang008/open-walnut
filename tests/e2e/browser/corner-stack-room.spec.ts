@@ -46,9 +46,9 @@ test('with a session column open beside it, the task list still scrolls clear of
   // The chat scrolls by itself as it streams: not the notice's doing.
   await markLayout(page, ['.main-page-session-column'])
   await raiseToast(page, sock, 'column')
-  // The session column is the one thing the stack floats over on purpose: the user chose a notice
-  // overlapping the chat beside the task panel over a chat that moves under their eyes whenever a
-  // notice comes or goes (2026-11-16: "just show like notification overlap").
+  // The session column is the one thing the stack floats over on purpose: a notice overlapping
+  // the chat beside the task panel is better than a chat that moves under the reader's eyes
+  // whenever a notice comes or goes (decided 2026-11-16).
   const r = await unreachable(page, CHAT_SURFACES)
   expect(r.bad).toEqual([])
   expect(r.checked.some((n) => n.startsWith('div.home-navigation-scroll'))).toBe(true)
@@ -156,7 +156,7 @@ for (const height of [800, 560]) {
     const card = page.getByTestId('first-use-in-tasks')
     const cardBox = await card.boundingBox()
     // The first visit's draft column beside the panel is a chat column: the stack floats over it by
-    // choice, as over a session's (2026-11-16, the user: "just show like notification overlap").
+    // choice, as over a session's (decided 2026-11-16).
     const column = ['.main-page-session-column']
     await markLayout(page, column)
     const toast = await raiseToast(page, sock, 'welcome')

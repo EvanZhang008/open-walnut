@@ -71,8 +71,8 @@ export async function typeSearch(page: Page, query: string): Promise<void> {
  * ONE LINE, not a composer: the text and a send button share a row, and the
  * attach menu / mic / split-menu of the full composer are gone.
  *
- * The user's words for the first version were "can we only have a small one like
- * one line, this is just for a lightweight one" — the full composer stood ~100px
+ * The follow-up composer must be small, about one line tall, because a follow-up
+ * here is lightweight. In the first version the full composer stood ~100px
  * tall under an answer card in a panel this narrow. Height alone would be a weak
  * assertion (a stacked send button under a short textarea also measures small),
  * so the geometry check is that send sits BESIDE the text, not below it.

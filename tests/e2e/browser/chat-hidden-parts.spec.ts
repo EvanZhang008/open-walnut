@@ -472,8 +472,8 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   expect(errors).toEqual([]);
 });
 
-// 2026-12-16, the user asked "what is this": a Chinese reply the readback check held was labelled "not in your
-// language". The fold names why each reply was sent back (history row `sentBackFor`).
+// Seen 2026-12-16: a Chinese reply the readback check held was labelled "not in your language", which is not why
+// it was held. The fold names why each reply was sent back (history row `sentBackFor`).
 test('on: a reply the readback check held says so, never "not in your language"', async ({ page }) => {
   await pinExperiment(page, true);
   const held = 'HP_HELD_RB \u6211\u65b0\u5f00\u4e86\u4e00\u4e2a\u5b50\u4efb\u52a1\u3002';
@@ -608,7 +608,7 @@ test('on: the lines no chat draws stand beside the row they were written by, the
     'walnut | Walnut: note for the agent only | \u00b7 seen by the model',
     'engine | Claude Code: background task notice | \u00b7 seen by the model',
   ]);
-  // 2026-12-18, the user, translated: "categorize them: which ones the model sees and which it does not". Each line says it, and carries it.
+  // Lines are split into those the model sees and those it does not. Each line says which it is, and carries it.
   expect(await next.getByTestId('hidden-aside').evaluateAll((els) => els.map((el) => el.getAttribute('data-reach')))).toEqual(['unseen', 'unseen', 'seen', 'seen']);
   // Closed, no text of theirs is on screen; each opens in place to its own.
   for (const hidden of ['HP_HOOK', 'HP_NOTE_ONLY', 'HP_TASK_b1']) await expect(hist).not.toContainText(hidden);
@@ -635,7 +635,7 @@ test('on: the lines no chat draws stand beside the row they were written by, the
 });
 
 test('on: a count of the engine\'s bookkeeping lines opens in place to each line: its name, what it is, its own fields', async ({ page }) => {
-  // 2026-12-07, the user, of the count: "can u acutally show the detail line? ot sur ehwat are tehse", then "not clickable. fix".
+  // A count alone does not tell what the lines are. On 2026-12-07 it could not be clicked, so the lines were out of reach.
   await pinExperiment(page, true);
   const kept = [
     { name: 'attachment:output_style', text: '{"attachment":{"type":"output_style","style":"HP_STYLE"}}', count: 2 },
@@ -659,8 +659,8 @@ test('on: a count of the engine\'s bookkeeping lines opens in place to each line
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
-  // 2026-12-09, the user, of this fold when it read "Engine": "is this the walnut one or the claude code one, can we
-  // make it clear there, also what is this?" Opened, it says first whose lines these are, then each line what it is.
+  // On 2026-12-09 this fold read "Engine", which left unclear whether the lines were Walnut's or Claude Code's, and what
+  // they were. Opened, it says first whose lines these are, then each line what it is.
   await expect(fold.getByTestId('hidden-about')).toHaveText("Lines from Claude Code's own session file at this place: its bookkeeping, written by Claude Code, not by Walnut. What each kind is stands under its name. Some carry text that came from elsewhere (a queued message, a hook's output). They are grouped by whether the model sees the line itself.");
   await expect(fold.getByTestId('hidden-mark')).toHaveCount(4);
   // Each group under its heading: the lines the model sees first.
@@ -705,9 +705,9 @@ test('on: a count of the engine\'s bookkeeping lines opens in place to each line
   expect(errors).toEqual([]);
 });
 
-test('on: the fold of the user\'s screenshot says it is Claude Code\'s, and each of its lines what it is', async ({ page }) => {
+test('on: a fold of many bookkeeping lines says it is Claude Code\'s, and each of its lines what it is', async ({ page }) => {
   // 2026-12-09: "Engine: 59 state lines · queue-operation:remove ×55, last-prompt, mode, atis-latch, queue-operation:dequeue",
-  // opened to raw fields. The user: "is this the walnut one or the claude code one ... also what is this?"
+  // opened to raw fields. Neither the label nor the fields told whether the lines were Walnut's or Claude Code's, or what they were.
   await pinExperiment(page, true);
   const notice = (n: number) => ({ name: 'queue-operation:remove', text: `{"operation":"remove","content":"<task-notification>\\n<task-id>HP_BG${n}</task-id>\\n<summary>Monitor event`, more: true });
   const kept = [notice(1), notice(2), { name: 'last-prompt', text: '{"leafUuid":"HP_LEAF"}' }, { name: 'mode', text: '{"mode":"normal"}' }, { name: 'atis-latch', text: '{"atis":""}' }, { name: 'queue-operation:dequeue', text: '{"operation":"dequeue"}' }];
@@ -745,9 +745,9 @@ test('on: the fold of the user\'s screenshot says it is Claude Code\'s, and each
 });
 
 test('on: a fold of bookkeeping lines tells the ones the model sees from the ones it does not', async ({ page }) => {
-  // 2026-12-18, the user, on "Claude Code: 3 bookkeeping lines · attachment:output_style, api-request-blob, api-request",
-  // translated: "categorize them: which ones the model sees and which it does not". The reply style goes to the model each
-  // turn; the request and its copy are Claude Code's own records. A hook's output goes or not by the moment its hook ran.
+  // A fold of bookkeeping lines (output_style, api-request-blob, api-request) must group them by whether the model sees
+  // them. The reply style goes to the model each turn; the request and its copy are Claude Code's own records. A hook's
+  // output goes or not by the moment its hook ran.
   await pinExperiment(page, true);
   const hook = (event: string, out: string) => ({ name: 'attachment:hook_success', text: `{"attachment":{"type":"hook_success","hookName":"${event}","hookEvent":"${event}","content":"${out}"}}` });
   const kept = [
@@ -767,7 +767,7 @@ test('on: a fold of bookkeeping lines tells the ones the model sees from the one
   // Closed, the line already says how many the model sees (what a narrow chat keeps when it cuts the line), then names them in groups.
   expect(await asideWords(first)).toEqual(['engine | Claude Code: 6 bookkeeping lines | \u00b7 model sees 2, 1 not known \u00b7 seen: attachment:output_style, attachment:hook_success \u00b7 not seen: api-request-blob, api-request, attachment:hook_success \u00b7 not known: type-of-a-later-version']);
   const fold = first.getByTestId('hidden-aside-fold');
-  // 2026-12-21, the user: "can we make the mode see and not see different color". A mixed count keeps the hidden colour
+  // Lines the model sees and lines it does not differ in colour. A mixed count keeps the hidden colour
   // on its name; the names of the lines the model does not see are duller, the others the hidden colour.
   const colorOf = (el: Element) => getComputedStyle(el).color;
   expect(await fold.locator('.tool-run-label').evaluate(colorOf)).toBe(HIDDEN);
@@ -838,7 +838,7 @@ const asideTones = (hist: ReturnType<Page['locator']>) => hist.getByTestId('hidd
 }));
 
 test('on: a hidden line the model does not see is duller, one it sees keeps the hidden colour', async ({ page }) => {
-  // 2026-12-21, the user, on a chat whose hidden lines were all one colour: "can we make the mode see and not see different color".
+  // Until 2026-12-21 hidden lines were all one colour, whether or not the model saw them.
   await pinExperiment(page, true);
   const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, REACH_ASIDES);
   await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });
@@ -864,7 +864,7 @@ test('on: a hidden line the model does not see is duller, one it sees keeps the 
 });
 
 test('on, with "Lines the model does not see too" off: only the lines the model sees, or may see, are drawn', async ({ page }) => {
-  // 2026-12-21, the user: "also has a sub option to turn the modelnot see one hideen".
+  // The setting also needs a sub-option that hides the parts the model does not see.
   await pinExperiment(page, true, true, undefined, {}, { hidden_parts_unseen: false });
   const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, REACH_ASIDES);
   await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });

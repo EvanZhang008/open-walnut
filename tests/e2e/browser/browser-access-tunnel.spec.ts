@@ -298,8 +298,8 @@ test.describe('Open from a browser', () => {
     await phone.context().close()
   })
 
-  // 2026-11-04, the user: "if cookie is cleared need another code"; "how long will cookie
-  // usually last"; then he asked for the way a well-known dashboard keeps a phone signed in.
+  // Clearing the cookie means a new code is needed, so how long the cookie lasts decides how
+  // long a phone stays signed in.
   // The page holds an access token of hours; the server keeps a refresh token in an HttpOnly
   // cookie only the renewal path gets, which Safari's 7-day rules never reach.
   test('a phone stays signed in: it renews by itself, and after Safari cleared its storage the refresh cookie signs it back in', async ({ page, browser }) => {

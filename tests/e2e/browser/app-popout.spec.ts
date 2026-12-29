@@ -10,8 +10,8 @@ import { openHome } from './home-navigation-helpers'
  * app finds the window by it, desktop/LinkPolicy.swift), and opening the same app again brings
  * that window forward, as it was, instead of a second one.
  *
- * 2026-11-16, the user: "app right click sould pen a pannel shud open in another window, work in
- * chrome and mac app". Runs in Chromium on a Linux dev host (never the Mac).
+ * Right-clicking an app must offer to open its panel in another window, in both Chrome and the Mac
+ * app (decided 2026-11-16). Runs in Chromium on a Linux dev host (never the Mac).
  */
 
 const SHOTS = '/tmp/app-popout'

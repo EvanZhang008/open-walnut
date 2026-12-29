@@ -1,12 +1,11 @@
 /**
- * Every key typed fast into a composer reaches it (2026-11-10, the user in the Mac app: "all of
- * a sudden walnut can only type slow, if fast walnut lost text in the input ... it should always
- * be super smooth, did we hook anything to the input").
+ * Every key typed fast into a composer reaches it. On 2026-11-10 the Mac app's input lost
+ * characters when text was typed fast and kept up only with slow typing.
  *
  *   a session column's box and the draft box   every one of 220 keys is in the box, typed with
  *                                              no delay, while the page's main thread is busy
  *                                              (300 ms of work every 400 ms, what the Mac app's
- *                                              page showed while he typed), and in a burst of
+ *                                              page showed during typing), and in a burst of
  *                                              keys sent without waiting for each other
  *   the window's own record                    web/src/utils/typing-integrity.ts counts no key
  *                                              prevented, dropped, overwritten or typed after

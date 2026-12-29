@@ -3,9 +3,9 @@
  * overlay on top of it, so the scroller, and with it the native scrollbar, end
  * exactly where the composer starts.
  *
- * Reported (2026-09-18, screenshot of the Mac app, after several follow-the-
- * bottom fixes): "the last line of text should be the end; the scroll bar must
- * not run on below it and make people think there is more". Measured on the
+ * Until 2026-09-18, in the Mac app and after several follow-the-bottom fixes,
+ * the scrollbar ran on below the last line of text, which suggested there was
+ * more to read. The scroll range must end at the last line. Measured on the
  * live panel at the time: scrolled to the end, `.session-history` reached the
  * panel's bottom edge 213px under the composer, its padding-bottom was the
  * composer's height + 28px fade + 8px, and the thumb ran 36px past the last row
@@ -192,8 +192,7 @@ export async function expectScrollerEndsAtComposer(panel: Locator): Promise<Geom
   expect(g.scrollerBottom - g.lastRowBottom!, 'nothing but the base padding below the newest row').toBeLessThanOrEqual(24);
   // …and that holds for EVERY row of chrome, not just the input card: the note
   // band, the recap tip and the rest ride inside the composer block, so the
-  // scrollbar ends above all of them (asked directly, 2026-09-18: "can it also
-  // respect the notes and whatever"). A row that moved out of the block would
+  // scrollbar ends above all of them. A row that moved out of the block would
   // sit inside the scroller's box again and the thumb would run alongside it.
   // The note band is the row to require: unlike the recap tip it has no dismiss
   // state, so "the fixture really has chrome above the input card" cannot become

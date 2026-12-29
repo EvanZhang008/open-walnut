@@ -1,6 +1,6 @@
 /**
- * Clicks answer at once on a page as heavy as the user's (2026-12-10, the user: "every click almost
- * need like 1s even like full scren I need instant", "all switch need to be <0.3").
+ * Clicks answer at once on a page as heavy as the user's, entering full screen included, and every
+ * switch must take under 0.3 s. On 2026-12-10 nearly every click there took about 1 s.
  *
  * The standard: the frame after the click is drawn within 100 ms, and the click's work is done
  * within 300 ms (the app's own `click` and `clickSettled` budgets, web/src/utils/click-latency.ts).

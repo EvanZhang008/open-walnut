@@ -126,8 +126,8 @@ test('Status is the default; its states and counts are the stored status, the Or
   const stored = await pollStored((ts) => ts.every((t) => stateOf(t)) && [team.perm, team.question, team.nested]
     .every((id) => stateOf(ts.find((t) => t.id === id)!) === 'needs'))
   const open = stored.filter((t) => stateOf(t) !== 'done')
-  // With nothing picked it opens on Needs you (2026-11-23, the user: the Board's "default ... 只受这个
-  // needs you"); All open lists every open member.
+  // With nothing picked it opens on Needs you, so the Board's default list holds only the tasks
+  // that need the user; All open lists every open member.
   await expect(pane.getByTestId('board-status-filter-needs')).toHaveAttribute('aria-pressed', 'true')
   await expect(rows(pane)).toHaveCount(3, { timeout: 15_000 })
   await pane.getByTestId('board-status-filter-open').click()

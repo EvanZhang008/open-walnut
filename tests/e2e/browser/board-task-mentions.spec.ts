@@ -1,7 +1,6 @@
 /**
- * A task the Board names by id reads as the task's name, a live chip that opens it
- * (2026-10-31, the user: "make all the task if it is reference in the chat output
- * all name so that user can click"). The leader writes `<walnut-task>` by the
+ * A task the Board names by id reads as the task's name, a live chip that opens it,
+ * so no reference is a dead id. The leader writes `<walnut-task>` by the
  * skill, but its messages and its prose cite tasks the way a model does: a bare
  * id, an id's first segment, an id in backticks, a `<task-ref/>`.
  *

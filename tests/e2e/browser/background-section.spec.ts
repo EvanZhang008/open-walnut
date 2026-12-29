@@ -1,6 +1,6 @@
 /**
- * Background: the home task list's group for long-running work (2026-11-11, the user: a CR review
- * or a cron job he puts there himself, "无论 task 是什么 status，它不会出来"). Real clicks in both
+ * Background: the home task list's group for long-running work, such as a CR review or a cron job
+ * the user puts there; a task in it stays there whatever its status becomes. Real clicks in both
  * panel layouts: the row menu's "Move to Background" takes a task that needs the user out of Needs
  * you into Background (its heading carries the dot), in every tier tab; a reload keeps it; "Take
  * out of Background" puts it back where its status says.

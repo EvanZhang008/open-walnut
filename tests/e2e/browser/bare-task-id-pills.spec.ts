@@ -5,7 +5,7 @@
  * and one bare inside CJK prose, and both showed as dead text. The pass that
  * fixes it (web/src/utils/bare-task-ids.ts) links an id only when it names a
  * task, shows the CURRENT title for a citation (also when the title is written
- * beside it: 2026-10-31, "all name"), and links an id inside a command in place.
+ * beside it), and links an id inside a command in place.
  * An id's first segment names its task when exactly one id starts with it; a
  * task outside the client list (completed long ago) comes from one batched
  * lookup; a task-ref whose id is empty or names no task is plain text. Every

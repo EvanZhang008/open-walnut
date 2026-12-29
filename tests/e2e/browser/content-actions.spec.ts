@@ -7,9 +7,9 @@ import { draftComposer, draftPanels } from './draft-helpers'
 
 /**
  * Talk to CEO and New task on a mail (web/src/utils/content-actions.ts), clicked the way a person
- * does. 2026-11-02, the user: a mail reminder became a task titled with its subject and the raw
- * mail pasted in, in the Inbox; every plugin offers two choices instead, "talk to ceo, and create a
- * new task ... I can put init promot".
+ * does. Until 2026-11-02 a mail reminder became a task titled with its subject and the raw
+ * mail pasted in, in the Inbox. Every plugin offers two choices instead: Talk to CEO, and New task,
+ * which lets the person write the initial prompt.
  *
  * What it pins, in order:
  *   a. The Mail reader offers the two buttons, and no "make a task" button.
@@ -18,8 +18,8 @@ import { draftComposer, draftPanels } from './draft-helpers'
  *      type; NOTHING was created on the server.
  *   c. Pressing New task again with that draft half written opens a second draft: typed words
  *      are never overwritten.
- *   d. Talk to CEO opens a box under the button and sends nothing (2026-11-03, the user: "I
- *      definitely have something to say ... at least give me an input box"): Send waits for
+ *   d. Talk to CEO opens a box under the button and sends nothing, because the person needs a
+ *      place to add their own message to the mail (decided 2026-11-03): Send waits for
  *      words, Escape and Cancel close it without a send and keep what was typed and the pasted
  *      picture; Send posts the person's words and picture with the mail attached, says it was
  *      sent, and Open chat shows Main's chat.

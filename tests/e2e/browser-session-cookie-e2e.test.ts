@@ -1,13 +1,12 @@
 /**
  * GET /api/devices/browser-session on a real primary server (routes/browser-session.ts).
  *
- * 2026-11-04, the user: "if cookie is cleared need another code"; "how long will
- * cookie usually last". Safari removes an unopened site's localStorage after 7
- * days and keeps a script-written cookie 7 days at most, so a phone left alone a
- * week was signed out. The server now keeps the token in its own HttpOnly cookie
- * for 400 days, renewed at every open, and a page with empty storage gets its
- * token back from it. These requests come as a phone through a tunnel does (a
- * proxy header: this server does not trust them).
+ * 2026-11-04: Safari removes an unopened site's localStorage after 7 days and
+ * keeps a script-written cookie 7 days at most, so a phone left alone a week was
+ * signed out and needed a new code. The server now keeps the token in its own
+ * HttpOnly cookie for 400 days, renewed at every open, and a page with empty
+ * storage gets its token back from it. These requests come as a phone through a
+ * tunnel does (a proxy header: this server does not trust them).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'

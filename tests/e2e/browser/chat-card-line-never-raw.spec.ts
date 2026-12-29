@@ -1,6 +1,6 @@
 /**
- * A thread's card line never shows in the chat as a raw tag, at any frame (2026-12-14, the owner: in any mode, with
- * chat_hidden_parts on or off; the card, or the thread, is where it shows). QA's two shapes, streamed token by token:
+ * A thread's card line never shows in the chat as a raw tag, at any frame, whether chat_hidden_parts is on or off:
+ * its place is the card or the thread. Two failing shapes found by QA (2026-12-14), streamed token by token:
  *  A. a reply naming a thread id Walnut never gave (`th-1`): its opening and its state line were drawn raw in the
  *     hidden-mark colour to the end. Now its words are plain words; its card lines are inside one closed fold line (hidden parts on) or nowhere.
  *  B. a reply with no opening line whose card line streams in: the half line was drawn in the hidden-mark colour for

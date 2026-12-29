@@ -743,7 +743,7 @@ test('expand-to-fullscreen takes the whole page, not the slot', async ({ page })
   await expect(full).toBeVisible()
   // THE ASSERTION THIS TEST EXISTS FOR: `contain: paint` on the slot's wrapper
   // once made it the containing block for the panel's position:fixed overlay,
-  // so "expand" grew to the slot's own box (user: "it only expands in there").
+  // so "expand" grew to the slot's own box instead of the page area.
   // The sheet takes the page area beside the sidebar, centred, each side keeping
   // about a tenth of it, never past a 960px sheet, never under the 12px gutter
   // (fullscreen-tab.css; 2026-10-31). Trapped in the slot, it would be the

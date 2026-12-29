@@ -1,8 +1,7 @@
 /**
  * By project draws completed tasks once, in one Completed row at the bottom of the view,
- * never inside a project (2026-11-05, the user: "the completed don't show in general, show
- * a drop down below to open all completed ... not each project"; before, the Focus tab
- * listed project groups holding nothing but "2 Completed"). The model is pinned in
+ * never inside a project (since 2026-11-05; before, the Focus tab listed project groups
+ * holding nothing but "2 Completed"). The model is pinned in
  * tests/web/by-project-completed.test.ts; this walks the real panel on every tab kind.
  */
 import { test, expect } from './shortcut-test-fixture'

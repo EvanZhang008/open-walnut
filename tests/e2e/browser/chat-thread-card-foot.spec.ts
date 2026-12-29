@@ -20,8 +20,8 @@
  *    head's state word alone.
  *  - Mulch (missing): no box holds the words and nothing newer: "Not on the card · Open thread".
  *  Each foot is the same after a reload. At a 337 px column nothing in a foot overlaps or leaves its card.
- *  Each quiet line's card is white with an Acknowledge of its own (2026-12-14, the user: a white card
- *  always has one): the card's seen mark (src/core/org/card-seen.ts). A last reply holds the raised
+ *  Each quiet line's card is white with an Acknowledge of its own (since 2026-12-14 every white card
+ *  has one): the card's seen mark (src/core/org/card-seen.ts). A last reply holds the raised
  *  bed's part on a thread at work, whose words a newer summary replaced ("Working", "Updated · Latest
  *  reply"); his Acknowledge on it and on the grape vine's old card greys each in place, nothing moves,
  *  the thread is unchanged, a reload keeps both grey, and Undo brings each back white; walked at a

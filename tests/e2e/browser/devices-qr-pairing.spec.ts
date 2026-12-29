@@ -1,8 +1,8 @@
 /**
  * Settings → Phones & Cloud QR pairing.
  *
- * Regression guard for 2026-07-28 ("how do I connect my phone? the QR used to
- * be here"): the QR is only rendered AFTER minting, and it used to embed
+ * Regression guard for 2026-07-28 (the QR for connecting a phone could not be
+ * found): the QR is only rendered AFTER minting, and it used to embed
  * `server=http://localhost:3456` — an address that resolves to the phone
  * itself. Asserts the section is reachable by real clicks and that whatever
  * address the QR carries is never loopback.

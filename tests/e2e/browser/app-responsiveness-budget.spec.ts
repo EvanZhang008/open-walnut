@@ -1,9 +1,9 @@
 /**
  * Home stays quick at the user's data density while agents write.
  *
- * The complaint (2026-11-16, task 9bceb9f2): "like something typing will show up slow, and
- * press command n it just don't show up quickly enough ... load chat, still slow, send chat,
- * open file". Measured on his Mac: the app's list held 965 tasks (about 150 open) and the
+ * What went wrong (2026-11-16, task 9bceb9f2): typed text appeared late, Cmd+N was slow to
+ * respond, and so were loading a chat, sending a message and opening a file. Measured on
+ * the Mac where this was seen: the app's list held 965 tasks (about 150 open) and the
  * server pushed about 1,060 socket frames a minute, among them about 13 task updates a
  * minute, most an agent's status words. Each update drew Home's whole task list twice and
  * every open chat column (its panel twice, its history once), and Cmd+N drew the task list

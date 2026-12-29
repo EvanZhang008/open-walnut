@@ -82,8 +82,8 @@ test('a tap approval shows up live, and Approve and Deny each reach the asker', 
   await card.locator('.approval-what-open').click()
   const opened = page.getByTestId('approval-dialog')
   // The dialog leads with who asked and where, then the request's sentence; the command and the
-  // detail wait in one Details fold, closed (2026-11-12, the user: "I just need to know which task and
-  // which path right.. this si confuing"). No title of its own.
+  // detail wait in one Details fold, closed, because showing more than the task and the path made
+  // the request confusing (2026-11-12). No title of its own.
   await expect(opened.getByTestId('approval-task')).toContainText('Task')
   // With no head, the close key hangs at the dialog's inset, level with the first line.
   await expectDialogCornerKey(opened.locator('.approval-dialog'), opened.locator('.approval-dialog > .approval-head'), 'the approval dialog')
@@ -356,8 +356,8 @@ type Box = { x: number; y: number; width: number; height: number }
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
 test('the stack: a toast and an approval card share the bottom left corner, one width', async ({ page, request }) => {
-  // 2026-11-16, the user: "in notificaiton side pannel and as notificaiton on bot let", then "I said
-  // this notification is bottom left, bottom left, and you put it on top again" (translated)
+  // An approval shows in the notification side panel and as a card at the bottom left, never at the
+  // top, where it had been placed again by mistake (2026-11-16)
   // (common/corner-stack.tsx; the source half is tests/web/corner-stack-guard.test.ts).
   await page.setViewportSize({ width: 1280, height: 800 })
   const sock = await routeSocket(page)
@@ -648,14 +648,14 @@ test('an agent\'s browser step on the corner card reads whole, the site and why 
   expect(res.ok()).toBe(true)
 })
 
-// The one Approvals switch (src/core/approvals/ask-me.ts; 2026-11-12, the user: "I want it to be off
-// by default don't need my approval for anything"): the card's "Approve, and stop asking me" approves
+// The one Approvals switch (src/core/approvals/ask-me.ts; off by default since 2026-11-12, so that
+// nothing waits for an approval): the card's "Approve, and stop asking me" approves
 // it and turns the switch off, Settings shows it off, a new ask goes ahead with no card, and turning
 // it back on in Settings brings the cards back. The fixture starts asking (test setup default), and
 // the test leaves it on for the other files.
 
-// A Git push from the Git gate (2026-11-12, the user on its dialog: "I just need to know which task
-// and which path right.. this si confuing"): the request's line on top until Walnut's summary
+// A Git push from the Git gate (since 2026-11-12 its dialog leads with the task and the path, because
+// showing more was confusing): the request's line on top until Walnut's summary
 // arrives, then two lines, Task (a link) and Repo (path, branch, machine); the command and the
 // exact JSON it is bound to are in Details, closed.
 test('a Git push approval reads as Task and Repo, with the command and the exact detail folded', async ({ page, request }, info) => {
@@ -700,9 +700,9 @@ test('a Git push approval reads as Task and Repo, with the command and the exact
   await expect.poll(async () => (await (await request.get(`/api/v1/approvals/${made.approval.id}`)).json()).approval.status).toBe('denied')
 })
 
-// The summary Walnut writes (2026-11-14, the user: "Broi..... I need the summary AI write"): it
-// arrives after the dialog opens and takes the top in full (never cut, never folded), says who wrote
-// it, and the request's line that repeats the Repo line leaves; Task and Repo stay right under it.
+// The summary Walnut writes: it arrives after the dialog opens and takes the top in full (never
+// cut, never folded), says who wrote it, and the request's line that repeats the Repo line leaves;
+// Task and Repo stay right under it.
 test('a Git push approval shows the summary Walnut wrote on top, in full, once it arrives', async ({ page, request }, info) => {
   const summary = 'Pushes the two progress-table commits to the shared repo, so the team reads today\'s numbers before the 3pm review. '
     + 'Both commits are only on this machine; nothing else in the repo changes.'
@@ -743,10 +743,9 @@ test('a Git push approval shows the summary Walnut wrote on top, in full, once i
   await expect.poll(async () => (await (await request.get(`/api/v1/approvals/${made.approval.id}`)).json()).approval.status).toBe('denied')
 })
 
-// The summary is always read whole, with no click; Details holds only the technical part
-// (2026-11-14, the user: "summayr一直都显示不需要点detail detail只是xommend detail啥的"). Three kinds
-// side by side: one of Walnut's own asks (its explanation in words), a Git push with the summary
-// Walnut wrote, and a script that said why.
+// The summary is always read whole, with no click; Details holds only the technical part, such as
+// the command. Three kinds side by side: one of Walnut's own asks (its explanation in words), a Git
+// push with the summary Walnut wrote, and a script that said why.
 test('every kind of approval shows its summary whole, with Details holding only the technical part', async ({ page, request }, info) => {
   test.setTimeout(120_000)
   await page.goto('/')

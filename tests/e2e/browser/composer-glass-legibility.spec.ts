@@ -2,8 +2,8 @@
  * The session composer card keeps its G4 milky-glass recipe at the readability
  * floor, in both themes.
  *
- * Origin: "need more fuzzy for the background, the text should be super clear
- * even if there is text in the background". Back then the composer was an
+ * Origin: message text behind the composer made its own text hard to read, so the
+ * background needs enough blur to keep it legible. Back then the composer was an
  * overlay the transcript scrolled UNDER, so the card AND a masked wash on the
  * wrapper (for the notes bar / recap tip / send-error rows riding above the
  * card) had to be opaque and blurred enough to keep chrome text crisp over
@@ -93,7 +93,7 @@ test('dark theme keeps the same opacity floor', async ({ page }) => {
   expect(parseColor(background)[3], background).toBeGreaterThanOrEqual(MIN_ALPHA)
 })
 
-// 2026-11-29, the user: a key that cannot be pressed is never translucent. With nothing typed the
+// A key that cannot be pressed is never translucent. With nothing typed the
 // send key is off: the off key's fill and words (styles/buttons.css), at full strength, its arrow at
 // 4.5:1 or more on the box, in both themes.
 for (const theme of ['light', 'dark'] as const) {

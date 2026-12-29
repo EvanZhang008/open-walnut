@@ -1,8 +1,8 @@
 /**
  * A thread's card shows its reply as it is written (experiment threads_card_stream;
- * web/src/components/org/card-stream.ts, thread-reply-entries.tsx ThreadReplyLive; src/lib/card-pairs.ts). 2026-12-04, the
- * user: the chat streams, but a thread's card waited until the whole reply had ended; one tag at the
- * start names the thread, so the thread page can stream it.
+ * web/src/components/org/card-stream.ts, thread-reply-entries.tsx ThreadReplyLive; src/lib/card-pairs.ts). Seen 2026-12-04:
+ * the chat streamed, but a thread's card stayed without the reply until all of it was written. The tag that opens
+ * the reply names its thread, so the thread page can show the words as they arrive.
  *
  * A task with Threads on and a mock session. He asks in its chat; the reply opens its thread's words
  * with the opening line and the stream pauses half way (the mock CLI's gate):

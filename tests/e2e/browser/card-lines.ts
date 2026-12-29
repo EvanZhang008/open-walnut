@@ -1,5 +1,5 @@
 /**
- * Where a thread card stands in its column, and where the rows of it start and end (the user, 2026-12: after a redesign the cards
+ * Where a thread card stands in its column, and where the rows of it start and end (2026-12: after a redesign the cards
  * were narrow, with blank at both sides; the title, the words, the status and the keys of one card stood on different left edges).
  * One measure for every view that draws a card: the Threads lists, the card above a chat, a card in the chat.
  */

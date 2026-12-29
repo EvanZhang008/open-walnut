@@ -1,7 +1,7 @@
 /**
- * Action needed on Home's task rows (web/src/components/actions/ActionNeeded.tsx, core/action-needed.ts;
- * 2026-11-19, the user: "会在这个 task 的 panel 上面……显示一个 approval, action needed……我就可以直接
- * 在那里面 approve, make decision", and "这个东西本身 snooze……snooze until"):
+ * Action needed on Home's task rows (web/src/components/actions/ActionNeeded.tsx, core/action-needed.ts).
+ * A task's row shows what is waiting on the user, so an approval or a decision can be answered right
+ * there, and each such line can be snoozed until a given time:
  *   - an approval its session asked for: the row is under Needs you, still says Working while its
  *     turn runs, shows "Approval" and what it asks, and Approve there reaches the asker's wait;
  *     Home's one approvals line no longer counts it
@@ -143,9 +143,9 @@ test('an approval asked while the task works: Needs you, still Working, approved
   await expect.poll(async () => (await statusOf(request, ids.approval)).state, { timeout: 30_000 }).toBe('working')
 })
 
-// The row leads with what the dialog leads with, whole, beside its Approve (2026-11-14, the user:
-// "summayr一直都显示不需要点detail detail只是xommend detail啥的"): the summary Walnut writes, in place
-// once written, with the line it approves under it; the command waits in the dialog's Details.
+// The row leads with what the dialog leads with, whole, beside its Approve, so that reading it never
+// takes opening Details: the summary Walnut writes, in place once written, with the line it approves
+// under it; the command waits in the dialog's Details.
 test('an approval\'s row leads with the summary Walnut writes, the line it approves under it', async ({ page, request }) => {
   await openHome(page)
   const summary = `Pushes the release commit so the team can tag it today (${STAMP}).`

@@ -1,7 +1,7 @@
 /**
  * The calendar's new-item popover, laid out like a desktop calendar's new-event popover
- * (2026-11-16, the user: "this calendar ui look very bad, I want something like apple",
- * "default event instead of task", and remember which one was chosen).
+ * (2026-11-16: the calendar UI looked poor and should follow Apple's style; a new entry
+ * defaults to an event instead of a task, and the last chosen type is remembered).
  *
  *  - It opens on Event; the side picked last (Event or Task) is kept across a reload.
  *  - A placeholder block appears in the grid at the slot at once, and the popover opens
@@ -404,8 +404,8 @@ test('Enter before the calendars are read still creates the event, once they arr
 })
 
 /**
- * The popover and the switches are glass (2026-11-17, the user: "calendar should be glass view
- * please"): a backdrop blur over a tint of at least 84%, and every text in the popover keeps
+ * The popover and the switches are glass (since 2026-11-17): a backdrop blur over a tint
+ * of at least 84%, and every text in the popover keeps
  * 4.5:1 over the worst backdrop the blur can give it in each theme. The backdrop is the
  * page's own background pulled halfway to the opposite pole (a bright event block behind a
  * dark popover, a dark one behind a light popover), then the tint, then each card's own tint.

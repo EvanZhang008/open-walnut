@@ -261,7 +261,7 @@ test('a reply typed on the row answers the letter: its task gets the words, and 
   await expect.poll(async () => ((await statusOf(request, ids.letter)).actions ?? []).some((a) => a.id === itemId), { timeout: 30_000 }).toBe(false)
 })
 
-// 2026-11-20, the user: "butotn shoudl be before inbox": a card's buttons come first, its box under them.
+// A card's buttons come first, its box under them (decided 2026-11-20).
 test('a card\'s buttons come before its box: above it, wide or narrow', async ({ page }) => {
   // Wide: one session column beside the task list.
   await openHome(page, ids.letterSid)

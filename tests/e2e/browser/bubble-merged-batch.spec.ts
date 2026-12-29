@@ -218,11 +218,10 @@ test.describe('merged-batch bubble absorption (big chat)', () => {
     for (const text of [S1, S2, S3]) await expect(history).toContainText(text);
 
     // Order is correct: the user's sends sit ABOVE the assistant's closing reply.
-    // Asserted by on-screen VERTICAL POSITION, because that is literally what the
-    // user reported ("all these is long time ago, why show at bottom?") — a stuck
+    // Asserted by on-screen VERTICAL POSITION, because that is what went wrong: a stuck
     // bubble renders physically below newer content. Note the merged line is one
     // paragraph with <br> separators, so a leaf-node index probe cannot see it;
-    // geometry is both simpler and closer to the complaint.
+    // geometry is both simpler and closer to the failure.
     const geom = await page.evaluate((needles) => {
       const inHistory = Array.from(document.querySelectorAll('.session-history *')) as HTMLElement[];
       // Deepest element containing the text = the closest thing to its own bubble.

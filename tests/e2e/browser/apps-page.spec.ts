@@ -86,8 +86,8 @@ test('the sidebar opens Apps, and its entry is active there but not on a plugin 
 })
 
 /**
- * Experiment quiet_rail (src/core/experimental.ts, off by default; 2026-11-20, the user: "remove
- * some not common used one back to app like tasks, routine ... password, calendar"). With it on,
+ * Experiment quiet_rail (src/core/experimental.ts, off by default; since 2026-11-20): the less
+ * used built-in apps move off the rail and back to the Apps page. With it on,
  * Tasks, Routines, Passwords and Calendar leave the rail: each card on the Apps page opens it, its
  * old address still opens it, and its own switch puts it back. Org stays the rail's first row.
  */

@@ -2,8 +2,8 @@
  * A task that settles another task's ask in the user's place (task_send answers_ask, task_report_set)
  * is shown what the user wrote in that task, and is refused (409 user_spoke_since, his words quoted)
  * when he wrote there after the ask appeared, until it passes his words back in user_words
- * (2026-11-07, Main's reflection: Main answered "local only" to a task where the user had just
- * written "submit the cr"). A real server, real task, session and user-ask stores; the user's own
+ * (2026-11-07: Main answered a task's ask with something that contradicted what the user had just
+ * written there). A real server, real task, session and user-ask stores; the user's own
  * message is filed by the capture his chat send runs (hint-send.ts), so no CLI wakes to race the test
  * (2026-11-09: a send through the chat route woke the mock CLI, whose clean exit stopped the session
  * on a slow CI runner and turned a delivered answer into a recorded one).

@@ -51,7 +51,7 @@ test('files of any type upload as attached, the message names their paths, the b
   ])
   await expect(card(page, 'build-2026-11-07.log')).toBeVisible()
   await expect(card(page, 'report final.pdf')).toContainText(/\d+% of|Waiting/)
-  // No limit is hit, so no limit is said (2026-11-09, the user: "don't show this").
+  // No limit is hit, so no limit is said.
   await expect(composer(page)).not.toContainText(/Up to \d|per message|GB each|goes? as (a )?files?/)
   // Sent while the uploads run: it waits for them, says so, and then goes by itself.
   const input = composer(page).locator('textarea')

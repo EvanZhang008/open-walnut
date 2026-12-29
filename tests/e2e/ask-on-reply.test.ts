@@ -1,7 +1,6 @@
 /**
- * A turn's reply and the question its report asks are one message on the card (src/core/org/ask-on-reply.ts;
- * 2026-12-24, the user: "it is one message plus decision ... normally you need not split it"). Through a real turn end
- * and a real status answer, with the switches of daily use:
+ * A turn's reply and the question its report asks are one message on the card, not split in two in the normal case
+ * (src/core/org/ask-on-reply.ts). Through a real turn end and a real status answer, with the switches of daily use:
  *   - the card asks it on that reply: one thing to decide, nothing beside it to read, and the report asks it no more;
  *   - what the report said beyond the reply is kept under it, handled;
  *   - a reply that answers two messages of his stays a message of its own.

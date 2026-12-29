@@ -1,6 +1,6 @@
 /**
- * A picture pasted into a box that writes to an AI reaches that AI (2026-11-03, the user: "the
- * follow up in org thread or anywhere ... should be able to copy pictures"). Through the real UI:
+ * A picture pasted into any box that writes to an AI, an Org thread's Follow up included, reaches
+ * that AI. Through the real UI:
  *  1. a letter's reply box takes a pasted screenshot (its thumbnail shows, × removes it, a second
  *     paste puts one back), Send threads the reply with the picture under it, the letter keeps the
  *     picture's name, and the letter's own session receives the file under the images header;

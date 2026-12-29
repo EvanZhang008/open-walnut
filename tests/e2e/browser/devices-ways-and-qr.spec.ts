@@ -1,9 +1,8 @@
 /**
- * Settings → Phones & Cloud as five tabs, the layout the user picked (2026-11-03,
- * design 1 of 10: "A also for ech option show a descripotion of what itbis in tbhe
- * top"), each way with its own devices (2026-11-18: "why this is in device not in
- * cloud compaion confused", "each section shoud have its own paried devide or
- * conenct devide"):
+ * Settings → Phones & Cloud as five tabs (layout decided 2026-11-03), each with a
+ * description of the way at its top, and each way with its own paired or connected
+ * devices (since 2026-11-18: a device listed apart from the way it uses, such as Cloud
+ * companion, was confusing):
  *
  *   1. Cloud companion, Tailscale, the tunnel, Same Wi-Fi and All devices are tabs; Phones &
  *      Cloud opens the tab the phone uses. A tab's dot says On or Off (a screen reader

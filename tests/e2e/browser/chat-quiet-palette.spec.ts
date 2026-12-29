@@ -1,6 +1,6 @@
 /**
- * The chat is grey (2026-11-17, the user: "change our color code for the chat to like
- * chatgpt, grey, no color, very clean"): the user's words sit in a light grey bubble on the
+ * The chat is grey (since 2026-11-17): its palette is neutral grey with no colour and
+ * nothing decorative. The user's words sit in a light grey bubble on the
  * right, the agent's answer is plain text, tool calls and code are grey panels, and links,
  * pills, badges and borders are grey too. Colour stays only on what needs the user (an
  * error, a question waiting on him). One palette (web/src/styles/chat-palette.css) is read

@@ -3,9 +3,9 @@
  * "Quote in chat" since the pill grew more actions) must land the caret in the
  * session composer, so the user can start typing immediately.
  *
- * The 2026-08-13 report ("when I click this ask this, this doesn't auto put the
- * cursor to the input box… I want the cursor to change and I can directly start
- * typing") turned out to be TWO distinct failures, both reproduced here first:
+ * The 2026-08-13 bug (the click left the caret out of the composer, so typing
+ * could not start right away) turned out to be TWO distinct failures, both
+ * reproduced here first:
  *
  *  1. CHAT COLUMN COLLAPSED — the composer is `display:none`, so ChatInput's
  *     focus() is silently swallowed by the browser, activeElement stays on

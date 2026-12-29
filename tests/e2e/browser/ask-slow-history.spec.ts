@@ -1,7 +1,7 @@
 /**
  * A new ask shows its reply as it streams, however slow the history read is.
  *
- * 2026-11-08, the user: "ask walnut is broken". A new ask from the Ask Walnut
+ * Seen on 2026-11-08 with a new ask from the Ask Walnut
  * slot on a loaded Mac: its history reads took 15 to 45 s on the server, the CLI
  * answered both of the user's messages within seconds, the browser received
  * every text delta, and the slot showed only the two questions under "Claude

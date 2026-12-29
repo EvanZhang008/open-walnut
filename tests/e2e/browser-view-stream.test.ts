@@ -2,9 +2,9 @@
  * The Browser view's live stream, Take over and the sign-in hand-off, on a real server
  * (src/web/routes/browser-view-v1.ts, browser-view-stream.ts, browser-v1.ts) with a fake extension
  * that streams like the real one (packages/browser-extension/src/agent-view.ts, agent-takeover.ts).
- * 2026-11-08, the user: "very laggy like it doesn't show in real time, it takes so long to
- * screenshot ... I want it to be able to take over if needed"; then, of another agent's browser,
- * "let our browser task learn from this" (the person signs in themselves; Google's refusal page).
+ * The view must follow the page live (on 2026-11-08 it lagged behind because screenshots were slow),
+ * and the person must be able to take control of the browser. Sign-ins are handed to the person,
+ * who completes them directly, including when Google shows its refusal page.
  *
  *   - a viewer's first ask starts one stream; each posted picture reaches a waiting viewer at once,
  *     `after` holds the request until a newer one, `unchanged` when none came, a `same` post keeps
