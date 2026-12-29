@@ -129,6 +129,17 @@ defineOp({
 });
 
 /** What a task_send answer says: the delivery, what comes back and what to do next. */
+
+/**
+ * Where the message is now. While the leader is away the sender's own host answers, and "queued" read
+ * the same whether the session had it or it waited for the leader (2026-12-29: a sender could not tell which).
+ */
+function sentWhere(b: Record<string, unknown>, to: string, forced: boolean): string {
+  if (b.held === true) return `Message to ${to} is held on this host: your Mac is away, and it is delivered once when your Mac is back. Not delivered yet. Do NOT resend.`
+  if (b.via === 'host' && b.offline === true) return `Message delivered on this host to ${to}: its session has it now, though your Mac is away. Not a completed reply. Do NOT resend.`
+  return `Message queued for ${to}${forced ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
+}
+
 function sendOutcome(body: unknown, args: Record<string, unknown>) {
   const b = (body ?? {}) as Record<string, unknown>;
   const delivery = typeof b.delivery === 'string' ? b.delivery : '';
@@ -175,7 +186,7 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
     delivery === 'deferred'
       ? `Message queued for ${target}: it is parked on a human permission prompt, so the text lands after the human answers. Do NOT resend.`
         + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
-      : `Message queued for ${b.targetTaskId || b.taskId || target}${args.force === true ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
+      : sentWhere(b, String(b.targetTaskId || b.taskId || target), args.force === true)
         + (b.resumed === true ? ' Its session was stopped on this host, and was started again with it.' : '')
         + (typeof b.personStoppedAt === 'string' ? ` The user stopped that session (${b.personStoppedAt}), so it is held there, not read yet: it goes in with the user's next message in it. Until then no reply comes and nothing else wakes it; do not work around the stop.` : '')
         + (waiting ? ` ${waiting}` : '') + (said ? ` ${said}` : '')

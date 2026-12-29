@@ -36,7 +36,7 @@ function asRecord(v: unknown): Record<string, unknown> {
 /** The args the route runs with, or what the call is when nothing is taken (the gateway's needsPrimary words). */
 export async function planCompanionFieldCall(
   deps: Pick<BackupGatewayDeps, 'macMergesFields' | 'keptFromHosts' | 'sessions' | 'findTask'>,
-  name: string, args: Record<string, unknown>, frame: GatewayRequestFrame,
+  name: string, args: Record<string, unknown>, frame: GatewayRequestFrame, host: string,
 ): Promise<{ args: Record<string, unknown> } | { notTaken: string }> {
   const spec = FIELD_OP_TASKS[name]
   if (!spec || !deps.macMergesFields || !(await deps.macMergesFields())) return { notTaken: `"${name}"` }
@@ -58,7 +58,7 @@ export async function planCompanionFieldCall(
     const found = await deps.findTask(ref)
     ids.push(found && 'id' in found ? found.id : ref)
   }
-  if (ids.length && (!deps.keptFromHosts || await deps.keptFromHosts(ids))) {
+  if (ids.length && (!deps.keptFromHosts || await deps.keptFromHosts(ids, host))) {
     log.leader.info('backup leader: a call about a task kept off the hosts is not taken here', { op: name })
     return { notTaken: `"${name}" about a task kept on the Walnut server alone` }
   }

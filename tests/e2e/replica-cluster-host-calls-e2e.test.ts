@@ -27,6 +27,9 @@
  *              after it was copied leaves it at the next round, and a host session's call about
  *              either while the Mac sleeps is `needs_leader {why:'task_kept_local'}`, by both doors,
  *              with no daemon away answer; a message to one is held for the Mac, once.
+ *   local here a held task whose session runs on devbox, and its held subtask, are in the replica's
+ *              copy: while the Mac sleeps that session reads both, lists what is open, changes one and
+ *              messages the other, and the Mac has each once when it wakes.
  *
  * Twins: as tests/e2e/replica-cluster-e2e.test.ts (REPLICA_CLUSTER_TWINS picks).
  */
@@ -393,6 +396,60 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
     expect(logSince(c, slept.after).filter((l) => l.msg === OFFLINE_LINE).map((l) => `${l.op}:${l.why}`)).toEqual([])
     c.wakeMac()
     await c.waitBack(token)
+  }, 600_000)
+
+  it('a held task that runs on this host, and its held worker, work whole while the Mac sleeps: read, listed, changed, messaged', async () => {
+    keepLogsOnFailure(() => c, `host-calls-${twin}`)
+    const make = async (title: string, extra: object = {}): Promise<string> => {
+      const r = await c.mac('POST', '/api/v1/tasks', { title, project: 'Vault', local: true, ...extra })
+      expect(r.status, JSON.stringify(r.json)).toBe(201)
+      expect(r.json.task.sync_hold, title).toBeTruthy()
+      return String(r.json.task.id)
+    }
+    const start = async (task: string, words: string): Promise<string> => {
+      const st = await c.mac('POST', `/api/v1/tasks/${task}/start`, { host: 'devbox', cwd: hostCwd, mode: 'default', message: words })
+      expect(st.status, JSON.stringify(st.json)).toBe(202)
+      const sid = st.json.sessionId as string
+      await waitFor(() => turnsWith(c, sid, words) > 0, 120_000, `${task} to answer`)
+      return sid
+    }
+    const lead = await make('Platform lead held for the service')
+    const worker = await make('Platform worker held with it', { parent_task_id: lead })
+    const elsewhere = await make('Held, and run nowhere')
+    const leadSid = await start(lead, 'hello platform lead')
+    const workerSid = await start(worker, 'hello platform worker')
+    await waitFor(() => { const ids = replicaTaskIds(c); return ids.includes(lead) && ids.includes(worker) && !replicaLocalTasks(c).includes(lead) && !replicaLocalTasks(c).includes(worker) ? true : null }, 120_000, 'the copy to hold both, and to name neither as kept away')
+    await waitFor(() => { const h = (c.stores().sessions as { hashes?: Record<string, string> } | null)?.hashes ?? {}; return h[leadSid] && h[workerSid] ? true : null }, 120_000, 'the copy to hold both sessions')
+    expect(replicaTaskIds(c), 'held and run nowhere: not here').not.toContain(elsewhere)
+
+    const slept = c.sleepMac()
+    await c.waitAway(token)
+    const quietAt = slept.after + WINDOWS.quietMs + 1_000
+    if (Date.now() < quietAt) await sleep(quietAt - Date.now())
+    const words = 'please count the platform checks'
+    const own = okOf(await gatewayCall(c, leadSid, 'task_get', { id: lead }))
+    expect(withId(own, lead).length, JSON.stringify(own).slice(0, 800)).toBeGreaterThan(0)
+    const child = okOf(await gatewayCall(c, leadSid, 'task_get', { id: worker }))
+    expect(JSON.stringify(child)).toContain('Platform worker held with it')
+    expect(okOf(await gatewayCall(c, leadSid, 'open_items', {})).task?.id, 'its own open items').toBe(lead)
+    expect(JSON.stringify(okOf(await gatewayCall(c, leadSid, 'task_list', { parent_task_id: lead })))).toContain(worker)
+    okOf(await gatewayCall(c, leadSid, 'task_history', { id: worker }))
+    okOf(await gatewayCall(c, leadSid, 'task_update', { id: worker, tags: ['counted'] }))
+    const sent = okOf(await gatewayCall(c, leadSid, 'task_send', { to: worker, text: words, expect_reply: false }))
+    show('held task here send', sent)
+    expect(sent.held, `delivered here, not held for the Mac: ${JSON.stringify(sent)}`).not.toBe(true)
+    expect(String(sent.outcome), 'and says so').toContain(`Message delivered on this host to ${worker}`)
+    await waitFor(() => turnsWith(c, workerSid, words) > 0, 60_000, 'the message to reach the worker while the Mac sleeps')
+    const other = await gatewayCall(c, leadSid, 'task_get', { id: elsewhere })
+    expect(other.error?.detail?.why, JSON.stringify(other).slice(0, 800)).toBe('task_kept_local')
+
+    c.wakeMac()
+    await c.waitBack(token)
+    await waitFor(async () => (((await c.mac('GET', `/api/v1/tasks/${worker}`)).json.task?.tags ?? []) as string[]).some((t) => t.includes('counted')) ? true : null, 120_000, 'the Mac to take the change')
+    await sleep(3_000)
+    expect(deliveries(c, workerSid, words), 'the message once').toBe(1)
+    // Still held from the outside service on the Mac: only where it may be copied changed.
+    expect((await c.mac('GET', `/api/v1/tasks/${lead}`)).json.task?.sync_hold?.state).toBe('chosen')
   }, 600_000)
 
 })

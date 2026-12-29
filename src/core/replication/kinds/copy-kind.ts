@@ -33,7 +33,7 @@ import { forgetTaken, noteManifestTaken, runDeltaRound } from '../kind-delta.js'
 import { confirmWaiting, forgetKindManifests, kindState, peekKindState, type KindState } from '../replica-status.js'
 import type { ReplicaTarget } from '../replica-targets.js'
 import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS } from './gate.js'
-import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
+import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, privacyForTarget, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
 import { meteredStep, meteredWork } from '../../observability/work-memory.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
@@ -82,6 +82,8 @@ export interface CopyKind<Row> extends LeaderKind<Row> {
   choice?: keyof CopyChoice
   /** Whose each row is, or why it is no one's (host-private.ts): a host never takes a kept task's rows. */
   owners: RowOwners<Row>
+  /** A host takes only the rows of the tasks kept off it (host-private.ts OwnedKind.keptOnly). */
+  keptOnly?: true
   /** Calls `soon` whenever the kind's store wrote. Returns the stop. */
   watch(soon: () => void): () => void
   /**
@@ -158,6 +160,11 @@ export interface CopyKindsDeps {
   onResult?: (r: CopyRoundResult) => void
 }
 
+/** What a host takes of the kind depends on the tasks kept off it: rows with owners, or the list of those tasks itself. */
+function readsPrivacy(kind: CopyKind<any>): boolean {
+  return kind.keptOnly === true || (!!kind.owners && !isTaskFree(kind.owners))
+}
+
 /** The kind is on in `choice` (a kind with no choice of its own always is). */
 function chosen(choice: CopyChoice, kind: CopyKind<unknown>): boolean {
   return kind.choice === undefined || choice[kind.choice]
@@ -205,7 +212,7 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
       log.session.warn('copies: could not read the leader rows of a kind', { kind: kind.kind, error: err instanceof Error ? err.message : String(err) })
     }
   }
-  // Read once per round, and only for a host target (host-private.ts).
+  // Read once per round, and only for a host target; each host leaves out its own part (host-private.ts keptOn).
   let privacy: Promise<HostPrivacy> | null = null
   const privacyNow = (): Promise<HostPrivacy> => (privacy ??= (deps.privacy ?? (() => hostPrivacyNow()))())
   const resolve = async (name: string): Promise<ParentKind | undefined> => (
@@ -215,6 +222,8 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
     const target = answeredBy(log.session, 'copies', listed)
     /** The target was not reachable this round: its other kinds wait for the next round, untried. */
     let away: string | null = null
+    let onTarget: Promise<HostPrivacy> | null = null
+    const privacyHere = (): Promise<HostPrivacy> => (onTarget ??= privacyNow().then((p) => privacyForTarget(p, target)))
     for (const kind of kinds) {
       if (!keepsCopiesTarget(target, kind.kind)) continue
       const manifest = manifests.get(kind.kind)
@@ -239,8 +248,8 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
       let taken: KindManifest<unknown>
       try {
         // Only a kind of owned rows reads the privacy (a task-free kind is the same for every target).
-        taken = leavesOutPrivate(target) && kind.owners && !isTaskFree(kind.owners)
-          ? await hostManifest(kind, manifest, await privacyNow(), resolve) : manifest
+        taken = leavesOutPrivate(target) && readsPrivacy(kind)
+          ? await hostManifest(kind, manifest, await privacyHere(), resolve) : manifest
       } catch (err) {
         // Never the whole manifest instead: a host that cannot be told what to leave out gets nothing this round.
         const error = err instanceof Error ? err.message : String(err)
@@ -503,7 +512,7 @@ export function startCopyKindsSync(kinds: readonly CopyKind<any>[], deps: CopyKi
   copyNows.add(now)
   const unwatch = kinds.map((k) => k.watch(() => { if (heldWritesForTesting !== k.kind) soon(k.kind) }))
   // A task kept or no longer kept: the kinds of owned rows go now, not at the sweep (host-private.ts).
-  const owned = kinds.filter((k) => k.owners && !isTaskFree(k.owners)).map((k) => k.kind)
+  const owned = kinds.filter(readsPrivacy).map((k) => k.kind)
   if (owned.length > 0 && !deps.privacy) unwatch.push(onHostPrivacyChange(() => { for (const k of owned) soon(k) }))
   let unlistenTargets: (() => void) | null = null
   void import('../replica-targets.js').then(({ onReplicaTargetsChanged }) => {

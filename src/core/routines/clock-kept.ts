@@ -17,7 +17,7 @@ export function routineTaskIds(job: CronJob): string[] {
 }
 
 /**
- * Whether this host leaves the routine's clock out. `keptOff`: host-private.ts keptOffHost for this
+ * Whether this host leaves the routine's clock out. `keptOff`: host-private.ts keptOffHostNow for this
  * host (a kept task whose own session runs here is not kept off it). `owner`: an offline routine's
  * owner, when it has one (read only when no id of the definition already decides).
  */

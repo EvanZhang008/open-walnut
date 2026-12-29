@@ -1,10 +1,11 @@
 /**
  * A task kept local, its session on a host, every piece a real process (tests/helpers/host-judge-cluster.ts):
- * the host's copy never holds the task, so the host asks the Mac over its real link whether it is open
- * (src/core/sessions/task-standing.ts). 2026-12-23: read as completed, such a session was never compacted.
+ * before its session starts the host holds nothing of it; once the session runs there, the host's copy
+ * holds the task like any other (core/replication/host-private.ts keptOn), so the host itself knows it
+ * is open. 2026-12-23: kept off the host it ran on and read as completed, it was never compacted.
  *
- *   K1  the Mac answers: the idle compaction goes out, and the host still holds nothing of the task
- *   K2  the Mac asleep: taken as open, said in the host's log, and the compaction goes out
+ *   K1  the Mac answers: the idle compaction goes out
+ *   K2  the Mac asleep: the same, from the host's own copy, with nothing to guess
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -32,10 +33,13 @@ describe.skipIf(process.platform !== 'linux')('a task kept local whose session a
     try { return [JSON.parse(l) as Record<string, any>] } catch { return [] }
   })
   const said = (message: string) => hostRows().filter((r) => String(r.message).includes(message))
-  /** The premise, before and after each case: the Mac keeps it local, and the host's copy lacks it. */
-  const keptOffHost = async (): Promise<void> => {
+  /** The premise: the Mac holds it from outside services, and the host's copy lacks it until it runs there. */
+  const held = async (): Promise<void> => {
     expect((await h.c.mac('GET', `/api/v1/tasks/${taskId}`)).json.task?.sync_hold?.state).toBe('chosen')
-    expect(await h.host(`/task?id=${taskId}`)).toMatchObject({ phase: null })
+  }
+  const onHost = async (): Promise<void> => {
+    await held()
+    await waitFor(async () => ((await h.host(`/task?id=${taskId}`)).phase ? true : null), 60_000, 'the host\'s copy to hold the task that runs there')
   }
   const outcome = async (n: number) => waitFor(() => {
     const rows = [...said('idle compaction sent'), ...said('idle compaction skipped')]
@@ -63,18 +67,19 @@ await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tr
 
   it('K1: is compacted before its cache expires, as the Mac says it is open', async () => {
     const cwd = fs.realpathSync(path.join(h.c.base, 'hh', 'work'))
+    await held()
+    expect(await h.host(`/task?id=${taskId}`), 'runs nowhere yet').toMatchObject({ phase: null })
     const st = await h.c.mac('POST', `/api/v1/tasks/${taskId}/start`, { host: HOST_KEY, cwd, mode: 'bypass', message: 'FILL one' })
     expect(st.status, JSON.stringify(st.json)).toBe(202)
     sid = st.json.sessionId as string
     await waitFor(() => said('idle compaction armed').length >= 1, 120_000, 'the compaction to be armed')
-    await keptOffHost()
+    await onHost()
     const rows = await outcome(1)
     expect(rows.map((r) => r.why ?? r.message)).toEqual(['idle compaction sent'])
     expect(said('taken as open')).toEqual([])
-    await keptOffHost()
   }, 300_000)
 
-  it('K2: with the Mac asleep it is taken as open, and the host\'s log says so', async () => {
+  it('K2: with the Mac asleep the host\'s own copy says it is open', async () => {
     const armed = said('idle compaction armed').length
     const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: 'FILL two' })
     expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
@@ -85,8 +90,8 @@ await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tr
       const rows = await outcome(2)
       expect(rows.map((r) => r.why ?? r.message)).toEqual(['idle compaction sent', 'idle compaction sent'])
       const told = said('taken as open').map((r) => r.by)
-      expect(told, JSON.stringify({ sleptAt, task: await h.host(`/task?id=${taskId}`), rows: hostRows().filter((r) => /idle compaction|taken as open/.test(String(r.message))) }, null, 1)).toEqual(['idle compaction'])
+      expect(told, 'nothing to guess: ' + JSON.stringify({ sleptAt, task: await h.host(`/task?id=${taskId}`), rows: hostRows().filter((r) => /idle compaction|taken as open/.test(String(r.message))) }, null, 1)).toEqual([])
     } finally { h.c.wakeMac() }
-    await keptOffHost()
+    await onHost()
   }, 300_000)
 })

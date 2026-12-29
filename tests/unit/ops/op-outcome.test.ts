@@ -942,6 +942,15 @@ describe('task_history resolves the task, then its transcript', () => {
 })
 
 describe('task_send: queued, deferred, and replies', () => {
+  it('while the leader is away: one the session has says so, one held for the leader says it is not delivered', () => {
+    const args = { to: TASK.id, text: 'One more thing.' }
+    const here = mapped('task_send', { delivery: 'queued', via: 'host', host: 'devbox', offline: true, targetSessionId: '7f0aa681', targetTaskId: TASK.id }, args)
+    expect(here.outcome).toContain(`Message delivered on this host to ${TASK.id}`)
+    const held = mapped('task_send', { delivery: 'queued', held: true, targetSessionId: null, targetTaskId: TASK.id }, args)
+    expect(held.outcome).toContain('Not delivered yet')
+    expect(held.outcome).not.toMatch(/Message delivered|Accepted for delivery/)
+  })
+
   it('a queued message names the target task and refuses a resend', () => {
     const r = mapped('task_send', {
       delivery: 'queued', targetSessionId: '7f0aa681', targetTaskId: TASK.id, requestId: 'rq-a1b2c3',

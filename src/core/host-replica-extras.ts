@@ -119,27 +119,33 @@ async function skillExtras(skills: Array<{ dirName: string; location?: string }>
 }
 
 /** Each memory file's verdict by its content hash, for one kept set: a file is read again only when it or the set changes. */
-let memoryVerdicts: { sig: string; byHash: Map<string, boolean> } = { sig: '', byHash: new Map() }
+const memoryVerdicts = new Map<string, Map<string, boolean>>()
+/** Kept sets whose verdicts are held: each host's current one is enough. */
+const VERDICT_SETS = 16
 
 /**
  * The memory files a HOST takes (`f/<path>`): none of a task kept local (replication/host-private.ts
  * textKeptFromHosts: a session summary whose Task line names it, a snapshot of one of its sessions,
  * a daily log that cites it, a path with its id). The marker and the repo memories are no task's.
  */
-export async function memoryEntriesForHost(extras: Extras): Promise<ExtraEntry[]> {
-  const { hostPrivacyNow, textKeptFromHosts } = await import('./replication/host-private.js')
-  const p = await hostPrivacyNow()
-  if (p.tasks.size === 0) return extras.entries
-  if (memoryVerdicts.sig !== p.sig) memoryVerdicts = { sig: p.sig, byHash: new Map() }
+export async function memoryEntriesForHost(extras: Extras, hostKey: string): Promise<ExtraEntry[]> {
+  const { hostPrivacyNow, nothingLeftOut, privacyForTarget, textKeptFromHosts } = await import('./replication/host-private.js')
+  const p = await privacyForTarget(await hostPrivacyNow(), { id: hostKey })
+  if (nothingLeftOut(p)) return extras.entries
+  let byHash = memoryVerdicts.get(p.sig)
+  if (!byHash) {
+    if (memoryVerdicts.size >= VERDICT_SETS) memoryVerdicts.delete(memoryVerdicts.keys().next().value!)
+    memoryVerdicts.set(p.sig, byHash = new Map())
+  }
   const out: ExtraEntry[] = []
   for (const e of extras.entries) {
     if (!e.k.startsWith('f/')) { out.push(e); continue }
-    let kept = memoryVerdicts.byHash.get(e.h)
+    let kept = byHash.get(e.h)
     if (kept === undefined) {
       const body = await extras.body(e.k)
       // A file that cannot be read now is left out this round, never sent unread.
       kept = body === null || textKeptFromHosts(body, p)
-      if (body !== null) memoryVerdicts.byHash.set(e.h, kept)
+      if (body !== null) byHash.set(e.h, kept)
     }
     if (!kept && !textKeptFromHosts(e.k, p)) out.push(e)
   }

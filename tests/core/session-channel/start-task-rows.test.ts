@@ -58,21 +58,21 @@ describe('withTaskRows (leader)', () => {
 
   it('kept fixture: start taskRows: a task kept local leaves no row on a host where none of its sessions runs, and only its rows of that host where one does', () => {
     const hold = { target: 'acme', state: 'chosen', at: '2026-11-21T00:00:00.000Z' }
-    const p = hostPrivacyOf([{ id: 'kept', sync_hold: hold }, { id: 't1' }], [{ claudeSessionId: 'k-mac', taskId: 'kept' }, { claudeSessionId: 'k-dev', taskId: 'kept' }])
+    const p = hostPrivacyOf([{ id: 'kept', sync_hold: hold }, { id: 't1' }], [
+      { claudeSessionId: 'k-mac', taskId: 'kept' }, { claudeSessionId: 'k-dev', taskId: 'kept', host: 'devbox' }, { claudeSessionId: 'k-alias', taskId: 't1', legacyTaskId: 'kept', host: 'devbox-alias' },
+    ])
     const rows = [
       row('k-mac', { taskId: 'kept', title: 'Mac session of a kept task', host: undefined }),
       row('k-dev', { taskId: 'kept', host: 'devbox' }),
       row('k-alias', { taskId: 't1', legacyTaskId: 'kept', host: 'devbox-alias' }),
       row('open-1', { host: undefined }),
     ]
-    const devbox = new Set(['devbox', 'devbox-alias'])
-    const onDevbox = (h: string | undefined) => devbox.has(h ?? '')
     // None of the kept task's sessions on this host: its rows stay off it.
-    expect(rowsForHost(rows, p, new Set(), onDevbox).map((r) => r.claudeSessionId)).toEqual(['open-1'])
+    expect(rowsForHost(rows, p.forHost!(['otherbox'])).map((r) => r.claudeSessionId)).toEqual(['open-1'])
     // One of its sessions runs there: its rows of that host go, by any of the host's names; its Mac session never does.
-    expect(rowsForHost(rows, p, new Set(['kept']), onDevbox).map((r) => r.claudeSessionId)).toEqual(['k-dev', 'k-alias', 'open-1'])
+    expect(rowsForHost(rows, p.forHost!(['devbox', 'devbox-alias'])).map((r) => r.claudeSessionId)).toEqual(['k-dev', 'k-alias', 'open-1'])
     // Nothing kept: every row goes.
-    expect(rowsForHost(rows, hostPrivacyOf([{ id: 'kept' }, { id: 't1' }], []), new Set(), onDevbox)).toHaveLength(4)
+    expect(rowsForHost(rows, hostPrivacyOf([{ id: 'kept' }, { id: 't1' }], []))).toHaveLength(4)
   })
 })
 

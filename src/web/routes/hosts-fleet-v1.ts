@@ -17,6 +17,8 @@
  * and reads the hosts again only on a press (POST /hosts/refresh), polling the
  * cached read while that runs. Without `cached` the read is live, as before.
  */
+import { NeedsLeaderError } from '../../core/replication/needs-leader.js'
+import { isFollower } from '../../core/server-role.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { normalizeHost } from '../../core/transfer/planner.js'
 
@@ -108,6 +110,9 @@ hostsFleetV1Router.get('/hosts/:host', async (req: Request, res: Response, next:
     if (!ALIAS.test(host)) { res.status(400).json({ error: 'Invalid host alias', code: 'bad_host' }); return }
     const { getFleetHost } = await import('../../core/hosts/fleet.js')
     const card = await getFleetHost(host, { days: numberParam(req.query.days), bucketMinutes: numberParam(req.query.bucket) })
+    // A replica knows only the hosts its copy of the settings names, so there "none by that name" is
+    // not known; said as a fact, it failed the trigger that asked (2026-12-29).
+    if (!card && isFollower()) throw new NeedsLeaderError('host_not_in_copy', `Your Mac is away, and the copy that answers now does not list a host named ${host}. Your Mac may still have it: ask again once it is back.`)
     if (!card) { res.status(404).json({ error: `Walnut has no host named ${host}`, code: 'unknown_host' }); return }
     res.json({ host: card })
   } catch (err) { next(err) }

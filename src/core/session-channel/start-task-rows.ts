@@ -22,7 +22,7 @@
  *   host    taskRowsOf: the rows a body carried that name its task, at most TASK_ROWS_MAX
  */
 import type { SessionRecord } from '../types.js'
-import { keptOffHost, type HostPrivacy } from '../replication/host-private.js'
+import type { HostPrivacy } from '../replication/host-private.js'
 
 /** The most rows a start carries (a task holds one session plus the ones its switches replaced). */
 export const TASK_ROWS_MAX = 50
@@ -64,34 +64,27 @@ export function _resetTaskRowTakersForTesting(): void { takers.clear() }
 // --- leader ---
 
 /**
- * The rows a host may hold of them (host-private.ts). A task kept local reaches a host only where a
- * session of it runs (keptOffHost: that host's CLI and transcript are there anyway), and then only
- * its rows of that host: its sessions elsewhere (the Mac's, with their titles, summaries and folders)
- * stay off it. The start is judged by the rows of that host alone, so nothing it needs is left out.
+ * The rows a host may hold of them (host-private.ts), `p` the privacy for that host. A task kept
+ * local reaches a host only where a session of it runs (keptOn), and then only its rows of that
+ * host: its sessions elsewhere (the Mac's, with their titles, summaries and folders) stay off it.
+ * The start is judged by the rows of that host alone, so nothing it needs is left out.
  */
-export function rowsForHost(
-  rows: readonly SessionRecord[], p: HostPrivacy, ownHere: ReadonlySet<string>, onHost: (host: string | undefined) => boolean,
-): SessionRecord[] {
-  return rows.filter((r) => {
-    const ids = [r.taskId, r.legacyTaskId]
-    if (!ids.some((id) => !!id && p.tasks.has(id)) && !p.sessions.has(r.claudeSessionId)) return true
-    if (ids.some((id) => keptOffHost(id, p, ownHere))) return false
-    return onHost(r.host)
-  })
+export function rowsForHost(rows: readonly SessionRecord[], p: HostPrivacy): SessionRecord[] {
+  return rows.filter((r) => ![r.taskId, r.legacyTaskId].some((id) => !!id && p.tasks.has(id)) && !p.sessions.has(r.claudeSessionId))
 }
 
 /** Every name the leader reaches `hostKey`'s machine by: the key and its aliases (revoked-hosts.ts hostAliasesNow). */
 export async function hostNamesOf(hostKey: string): Promise<string[]> {
-  const [{ hostAliasesNow }, { normalizeHostKey }] = await Promise.all([import('./revoked-hosts.js'), import('../host-slice.js')])
+  const [{ hostAliasesNow }, { normalizeHostKey }] = await Promise.all([import('./revoked-hosts.js'), import('../host-key.js')])
   return [...new Set([hostKey, ...hostAliasesNow(hostKey).aliases].map(normalizeHostKey))]
 }
 
 /** The leader's rows of `taskId` that `hostKey` may hold, projected as the sessions copy sends them, newest first. */
 export async function leaderTaskRows(taskId: string, hostKey: string, except: ReadonlySet<string> = new Set()): Promise<SessionRecord[]> {
   if (!taskId) return []
-  const [{ getSessionsForTask, getSessionByClaudeId }, { getTask }, { projectSession }, { hostPrivacyNow, tasksRunningOn }, { normalizeHostKey }] = await Promise.all([
+  const [{ getSessionsForTask, getSessionByClaudeId }, { getTask }, { projectSession }, { hostPrivacyNow, privacyOnHost }] = await Promise.all([
     import('../session-tracker.js'), import('../task-manager.js'), import('../replication/kinds/sessions.js'),
-    import('../replication/host-private.js'), import('../host-slice.js'),
+    import('../replication/host-private.js'),
   ])
   const rows = new Map<string, SessionRecord>()
   for (const r of await getSessionsForTask(taskId)) rows.set(r.claudeSessionId, r)
@@ -102,11 +95,8 @@ export async function leaderTaskRows(taskId: string, hostKey: string, except: Re
     const r = await getSessionByClaudeId(sid).catch(() => null)
     if (r && namesTask(r, taskId)) rows.set(sid, r)
   }
-  const names = await hostNamesOf(hostKey)
-  const privacy = await hostPrivacyNow()
-  const ownHere = privacy.tasks.size > 0 ? await tasksRunningOn(names) : new Set<string>()
-  const here = new Set(names)
-  return rowsForHost([...rows.values()], privacy, ownHere, (h) => here.has(normalizeHostKey(h)))
+  const privacy = privacyOnHost(await hostPrivacyNow(), await hostNamesOf(hostKey))
+  return rowsForHost([...rows.values()], privacy)
     .filter((r) => !except.has(r.claudeSessionId))
     .sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))
     .slice(0, TASK_ROWS_MAX)

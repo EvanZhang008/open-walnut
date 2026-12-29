@@ -5,7 +5,7 @@
  * task's docs (host-private.ts).
  */
 import type { ReplicaTarget } from './replica-targets.js'
-import { hostPrivacyNow, leavesOutPrivate, searchKeyKeptFromHosts, type HostPrivacy } from './host-private.js'
+import { hostPrivacyNow, leavesOutPrivate, privacyForTarget, searchKeyKeptFromHosts, type HostPrivacy } from './host-private.js'
 import { keepsAllSearch, searchKeyKept, type SearchKeep } from './search-replica-keep.js'
 
 export interface SearchCopyFilterDeps {
@@ -26,7 +26,7 @@ export async function searchCopyFilterFor(deps: SearchCopyFilterDeps, target: Re
   const keep = deps.keep ? await deps.keep(target) : null
   const filter = keepsAllSearch(keep) ? null : keep
   const notePrefix = deps.notePrefix ?? null
-  const privacy = leavesOutPrivate(target) ? await (deps.privacy ?? (() => hostPrivacyNow()))() : null
+  const privacy = leavesOutPrivate(target) ? await privacyForTarget(await (deps.privacy ?? (() => hostPrivacyNow()))(), target) : null
   return {
     mayHold: (key) => searchKeyKept(key, filter, notePrefix) && !(privacy && searchKeyKeptFromHosts(key, privacy)),
   }

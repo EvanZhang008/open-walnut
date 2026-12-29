@@ -1,9 +1,16 @@
 /**
  * What a host's copies never hold: a task Walnut keeps local (Task.sync_hold: made local,
- * created Local, found private by the user's words or the model, or still being judged), every
- * task under it (its subtasks at any depth, held or not), and everything copied for them (their
- * sessions, requests, board, letters and their bodies and cards, routines, notifications, search
- * docs; MEMORY.md and notes ride on the row).
+ * created Local, found private by the user's words or the model, or still being judged) that does
+ * not live on that host, every task under it (its subtasks at any depth, held or not), and
+ * everything copied for them (their sessions, requests, board, letters and their bodies and cards,
+ * routines, notifications, search docs; MEMORY.md and notes ride on the row).
+ *
+ * WHERE a task lives decides, the hold alone never does: the hold says "not to an outside service",
+ * and a task whose own session runs on a host is worked on there, its CLI and transcript are there.
+ * Kept off that host as well, its session could read neither its own task nor its subtasks once the
+ * leader was away (2026-12-29: a lead and its workers, held for a tracker alone). So each host is
+ * asked for by name (`HostPrivacy.forHost`), and a held task goes to the hosts its sessions run on
+ * and to no other (`keptOn`).
  *
  * ONE place on the sending side. Every copy round (task-replica.ts, kinds/copy-kind.ts,
  * search-replica.ts) builds what a host target receives through `hostManifest` /
@@ -30,6 +37,7 @@
  */
 
 import type { SessionRecord, Task } from '../types.js'
+import { normalizeHostKey } from '../host-key.js'
 import { keptLocal } from '../private-tasks/visibility.js'
 import { matchIdRef } from '../../lib/id-ref.js'
 import { keptManifestHash, manifestHashOf, sha12, type ManifestEntry } from './kind.js'
@@ -55,9 +63,11 @@ export interface OwnedKind<Row> {
   owners?: RowOwners<Row>
   /** The kind whose rows this kind's `<kind>:<key>` refs name (inbox bodies: 'inbox'). */
   derivedFrom?: string
+  /** The list of what a host lacks (kinds/local-tasks.ts, keyed by task id): it takes only the rows of the tasks kept off it. */
+  keptOnly?: true
 }
 
-/** A task kept off every host's copies by its own hold. One rule, the one that keeps it from outside services. */
+/** A task held by its own mark: the one that keeps it from outside services. It is kept off every host it does not live on (keptOn). */
 export function keptFromHosts(task: { sync_hold?: unknown }): boolean {
   return keptLocal(task)
 }
@@ -71,24 +81,22 @@ export interface HostPrivacy {
   readonly sig: string
   /** Keys of another kind's rows left out this round, by kind (filled as kinds are filtered). */
   readonly derived: Map<string, ReadonlySet<string>>
+  /**
+   * The same for one host, reached by `names` (its key and aliases): without the tasks that live
+   * there. Every copy of a host is filtered by this one; the sets above are what no host at all
+   * would hold if no task ran on one. Absent on a value that is one host's already.
+   */
+  readonly forHost?: (names: readonly string[]) => HostPrivacy
 }
 
 type PrivacyTask = Pick<Task, 'id'> & { sync_hold?: unknown; parent_task_id?: string | null }
 
-/**
- * The tasks kept: each held task and everything under it. A subtask restates its lead's work,
- * so it is kept with it whether or not it carries a hold of its own. Parents are resolved as
- * every reader does (lib/id-ref.ts: the exact id, else a legacy prefix); a loop in the parent
- * chain ends the walk there.
- */
-function keptTasksOf(tasks: ReadonlyArray<PrivacyTask>): Set<string> {
-  const kept = new Set<string>()
-  if (!tasks.some((t) => keptFromHosts(t))) return kept
+/** Each task's parent as every reader resolves it (lib/id-ref.ts: the exact id, else a legacy prefix). */
+function parentReader(tasks: ReadonlyArray<PrivacyTask>): (t: PrivacyTask) => PrivacyTask | undefined {
   const byId = new Map(tasks.map((t) => [t.id, t]))
-  const memo = new Map<string, boolean>()
   // A legacy prefix ref: its candidates are read once per ref, and never name the child itself.
   const byPrefix = new Map<string, PrivacyTask[]>()
-  const parentOf = (t: PrivacyTask): PrivacyTask | undefined => {
+  return (t) => {
     const ref = t.parent_task_id
     if (!ref || ref === t.id) return undefined
     const exact = byId.get(ref)
@@ -97,6 +105,19 @@ function keptTasksOf(tasks: ReadonlyArray<PrivacyTask>): Set<string> {
     if (!hits) byPrefix.set(ref, hits = matchIdRef(tasks, ref))
     return hits.find((x) => x.id !== t.id)
   }
+}
+
+/**
+ * The tasks kept: each held task and everything under it. A subtask restates its lead's work,
+ * so it is kept with it whether or not it carries a hold of its own. A loop in the parent chain
+ * ends the walk there. `verdict`: a task's own answer, before its parent's is asked (true: kept,
+ * false: not, null: as its parent).
+ */
+function keptTasksOf(
+  tasks: ReadonlyArray<PrivacyTask>, parentOf: (t: PrivacyTask) => PrivacyTask | undefined, verdict: (t: PrivacyTask) => boolean | null,
+): Set<string> {
+  const kept = new Set<string>()
+  const memo = new Map<string, boolean>()
   for (const t of tasks) {
     const path: string[] = []
     const seen = new Set<string>()
@@ -105,10 +126,11 @@ function keptTasksOf(tasks: ReadonlyArray<PrivacyTask>): Set<string> {
     while (cur) {
       const known = memo.get(cur.id)
       if (known !== undefined) { result = known; break }
-      if (keptFromHosts(cur)) { result = true; path.push(cur.id); break }
       if (seen.has(cur.id)) break
       seen.add(cur.id)
       path.push(cur.id)
+      const own = verdict(cur)
+      if (own !== null) { result = own; break }
       cur = parentOf(cur)
     }
     for (const id of path) memo.set(id, result)
@@ -117,54 +139,102 @@ function keptTasksOf(tasks: ReadonlyArray<PrivacyTask>): Set<string> {
   return kept
 }
 
-export function hostPrivacyOf(
-  tasks: ReadonlyArray<PrivacyTask>,
-  sessions: ReadonlyArray<Pick<SessionRecord, 'claudeSessionId' | 'taskId'> & { legacyTaskId?: string }>,
+type PrivacySession = Pick<SessionRecord, 'claudeSessionId' | 'taskId'> & Partial<Pick<SessionRecord, 'host' | 'archived' | 'provider'>> & { legacyTaskId?: string }
+
+/** A session that makes its task live on the machine it runs on: a CLI's, not one put away. */
+function placesTask(s: PrivacySession): boolean {
+  return !s.archived && s.provider !== 'embedded' && s.provider !== 'sdk'
+}
+
+const sigOf = (tasks: Iterable<string>, sessions: Iterable<string>): string => sha12(`${[...tasks].sort().join('\n')}\n--\n${[...sessions].sort().join('\n')}`)
+
+/**
+ * What one host leaves out of the kept set `all`: a held task goes to a host one of its own sessions
+ * runs on. One no session of which runs anywhere yet (just created) goes where its parent lives. A
+ * task with no hold of its own, kept for a held task above it, goes where it runs or that task does.
+ * A session of such a task that runs elsewhere stays off (its title and folder are that machine's).
+ */
+function keptOn(
+  names: readonly string[], all: ReadonlySet<string>, keptTasks: ReadonlyArray<PrivacyTask>, parentOf: (t: PrivacyTask) => PrivacyTask | undefined,
+  sessionsOf: ReadonlyMap<string, ReadonlyArray<{ sid: string; host: string; places: boolean }>>, base: HostPrivacy,
 ): HostPrivacy {
-  const kept = keptTasksOf(tasks)
-  const sids = new Set<string>()
-  if (kept.size > 0) {
-    for (const s of sessions) {
-      if (kept.has(s.taskId) || (s.legacyTaskId !== undefined && kept.has(s.legacyTaskId))) sids.add(s.claudeSessionId)
-    }
+  const here = new Set(names.map(normalizeHostKey))
+  const lives = (id: string): boolean => sessionsOf.get(id)?.some((s) => s.places && here.has(s.host)) === true
+  const placed = (id: string): boolean => sessionsOf.get(id)?.some((s) => s.places) === true
+  const tasks = keptTasksOf(keptTasks, parentOf, (t) => {
+    if (lives(t.id)) return false
+    if (!keptFromHosts(t)) return all.has(t.id) ? null : false
+    const parent = placed(t.id) ? undefined : parentOf(t)
+    return !(parent && lives(parent.id))
+  })
+  const sessions = new Set<string>()
+  for (const id of all) {
+    const off = tasks.has(id)
+    for (const s of sessionsOf.get(id) ?? []) if (off || !here.has(s.host)) sessions.add(s.sid)
   }
-  const sig = kept.size === 0 ? '' : sha12(`${[...kept].sort().join('\n')}\n--\n${[...sids].sort().join('\n')}`)
-  return { tasks: kept, sessions: sids, sig, derived: new Map() }
+  if (tasks.size === base.tasks.size && sessions.size === base.sessions.size) return { tasks: base.tasks, sessions: base.sessions, sig: base.sig, derived: new Map() }
+  return { tasks, sessions, sig: tasks.size === 0 && sessions.size === 0 ? '' : sigOf(tasks, sessions), derived: new Map() }
+}
+
+export function hostPrivacyOf(tasks: ReadonlyArray<PrivacyTask>, sessions: ReadonlyArray<PrivacySession>): HostPrivacy {
+  if (!tasks.some((t) => keptFromHosts(t))) return nothingKept()
+  const parentOf = parentReader(tasks)
+  const kept = keptTasksOf(tasks, parentOf, (t) => (keptFromHosts(t) ? true : null))
+  const sids = new Set<string>()
+  // Whose session each is: a session a newer one detached places no task, and is its old task's still.
+  const sessionsOf = new Map<string, Array<{ sid: string; host: string; places: boolean }>>()
+  const add = (id: string, row: { sid: string; host: string; places: boolean }): void => {
+    const list = sessionsOf.get(id)
+    if (list) list.push(row)
+    else sessionsOf.set(id, [row])
+  }
+  const where: string[] = []
+  for (const s of sessions) {
+    const own = kept.has(s.taskId)
+    const legacy = s.legacyTaskId !== undefined && kept.has(s.legacyTaskId)
+    if (!own && !legacy) continue
+    const sid = s.claudeSessionId
+    const row = { sid, host: normalizeHostKey(s.host), places: placesTask(s) }
+    sids.add(sid)
+    if (own) add(s.taskId, row)
+    if (legacy && s.legacyTaskId !== s.taskId) add(s.legacyTaskId!, { ...row, places: false })
+    // A session that moved to another machine moves its task: every host's copy is worked out again.
+    where.push(`${sid}@${row.places ? row.host : ''}`)
+  }
+  const keptTasks = tasks.filter((t) => kept.has(t.id))
+  const base: HostPrivacy = { tasks: kept, sessions: sids, sig: sigOf(kept, where), derived: new Map() }
+  const byHost = new Map<string, HostPrivacy>()
+  return {
+    ...base,
+    forHost: (names) => {
+      const key = [...new Set(names.map(normalizeHostKey))].sort().join('\n')
+      let one = byHost.get(key)
+      if (!one) byHost.set(key, one = keptOn(names, kept, keptTasks, parentOf, sessionsOf, base))
+      return { ...one, derived: new Map() }
+    },
+  }
+}
+
+/** `p` for the host reached by `names`; a value that is one host's already, as it is. */
+export function privacyOnHost(p: HostPrivacy, names: readonly string[]): HostPrivacy {
+  return p.forHost ? p.forHost(names) : p
 }
 
 /**
- * Whether one host's own copy for its daemon (host-slice.ts, routines/trigger-push.ts) leaves
- * out task `id`: kept, unless a session of its own runs on that host (`ownHere`: tasksRunningOn),
- * whose CLI and transcript are there anyway.
+ * `p` for one copy target (replica-targets.ts `host:<key>`), by every name the leader reaches that
+ * machine by. The one way a copy round asks: a round that filtered every host by one set would keep
+ * a task off the host it runs on.
  */
-export function keptOffHost(id: string | undefined | null, p: HostPrivacy, ownHere: { has(id: string): boolean }): boolean {
-  return !!id && p.tasks.has(id) && !ownHere.has(id)
+export async function privacyForTarget(p: HostPrivacy, target: { id: string }): Promise<HostPrivacy> {
+  if (p.tasks.size === 0 || !p.forHost) return p
+  const { hostNamesOf } = await import('../session-channel/start-task-rows.js')
+  return privacyOnHost(p, await hostNamesOf(target.id.startsWith('host:') ? target.id.slice('host:'.length) : target.id))
 }
 
-/**
- * The tasks with a session of their own on the host reached by `hostKeys` (one alias, or every
- * alias of one daemon): the sessions that host's daemon copy lists (host-slice.ts inHostCopy).
- * The one rule of "a session of this task runs on this host". `sessions`: the rows already read.
- */
-export async function tasksRunningOn(hostKeys: readonly string[], sessions?: readonly SessionRecord[], now = Date.now()): Promise<Set<string>> {
-  const [{ normalizeHostKey, inHostCopy }, rows] = await Promise.all([
-    import('../host-slice.js'),
-    sessions ?? import('../session-tracker.js').then((m) => m.sessionRowsForReplica()),
-  ])
-  const keys = new Set(hostKeys.map(normalizeHostKey))
-  const out = new Set<string>()
-  for (const s of rows) if (s.taskId && keys.has(normalizeHostKey(s.host)) && inHostCopy(s, now)) out.add(s.taskId)
-  return out
-}
-
-/** What a host's daemon copy leaves out now: the privacy, and `keptOff` for the host reached by `hostKeys`. */
-export async function keptOffHostNow(
-  hostKeys: readonly string[], opts: { sessions?: readonly SessionRecord[]; now?: number } = {},
-): Promise<{ privacy: HostPrivacy; keptOff: (id: string | undefined | null) => boolean }> {
-  const privacy = await hostPrivacyNow()
-  if (privacy.tasks.size === 0) return { privacy, keptOff: () => false }
-  const ownHere = await tasksRunningOn(hostKeys, opts.sessions, opts.now)
-  return { privacy, keptOff: (id) => keptOffHost(id, privacy, ownHere) }
+/** What a host's daemon copy leaves out now: the privacy for the host reached by `hostKeys`, and `keptOff` by it. */
+export async function keptOffHostNow(hostKeys: readonly string[]): Promise<{ privacy: HostPrivacy; keptOff: (id: string | undefined | null) => boolean }> {
+  const privacy = privacyOnHost(await hostPrivacyNow(), hostKeys)
+  return { privacy, keptOff: (id) => !!id && privacy.tasks.has(id) }
 }
 
 /** Ids in a text: the runs of letters, digits and hyphens a task or session id is made of. */
@@ -176,7 +246,7 @@ const ID_TOKEN = /[A-Za-z0-9][A-Za-z0-9-]{5,}/g
  * and leaves a host's copy whole (host-replica.ts).
  */
 export function textKeptFromHosts(text: string, p: HostPrivacy): boolean {
-  if (p.tasks.size === 0) return false
+  if (nothingLeftOut(p)) return false
   for (const m of text.matchAll(ID_TOKEN)) if (p.tasks.has(m[0]) || p.sessions.has(m[0])) return true
   return false
 }
@@ -184,8 +254,13 @@ export function textKeptFromHosts(text: string, p: HostPrivacy): boolean {
 /** Whether a row of `kind` is kept off hosts, by the kind's own `owners` (a row of no one's never is). */
 export function ownedRowKept<Row>(kind: Pick<OwnedKind<Row>, 'owners'>, row: Row, p: HostPrivacy): boolean {
   const owners = kind.owners
-  if (p.tasks.size === 0 || !owners || isTaskFree(owners)) return false
+  if (nothingLeftOut(p) || !owners || isTaskFree(owners)) return false
   return rowKept(owners, row, p)
+}
+
+/** A host may lack no task and still leave out a session: one of a task that lives there, run elsewhere. */
+export function nothingLeftOut(p: HostPrivacy): boolean {
+  return p.tasks.size === 0 && p.sessions.size === 0
 }
 
 /** Nothing kept: what a target that is not a host gets, and a round with no host target. */
@@ -330,24 +405,27 @@ async function defaultResolve(name: string): Promise<ParentKind | undefined> {
 /** A sync names at most this many left-out keys; past it none (the half rule counts them as before). */
 export const LEFT_OUT_MAX = 20_000
 
-const derivedManifests = new WeakMap<object, { sig: string; out: KindManifest<unknown>; left: ReadonlySet<string> }>()
+/** By the privacy it was filtered with: the hosts of one round leave out different tasks (keptOn). */
+const derivedManifests = new WeakMap<object, Map<string, { out: KindManifest<unknown>; left: ReadonlySet<string> }>>()
 
 /**
  * The manifest a host target takes of `kind`: `manifest` without the rows kept off hosts (and
  * without their keys in `keep`). The same object when nothing is left out, so every memo of the
- * round holds as before; else one derived manifest per (manifest, privacy), shared by the hosts.
+ * round holds as before; else one derived manifest per (manifest, privacy), shared by the hosts
+ * that leave out the same. A `keptOnly` kind is the other half: only the rows of what the host lacks.
  */
 export async function hostManifest<Row>(
   kind: OwnedKind<Row>, manifest: KindManifest<Row>, p: HostPrivacy,
   resolve: (name: string) => Promise<ParentKind | undefined> = defaultResolve,
 ): Promise<KindManifest<Row>> {
   const owners = kind.owners
-  if (p.tasks.size === 0 || !owners || isTaskFree(owners)) {
+  if (!kind.keptOnly && (nothingLeftOut(p) || !owners || isTaskFree(owners))) {
     if (!p.derived.has(kind.kind)) p.derived.set(kind.kind, new Set())
     return manifest
   }
-  const hit = derivedManifests.get(manifest)
-  if (hit && hit.sig === p.sig && !kind.derivedFrom) {
+  const leftOff = (key: string, row: Row): boolean => (kind.keptOnly ? !p.tasks.has(key) : rowKept(owners as Exclude<RowOwners<Row>, TaskFree>, row, p))
+  const hit = derivedManifests.get(manifest)?.get(p.sig)
+  if (hit && !kind.derivedFrom) {
     p.derived.set(kind.kind, hit.left)
     return hit.out as KindManifest<Row>
   }
@@ -357,7 +435,7 @@ export async function hostManifest<Row>(
   const left = new Set<string>()
   for (const e of manifest.entries) {
     const row = manifest.byKey.get(e.k)
-    if (row !== undefined && rowKept(owners, row, p)) { left.add(e.k); continue }
+    if (row !== undefined && leftOff(e.k, row)) { left.add(e.k); continue }
     entries.push(e)
     if (row !== undefined) byKey.set(e.k, row)
   }
@@ -377,7 +455,11 @@ export async function hostManifest<Row>(
       ...(leftOut.length > 0 && leftOut.length <= LEFT_OUT_MAX ? { leftOut } : {}),
     }
   }
-  if (!kind.derivedFrom) derivedManifests.set(manifest, { sig: p.sig, out: out as KindManifest<unknown>, left })
+  if (!kind.derivedFrom) {
+    let bySig = derivedManifests.get(manifest)
+    if (!bySig) derivedManifests.set(manifest, bySig = new Map())
+    bySig.set(p.sig, { out: out as KindManifest<unknown>, left })
+  }
   return out
 }
 
@@ -387,7 +469,7 @@ export async function hostManifest<Row>(
  * `artifacts/nodes/<id>/`).
  */
 export function searchKeyKeptFromHosts(key: string, p: HostPrivacy): boolean {
-  if (p.tasks.size === 0) return false
+  if (nothingLeftOut(p)) return false
   const at = key.indexOf(':')
   if (at <= 0) return false
   const kind = key.slice(0, at)
@@ -406,7 +488,7 @@ export function searchKeyKeptFromHosts(key: string, p: HostPrivacy): boolean {
  * other tasks: nothing is left out there. The privacy is read only when the vault holds the
  * task folders at all.
  */
-export async function keptVaultFolders(root: string, privacy: () => Promise<HostPrivacy> = () => hostPrivacyNow()): Promise<string[]> {
+export async function keptVaultFolders(root: string, privacy: () => Promise<HostPrivacy>): Promise<string[]> {
   const { artifactsByProject, artifactsDir, nodeArtifactsDir, TASK_ID_RE } = await import('../artifacts/paths.js')
   if (artifactsByProject()) return []
   const path = await import('node:path')

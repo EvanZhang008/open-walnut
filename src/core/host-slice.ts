@@ -18,6 +18,7 @@
  * A push round that finds nothing it holds changed builds nothing (buildChangedHostSlice).
  */
 
+import { normalizeHostKey } from './host-key.js';
 import { WALNUT_HOME } from '../constants.js';
 import type { HostSlice, OfflineSliceRequest, OfflineSliceSession, OfflineSliceTask } from '../providers/offline-host-core.js';
 import { sliceBodyHash } from '../providers/host-slice-delta-core.js';
@@ -58,9 +59,7 @@ function heavyOf(row: SessionRecord, read: (r: SessionRecord) => SessionRecord):
 }
 
 /** '__local__', 'local' and '' all mean this machine. */
-export function normalizeHostKey(host: string | undefined | null): string {
-  return !host || host === 'local' || host === '__local__' ? '__local__' : host;
-}
+export { normalizeHostKey };
 
 function displayHost(hostKey: string): string {
   return hostKey === '__local__' ? 'local' : hostKey;
@@ -231,7 +230,7 @@ async function gatherHostSlice(list: readonly string[], now: number, memory: Mem
   const records = allSessions
     .filter((s) => {
       if (!keys.has(normalizeHostKey(s.host)) || !inHostCopy(s, now)) return false;
-      // It leaves the copy (and the host's kept-task rule, host-private.ts tasksRunningOn) a week after it was last active.
+      // It leaves the copy a week after it was last active.
       soon(Date.parse(s.lastActiveAt || s.startedAt || '') + SESSION_RECENCY_MS);
       return true;
     })
@@ -246,7 +245,7 @@ async function gatherHostSlice(list: readonly string[], now: number, memory: Mem
     import('./replication/kinds/boards.js'),
     import('./replication/kinds/requests.js'),
   ]);
-  const { privacy, keptOff } = await keptOffHostNow(list, { sessions: allSessions, now });
+  const { privacy, keptOff } = await keptOffHostNow(list);
 
   // The store's rows picked, in the copy's order; what a row gets from other rows goes in `extras`.
   const picked = new Map<string, Task>();

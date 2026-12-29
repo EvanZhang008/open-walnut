@@ -58,6 +58,22 @@ describe('listFleet on the companion', () => {
   })
 })
 
+describe('GET /api/v1/hosts/:host on the companion', () => {
+  it('a host its copy of the settings does not name: not known now, never "no host named"', async () => {
+    const [{ default: express }, { default: request }, { hostsFleetV1Router }, { errorHandler }] = await Promise.all([
+      import('express'), import('supertest'), import('../../../src/web/routes/hosts-fleet-v1.js'), import('../../../src/web/middleware/error-handler.js'),
+    ])
+    const app = express()
+    app.use('/api/v1', hostsFleetV1Router)
+    app.use(errorHandler)
+    const r = await request(app).get('/api/v1/hosts/laptop')
+    expect(r.status).toBe(503)
+    expect(r.body.error).toMatchObject({ code: 'needs_leader', why: 'host_not_in_copy' })
+    expect(JSON.stringify(r.body)).not.toContain('Walnut has no host')
+    expect((await request(app).get('/api/v1/hosts/devbox')).status).toBe(200)
+  })
+})
+
 describe('a @tag selector on the companion', () => {
   // 2026-12 review: the companion's own card (the cloud box entry) is linked and carried the user's
   // tags, so `@always-on` while the Mac was away could pick the companion, which runs no sessions.

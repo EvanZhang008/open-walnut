@@ -112,7 +112,7 @@ export interface BackupGatewayDeps {
    * that names one takes nothing here. Absent: every such call takes nothing (no answer about a task
    * this box cannot tell is not kept).
    */
-  keptFromHosts?: (taskIds: readonly string[]) => Promise<boolean>
+  keptFromHosts?: (taskIds: readonly string[], host: string) => Promise<boolean>
 }
 
 /**
@@ -505,7 +505,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       ledProof = plan.callerProof
     } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary('op', name ? `"${name}"` : 'That call')
     if (name in COMPANION_FIELD_OPS) {
-      const planned = await planCompanionFieldCall(deps, name, args, frame)
+      const planned = await planCompanionFieldCall(deps, name, args, frame, host)
       if ('notTaken' in planned) return needsPrimary('companion_field', planned.notTaken)
       args = planned.args
     }
@@ -633,9 +633,9 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
     },
     ledAsks: await ledAskDeps(),
     macMergesFields: async () => (await import('../companion-journal.js')).macMergesCompanionFields(),
-    keptFromHosts: async (ids) => {
-      const { hostPrivacyNow } = await import('../replication/host-private.js')
-      const privacy = await hostPrivacyNow()
+    keptFromHosts: async (ids, h) => {
+      const { hostPrivacyNow, privacyForTarget } = await import('../replication/host-private.js')
+      const privacy = await privacyForTarget(await hostPrivacyNow(), { id: h })
       return ids.some((id) => privacy.tasks.has(id))
     },
     executeOp: async (name, args, ctx) => {

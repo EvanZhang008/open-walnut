@@ -41,7 +41,7 @@ import { _resetReplicaStatusForTesting, confirmWaiting, dropTargetsNotIn, forget
 import type { ReplicaTarget } from './replica-targets.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken } from './round-outage.js'
 import { meteredWork } from '../observability/work-memory.js'
-import { hostManifest, hostPrivacyNow, leavesOutPrivate, taskFree, type HostPrivacy } from './host-private.js'
+import { hostManifest, hostPrivacyNow, leavesOutPrivate, privacyForTarget, taskFree, type HostPrivacy } from './host-private.js'
 
 const DEBOUNCE_MS = 3_000
 const SWEEP_MS = 5 * 60_000
@@ -170,11 +170,13 @@ async function taskRounds(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResul
         tasks: await buildKindManifest(TASKS_KIND, [...view.tasks]),
         registry: await buildKindManifest(REGISTRY_KIND, [view.registry]),
       }
-      // A host takes the tasks without the ones kept local; worked out once per round, for a host only.
-      let hostTasks: Promise<KindManifest<Task>> | null = null
+      // A host takes the tasks without the ones kept local elsewhere; the kept set is read once per
+      // round, for a host only, and each host leaves out its own part of it.
+      let kept: Promise<HostPrivacy> | null = null
       const tasksFor = (s: Served): Promise<KindManifest<Task>> => (!leavesOutPrivate(s.target)
         ? Promise.resolve(manifests.tasks)
-        : (hostTasks ??= (d.privacy ?? hostPrivacyNow)(view.tasks).then((p) => hostManifest(TASKS_KIND, manifests.tasks, p))))
+        : (kept ??= (d.privacy ?? hostPrivacyNow)(view.tasks))
+          .then((p) => privacyForTarget(p, s.target)).then((p) => hostManifest(TASKS_KIND, manifests.tasks, p)))
       for (const s of ready) {
         let tasks: KindManifest<Task>
         try {

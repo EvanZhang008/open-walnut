@@ -28,7 +28,7 @@ import { createSessionRequest } from '../../../src/core/session-requests.js'
 import { setBoardHtml } from '../../../src/core/boards/board-store.js'
 import { buildHostSlice } from '../../../src/core/host-slice.js'
 import { compileTriggerDefs } from '../../../src/core/routines/trigger-push.js'
-import { keptOffHostNow, tasksRunningOn } from '../../../src/core/replication/host-private.js'
+import { keptOffHostNow } from '../../../src/core/replication/host-private.js'
 import { artifactsDir } from '../../../src/core/artifacts/paths.js'
 import { setNotesRoot } from '../../../src/core/notes/note-paths.js'
 import { syncHostReplica, _resetHostReplicaForTesting, _hostReplicaSavedForTesting, type ReplicaTarget } from '../../../src/core/host-replica.js'
@@ -82,27 +82,35 @@ describe('the daemon\'s read copy (host.slice) leaves a kept task out', () => {
     expect((await buildHostSlice('devbox')).tasks.map((r) => r.id)).toEqual(expect.arrayContaining([t.kept.id, t.keptChild.id]))
   })
 
-  it('kept fixture: host.slice boards: a kept task\'s Board stays off, the team\'s goes', async () => {
+  it('kept fixture: host.slice boards: the Board of a kept task that runs here goes with it, the team\'s too', async () => {
     const t = await team()
     await keep(t.keptHere.id)
     const slice = await buildHostSlice('devbox')
-    expect(slice.boards.map((b) => b.taskId)).toEqual([t.lead.id])
-    expect(slice.boardOf[t.keptHere.id]).toBeUndefined()
+    expect(slice.boards.map((b) => b.taskId).sort()).toEqual([t.lead.id, t.keptHere.id].sort())
+    expect(slice.boardOf[t.keptHere.id]).toBe(t.keptHere.id)
     expect(slice.boardOf[t.open.id]).toBe(t.lead.id)
+    // The team's own Board, once the lead is kept and runs elsewhere, stays off this host.
+    const mac = (await addTask({ title: 'Kept lead on the Mac', project: 'Work' })).task
+    await setBoardHtml(mac.id, '<html><body>words of the lead elsewhere</body></html>', { by: `task:${mac.id}` })
+    const child = (await addTask({ title: 'Its worker here', project: 'Work', parent_task_id: mac.id })).task
+    await createSessionRecord(randomUUID(), child.id, 'Work', '/srv/work', { host: 'devbox' })
+    await keep(mac.id)
+    const after = await buildHostSlice('devbox')
+    expect(after.tasks.map((r) => r.id)).toContain(child.id)
+    expect(after.boardOf[child.id]).toBeUndefined()
+    expect(JSON.stringify(after)).not.toContain('words of the lead elsewhere')
   })
 
-  it('kept fixture: host.slice requests: one to or from a kept task stays off, whichever host it runs on', async () => {
+  it('kept fixture: host.slice requests: one to a kept task that runs elsewhere stays off, one of a kept task that runs here goes', async () => {
     const t = await team()
     expect((await buildHostSlice('devbox')).requests.map((r) => r.id).sort()).toEqual([t.toKept.id, t.fromKeptHere.id, t.toOpen.id].sort())
     await keep(t.kept.id)
     await keep(t.keptHere.id)
-    expect((await buildHostSlice('devbox')).requests.map((r) => r.id)).toEqual([t.toOpen.id])
+    expect((await buildHostSlice('devbox')).requests.map((r) => r.id).sort()).toEqual([t.fromKeptHere.id, t.toOpen.id].sort())
   })
 
-  it('"a session of this task runs on this host" is one rule for every daemon copy (tasksRunningOn)', async () => {
+  it('"a session of this task runs on this host" is one rule for every daemon copy (keptOffHostNow)', async () => {
     const t = await team()
-    expect([...await tasksRunningOn(['devbox'])].sort()).toEqual([t.lead.id, t.open.id, t.keptHere.id].sort())
-    expect([...await tasksRunningOn(['__local__'])]).toEqual([t.kept.id])
     await keep(t.kept.id)
     await keep(t.keptHere.id)
     const { keptOff } = await keptOffHostNow(['devbox'])

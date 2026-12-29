@@ -65,6 +65,73 @@ describe('which tasks a host never holds', () => {
     expect(hostPrivacyOf([{ id: 'loop-a', parent_task_id: 'loop-b' }, { id: 'loop-b', parent_task_id: 'loop-a' }], []).tasks.size).toBe(0)
   })
 
+  describe('one host: a held task goes where it runs, and nowhere else', () => {
+    const on = (sid: string, taskId: string, host?: string, over: object = {}) => ({ claudeSessionId: sid, taskId, ...(host ? { host } : {}), ...over })
+    const at = (p: HostPrivacy, ...names: string[]) => p.forHost!(names)
+
+    it('the reported case: a lead held for an outside service alone and its workers, all run on devbox, are whole there', () => {
+      const p = hostPrivacyOf(
+        [{ id: 'lead', sync_hold: { ...HOLD, state: 'private' } }, { id: 'w-1', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'w-2', parent_task_id: 'lead' }, { id: 'unjudged', sync_hold: { ...HOLD, state: 'unjudged' } }],
+        [on('s-l', 'lead', 'devbox'), on('s-1', 'w-1', 'devbox'), on('s-2', 'w-2', 'devbox'), on('s-u', 'unjudged', 'devbox')],
+      )
+      expect([[...at(p, 'devbox').tasks], [...at(p, 'devbox').sessions], at(p, 'devbox').sig]).toEqual([[], [], ''])
+      // Another host has none of them, and neither has the machine they do not run on.
+      expect([...at(p, 'otherbox').tasks].sort()).toEqual(['lead', 'unjudged', 'w-1', 'w-2'])
+    })
+
+    it('one that runs on the Mac stays off every host, whatever runs beside it', () => {
+      const p = hostPrivacyOf(
+        [{ id: 'lead', sync_hold: HOLD }, { id: 'mac-child', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'health', sync_hold: HOLD }],
+        [on('s-l', 'lead', 'devbox'), on('s-m', 'mac-child'), on('s-h', 'health', '__local__')],
+      )
+      expect([...at(p, 'devbox').tasks].sort()).toEqual(['health', 'mac-child'])
+      expect([...at(p, 'devbox').sessions].sort()).toEqual(['s-h', 's-m'])
+    })
+
+    it('one with no session yet goes with the parent that runs there; one with no parent there stays off', () => {
+      const tasks = [
+        { id: 'lead', sync_hold: HOLD }, { id: 'new', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'newer', parent_task_id: 'new' },
+        { id: 'open' }, { id: 'marked', parent_task_id: 'open', sync_hold: HOLD }, { id: 'alone', sync_hold: HOLD },
+      ]
+      const p = hostPrivacyOf(tasks, [on('s-l', 'lead', 'devbox'), on('s-o', 'open', '__local__')])
+      expect([...at(p, 'devbox').tasks].sort()).toEqual(['alone', 'marked'])
+    })
+
+    it('its session on another machine stays that machine\'s; an archived one, a detached one or one of no CLI places nothing', () => {
+      const p = hostPrivacyOf([{ id: 'kept', sync_hold: HOLD }], [on('s-here', 'kept', 'devbox'), on('s-mac', 'kept')])
+      expect([[...at(p, 'devbox').tasks], [...at(p, 'devbox').sessions]]).toEqual([[], ['s-mac']])
+      for (const over of [{ archived: true }, { provider: 'embedded' as const }, { provider: 'sdk' as const }]) {
+        expect([...at(hostPrivacyOf([{ id: 'kept', sync_hold: HOLD }], [on('s', 'kept', 'devbox', over)]), 'devbox').tasks]).toEqual(['kept'])
+      }
+      const detached = hostPrivacyOf([{ id: 'kept', sync_hold: HOLD }, { id: 'open' }], [on('s', 'open', 'devbox', { legacyTaskId: 'kept' })])
+      expect([...at(detached, 'devbox').tasks]).toEqual(['kept'])
+    })
+
+    it('every name of the machine counts, and a session that moves away takes the task with it: the signature moves', () => {
+      const tasks = [{ id: 'kept', sync_hold: HOLD }]
+      const there = hostPrivacyOf(tasks, [on('s', 'kept', 'devbox-alias')])
+      expect([...at(there, 'devbox', 'devbox-alias').tasks]).toEqual([])
+      const gone = hostPrivacyOf(tasks, [on('s', 'kept', '__local__')])
+      expect(gone.sig).not.toBe(there.sig)
+      expect([...at(gone, 'devbox', 'devbox-alias').tasks]).toEqual(['kept'])
+    })
+
+    it('two hosts of one round take two manifests of the same rows; the list of what a host lacks names only its own', async () => {
+      const p = hostPrivacyOf([{ id: 'a', sync_hold: HOLD }, { id: 'b', sync_hold: HOLD }], [on('s-a', 'a', 'one'), on('s-b', 'b', 'two')])
+      const kind = rowKind()
+      const m = await buildKindManifest(kind, [{ id: 'ra', task: 'a', v: 1 }, { id: 'rb', task: 'b', v: 1 }, { id: 'ro', task: 'open', v: 1 }])
+      for (let round = 0; round < 2; round++) {
+        expect((await hostManifest(kind, m, at(p, 'one'))).entries.map((e) => e.k)).toEqual(['ra', 'ro'])
+        expect((await hostManifest(kind, m, at(p, 'two'))).entries.map((e) => e.k)).toEqual(['rb', 'ro'])
+      }
+      const list = rowKind({ owners: taskFree('ids of kept tasks only, in this test'), keptOnly: true })
+      const lm = await buildKindManifest(list, [{ id: 'a', task: 'a', v: 1 }, { id: 'b', task: 'b', v: 1 }])
+      const one = await hostManifest(list, lm, at(p, 'one'))
+      expect(one.entries.map((e) => e.k)).toEqual(['b'])
+      expect(one.leftOut, 'its removal never waits on the half rule').toEqual(['a'])
+    })
+  })
+
   it('a change of the kept set is told within seconds of the task change that made it, and only then', async () => {
     let kept: string[] = []
     let reads = 0

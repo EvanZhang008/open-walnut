@@ -634,7 +634,8 @@ function vaultHoldsTaskFolders(): boolean {
  */
 async function keptFoldersFor(target: ReplicaTarget): Promise<string[]> {
   if (target.companion || !vaultHoldsTaskFolders()) return []
-  return (await import('./replication/host-private.js')).keptVaultFolders(notesRoot())
+  const { hostPrivacyNow, keptVaultFolders, privacyForTarget } = await import('./replication/host-private.js')
+  return keptVaultFolders(notesRoot(), async () => privacyForTarget(await hostPrivacyNow(), { id: target.hostKey }))
 }
 
 async function searchExclude(config: Config): Promise<string[]> {
@@ -673,7 +674,7 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     const skills = kind === 'skills' ? await (await import('./skill-store.js')).listAllSkills() : []
     extras = await replicaExtras(kind, skills)
     // A host's memory copy leaves a kept-local task's files out (replication/host-private.ts); the companion keeps them.
-    entries.push(...(kind === 'memory' && !target.companion ? await memoryEntriesForHost(extras) : extras.entries))
+    entries.push(...(kind === 'memory' && !target.companion ? await memoryEntriesForHost(extras, target.hostKey) : extras.entries))
   }
   const opts = kind === 'notes'
     ? { searchExclude: await searchExclude(config), keepExclude: [...keep.notesExclude, ...kept], tooBig: notesTooBig() }

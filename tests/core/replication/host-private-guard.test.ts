@@ -190,7 +190,7 @@ describe('nothing of a task kept local reaches a host: the session rows a start 
 })
 
 /** The calls of host-private.ts that build what a host takes. */
-const FILTERS = /\b(hostPrivacyNow|hostPrivacyOf|hostManifest|keptOffHost|keptOffHostNow|ownedRowKept|searchKeyKeptFromHosts|keptVaultFolders|textKeptFromHosts|searchCopyFilterFor)\(/
+const FILTERS = /\b(hostPrivacyNow|hostPrivacyOf|hostManifest|keptOffHostNow|ownedRowKept|searchKeyKeptFromHosts|keptVaultFolders|textKeptFromHosts|searchCopyFilterFor)\(/
 
 /** Whether module `f` calls the filter (outside its comments), not only imports it. */
 function callsFilter(f: string): boolean {
@@ -217,7 +217,28 @@ function testTexts(): string {
   return out.join('\n')
 }
 
-describe('nothing of a task kept local reaches a host: every copy its daemon takes', () => {
+describe('a held task reaches the host it runs on: no copy is filtered by the set of every host', () => {
+  /** Reads the whole kept set for no host's copy, each with why. */
+  const WHOLE_SET: Record<string, string> = {
+    'src/core/replication/kinds/local-tasks.ts': 'the rows of every host\'s list; each host\'s own part is cut by keptOnly in hostManifest',
+  }
+  it('every module that reads the kept set asks for one host\'s part of it', () => {
+    const wrong: string[] = []
+    const walk = (dir: string) => {
+      for (const e of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const f = `${dir}/${e.name}`
+        if (e.isDirectory()) { walk(f); continue }
+        if (!e.name.endsWith('.ts') || f === 'src/core/replication/host-private.ts' || WHOLE_SET[f]) continue
+        const text = readFileSync(path.join(ROOT, f), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '')
+        if (/\bhostPrivacyNow\b/.test(text) && !/\b(privacyForTarget|privacyOnHost)\(/.test(text)) wrong.push(f)
+      }
+    }
+    walk('src')
+    expect(wrong, 'filter a host\'s copy by privacyForTarget / privacyOnHost: the whole set keeps a task off the very host it runs on').toEqual([])
+  })
+})
+
+describe('nothing of a task kept local elsewhere reaches a host: every copy its daemon takes', () => {
   it('names the module that builds it through host-private.ts, which calls the filter, or why it holds no task\'s data', () => {
     const entries = Object.entries(DAEMON_TWIN_STATE)
     expect(entries.map(([cmd]) => cmd)).toEqual(expect.arrayContaining(['host.slice', 'triggers.configure', 'replica.sync']))

@@ -1,6 +1,6 @@
 /**
- * The `local-tasks` copy kind: the ids of the tasks Walnut keeps local (host-private.ts) and of
- * their sessions, on each host replica, in `cache/replica/local-tasks.json` (file-copy.ts). Ids
+ * The `local-tasks` copy kind: the ids of the tasks kept off this host (host-private.ts: held, and
+ * running elsewhere; `keptOnly` cuts the list to them) and of their sessions, on each host replica, in `cache/replica/local-tasks.json` (file-copy.ts). Ids
  * only: no title, no text. A host holds none of those tasks' rows, so without this list a call
  * about one would read as "not found"; with it, the host's own answer while the Mac is away says
  * the task is kept on the Mac (replica/kept-local-calls.ts, why `task_kept_local`).
@@ -52,6 +52,7 @@ export const LOCAL_TASKS_KIND: CopyKind<LocalTaskRow> = {
   hash: (r) => sha12(JSON.stringify(r)),
   ordered: false,
   digest: false,
+  keptOnly: true,
   owners: taskFree('the ids of the tasks kept off this host and of their sessions: ids only, the list that says so'),
   rows: leaderRows,
   watch: (soon) => {

@@ -1667,8 +1667,15 @@ counts the crossings of a made-up answer three windows long.
 
 ### A task the host's copy does not hold is not a completed task
 
-A host's copies leave out every task kept local (`src/core/replication/host-private.ts`), and its
-sessions run there all the same. Code a host runs asks `src/core/sessions/task-standing.ts` whether a
+A task held from an outside service (`sync_hold`) is copied to the hosts its own sessions run on and to
+no other (`src/core/replication/host-private.ts` `keptOn`; one with no session yet goes where its parent
+runs; a session of it that runs elsewhere stays off). The hold says where a task may be sent, never
+where it lives: 2026-12-29, a lead and its workers, held for a tracker alone and all run on one dev
+host, could read none of their own tasks there while the leader was away. Every copy of a host asks for
+that host's part of the kept set (`privacyForTarget`, `privacyOnHost`; guard:
+`tests/core/replication/host-private-guard.test.ts`).
+
+So a host still lacks a held task that runs elsewhere, and one whose session started a moment ago. Code a host runs asks `src/core/sessions/task-standing.ts` whether a
 session's task is open: the copy's own row when it has one, else the leader over the host's link
 (`host/task-open`, `task-standing-door.ts`: one id out, one boolean back, only about a task with a
 session on that host). No answer (away, an older leader, 5 s) reads as open, with a line in the log.

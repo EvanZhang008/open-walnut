@@ -263,7 +263,7 @@ export async function placeClocksForHost(
   jobs: CronJob[],
   capability: ClockCapability,
   deps: PlacementDeps = defaultPlacementDeps(),
-  /** `keptOff`: the tasks this host leaves out (host-private.ts keptOffHost); their routines' clocks stay off it (clock-kept.ts). */
+  /** `keptOff`: the tasks this host leaves out (host-private.ts keptOffHostNow); their routines' clocks stay off it (clock-kept.ts). */
   opts: { fresh?: boolean; hostStart?: boolean; keptOff?: (taskId: string) => boolean } = {},
 ): Promise<HostClocks> {
   const hosts = await deps.hosts();
