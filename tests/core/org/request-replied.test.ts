@@ -18,7 +18,7 @@ import { answeredAsksOn } from '../../../src/core/org/his-answers.js'
 import { prepareThreadCapture } from '../../../src/core/org/thread-capture.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { validReplies } from '../../../src/core/org/thread-requests.js'
-import { status5Of } from '../../../src/core/org/thread-status5.js'
+import { DECISION_KEY, status5Of } from '../../../src/core/org/thread-status5.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
@@ -26,6 +26,8 @@ import { endedHow } from '../../../src/core/sessions/standing-asks.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { heardOn } from '../../../web/src/components/org/thread-drawn-now.js'
+import { pressedOn } from '../../../web/src/components/org/thread-pressed.js'
+import { setChoiceReadsRead } from '../../../src/core/org/reads-nothing.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}` as const, SID = '5e55104a-0000-4000-8000-0000000b0a02', T = 'th-0000000be001'
@@ -151,8 +153,8 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     const told2 = (id: string) => endedHow({ ask: '', with: '', at: at(50), node: N, threadId: T, decision: id }, { threads: [t as never] }) as Raw | null
     for (const r of asks.filter((x: Raw) => ended[x.id.slice(-2)] === 'his words')) expect([told2(r.askId)?.how, told2(r.askId)?.chose, told2(r.askId)?.pressed]).toEqual(box.re ? ['answered', text, undefined] : [undefined, undefined, undefined])
     expect(asks.map((r: Raw) => [r.id.slice(-2), repliesToPointed(t as never, { thread: T, decisionId: r.askId } as never, said)])).toEqual(hears)
-    // The message he named is read, and a press reads nothing else.
-    if (box.reReply) expect(acts(t)[11]).toBe('reply')
+    // Every message there is read, by a press too.
+    expect(acts(t)[11]).toBe('reply')
   })
 
   describe('an option two decisions there offer', () => {
@@ -182,10 +184,29 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     expect(says(t)[31]).toBe('decide')
   })
 
-  it.each<[string, Raw]>([['its box', { re: tm(30), reReplies: ['A2'] }], ['the card', {}]])('an option of the decision, pressed in the field of %s, is a choice and reads nothing beside it', async (_where, box) => {
+  it.each<[string, Raw]>([['its box', { re: tm(30), reReplies: ['A2'] }], ['the card', {}]])('an option of the decision, pressed in the field of %s, is a choice, reads what stood in its Request, and nothing of another', async (_where, box) => {
     await put(beside(), ASK)
     const t = await type({ ...box, text: 'Quince' })
-    expect([t.state, acts(t)]).toEqual(['working', { 11: 'unread', 31: 'choice', 41: 'unread' }])
+    expect([t.state, acts(t)]).toEqual(['working', { 11: 'reply', 31: 'choice', 41: 'unread' }])
+    expect([says(t)[11] === 'read', says(t)[41], unreadOld(t)]).toEqual([false, 'read', ['40']])
+  })
+
+  it.each<[string, Raw]>([['the one that waits on him', { press: { ask: ASK.askId, pick: 'Quince' }, text: 'Quince' }], ['one the card keeps open beside it', { press: { ask: 'ask-trees2', pick: 'Blue' }, text: 'Blue' }], ['one he pressed in the chat', { via: 'chat', press: { ask: 'ask-trees2', pick: 'Blue' }, text: 'Blue' }]])('an option pressed on %s reads the rest of its Request, what came since excepted, and another decision there waits on', async (_which, press) => {
+    const late = reply(12, 'A4', 61)
+    await put([...twoAsks(), his(50, 1, [late])], ASK)
+    const t = await type(press), first = press.text === 'Quince'
+    expect(ends(t)).toEqual({ 21: first ? 'waits' : 'Blue', 31: first ? 'Quince' : 'waits', 41: 'waits' })
+    expect([acts(t)[11], acts(t)[12]]).toEqual(['reply', 'unread'])
+    expect([says(t)[11] === 'read', says(t)[12]]).toEqual([false, 'read'])
+    expect(unreadOld(t)).not.toContain('10')
+  })
+
+  it('an option pressed is drawn so on the page before the server answers', async () => {
+    await put(beside(), ASK)
+    setChoiceReadsRead(() => true)
+    const t = { ...await card(), status5: status5Of(await card() as never, Date.now()) } as never, sent = heardOn(t, undefined, 'Quince', at(60)) as Raw, pressed = pressedOn(t, [{ id: DECISION_KEY }], at(60)) as Raw
+    expect([acts(sent)[11], acts(sent)[41]]).toEqual(['reply', 'unread'])
+    expect(acts(pressed)).toEqual({ 11: 'reply', 31: 'choice', 41: 'unread' })
   })
 
   it.each([['his "ok, thanks"', { text: 'ok, thanks' }], ['a Branch out', { reReplies: ['A1', 'Z0'] }]])('%s reads the one it is on alone', async (_what, over) => {

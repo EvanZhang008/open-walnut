@@ -168,9 +168,7 @@ for (const s of SIZES) {
     // The page opened anew.
     card = await openCard(page, s)
     await expect(card.locator('[data-request]'), 'no Request more').toHaveCount(3)
-    // His words read all of it (request-replied.ts), so it is its one line; opened, they stand in it once.
-    const opened = () => cardN(card, 2).getByRole('button', { name: /Did the fish mind/ }).first().click()
-    await opened()
+    // The last he said stays in sight till it is answered (drawn-open.ts): his words stand in it once, with no press.
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
     await expect(card.getByText(words)).toHaveCount(1)
     await still(page, '2-reload', s)
@@ -186,7 +184,8 @@ for (const s of SIZES) {
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     card = await openCard(page, s)
     await expect(card.locator('[data-request]'), 'no Request more').toHaveCount(3)
-    await opened()
+    // His thanks waits for nothing, so the Request is its one line; opened, it stands in it once.
+    await cardN(card, 2).getByRole('button', { name: /Did the fish mind/ }).first().click()
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
     await expect(card.getByText(thanks)).toHaveCount(1)
     await still(page, '3-thanks', s)
@@ -242,8 +241,7 @@ for (const s of PICTURED) {
 
     card = await openCard(page, s)
     await expect(card.locator('[data-request]')).toHaveCount(requests)
-    // Nothing is unread in it now: it stands folded to its one line, as any Request he is done with.
-    await cardN(card, 1).getByRole('button', { name: /Request 1/ }).first().click()
+    // The last he said stays in sight till it is answered (drawn-open.ts), so nothing has to be opened.
     await expect(cardN(card, 1).locator('.org-request-said').filter({ hasText: words }).locator('img')).toHaveCount(1)
     await expect(card.getByText(words)).toHaveCount(1)
     await still(page, '4-reload', s)

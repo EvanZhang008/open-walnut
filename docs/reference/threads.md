@@ -769,7 +769,8 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   replied already"; until then, only the reply they named). Every message of the Request that box is in, as the card draws it,
   that stood there when he sent is read as his reply, and every decision waiting there ends with his words (one whose option
   they name holds that pick; the agent's line names each question that ended). What came after stays his to read, and so does
-  another Request. Words that are only the name of an option are its press: they answer that one question, and the rest stays.
+  another Request. A press on an option, and words that are only the name of one, read the Request the same way but answer
+  that one question alone: another decision waiting there stays (2026-12-29: he chose, and the update over it still asked him to read it).
   An option two questions waiting there offer is the pick of neither (`onQuestion.several`), or, typed in the field of one, of that one alone. "ok, thanks", Acknowledge, and
   words in no box of a Request do what they did. One place says it: `src/core/org/request-replied.ts` (`handledBy`,
   `stoodAt`; `tests/core/org/request-replied.test.ts`).
@@ -1130,7 +1131,7 @@ Such a result is kept under the summary as its note, and it is read by an Acknow
 it, never by one of other words (`joinedNoteUnread`). Where the summary is an answer of its own, or the
 decision he is asked, the result is an entry and a box of its own (`thread-card-entries.ts` `joined`):
 folded under a decision it read as acknowledged, and his choice took it off his sight. His choice reads
-the decision alone (`choice-reads-seen.ts` `decisionReads`).
+the decision and its Request (`choice-reads-seen.ts` `decisionReads`, `request-replied.ts`).
 
 A card whose own work goes on stays working when an unread reply joins it: as answered it would close
 once he read that reply. A result that is in the summary alone (a card the node opened) still makes it
@@ -2608,7 +2609,11 @@ Acknowledge), `tests/core/org/holding-ack-switch.test.ts` (the boot read),
 `tests/web/results-ack-guard.test.ts` (the one rule, above), `tests/e2e/thread-holding-ack.test.ts` (a real server: the shapes, a short holding line, the overdue card, the recorded moment), `tests/e2e/browser/thread-holding-ack.spec.ts` (the Org page and
 the Threads pane beside a chat, production's switches).
 
-### threads_choice_reads_box: his choice reads the decision's box only
+### threads_choice_reads_box: his choice reads the decision's box and its Request
+
+Since 2026-12-29 his choice also reads every other message of the Request the decision stands in that was there at his
+press (`request-replied.ts` `handledBy`; "His words in a box reply to the whole Request" above): a press on an option is a
+reply. The rest of this section holds for the other Requests of the card, and for a card whose messages have no number yet.
 
 2026-12-09, the user's standing rule, paraphrased: every box is read by his own Acknowledge of it;
 acknowledging one box never acknowledges the others. His choice on a decision (an option click, or

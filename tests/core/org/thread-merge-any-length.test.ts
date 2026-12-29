@@ -331,7 +331,7 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     }
   })
 
-  it('under a decision that is the answer to his question, the result is a message of its own, and his pick leaves it', () => {
+  it('under a decision that is the answer to his question, the result is a message of its own, read with his pick as the rest of that Request is', () => {
     setChoiceReads(true)
     setChoiceReadsRead(() => true)
     try {
@@ -341,7 +341,8 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
         const pick = { threadId: INTO, text: 'Steel', at: '2026-12-26T09:00:03.000Z', via: 'follow-up', id: 'tm-0000000c9e78', option: 'o1', choice: 'o1', chose: true }
         const filed = fileMessage(m.file, pick as unknown as Parameters<typeof fileMessage>[1]).file
         const picked = withRequests(m.file, filed, { node: 'garden', marks: FIRST_MARKS, at: pick.at }).file.threads.find((x) => x.id === INTO)!
-        for (const t of [m.thread, picked]) says(t, [words('MOVED', 1900), 'read'])
+        says(m.thread, [words('MOVED', 1900), 'read'])
+        says(picked, [words('MOVED', 1900), 'acknowledged'])
       }
     } finally { setChoiceReads(false); setChoiceReadsRead(() => false) }
   })
@@ -355,18 +356,19 @@ describe('what the merge does not touch (review of 2026-12-24)', () => {
     }
   })
 
-  it('his pick on a decision does not read the result a merge brought', () => {
+  it('a result a merge brought asks him to read it till he answers the decision of that Request, which reads it', () => {
     setChoiceReads(true)
     setChoiceReadsRead(() => true)
     try {
       for (const read of [true, false]) {
         const into = opened(INTO, 'Which wire do you want?', 10, read, { state: 'needs', needsAt: at(11), ask: 'Which wire?', options: [{ id: 'o1', label: 'Steel' }] })
         const m = stored(kept0f([], opened(FROM, words('MOVED', 600), 20), into))
+        says(m.thread, [words('MOVED', 600), 'read'])
         const pick = { threadId: INTO, text: 'Steel', at: '2026-12-26T09:00:03.000Z', via: 'follow-up', id: 'tm-0000000c9e77', option: 'o1', choice: 'o1', chose: true }
         const filed = fileMessage(m.file, pick as unknown as Parameters<typeof fileMessage>[1]).file
         const t = withRequests(m.file, filed, { node: 'garden', marks: FIRST_MARKS, at: pick.at }).file.threads.find((x) => x.id === INTO)!
         expect([t.state, t.options]).toEqual(['working', undefined])
-        says(t, [words('MOVED', 600), 'read'])
+        says(t, [words('MOVED', 600), 'acknowledged'])
       }
     } finally { setChoiceReads(false); setChoiceReadsRead(() => false) }
   })

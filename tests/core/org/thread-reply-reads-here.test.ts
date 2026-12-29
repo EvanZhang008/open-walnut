@@ -163,20 +163,20 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   const decision = async (id: string) => (await read(id)).messages.flatMap((m) => m.replies ?? []).find((r) => r.kind === 'ask')!
   const others = async (id: string) => (await read(id)).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind !== 'ask').map((r) => r.acted?.how)
 
-  it('a decision he answered, named by its id: his words are about it, his answer stands, and what stood beside it is read', async () => {
+  it('a decision he answered, named by its id: his words are about it, his answer stands, and what stood beside it was read with it', async () => {
     for (const box of [{}, { at: 'answer' }] as const) {
       const x = await andADecision()
       await store.fileThreadMessage(NODE, { text: 'Yes', via: 'follow-up', at: new Date().toISOString(), threadId: x.id } as never)
       const answered = (await decision(x.id)).acted
       expect(answered?.how).toBe('choice')
-      expect(await others(x.id)).toContain(undefined)
+      expect(await others(x.id)).toEqual(['reply'])
       const his = await hisWords(x.id, 'Which paint did you take?', x.asked, 'at' in box ? x.answer.at : undefined, { reply: x.ask.id! })
       expect([his.replyTo, his.reactsTo]).toEqual([{ thread: x.id, id: x.ask.id }, undefined])
       expect([(await decision(x.id)).acted, await others(x.id)]).toEqual([answered, ['reply']])
     }
   })
 
-  it('a decision that waits, named by its id: his words end it, a question about it too; his choice in its own field reads nothing beside it', async () => {
+  it('a decision that waits, named by its id: his words end it, a question about it too; his choice in its own field reads what stood beside it', async () => {
     const x = await andADecision()
     const his = await hisWords(x.id, 'What would it cost?', x.asked, x.answer.at, { reply: x.ask.id! })
     const now = await read(x.id)
@@ -187,7 +187,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     for (const more of [{ replies: [x.ask.name] }, { replies: [x.ask.name], reply: x.ask.id! }]) {
       const y = await andADecision()
       await hisWords(y.id, 'No', y.asked, undefined, { ...more, ...('reply' in more ? { reply: y.ask.id! } : {}) })
-      expect([(await decision(y.id)).acted?.how, (await read(y.id)).state, await others(y.id)]).toEqual(['choice', 'working', [undefined]])
+      expect([(await decision(y.id)).acted?.how, (await read(y.id)).state, await others(y.id)]).toEqual(['choice', 'working', ['reply']])
     }
   })
 

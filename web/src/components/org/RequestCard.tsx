@@ -17,7 +17,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
-import { boxGreyed } from './ack-stay';
+import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { LiveRoom, LiveWhen, REPLY_ROOM } from './card-live-words';
 import { ENTRY_ROWS } from './leave-motion-names';
@@ -258,10 +258,12 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The card greyed whole by his press here has its label here with nothing of the box greyed: read too, so no key beside it.
   const cardRead = !!stay.whole, done = stay.on || cardRead;
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
-  const needs = left.length > 0 || !!inside?.some((d) => d.waits && !d.aside) || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
+  // The decision he answered a moment ago is drawn as he left it, and asks nothing of him now.
+  const chose = useAckStaysOf((m) => boxGreyed(m, t.id, DECISION_BOX) || cardGreyed(m, t.id));
+  const needs = left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(chose && d.key === DECISION_BOX)) || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
   // All he can read is read and a question of his has no answer: that says so beside its time, so nothing is said here, never "Acknowledged". One he put aside
   // says until when. Only a sentence drawn in none of its own places here (it stands in the decision's field, which has no time) is said to wait here.
-  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : status;
+  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : chose && inside && !needs ? null : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
   const acks = namesOf(all, left, reads.filter((b) => b === lead || (!b.live && !greyed(b))));

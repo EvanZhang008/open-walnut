@@ -84,7 +84,7 @@ const follow = (text: string, more: object = {}) => store.fileThreadMessage(NODE
 
 /** One walk: the card it starts from, his act, and the box it was about (null: none of the three). */
 /** `chose`: his message is filed as his choice (true, a door's walk) or is not (false, a listed input). */
-type Walk = { state: CardState; act: () => Promise<unknown>; box: string | null; chose?: boolean; then?: (t: OrgThread) => void }
+type Walk = { state: CardState; act: () => Promise<unknown>; box: string | null; /** The rest of the Request his answer stands in, read with it (request-replied.ts). */ request?: string; chose?: boolean; then?: (t: OrgThread) => void }
 
 /** A walk for each mark of ONE_BOX_MARKS. */
 const MARK_WALKS: Record<string, Walk[]> = {
@@ -147,8 +147,8 @@ const DOORS: Record<string, { walks: Walk[] } | { reason: string }> = {
 const ANSWER_INPUTS: Record<string, { helper: string; walks: Walk[]; reason: string }> = {
   'decision box (re + reReplies)': {
     helper: 'boxAnswersDecision',
-    reason: 'a box message of the new Threads screen: it reads its named replies alone (replyBoxSeen), filed through thread-capture.ts with `re` and `reReplies`; no `chose` (see the report on whether it should)',
-    walks: [{ state: 'numbered', box: null, chose: false, act: () => follow('Green netting', { re: M1, reReplies: ['B2'] }), then: (t) => expect(t.state, 'his answer moved the thread').toBe('working') }],
+    reason: 'a box message of the new Threads screen: it reads its named replies (replyBoxSeen) and the rest of that Request (request-replied.ts), filed through thread-capture.ts with `re` and `reReplies`; no `chose` (see the report on whether it should)',
+    walks: [{ state: 'numbered', box: null, request: M1, chose: false, act: () => follow('Green netting', { re: M1, reReplies: ['B2'] }), then: (t) => expect(t.state, 'his answer moved the thread').toBe('working') }],
   },
 }
 
@@ -265,7 +265,7 @@ describe('after each act, every other unread box is still unread on the server',
       expect(boxes(await read())).toEqual(ALL)
       const r = await w.act()
       if (w.chose !== undefined) expect((r as { message?: { chose?: boolean } }).message?.chose === true, 'filed as his choice').toBe(w.chose)
-      const left = ALL.filter((b) => b !== w.box)
+      const left = ALL.filter((b) => b !== w.box && b !== w.request)
       expect(boxes(await read())).toEqual(left)
       w.then?.(await read())
       closeThreadsDb()

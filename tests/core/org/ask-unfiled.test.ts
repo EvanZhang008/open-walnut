@@ -97,8 +97,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     ])('ends when %s', async (_how, act) => {
       await put([made()]); const post = (await thread()).opener, other = post?.by === 'human' ? undefined : post?.text; await act()
       expect(await waits()).toEqual([])
-      // Another message there is no part of it: his answer does not read it.
-      if (other && _how.startsWith('he types')) expect((await replies()).filter((r) => r.text === other).map((r) => !!r.acted)).toEqual([false])
+      // Another message of the Request is read with his answer (request-replied.ts).
+      if (other && _how.startsWith('he types')) expect((await replies()).filter((r) => r.text === other).map((r) => !!r.acted)).toEqual([true])
       await node({ state: 'answered', reply: 'Noted.' }).catch(() => {})
       expect(await waits(), 'a later write brings it back to him').toEqual([])
     })

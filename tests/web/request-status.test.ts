@@ -202,21 +202,22 @@ describe('right after he picks a choice', () => {
     expect(drawn(thread([his('beans', 1, 1, [ask(['choice', 12])])], { ...asked, needsAt: at(20) })).head).toBe('Needs you')
   })
 
-  it('the page says WIP from the press that greys the card, and Needs you while another answer is unread', () => {
+  it('the page says WIP from the press that greys the card, and Needs you while an answer in another Request is unread', () => {
     const left = (messages: Parameters<typeof thread>[0]) => leftOnPress(thread(messages, asked) as never, [{ id: DECISION_KEY }], NOW).status
     expect(left([his('beans', 1, 1, [ask()])])).toBe('wip')
     // Before the server has answered the thread itself still asks; then it says WIP too.
     expect([heldHeadStatus('decide', 'decide', 'wip'), heldHeadStatus('decide', 'wip', 'wip')]).toEqual(['wip', 'wip'])
-    expect(left([his('beans', 1, 1, [ask(), said('update', 10, WARM)])])).toBe('read')
+    expect(left([his('beans', 1, 1, [ask(), said('update', 10, WARM)])])).toBe('wip')
+    expect(left([his('beans', 1, 1, [ask()]), his('leeks', 2, 2, [said('update', 10, WARM)])])).toBe('read')
   })
 
-  it('news he has not read beside the decision stays his: at the press, once the server answered and after a reload, in view with its key, till he acts on it', () => {
-    const news = said('update', 10, WARM)
+  it('news of its Request is read with his choice at the press; news that came after it is his: in view with its key, till he acts on it', () => {
+    const news = said('update', 10, WARM), later = said('update', 13, WARM)
     const before = thread([his('beans', 1, 1, [ask(), news])], asked)
-    // At the press: something on the card is still his, so the choice greys the decision alone (ack-stay.ts elseWaits asks this).
-    expect(leftOnPress(before as never, [{ id: DECISION_KEY }], NOW)).toEqual({ status: 'read', his: true })
+    // At the press: nothing on the card is his any more (ack-stay.ts elseWaits asks this).
+    expect(leftOnPress(before as never, [{ id: DECISION_KEY }], NOW)).toEqual({ status: 'wip', his: false })
     for (const stored of [asked, { state: 'working' }]) {
-      const d = drawn(thread([his('beans', 1, 1, [ask(['choice', 12]), news])], stored))
+      const d = drawn(thread([his('beans', 1, 1, [ask(['choice', 12]), later])], stored))
       expect([d.group, d.head]).toEqual(['Needs you', 'Needs you'])
       expect(d.lines.filter((x) => x.text === WARM)).toMatchObject([{ word: 'Needs you', key: true, open: true }])
       expect(d.boxes.filter((x) => x.b.text === WARM).map((x) => x.grey)).toEqual([false])

@@ -959,9 +959,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_choice_reads_box',
-    name: 'Your choice on a decision reads only the decision',
-    summary: 'A choice or a typed answer on a decision reads the decision box alone; every other box keeps its Acknowledge.',
-    description: 'On a card waiting on your decision, an option you click or an answer you type in the decision\'s own field answers the decision and reads only the box the decision is drawn from. Every other box you have not acknowledged (the first post, answers to earlier questions, an update) stays unread, keeps its own Acknowledge after the greyed stay, and keeps the card with what you still have to read. Choices made before the switch went on keep what they read. Off: your choice reads everything that came before it on the card, as before.',
+    name: 'Your choice on a decision reads only its Request',
+    summary: 'A choice or a typed answer on a decision reads the Request it stands in; every other Request keeps its Acknowledge.',
+    description: 'On a card waiting on your decision, an option you click or an answer you type in the decision\'s own field answers the decision and reads every message of the Request it stands in that was there by then. What you have not acknowledged in another Request, and what comes later, stays unread, keeps its own Acknowledge after the greyed stay, and keeps the card with what you still have to read. Choices made before the switch went on keep what they read. Off: your choice reads everything that came before it on the card, as before.',
     default: false,
     inThreadsSet: true,
   },

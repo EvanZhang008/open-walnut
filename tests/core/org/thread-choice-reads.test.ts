@@ -252,7 +252,7 @@ describe('where the card is listed after his choice, with a box it left unread',
   })
 })
 
-describe.each([['any reply of his ends a decision', true], ['only a choice, clicked or in words, ends it', false]] as const)('his answer reads the decision itself on a numbered thread, and nothing beside it (%s)', (_how, endsAny) => {
+describe.each([['any reply of his ends a decision', true], ['only a choice, clicked or in words, ends it', false]] as const)('his answer reads the decision itself on a numbered thread with its Request, and nothing beside it (%s)', (_how, endsAny) => {
   const Q = 'One big pot or three small ones for the basil?'
   const WHY = 'The big one holds nine litres and costs forty. I recommend the big pot.'
   const NEWS = 'The basil seeds came in on Tuesday, two bags of the large leaf kind.'
@@ -312,19 +312,19 @@ describe.each([['any reply of his ends a decision', true], ['only a choice, clic
       ['the question, the background and other news', `${Q}\n\n${WHY}\n\n${NEWS}`, pots(`${Q}\n\n${WHY}\n\n${NEWS}`, WHY)],
       ['other news', NEWS, pots(NEWS, Q)],
       ['a background no part of the decision draws', `${Q}\n\n${WHY}`, pots(`${Q}\n\n${WHY}`)],
-    ])(`${how}: a first post that says %s ${words === PICK ? 'stays his to read' : 'is read with its Request'}`, async (_says, post, card) => {
+    ])(`${how}: a first post that says %s is read with its Request`, async (_says, _post, card) => {
       await numbered(card)
       const { thread } = await choose(words)
-      expect(unread(thread)).toEqual(words === PICK ? [post] : [])
-      expect(statusOf(thread).thread).toBe(words === PICK ? 'read' : 'wip')
-      expect(boxes(thread)).toEqual(words === PICK ? ['opener'] : [])
+      expect(unread(thread)).toEqual([])
+      expect(statusOf(thread).thread).toBe('wip')
+      expect(boxes(thread)).toEqual([])
     })
 
-    it(`${how}: an answer beside the decision ${words === PICK ? 'stays unread' : 'is read'}; the one the decision is drawn from is read`, async () => {
+    it(`${how}: an answer beside the decision is read; the one the decision is drawn from is read`, async () => {
       await numbered(pots(Q, Q, asked(NEWS, 3)))
       const beside = (await choose(words)).thread
-      expect(unread(beside)).toEqual(words === PICK ? [NEWS] : [])
-      expect(boxes(beside)).toEqual(words === PICK ? [M1] : [])
+      expect(unread(beside)).toEqual([])
+      expect(boxes(beside)).toEqual([])
       closeThreadsDb()
       await numbered(pots(Q, WHY, asked(WHY, 6)))
       const own = (await choose(words)).thread
@@ -366,20 +366,19 @@ describe('a decision with an answer before it and news after it, each a message 
   afterEach(() => { forgetRequestResponse(); setAnswerBeforeAsk(undefined) })
 
   for (const [how, words] of [['only asks', ASK], ['has words of its own', 'Canes are cheaper; spirals last longer.']] as const) for (const news of [false, true]) {
-    it(`the ask ${how}${news ? ', news after it' : ''}: his pick answers it and reads nothing else, then and after a reload`, async () => {
+    it(`the ask ${how}${news ? ', news after it' : ''}: his pick answers it and reads the rest of its Request, then and after a reload`, async () => {
       await seed([card(words, news), other])
       const ids = ['rp-0000000c4010', ...(news ? ['rp-0000000c4030'] : [])]
       const his = (t: OrgThread) => ids.map((id) => status5Of(t as never, Date.now()).messages[id])
       expect(his(await read())).toEqual(ids.map(() => 'read'))
       const r = await choose('Bamboo canes')
       expect(r.message.chose).toBe(true)
-      expect(his(r.thread)).toEqual(ids.map(() => 'read'))
+      expect(his(r.thread)).toEqual(ids.map(() => 'acknowledged'))
       closeThreadsDb()
       const back = await read()
-      expect(his(back)).toEqual(ids.map(() => 'read'))
+      expect(his(back)).toEqual(ids.map(() => 'acknowledged'))
       const m = back.messages.find((x) => x.id === M1)! as unknown as { readAt?: string; answer?: { readAt?: string }; replies: ThreadReply[] }
-      expect([m.readAt, m.answer?.readAt, back.entriesRead]).toEqual([undefined, undefined, undefined])
-      expect(m.replies.filter((x) => x.acted).map((x) => x.name)).toEqual(['A2'])
+      expect([!!m.readAt, m.replies.map((x) => x.acted?.how)]).toEqual([true, ['reply', 'choice', ...(news ? ['reply'] : [])]])
     })
   }
 
@@ -411,7 +410,7 @@ describe('a decision with an answer before it and news after it, each a message 
       const says = (x: OrgThread) => status5Of(x as never, Date.now()).messages
       expect(says(await read())['rp-0000000c4020']).toBe('decide')
       const r = await choose(words)
-      expect([says(r.thread)['rp-0000000c4020'], says(r.thread)['rp-0000000c4030']], 'the news beside it is read by words of his own alone').toEqual(['acknowledged', how === 'his pick' ? 'read' : 'acknowledged'])
+      expect([says(r.thread)['rp-0000000c4020'], says(r.thread)['rp-0000000c4030']], 'the news beside it is read with it').toEqual(['acknowledged', 'acknowledged'])
       closeThreadsDb()
       expect(says(await read())['rp-0000000c4020']).toBe('acknowledged')
       // The next question takes nothing of it back: with the switch off it stayed open, and its words came back unread here.
@@ -421,7 +420,7 @@ describe('a decision with an answer before it and news after it, each a message 
     })
   }
 
-  it('a first post the later summary says again is no words of the decision: his pick leaves it his to read', async () => {
+  it('a first post in a Request of its own, which the later summary says again, is no words of the decision: his pick leaves it his to read', async () => {
     const post = 'The tomatoes are a foot tall and leaning.', news = `${post}\nThe canes are in stock.`
     const t = card('Canes are cheaper; spirals last longer.', true)
     t.messages[0]!.replies[2]!.text = news

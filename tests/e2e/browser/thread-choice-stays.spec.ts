@@ -352,7 +352,9 @@ test('on a card of a task below with three unread answers, his choice greys the 
   const three = [1, 2, 3].map((i) => mid(B_THREE, i))
   const { card, decision, head } = await chooseAndHold(page, request, B_THREE, { kind: 'option', label: 'Canes' }, ids.below, 'below-3')
   await greyedAlone(card, decision, 'Canes', three, head)
-  for (const m of three) expect(await readAtOf(request, ids.below, tid(B_THREE), m), `${m} unread on the server`).toBeUndefined()
+  // The decision is stored under the last of them, so that one is read with it (request-replied.ts); the others are Requests of their own.
+  expect(await readAtOf(request, ids.below, tid(B_THREE), three[2]!), 'read with his choice on the server').toBeTruthy()
+  for (const m of three.slice(0, 2)) expect(await readAtOf(request, ids.below, tid(B_THREE), m), `${m} unread on the server`).toBeUndefined()
 })
 
 test('on a card of a task below whose decision answers his question, nothing new is drawn on it after his choice', async ({ page, request }) => {

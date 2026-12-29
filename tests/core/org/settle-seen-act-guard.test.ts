@@ -71,7 +71,7 @@ const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsA
 /** The readers that keep an older text rule for messages with no mark (read after the mark). */
 const MARK_FIRST: Record<string, RegExp> = {
   'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(actMarked\(m\)\) return 'reaction';/,
-  'src/core/org/request-replied.ts repliedTo': /actMarked\(m\) \|\| .*readsAsPlainReaction\(m\.text\)/,
+  'src/core/org/request-replied.ts repliedTo': /actMarked\(m\)[\s\S]*!press && [\s\S]*readsAsPlainReaction\(m\.text\)/,
   'src/core/org/thread-ended.ts hisOpenWords': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
   'src/core/org/thread-answer-facts.ts asksAnswer': /m\.via !== 'letter' && !actMarked\(m\) && !\(m\.text !== undefined && readsAsPlainReaction\(m\.text\)\)/,
 }

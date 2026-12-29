@@ -9,6 +9,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { exchangesOf, summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import { decisionBoxSeen } from '../../../../src/core/org/choice-reads';
 import { repeatsSeen } from '../../../../src/core/org/choice-reads-seen';
+import { readWithAnswer } from '../../../../src/core/org/request-replied';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { sweepAsks, type SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
@@ -104,7 +105,9 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   // A reply with no id of its own is one the list derives from the answer's read mark, which answersReadOn wrote; the
   // decision's is settled by the thread's state below. Any other such one, unread: not known.
   if (hit.some((x) => !x.key && !((marked && x.boxes?.some((b) => ids.has(b))) || x.boxes?.includes(DECISION_KEY)))) return null;
-  const keys = new Set(hit.flatMap((x) => x.key ?? []));
+  // His answer reads the rest of the Request the decision stands in, as the server files it (request-replied.ts).
+  const withIt = answered ? hit.flatMap((x) => (x.item.kind === 'ask' && x.reply?.r.id ? readWithAnswer(t as unknown as Parameters<typeof readWithAnswer>[0], x.reply.r.id, at) : [])) : [];
+  const keys = new Set([...hit.flatMap((x) => x.key ?? []), ...withIt]);
   // The old marks know one answer of each message, so they close a card with another one of it still unread; the server does
   // not (threads-store.ts leavesUnread): read then as open, and closed only with nothing left on it.
   const { closed: closes, ...openStill } = marked ?? t;
@@ -114,7 +117,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const act = <M extends object>(m: M): M => {
     const replies = (m as { replies?: Reply[] }).replies;
     if (!replies?.some((r) => keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')))) return m;
-    return { ...m, replies: replies.map((r) => (!r.acted && keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')) ? { ...r, acted: { at, how: r.kind === 'ask' ? 'choice' : 'ack' } } : r)) };
+    return { ...m, replies: replies.map((r) => (!r.acted && keys.has(r.id ?? (r.from === 'opener' ? openerId ?? '' : '')) ? { ...r, acted: { at, how: r.kind === 'ask' ? 'choice' : withIt.includes(r.id ?? '') ? 'reply' : 'ack' } } : r)) };
   };
   const opener = read.opener ? act(read.opener) : undefined;
   const acted = { ...read, messages: read.messages.map(act), ...(opener ? { opener } : {}) } as OrgThread;

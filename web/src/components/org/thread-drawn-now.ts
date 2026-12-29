@@ -92,7 +92,9 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   const merged = saved ? withRecord(rest, saved)
     : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
   if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : box.answers ? read : requestRead(read, t, local, at); }
-  return merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
+  const heard: OrgThread = merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
+  // His press on an option, or his words in the decision's own field: every message of its Request is read with it.
+  return pick && !saved && local.text.trim() ? requestRead(heard, t, local, at) : heard;
 }
 
 /** `t` as his words `said` from a message's Reply read it, from his press on: the words stand in that Reply's place, the messages they reply to are read here (foot-sent.ts). */

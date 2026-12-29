@@ -82,14 +82,14 @@ describe('a long answer he has not opened', () => {
     expect(unread(await read())).toEqual([other])
   })
 
-  it('his answer to the decision beside it reads none of them', async () => {
+  it('his answer to the decision beside it reads its own Request alone', async () => {
     seed(true)
     const before = unread(await read())
     expect(before).toEqual([long, short, other])
     await store.fileThreadMessage(NODE, { text: 'Three', via: 'follow-up', threadId: ID, at: at(20), answers: { ask_id: 'ask-c8', option: 'o-3' }, press: { ask: 'ask-c8' } } as never)
     const t = await read()
     expect(t.state).not.toBe('needs')
-    expect(unread(t)).toEqual(before)
+    expect(unread(t)).toEqual([long, short])
   })
 
   it('"Acknowledge all before <day>" leaves its card whole, unless he had it whole in front of him', () => {

@@ -139,18 +139,22 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     for (const o of OPTIONS) await expect(option('write', o.label)).toBeVisible()
   })
 
-  await test.step('his answer leaves what he has not read before it his to read', async () => {
+  await test.step('his answer reads what stood before it in its Request, which stays where it is', async () => {
     const pick = option('news', OPTIONS[0]!.label)
     await pick.scrollIntoViewIfNeeded()
     await still(() => pick.click(), 'news')
-    await expect(card('news').getByRole('button', { name: 'Acknowledge', exact: true }).first()).toBeVisible()
+    await expect(card('news').getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(0)
     await expect(card('news').getByText(NEWS).filter({ visible: true })).toHaveCount(1)
   })
 
   // 2026-12-28: after a reload the choice stood behind "2 handled", and the card said nothing of it.
   if (view !== 'conversation') await test.step('after a reload the card says what he chose', async () => {
     await page.reload()
-    await expect(card('pick')).toBeVisible({ timeout: 60_000 })
+    // With nothing left for him it is among the cards at work, whose group stands shut.
+    const shut = pane.locator(`[data-testid="org-thread-group-head"][aria-expanded="false"]`)
+    await expect(card('pick').or(shut.first()).first()).toBeVisible({ timeout: 60_000 })
+    for (let i = 0; i < 6 && !(await card('pick').count()) && (await shut.count()); i++) { await shut.first().click(); await card('pick').waitFor({ timeout: 2_000 }).catch(() => undefined) }
+    await expect(card('pick')).toBeVisible()
     const show = card('pick').getByTestId('org-thread-show')
     if (await show.count()) await show.click()
     await expect(card('pick').getByText(`Chose ${OPTIONS[1]!.label}`).filter({ visible: true }).first()).toBeVisible()

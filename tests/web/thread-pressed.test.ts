@@ -49,9 +49,10 @@ describe('what his presses leave on a card', () => {
     }
   })
 
-  it('his choice with answers unread leaves them his: the head says "Needs you", never the decision he answered', () => {
+  it('his choice reads the rest of its Request with it, and an answer unread in another Request stays his: the head says "Needs you", never the decision he answered', () => {
     expect(leftOnPress(STORED, [{ id: DECISION }], T0)).toEqual({ status: 'read', his: true })
-    expect(leftOnPress(STORED, [{ id: DECISION }, { id: PRUNED }], T0)).toEqual({ status: 'read', his: true })
+    // The answer over the question, in its own Request, is read with it: nothing is left once the other Request is read.
+    expect(leftOnPress(STORED, [{ id: DECISION }, { id: PRUNED }], T0)).toEqual({ status: 'wip', his: false })
   })
 
   it('his choice with nothing else unread leaves the node its work', () => {

@@ -548,7 +548,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       ['a letter, withdrawn', (read) => opens(LETTER, read), () => endsItem('letter', GONE)],
       ['a Board choice, he pressed', (read) => opens(BOARD, read), () => endsItem('choice', PRESSED)],
       ['a Board choice, settled there', (read) => opens(BOARD, read), () => endsItem('choice', GONE)],
-      ['its own question, he pressed', async (read) => { await put([answered(read)]); await ask() }, () => pickOn(ID)],
     ])('an answer he has not read outlives the end of the decision beside it: %s', async (_kind, asked, ends) => {
       const says = async () => { const t = await thread(), s = status5Of(t as never, Date.now()); return { head: s.thread, answer: (s.messages as Raw)[rp(1)], decide: (await waits()).decide, closed: !!t.closed } }
       await asked(false)
@@ -594,17 +593,23 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       expect([(await waits()).head, (await thread()).snoozed]).toEqual(['read', undefined])
     })
 
-    it.each<[string, () => Promise<unknown>, () => Promise<unknown>, boolean]>([
-      ['the letter', () => opens(LETTER, false), () => endsItem('letter', PRESSED), true],
-      ['the Board', () => opens(BOARD, false), () => endsItem('choice', PRESSED), true],
-      ['the card', async () => { await put([answered(false)]); await ask() }, () => pickOn(ID), true],
-      ['the letter, withdrawn by its task', () => opens(LETTER, false), () => endsItem('letter', GONE), false],
+    it('his press on the card\'s own question reads the answer beside it, one of its Request', async () => {
+      await put([answered(false)]); await ask(); await pickOn(ID)
+      const t = await thread(), s = status5Of(t as never, Date.now())
+      expect([s.thread, (s.messages as Raw)[rp(1)], (await waits()).decide, !!t.closed]).toEqual(['wip', 'acknowledged', 0, false])
+    })
+
+    it.each<[string, () => Promise<unknown>, () => Promise<unknown>, string | null]>([
+      ['the letter', () => opens(LETTER, false), () => endsItem('letter', PRESSED), 'read'],
+      ['the Board', () => opens(BOARD, false), () => endsItem('choice', PRESSED), 'read'],
+      ['the card', async () => { await put([answered(false)]); await ask() }, () => pickOn(ID), 'wip'],
+      ['the letter, withdrawn by its task', () => opens(LETTER, false), () => endsItem('letter', GONE), null],
     ])('put aside after a line that said wip, his press wakes the card, and only his: %s', async (_where, asked, ends, wakes) => {
       await asked(); await node({ state: 'working', reply: 'I am filling the bed.' })
       await patchThread(N, ID, { snooze: '2d' } as never, 'human')
       expect((await waits()).head).toBe('wait')
       await ends()
-      expect([(await waits()).head, !!(await thread()).snoozed]).toEqual(wakes ? ['read', false] : ['wait', true])
+      expect([(await waits()).head, !!(await thread()).snoozed]).toEqual(wakes ? [wakes, false] : ['wait', true])
     })
 
     it('a letter that is only gone was decided by nobody: its question is the card\'s own then, and his chat words the agent quotes end it', async () => {
