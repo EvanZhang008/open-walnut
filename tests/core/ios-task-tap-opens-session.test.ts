@@ -1,6 +1,6 @@
 /**
- * On the phone, a tapped task opens its SESSION, never its task page first (2026-11-04, the
- * user: "always jump straight to the session"). The task page opens only for a task that has
+ * On the phone, a tapped task opens its SESSION, never its task page first (decided
+ * 2026-11-04). The task page opens only for a task that has
  * never had a session, or where the user asked for the page itself (a "Details" or
  * "Task Details" item).
  *
