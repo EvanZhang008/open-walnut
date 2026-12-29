@@ -1,33 +1,84 @@
 /**
- * What a thread_update that asks is told when a reply of the same turn is still unread there (2026-12-25: a node wrote
- * an update and, 3 to 14 s later, the decision that said it again; the user read the same twice, with two keys). The
- * two are two calls the node chose, so only it knows whether the decision says all of it: the receipt names the unread
- * reply and gives the one short call that takes it off (`covers` alone, thread-covered.ts). Nothing is compared, nothing
- * is taken off here. An unread reply of an earlier turn alone is no such pair, and is not told. Pure.
+ * A decision and what he has not read of its own Request are one message (2026-12-28, the user, of an update that said "do
+ * not press yet" and, an hour later, the decision that said it all again: "why have to separate ... decision is just a
+ * message with decision choices"). Before it was told only of a reply of the same turn, and only to a thread_update.
+ *
+ * Only the node knows whether its decision holds all that still counts, so it says so: covers="yes" on the card line, or
+ * `covers` on the thread_update (thread-covered.ts); both take off the unread messages of that Request alone, never one on
+ * another matter. Where it left that out, it is told once, as the decision is put: the words he still has to read there and
+ * the short call. Nothing is compared, nothing is taken off by itself. Pure but for besideLine.
  */
+import { log } from '../../logging/index.js';
 import { isCallId } from '../../lib/op-call-id.js';
-import { asideNow } from './thread-message-fields.js';
+import { drawnRequests, FIRST_POST } from './request-groups.js';
+import { actedOn, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { SUMMARY_KEY } from './thread-status5.js';
 import type { OrgThread } from './threads-model.js';
-import { Edit } from './thread-requests-edit.js';
-import { actedOn, isTold, type ThreadReply } from './thread-requests.js';
+import { unreadHere, type UnreadWords } from './unread-here.js';
 
-const WORDS_SHOWN = 60;
+/** What the note quotes of the unread words, and of one of them: enough to judge, the rest by thread_get. */
+const QUOTED_MAX = 900, ONE_MAX = 400;
 
 /** Written by a call: a line's reply is filed at its turn's end, so it is an earlier turn's though its time may be past that end. */
 export const byOp = (r: ThreadReply): boolean => (r.write ? isCallId(r.write) : !!r.sid);
 
-/** The replies of the node on `t` he has not read, his decision left out, oldest first. */
-function unreadBeside(t: OrgThread, now: number): ThreadReply[] {
-  const e = new Edit(t);
-  return e.keys().flatMap((k) => e.head(k)?.replies() ?? []).filter((r) => r.kind !== 'ask' && !actedOn(r) && !isTold(r) && !asideNow(r, t.opener, now)).sort((a, b) => a.at.localeCompare(b.at));
+/** The decision that waits on `t` and the messages of its Request: `holds` says whether what stands under a message of his (none: under the first post) is of that Request. */
+export interface AskedRequest { ask: ThreadReply; holds: (under: string | undefined) => boolean }
+
+/** The newest decision he has not answered on `t`, with its Request as the card draws it (request-groups.ts drawnRequests); null when none is stored. */
+export function askedRequest(t: OrgThread): AskedRequest | null {
+  const asks = [t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies).filter((r) => r.kind === 'ask' && !actedOn(r)).map((ask) => ({ ask, under: h === t.opener ? FIRST_POST : (h as { id: string }).id })));
+  const last = asks.reduce<(typeof asks)[number] | undefined>((a, x) => (!a || x.ask.at >= a.ask.at ? x : a), undefined);
+  if (!last) return null;
+  const ids = new Set(drawnRequests(t as unknown as RequestThread).find((g) => g.ids.includes(last.under))?.ids ?? [last.under]);
+  return { ask: last.ask, holds: (under) => ids.has(under ?? FIRST_POST) };
 }
 
-/** The note for the session that just asked on `t`, its turn begun after `since` (not known: every unread reply counts); none when nothing it wrote this turn is unread there. */
+/** What he has not read in the Request of the decision that waits on `t`, oldest first (unread-here.ts); null when no decision waits there. */
+export function unreadBesideAsk(t: OrgThread, now: number): { ask: ThreadReply; unread: UnreadWords[] } | null {
+  const asked = t.state === 'needs' && !t.closed ? askedRequest(t) : null;
+  return asked && { ask: asked.ask, unread: unreadHere(t, now).read.filter((x) => x.id !== SUMMARY_KEY && asked.holds(x.under)) };
+}
+
+const quoted = (text: string): string => { const words = text.replace(/\s+/g, ' ').trim(); return `"${words.length > ONE_MAX ? `${words.slice(0, ONE_MAX).trimEnd()}\u2026` : words}"`; };
+
+/** The note for the session that put the decision on `t` in the turn begun after `since` (not known: whenever it was put); none for one put before, or with nothing beside it to read. */
 export function besideAskNote(t: OrgThread, since: string | undefined, now: number): string | undefined {
-  if (t.state !== 'needs' || t.closed) return undefined;
-  const unread = unreadBeside(t, now), last = unread.at(-1);
-  if (!last || !unread.some((r) => byOp(r) && (!since || r.at > since))) return undefined;
-  const words = last.text.replace(/\s+/g, ' ').trim();
-  const which = `${unread.length > 1 ? `${unread.length} replies, the newest` : 'your reply'} of ${last.at} ("${words.length > WORDS_SHOWN ? `${words.slice(0, WORDS_SHOWN).trimEnd()}\u2026` : words}")`;
-  return `Beside this decision he still has ${which} to read. If the decision says all of that, he reads the same twice: send thread_update {"id":"${t.id}","covers":"${last.at}"} alone, no words. If not, leave it.`;
+  const beside = unreadBesideAsk(t, now), last = beside?.unread.at(-1);
+  if (!beside || !last || (since && beside.ask.at <= since)) return undefined;
+  const { unread } = beside, one = unread.length === 1;
+  const words = unread.map((x) => `${x.at} ${quoted(x.text)}`).join('; ');
+  const shown = words.length > QUOTED_MAX || unread.some((x) => x.text.length > ONE_MAX) ? `${words.slice(0, QUOTED_MAX)} (whole: thread_get {"id":"${t.id}","unread":true})` : words;
+  return `Beside this decision on ${t.id} he still has ${one ? 'a message' : `${unread.length} messages`} of the same Request to read, and he should read one: ${shown}. `
+    + `Once the decision's words hold every point of ${one ? 'it' : 'them'} that still counts (what is bad, what differs, what is not done), send thread_update {"id":"${t.id}","covers":"${last.at}"}, with "state":"needs","decision":"same","reply":"<its words with that point>" when one is missing. ${one ? 'About another matter, leave it.' : 'If one is about another matter, leave them.'}`;
+}
+
+/** The sessions that wrote reply `r` of `t`: its own, else those of the turn marks of its write (turn-wrote.ts), as a card line's words keep only their row. Empty: not on record. */
+const writersOf = (t: OrgThread, r: ThreadReply): string[] => (r.sid ? [r.sid] : (t.turnWrites ?? []).flatMap((w) => (r.write && (w.row ?? w.call) === r.write ? [w.sid] : [])));
+
+/**
+ * After a card line of session `sid` put its decision on `thread`: with covers="yes" what he has not read in that Request goes,
+ * the decision holds it, when that session wrote all of it, by op or by card line. With any other there (another task's, another
+ * session's, one whose session is not on record) all stay, told. The note's parts for the session where something is left to
+ * read, else undefined. Never throws: the decision is up whatever comes of this.
+ */
+export async function besideLine(taskId: string, thread: string, x: { covers: boolean; sid: string; since?: string }): Promise<[thread: string, ask: string, note: string] | undefined> {
+  try {
+    const store = await import('./threads-store.js'), by = `task:${taskId}` as const;
+    const read = async () => (await store.readThreads(taskId)).threads.find((t) => t.id === thread);
+    let t = await read();
+    const beside = t && unreadBesideAsk(t, Date.now());
+    if (!t || !beside?.unread.length) return undefined;
+    if (x.covers) {
+      const was = t, replies = new Map([t.opener, ...t.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).map((r) => [r.id, r] as const));
+      const its = ({ id }: UnreadWords): boolean => { const r = replies.get(id), sids = r ? writersOf(was, r) : []; return !!r && (!r.by || r.by === by) && sids.length > 0 && sids.every((s) => s === x.sid); };
+      // Refused where one came since this read: nothing goes, and the note names them all.
+      if (beside.unread.every(its)) t = await store.patchThread(taskId, thread, { covers: beside.unread.at(-1)!.at }, by).catch(read);
+    }
+    const note = t && besideAskNote(t, x.since, Date.now());
+    return note ? [thread, beside.ask.id ?? beside.ask.at, note] : undefined;
+  } catch (err) {
+    log.task.warn('org threads: what he has not read beside a decision was not looked at', { taskId, thread, error: err instanceof Error ? err.message : String(err) });
+    return undefined;
+  }
 }

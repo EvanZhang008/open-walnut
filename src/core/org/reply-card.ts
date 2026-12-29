@@ -348,13 +348,13 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
       if (early || upAlready(current, c, bound)) {
         // Up already: no mark of a refusal stays; naming the task's decision id (ask-alike.ts declaresTaskDecision) one card.
         noteLineAsks(task.id, [], [c.thread]); if (c.decisionId) await (await import('./thread-report-ask.js')).declareTaskDecision(task.id, c);
-        applied.push(c.thread);
-        continue;
+        const left = await (await import('./ask-beside-reply.js')).besideLine(task.id, c.thread, { covers: !!c.covers, sid: sessionId, ...(bound.since ? { since: bound.since } : {}) }); if (left) refuse(refusal.leftUnread(...left));
+        applied.push(c.thread); continue;
       }
       try {
         const r = await applyNeedsCard(task.id, sessionId, c, bound, saidOut, answers, x.saw.queued);
         if (r.yielded) { refuse(refusal.yielded(c, !bound.since, r.question, r.unheard)); yielded.push(c.thread); continue; }
-        applied.push(c.thread);
+        applied.push(c.thread); if (r.beside) refuse(refusal.leftUnread(...r.beside));
         // A new decision is its own thread: named, so the status question after this turn lists it.
         if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
       } catch (err) {

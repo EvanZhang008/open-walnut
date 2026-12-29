@@ -50,6 +50,7 @@ const ON_PLAIN: Record<Attr, string | { never: string }> = {
   why: { never: ' why="Only you know the shade"' },
   since: { never: ' since="The beds are dug"' },
   decision: { never: ' decision="same"' },
+  covers: { never: ' covers="yes"' },
   words: ' words="North, please"',
 }
 const extras = Object.values(ON_PLAIN).filter((v): v is string => typeof v === 'string')

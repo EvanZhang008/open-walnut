@@ -84,7 +84,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-closed-by.ts': [3, 'judge'],
   'src/core/org/thread-compact.ts': [1, 'words'],
   'src/core/org/ask-unfiled.ts': [2, 'move'],
-  'src/core/org/thread-covered.ts': [6, 'words'],
+  'src/core/org/thread-covered.ts': [7, 'words'],
   'src/core/org/thread-decision-waits.ts': [1, 'own'],
   'src/core/org/pressed-question.ts': [1, 'own'],
   'src/core/org/thread-for-now-propose.ts': [1, 'words'],

@@ -90,13 +90,16 @@ const CARD_REST = CARD_ID + CARD_SEEN
   // Its kind, why and 1 to 5 options are said, not left to the refusal, which comes only after the turn.
   + 'A decision he must make, no state: needs="you" options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
   // 2026-12-24, the user: a decision is one message with options. Its words were written, and said again in ask= or on a card of their own.
-  + 'Your words above are its words, said once, on the card with the choices. '
+  // 2026-12-28: he had to read an update ("do not press yet") and, an hour later, the decision that said it all again (ask-beside-reply.ts).
+  // Trial, 5 made-up cards on the model sessions run on: the old sentence took the update off 0 of 10 times and 3 decisions left out a point still
+  // true; this one 15 of 15, none left out. "Its matter" or "its Request" said another question's unread message again, 18 of 20 times; "that question, no other" 0 of 10.
+  + 'Its words hold all unread of that question, no other (covers="yes"): he reads one. '
   // 2026-12-23: asked and answered, he was asked again. Said with its why, never enforced by a refusal. "Never ask again"
   // alone let the trial's session buy at a price he had not agreed to (10 of 10), so changed terms go back to him.
   + 'It replaces the last one. Ask again what he picked only when its terms changed: else his answer looks lost. '
   + 'When he asks to close one or calls it done (it closes): state="done" words="<his words, exactly>". '
   // 2026-12-27: he answered in the chat and the card asked on for ever. Only the session can tell an answer from a question back (asked-answer.ts).
-  + 'When he answers its decision in chat: words= too, else it keeps asking him. '
+  + 'When he answers its decision in chat: words= too, or it asks on. '
   // 2026-12-24: he asked why a thread was "answered" when he had acknowledged nothing: the node had read its own state back
   // to him as the thread's status. thread_get's status5 is that status in the words his page shows (thread-status5.ts STATUS5_WORDS).
   + 'Never tell him what you did to a thread; its status only in his page\'s words: they count what he read. '

@@ -11,6 +11,7 @@
  */
 import { setReply, ThreadError, type OrgThread, type ThreadPatch, type ThreadTextSource, type ThreadsFile } from './threads-model.js';
 import type { ThreadWriter } from './thread-message-types.js';
+import { askedRequest } from './ask-beside-reply.js';
 import { asideNow } from './thread-message-fields.js';
 import { clipTo, THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { NO_LINE_REPLY } from './thread-known.js';
@@ -48,7 +49,7 @@ export function takeSummary(t: OrgThread, patch: ThreadPatch, by: ThreadWriter, 
   if (by === 'human' || typeof reply !== 'string' || !reply.trim() || t.closed || t.movedTo || t.mergedInto) return null;
   const beside = t.state === 'needs' && state === undefined && patch.decision === undefined && !!(t.opener || t.messages.length) && reply.trim() !== descriptionOf(t)?.trim();
   if (patch.covers === undefined && !beside) return null;
-  if (patch.ask !== undefined || patch.options !== undefined || patch.close || patch.reopen || patch.outdated !== undefined || (patch.since_you_wrote !== undefined && state !== undefined) || (state === 'needs' && t.state !== 'needs')) return null;
+  if (patch.ask !== undefined || patch.options !== undefined || patch.decision !== undefined || patch.close || patch.reopen || patch.outdated !== undefined || (patch.since_you_wrote !== undefined && state !== undefined) || (state === 'needs' && t.state !== 'needs')) return null;
   return { summary: { at, text: clipTo(reply.trim(), THREAD_ANSWER_MAX), by, ...(source ? { source } : {}) }, rest: { ...others, ...(state !== undefined && state !== t.state ? { state } : {}) } };
 }
 
@@ -126,7 +127,11 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   const holder = by ? saidAlready(t, by).filter((r) => !r.acted).at(-1) : only ? newest(all.filter((r) => r.kind === 'ask' && !r.acted)) : newest(all.filter((r) => says(r.text, summary))) ?? newest(all.filter((r) => !r.acted && !isTold(r) && Date.parse(r.at) > until));
   // A thread not numbered yet has no replies: its read marks alone say what he has to read.
   if (!holder && all.length) return t;
-  const goes = (r: ThreadReply): boolean => r !== holder && !r.acted && r.kind !== 'ask' && meant(r) && !aside(r);
+  // A decision holds what he has not read of its own Request, never another matter's (ask-beside-reply.ts).
+  const asked = t.state === 'needs' && !by && !only ? askedRequest(t) : null;
+  const under = new Map([[t.opener, undefined] as const, ...t.messages.map((m) => [m, m.id] as const)].flatMap(([h, id]) => validReplies((h as { replies?: unknown } | undefined)?.replies).map((r) => [r.id ?? r.name + r.at, id] as const)));
+  const itsOwn = (r: ThreadReply): boolean => !asked || asked.holds(under.get(r.id ?? r.name + r.at));
+  const goes = (r: ThreadReply): boolean => r !== holder && !r.acted && r.kind !== 'ask' && meant(r) && !aside(r) && itsOwn(r);
   if (holder) {
     const acted = { at, how: 'done' as const, in: holder.at };
     for (const key of e.keys()) {
@@ -139,7 +144,7 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   // The card's own words are the reply that holds them, whatever their time; beside a summary they are one more it holds, save a decision's or its very words.
   // A box is meant by its time, or by its words: an old copy of a reply that goes can carry a later time than that reply.
   const went = all.filter(goes);
-  const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && (meant(u) || went.some((r) => says(r.text, wordsOf(t, u)))));
+  const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && (!asked || asked.holds(u.id)) && (meant(u) || went.some((r) => says(r.text, wordsOf(t, u)))));
   const read = marks.length ? readOlder(e.t, marks, at, shared) : e.changed ? e.t : t;
   return by && holder ? headed(read, by) : read;
 }
