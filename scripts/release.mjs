@@ -8,8 +8,9 @@
  * is built from the same clean checkout with provenance.
  *
  * What it checks, and refuses to start when any of it is wrong:
- *   1. the branch is main and main is at origin/main (fetched now): a release is
- *      a point on main that others can check out, never a local pile;
+ *   1. the branch is main, at origin/main (fetched now): a release is a point others can
+ *      check out, never a local pile. Or it is `release/<x.y.z>` at its origin, holding
+ *      nothing but main's commits and fixes picked from main (scripts/lib/release-branch.mjs);
  *   2. CI and the binary matrix passed on that commit (scripts/ci-gate.mjs; the
  *      workflow checks again, then builds the compiled files from the tag):
  *      every install updates itself on restart, so a release is cut from green;
@@ -19,7 +20,8 @@
  *      release commit is built from HEAD plus those two files only, and CI
  *      publishes from a clean checkout of the tag, never from this tree;
  *   4. CHANGELOG.md has an `## [Unreleased]` section with content: that becomes
- *      `## [x.y.z] - YYYY-MM-DD`, and a fresh empty Unreleased goes above it.
+ *      `## [x.y.z] - YYYY-MM-DD`, and a fresh empty Unreleased goes above it. With none,
+ *      `--notes <file>` gives the section.
  *
  * Then: commit `release: x.y.z` (HEAD's tree + the two files, through a private
  * index, so whatever else is staged stays staged and out of the commit), tag
@@ -35,12 +37,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { RELEASE_FILES, commitVerdict } from './ci-gate.mjs'
+import { onlyOnBranch, releaseBranchVersion } from './lib/release-branch.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')
 const noPush = args.includes('--no-push')
-const bump = args.find((a) => !a.startsWith('--'))
+const notesFile = args.includes('--notes') ? args[args.indexOf('--notes') + 1] : null
+const bump = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--notes')
 
 function fail(message) {
   process.stderr.write(`release: ${message}\n`)
@@ -69,16 +73,17 @@ export function nextVersion(current, word) {
 
 /**
  * Move the Unreleased section under a version heading and open a new, empty one.
- * The Unreleased body must have content: a release with nothing to say is a mistake.
+ * The Unreleased body must have content, or `notes` give it: a release with nothing to say is a mistake.
  */
-export function rollChangelog(text, version, date) {
+export function rollChangelog(text, version, date, notes = null) {
   const heading = /^## \[Unreleased\]\s*$/m
   const start = text.search(heading)
   if (start < 0) throw new Error('CHANGELOG.md has no "## [Unreleased]" section')
   const afterHeading = text.indexOf('\n', start) + 1
   const nextSection = text.slice(afterHeading).search(/^## \[/m)
   const bodyEnd = nextSection < 0 ? text.length : afterHeading + nextSection
-  const body = text.slice(afterHeading, bodyEnd)
+  const written = text.slice(afterHeading, bodyEnd)
+  const body = !written.trim() && notes?.trim() ? `\n${notes.trim()}\n\n` : written
   if (!body.replace(/\s/g, '')) throw new Error('CHANGELOG.md "## [Unreleased]" is empty: write what changed before releasing')
   if (new RegExp(`^## \\[${version.replace(/\./g, '\\.')}\\]`, 'm').test(text)) throw new Error(`CHANGELOG.md already has a ${version} section`)
   return `${text.slice(0, start)}## [Unreleased]\n\n## [${version}] - ${date}\n${body}${text.slice(bodyEnd)}`
@@ -99,9 +104,9 @@ export function setManifestVersion(text, version) {
 
 /**
  * Commit `files` (path -> new content) on top of HEAD without touching the shared
- * index or the worktree, and move main only if it is still where we started.
+ * index or the worktree, and move the branch only if it is still where we started.
  */
-function commitFiles(files, message, expectedHead) {
+function commitFiles(files, message, expectedHead, branch) {
   const indexDir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-release-'))
   const env = { ...process.env, GIT_INDEX_FILE: path.join(indexDir, 'index') }
   try {
@@ -114,9 +119,9 @@ function commitFiles(files, message, expectedHead) {
     const tree = git(['write-tree'], { env })
     const commit = git(['commit-tree', tree, '-p', expectedHead, '-m', message])
     try {
-      git(['update-ref', '-m', message, 'refs/heads/main', commit, expectedHead])
+      git(['update-ref', '-m', message, `refs/heads/${branch}`, commit, expectedHead])
     } catch {
-      throw new Error('main moved while the release was being made (another commit landed); run it again')
+      throw new Error(`${branch} moved while the release was being made (another commit landed); run it again`)
     }
     return commit
   } finally {
@@ -153,47 +158,54 @@ function main() {
   try { version = nextVersion(pkg.version, bump) } catch (e) { fail(e.message) }
 
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'])
-  if (branch !== 'main') fail(`on branch ${branch}; releases are cut from main`)
-  git(['fetch', '--quiet', 'origin', 'main'])
+  const own = releaseBranchVersion(branch)
+  if (branch !== 'main' && !own) fail(`on branch ${branch}; releases are cut from main or a release/<x.y.z> branch`)
+  if (own && own !== version) fail(`branch ${branch} is for ${own}, not ${version}`)
+  // Named in full: a clone of one branch fetches no other into origin/ by itself.
+  git(['fetch', '--quiet', 'origin', ...['main', ...(own ? [branch] : [])].map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`)])
   const head = git(['rev-parse', 'HEAD'])
-  const remote = git(['rev-parse', 'origin/main'])
-  if (head !== remote) fail(`main is not at origin/main (local ${head.slice(0, 8)}, origin ${remote.slice(0, 8)}); push or pull first`)
+  const remote = git(['rev-parse', `refs/remotes/origin/${branch}`])
+  if (head !== remote) fail(`${branch} is not at origin/${branch} (local ${head.slice(0, 8)}, origin ${remote.slice(0, 8)}); push or pull first`)
   if (git(['tag', '--list', `v${version}`]) || git(['ls-remote', '--tags', 'origin', `refs/tags/v${version}`])) fail(`tag v${version} already exists`)
   const edited = git(['status', '--porcelain', '--', ...RELEASE_FILES])
   if (edited) fail(`uncommitted edits to the release files:\n${edited}\nCommit or finish them first; other uncommitted work can stay.`)
+  if (own) {
+    const extra = onlyOnBranch(git, head, 'refs/remotes/origin/main')
+    if (extra.length) fail(`${branch} holds what main does not, so it is not released:\n${extra.map((sha) => `  ${git(['log', '-1', '--format=%h %s', sha])}`).join('\n')}\nA fix lands on main first and is picked unchanged.`)
+  }
   checkCi(head)
 
   const date = new Date().toISOString().slice(0, 10)
   const files = {}
   try {
-    files['CHANGELOG.md'] = rollChangelog(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), version, date)
+    files['CHANGELOG.md'] = rollChangelog(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), version, date, notesFile && fs.readFileSync(notesFile, 'utf8'))
     files['package.json'] = setManifestVersion(pkgText, version)
   } catch (e) { fail(e.message) }
 
   process.stdout.write(`release: ${pkg.version} -> ${version} (${date})${dryRun ? ' [dry run]' : ''}\n`)
   if (dryRun) {
     process.stdout.write(`  would commit "release: ${version}" on ${head.slice(0, 8)}: ${RELEASE_FILES.join(', ')}\n`)
-    process.stdout.write(`  would tag v${version}${noPush ? '' : ` and push main + v${version}`}\n`)
+    process.stdout.write(`  would tag v${version}${noPush ? '' : ` and push ${branch} + v${version}`}\n`)
     process.stdout.write('release: dry run; nothing was written, committed, tagged or pushed.\n')
     return
   }
 
   let commit
-  try { commit = commitFiles(files, `release: ${version}`, head) } catch (e) { fail(e.message) }
-  // main now points at the release commit; bring the two files (and only them)
+  try { commit = commitFiles(files, `release: ${version}`, head, branch) } catch (e) { fail(e.message) }
+  // The branch now points at the release commit; bring the two files (and only them)
   // in the worktree and the shared index up to it.
   for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(root, file), content)
   git(['reset', '--quiet', '--', ...RELEASE_FILES])
   git(['tag', '-a', `v${version}`, '-m', `Open Walnut ${version}`, commit])
   process.stdout.write(`release: committed ${commit.slice(0, 8)} "release: ${version}" and tagged v${version}\n`)
   if (noPush) {
-    process.stdout.write(`release: push with: git push --atomic origin main v${version}\n`)
+    process.stdout.write(`release: push with: git push --atomic origin ${branch} v${version}\n`)
     return
   }
   try {
-    execFileSync('git', ['push', '--atomic', 'origin', 'main', `v${version}`], { cwd: root, stdio: 'inherit' })
+    execFileSync('git', ['push', '--atomic', 'origin', branch, `v${version}`], { cwd: root, stdio: 'inherit' })
   } catch {
-    fail(`the push failed; the release commit and tag v${version} are local. Push them with: git push --atomic origin main v${version}`)
+    fail(`the push failed; the release commit and tag v${version} are local. Push them with: git push --atomic origin ${branch} v${version}`)
   }
   process.stdout.write(`release: pushed v${version}; GitHub Actions publishes it to npm (see the Release workflow run).\n`)
 }

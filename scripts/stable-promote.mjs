@@ -28,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { commitVerdict, gh } from './ci-gate.mjs'
+import { onlyOnBranch } from './lib/release-branch.mjs'
 import { releaseInFlight, releaseInFlightNow } from './lib/release-in-flight.mjs'
 import { launcherManifest } from './npm-packages.mjs'
 import { nextVersion, setManifestVersion } from './release.mjs'
@@ -208,6 +209,14 @@ export function allowedScripts(pkg) {
   return [pkg.name, ...Object.entries(pkg.allowScripts ?? {}).filter(([, v]) => v === true).map(([k]) => k)]
 }
 
+/**
+ * Whether `candidate` goes on after a stable cut on a release branch: every commit of that stable
+ * is in it, itself or as the same patch. An older nightly lacks main's own commits before the branch.
+ */
+export function carriesRelease(git, stable, candidate) {
+  try { return onlyOnBranch(git, stable, candidate).length === 0 } catch { return false }
+}
+
 function git(root, args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20 }).trim()
 }
@@ -237,8 +246,10 @@ async function main() {
       minGapHours: arg('min-gap-hours') !== undefined ? Number(arg('min-gap-hours')) : MIN_GAP_HOURS,
       holdUntil: process.env.STABLE_HOLD_UNTIL?.trim() || null,
       lastStableSha,
-      isAncestor: (a, b) => { try { git(root, ['merge-base', '--is-ancestor', a, b]); return true } catch { return false } },
-      commitsSince: (a, b) => git(root, ['log', '--no-merges', '--format=%s%x1f%b%x1e', `${a}..${b}`])
+      // Or the last stable came from a release branch, and all it holds is in the candidate as well.
+      isAncestor: (a, b) => { try { git(root, ['merge-base', '--is-ancestor', a, b]); return true } catch { return carriesRelease((args) => git(root, args), a, b) } },
+      // A fix the last stable took from main is the same patch there: not news again.
+      commitsSince: (a, b) => git(root, ['log', '--no-merges', '--cherry-pick', '--right-only', '--format=%s%x1f%b%x1e', `${a}...${b}`])
         .split('\x1e').map((r) => r.trim()).filter(Boolean)
         .map((r) => { const [subject, body = ''] = r.split('\x1f'); return { subject, body } }),
       changelogAt: (sha) => git(root, ['show', `${sha}:CHANGELOG.md`]),
