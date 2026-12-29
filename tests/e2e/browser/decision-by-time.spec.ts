@@ -128,3 +128,40 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   // The first sentence of a decision goes from the card's line into its words as a reply comes: the same room to a pixel.
   expect(drift.filter((px) => Math.abs(px) > 1), 'nothing he looks at moves').toEqual([])
 })
+
+// 2026-12-29: the last row of the Request stood over all choices but the first, as if there were no other.
+for (const l of LOOKS) test(`no row lies over a choice of a decision that waits, wherever he has scrolled to, ${nameOf(l)}`, async ({ page, request }) => {
+  const lead = leads.get(nameOf(l))!
+  const id = await nodeOpens(request, lead.task, { title: `Old pots ${nameOf(l)}`, state: 'needs', user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes', text: 'About eighty old pots stand behind the shed since spring, thirty of them broken.', options: ['All of them', 'Only the broken ones', 'None of them'].map((label) => ({ label })) })
+  const pane = await openPane(page, l, lead), card = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
+  const last = card.getByTestId('org-answer-option').last()
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeVisible()
+  await shot(page, card, `choices-${nameOf(l)}`)
+  const over = () => card.evaluate(async (el) => {
+    // Room above and below the card: its choices come up from under the list's lower edge, where the row would stand over them.
+    const pads = [0, 1].map(() => Object.assign(document.createElement('div'), { style: 'height: 1600px; flex: none' }))
+    el.before(pads[0]!); el.after(pads[1]!)
+    let list = el.parentElement!
+    while (list.scrollHeight <= list.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement!
+    const found = new Set<string>()
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    const at = () => el.querySelector('[data-testid="org-answer-option"]')!.getBoundingClientRect().top - list.getBoundingClientRect().bottom
+    // The browser puts the list back by the room it was given above, a frame later: only then is it scrolled.
+    await frame(); await frame()
+    list.scrollTop += at()
+    await frame(); await frame()
+    if (Math.abs(at()) > 2) throw new Error(`the first choice stands ${at()} px from the list's lower edge`)
+    for (let i = 0; i < 60; i++) {
+      list.scrollTop += 6
+      await frame()
+      for (const o of el.querySelectorAll('[data-testid="org-answer-option"]')) {
+        const r = o.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        if (hit?.closest('.org-thread-entry-meta')) found.add(o.textContent!)
+      }
+    }
+    pads.forEach((p) => p.remove())
+    return [...found]
+  })
+  expect(await over(), 'choices under the last row of their Request').toEqual([])
+})
