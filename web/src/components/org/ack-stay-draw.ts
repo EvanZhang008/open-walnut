@@ -12,7 +12,7 @@ import { keepEqual } from '@/utils/keep-equal';
 import { asAsked, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
 import { REPLIED_WORD } from './stay-words';
-import { leftOnPress } from './thread-pressed';
+import { cameForHim, leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
 import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
@@ -100,7 +100,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // One kept in its place by his words is his again only with something new for him on it: listed
     // before the server filed his words (a send held while a host is away) is no news.
     // His choice greyed it: his own words filed since are no news, only something newer for him (stayChose).
-    const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base;
+    const changed = s.said ? newerForHim(row, s.row, s.base) : readBase(row) !== s.base || cameForHim(row, s.row, s.base);
     // Listed again after his choice was filed is no reopen: his words did it (news only by `changed`, above).
     const back = s.kept ? listed.has(id) && changed : !s.said && s.filed && listed.has(id);
     // His answer closed it and his words, filed a moment later, open it again (a letter he wrote back on): his doing, no news.

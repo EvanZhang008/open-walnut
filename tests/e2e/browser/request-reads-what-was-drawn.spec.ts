@@ -2,7 +2,7 @@
  * His Reply, or his press on an option, reads what the card before him had drawn and nothing that came after it (2026-12-29: an
  * update that came between the drawing and his press was marked read, unseen; so was one he had put aside until later). Three
  * messages stand in his Request: one he has read nothing of, one put aside, and the question. One more comes after the card was
- * drawn: as he types and behind the card's "1 new" as he presses. The first folds to Acknowledged, the late one says
+ * drawn: as he types, behind the card's "1 new" as he presses, and before his page was told of it as he presses. The first folds to Acknowledged, the late one says
  * Needs you with its key, the one put aside stays so, and the same after a reload. The lighter card, made-up garden words.
  */
 import { expect, test, type Page } from '@playwright/test'
@@ -42,18 +42,22 @@ test.beforeAll(async ({ request: api }) => {
   lead = (await send<{ task: { id: string } }>(api, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)
   sid = await firstTurnOver(api, walnutHome, lead)
-  await expect.poll(async () => { if ((await threadsOf(api, lead)).some((t) => t.id === idOf(1))) return true; writeLeadThreads(walnutHome, lead, [threadOf(1), threadOf(2)] as never); return false }, { timeout: 60_000, intervals: [500] }).toBe(true)
+  await expect.poll(async () => { if ((await threadsOf(api, lead)).some((t) => t.id === idOf(1))) return true; writeLeadThreads(walnutHome, lead, [threadOf(1), threadOf(2), threadOf(3)] as never); return false }, { timeout: 60_000, intervals: [500] }).toBe(true)
   await send(api, 'patch', `/api/tasks/${lead}`, { threads_only: true })
 })
 test.afterAll(async ({ request: api }) => { for (const x of [...made].reverse()) await removeTask(api, x).catch(() => {}); await release?.(api) })
 
-for (const [k, act] of [[1, 'reply'], [2, 'press']] as const) test(`${act}: what his card had drawn is read, the late one asks him, the one put aside stays aside`, async ({ page }) => {
+for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold']] as const) test(`${act}: what his card had drawn is read, the late one asks him, the one put aside stays aside`, async ({ page }) => {
   const card = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).locator(`[data-testid="org-thread"][data-thread-id="${idOf(k)}"]:not([data-copy])`).first()
   const says = (words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
   const keyOf = (words: string) => says(words).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
   const news = card.getByTestId('thread-light-news')
   const shot = async (p: Page, name: string) => { if (process.env.MY_OUT) { await p.mouse.move(2, 2); await card.screenshot({ path: `${process.env.MY_OUT}/${act}-${name}.png` }) } }
   const stored = async () => Object.fromEntries((await threadsOf(page.request, lead)).filter((t) => t.id === idOf(k)).flatMap((t) => (t as unknown as Stored).messages.flatMap((m) => (m.replies ?? []).map((r) => [r.text, r.acted?.how ?? (r.snoozed ? 'aside' : 'unread')]))))
+  // While `held`, his page is told nothing new: each read of the threads waits.
+  let held = false, tell = () => {}
+  const told = new Promise<void>((go) => { tell = go })
+  await page.route(/\/api\/v1\/tasks\/[^/]+\/threads(\?.*)?$/, async (route) => { if (held && route.request().method() === 'GET') await told; await route.continue() })
   await page.setViewportSize({ width: 1510, height: 1200 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, FLAGS)
@@ -72,6 +76,16 @@ for (const [k, act] of [[1, 'reply'], [2, 'press']] as const) test(`${act}: what
     await expect(news, 'it came as he typed').toHaveText('1 new', { timeout: 30_000 })
     await shot(page, '1-late-came')
     await page.keyboard.press('Enter')
+  } else if (act === 'press-untold') {
+    held = true
+    await nodeSays(page.request, lead, idOf(k), { reply: LATE })
+    await expect.poll(async () => (await stored())[LATE], { timeout: 60_000 }).toBe('unread')
+    await expect(news, 'his page is not told yet').toHaveCount(0)
+    await card.getByRole('button', { name: 'Cedar', exact: true }).first().click()
+    await expect.poll(async () => (await stored())[SEEN], { timeout: 60_000 }).toBe('reply')
+    await shot(page, '1-pressed')
+    held = false
+    tell()
   } else {
     await nodeSays(page.request, lead, idOf(k), { reply: LATE })
     await expect(news, 'it waits behind its key').toHaveText('1 new', { timeout: 30_000 })

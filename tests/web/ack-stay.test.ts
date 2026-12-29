@@ -7,7 +7,7 @@
  * the card's last box greys the card whole, one grey. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, refusePress, stayAcked, stayBoxes } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, NO_STAYS, boxGreyed, cardGreyed, refusePress, stayAcked, stayBoxes, stayChose } from '../../web/src/components/org/ack-stay'
 import { drawStays, dropStay, releaseBoxes, releaseIds, settleStays, stayedIn } from '../../web/src/components/org/ack-stay-draw'
 import { COVER_OPACITY, OUT_MS, REDUCED_FADE_MS, closePlan, glideMs } from '../../web/src/components/org/close-motion'
 import { listedForHim } from '../../src/core/org/thread-view'
@@ -255,5 +255,35 @@ describe('a box he acknowledges while its card stays', () => {
     const m = stayBoxes(NO_STAYS, TWO, ['tm-plot0000001'], T0)
     const own = { ...TWO, messages: TWO.messages.map((x, i) => (i === 0 ? { ...x, answer: { text: 'It is up and flowering.', at: iso(2) } } : x)) } as unknown as OrgThread
     expect(settleStays(m, [own], listed([own]))).toBe(NO_STAYS)
+  })
+})
+
+describe('an update beside his decision that reached the page after his press', () => {
+  // It moves none of the thread's own times: only its message says it came.
+  type Reply = Record<string, unknown>
+  const reply = (n: number, min: number, more: Reply = {}): Reply => ({ id: `rp-fence00000${n}`, name: `A${n}`, kind: 'update', from: 'summary', placed: true, text: `Post ${n} stands.`, at: iso(min), filedAt: iso(min), ...more })
+  const asks = { kind: 'ask', from: 'ask', ask: 'Oak or pine?', askId: 'ask-fence01', options: ['Oak', 'Pine'] }, read = { acted: { how: 'reply', at: iso(1), by: 'human' } }
+  const fence = (replies: Reply[], more: object = {}) => ({
+    id: 'th-fence0000001', title: 'garden fence', state: 'needs', ask: 'Oak or pine?', askId: 'ask-fence01', needsAt: iso(-3), createdAt: iso(-30), updatedAt: iso(-3), options: [{ id: 'o0', label: 'Oak' }, { id: 'o1', label: 'Pine' }],
+    messages: [{ id: 'tm-fence000001', at: iso(-20), text: 'Is it up?', via: 'chat', req: 1, round: 'A', replies }], ...more,
+  }) as unknown as OrgThread
+  const DREW = fence([reply(1, -10), reply(2, -3, asks)]), SAID = { state: 'working', ask: undefined, needsAt: undefined, updatedAt: iso(1) }
+  const pressed = () => stayChose(NO_STAYS, DREW, T0, 'Chose Pine', false)
+  it('his press as the server has it leaves the card greyed whole', () => {
+    const now = fence([reply(1, -10, read), reply(2, -3, { ...asks, ...read })], SAID)
+    expect(cardGreyed(settleStays(pressed(), [now], listed([now]), true), DREW.id)).toBe(true)
+  })
+  it('and with the late one on it the card is live again in its place, at once', () => {
+    const now = fence([reply(1, -10, read), reply(2, -3, { ...asks, ...read }), reply(3, -1)], SAID)
+    const m = settleStays(pressed(), [now], listed([now]), true)
+    expect(cardGreyed(m, DREW.id)).toBe(false)
+    expect(m.stays.get(DREW.id), 'its place is held').toMatchObject({ place: true, news: true })
+    expect(JSON.stringify(drawStays([now], m))).toContain('Post 3 stands.')
+  })
+  it('one that he put aside, or read already, is no news', () => {
+    for (const more of [{ snoozed: { until: new Date(Date.now() + 3600_000).toISOString(), at: iso(0), by: 'human' } }, { acted: { how: 'ack', at: iso(0), by: 'human' } }]) {
+      const now = fence([reply(1, -10, read), reply(2, -3, { ...asks, ...read }), reply(3, -1, more)], SAID)
+      expect(cardGreyed(settleStays(pressed(), [now], listed([now]), true), DREW.id)).toBe(true)
+    }
   })
 })

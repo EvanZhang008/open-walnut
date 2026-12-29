@@ -85,6 +85,18 @@ export function boxesReadWith(t: OrgThread, drewTo?: string, at: string = new Da
   return left ? [...unread(t)].filter((id) => id !== DECISION_KEY && !left.has(id)) : [];
 }
 
+/**
+ * A message of `now` waits for him to read that `was` did not hold and that was filed after `since` (the thread's own times as he
+ * pressed): news for him, though those times say none. An update beside a decision that waits moves none of them, so one that
+ * reached the page after his press stood nowhere on the greyed card until its stay ended, minutes later (2026-12-29). By the one
+ * status list, as the server counts it; a question put to him moves the thread's own times. Pure.
+ */
+export function cameForHim(now: OrgThread, was: OrgThread, since: string): boolean {
+  const nodes = (t: OrgThread) => statusItemsOf(t as unknown as Status5Thread).flatMap(({ item, reply: q }) => (item.author === 'node' && q && q.r.kind !== 'ask' ? [{ item, at: q.r.filedAt ?? q.r.at, key: q.r.id ?? `${q.r.name} ${q.r.at}` }] : []));
+  const had = new Set(nodes(was).map((x) => x.key));
+  return nodes(now).some((x) => x.at > since && !had.has(x.key) && messageStatus(x.item, Date.now()) === 'read');
+}
+
 /** The answers of `t` his answer to its decision reads, each by its own name with its time: where a later one in the same box is still his, the ones he had before him go alone. Pure. */
 export function answersReadWith(t: OrgThread, drewTo?: string, at: string = new Date().toISOString()): Array<{ id: string; at: string }> {
   const unread = (x: OrgThread) => new Map(statusItemsOf(x as unknown as Status5Thread).flatMap(({ item, reply: q }) => (item.author === 'node' && item.kind !== 'ask' && !item.acted && q?.req !== undefined ? [[replyBox({ req: q.req, ...(q.node ? { node: q.node } : {}), name: q.r.name }), q.r.at] as const] : [])));

@@ -53,7 +53,7 @@ import type { AckSeen, LeaveHow } from './thread-left';
 import { REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 import { pressSaid } from './option-words';
-import { leftOnPress, type Press } from './thread-pressed';
+import { cameForHim, leftOnPress, type Press } from './thread-pressed';
 import { asksHim, gaveSince, type Gave } from './kept-question';
 import { boxesOver } from './stay-reply-names';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
@@ -417,7 +417,7 @@ export function newerForHim(row: OrgThread, was: OrgThread, base: string): boole
   const now = withAskTimeOf(withSummaryOf(row, was), was);
   const had = new Set(was.messages.map((x) => x.id));
   const own = now.messages.some((x) => !had.has(x.id) && !x.answer);
-  return readBase(own ? { ...now, messages: now.messages.filter((x) => had.has(x.id) || !!x.answer) } : now) > base;
+  return readBase(own ? { ...now, messages: now.messages.filter((x) => had.has(x.id) || !!x.answer) } : now) > base || cameForHim(row, was, base);
 }
 
 /**
