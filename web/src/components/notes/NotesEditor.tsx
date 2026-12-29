@@ -415,7 +415,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
         // ProseMirror's own key fallback preventDefaults every Escape it sees, so a sheet
         // around the editor (the Files full screen) read it as taken and stayed open. The
         // editor binds nothing to Escape: let it go on untouched, as CodeMirror does.
-        keydown: (_view, event) => { typedInRef.current = true; return event.key === 'Escape' && !event.isComposing; },
+        keydown: (_view, event) => event.key === 'Escape' && !event.isComposing,
         beforeinput: () => { typedInRef.current = true; return false; },
         ...(noDragEdits ? {
           // No text leaves the doc by a drag: the press makes a new selection instead.
@@ -495,6 +495,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       },
       // ArrowUp/Down fix + per-line Tab indent
       handleKeyDown: (_view, event) => {
+        typedInRef.current = true; // before any key's own handler
         // Fix ArrowUp skipping nested children of previous sibling.
         // Browser jumps from item 4 to item 1, skipping nested items 2-3.
         if (event.key === 'ArrowUp' && editorRef.current) {
