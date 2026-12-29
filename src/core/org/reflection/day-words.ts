@@ -78,11 +78,11 @@ export function askingOf(task: Task, cards: readonly ThreadWords[]): Asking[] {
   const onCards = cards.flatMap((t) => (t.asking ?? []).map((a): Asking => ({ ...base, card: t.id, ...(a.at ? { at: a.at } : {}), ask: plainAsk(a.ask), key: a.id ?? `${t.id} ${a.ask}` })));
   const us = task.user_status;
   // A lead's own question never makes it Needs you: it is folded into its chat (user-status.ts asOrgNode).
-  const ask = us?.state === 'needs' ? us.ask : us?.chatAsk;
+  const needs = us?.state === 'needs', ask = needs ? us.ask : us?.chatAsk;
   if (task.phase === 'COMPLETE' || !us || !ask || us.sameAsk || (us.source === 'thread' && onCards.length)) return onCards;
   const id = us.source === 'prompt' ? us.actions?.find((a) => a.kind === 'question' || a.kind === 'permission')?.id : us.decision?.id ?? task.status_report?.ask_id;
   // What a close left him beside the question is part of what it asks (action-needed.ts wholeAskOf).
-  return [...onCards, { ...base, ...(us.at ? { at: us.at } : {}), ask: plainAsk(us.state === 'needs' ? wholeAskOf(us) : ask), key: id ?? `${task.id} ${ask}` }];
+  return [...onCards, { ...base, ...(us.at ? { at: us.at } : {}), ask: plainAsk(needs ? wholeAskOf(us) : ask), key: id ?? `${task.id} ${ask}` }];
 }
 /** Each question once: a lead's card may hold its task's, and the card is what he sees. Pure. */
 export const askedOnce = (all: readonly Asking[]): Asking[] => {
