@@ -21,6 +21,8 @@ export const WS_RPC_TABLE: Readonly<Record<string, RpcRow>> = {
   'auth': { kind: 'read', away: 'read' },
   'set-interest': { kind: 'read', away: 'read' },
   'browser:logs': { kind: 'read', away: 'read' },
+  // A web window says of itself whether it is hidden and how far behind the served build it is: kept on its own socket's record, nothing stored.
+  'window-state': { kind: 'read', away: 'read' },
   // Reads of a session (its stream, queue and team), from this replica.
   'session:stream-subscribe': { kind: 'read', away: 'read' },
   'session:get-queue': { kind: 'read', away: 'read' },
