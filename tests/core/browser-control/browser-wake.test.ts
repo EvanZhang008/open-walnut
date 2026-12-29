@@ -1,7 +1,7 @@
 /**
  * Walnut opens the person's browser itself when its extension went quiet with agents on
- * (src/core/browser-control/browser-wake.ts). 2026-11-21, the user, after an agent stopped and
- * asked him to open Chrome: "别他妈老问我". Pain pn-69edef74.
+ * (src/core/browser-control/browser-wake.ts). On 2026-11-21 an agent stopped and asked the person
+ * to open Chrome; it must not ask for that. Pain pn-69edef74.
  */
 import fs from 'node:fs'
 import os from 'node:os'

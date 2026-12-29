@@ -2,10 +2,10 @@
  * A note Walnut writes for the model alone (lib/hidden-from-chat.ts: the turn-end reply-language
  * rewrite's Stop hook reason) is in no chat: not the web chat or the Mac app (the server's parse,
  * core/history-parse.ts), not the phone (the projection built from that parse, and a replica's JSONL
- * reader, core/sessions/transcript-from-jsonl.ts through cliAddedOf). 2026-11-30, Walnut VP for the
- * user: "不在他的聊天里留任何一行". 2026-12-05, the user: an experiment he turns on (chat_hidden_parts)
- * shows every hidden thing, this note too: the parse keeps it as a raw field (`asides`) that only
- * the raw read serves, so every default read, and the phone, still hold no line of it.
+ * reader, core/sessions/transcript-from-jsonl.ts through cliAddedOf). The experiment
+ * chat_hidden_parts, when turned on, shows every hidden thing, this note too: the parse keeps it as
+ * a raw field (`asides`) that only the raw read serves, so every default read, and the phone, still
+ * hold no line of it.
  *
  * Class guard: every source file that reads the CLI's injected-line flags (`isMeta`) is listed here
  * as a chat reader that drops the mark, or as no chat reader with why; a new one fails until it is.

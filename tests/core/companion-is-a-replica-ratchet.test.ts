@@ -1,8 +1,7 @@
 /**
  * The cloud companion is a replica with capabilities, nothing more (AGENTS.md, "The cloud
- * companion is a replica with capabilities"; 2026-11-11, the user: "the cloud companion has
- * nothing special, it is just a replica server plus a public capability ... it cannot go wrong
- * next time").
+ * companion is a replica with capabilities"): a replica server plus a public capability, with no
+ * special cases of its own, so that code written for any replica also holds for it.
  *
  * A feature asks what it means: isFollower() / role() / leaderAnswers() (src/core/server-role.ts)
  * or hasCapability() / bootPolicy() (src/core/capabilities.ts, src/core/boot-policy.ts), never

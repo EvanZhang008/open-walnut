@@ -1,8 +1,7 @@
 /**
- * The session that asked hears the answer (src/core/approvals/tell-asker.ts; 2026-11-07, the
- * user: "I approved the approval request but the source session didn't get notified, it should
- * get notified"). His case: a session asked with the approval_request op, ended its turn, and
- * nothing told it when he tapped Approve 76 minutes later. Every way a decision is made (Approve
+ * The session that asked hears the answer (src/core/approvals/tell-asker.ts). The bug of
+ * 2026-11-07: a session asked with the approval_request op, ended its turn, and
+ * nothing told it when Approve was tapped 76 minutes later. Every way a decision is made (Approve
  * or Deny in the web notice, the Mac app or the phone, the clock running out) tells the
  * asking session once, unless a waiting `walnut approve` read the decision itself; a withdrawal
  * tells no one. The ratchet at the end fails on a new place in the store that ends an approval

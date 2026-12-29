@@ -1,8 +1,8 @@
 /**
  * The `brief` message hint (hint-registry.ts, sessions/brief-hint.ts): Main and every lead are
- * reminded to keep their Brief current themselves (2026-10-31, the user: "每三轮提示他一下 ... 这就是
- * 一个 file"). Every 3 messages, at start and after a compaction, and when its team moved since it
- * was written; a node that keeps no Brief hears to write one; a worker never hears it.
+ * reminded to keep their Brief current themselves. Every 3 messages, at start and after a
+ * compaction, and when its team moved since it was written; a node that keeps no Brief hears to
+ * write one; a worker never hears it.
  */
 import { describe, expect, it } from 'vitest'
 import type { SessionHintState, Task } from '../../../src/core/types.js'

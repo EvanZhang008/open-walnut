@@ -1,8 +1,8 @@
 /**
  * Walnut closes the tabs a task opened once the task no longer uses them
- * (src/web/routes/browser-tab-tidy.ts). 2026-11-08, the user: "the app shows only 2 open, but in
- * browser so many open and keep there, please be consistent also clean up after used, unless wait
- * for human".
+ * (src/web/routes/browser-tab-tidy.ts). Until 2026-11-08 the app showed only 2 tabs open while
+ * many more stayed open in the browser. The two must agree, and a tab is closed after use unless
+ * it waits for a person.
  *
  * Guard: after a pass, every tab still held is a live task's, or one that waits for the person
  * (Take over, an open sign-in ask, a task whose status reads Needs you). A tab of a finished task never stays.

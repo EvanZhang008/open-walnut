@@ -1,8 +1,8 @@
 /**
  * A passkey request in a tab an agent holds waits for the person (packages/browser-extension/src/
- * agent-passkey-page.ts, agent-passkey.ts, agent-takeover.ts pagePasskey). 2026-12-03, the user,
- * after a task told him to press Touch ID while the page sat in the agent's window behind his:
- * "I didn't get any prompt to do touch id". The browser puts a passkey prompt on the tab that
+ * agent-passkey-page.ts, agent-takeover.ts pagePasskey, agent-passkey.ts). On 2026-12-03 a task
+ * told the person to press Touch ID while the page sat in the agent's window behind theirs, and
+ * no Touch ID prompt showed in front of them. The browser puts a passkey prompt on the tab that
  * asked; in a tab behind the person's window nothing shows in front of them.
  * Guards:
  *   - the page's passkey request asks the extension first, is held when told so, and goes to the

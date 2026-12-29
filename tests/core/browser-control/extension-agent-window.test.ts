@@ -189,10 +189,11 @@ describe('the agent window', () => {
     expect(offenders).toEqual([])
   })
 
-  // 2026-11-08, the user: "why the browser keep stealing my focus?". Every call in the extension that
-  // can bring a window forward, focus one, or open one (a new window takes focus by default) is
-  // listed here with why it may: each runs for the person's own click or key, or opens the agent's
-  // window unfocused. A new one fails until it is placed here, with its reason.
+  // The browser must not take focus from what the person is doing (seen going wrong 2026-11-08).
+  // Every call in the extension that can bring a window forward, focus one, or open one (a new
+  // window takes focus by default) is listed here with why it may: each runs for the person's own
+  // click or key, or opens the agent's window unfocused. A new one fails until it is placed here,
+  // with its reason.
   it('every call that can raise, focus or open a window is the person\'s own, or keeps the agent window unfocused', () => {
     const dir = path.resolve(__dirname, '../../../packages/browser-extension/src')
     const allowed = new Map<string, string>([

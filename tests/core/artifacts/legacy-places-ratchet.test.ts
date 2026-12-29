@@ -1,6 +1,6 @@
 /**
- * Ratchet: nothing writes the places Walnut's artifacts folder replaced (2026-11-20, the user: "only
- * use now location please, migrate all"). Skills, memory folders and each node's MEMORY.md live only
+ * Ratchet: nothing writes the places Walnut's artifacts folder replaced (2026-11-20: everything
+ * moved to the new location, with no old place kept in use). Skills, memory folders and each node's MEMORY.md live only
  * in `WALNUT_HOME/artifacts/` (src/core/artifacts/). The old places are:
  *   - `WALNUT_HOME/agent-skills/<key>.json` and `WALNUT_HOME/agent-memory/<key>/`
  *   - a task row's `agent_memory` field

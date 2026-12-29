@@ -1,7 +1,7 @@
 /**
- * The Browser replay's store (src/core/browser-control/replay-store.ts). 2026-11-14, the user:
- * "can we make sure the browser action screenshot or video is saved for 7 days (configurable), and
- * can be played back".
+ * The Browser replay's store (src/core/browser-control/replay-store.ts). The pictures of each
+ * browser step are kept for a configurable number of days (7 by default) so that they can be
+ * replayed.
  *
  *   - only a step Walnut sent is kept: a one-use token, for its browser, for a tab still the task's;
  *   - what a step did is in words, never the typed text;

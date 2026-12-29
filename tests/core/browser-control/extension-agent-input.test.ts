@@ -535,7 +535,7 @@ describe('steps that delete wait for the person', () => {
     expect(ok.dialog).toBe('accepted')
     expect(fake.log.find((l) => l[0] === 'Page.handleJavaScriptDialog')?.[1]).toEqual({ accept: true })
 
-    // Deleting is the agent's to decide (2026-11-17, the user: "Only ask me for payment, that is it").
+    // Deleting is the agent's to decide: only a payment needs the person's yes.
     dialogs.foldDialogEvent(7, 'Page.javascriptDialogOpening', { type: 'confirm', message: 'Delete this project? This cannot be undone.' })
     expect((await act('dialog', { accept: true })).dialog).toBe('accepted')
     dialogs.foldDialogEvent(7, 'Page.javascriptDialogOpening', { type: 'confirm', message: 'Place your order?' })

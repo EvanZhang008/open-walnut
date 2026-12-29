@@ -1,6 +1,6 @@
 /**
  * Every human action is an agent action too (AGENTS.md, "Every human action is an agent action
- * too"; 2026-10-27, the user: "all human action can be done by agent also"). A route or op that
+ * too"). A route or op that
  * refuses a session caller for being one is a door only a person has. The refusals left are the
  * team charter's approval rules (outward sends, spending, credentials, permissions, deleting cloud
  * resources or data) and two brakes, each listed here with its reason.

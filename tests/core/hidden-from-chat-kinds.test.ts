@@ -3,8 +3,8 @@
  * kind of hidden note that takes a reply out of the chat (lib/hidden-from-chat.ts SENT_BACK_WORDS) is
  * named on the history row (`sentBackFor`) and has its own words on the fold.
  *
- * 2026-12-16, the user asked "what is this" about a reply the readback check held: its draft was in
- * Chinese, and the fold said "not in your language", the only kind the chat knew. Class guard: a new
+ * On 2026-12-16 the fold of a reply the readback check held, whose draft was in
+ * Chinese, said "not in your language", the only kind the chat knew. Class guard: a new
  * SENT_BACK_FOR_ words constant anywhere in src fails until it is a kind of SENT_BACK_WORDS, and a new
  * kind fails the web build until its fold has words (a Record over the kinds).
  */

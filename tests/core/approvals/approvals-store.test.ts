@@ -1,7 +1,7 @@
 /**
  * Approvals (src/core/approvals/): an approval binds to its digest, is answered once with a tap from
- * any device the person is signed in on, read once by its asker, and expires (2026-11-21, the user:
- * no signing key; a signed-in device approves). A single-use one is spent once, by its own session,
+ * any device the person is signed in on, read once by its asker, and expires (since 2026-11-21 a
+ * signed-in device approves, with no signing key). A single-use one is spent once, by its own session,
  * before its deadline. A record an older Walnut wrote (Face ID, pinned keys, a vault guard) is
  * answered the same way, and its asks about device keys are withdrawn at boot.
  */

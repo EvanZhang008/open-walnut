@@ -23,8 +23,8 @@ describe('the answered-there rule', () => {
     expect(TELL_AND_ASK_RULE).toMatch(/drop the ask/)
     // Consent: agreeing to one thing never covers a step that touches others or cannot be undone.
     expect(TELL_AND_ASK_RULE).toMatch(/needs their own yes for that step, every time/)
-    // A rule he states is his yes ahead, in its words (2026-12-24: he said "once approved, merge", and a lead
-    // asked him again for each later change). One yes still covers one thing; money, people and deletes only when
+    // A rule the user states is their yes ahead, in its words (2026-12-24: despite a standing rule to merge after approval,
+    // a lead asked again for each later change). One yes still covers one thing; money, people and deletes only when
     // the rule names them (a first wording merged a change that handed out payment cards, unasked); and the rule
     // goes in the note: after a compaction the note is the only place it lives.
     expect(TELL_AND_ASK_RULE).toMatch(/A yes covers one thing; a rule they state is their yes ahead in its words \(money, people, deletes only if named\): keep it in your note\./)
@@ -45,7 +45,7 @@ describe('the answered-there rule', () => {
   })
 })
 
-describe('what the user reads is short (2026-11-20: "no one wants to read this much ... use pictures and GIFs")', () => {
+describe('what the user reads is short and uses pictures and GIFs', () => {
   it('the charter says it', () => {
     expect(TEAM_CHARTER).toMatch(/What the user reads is short: .* the answer first, a few lines, a picture, table or GIF over a block of text, long detail in a file by its path/)
   })

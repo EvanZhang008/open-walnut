@@ -1,7 +1,7 @@
 /**
- * Approvals have no device keys and no signatures, and Approve is never a dead button (2026-11-21,
- * the user, on a grey Approve on the phone: "为什么要签名钥匙？... 只要我这个手机连到了这里面，或者其他的
- * device ... 就可以签呢"). The one rule is who answers: a person, on any device they are signed in on
+ * Approvals have no device keys and no signatures, and Approve is never a dead button (until
+ * 2026-11-21 Approve could be grey on a signed-in phone because it needed a signing key). The one
+ * rule is who answers: a person, on any device they are signed in on
  * (routes/person-caller.ts); each answer is bound to the request's digest, used once and recorded.
  *
  * The class of the bug: an Approve a signed-in device could not press (a key that phone did not hold,

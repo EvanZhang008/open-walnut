@@ -1,6 +1,6 @@
 /**
- * The actions that let the old private relay retire (2026-11-07, the user: "we actually now fully
- * migrate to this new extension"), on the shell and op side: `network`, `network-body`,
+ * The actions that let the old private relay retire (2026-11-07: the new extension replaces it
+ * completely), on the shell and op side: `network`, `network-body`,
  * `network-request-body`, `console`, `resize`, `upload --selector` and `open --record` become the
  * browser op's arguments (core/browser-control/browser-cli.ts), the route keeps only their own
  * keys, cut to size (act-args.ts), the shell prints them (one request or message a line, a body

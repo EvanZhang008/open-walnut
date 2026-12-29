@@ -1,7 +1,7 @@
 /**
  * The extension's half of the Browser replay (packages/browser-extension/src/agent-replay.ts),
- * against a fake browser. 2026-11-14, the user: "can we make sure the browser action screenshot or
- * video is saved for 7 days (configurable), and can be played back".
+ * against a fake browser. The pictures of the browser's actions are kept for 7 days (configurable)
+ * and can be played back.
  *
  *   - after a step, the tab in front of its window is pictured once and posted with the step's
  *     token, what the step did and the page's address and title;

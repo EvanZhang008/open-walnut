@@ -1,6 +1,6 @@
 /**
  * Real input by default (packages/browser-extension/src/agent-trusted.ts trustedByDefault,
- * 2026-11-09, the user: "we need make it fully capable using debug"): an agent's click, type,
+ * since 2026-11-09, so the agent has the debugger's full input abilities): an agent's click, type,
  * press and hover in its own tab in Walnut's agent window go through the debugger without
  * `trusted`, against a fake browser (the page's answers and the debugger are faked, the rest is the
  * real command code). Guards:

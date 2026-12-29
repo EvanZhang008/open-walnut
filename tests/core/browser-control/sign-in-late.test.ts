@@ -558,7 +558,7 @@ describe('a tab that went to the person and was left unfinished', () => {
 
   it('Approve on the reminder is their Done: the agent gets the tab back, the task is told, and nothing asks again', async () => {
     // 2026-12-13, real use: they had finished and pressed Approve; it only brought the tab up again,
-    // and a second card followed five minutes later ("done already right why u keep aksing").
+    // and a second card followed five minutes later, for a step that was already done.
     const id = await takenByCard()
     await remindDue(afterIdle())
     const [card] = await stillCards()

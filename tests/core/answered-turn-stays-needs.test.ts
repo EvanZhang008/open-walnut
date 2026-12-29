@@ -1,11 +1,11 @@
 /**
- * A turn that answered a message the user sent never parks its task (2026-10-31, the user: "wait
- * should be wait external ... the human replied, I have not even read it, and it is put into
- * wait"; incident: a walkthrough he had asked for went to WAITING 10 s after it ended, because the
- * task also waited on a CR approval). The answer is his to read first: the task stays on his list
- * (NEED_ACTION) until he writes again or a later turn of its own (a trigger's fire, a peer) parks it.
- * Its status reads the answer as something to read, never as Needs you (2026-11-02, the user through
- * Main: "only a real ask reaches Needs you"; a Q&A session whose answer was complete sat there).
+ * A turn that answered a message the user sent never parks its task: WAITING is for a wait on
+ * something external, and an answer the user has not read yet is not one (2026-10-31 incident: a
+ * walkthrough the user had requested went to WAITING 10 s after it ended, because the
+ * task also waited on a CR approval). The answer is the user's to read first: the task stays on
+ * their list (NEED_ACTION) until they write again or a later turn of its own (a trigger's fire, a
+ * peer) parks it. Its status reads the answer as something to read, never as Needs you, which is
+ * kept for a real ask (2026-11-02: a Q&A session whose answer was complete sat there).
  *
  * Guard for the class: every path that lands WAITING after a turn is listed in
  * tests/core/park-gate-ratchet.test.ts with how it keeps this rule; here, each gate's behaviour on

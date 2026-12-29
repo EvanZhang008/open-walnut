@@ -1,8 +1,8 @@
 /**
  * Passing on the user's request: his exact words first, then only checked context, and never
- * steering the task's decision (src/core/delegate-words.ts; 2026-11-21, the user, after a VP added
- * its own approach and checklist to his words: "you can add some context, but you cannot influence
- * its decision ... update Walnut itself").
+ * steering the task's decision (src/core/delegate-words.ts). On 2026-11-21 a VP had added its own
+ * approach and checklist to the user's words. Added context is allowed, influence on the decision is
+ * not, and Walnut itself has to carry the rule.
  *
  * Every reader of the rule is held here: the charter in the prompt of a worker, a lead and Main (and
  * the operating contract and persona), the live op help of every send and of task_create and

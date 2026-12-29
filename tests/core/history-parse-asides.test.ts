@@ -1,7 +1,7 @@
 /**
  * The transcript's lines no chat draws are kept beside the row they stand before (`asides`,
  * lib/raw-reply.ts HistoryAside), for a chat that draws hidden parts (experiment chat_hidden_parts;
- * 2026-12-05, the user: the engine's own lines too, with a choice of everything or only Walnut's).
+ * it covers the engine's own lines too, with a choice of everything or only Walnut's).
  * A raw field: every reader but the raw read gets rows without it.
  */
 import { describe, expect, it } from 'vitest'
@@ -29,7 +29,7 @@ describe('the engine\'s other lines are counted by kind, with what each holds', 
   ])
 
   it('one aside names each kind with its count, in the order first met, and keeps each line\'s own fields', () => {
-    // 2026-12-07, the user, of a count that did not open: "can u acutally show the detail line?"
+    // Each counted line keeps its detail, so the count can open to show the lines themselves.
     expect(rows[1]!.asides).toEqual([{
       who: 'engine', kind: 'lines', text: 'attachment:output_style \u00d72, last-prompt, api-request-blob', count: 4,
       lines: [

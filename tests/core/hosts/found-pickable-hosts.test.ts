@@ -1,7 +1,7 @@
 /**
  * The new task panel's host picker lists the hosts Walnut found in ~/.ssh/config and has not
- * added yet (2026-11-11, the user: a host that is not connected "should always show in the new
- * task panel"). GET /api/sessions/working-dirs answers them as `found`, beside `hosts`.
+ * added yet: a host stays listed there even while it is not connected (decided 2026-11-11).
+ * GET /api/sessions/working-dirs answers them as `found`, beside `hosts`.
  * Only a found host still waiting for the person's yes is one (asked or Not now); an added one
  * is in `hosts`, and a found machine that joined the host network shows once, as the joined one.
  */

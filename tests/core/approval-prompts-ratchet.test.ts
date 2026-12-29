@@ -1,6 +1,6 @@
 /**
- * Every place Walnut asks the user to approve something, decided once (2026-11-01, the
- * user: "why must you ask me, can't it just use it, stop asking me, change our code").
+ * Every place Walnut asks the user to approve something, decided once (2026-11-01):
+ * where Walnut can go ahead without approval, the code must do so and not prompt.
  * The rule: what the user's own tasks do on the user's own machines asks no one; only the
  * user's standing exceptions ask (an outward send, spending, credentials, deleting cloud
  * resources), and a prompt in a mode the user picked for that session (plan approval, the

@@ -1,7 +1,7 @@
 /**
  * The `still-lead` hint (hint-registry.ts): a lead reads one sentence every 5 messages that it still
  * leads, never a worker or Main, and never beside its hand-on note or its rules after a compaction
- * (2026-12-23, the user: keep the behaviour without filling the context).
+ * (since 2026-12-23: the lead must go on acting as one, and the reminder must not fill its context).
  */
 import { describe, expect, it } from 'vitest'
 import { STILL_LEAD_TEXT, effectiveHints, findHint } from '../../../src/core/hints/hint-registry.js'

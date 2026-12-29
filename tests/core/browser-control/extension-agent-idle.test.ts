@@ -1,8 +1,8 @@
 /**
- * The agent's pill shows only on a tab an agent really uses (2026-12-15, the user's Chrome: "why the
- * walnut show in every page, it shodl be in a group tag or specific page htatar e monotor right?").
- * A task's tab was left in a window that became his; every tab he opened from it (a link, Ctrl+T)
- * became the task's, and each of those the next one's: eleven of his pages wore the pill.
+ * The agent's pill shows only on a tab an agent really uses. On 2026-12-15 it showed on pages no
+ * agent was using.
+ * A task's tab was left in a window that became the person's; every tab they opened from it (a link,
+ * Ctrl+T) became the task's, and each of those the next one's: eleven of their pages wore the pill.
  * Guards, in the extension's own code (packages/browser-extension/src) against a fake browser:
  *   - a tab opened from an agent's tab is the agent's only while a step of it runs (agent-opened.ts
  *     watchOpened, openerOf); every adoption path goes through that check;

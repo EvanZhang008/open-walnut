@@ -1,9 +1,9 @@
 /**
  * The extension's half of the live Browser view, Take over and the task's tab group
  * (packages/browser-extension/src/agent-view.ts, agent-takeover.ts, agent-groups.ts), against a
- * fake browser. 2026-11-08, the user: "very laggy like it doesn't show in real time, it takes so
- * long to screenshot, and very bad, also I want it to be able to take over if needed, also in the
- * chrome it should show walnut-xxx-task-name in a chrome group".
+ * fake browser. Until 2026-11-08 the view lagged well behind the page because each screenshot was
+ * slow. The person must also be able to take the tab over when needed, and Chrome must show the
+ * task's tabs in a group named after the task.
  *
  *   - one watch starts one stream, which posts each picture at the screen's own pixels (never
  *     shrunk), a repeat without its bytes, and stops when Walnut says nobody watches or the tab went;

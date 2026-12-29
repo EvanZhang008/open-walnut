@@ -119,7 +119,7 @@ describe('user and agent settings', () => {
   });
 
   it('no role and no sender ever gets a reply-language block', () => {
-    // 2026-11-06, the user: "just remove reply language". Main, a lead, a worker, an ask: not at
+    // The reply-language hint was removed on 2026-11-06. Main, a lead, a worker, an ask: not at
     // start, not on a person's message, an agent's, or a host's peer note.
     const config = cfg({ reply_language: 'Talk to the user in Chinese.' });
     const plan = (role: 'main' | 'lead' | 'worker' | 'ask' | 'other', rec: Rec, sentBy?: 'person' | 'agent') => {

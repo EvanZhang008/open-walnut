@@ -1,7 +1,6 @@
 /**
  * Class guard, the server half: every feature that does work ON a host takes a route
- * there whatever the connection (the user, 2026-11-18: "make sure all feature is
- * availble. no matter the connection ntype"; "connection is an abstraction").
+ * there whatever the connection; no feature may depend on the connection type.
  * 2026-11-18: after two hosts moved from SSH to the host network, the terminal, the
  * web preview, the embedded editor and plugin jobs each still assumed SSH somewhere.
  *

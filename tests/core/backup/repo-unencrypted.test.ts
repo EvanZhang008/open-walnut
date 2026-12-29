@@ -2,8 +2,7 @@
  * Unencrypted backups (encryption off, the default since 2026-11-19; repo-mode.ts) on
  * real stores, and both kinds side by side at one destination: a switch either way
  * starts (or goes back to) the other repository, and every backup made before stays
- * restorable. The user's words: "We know, encryption. It is optional. We default,
- * just don't add encryption."
+ * restorable. Encryption is opt-in.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';

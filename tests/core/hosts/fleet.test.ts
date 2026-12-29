@@ -343,7 +343,7 @@ describe('checkHostBootStart (the Overview\'s Set up)', () => {
   }, 15_000)
 })
 
-describe('a reading kept until the next one comes (2026-11-04: "cache should cache for long tie until the real data come")', () => {
+describe('a reading kept until the next one comes, however old it is', () => {
   it('hours later, with the host gone and the server restarted, every value stays on the card, marked stale', async () => {
     await startFleetRefresh(['__local__', 'devbox'])
     await fleetRefreshIdle()

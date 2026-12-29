@@ -1,7 +1,7 @@
 /**
  * Every place an agent's step waits for the person reads the one Approvals switch
- * (src/core/approvals/ask-me.ts; 2026-11-12, the user: "can we make this optional, and I want it
- * to be off by default don't need my approval for anything").
+ * (src/core/approvals/ask-me.ts). The switch is off by default (2026-11-12), so these steps go
+ * ahead without an approval unless the person turns it on.
  *
  * The asks are found from the source: an approval card (`createApproval(`), a plugin's or Walnut's
  * letter (`letters.send(`, `sendLetter(`, `sendLetterOnce(`) and a refusal that wants the person's yes on screen
@@ -126,8 +126,8 @@ describe('every approval wait reads the Approvals switch', () => {
 });
 
 /**
- * With approvals off, only a payment waits for the person (2026-11-17, the user: "don't ask me ...
- * Only as me for payment, that is it."; a trusted upload had asked with Touch ID all the same). An
+ * With approvals off, only a payment waits for the person (2026-11-17: a trusted upload had still
+ * asked with Touch ID while approvals were off). An
  * ask made outside the switch (`outsideSwitch`) is never an agent's step: each is listed with why.
  * A new one, or a second step that still asks, fails here until it is a payment or says why.
  */

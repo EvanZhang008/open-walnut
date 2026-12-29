@@ -1,7 +1,7 @@
 /**
  * Every approval's detail says whether it is the request in words or technical (store.ts
- * detailRole), so the request in words is never folded into Details (2026-11-14, the user:
- * "summayr一直都显示不需要点detail detail只是xommend detail啥的"). Walnut's own asks (a browser step,
+ * detailRole), so the request in words is never folded into Details (2026-11-14): the summary shows
+ * without a tap, and Details holds only the technical part, such as the command. Walnut's own asks (a browser step,
  * a sign-in, a password, a new signing device, the Approvals switch) wrote their whole explanation
  * into `detail`, and every screen folded it. The creators are read from the source: a new one that
  * passes a detail without saying which it is fails here.

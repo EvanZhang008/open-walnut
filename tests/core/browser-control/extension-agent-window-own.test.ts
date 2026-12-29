@@ -312,9 +312,9 @@ describe('the person\'s own click', () => {
   })
 })
 
-// 2026-11-17, the user: his screen share is by application, so sharing Chrome shares the agent
-// window too wherever it is not covered. While this machine's screen is shared the agent window
-// is minimized (no minimized window is drawn in a share), and never shown again by Walnut.
+// A screen share can be by application, so sharing Chrome shares the agent window too wherever
+// it is not covered. While this machine's screen is shared the agent window is minimized (no
+// minimized window is drawn in a share), and never shown again by Walnut.
 describe('while the screen is shared', () => {
   it('the agent window is minimized once when the share starts, and left as the person sets it', async () => {
     const b = browser()

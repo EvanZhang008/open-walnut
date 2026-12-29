@@ -1,7 +1,7 @@
 /**
  * The pill on an agent's tab has "Walnut": the person's own click goes back to the task holding the
  * tab (packages/browser-extension/src/pill-walnut.ts, src/core/browser-control/open-walnut-app.ts).
- * 2026-12-04, the user, on the take-over pill: "i want this aalos able to jump back to walnut".
+ * The take-over pill must also offer a way to jump back to Walnut (decided 2026-12-04).
  * Covered:
  *   - a Walnut tab already open (this window's first) comes forward and goes to the task by its
  *     `#open-link=` fragment: the same page, so nothing typed there is lost;

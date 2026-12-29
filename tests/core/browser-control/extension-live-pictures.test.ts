@@ -566,8 +566,8 @@ describe('a recording that stops while another holder keeps the session (review 
   })
 })
 
-// 2026-11-09, the user: "why still no picture", "we need make it fully capable using debug". With
-// the debugger held, every case captureVisibleTab cannot serve gets its picture in place.
+// A watched tab must always have a picture. With the debugger held, every case captureVisibleTab
+// cannot serve gets its picture in place.
 describe('pictures always while watched: every case captureVisibleTab cannot serve', () => {
   it('a tab behind another tab of the agent window: pictured in place, the front tab never switched', async () => {
     fake.active = false

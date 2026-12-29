@@ -1,8 +1,8 @@
 /**
  * No plugin, and no surface that shows a plugin's content, makes a task out of that content
- * itself. 2026-11-02, the user, on a mail reminder that became a task titled with the subject and
- * the raw mail pasted in, in the Inbox: every plugin offers the same two choices, "talk to ceo, and
- * create a new task ... I can put init promot". Those two are Walnut's (web
+ * itself. On 2026-11-02 a mail reminder had become a task in the Inbox, titled with the subject and
+ * with the raw mail pasted in. Every plugin offers the same two choices instead: Talk to CEO, and
+ * New task, which opens a draft where a starting prompt can be written. Those two are Walnut's (web
  * utils/content-actions.ts, `walnut.content` for plugins); the task itself is written by the
  * person in the new-task draft.
  *
@@ -77,7 +77,7 @@ describe('content never becomes a task on its own', () => {
   })
 
   it('nothing goes to the CEO without words the person wrote in the Talk to CEO box', () => {
-    // 2026-11-03, the user: "I definitely have something to say ... at least give me an input box".
+    // The user may have something to add, so there must at least be an input box to write it in.
     // The one web caller of the route is sendToCeo, which the box calls on Send with the note; any
     // other place in the app or a plugin surface posting it would send without the person's words.
     const callers = ['web/src', 'src/integrations', 'plugin-store', 'examples/plugins'].flatMap((dir) => files(dir))

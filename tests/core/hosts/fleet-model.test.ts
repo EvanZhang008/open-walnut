@@ -109,7 +109,7 @@ describe('the card', () => {
   it('counts sessions by the host\'s last reading, kept until a new one comes; Walnut\'s records for a host never read; says why when neither', () => {
     const fresh = buildFleetHost(inputs({ recordedSessions: 4 })).sessions
     expect(fresh).toMatchObject({ running: 19, source: 'host', why: null })
-    // An old reading keeps its own count with its time (2026-11-04: "cache should cache ... until the real data come").
+    // An old reading keeps its own count with its time until a new reading replaces it.
     const stale = { value: vitals(), at: NOW - 19 * 60_000, stale: true }
     expect(buildFleetHost(inputs({ vitals: stale, recordedSessions: 4 })).sessions).toEqual({ running: 19, source: 'host', why: null, at: NOW - 19 * 60_000 })
     expect(buildFleetHost(inputs({ vitals: stale, recordedSessions: 4, status: { ...inputs().status, connected: false } })).sessions.running).toBe(19)

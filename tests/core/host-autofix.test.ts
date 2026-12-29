@@ -8,7 +8,7 @@
  * changes when a fix "installs" something. No installer ever runs.
  *
  * Claude Code is installed or updated only when a person clicked Install or Update on
- * its line (2026-11-03, the user: "we don't install for them automatically"). Most
+ * its line; Walnut never installs it automatically (decided 2026-11-03). Most
  * rounds below are that click (`ask.every`); the block "the coding agent waits for a
  * person" turns it off and pins the rule itself.
  */
@@ -632,9 +632,9 @@ describe('planning and wording', () => {
 })
 
 /**
- * 2026-11-03, the user: "We don't bind to Claude Code, user can choose to install it,
- * but we don't install for them automatically". Joining or connecting a machine sets up
- * Walnut's own parts; a coding agent is installed or updated only on Install / Update.
+ * Walnut is not tied to Claude Code: installing it is the user's choice (decided
+ * 2026-11-03). Joining or connecting a machine sets up Walnut's own parts; a coding
+ * agent is installed or updated only on Install / Update.
  */
 describe('the coding agent waits for a person', () => {
   beforeEach(() => { ask.every = false })

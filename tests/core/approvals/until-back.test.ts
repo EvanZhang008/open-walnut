@@ -2,8 +2,8 @@
  * An ask of a task or a session stays open until the person answers, while they are away too, with
  * no clock of its own (src/core/approvals/store.ts `untilBack`, only OPEN_MS as a keep limit).
  * 2026-11-26: a $30 payment's ask in the browser expired in 10 minutes twice while the person was
- * away. 2026-11-29, the user: "这个 approval 老自己去 expire，我觉得能不能他不要有 expiration 啊"
- * (a Git gate's single-use ask had expired in 5 minutes while Walnut restarted, and he never saw it).
+ * away. 2026-11-29: a Git gate's single-use ask expired in 5 minutes while Walnut restarted, and
+ * the person never saw it, so single-use asks have no expiry clock either.
  * Real store on a temp data dir; nothing reaches a device.
  *
  * The class: every place that asks the person through createApproval (a browser step that buys,

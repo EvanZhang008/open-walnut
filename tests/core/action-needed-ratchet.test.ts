@@ -1,7 +1,7 @@
 /**
- * Every kind of thing a task asks of the user is in Action needed (2026-11-19, the user: a task's row
- * shows "approval, action needed … inbox, or ask question, or approval, or whatever", answered right
- * there). Read from the source, so a NEW member of the class fails here until it is wired in:
+ * Every kind of thing a task asks of the user is in Action needed (decided 2026-11-19): the task's row
+ * shows each one, whether an inbox item, a question or an approval, and takes the answer in place.
+ * Read from the source, so a NEW member of the class fails here until it is wired in:
  *
  * 1. Every place a Needs you comes from (UserStatus.source in src/core/user-status.ts) is mapped to an
  *    Action needed kind, or to null with a reason (ACTION_KIND_OF_SOURCE).
@@ -11,11 +11,10 @@
  * 3. Every record that asks the user something and names its task (an approval's requester.taskId, a
  *    session's pendingPermission, a decision letter's sender.taskId) is read by the status pass.
  * 4. Both task rows (Home's status sections and the list rows) mount the block.
- * 5. The phone shows an item whole, as the web does (2026-11-24, the user, on a phone ask card whose
- *    question was cut to one line and whose why and Yes/No keys were missing: "it should show this
- *    whole, why does it not show it whole"): it reads every field the server's ActionItem carries, gives an ask's
- *    question and why their own height in the list's cell, and offers the keys of every ask shape the
- *    web offers keys for.
+ * 5. The phone shows an item whole, as the web does (until 2026-11-24 a phone ask card cut its
+ *    question to one line and left out its why and Yes/No keys): it reads every field the server's
+ *    ActionItem carries, gives an ask's question and why their own height in the list's cell, and
+ *    offers the keys of every ask shape the web offers keys for.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

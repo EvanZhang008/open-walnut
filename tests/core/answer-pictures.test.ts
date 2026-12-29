@@ -1,7 +1,7 @@
 /**
  * Pictures sent with a letter reply or a decision note reach the letter's session
- * (src/core/answer-pictures.ts). 2026-11-03, the user: every box he types to an AI in "should be
- * able to copy pictures". The turn keeps the pictures' file names, the delivery names the files
+ * (src/core/answer-pictures.ts). Every box where the user types to an AI must accept pasted
+ * pictures. The turn keeps the pictures' file names, the delivery names the files
  * under the images header that leads the line (where the daemon turns them into image blocks), and
  * the Org thread capture reads them back off that line.
  *

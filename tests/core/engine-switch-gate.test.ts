@@ -18,7 +18,7 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 describe('the switch an engine runs behind', () => {
   it('Antigravity is on until its own switch is turned off; "Every experiment on" does not change it', () => {
-    // 2026-11-29 Evan: "it is fine, l'et not care about it, this si common pattern": on by default.
+    // On by default since 2026-11-29.
     expect(ENGINE_SWITCHES.antigravity).toBe('antigravity_engine')
     expect(EXPERIMENTAL_FEATURES.some((f) => f.id === 'antigravity_engine' && f.default === true)).toBe(true)
     expect(keepsOwnSwitch('antigravity_engine')).toBe(true)

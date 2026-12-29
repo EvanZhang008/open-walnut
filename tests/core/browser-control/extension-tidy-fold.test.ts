@@ -1,7 +1,7 @@
 /**
  * The extension's half of keeping the agent window tidy (packages/browser-extension/src/agent-groups.ts
- * folding, agent-tidy.ts leftovers). 2026-11-08, the user: "group show as it is open why walnut",
- * and "clean up after used, unless wait for human".
+ * folding, agent-tidy.ts leftovers). Until 2026-11-08 a task's tab group stayed unfolded; tabs are
+ * also tidied away once the agent is done with them, unless they wait for a person.
  *
  *   - a task's group folds to its chip after a quiet spell, never while one of its commands runs;
  *     when its tab is in front, the agent window's own page comes in front first;

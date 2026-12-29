@@ -1,8 +1,7 @@
 /**
  * The capability manifests (src/core/capabilities/) are the whole surface of each
- * capability, and these checks hold them to the code (2026-11-14, the user: an
- * internal capability platform that is easy to add to, "but please still keep the
- * security to the best"):
+ * capability, and these checks hold them to the code, so that a capability is easy
+ * to add without weakening security:
  *
  * - the registry is closed: every manifest file is registered, nothing else is;
  * - the wire names older phones and browsers read are never renamed, and a companion

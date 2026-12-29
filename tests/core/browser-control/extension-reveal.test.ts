@@ -1,7 +1,7 @@
 /**
  * Open in Chrome, the extension's half (packages/browser-extension/src/agent-reveal.ts), against a
- * fake browser. 2026-11-17, the user: the Browser view should always have a one-click jump to the
- * task's tab in Chrome, as Take over had, even after the agent closed it.
+ * fake browser. The Browser view always offers a one-click way to the task's tab in Chrome, as
+ * Take over did, including after the agent closed that tab.
  *
  *   - the task's own open tab comes to the front of its window, and that window is focused;
  *   - a tab that is another task's now, or was closed, is refused and nothing comes forward;

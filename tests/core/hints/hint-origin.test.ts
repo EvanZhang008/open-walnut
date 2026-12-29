@@ -1,6 +1,6 @@
 /**
- * Whose words a hint is (src/core/hints/hint-origin.ts; 2026-11-01, the user: "it
- * should be clear which is built in which is user defined"). The class guard: every
+ * Whose words a hint is (src/core/hints/hint-origin.ts): a reader must be able to tell a
+ * built-in hint from one the user defined. The class guard: every
  * built-in is rendered from a config whose every session setting is a marker, in
  * every state the registry reads, and no built-in's text may hold one: a built-in's
  * words are Walnut's, the same in every Walnut. A new built-in that sends a setting of

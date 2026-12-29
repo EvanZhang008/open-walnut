@@ -1,9 +1,8 @@
 /**
  * A page in an agent's tab asks for a passkey (src/core/browser-control/passkey-ask.ts, the routes
  * in src/web/routes/browser-view-v1.ts and browser-v1.ts), over the real routes, a real hub and a
- * real approvals store in a temp dir, with the browser faked at the hub. 2026-12-03, the user,
- * after a task told him to press Touch ID while the page sat behind his window: "I didn't get any
- * prompt to do touch id".
+ * real approvals store in a temp dir, with the browser faked at the hub. On 2026-12-03 a task said
+ * to press Touch ID while the page sat behind another window, so no Touch ID prompt was ever seen.
  *
  * The class: a step only the person's hands can take, in a tab they cannot see, with nothing asked
  * of them. Guards:
@@ -635,8 +634,8 @@ describe('the person answers', () => {
 })
 
 /**
- * The same class, the agent's own ask (2026-12-03: "a code to his phone or a QR scan is the same
- * problem: he must act, and nothing is in front of him"). Before, `request_sign_in` showed only on
+ * The same class, the agent's own ask: a code sent to a phone or a QR scan also needs the person to
+ * act while nothing on screen tells them so. Before 2026-12-03, `request_sign_in` showed only on
  * the task's Browser view.
  */
 describe('an agent\'s request_sign_in rings the person too', () => {

@@ -1,9 +1,8 @@
 /**
- * Task groups never pile up (packages/browser-extension/src/agent-group-sweep.ts). 2026-11-29, the
- * user: "can we make sure the tag is cleaned after used? have some kind of ttl? ... or if not even
- * opened let's close them clean them"; his Chrome held 93 saved groups Walnut and the retired relay
- * had left (Chrome saves a group that closes while it still has tabs, and no extension can reach it
- * after). Covered:
+ * Task groups never pile up (packages/browser-extension/src/agent-group-sweep.ts): a group is
+ * removed once it is no longer used. On 2026-11-29 one Chrome held 93 saved groups Walnut and the
+ * retired relay had left (Chrome saves a group that closes while it still has tabs, and no
+ * extension can reach it after). Covered:
  *   - a `walnut-<task>` group no agent holds a tab of ends after SWEEP_GRACE_MS: every tab leaves
  *     it and stays open (tabs close on their own clocks, out of their group first: closeTab);
  *   - the clock survives a background that slept between alarms (storage.session);

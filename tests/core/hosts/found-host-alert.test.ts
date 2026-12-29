@@ -1,8 +1,8 @@
 /**
  * A found host that cannot be added or cannot connect is ONE Notifications entry, never a block on
- * Home (src/core/hosts/found-host-alert.ts). 2026-11-13, the user, of a Mac found in ~/.ssh/config
- * that read "Could not connect" on Home after every reload: "I don't want it keep showing ... Just
- * show it inside notification is fine". And a host answered Not now stays answered.
+ * Home (src/core/hosts/found-host-alert.ts). Until 2026-11-13 a Mac found in ~/.ssh/config read
+ * "Could not connect" on Home after every reload; that state belongs in Notifications only.
+ * And a host answered Not now stays answered.
  *
  * Real: config.yaml and notifications.json in a temp Walnut home, getConfig, the marks' writes,
  * the notification store, answerFoundHost. Only the daemon's phase frames are handed in.

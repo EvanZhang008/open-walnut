@@ -1,9 +1,9 @@
 /**
  * Nothing Walnut does by itself makes a VP named after the work it brought in.
  *
- * 2026-11-12, the user, on a new install's Org page: the first run's import of this Mac's
- * sessions had become a VP of its own, "Imported from this Mac", beside the CEO. "The import
- * should default under Others." The importer now puts a new import project under the VP of its
+ * Until 2026-11-12, on a new install's Org page, the first run's import of this Mac's
+ * sessions became a VP of its own, "Imported from this Mac", beside the CEO. The importer
+ * now puts a new import project under the VP of its
  * sibling import projects, else under the Others VP (src/core/sessions/import-project-vp.ts).
  *
  * The class is any automatic path that makes a VP. Every call that can make one is read from the

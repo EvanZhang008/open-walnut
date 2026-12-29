@@ -2,7 +2,7 @@
  * A sign-in page that refuses the agent's browser is known by its address or its words
  * (src/core/browser-control/sign-in-refusal.ts), so the agent hands the sign-in to the person
  * instead of trying again (2026-11-08: another agent's browser met Google's "This browser or app
- * may not be secure"; the user: "let our browser task learn from this").
+ * may not be secure").
  */
 import { describe, expect, it } from 'vitest'
 import { signInRefusalOf } from '../../../src/core/browser-control/sign-in-refusal'

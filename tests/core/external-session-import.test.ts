@@ -1466,7 +1466,7 @@ describe('an import pass stops at its next row when aborted', () => {
 });
 
 /**
- * 2026-11-16, the user: "not starrted means no sesisonc reate". An import's session already ran,
+ * Not started means a task has no session yet (2026-11-16). An import's session already ran,
  * so its task is filed as started on every path that mints one (the scan, a plugin's claimed run,
  * a person's import by id), imports minted before that move once, and a plugin's run whose first
  * prompt is a Walnut envelope gets a real title, never the "<Engine> session <id>" placeholder.

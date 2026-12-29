@@ -1,7 +1,7 @@
 /**
  * Who writes a Board (src/core/boards/board-team.ts): every caller, recorded,
- * never refused (2026-10-27, the user: "all human action can be done by agent
- * also"), and the writer's name as the user reads it. And which board a team
+ * never refused (2026-10-27: agents have the same write access as people),
+ * and the writer's name as the user reads it. And which board a team
  * shares (resolveTeamBoardTask; board files are real). The task store and the
  * caller resolver are faked at their module seams so a cyclic parent chain
  * (which the real store's writers refuse to create) can be staged.

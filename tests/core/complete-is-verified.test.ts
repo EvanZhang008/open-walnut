@@ -1,6 +1,6 @@
 /**
- * A completed task is verified (2026-10-27, the user: "If the task is closed, mostly close by me
- * means I already verified ... this is generic rules"): its stored status reads Done from the
+ * A completed task is verified, as a general rule: a closed task has normally been checked by the
+ * person who closed it. So its stored status reads Done from the
  * completing write on, task_get shows none of its last open words, the Brief's lists
  * leave it out, and its own turn-end ask says it is verified.
  */

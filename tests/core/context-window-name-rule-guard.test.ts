@@ -1,8 +1,8 @@
 /**
  * Every place that decides a context window from a model's NAME.
  *
- * 2026-11-07, the user, on an Opus 5.5 session that read 200K: "how to find the actual model
- * context window for the current model ... not by string matching which is flacky". The window
+ * On 2026-11-07 an Opus 5.5 session read 200K. Matching on the model's name is unreliable, so the
+ * window must be the actual one of the model in use. It
  * now comes from what Claude Code reported (`result.modelUsage[model].contextWindow`, an unclamped
  * `get_context_usage`, the same numbers kept on disk per host+model: src/providers/context-window.ts
  * and model-window-store.ts) or what an ACP engine reported. A name rule is the last resort, its

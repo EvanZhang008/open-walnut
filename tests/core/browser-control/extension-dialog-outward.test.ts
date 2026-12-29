@@ -1,7 +1,7 @@
 /**
  * OK on a page's confirm or prompt is the step it asks about (packages/browser-extension/src/
  * dialog-outward.ts). Only one whose words buy or pay waits for the person's yes, as the click
- * that would do it does (2026-11-17, the user: "Only ask me for payment, that is it"); every other
+ * that would do it does (only payments need the person's approval, since 2026-11-17); every other
  * dialog is the agent's to decide, a confirm that deletes or a prompt that posts included. Cancel
  * and an alert never wait. The signature names the dialog, the page and a prompt's text, so one
  * yes never gives another answer.
