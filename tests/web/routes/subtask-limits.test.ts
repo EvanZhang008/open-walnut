@@ -2,8 +2,7 @@
  * The server-side brake on a session multiplying itself through Walnut tasks
  * (core/sessions/subtask-limits.ts): a subtask chain at most MAX_SUBTASK_DEPTH
  * deep. How many run at once is each host's (core/sessions/host-admission.ts,
- * tests/web/routes/start-queue.test.ts), never a lead's: 2026-11-05, the user:
- * "remove this we don't want this limitation".
+ * tests/web/routes/start-queue.test.ts), never a lead's (decided 2026-11-05).
  *
  * Why in the server: a prompt line saying "don't fan out" is one routine edit
  * from deletion, and a session whose subtasks file subtasks has no natural stop.

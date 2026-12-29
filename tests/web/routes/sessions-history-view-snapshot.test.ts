@@ -1,7 +1,7 @@
 /**
  * A remote session's open paints at once from the view the history route last served
- * (src/core/history-view-snapshot.ts; 2026-11-08, the user: "open asap, if need load more load
- * later"). Before it, a long remote session's first paint (source=streams) answered nothing,
+ * (src/core/history-view-snapshot.ts, 2026-11-08); anything more loads after that first
+ * paint. Before it, a long remote session's first paint (source=streams) answered nothing,
  * because its windowed read never reaches the disk cache, and the panel read "Loading remote
  * session..." until the host answered (4.4 to 5.7 s on a link that drops large transfers).
  *

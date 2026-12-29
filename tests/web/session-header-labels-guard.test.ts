@@ -1,9 +1,9 @@
 /**
  * The session header's title row holds the title, the state pills (headerPills: the wait,
  * Cron, Trigger, Worker, Leader, Embedded), ONE folded control for the link tags
- * (headerTags inside <SessionHeaderLabels>), and the kebab. 2026-11-02, the user: "idle
- * and running don't need to show ... the tag still noisy, all collapse"; 2026-11-03: "only
- * tag go there, other should still outside, like trigger ... leader ... worker".
+ * (headerTags inside <SessionHeaderLabels>), and the kebab. Since 2026-11-02 the idle and
+ * running status is not shown, and all link tags collapse to keep the row quiet. Only tags
+ * fold: the state pills, such as Trigger, Leader and Worker, stay outside (2026-11-03).
  *
  * This reads SessionPanel.tsx and fails when a pill, chip or badge component is rendered
  * on the row outside those two fragments, when a tag lands among the pills or a pill among

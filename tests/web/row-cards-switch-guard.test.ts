@@ -1,7 +1,7 @@
 /**
  * Guard: every task list's cards under a row follow "Show thread cards" (experiment
- * task_list_cards_hidden, web/src/components/actions/RowAsks.tsx). 2026-12-17, the user, on Home's
- * list with cards open under one row: "shoudl be default hide ok, only if user enable".
+ * task_list_cards_hidden, web/src/components/actions/RowAsks.tsx). Since 2026-12-17 the cards are
+ * hidden by default, on Home's list too, and show only once the user turns them on.
  *
  * Read from the source:
  *   1. RowAsks itself draws nothing while the cards are hidden, and no module exports a check of a

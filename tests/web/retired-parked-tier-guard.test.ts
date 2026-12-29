@@ -1,7 +1,8 @@
 /**
  * Guard: the retired Parked tier (`wait`) is offered nowhere on the web, and a task still stored
- * in it draws in Satellite (2026-11-11, the user: "just have 2 focus, satellite, remove park",
- * "make it backward compatible"; custom tiers, a plugin's included, stay as they are).
+ * in it draws in Satellite (2026-11-11). Focus and Satellite are the only built-in tiers offered,
+ * and tasks stored under the old tier must keep working; custom tiers, a plugin's included, stay
+ * as they are.
  *
  * The server still stores and accepts `wait` (older clients, the phone app, plugins and agents
  * keep writing it), so the web keeps the stored value and folds it on read (`shownTier`,

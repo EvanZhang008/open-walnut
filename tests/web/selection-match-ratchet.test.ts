@@ -1,9 +1,9 @@
 /**
- * The selected-word echo goes with the selection the user can see (2026-11-01,
- * the user: "after I deselect, the highlight stays there, very annoying", then
- * again on a plugin's problem page: "it never removes the highlight").
+ * The selected-word echo goes with the selection the user can see. Seen 2026-11-01:
+ * the echo stayed painted after the selection was cleared, and later the same
+ * happened on a plugin's problem page.
  *
- * The second report was a second painter: the page's echo (PageFind) had its own
+ * The second case was a second painter: the page's echo (PageFind) had its own
  * rule for "deselected" and kept tinting after a click into a code editor. Now
  * one module, web/src/utils/selection-echo.ts, owns the rule and the paint, and
  * this file reads the source so a new painter cannot go around it:

@@ -3,9 +3,9 @@
  * common/ScrollToBottomButton.tsx, styled only by styles/scroll-jump.css (a frosted-glass circle,
  * centred at the bottom of its scroller).
  *
- * 2026-11-22, the user, of the session timeline's jump arrow (a small grey ellipse at the lower
- * right, half over the last line): "this button so ugly, need to be round and in middle, and
- * galss". At the time there were three looks: the desktop's grey circle at the right, the phone's
+ * The session timeline's jump arrow must be round, centred and glass. Until 2026-11-22 it was a
+ * small grey ellipse at the lower right, half over the last line, which looked poor and was off
+ * centre. At the time there were three looks: the desktop's grey circle at the right, the phone's
  * "Latest" / "3 new" text pill, and a letter's blue "New reply ↓" pill. Each check below fails when
  * a new member of that class is drawn on its own.
  */

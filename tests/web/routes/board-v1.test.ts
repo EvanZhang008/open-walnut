@@ -1149,8 +1149,8 @@ describe('round two', () => {
   })
 })
 
-// The Board tab is a lead's (2026-10-26: "for non leader, please don't show board,
-// confused people"): clients show it for open subtasks or a Board of the task's own
+// The Board tab is a lead's (decided 2026-10-26: on other tasks it was confusing):
+// clients show it for open subtasks or a Board of the task's own
 // with something in it, both read here.
 describe('GET /tasks/:id/board/owner?tab=1: own_board and open_subtasks', () => {
   it('without tab=1 the answer keeps its old shape (the board_* ops resolve through it)', async () => {

@@ -7,8 +7,8 @@
  * daemon started … but not responding to hello". The local read swallowed that
  * failure and returned "no transcript", so the turn-end delta
  * (`?since=1924&anchorMsgId=…`) was answered with an authoritative EMPTY full
- * rebuild and the panel dropped to just the live turn ("all my past
- * conversation is gone"). A failed read must be a failure: the delta 502s (the
+ * rebuild and the panel dropped to just the live turn, with all earlier history
+ * missing. A failed read must be a failure: the delta 502s (the
  * client keeps its view) and a full fetch serves the last good parse as stale.
  *
  * Runs the REAL session-history + route; only the daemon transport is faked.

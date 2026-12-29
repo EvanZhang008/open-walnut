@@ -1,6 +1,6 @@
 /**
- * A picture sent with a message is never dropped (2026-11-23, the user: "we should never cause
- * message loss"; messages and what they carry are never lost). Every picture of a send is kept,
+ * A picture sent with a message is never dropped: a message must arrive with
+ * everything it carries. Every picture of a send is kept,
  * in order, or the send is refused BEFORE anything is queued with an ImageAttachError the sender
  * sees (the composer keeps the words and the pictures). The old code filtered out an unsupported
  * type, cut the list at 5, skipped an oversized one, skipped a stale upload and skipped a failed

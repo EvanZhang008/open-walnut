@@ -1,8 +1,7 @@
 /**
  * Working, Waiting and Completed fold back by themselves 60 s after the user's last
- * action in the side bar (2026-11-06, the user: "the complete and working snooze need to auto
- * collapse in 60s if no action, so why is it still open? no action means people not actively
- * scrolling, click in the side bar"). Completed had stayed open in his Mac app: the clock ran
+ * action in the side bar, where an action is a scroll or a click there. Until 2026-11-06
+ * Completed could stay open in the Mac app: the clock ran
  * 15 minutes from the opening, and a pointer resting on the fold, its row being the task open or
  * the user looking at it held it longer still.
  *

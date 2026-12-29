@@ -1,7 +1,7 @@
 /**
  * Whom a send went to (src/lib/send-targets.ts), on the shapes a lead's real sends
- * take (2026-10-30, the user, of a "Sent 2" fold whose card said "To another
- * session": which session?). Neutral ids; the shapes are the real ones.
+ * take. Seen 2026-10-30: the card of a "Sent 2" fold said "To another session"
+ * without saying which one. Neutral ids; the shapes are the real ones.
  */
 import { describe, it, expect } from 'vitest'
 import { commandTargetRefs, resultTargetRefs, sendTargetRefs } from '../../src/lib/send-targets'

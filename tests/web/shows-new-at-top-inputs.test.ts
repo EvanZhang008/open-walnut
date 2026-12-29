@@ -1,7 +1,7 @@
 /**
  * The rule of the very top on his real inputs (web/src/components/org/shows-new-at-top.ts
- * useShowsNewAtTop, on let-go-input.ts). The rule is OFF since 2026-12-23 (the user: "the thread
- * in my page, you may not move its place ... show a dot and let the user click it"): `free()`
+ * useShowsNewAtTop, on let-go-input.ts). The rule is OFF since 2026-12-23 (a thread already on
+ * the page keeps its place; a dot marks what is new, and the user clicks it to see it): `free()`
  * answers no at every moment of every input below, at the very top too, so no view draws a new
  * card in his view or places a drawn card again, before, while and after he writes. What the hook
  * still keeps is when his writing is over (`turn`): "he was typing" is carried across the ONE input

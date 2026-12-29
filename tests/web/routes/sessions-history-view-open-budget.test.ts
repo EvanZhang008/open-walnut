@@ -1,8 +1,8 @@
 /**
  * A budget for Walnut's own share of opening a remote session.
  *
- * 2026-11-09, the user: opening a conversation and sending a message must be near
- * instant; Walnut's own share must be near zero. A remote session's first paint
+ * Opening a conversation and sending a message must feel immediate, so Walnut must
+ * add almost no delay of its own. A remote session's first paint
  * (`source=streams`) answers from the view the history route last served
  * (src/core/history-view-snapshot.ts), with no host read: about 8 ms in production.
  * sessions-history-view-snapshot.test.ts pins what it serves; this test pins that it

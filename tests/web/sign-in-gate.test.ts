@@ -105,7 +105,7 @@ describe('resolveSignInGate', () => {
     expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).has('authorization')).toBe(false)
   })
 
-  // 2026-11-04, the user: "if cookie is cleared need another code". Safari removes an
+  // Clearing the page's storage must not cost another sign-in code. Safari removes an
   // unopened site's localStorage after 7 days; the refresh cookie the server set stays.
   it('a page Safari cleared renews from its refresh cookie: the new token stored with its time, then a reload', async () => {
     page('')

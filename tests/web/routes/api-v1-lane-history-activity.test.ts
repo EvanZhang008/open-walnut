@@ -25,8 +25,8 @@
  *    and the eager user row must not double a turn that the transcript already has.
  *  - ONE vocabulary for both surfaces: the same JSONL read as a CHAT conversation
  *    and as a CODING SESSION transcript (`/sessions/:id/transcript?fresh=1&rich=1`)
- *    yields the same kind rows with the same field values. The user's requirement is
- *    "use the same set of things", so a second shape for the chat surface is a bug
+ *    yields the same kind rows with the same field values. Both surfaces must share
+ *    one set of row kinds and fields, so a second shape for the chat surface is a bug
  *    even when both render.
  *  - paging still holds with kind rows present: two pages neither overlap nor skip,
  *    and an id keeps meaning the same row while the lane grows. Kind rows change how

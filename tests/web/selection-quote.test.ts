@@ -3,8 +3,8 @@
  * helpers (`web/src/utils/selection-quote.ts`), including the predicates the pill
  * uses while HOLDING a passage after voice input took the composer's focus.
  *
- * Reported 2026-09-10: "I select text, use voice to text, and the selection gets
- * deselected." The press was fixed where it happened (main.tsx opts the mic out of
+ * Seen 2026-09-10: starting voice input after selecting text cleared the
+ * selection. The press was fixed where it happened (main.tsx opts the mic out of
  * its instant clear), but no fix can hold a selection through a focus move — so the
  * pill keeps the passage it captured and paints it from the side. (Between 09-10 and
  * 09-16 the passage was carried into the composer's thread anchor instead; a word

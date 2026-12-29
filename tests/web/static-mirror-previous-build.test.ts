@@ -2,11 +2,11 @@
  * A window that stayed open across a deploy can still fetch ITS OWN build's
  * chunks over HTTP.
  *
- * This is the contract that stops the reported flash (2026-09-03, Mac app: "I
- * click a path, the page flashes, nothing opens; the second click works"). The
- * Mac app window lives across every deploy. A deploy re-hashes and wipes
- * `/assets`, so the old bundle's first fetch of a lazily-loaded chunk — the
- * CodeMirror grammar the Files panel needs, requested only at that click —
+ * This is the contract that stops a flash seen in the Mac app (2026-09-03): the
+ * first click on a path flashed the page and opened nothing, and only a second
+ * click worked. The Mac app window lives across every deploy. A deploy re-hashes
+ * and wipes `/assets`, so the old bundle's first fetch of a lazily-loaded chunk
+ * (the CodeMirror grammar the Files panel needs, requested only at that click)
  * 404ed, `vite:preloadError` fired, and the tab reloaded on top of the click.
  *
  * Asserted here, at the level the browser actually experiences:

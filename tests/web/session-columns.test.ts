@@ -135,8 +135,8 @@ describe('sessionColumns: trimUnlockedToMax', () => {
   it('opening a session beside a draft evicts exactly ONE real panel — the draft costs nothing', () => {
     // THE reported bug, as a regression pin: max=3, three real panels + a
     // draft. A new session arrives (inserted right of the draft prefix) → only
-    // C (rightmost real) may go. The old semantics evicted B AND C ("第三个
-    // window 被 draft 直接给覆盖了,然后我新点的也没出来").
+    // C (rightmost real) may go. The old semantics evicted B AND C, and the
+    // newly opened session did not show either.
     const cols = [slot('draft:1-1'), slot('new'), slot('A'), slot('B'), slot('C')];
     expect(trimUnlockedToMax(cols, 3).map(s => s.id)).toEqual(['draft:1-1', 'new', 'A', 'B']);
   });
@@ -144,7 +144,7 @@ describe('sessionColumns: trimUnlockedToMax', () => {
   it('the overflow license expires when the placeholder becomes real', () => {
     // draft → pending keeps the exemption (still a placeholder, count unchanged);
     // pending → real id makes the column evictable again and the next trim
-    // resolves the overflow. This is the "after send… normal rules" contract.
+    // resolves the overflow: once sent, the column follows the normal trim rules.
     const withDraft = [slot('draft:1-1'), slot('L1', true), slot('L2', true)];
     expect(trimUnlockedToMax(withDraft, 2)).toBe(withDraft);
     const promoted = replaceSessionColumn(withDraft, 'draft:1-1', 'pending:temp-1');
@@ -217,8 +217,8 @@ describe('sessionColumns: forceAddSessionColumn', () => {
     expect(cols.map(s => s.id)).toEqual(['draft:1-1', 'a']);
   });
 
-  // ── Drafts are pinned FAR LEFT — a real insert lands BESIDE them, never
-  // in front ("draft 的 location 应该一直是在最左边,不和其他发生反应"). ──
+  // ── Drafts are pinned FAR LEFT: a real insert lands BESIDE them, never
+  // in front, and changes to other columns do not move them. ──
 
   it('a real (pending:) insert lands to the RIGHT of an open draft', () => {
     // Quick-start's fallback insert path: the draft must not be displaced.
@@ -295,9 +295,9 @@ describe('sessionColumns: addSessionColumn', () => {
   // ── Draft pinned far left: session opens slide in beside it. ──
 
   it('a new session opens to the RIGHT of the draft, which keeps its corner', () => {
-    // The user's rule: the draft "一直是在最左边,不和其他发生反应". Before this,
-    // every open pushed the draft to position 2 — visually the composer the user
-    // was typing into jumped sideways.
+    // The draft stays leftmost whatever the other columns do. Before this,
+    // every open pushed the draft to position 2, so the composer the user
+    // was typing into visibly jumped sideways.
     const cols = [slot('draft:1-1'), slot('existing')];
     const next = addSessionColumn(cols, 'new', false, 3);
     expect(next.map(s => s.id)).toEqual(['draft:1-1', 'new', 'existing']);

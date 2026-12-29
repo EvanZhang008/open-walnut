@@ -1,8 +1,8 @@
 /**
  * The transcript's lines no chat draws (`asides`: a note Walnut wrote for the model alone, the
  * engine's own bookkeeping) reach only the raw read, for a chat that draws hidden parts
- * (experiment chat_hidden_parts; 2026-12-05, the user, translated: the bookkeeping lines too, with
- * a setting that picks everything or only Walnut's). Every other read a client draws a
+ * (experiment chat_hidden_parts; it covers the engine's bookkeeping lines as well, and a setting
+ * chooses between all hidden parts and Walnut's alone). Every other read a client draws a
  * conversation from holds none of them: the default history read, the phone's reads. With the
  * experiment off the raw read holds none either: a note for the model alone is then in no read.
  *

@@ -59,7 +59,7 @@ describe.skipIf(process.platform !== 'darwin')('desktop installed update API', (
   })
 })
 
-// A session's restart (2026-10-27, the user: "all human action can be done by agent also"). These
+// A session's restart: an agent may take the same actions as a person, this one included. These
 // run on every platform: the route's one platform check is stubbed as the Mac's.
 describe('desktop installed update API, from a session on this machine', () => {
   const realPlatform = process.platform

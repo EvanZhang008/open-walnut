@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/sessions/:id/transcript: a send's tool row says whom it went to
- * (`sentTo`), so the phone names the task instead of "another session"
- * (2026-10-30, the user, of a lead's "Sent 2": which session?).
+ * (`sentTo`), so the phone names the task instead of "another session". Without
+ * it, a lead's "Sent 2" does not tell which sessions got the messages.
  *
  * The shapes a lead's real sends take: inline arguments; arguments built in a
  * subshell, where only the answer (cut short to an id prefix) names the target;

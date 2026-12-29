@@ -337,8 +337,7 @@ describe('POST /api/sessions/:sessionId/retry — reconnect path (process alive)
 describe('POST /api/sessions/:sessionId/retry — resume path (process dead)', () => {
   // THE regression this file now guards: retry used to enqueue the literal word
   // 'continue' on an empty queue, starting a turn with a prompt the human never
-  // wrote ("I only click retry and it will send a `continue`. I just wanted to
-  // connect.").
+  // wrote. Retry must only reconnect the session, never send a message.
   it('never synthesizes a message — not "continue", not anything', async () => {
     const taskId = await makeTask();
     await createSessionRecord('dead-sess-msg', taskId, 'project-resume');

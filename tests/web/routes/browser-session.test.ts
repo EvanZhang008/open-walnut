@@ -2,8 +2,8 @@
  * Every server a phone's address can reach answers GET /api/devices/browser-session
  * itself (routes/browser-session.ts): the route trusts only the device its role's
  * auth middleware named; a host replica keeps it local; the plain host server
- * answers it from its device copy while it shows the alone page. 2026-11-04, the
- * user: "if cookie is cleared need another code" (Safari's 7-day rules).
+ * answers it from its device copy while it shows the alone page. Without it, a
+ * phone whose cookie was cleared (Safari's 7-day rules) would need a new code.
  */
 import http from 'node:http'
 import vm from 'node:vm'

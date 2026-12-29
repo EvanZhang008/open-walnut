@@ -1,7 +1,7 @@
 /**
  * Every panel follows its task to the session an engine switch started, whichever host
- * draws it (2026-11-05, the user: "Iswitch fro claude code to pi and it doesn;t work ...
- * it go back automactily to claude code", then "ok now even grey"). A plugin page kept its
+ * draws it. On 2026-11-05 a switch from Claude Code to Pi did not hold: the panel went back
+ * to Claude Code by itself, and later its engine rail was grey. A plugin page kept its
  * own session id and drew the replaced Claude Code session, its engine rail locked, because
  * only hosts that passed `onSessionReplaced` followed.
  *
@@ -13,9 +13,9 @@
  *  - a panel opened on a replaced session follows, except one opened on purpose from the
  *    task's earlier sessions;
  *  - a message sent from a panel still on a replaced session reports where it went, and the
- *    panel follows it there (2026-11-05, the user: "after switching to Claude Code, I send and
- *    it does not go out": the plugin page drew the replaced session, the server sent his three
- *    messages on to Pi, and his bubbles stayed grey there for good).
+ *    panel follows it there (on 2026-11-05 messages sent after an engine switch looked unsent:
+ *    the plugin page drew the replaced session, the server sent three messages on to Pi, and
+ *    their bubbles stayed grey there for good).
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -105,8 +105,8 @@ describe('a session panel follows the task to its new session in every host', ()
 });
 
 /**
- * The class (2026-11-05, the user: "each engine can freely change back and forth, no problem at
- * all"): a surface that holds a session id goes stale when a switch replaces the session. Every
+ * The class (2026-11-05): a task must be able to switch between engines in either direction, any
+ * number of times, but a surface that holds a session id goes stale when a switch replaces the session. Every
  * file that draws a session's chat or sends into one by id is listed here with how it stays on
  * the task's current conversation; a new one fails until it is placed.
  */

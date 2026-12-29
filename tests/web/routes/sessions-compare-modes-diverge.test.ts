@@ -1,7 +1,7 @@
 /**
- * HIGH-FIDELITY proof that the three Compare modes are SEMANTICALLY DISTINCT —
- * the exact confusion the user reported ("why are Session changes and vs-last-commit
- * so different? shouldn't they be the same?").
+ * HIGH-FIDELITY proof that the three Compare modes are SEMANTICALLY DISTINCT:
+ * Session changes and vs-last-commit can differ widely, which is easy to mistake
+ * for a bug.
  *
  * The answer: each mode anchors `before` to a DIFFERENT point, so when a session
  * both COMMITS something AND leaves uncommitted work AND has unpushed commits, the

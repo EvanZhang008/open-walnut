@@ -1,8 +1,8 @@
 /**
- * The review column's width and its person's words (2026-11-10, the user, on a
- * screenshot of the fullscreen review sidebar: the line between the text and the
- * cards "can be drag"; the blue bubbles in the cards are "too much, put it
- * inside the input bar").
+ * The review column's width and its person's words (2026-11-10). In the
+ * fullscreen review sidebar the line between the text and the cards must be
+ * draggable, and the person's words must not take up the cards as blue chat
+ * bubbles: the question belongs in the reply box.
  *
  * The width rules are pure (web/src/utils/review-sidebar.ts): at least
  * REVIEW_W_MIN, at most what leaves REVIEW_TEXT_MIN of conversation in the box,

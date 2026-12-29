@@ -498,9 +498,9 @@ describe('a session cannot stop or restart itself (409 own_session)', () => {
   })
 })
 
-// 2026-10-27, the user: "all human action can be done by agent also". A person
-// may stop or restart any session, so a session may too, its lead's and Main's
-// included; the call is logged with who asked.
+// Agents may take every action a person can. A person may stop or restart any
+// session, so a session may too, its lead's and Main's included; the call is
+// logged with who asked.
 describe('a session may stop or restart its own lead and Main, as a person may', () => {
   it('worker → its lead: stopped; lead → Main: restarted; each logged with the caller\'s session and task', async () => {
     const { addTask } = await import('../../../src/core/task-manager.js')

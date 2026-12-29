@@ -1,6 +1,6 @@
 // A session window in full screen and the dialogs meant to open as wide as one take their size
 // from ONE rule (globals.css --sheet-*), so a later change to one never leaves the other behind
-// (2026-11-17, the user: "the drawing should be wider by default, like a regular session window").
+// (since 2026-11-17 the drawing opens by default at the width of a regular session window).
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

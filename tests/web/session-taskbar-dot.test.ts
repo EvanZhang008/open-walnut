@@ -1,7 +1,7 @@
 /**
  * The taskbar's dots wear the task's one user status in the colors every task pill wears
- * (2026-11-09, the user: "we neve ruse the grey acutally if itis read it is read, we use red means
- * it is ready, green is working ... grey might means it is wait liek wait staus, or snoozed").
+ * (2026-11-09): red means ready to read, green means working, and grey is only for a task that
+ * waits or is snoozed, never for one that is working or ready to read.
  * A finished turn of a task that still works, or a To read, was grey before.
  */
 import { describe, it, expect } from 'vitest';

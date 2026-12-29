@@ -2,13 +2,13 @@
  * The web-asset mirror keeps the last few BUILDS servable, and cannot be talked
  * into deleting the app.
  *
- * The bug (2026-09-03, reported from the Mac app): "I click a path, the whole
- * page flashes, nothing opens; after it settles I click again and the Files
- * panel appears." The Mac app is the one window that stays open across every
- * deploy. A deploy re-hashes and WIPES `/assets`, so the still-running old
- * bundle's next code-split import — the CodeMirror grammar the Files panel
- * needs, fetched for the first time at that click — 404ed, `vite:preloadError`
- * fired, and the tab reloaded on top of the click.
+ * The bug (2026-09-03, in the Mac app): the first click on a path reloaded the
+ * page and opened nothing, and the Files panel appeared only on a second click.
+ * The Mac app is the one window that stays open across every deploy. A deploy
+ * re-hashes and WIPES `/assets`, so the still-running old bundle's next
+ * code-split import (the CodeMirror grammar the Files panel needs, fetched for
+ * the first time at that click) 404ed, `vite:preloadError` fired, and the tab
+ * reloaded on top of the click.
  *
  * Two properties are load-bearing and both are pinned here:
  *

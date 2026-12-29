@@ -1,8 +1,8 @@
 /**
- * His own send takes a conversation to its end only by the one rule (web/src/utils/send-keeps-place.ts,
- * experiment chat_send_keeps_place). 2026-12-15, the user: "walnut shouldn't auto go to bottom if
- * user is reply not at bottom": he read a point earlier in a chat, wrote about it, and the send
- * threw him to the newest message. Six places did that, each with code of its own: the session
+ * The user's own send takes a conversation to its end only by the one rule (web/src/utils/send-keeps-place.ts,
+ * experiment chat_send_keeps_place). A send made while reading earlier in a chat must leave the
+ * scroll position where it is. Until 2026-12-15 a reply written from an earlier point jumped
+ * to the newest message. Six places did that, each with code of its own: the session
  * chat, a Tree Mode page, the letter reader, a review card, a comment card and the quick bar.
  *
  * This keeps it one rule. Every file of web/src that takes a box to its end (a write of its scroll

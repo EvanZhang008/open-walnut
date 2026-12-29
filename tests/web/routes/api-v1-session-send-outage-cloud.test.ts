@@ -5,8 +5,8 @@
  * loss → dial timeout → exponential redial backoff) while a healthy remote-host
  * session kept streaming to the phone. The user's send died twice at the app's
  * own 30s URLSession timeout and settled on the red "Not sent — tap to retry"
- * — the exact "not the connection, just delivery failed… but it IS streaming"
- * report. Two structural gaps, both covered here:
+ * label, although the phone was still receiving the session's stream.
+ * Two structural gaps, both covered here:
  *
  *  1. Durability began one hop too late. The `session.message` relay is
  *     exactly-once by messageId, but only AFTER it reached the primary. With no

@@ -1,7 +1,7 @@
 /**
  * The mark before a message's thread line is one round stroke with an arrowhead, the same on the web
- * and the phone (2026-11-20, the user: "not this kind of like bit curved from 90", drawing a round U
- * that ends in an arrow). Fails when the curve gains a corner (a line or a quarter arc) or the two
+ * and the phone: a round U that ends in an arrow, not a line with a 90 degree bend (decided
+ * 2026-11-20). Fails when the curve gains a corner (a line or a quarter arc) or the two
  * clients draw different paths.
  */
 import { describe, it, expect } from 'vitest'

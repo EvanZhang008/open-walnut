@@ -7,9 +7,9 @@
  * prop when `nextProp === lastProp`. An inline `{{ __html: html }}` literal
  * allocates a new object every render, so the DOM is rebuilt on every re-render
  * even when the html is byte-identical — which silently killed
- * `useSelectionFrozen` when the app moved to React 19 (2026-09-08: "I select
- * text while the reply is still generating and the Copy/Ask pill gets
- * cancelled"). The mistake is a one-character-looking regression that reads
+ * `useSelectionFrozen` when the app moved to React 19 (2026-09-08: selecting
+ * text while a reply was still streaming lost the selection and its Copy/Ask
+ * pill). The mistake is a one-character-looking regression that reads
  * completely normal in review, so it gets pinned here as well as end-to-end in
  * tests/e2e/browser/session-stream-selection.spec.ts.
  */

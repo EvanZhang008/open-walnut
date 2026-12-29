@@ -1,9 +1,9 @@
 /**
  * Each host's slots (core/sessions/host-admission.ts) for an automatic start (a worker
- * session's), and what is left of the start queue (core/sessions/start-queue.ts). 2026-11-05, the
- * user: "remove this we don't want this limitation ... let only limit the auto start, not the one
- * start by human manually". 2026-11-06, the user: a start is a sync call, "if it did not start, it
- * must be an error": a worker's start that no host has room for is a 409 hosts_full to it, never
+ * session's), and what is left of the start queue (core/sessions/start-queue.ts). Since
+ * 2026-11-05 the limit applies only to automatic starts, not to those a person makes by hand.
+ * Since 2026-11-06 a start is a sync call that either starts or returns an error: a worker's
+ * start that no host has room for is a 409 hosts_full to it, never
  * queued; a person's start and a start that quotes the user's words never wait; the starts an
  * older Walnut queued are each started for real or failed loudly.
  *
@@ -498,7 +498,8 @@ describe('the starts an older Walnut queued', () => {
   })
 })
 
-// 2026-11-06, the user: "if a task has not updated for a while, the VP gets a notification and checks it".
+// A task with no update for a while must send the VP a notification, so that
+// the VP checks on it (decided 2026-11-06).
 describe('a task asked to start or sent work that shows nothing for 10 minutes tells its asker', () => {
   it('once, waking it; never for a task whose session runs or ran since the ask', async () => {
     const { remindSilent, SILENT_AFTER_MS } = await import('../../../src/core/sessions/session-request-notify.js')

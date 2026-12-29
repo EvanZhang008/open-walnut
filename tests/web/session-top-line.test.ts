@@ -1,7 +1,6 @@
 /**
  * The top of a chat hidden to its one line ("1 thread (1 needs you) · Show") keeps its height under
- * the strip's items: squeezed, it drew over the chat (2026-11-22, the user: "this is fucking
- * flashing, the thread").
+ * the strip's items: squeezed, it drew over the chat and the thread line flickered (2026-11-22).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';

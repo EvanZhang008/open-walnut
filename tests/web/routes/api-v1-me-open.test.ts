@@ -205,7 +205,7 @@ describe('open_items op', () => {
   })
 
   it('a VP after a compaction: the hook says how it gets a fact, and that the summary permits nothing; a worker\'s does not', async () => {
-    // 2026-11-03, the user: "some instruction eaach compation or at start"; 2026-12-22: a summary told a broken rule as a practice.
+    // The standing instructions come again at the start and after each compaction. On 2026-12-22 a summary told a broken rule as a practice.
     const lead = (await addTask({ title: 'Acme VP', project: 'Acme', source: 'local', org_role: 'lead' } as never)).task
     const leadSid = '22222222-3333-4444-5555-aaaaaaaaaa01'
     await createSessionRecord(leadSid, lead.id, 'Acme', '/repo/acme', { title: 'Acme VP' })

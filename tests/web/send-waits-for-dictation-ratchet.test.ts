@@ -1,9 +1,8 @@
 /**
  * Every composer with a mic sends through useSendAfterDictation.
  *
- * 2026-11-01, the user: "currently send doesn't wait the voice button I think
- * it should wait, and send afterward". A send pressed while the mic was still
- * recording sent the text as it stood and threw the rest of the words away.
+ * Until 2026-11-01 a send pressed while the mic was still recording sent the
+ * text as it stood and threw the rest of the words away.
  * Now Send stops the recording, waits for the final words and sends once
  * (web/src/hooks/useSendAfterDictation.ts). This test lists every file that
  * draws a mic and fails when one of them has a mic its send does not wait on,

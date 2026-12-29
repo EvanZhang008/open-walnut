@@ -1,8 +1,8 @@
 /**
  * No read a person's screen draws from ever shows a Walnut message hint: not raw
- * (2026-10-31, the user: "reply ... Chinese, what is this thing, where does it
- * come from?"), and not as a line under his message either (2026-11-01, the user:
- * "just remove this, no idea why we need this"). The hints are for the model; the
+ * (seen in a reply on 2026-10-31, where a reader cannot tell what it is or where it
+ * came from), and not as a line under the person's message either (since 2026-11-01:
+ * it serves no purpose there). The hints are for the model; the
  * session's Raw input & output shows them (`rawText`, `rawMessage`), and a row's
  * `hints` names them for the client's own bookkeeping (question numbers, the raw
  * view), never to draw.

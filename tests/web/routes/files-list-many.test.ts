@@ -6,8 +6,8 @@
  * the user had expanded, and the explorer fetched each one separately (up to 64).
  * A browser runs 6 connections per origin, so on a remote session — one SSH round
  * trip per listing, ~1.4s cold — the restore held the entire pool and every other
- * request in the app queued behind it. That is what "opening Files makes Walnut
- * slow" was: not a slow listing, a fan-out.
+ * request in the app queued behind it. The app-wide slowdown on opening Files was
+ * a fan-out, not a slow listing.
  *
  * So the contract here is about the failure modes of a batch, all of which turn a
  * batch into a worse version of the loop it replaced:

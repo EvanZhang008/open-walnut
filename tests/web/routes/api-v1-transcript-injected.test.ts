@@ -1,7 +1,7 @@
 /**
  * GET /api/v1/sessions/:id/transcript: the lines the CLI put into a conversation
- * itself reach the phone (2026-10-30, the user: nothing Walnut or the CLI adds may
- * stay invisible; the phone dropped every one).
+ * itself reach the phone. Every line Walnut or the CLI adds must be visible;
+ * until 2026-10-30 the phone dropped them all.
  *
  * They ride the row before them (`injectedAfter`, or `injectedBefore` on the first
  * row), never as rows of their own: an older phone draws any user row as the

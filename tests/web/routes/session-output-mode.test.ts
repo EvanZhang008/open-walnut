@@ -8,7 +8,7 @@
  *     after a compaction, and when the effective mode changed (the OFF words on
  *     a switch back to markdown).
  *   · REMINDER: a one-line reminder every 5 messages while rich holds, OFF by
- *     default since 2026-11-06 (the user: "Yes reduce"; it rode every message
+ *     default since 2026-11-06 to send fewer of them (it rode every message
  *     until 2026-10-27, then every 5): a person or an agent turns it back on by
  *     adding `every_n_turns` to the hint's triggers, which the reminder tests here
  *     do. Markdown mode sends nothing.

@@ -3,8 +3,8 @@
  * a cloud list read that fails answers the companion's last good list with the
  * reason and its time, a restart reads it back from disk, a phone removed there
  * leaves it, and a Tailscale probe still cold after a restart answers the last
- * probe's summary, marked stale. The user, 2026-11-04: "cache should cache for
- * long time until the real data come."
+ * probe's summary, marked stale. A cached answer has no expiry: it stays until a
+ * fresh read replaces it.
  *
  * A real startServer and a fake companion on loopback; the Tailscale summary is faked.
  */

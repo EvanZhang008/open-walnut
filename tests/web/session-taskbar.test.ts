@@ -137,7 +137,7 @@ describe('sessionTaskbar: the one way onto the chips (guard)', () => {
   });
 });
 
-describe('the taskbar is global (2026-11-08, the user: "this should be global")', () => {
+describe('the taskbar is global', () => {
   const web = path.resolve(__dirname, '../../web/src');
   const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
     e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx$/.test(e.name) ? [path.join(dir, e.name)] : []);

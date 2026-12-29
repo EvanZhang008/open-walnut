@@ -1,9 +1,8 @@
 /**
- * A minimized session keeps that mark after it is opened again (2026-12-15, the user: "if a task
- * is minimized and pop bakc up, we when they squeezed they are still go to minimized, more like
- * minimzied tag unless we explictly close them ... a minized item can pop back to minimized even
- * if it was squeezed by anotehr task"). Every way the strip squeezes a session out returns a
- * marked one to the chips; only the user's close takes the mark away.
+ * A minimized session keeps that mark after it is opened again (2026-12-15): it goes back to the
+ * chips even when another session squeezes it out, until it is explicitly closed. Every way the
+ * strip squeezes a session out returns a marked one to the chips; only the user's close takes the
+ * mark away.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

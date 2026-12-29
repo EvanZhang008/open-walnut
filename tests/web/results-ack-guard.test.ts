@@ -1,8 +1,8 @@
 /**
- * Guard, the class "something in front of him to act on has no button" (2026-12-08, the user,
- * paraphrased: a card in the results group always has an Acknowledge; every box with a reply, interim,
- * a hand-off or final, has its own Acknowledge, and a reply never reads "No answer yet"; why is this not
- * ONE rule). With threads_holding_ack in force, on the real model functions (core/org/thread-groups.ts
+ * Guard, the class "something in front of him to act on has no button" (2026-12-08). One rule covers
+ * every case: a card in the results group always offers an Acknowledge; each box holding a reply
+ * (interim, hand-off or final) offers its own, and a box with a reply never reads "No answer yet".
+ * With threads_holding_ack in force, on the real model functions (core/org/thread-groups.ts
  * threadGroupWhy, web thread-card-boxes-model.ts, thread-card-ack.ts):
  *
  *  - every box kind (BOX_KINDS), every group (THREAD_GROUPS) and every reason a card is drawn in the

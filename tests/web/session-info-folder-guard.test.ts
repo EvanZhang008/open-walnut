@@ -2,9 +2,8 @@
  * Session info must always show the session's working folder, on every surface that
  * has a Session info view: the web session menu (SessionKebabSection, fed by
  * SessionPanel) and the phone's session sheet (SessionInfoSheet).
- * 2026-11-21, the user: "Session info should have right amount of field, like paht
- * where is the fucking path". A surface that drops the folder, or a caller that stops
- * passing it, fails here.
+ * On 2026-11-21 the path was found missing from Session info. A surface that drops the
+ * folder, or a caller that stops passing it, fails here.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

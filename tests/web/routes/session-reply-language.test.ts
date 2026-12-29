@@ -1,9 +1,9 @@
 /**
  * Reply language (`config.session.reply_language`): since 2026-11-06 a line of every
  * session's SYSTEM PROMPT (src/core/sessions/reply-language-context.ts, placed by
- * composePrompt in session-context.ts), never a message hint (2026-11-06, the user:
- * "just remove reply language"; it rode messages as the `reply-language` hint, on
- * every message for a while, with a correction line of Walnut's own). A change reaches
+ * composePrompt in session-context.ts), never a message hint (until 2026-11-06 it
+ * rode messages as the `reply-language` hint, on every message for a while, with a
+ * correction line of Walnut's own; that hint was removed). A change reaches
  * a running session as a changed default instruction (instruction-notice.ts). Unset or
  * empty says nothing about language, so a fresh install's prompt has no such line.
  *

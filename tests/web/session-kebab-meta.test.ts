@@ -23,8 +23,8 @@ describe('sessionKebabMetaRows', () => {
     ])
   })
 
-  // 2026-11-21, the user: "Session info should have right amount of field, like paht where
-  // is the fucking path". The working folder is the first row, whole, never shortened.
+  // Session info must show the session's path. The working folder is the first row, whole,
+  // never shortened.
   it('a session with a folder shows it first, whole', () => {
     const cwd = '/Users/me/.open-walnut-worktrees/open-walnut/session-info-9cb0aaf2-66ee-5a4e-a319-ea27e61cb370'
     const rows = sessionKebabMetaRows({ ...session, cwd }, NOW)

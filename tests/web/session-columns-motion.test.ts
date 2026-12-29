@@ -1,8 +1,8 @@
 /**
  * Home's session columns open whole in their first frame (web/src/pages/session-columns-motion.ts).
  *
- * 2026-11-04, the user: "I click new task the quick action etc show really slow ... it should
- * instantly show, no delay". auto-animate's default entry held a new column at opacity 0 for the
+ * Until 2026-11-04 a new task's column, quick actions included, appeared late; it must be fully
+ * visible at once. auto-animate's default entry held a new column at opacity 0 for the
  * first half of 480 ms, and slid every other column by animating its WIDTH (a full layout on every
  * frame). The rule: an opening or closing column never moves, a column that kept its size slides by
  * transform alone, nothing else in the strip moves. The ratchet below fails on any auto-animate use

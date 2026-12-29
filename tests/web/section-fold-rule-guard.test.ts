@@ -1,6 +1,6 @@
 /**
  * Every status fold the web app draws opens and folds by the one rule in
- * web/src/components/tasks/section-fold-rule.ts (2026-11-04, the user: Working, Waiting /
+ * web/src/components/tasks/section-fold-rule.ts (decided 2026-11-04: Working, Waiting /
  * snoozed and Completed fold by default and again 15 minutes after opening; Watching and Needs
  * you follow the user's choice). This fails when a file draws a status fold without reading its
  * open state from useFoldStore, keeps a fold store in localStorage by hand, or draws a fold

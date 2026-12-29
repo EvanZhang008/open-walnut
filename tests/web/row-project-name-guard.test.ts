@@ -1,8 +1,6 @@
 /**
  * Guard: a task row that shows its project's name draws it through RowProjectName, whose click
- * filters the panel to that project (2026-11-03, the user, pointing at the project name above a
- * row: "if user click the project I thik it shoud do a filter on the project show all in this
- * project").
+ * filters the panel to that project, so that all of the project's tasks are listed.
  *
  * The class: JSX in the task surfaces (web/src/components/tasks, web/src/components/org,
  * web/src/pages) that renders a task's project name as text, `{task.project}`,

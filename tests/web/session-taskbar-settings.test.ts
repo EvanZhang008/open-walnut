@@ -1,9 +1,7 @@
 /**
- * The taskbar's two switches in Settings > General (2026-11-10, the user: "this bar, if only has
- * the recent don;t sow", then "add a setting for this, also if we should have "recnet" side also
- * have a setting to contorl, liek before all the redne tor minized will all go to below, have 2
- * otpions I want to play around it"): no bar while it holds only Recent (default on), and where a
- * session leaving the strip without a Minimize goes, Recent (default) or a chip as before.
+ * The taskbar's two switches in Settings > General (2026-11-10): no bar while it holds only Recent
+ * (default on), and where a session leaving the strip without a Minimize goes, Recent (default) or
+ * a chip as before.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

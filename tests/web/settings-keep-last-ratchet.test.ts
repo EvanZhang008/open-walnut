@@ -1,6 +1,6 @@
 /**
- * A Settings value stays on screen until a newer one comes (2026-11-04, the user: "cache should
- * cache for long tie until the real data come"). The common way to break that is a failed read
+ * A Settings value stays on screen until a newer one comes (2026-11-04).
+ * The common way to break that is a failed read
  * that clears what the page showed: `.catch(() => setX(null))`, `setX([])` and the like. This scan
  * fails on any such handler in the Settings sections and the hooks they read through; a failed
  * read keeps the old value (`() => {}`, or `setX((x) => x ?? [])` to end a first load) and says

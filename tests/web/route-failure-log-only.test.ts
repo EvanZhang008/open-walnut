@@ -1,7 +1,7 @@
 /**
  * A failed request is logged, never carded by itself. 2026-11-16: a draft save that waited
  * on a busy file showed the user a red `PUT /api/drafts → 500` card with the raw answer
- * (its lock path and stack); the user: "only error useful to customer". A request nobody
+ * (its lock path and stack). An error is shown only when the person can act on it. A request nobody
  * clicked is retried by the browser (web/src/api/background-retry.ts); an action the person
  * took says what it lost where they took it.
  *
