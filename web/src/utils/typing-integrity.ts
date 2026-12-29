@@ -1,8 +1,8 @@
 /**
  * Typing integrity: does every key the person presses reach the box they type in?
  *
- * 2026-11-10, the user in the Mac app: "all of a sudden walnut can only type slow, if fast
- * walnut lost text in the input". A headless WebKit run on the same server kept every key,
+ * 2026-11-10, the Mac app: fast typing began to lose characters in the input, while slow
+ * typing kept them. A headless WebKit run on the same server kept every key,
  * busy page or not, so the window he types in has to say where a key went. For each printable
  * key pressed in a text box it tells one of four ends apart:
  *

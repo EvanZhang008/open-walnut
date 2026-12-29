@@ -8,8 +8,9 @@
  * is wrong for a literal note. This module keeps the text literal and returns
  * TOKENS the caller renders as React nodes.
  *
- * Two jobs, both from the same 2026-07-29 report ("the link inside needs to be
- * clickable, and reduce in size — it is too long, like this in Slack"):
+ * Two jobs, both from the same 2026-07-29 report: a link inside the text must
+ * be clickable, and it must be shown shortened, because a full URL is too long
+ * to display (Slack shortens links the same way):
  *  1. `tokenizeUrls` — find the http(s) runs so they can become real anchors.
  *  2. `shortenUrl`   — render a long URL as a short LABEL (host + the meaningful
  *     path tail + the query's key) so one deploy link can't consume the whole

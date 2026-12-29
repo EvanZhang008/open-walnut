@@ -4,8 +4,7 @@
  * The person reads a session for its answers. A coordinating session takes in
  * notices, peer messages and replies all day, and works through each with tool
  * calls and sends; shown row by row, that crowds out the few answers that are
- * for the person (2026-10-25, the user: "the user only gets the information they
- * need most"). So every finished turn takes one of three shapes:
+ * for the person. So every finished turn takes one of three shapes:
  *  · hidden: a turn something else started (a notice, a peer, a trigger) that
  *    ended cleanly with the no-action line (turn-end-marker.ts): none of it shows,
  *    the timeline keeps a small "N turns hidden" toggle in its place;
@@ -28,8 +27,8 @@
  * question (tagged-reply-split.ts), and a question sent while another turn ran
  * sits in the middle of that turn. Shaped over the whole transcript, the turn's
  * answer was the LAST part, so the part answering this question read as
- * narration before it and folded as "An update" (2026-11-04, the user: "why
- * this is update lol this is just an response"). Each question's turns are the
+ * narration before it and folded as "An update" although it was the response
+ * (seen 2026-11-04). Each question's turns are the
  * turns as its own page shows them, so a person's message is answered by the
  * last words filed under its own question.
  */

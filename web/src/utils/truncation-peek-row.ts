@@ -4,10 +4,9 @@
  * same DOM node also keeps React handlers, focus and drag sensors on the actual controls.
  *
  * A card a person types into (an ask card with its reply box) never widens: over the chat
- * beside its list it hid the box and its buttons (2026-11-20, the user: "when it expand whole
- * button is gone"). Its cut-off texts open where they are instead (`openDown`): the card keeps
- * its width and grows downward in its own column, at most half its height again (the user:
- * "the max its like 1.5 time long"); what does not fit scrolls inside the text.
+ * beside its list it hid the box and its buttons (seen 2026-11-20). Its cut-off texts open
+ * where they are instead (`openDown`): the card keeps its width and grows downward in its own
+ * column, at most half its height again; what does not fit scrolls inside the text.
  */
 import '@/styles/truncation-peek-down.css';
 

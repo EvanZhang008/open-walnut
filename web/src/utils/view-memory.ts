@@ -1,9 +1,8 @@
 /**
  * The last view of every page: which tab, filter or toggle was picked, so leaving a page and
  * coming back (another page, a reload, the Mac app restarted) shows it as it was left.
- * 2026-11-01, the user: "every time I click out of the Org page and back, it resets. If I was
- * in Threads it puts me back in Task ... Walnut needs to remember what was open last time,
- * permanently, on every page."
+ * Until 2026-11-01 leaving the Org page and returning reset it: the Threads tab was lost and
+ * Task showed instead. The last view is kept for good, and for all pages, not only Org.
  *
  * One place for all of them: a key `open-walnut-view:<page>.<name>` in localStorage, which
  * ui-prefs-sync mirrors to the server's ui-prefs.json (the `open-walnut-` prefix). So a view
