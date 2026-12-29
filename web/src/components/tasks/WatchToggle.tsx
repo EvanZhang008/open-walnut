@@ -1,12 +1,11 @@
 /**
  * Watch: the user keeps a task in front of them, at the top of the home task panel
- * (its Watching section), whatever its phase, tier or pin (2026-10-29, the user: "if
- * someone wants to keep looking at a task ... how can we keep it on top"). Not called
+ * (its Watching section), whatever its phase, tier or pin (since 2026-10-29). Not called
  * "pin": Focus and the pinned board already are pins. One field, `watched_at`, the
  * time the watch began; clearing it ends the watch. Nothing else about the task moves.
  *
- * Background is the other end of the same list (2026-11-11, the user: long-running work such as
- * a CR review or a cron job, "无论 task 是什么 status，它不会出来"): one field, `background_at`,
+ * Background is the other end of the same list (since 2026-11-11), for long-running work such as
+ * a CR review or a cron job that must not surface on a state change: one field, `background_at`,
  * holds an open task in the Background group at the foot of the panel whatever its state. Both
  * marks are written the same way, so they share one toggle (useListMark); the server keeps a
  * task in one of the two at most.

@@ -1,6 +1,6 @@
 /**
- * Snooze choices the board offers in one tap (2026-11-07, the user: the board's Move menu "should also
- * show buttons of snoozed"): a few presets that run out at 9:00, and "Pick a date…", which opens the
+ * Snooze choices the board offers in one tap, also from its Move menu:
+ * a few presets that run out at 9:00, and "Pick a date…", which opens the
  * calendar as its own flyout (a menu never grows in place: web/src/AGENTS.md, Menus & overlays). A
  * snooze is the task's start date, what the task menu's "Snooze until" writes (core/snooze.ts).
  */

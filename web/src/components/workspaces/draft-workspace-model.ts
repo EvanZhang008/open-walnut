@@ -112,7 +112,7 @@ export function workspaceRequestFor(choice: DraftWorkspaceChoice): { provider: s
 }
 
 /**
- * What the Isolated workspace switch does, said on the row itself, not only in a tooltip
- * (2026-11-12, the user: "what ... is isolated workspace, have no idea?").
+ * What the Isolated workspace switch does, said on the row itself, not only in a tooltip:
+ * the switch's name alone does not explain what an isolated workspace is.
  */
 export const WORKSPACE_HINT = 'Its own copy of this folder (a git worktree): its changes stay apart from yours until you merge them.';

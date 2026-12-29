@@ -33,10 +33,10 @@ export const leaveTitle = (leader: string): string => `Leave "${leader}". This t
  * `reparentTask(id, null)`, the same write as the kebab's "Leave leader").
  *
  * The family's small icon key (`.btn.btn-icon.btn-sm.btn-danger`): the quiet tool's grey at rest,
- * red under the pointer. Shown at rest, never only under the pointer (2026-12-01, the user, on a
- * worker's Team list that had none: "it shodl show clealrly unlink icon in current task also in
- * leader of the workder so that I can unlink"). tests/web/team-list-unlink-guard.test.ts holds
- * every source that reads a team to it.
+ * red under the pointer. Shown at rest, never only under the pointer, on the current task's row
+ * and on its leader's, so a worker can be unlinked from either (until 2026-12-01 a worker's Team
+ * list had no icon). tests/web/team-list-unlink-guard.test.ts holds every source that reads a
+ * team to it.
  */
 export function TeamUnlinkButton({ testId, taskId, title, label, onRelease }: {
   testId: string;

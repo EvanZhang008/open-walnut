@@ -1,13 +1,13 @@
 /**
  * A Waiting task's wait, as one chip in the session header's title row, on the
- * left beside the title, apart from the status pills on the right (2026-10-31,
- * the user: the wait was a bar above the composer; "put it up with the task and
- * its tags, on the left ... hover shows the details").
+ * left beside the title with the task and its tags, apart from the status pills
+ * on the right; hovering it shows the details. Until 2026-10-31 the wait was a
+ * bar above the composer.
  *
  *   chip   "Wait until Mon 6:53" (or "Waiting" with no clock); a parked task whose own work
  *          runs (its build, a test run of its change) reads "Working · checks back Mon 6:53",
- *          and one with only a result to read "To read" (2026-11-02, the user: "wait is just
- *          acutally waitng, if it is runnig it shoud be i progress right?")
+ *          and one with only a result to read "To read" (since 2026-11-02: "Wait" is only
+ *          for a task that is really waiting; one whose work runs is in progress)
  *   card   on hover, focus or a tap: when it wakes by itself, on whom or what it
  *          waits, its triggers, and that a message here moves it to Working
  *

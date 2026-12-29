@@ -1,6 +1,6 @@
 /**
- * Which devices each Phones & Cloud tab lists (2026-11-18, the user: "each section
- * should have its own paired device or connected device"). Pure, so the rules are
+ * Which devices each Phones & Cloud tab lists: every section shows its own paired
+ * or connected devices (decided 2026-11-18). Pure, so the rules are
  * unit-tested (tests/web/device-scope.test.ts) apart from the React list.
  *
  * What the records say: one pairing is one token. The box it was paired on copies
@@ -98,7 +98,7 @@ function waysOf(row: DeviceRow, opts: { replica?: boolean }): WayTag[] {
 
 /**
  * The address a tab's pairing QR carries: its own way's (pairing lives in each way's tab,
- * 2026-11-18; Wi-Fi got its own tab 2026-11-21, the user: "Put it in closest so people know").
+ * 2026-11-18; Wi-Fi got its own tab 2026-11-21, so that way of pairing is easy to find).
  * All devices pairs only on the companion's own console, through its own address (it has no
  * other tab that pairs), and never for a browser signed in with a code: the server refuses it
  * every code.

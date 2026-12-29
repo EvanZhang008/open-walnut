@@ -1,9 +1,9 @@
 /**
  * The one open/close rule for every status fold the task panel draws: the status sections
  * (StatusSections.tsx), the same sections inside a project jump, and the By project design's
- * per-project Waiting / Completed folds (PanelDesignParts.tsx). 2026-11-04, the user: "only thing
- * need open constantly is watch and need me ... by default we open in the first time"; 2026-11-06:
- * "auto collapse in 60s if no action ... no action means people not actively scrolling, click".
+ * per-project Waiting / Completed folds (PanelDesignParts.tsx). Only Watching and Needs you have
+ * to stay open, so they start open. Any other fold closes by itself after 60s without user action
+ * (no scrolling, no clicks).
  *
  * Two kinds of fold:
  *   sticky  Watching, Needs you: folded on a first visit, then exactly what the user last chose.

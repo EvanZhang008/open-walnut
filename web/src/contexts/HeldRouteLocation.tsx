@@ -19,8 +19,8 @@ interface Held { value: LocationValue; covers: LocationValue; shown: boolean }
  * BrowserRouter is not a data router, so every `useNavigate()` and `useLocation()` draws again on
  * every move of the URL. Under Home that is the task list, every open chat panel and the links of
  * its messages, all drawn again behind a page that does not show them, and again on the way back,
- * and on every `?node=` pick on /org (2026-12-09, the user: Home to Org "takes like 5s, typing is
- * also slow"; at 4x throttle the switch held one 800 ms task, and hidden Home drew its 54 rows and
+ * and on every `?node=` pick on /org (seen 2026-12-09: Home to Org was slow to open and typing
+ * lagged; at 4x throttle the switch held one 800 ms task, and hidden Home drew its 54 rows and
  * both panels in it).
  *
  * Off Home the subtree keeps the location it last showed. Back on Home at the same address it keeps

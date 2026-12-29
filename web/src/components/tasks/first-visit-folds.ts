@@ -1,6 +1,6 @@
 /**
  * Which task panel regions (Pinned, its tiers, Recent, the Tasks list) a first visit folds.
- * 2026-11-06, the user: on a first open everything is folded so nobody is overloaded. That is
+ * On a first open everything is folded so the panel does not overwhelm a newcomer. That is
  * for a board that already holds work: on an empty one (a new install) there is nothing to
  * overload, and folding Pinned hid the first task the person made (2026-11-08: Start Task on
  * a fresh install filed it under a folded Pinned, and the panel showed nothing). So the fold

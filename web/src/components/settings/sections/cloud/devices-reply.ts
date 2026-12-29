@@ -1,7 +1,7 @@
 /**
  * One GET /api/devices reply folded into what Phones & Cloud shows. A value
- * shown stays shown until a real one replaces it (the user, 2026-11-04: "cache
- * should cache for long time until the real data come"): a reply whose cloud
+ * shown stays shown until a real one replaces it, however long that takes
+ * (decided 2026-11-04): a reply whose cloud
  * half failed keeps the phones listed before (the server's kept list when it
  * has one, else the page's own), and a reply without Tailscale's summary (the
  * server's probe still cold) keeps the summary known before. The error is shown

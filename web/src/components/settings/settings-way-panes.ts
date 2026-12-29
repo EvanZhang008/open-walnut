@@ -13,7 +13,7 @@
  * the registry that imports those sections.
  */
 export const WAY_PANES = { cloud: 'cloud', tailscale: 'devices-tailscale', browser: 'devices-browser', wifi: 'devices-wifi' } as const
-/** The All devices tab: every phone, browser and Mac. Each way's tab lists its own devices and pairs a phone (2026-11-21, the user: "Put it in closest so people know"). */
+/** The All devices tab: every phone, browser and Mac. Each way's tab lists its own devices and pairs a phone, so both are easy to find next to the way they belong to. */
 export const DEVICES_TAB = 'devices-phones'
 /** The entry the tabs sit under. */
 export const PHONES_CLOUD_PANE = 'devices'

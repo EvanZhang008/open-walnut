@@ -688,8 +688,8 @@ function persistSet(key: string, set: Set<string>) {
 /** The Projects list remembers the projects the user OPENED; every other one, a project
  *  that appears later included, starts folded. The key is new on purpose: the one before
  *  it was converted from an older "folded ones" record whose default was open, so it
- *  marked nearly every project opened (2026-09-23, "these should always be collapsed
- *  unless I click into it"). The retired keys are dropped on read. */
+ *  marked nearly every project opened (seen 2026-09-23), and projects nobody had
+ *  opened showed unfolded. The retired keys are dropped on read. */
 const LS_LIST_OPEN_PROJS_KEY = 'walnut-todo-list-opened';
 const RETIRED_LIST_FOLD_KEYS = ['walnut-todo-list-open-projs', 'walnut-todo-list-collapsed-projs'];
 
@@ -2036,8 +2036,8 @@ function TierNavigationGroup({ def, isAll, folded, collapsed, onToggle, visibleI
           label={def.label}
           className="todo-pinned-sublabel"
           icon={<span className={`todo-tier-icon-${isBuiltinTier(def.id) ? def.id : 'custom'}`}>{ICONS.tierIcon(def.id)}</span>}
-          // The status sections' divider row, "Focus (3) ---- >" (2026-10-31, the user:
-          // the regular Focus should use "the same pattern with a line, super clear").
+          // The status sections' divider row, "Focus (3) ---- >" (since 2026-10-31): tier
+          // headings, the regular Focus included, share that look so each section stands out.
           divider={{ count: taskCount }}
           collapsed={collapsed}
           onClick={() => onToggle(def.id)}
@@ -2053,8 +2053,8 @@ function TierNavigationGroup({ def, isAll, folded, collapsed, onToggle, visibleI
             <TierDropZone id={`${def.id}-drop-zone`} isEmpty={isEmpty}>
               {children}
             </TierDropZone>
-            {/* No standing "+ Add to Focus…" row under a tier that holds tasks (2026-10-29, the
-                user: "remove"); the tier's "+" → New task still opens it in place. An empty
+            {/* No standing "+ Add to Focus…" row under a tier that holds tasks (removed
+                2026-10-29); the tier's "+" → New task still opens it in place. An empty
                 tier keeps it: it is that tier's only way in. */}
             <InlineAdd draftId={`tier:${def.id}`} label={`Add to ${def.label}…`} onAdd={onAdd} openSignal={addOpenSignal} onOpenSignalConsumed={onAddSignalConsumed} hideClosed={!isEmpty} />
           </div>
@@ -3245,8 +3245,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       }
       // Section tabs make "unmounted" a second way the target can be missing: a locate into
       // Satellite while the Focus tab is showing would scroll to nothing. The panel never changes
-      // the tab by itself (2026-11-04, the user: "keep in the same pin group, people can go to
-      // all if they need, we don't auto go to all"): the stacked view, Pinned, the Tasks list
+      // the tab by itself, so a locate leaves the user in the group they are in and going to All
+      // stays their choice: the stacked view, Pinned, the Tasks list
       // and the task's own tier tab show it; any other tab keeps the user where they are and
       // says where the task is, with a button to go there (its tier's tab when the bar has
       // it, else All, which shows every tier and the list).
@@ -3659,7 +3659,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   }, [pinnedIdsWithGrace, focusIdsWithGrace, customIdsWithGrace]);
 
   // Recent: the tasks the person opened lately, newest open first, in ONE flat list
-  // (useRecentOpenedTasks; 2026-11-06, the user: "very simple flat list for recent"). Every
+  // with no sections (useRecentOpenedTasks). Every
   // state shows, a completed or parked one too: it is what they looked at, and the list is
   // for finding it again. Pinned ones show here too (a tier dot; not draggable, already
   // placed). FROZEN during a pinned drag: it shares the pinned DndContext, and an open
@@ -4998,8 +4998,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // below leaves them out), the list itself as Working, Waiting and Completed
   // folded under it. A Status pick narrower than Open shows exactly what it names,
   // with no sections; a watched task stays on top either way. A search ranks
-  // everything in one list. Recent is one flat list of what was opened, with no sections
-  // (2026-11-06, the user: "very simple flat list for recent").
+  // everything in one list. Recent is one flat list of what was opened, with no sections.
   const isRecentView = effectiveSection === 'recent';
   const sectionsActive = !isSearchMode && statusOnSections && !isRecentView;
   /** Flat draws Needs you as its own section; By project keeps those rows in the list. */
@@ -7435,7 +7434,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     }
     // 'custom' view mode = raw pin order: no project runs exist, so no labels.
     // Labels STAY during a card drag (hiding them collapsed the tier into a
-    // flat list mid-drag — "我完全懵逼", 2026-08-13) but render INERT: no drag
+    // disorienting flat list mid-drag, seen 2026-08-13) but render INERT: no drag
     // handle, no "+", no hover — read-only separators until the drop lands.
     const showFolders = ids.some(isTierLabelId);
     const foldersInert = isPinnedDragActive;
@@ -8158,8 +8157,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     isStacked && !isPinnedDragActive && (isBuiltinTier(tier) || homeFilters.chips.length > 0) && model.display.length === 0
     && !(projectFoldsOn && (foldRegions.get(tier)?.size ?? 0) > 0);
   // Every tier that holds pins draws its heading, also on a new user's board
-  // (2026-11-12, the user after a demo: "All it si in Pinned, there is no focus
-  // satellight": the old rule kept tier names off a board until a tier was picked).
+  // (until 2026-11-12 tier names stayed off a board until a tier was picked, so a
+  // new board showed only Pinned, with no sign of the Focus and Satellite tiers).
   const tiersWithTasks = allTierKeys.filter((tier) => showSection(tier) && (tierSectionModel(tier)?.display.length ?? 0) > 0);
   const anyTierDrawn = allTierKeys.some((tier) => {
     const model = tierSectionModel(tier);

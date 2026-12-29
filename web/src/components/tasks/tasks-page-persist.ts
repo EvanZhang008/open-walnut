@@ -4,7 +4,7 @@
  * The /tasks route UNMOUNTS on every navigation (only the home page stays mounted),
  * so anything held in component state is gone when the user comes back. Sort,
  * grouping and collapse were already persisted; this module adds the three the
- * user notices first (2026-09-23: "task now doesn't [remember]"): the project the
+ * user notices first (until 2026-09-23 the page forgot them): the project the
  * rail was on, the query conditions, and the search text. Same store as the rest of
  * the page (localStorage), so a reload keeps them too.
  *

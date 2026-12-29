@@ -5,8 +5,8 @@
  * pair that was clicked, so folding Walnut in Satellite leaves Walnut in Focus alone.
  *
  * Both records used to be one set of ids shared by every place. Folding a row folded
- * its copies ABOVE the click too, and the clicked row jumped up (2026-09-23: "it
- * should stay where it was clicked, the below collapses").
+ * its copies ABOVE the click too, and the clicked row jumped up (seen 2026-09-23). The
+ * clicked row must hold its position, with only the rows under it folding away.
  *
  * An old record converts on first read: each id it held becomes an every-place
  * fold (`*`), so nothing that was folded springs open. The first click on one of

@@ -1,13 +1,13 @@
 /**
- * Workers fold into their leader on the Home list (2026-11-11, the user picked design 2 of ten:
- * "我选二 ... 比较克制"). A worker is a task whose parent is a real leader: a task of the user's,
- * open, and no org node. A VP or Main never counts ("不要把 VP 算进去 ... 所有 task 都是 VP 下面的"),
- * so their tasks stay rows of their own.
+ * Workers fold into their leader on the Home list (since 2026-11-11, the restrained one of ten
+ * designs). A worker is a task whose parent is a real leader: a task of the user's, open, and no
+ * org node. A VP or Main never counts: every task sits under a VP, so counting one would fold
+ * them all. Their tasks stay rows of their own.
  *
  * A folded worker is not a row: its leader's row carries it, as one summary line that opens
  * into a short tree. When the leader is not in this view (a Focus worker whose leader is not
  * in Focus), the worker still folds into it: the leader is drawn where the worker would have
- * been, as a quiet row that is there for its workers (the user: "即使他不在这个 focus 里面").
+ * been, as a quiet row that is there for its workers.
  *
  * The person can show one worker separately (a row of its own again), a whole team, or every
  * worker (the Display menu); each choice is a view choice, kept by view-memory, and never
@@ -252,9 +252,8 @@ export function foldStateWords(key: DrawnSectionKey): string {
 }
 
 /**
- * The folded line's one count: how many of the team need the user ("1 needs you"), else nothing
- * (2026-11-11, the user on the live fold: "这个 clap view 只应该显示 needs you"). The rest of the
- * team's states are in the tree.
+ * The folded line's one count: how many of the team need the user ("1 needs you"), else nothing.
+ * The rest of the team's states are in the tree.
  */
 export function foldMixLine(entries: readonly FoldEntry[]): string {
   const needs = entries.filter((e) => stateSectionKey(e.task) === 'needs').length;

@@ -41,8 +41,8 @@ export const TP_COLUMNS: readonly TpColumnDef[] = [
 const COLUMN_IDS = new Set<string>(TP_COLUMNS.map((c) => c.id));
 
 /**
- * The shipped layout: Title · Priority · Updated (2026-09-23, the user's pick after
- * a day with the chooser: "this should be default"). Priority is listed but only
+ * The shipped layout: Title · Priority · Updated (the default since 2026-09-23).
+ * Priority is listed but only
  * drawn when `ui.show_priority` is on, so for most people this reads as Title ·
  * Updated: the list is a "what moved recently" view, and Due, Session and Project
  * are one click away in the chooser.

@@ -1,8 +1,8 @@
 /**
  * "Your Walnut runs on": one line at the top of Phones & Cloud, above the tabs, naming every place
- * this Walnut runs (walnut-servers.ts says what each is). 2026-11-18: the user asked for the
- * replica servers "under general tab", and the lead put them at the top of Phones & Cloud as an
- * overview, out of All devices (a server is no device).
+ * this Walnut runs (walnut-servers.ts says what each is). Since 2026-11-18 the replica servers are
+ * listed here, at the top of Phones & Cloud as an overview, and not in All devices (a server is no
+ * device).
  *
  * The companion's address comes from the device list's pairing targets; the hosts from GET
  * /api/host-servers, read when the pane opens and again when config.yaml or the tunnel changes, the

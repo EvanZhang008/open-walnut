@@ -2,7 +2,7 @@
  * An open project in the task list draws its first rows only, then a "Show more" row.
  * A project with a thousand tasks drew a thousand rows (and ~10 DOM nodes each) the
  * moment it opened, and WebKit painted blank strips while scrolling through them
- * (2026-09-23, "it kind of flashes to white when I scroll").
+ * (seen 2026-09-23).
  */
 export const LIST_BATCH = 30;
 /** A few extra rows cost less than a "Show more" row that reveals two tasks. */

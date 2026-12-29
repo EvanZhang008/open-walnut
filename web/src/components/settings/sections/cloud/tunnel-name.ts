@@ -4,9 +4,9 @@
  * the tab, its intro and its row in the nav. With no plugin tunnel it is Walnut's own "Tunnel" (a
  * tunnel command the person sets up).
  *
- * 2026-11-18, the user: the tab first read "Browser link" and only some time later the plugin's
- * name ("why this was browser link before and only after some time become <plugin>"), and "browser
- * link" was a confusing concept of its own. So there is no "browser link" any more, and the tab
+ * Until 2026-11-18 the tab first read "Browser link" and only some time later the plugin's name,
+ * which was confusing, and "browser link" was one more concept to learn.
+ * So there is no "browser link" any more, and the tab
  * never shows a name it then changes: the last name this browser saw is kept (utils/last-good.ts)
  * and painted at once; with none kept yet, the name is `null` (unknown) until GET /api/expose
  * answers, and the tab shows a blank placeholder meanwhile. A provider that config.yaml names but

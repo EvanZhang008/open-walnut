@@ -55,8 +55,8 @@ export function TaskDetailModal({
   });
   const close = layer.close;
   useModalOverlay(close);
-  // A task or session opened from the details closes them first, then opens on Home (2026-11-13,
-  // the user: "in this task detail I clcik the session, the panle shoujdl be gone"). On a phone the
+  // A task or session opened from the details closes them first, then opens on Home, so the
+  // details do not stay open over what was opened. On a phone the
   // session's layer is drawn below this one, so it comes once the detail's history entry is gone;
   // the desktop closes at once and opens on the next tick.
   const leave = useCallback((go: () => void) => {

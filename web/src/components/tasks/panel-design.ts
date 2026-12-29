@@ -1,7 +1,7 @@
 /**
  * The home task panel's two layouts, picked as the Display menu's Group row. By project
- * is the default and Flat is experimental (2026-11-06, the user: "when people first use
- * this please only default to the project, the flat (show experimental, not default)"):
+ * is the default, so a first visit always opens on it, and Flat is labeled experimental
+ * (decided 2026-11-06):
  *
  *   project  By project (the default): projects at the top level; each project ends
  *            with its own folded Waiting / snoozed row, and the view's completed tasks
@@ -64,11 +64,11 @@ export function projectFoldKey(region: string, project: string, kind: 'waiting')
 /**
  * The status sections a view folds at its bottom. Completed is always one row there, in
  * both layouts and on every tab: By project folds Waiting inside each project but never
- * Completed (2026-11-05, the user: "show a drop down below to open all completed ... not
- * each project"), so a project with only completed tasks draws no group. Recent has no
- * projects to fold into, so it keeps Waiting here too. Flat folds Not started on its own,
- * between Waiting and Completed (2026-11-09, the user: not started is "completeli differnet"
- * from wait and snooze); By project keeps those tasks in its list, its to-do list.
+ * Completed (one row at the bottom opens them all), so a project with only completed
+ * tasks draws no group. Recent has no projects to fold into, so it keeps Waiting here
+ * too. Flat folds Not started on its own, between Waiting and Completed, because a task
+ * that has not started is a different state from one that is waiting or snoozed;
+ * By project keeps those tasks in its list, its to-do list.
  */
 export function bottomStatusSections(design: PanelDesign, view: string): readonly StatusSectionKey[] {
   // Background (the user's long-running work, whatever its state) folds above Completed in every design.

@@ -63,7 +63,7 @@ export function TodoSearchBar({
     lastResetRef.current = resetVersion;
     setDraftQuery('');
   }, [resetVersion]);
-  // Typing guard (2026-09-23, "I lost the cursor soon after typing"): while the
+  // Typing guard (2026-09-23: the input lost focus soon after typing began): while the
   // user is typing here, focus taken by code elsewhere (a column mounting, an
   // autofocus) comes back. A pointer press, Tab, Escape or a modifier shortcut is
   // the user moving on, and is never undone. Each restore logs where the focus

@@ -50,7 +50,7 @@ function readBeforeItConnected(h: FleetHost): boolean {
  * only before its link came up, and this computer when its card is over READ_OLD_MS old
  * (2026-11-04: the Mac's own card sat 19 minutes old with its sessions as "?"). Reading this
  * computer asks no network, so the page still opens on the cards it has at once; every other host
- * is read on a press (2026-11-03: "fetch when user click").
+ * is read only when the user presses for it (since 2026-11-03).
  */
 export function readOnOpen(hosts: FleetHost[], now: number): string[] {
   return hosts.filter((h) => !h.refreshing && (neverTried(h) || readBeforeItConnected(h)

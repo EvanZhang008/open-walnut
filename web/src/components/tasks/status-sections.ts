@@ -1,7 +1,7 @@
 /**
- * Status sections of the home task panel (2026-10-29, the user: "instead of the
- * filter way, put them in a section, default collapsed, and when the user clicks it
- * will expand"). Every view draws its tasks under four status headings, plus the
+ * Status sections of the home task panel (decided 2026-10-29). Status is shown as
+ * sections rather than as a filter; a section starts collapsed by default and expands
+ * on a click. Every view draws its tasks under four status headings, plus the
  * user's Watching list on top:
  *
  *   Watching   open    tasks the user keeps in front of them, whatever their state, drawn
@@ -9,25 +9,23 @@
  *                      only that tier's watched tasks (2026-11-11, the user: a Focus task is
  *                      Watching only inside Focus); All, Projects and Recent show every one
  *   Needs you  open    the task's user status is Needs you, or To read (it finished, or
- *                      answered the user, asking nothing: 2026-11-02, the user, under Waiting
- *                      "this is not waiting"; 2026-11-03, "I dont wnat serpeate to read"); each
- *                      row's line says what to do with it: Take a look, Decide, Review, Can close
+ *                      answered the user, asking nothing: such a task is not Waiting, and To
+ *                      read gets no section of its own); each row's line says what to do with
+ *                      it: Take a look, Decide, Review, Can close
  *   Working    open    its user status is Working: a turn runs, or its own work goes on
  *   Waiting    folded  its user status is Waiting: stopped, on a watch, a time, another
  *                      task or something outside, or snoozed; each row says which
  *                      (waitingReason) and wears the wait or snooze mark
  *   Not started folded Flat only: its user status is Waiting because nobody started it
  *                      (kind `not-started`: never run, marked in progress with no session,
- *                      or a start that failed), and it is not snoozed (2026-11-09, the user:
- *                      "a new category not started, to put the not stared one not mix in to
- *                      wait and snooze they are completeli differnet"); its rows wear the
- *                      dashed ring, never the hourglass
+ *                      or a start that failed), and it is not snoozed. Kept apart from Waiting
+ *                      because a task nobody started is a different thing from one that waits
+ *                      or is snoozed; its rows wear the dashed ring, never the hourglass
  *   Background folded  open tasks the user put out of the way (Task.background_at): long-running
- *                      work such as a CR review or a recurring job (2026-11-11, the user: "无论
- *                      task 是什么 status，它不会出来"). Not a status: such a task is drawn here
- *                      only, whatever its user status, and its heading carries a dot when one of
- *                      them asks the user something. Placed by hand (the task menu), never by a
- *                      rule ("我不想 be smart"); a completed one goes under Completed
+ *                      work such as a CR review or a recurring job. Not a status: such a task
+ *                      is drawn here only, whatever its user status, and its heading carries a
+ *                      dot when one of them asks the user something. Placed by hand (the task
+ *                      menu), never by a rule; a completed one goes under Completed
  *   Completed  folded  done
  *
  * The state sections are the one user status (src/core/user-status.ts) as is, the same as
@@ -116,8 +114,8 @@ function watchTime(task: Watchable): number {
 }
 
 /**
- * The writes that put a dragged Watching row at `toIndex` (2026-11-09, the user: "I want this watch
- * to be able to reorder by drag"). Watching is ordered by `watched_at`, so the order is the tasks'
+ * The writes that put a dragged Watching row at `toIndex`, so the user can reorder the list by
+ * dragging. Watching is ordered by `watched_at`, so the order is the tasks'
  * own field and every surface that lists the watch (Home on every device, the Org page, the phone)
  * reads it with no list of its own: the moved row takes a time between its new neighbours (one
  * write); a new watch is stamped now, so it lands at the bottom. When its neighbours leave no room

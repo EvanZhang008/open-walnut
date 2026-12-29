@@ -1,6 +1,6 @@
 /**
- * Inline title editing for every task row (2026-11-03, the user, on a row under Watching:
- * "whhy the preivosu avaiible text edit cna't be done here?"). The list row, the Recent card, the
+ * Inline title editing for every task row, those under Watching included (until 2026-11-03 a
+ * title there could not be edited in place). The list row, the Recent card, the
  * Focus / Satellite card and the status section card each kept their own copy of this, and the
  * section card never got one. One hook now; tests/web/task-row-title-edit.test.ts fails on a row
  * that draws a task title without it.

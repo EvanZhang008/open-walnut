@@ -1,6 +1,6 @@
 /**
- * What Sort shows, on screen and editable (2026-11-07, the user: never every task on the board; a
- * default filter he can see and change): the pin tiers (Focus first by default), a project, a folder,
+ * What Sort shows, on screen and editable. Sort never lists every task on the board; it starts
+ * from a default filter the user can see and change: the pin tiers (Focus first by default), a project, a folder,
  * and how long a task has gone with no action. Project and folder pick from flyouts (a menu never
  * grows in place: web/src/AGENTS.md, Menus & overlays).
  */

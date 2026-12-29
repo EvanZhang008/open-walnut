@@ -2,8 +2,8 @@
  * "Your Walnut runs on", the line at the top of Phones & Cloud (WalnutServersStrip.tsx): every
  * place this Walnut runs, in one line, above the tabs. Pure, so every shape is unit-tested (tests/web/walnut-servers.test.ts).
  *
- * 2026-11-18, the user: an address a replica server has "is not a separate link, more like under
- * general tab show the replica server we have". A server on an always-on host (it can carry the
+ * Since 2026-11-18 a replica server's address is not shown as a separate link; the server is listed
+ * in this overview instead. A server on an always-on host (it can carry the
  * tunnel's address, so a browser opens Walnut while this Mac sleeps) and the cloud companion are
  * copies of this Mac's Walnut, not ways of their own and not devices: they are listed here, each
  * once, by the name the person knows the machine by, above the ways to reach them.

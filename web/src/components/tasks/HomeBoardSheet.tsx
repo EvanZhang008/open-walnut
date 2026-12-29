@@ -35,7 +35,7 @@ import '@/styles/header-fit.css';
 
 function BoardTask({ family, mode, onOpen, onMove, onSnooze, onDone, depth = 0, folded, onFold, tierLabel, moving, snoozed }: {
   family: BoardFamily; mode: HomeBoardMode; onOpen: (task: Task) => void; snoozed: (task: Task) => boolean;
-  /** One tap on the card itself (2026-11-07, the user: not in the Move menu, "several buttons ... including Snooze"). */
+  /** One tap on the card itself, not inside the Move menu. */
   onSnooze: (task: Task, origin: HTMLElement) => void; onDone: (task: Task) => void;
   onMove: (task: Task, origin: HTMLElement) => void; depth?: number; tierLabel: (task: Task) => string;
   folded: readonly string[]; onFold: (id: string) => void; moving: boolean;

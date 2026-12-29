@@ -201,7 +201,7 @@ export function DraftWorkspaceRow({ draftId, cwd, host, boundTaskId, project }: 
           <span id={`${fieldIdBase}-switch-name`}>Isolated workspace</span>
         </label>
       )}
-      {/* Said on the row, not only in a tooltip (2026-11-12, the user: "what ... is isolated workspace, have no idea?"). */}
+ {/* Said on the row, not only in a tooltip: the switch's name alone does not explain what an isolated workspace is. */}
       {bound && !choice.enabled && (
         <div className="draft-workspace-hint" data-testid="draft-workspace-hint">{WORKSPACE_HINT}</div>
       )}

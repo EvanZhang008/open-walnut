@@ -6,7 +6,7 @@
  *
  * It opens on what each host answered last, at once (the last answer this browser kept,
  * fleet-last.ts, then the server's cached read); a value stays on screen until a newer reading
- * replaces it, however old (2026-11-03, the user: "just show cache and fetch when user click").
+ * replaces it, however old.
  * The hosts are read again only on a press (Refresh, a row's Details, "What Walnut knows",
  * Set up); a host never read, or read before it connected, is read once on its own. While a
  * read runs the page polls the cached read, so each row changes as its own read ends. A host

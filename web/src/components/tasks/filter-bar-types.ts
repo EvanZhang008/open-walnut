@@ -25,7 +25,7 @@ export type FilterDim =
 export const FILTER_DIMS: readonly FilterDim[] = [
   'status', 'project', 'date', 'source', 'priority', 'blocked', 'tags', 'sprint', 'time',
 ];
-/** The first page's rows; Source folds with the rest (2026-10-03: "source is not important"). */
+/** The first page's rows; Source folds with the rest, as a less important filter (2026-10-03). */
 export const FIRST_LAYER_DIMS: readonly FilterDim[] = ['status', 'project', 'date'];
 export const MORE_DIMS: readonly FilterDim[] = ['source', 'priority', 'blocked', 'tags', 'sprint', 'time'];
 

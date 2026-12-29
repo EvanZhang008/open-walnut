@@ -1,8 +1,8 @@
 /**
  * What a completed task's workspace cleanup tells the person: only what went
  * wrong. A workspace kept (and why), or a cleanup script that failed, is told; a
- * cleanup that went well says nothing (2026-11-20, Evan: the cleanup notification
- * "其实是不需要的"); the task row and its Workspace row still show it.
+ * cleanup that went well says nothing (since 2026-11-20), as that notification is
+ * not needed; the task row and its Workspace row still show it.
  *
  * useCleanupNotices.ts reads it from the task rows the page already has.
  */

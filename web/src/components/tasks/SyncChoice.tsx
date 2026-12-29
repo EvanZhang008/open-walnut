@@ -1,6 +1,5 @@
 /**
- * The create surfaces' source choice (2026-11-01, the user: "in create new task UI we should have
- * a button to select which source, local or the default source of this project"): shown only when
+ * The create surfaces' source choice, local or the project's default service: shown only when
  * the task's project syncs to an outside service. Local keeps the task in Walnut only; the service
  * sends it there once Walnut checked it is not private (src/core/private-tasks/).
  *

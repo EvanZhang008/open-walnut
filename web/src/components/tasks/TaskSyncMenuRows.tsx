@@ -1,8 +1,7 @@
 /**
  * The task menus' Sync row (the board's kebab and the session header's): where the task stands
  * against the outside service its project syncs to, collapsed to one line, and on click what
- * can change (2026-11-01, the user: "we can turn a task from [the tracker] to local, of the same
- * project"):
+ * can change (a synced task can become local and stay in its project):
  *
  *   - a synced task: "Make local" with what happens to its copy there: keep it as it is, archive
  *     it, or neutralize it (title and text replaced, then archived);

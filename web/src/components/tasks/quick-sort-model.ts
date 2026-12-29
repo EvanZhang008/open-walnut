@@ -1,6 +1,6 @@
 /**
- * The board's Sort mode (2026-11-07, the user: "so many task, I want to organize but too hard too many
- * information, and not easy to quick sort"): a few cards at a time, each with one-tap decisions (a pin
+ * The board's Sort mode. A board with many tasks shows too much information to organize quickly,
+ * so this shows a few cards at a time, each with one-tap decisions (a pin
  * tier, a snooze, done), so a pile gets sorted without reading the whole board. Pure: the queue, the
  * project cards and the snooze presets; QuickSortView draws them and writes through the board's own
  * paths (the tier bulk write, the start date a snooze is, the phase).

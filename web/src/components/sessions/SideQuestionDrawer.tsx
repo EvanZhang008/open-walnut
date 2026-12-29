@@ -322,8 +322,7 @@ function SideQuestionDrawerBody({
 
   const closeDrawer = useCallback(() => { setOpenDrawerInstance(null); }, []);
 
-  // Full screen as the same pop-up sheet the session panel opens into (2026-11-05,
-  // the user: "can also full screen like the outside"): the tab's one full-screen
+  // Full screen as the same pop-up sheet the session panel opens into: the tab's one full-screen
   // state, kept across a reload as a place inside the panel's own.
   const fullscreenPlace = sheetAt && sessionId ? `side-threads|${sheetAt}` : undefined;
   // `drawn`: the sheet is the open drawer, which a kept full screen opens a render after it starts.

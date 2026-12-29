@@ -57,8 +57,8 @@ function HiddenPartsEngineRow() {
 
 /**
  * Under the engine's switch, while it is on (only the engine writes a line the model does not
- * see): those lines too, in the duller colour, or left out (2026-12-21, the user: "a sub option to turn the
- * modelnot see one hideen"). Its own write (`ui.hidden_parts_unseen`), read by every chat row.
+ * see): those lines too, in the duller colour, or left out. Its own write
+ * (`ui.hidden_parts_unseen`), read by every chat row.
  */
 function HiddenPartsUnseenRow() {
   const on = useHiddenPartsUnseen();
@@ -69,8 +69,8 @@ function HiddenPartsUnseenRow() {
 }
 
 /**
- * The experiments Settings lists: Threads is ONE row (the switch named Threads), never its parts
- * (2026-12-19, the owner: "keep the setting easy ... open thread or not"). On, the parts in the set
+ * The experiments Settings lists: Threads is ONE row (the switch named Threads), never its parts,
+ * so the page asks for a single on or off choice. On, the parts in the set
  * come with it (experimental.ts `inThreadsSet`); a choice saved in config.yaml still wins.
  * tests/web/experimental-section-rows.test.ts.
  */
@@ -127,7 +127,7 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
     if (sub && drawn(HIDDEN_PARTS_ENGINE_ID)) rows.push(<HiddenPartsEngineRow key={HIDDEN_PARTS_ENGINE_ID} />);
     return rows;
   };
-  // One box per category (2026-12-21, the user: "can u category the experimental, too messy"); a switch nobody placed goes last, under More.
+  // One box per category, so the long list of switches stays readable; a switch nobody placed goes last, under More.
   const groups = [...EXPERIMENT_CATEGORIES, { id: 'more', title: 'More' }].map((category) => ({
     category,
     rows: SETTINGS_EXPERIMENTS.filter((feature) => (experimentCategory(feature.id) ?? 'more') === category.id).flatMap(rowsOf),

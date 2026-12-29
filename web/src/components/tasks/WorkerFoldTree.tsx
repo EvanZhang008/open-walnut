@@ -3,9 +3,9 @@
  * under the title ("9 workers  1 needs you": only who needs the user is counted), which opens a short tree
  * below the row. Each tree line opens its task; its action at the line's end takes that worker out
  * as a row of its own (an up arrow off a line), or puts it back (the arrow down). Icons, not words:
- * the user found the words too wordy and picked design 7 of ten, with the control at the END of the
- * line and a hint the moment the pointer is on it (2026-11-11: "一定要放到后面 ... 立马就显示一个
- * hover over"), so the hint is data-hover-tip drawn at once by common/hover-tip.ts, never a native title with its delay.
+ * words made the line too long. The control sits at the END of the line (design 7 of ten,
+ * 2026-11-11) and its hint must show the moment the pointer is on it, so the hint is
+ * data-hover-tip drawn at once by common/hover-tip.ts, never a native title with its delay.
  */
 import { useEffect } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -35,9 +35,8 @@ export interface WorkerFoldCtl {
 }
 
 /** One control's words: its accessible name and the hint shown at once on hover or focus. Taking a
-    worker out only changes the view, so its words say it stays in the team: "Take out" read as
-    removing it from its leader (2026-11-20: "it means just monitor the status seperately not remove
-    it from the parent"). */
+    worker out only changes the view, so its words say it stays in the team: until 2026-11-20 "Take
+    out" read as removing it from its leader, when it only shows the worker's status separately. */
 function tipProps(words: string) {
   return { 'aria-label': words, 'data-hover-tip': words };
 }

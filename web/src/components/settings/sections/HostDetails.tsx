@@ -55,8 +55,7 @@ interface Props {
 /**
  * Every kind of host has "What Walnut knows" (its learned profile; GET/PATCH
  * /api/v1/hosts/:host/profile takes any host): an SSH host, a host-network machine, This Mac
- * and the cloud companion's box alike (the user, 2026-11-18: "make sure all feature is
- * availble. no matter the connection type").
+ * and the cloud companion's box alike: every feature must work for every connection type.
  */
 export function HostDetails(props: Props) {
   const hp = useHostProfile(props.kind === 'local' ? '__local__' : props.alias);

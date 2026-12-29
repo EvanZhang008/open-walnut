@@ -72,7 +72,7 @@ function phonesWordsOf(scope: DeviceScope): { heading: string; empty: { title: s
   }
 }
 
-/** What "a phone with the Walnut app" is, once, where All devices lists them (2026-11-18, the user: "what is a paired phone?"). */
+/** What "a phone with the Walnut app" is, once, where All devices lists them: the term needs explaining there. */
 const PHONES_ALL_NOTE = 'Signed in once by scanning a QR code; then it works over every way it can reach.';
 
 /** Which way a phone row's new QR points at, in the words of its tab. */
@@ -185,8 +185,8 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
     dismiss();
     openQrDialog({ name, repair: true, target: kind, phase: 'ask', error: null });
   };
-  // A way's tab shows a phone's new QR for its own way (2026-11-21, the user: "Put it in closest
-  // so people know"); All devices offers none on this Mac (which address would it carry?), only on
+ // A way's tab shows a phone's new QR for its own way, next to the phone it is for, so it is
+ // easy to find; All devices offers none on this Mac (which address would it carry?), only on
   // the companion's own console, where its one address is the only way. Tailscale offers none
   // either: it lists every phone paired with this Mac, and a tailnet-only code would cut off one
   // without Tailscale; a paired phone needs no new code to use it (it reaches the same pairing).

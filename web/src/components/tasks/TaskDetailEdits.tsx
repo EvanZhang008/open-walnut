@@ -2,8 +2,8 @@
  * The edits of the task details popup (TaskDetailPane) that the old task page held:
  * Complete / Reopen and Delete, the task's dependencies, and a line added to its note.
  *
- * The separate task page is gone (utils/task-path.ts; 2026-11-02, the user: "don't have
- * this stupid page, for ever"), so everything it could change is changed here, on Home.
+ * The separate task page was removed on 2026-11-02 and must not come back (utils/task-path.ts),
+ * so everything it could change is changed here, on Home.
  * Writes go through the shared task store when it carries the row (the board row moves in
  * the same frame); REST is the fallback for a row it does not carry.
  */

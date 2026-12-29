@@ -7,8 +7,8 @@
  *
  * The rows are plain cards: no drag, since a section's order is the state's own
  * (latest activity, soonest wake, latest completion), not a place the user keeps. Watching is
- * the one list the user orders: its rows drag (WatchingRows; 2026-11-09, the user: "I want this
- * watch to be able to reorder by drag"), in a DndContext of their own, outside the tiers'.
+ * the one list the user orders: its rows drag (WatchingRows), in a DndContext of their own,
+ * outside the tiers'.
  */
 import { memo, useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -109,7 +109,7 @@ export function StatusSectionHeading({ sectionKey, count, open, onToggle, more, 
         onClick={() => onToggle(sectionKey)}
       >
         {/* Each section's own mark (an eye, a red ring, an hourglass...), so Watching and
-            Waiting never read alike (2026-10-31, the user: "watching vs waiting ... mixed"). */}
+            Waiting never read alike (until 2026-10-31 the two were easy to confuse). */}
         <span className="status-section-heading-icon" aria-hidden="true">{SECTION_ICONS[sectionKey]}</span>
         <span className="navigation-label">{label}</span>
         <span className="navigation-heading-count status-section-count" data-testid={`status-section-${sectionKey}-count`}>{count}{more ? '+' : ''}</span>
@@ -218,8 +218,7 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
   // A timed snooze says its hour ("tomorrow 3:30 PM"), a date-only one its day words.
   const snoozedUntil = snoozeDate ? (snoozeWhenWords(snoozeDate) ?? formatStartDateDisplay(snoozeDate)) : '';
   // Under Waiting / snoozed: why it waits (not started, stopped, a watch, ...). Under Needs you:
-  // what to do with it, then what it asks or has to read (2026-11-03, the user: "thridline cna
-  // show what need u", "in one line").
+  // what to do with it, then what it asks or has to read, all on a single third line.
   // Background holds every state: a row there that asks the user says what, as under Needs you.
   const need = isDone || (sectionKey !== 'needs' && sectionKey !== 'background') ? null : needsLine(task);
   const limitNow = useLimitNow(task.user_status?.limit);

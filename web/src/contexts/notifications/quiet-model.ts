@@ -3,9 +3,8 @@
  *
  * The server owns the state (src/core/quiet/quiet-state.ts): several sources may
  * hold quiet at once (the human's toggle, a plugin's focus timer). While any hold
- * is live, NOTHING OUTSIDE A PAGE asks for attention (2026-11-01, the user during a
- * focus block: "the notification should also not show any number", "all plugin
- * notification in the side bar should follow this", "but inside the app it is fine"):
+ * is live, NOTHING OUTSIDE A PAGE asks for attention, plugins included (decided
+ * 2026-11-01):
  * no toast, chime or system notification, and no count or dot on the rail (the bell,
  * every app's and plugin's badge, the Settings warn dot, a plugin ring's warning look)
  * or on the phone's bell. The feed keeps collecting and every badge keeps its value,

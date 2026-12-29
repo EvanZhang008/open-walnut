@@ -126,8 +126,7 @@ export function BackupSection({ config, onSave }: Props) {
   const savedEngine = engineOf(saved)
   const savedDest = saved.destination
   const [enabled, setEnabled] = useState(saved.enabled ?? false)
-  // "Encrypt backups": off by default (2026-11-19, the user: "It is optional. We default, just
-  // don't add encryption."). Shown at once on a click, put back if the save fails.
+  // "Encrypt backups": optional, off by default. Shown at once on a click, put back if the save fails.
   const savedEncrypted = backupEncryptedOf(saved)
   const [encrypted, setEncrypted] = useState(savedEncrypted)
   useEffect(() => { setEncrypted(savedEncrypted) }, [savedEncrypted])
@@ -545,7 +544,7 @@ export function BackupSection({ config, onSave }: Props) {
         data-testid="backup-destination-group"
       >
         {/* Where backups go comes first, whichever way they are made: the older S3 copy is one state of S3,
-            and Cloudflare R2 or Google Drive is one click away from it (2026-11-15: "that is seperate option"). */}
+            and Cloudflare R2 or Google Drive is a separate option, one click away from it. */}
         <SettingsRow
           label="Service"
           help={legacyMode ? 'In use: the older S3 copy (unencrypted). Pick Cloudflare R2 or Google Drive to back up there instead.' : serviceHelp}

@@ -1,6 +1,6 @@
 /**
- * The task half of every task ⋮ menu, defined once (2026-11-02, the user: "make the drop
- * down consistent for both on the side bar or in session"). The board's row menu
+ * The task half of every task ⋮ menu, defined once so that the sidebar's menu and the
+ * session's menu stay the same. The board's row menu
  * (TaskKebabMenu: Home's task panel and its status sections, the Focus cards, the Tasks
  * table) and the session panel's menu (TaskQuickActions) both render THIS list, in this
  * order; tests/web/task-menu-one-definition.test.ts fails on a menu that renders these
@@ -18,8 +18,8 @@
  * the task's name for it (`heading`). tests/web/menu-shape.test.ts and
  * tests/e2e/browser/big-menu-shape.spec.ts keep it so.
  *
- * Every move of the task's work sits under ONE row, Move & transfer (the user: "transfer
- * host or task don't matter all under same top tab"): its project, its host, a transfer
+ * Every move of the task's work sits under ONE row, Move & transfer, whether it moves
+ * the task or its host: its project, its host, a transfer
  * to another engine or host, its place in the list, and the service it syncs to. Team
  * (leading and adopting) is not a move and keeps its own row.
  */
@@ -176,8 +176,8 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
       />
 
       {!p.phoneMenu && (<>
-        {/* The collapsed groups, after the one rule: Dates and plugin fields keep their own
-            groups (the user: "pin is pin, not mix with date ... the sprint is other"). */}
+        {/* The collapsed groups, after the one rule: Dates and plugin fields (such as the sprint)
+            keep their own groups, separate from Pin to. */}
         <div className="task-kebab-divider" />
         {(p.onSetStartDate || p.onSetDate) && (
           <KebabGroup label="Dates" hint={datesHint(task)} icon={ICONS.ICON_CALENDAR} testId="kebab-group-dates">
@@ -278,8 +278,8 @@ function sourceFacts(task: SourceTask, integrations: IntegrationList) {
   };
 }
 
-/** A source row's icon: one drawn icon like every menu row (the user, 2026-11-23: one icon and one
- *  text, no box), red on a sync error. The row's words name the source; its one-letter mark (L, M,
+/** A source row's icon: one drawn icon like every menu row (a row is one icon and one text,
+ *  without a box), red on a sync error. The row's words name the source; its one-letter mark (L, M,
  *  or ! on an error) stays on `data-source-mark` for whoever reads which integration it is. */
 function SourceIcon({ task, mark, icon }: { task: Pick<Task, 'sync_error'>; mark?: string; icon: ReactNode }) {
   return (

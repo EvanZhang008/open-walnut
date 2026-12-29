@@ -159,11 +159,11 @@ export function snoozeDisplay(task: Pick<Task, 'start_date' | 'phase' | 'user_st
 }
 
 /**
- * The task menu's first action row (2026-11-02, the user: "snooze until should be
- * top ... as it is so important", "can be time and action"): one click opens both
- * kinds of snooze, until a time (the presets and the calendar, the task's start
- * date) and until something happens (the task's session arms a trigger). The
- * closed row reads what is set now. Dates keeps Start and Due as plain dates.
+ * The task menu's first action row, on top because snoozing is so important. A snooze
+ * can wait for a time or an action: one click opens both kinds, until a time (the
+ * presets and the calendar, the task's start date) and until something happens (the
+ * task's session arms a trigger). The closed row reads what is set now. Dates keeps
+ * Start and Due as plain dates.
  */
 export function TaskSnoozeRow({ task, onSetStartDate, afterAction }: {
   task: Task;

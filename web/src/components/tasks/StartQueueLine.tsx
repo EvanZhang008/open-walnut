@@ -1,6 +1,6 @@
 /**
- * The line a task whose start did not happen shows in its details (2026-11-06, the user: a start
- * that did not start is an error; review round 6): why it did not start (no host had room, the
+ * The line a task whose start did not happen shows in its details (treated as an error since
+ * 2026-11-06; review round 6): why it did not start (no host had room, the
  * spawn failed), from the server's status (core/user-status.ts), with Start, the user's own
  * start, which never waits for a host slot. A start an older Walnut queued shows the same way,
  * with Start now (its start as asked) and Cancel. Its × hides it until what it says changes

@@ -11,9 +11,9 @@
  *   <tunnel name>      the switch, with one sentence of state and Retry when it waits
  *   Sign in a browser  ONE link, made by itself once connected: opened on the phone, Walnut opens
  *                      there signed in (its one-time code rides in the link). No second address
- *                      (2026-11-03, the user asked for one link that just opens). Beside it, the
- *                      QR code of that same link, for the phone's camera (2026-11-04, the user:
- *                      "the QR code is still needed"); it shows only once drawn for the link on
+ *                      (one link must be enough to open Walnut). Beside it, the
+ *                      QR code of that same link, for the phone's camera (the link does
+ *                      not replace it); it shows only once drawn for the link on
  *                      screen. It goes to an always-on host's tunnel first; the text hides its
  *                      code, Copy takes it whole; kept across visits, and replaced when it runs
  *                      out, when a phone signed in with it (browser:signed-in), or when the

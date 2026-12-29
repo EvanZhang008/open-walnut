@@ -1,8 +1,8 @@
 /**
- * A Sort card's Reply (2026-11-07, the user: "I can type or speak a response right there, and once
- * said it goes away"): his words go to the task's session as his own message, the way the session
+ * A Sort card's Reply: the user answers by typing or by voice on the card, and the card leaves once
+ * the reply is sent. The words go to the task's session as the user's own message, the way the session
  * composer sends them (`session:send`, so they queue, deliver and show in the chat as typed there);
- * a task with no session yet is started with them as his first message. Enter sends, Shift+Enter is
+ * a task with no session yet is started with them as its first message. Enter sends, Shift+Enter is
  * a new line, Escape closes; the words are the session's draft, so nothing typed is lost on a close.
  *
  * The card leaves only once the words are known to be with the task (review round 2): a send goes

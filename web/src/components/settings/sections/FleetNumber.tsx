@@ -1,7 +1,7 @@
 /**
  * One number on the fleet Overview (a card's sessions or spend, a summary tile). With no
  * number it shows "?" and, always beside it, why in words (host-fleet-dashboard-model.ts
- * says why): a bare "?" told the user nothing (2026-11-04: "why sesison is ?"). This is the
+ * says why): a bare "?" does not tell the user why the number is missing. This is the
  * one place the Overview may draw "?" (tests/web/host-fleet-unknown-ratchet.test.ts).
  */
 import type { Unknown } from './host-fleet-dashboard-model';

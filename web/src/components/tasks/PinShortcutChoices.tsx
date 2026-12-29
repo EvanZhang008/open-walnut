@@ -1,8 +1,6 @@
 /**
- * The first-level pin choices of a task menu (2026-11-11, the user: "default only put the focus
- * satellite ... make them smoothly not super super lot of line", "remove the parked ... the vt we
- * can still keep as it is from plugin", "don't need unpin also, another click of the selected one
- * is unpin"). ONE row, always:
+ * The first-level pin choices of a task menu. By default only Focus and Satellite are on the
+ * row, plus the VT tiers that come from the plugin, so the menu stays short. ONE row, always:
  *
  *   Pin to  [Focus] [Satellite] [VT ...]  More ▾      the chips scroll sideways, never wrap
  *

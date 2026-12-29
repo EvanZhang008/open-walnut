@@ -1,8 +1,8 @@
 /**
- * Which pin choices a task menu shows on its first level (2026-11-11, the user: "default only
- * put the focus satellite ... people can choose to add what inside the first level list", then
- * "remove the parked ... just have 2 focus, satellite ... the vt we can still keep as it is from
- * plugin", and "don't need unpin also, another click of the selected one is unpin"). The first
+ * Which pin choices a task menu shows on its first level (decided 2026-11-11). The defaults are
+ * Focus and Satellite only, without Parked, and the user can choose which tiers to add there.
+ * The vt tier still comes from its plugin, as before. There is no Unpin entry, because clicking
+ * the selected tier again unpins. The first
  * level holds one row: the label, the user's shortcuts, then More, where every other tier sits
  * and the user picks the shortcuts. Pure functions only: the menu (PinShortcutChoices.tsx) keeps
  * the list with usePageView('task-menu', 'pin-shortcuts').

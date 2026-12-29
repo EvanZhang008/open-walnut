@@ -3,10 +3,10 @@
  *
  * The bar holds the panel's views: All, Pinned (every tier, no project list), the built-in
  * tiers, the user's custom tiers, and Recent. Projects and the Scratchpad are not on it
- * (2026-09-23, "move the task and note out"): Projects is picked from the Display menu, the
+ * (since 2026-09-23): Projects is picked from the Display menu, the
  * Scratchpad opens from the rail. The user chooses which tabs stay (the bar's own menu);
- * until they do, the bar is All and Pinned alone (2026-10-01, "just show the pin, like a
- * quick access bar": the tiers are detail under Pinned, so they wait to be asked for). A
+ * until they do, the bar is All and Pinned alone (since 2026-10-01: the bar is for quick
+ * access, and the tiers are detail under Pinned, so they stay off until chosen). A
  * tab with nothing in it hides by default, the same rule the All view uses for an empty
  * built-in tier; Pinned and a custom tier always show, one because it is the bar's reason
  * to be there, the other so a tier made a moment ago can be found. The tab the panel is on
@@ -25,7 +25,7 @@ export const DEFAULT_HIDDEN_TABS: readonly string[] = ['focus', 'satellite', 're
 
 /**
  * Where the bar is the page's only way into the tiers (the browser extension's first page, design
- * C; the user: "show task like in the all, focus etc"): the tiers stay on it until the person takes
+ * C): the tiers, Focus among them, stay on it beside All until the person takes
  * them off; only Recent waits under More.
  */
 export const WIDE_HIDDEN_TABS: readonly string[] = ['recent'];

@@ -29,7 +29,7 @@ export function teamRowSummary(tasks: readonly Task[], task: Pick<Task, 'id' | '
 }
 
 /** What the Leader pill calls a task with workers: the org's own names on Main and a project's
- *  lead (2026-10-26, the user: "change name of Lead to VP"), "Leader" on any other task. */
+ *  lead (VP rather than Lead since 2026-10-26), "Leader" on any other task. */
 export function leaderWord(task: Pick<Task, 'org_role'>): string {
   return task.org_role === 'main' ? CEO_LABEL : task.org_role === 'lead' ? VP_LABEL : 'Leader';
 }
@@ -53,8 +53,8 @@ export function releaseCandidates(tasks: readonly Task[], leaderId: string, quer
 export const RELEASE_FILTER_FROM = 8;
 
 /**
- * The Team row's Director entry (2026-11-20, the user: "we can also de-promote or promote any task to
- * director"): null where it cannot be one (an org node, a task in the Inbox, a finished task), else
+ * The Team row's Director entry, which makes a task a Director or takes the role away again:
+ * null where it cannot be one (an org node, a task in the Inbox, a finished task), else
  * whether it is one now by the shared rule (its choice, else whether it leads an open subtask), so the
  * row offers "Make it a Director" or "Remove from Directors".
  */

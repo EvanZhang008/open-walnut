@@ -147,8 +147,8 @@ export interface LetterCountable {
  * Needs Action is ONLY what a session is asking live: a pending permission or
  * question (AskUserQuestion rides the permission kind). A letter, a decision
  * letter (action_required) included, never counts there: it is Inbox mail, with
- * its buttons in the Inbox (2026-11-01, the user: Needs Action and Inbox are two
- * separate things). tests/web/needs-action-live-asks-only.test.ts guards this.
+ * its buttons in the Inbox, so the two counts never overlap (decided 2026-11-01).
+ * tests/web/needs-action-live-asks-only.test.ts guards this.
  */
 export function sectionCounts(feed: Notification[], letters?: LetterCountable[]): SectionCounts {
   const counts: SectionCounts = {

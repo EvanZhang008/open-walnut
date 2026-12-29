@@ -63,8 +63,7 @@ interface TaskDetailPaneProps {
   onOpenTriageForTask?: (taskId: string) => void;
   /**
    * The host's way out of the details before a task or session opens from them: the popup closes
-   * first (2026-11-13, the user: "in this task detail I clcik the session, the panle shoujdl be
-   * gone and jump to that task directly"), and on a phone its history entry goes before the
+   * first, so it does not stay open over what was opened, and on a phone its history entry goes before the
    * session's layer comes. Absent: the open goes straight on.
    */
   onLeave?: (go: () => void) => void;

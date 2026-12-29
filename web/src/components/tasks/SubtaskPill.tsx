@@ -29,11 +29,10 @@ import '@/styles/subtask-pill.css';
  * project; everywhere else (the pinned tiers show every task as a flat card, a
  * subtask in another project is a top-level row there) the pill is the only sign.
  *
- * A click opens the team, not the leader (2026-11-03, the user: "worker when click
- * should not directly jump, should show a list of leader and all worker"): the
+ * A click opens the team, not the leader (a direct jump would hide the other workers): the
  * leader first, then every open worker of that leader, this one marked; a row is
  * the same locate a chat task reference does. The leader's row and this task's own
- * row end in the unlink icon (TeamUnlinkButton.tsx; 2026-12-01, the user: a worker's
+ * row end in the unlink icon (TeamUnlinkButton.tsx; until 2026-12-01 a worker's
  * list had no way out of the team): either releases this task from its leader, the
  * kebab's "Leave leader". Every other worker's row ends in it too and releases that
  * worker, as the leader's own list does (2026-12-02: every row of a team can leave
@@ -171,8 +170,8 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
           setOpen((v) => !v);
         }}
       >
-        {/* The word alone (2026-11-23, the user: the leader's name is too long, a worker shows
-            only "Worker"): the hover and the click's team list name the leader. */}
+        {/* The word alone, because a leader's name can be too long for the pill: the hover and
+            the click's team list name the leader. */}
         <span className="task-pill-long">Worker</span>
       </button>
       {open && typeof document !== 'undefined'
