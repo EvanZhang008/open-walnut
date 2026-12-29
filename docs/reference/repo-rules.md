@@ -47,6 +47,8 @@ pre-commit sensitive-content scan. Push still only happens on request. How the d
 
 No company-internal names, personal info, internal URLs, credentials, or internal processes. Generic descriptions only. Internal plugins go in `~/.open-walnut/plugins/` (never committed). **When in doubt, leave it out.**
 
+**Never the maintainer's words.** A comment, a doc, a test name, a fixture, a prompt and a commit message state the requirement and the reason for it in neutral words. They never quote what the maintainer said or typed, never translate it, and never retell it as a remark ("the user said on such a day that ..."). Why: those sentences come from private chats with an AI, and everything here is public; a reader needs what the code must do and why, not who asked for it. A dated bug, a measurement and a label of the product stay as they are. Write "The bar stays one line tall, so the list under it never moves", not the message that asked for it. The content review at commit and push holds a change that does it; the fix is to reword.
+
 **Every path to GitHub runs the leak gate** (`scripts/leak-scan/scan-git.mjs`: the commit and push hooks, every land, CI on every push and pull request); a hit names the rule and the file and line, and the fix is to reword it. Nothing skips it: no `--no-verify`, no `core.hooksPath`, no option of its own. GitHub's main takes only a commit that passed it (the "main leak gate" ruleset; the pre-push hook gets that check first), and a change to the gate's own files needs the maintainer's approval. Ratchet: `tests/scripts/leak-gate-paths.test.ts`. (`scripts/leak-scan/README.md`)
 
 ## Every feature works for anyone who installs it

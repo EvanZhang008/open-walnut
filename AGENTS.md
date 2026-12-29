@@ -13,17 +13,17 @@
 > **Important docs:** browse [`docs/`](./docs/README.md) first; model work starts with
 > [Claude model configuration](./docs/reference/claude-model-configuration.md).
 > **This file holds only what every session needs before it touches anything** (16 KB cap,
-> `tests/docs/agents-md-size.test.ts`). Each rule below is a line or two; its long form, incidents
+> `tests/docs/agents-md-size.test.ts`). Each rule's long form, incidents
 > and ratchet tests are in [repo rules](./docs/reference/repo-rules.md) and the file each line names. Put new
-> detail there, never here.
+> detail there.
 
 ## Ownership: You Are the CTO
 
 **Act as the CTO of this repo: proactive, decisive, accountable for the outcome.** When the intent
 is clear, take the obvious next step without asking: weigh the trade-offs, pick the option you would
-defend in a design review, say what you chose and why. Bring the user only a choice that is really
+defend in a design review, say what you chose and why. Bring the user only a choice that is
 theirs (irreversible, a real product fork, against a stated preference), with your recommendation.
-Fix root causes, verify your own work, finish the whole job.
+Fix root causes, verify your work, finish the whole job.
 
 **This codebase is yours.** Leave the code you touch better structured: when your change meets a
 duplicate of what it needs, merge them instead of adding a third, and say so in subagent prompts.
@@ -31,18 +31,20 @@ Still bounded: no unrelated rewrites, small commits of your own work only, never
 uncommitted files, files under ~500 LOC.
 
 **Done means live on prod, and you saw it there**: committed, deployed to :3456, and watched working
-on live prod (the real UI for a UI change, a read-only check for the rest). Deploy the commit, not
+there (the real UI for a UI change, a read-only check for the rest). Deploy the commit, not
 the shared tree: `bash scripts/deploy-committed.sh`. Never wait for a clean tree; never stash, revert
 or commit other agents' files. A deploy guard that refuses names what to fix. Push only on request.
 (`docs/reference/production-server.md`)
 
 ## CRITICAL: Open Source Repository
 
-**PUBLIC repo. Every commit is visible to the internet.** No company-internal names, personal info,
-internal URLs, credentials or internal processes; generic descriptions only. Internal plugins go in
-`~/.open-walnut/plugins/` (never committed). **When in doubt, leave it out.** Every path to GitHub
-runs the leak gate (`scripts/leak-scan/scan-git.mjs`); a hit names the rule, file and line: reword
-it. Nothing skips it (no `--no-verify`, no `core.hooksPath`). (`scripts/leak-scan/README.md`)
+**PUBLIC repo: the internet sees every commit.** No company-internal names, personal info,
+internal URLs, credentials or internal processes. Internal plugins go in `~/.open-walnut/plugins/`
+(never committed). **When in doubt, leave it out.** **Never the maintainer's words**: a comment, doc,
+test, prompt or commit message states the requirement and why in neutral words, never quoted,
+translated or retold as his: his chats are private. Every path to GitHub runs the leak gate
+(`scripts/leak-scan/scan-git.mjs`): reword what it names; nothing skips it (no `--no-verify`, no
+`core.hooksPath`). (`scripts/leak-scan/README.md`)
 
 ## Product rules every change meets
 
@@ -64,7 +66,6 @@ it. Nothing skips it (no `--no-verify`, no `core.hooksPath`). (`scripts/leak-sca
 - No `git stash`, no `git worktree` ops unless explicitly requested.
 - On "push": `git pull --rebase` OK. On "commit": your changes only. A failed build: retry, another agent may be mid-commit.
 - Bug investigations: read the npm dependency's source and all related code before concluding.
-- Brief comments for tricky logic.
 
 ## Production Server Safety
 
@@ -135,7 +136,7 @@ bun run test:baseline             # fails only on failures not in tests/setup/kn
 ```
 
 Run the cheap layer, not the whole suite (`docs/reference/testing-pipeline.md`). **The baseline is
-ONE known failure**: extra red is your regression, another agent's uncommitted work, or concurrency
+ONE known failure**: more is your regression, another agent's uncommitted work, or concurrency
 noise; rerun the file alone and attribute before acting. **Never raise the local worker budget**
 (`tests/setup/worker-budget.ts`, 1 worker: fan-out crashed the Mac three times). A failed CI run:
 `scripts/ci-status.sh brief`.
@@ -143,7 +144,7 @@ noise; rerun the file alone and attribute before acting. **Never raise the local
 ## E2E-First Development
 
 - **At the start of development, actually invoke `/plan-develop-test-verify-review-commit`**; if it is not available, say so and meet this section instead. A simple change (next line) skips it.
-- **A simple change takes minutes** (2026-12-23, for every request): a small UI change, copy, CSS, docs, config or a revert. See it work once (the page, or its real effect), then land: no tests, no agent, no review, no video.
+- **A simple change takes minutes**: a small UI change, copy, CSS, docs, config or a revert. See it work once (the page, or its real effect), then land: no tests, no agent, no review, no video.
 - **Ship fast; no test or step the change does not need.** Any other change: write it, run only the tests it touches, a few minutes at most, have an agent really use the feature once in an isolated Walnut to see that it works, one review by one reviewer, then land at once. The big tests, the full walk on a copy of real data and the video come after it is live and never hold it; a red one is fixed forward or reverted.
 - A change that stops processes or touches user data (a migration included) or permissions is never simple: it lands only after the tests it touches passed, and may take more reviewers. A look or feature the user has not seen is shown to them first, while the rest goes on.
 - The main agent reads the evidence of that real use, not only a summary, and looks at live prod itself before it says done.
