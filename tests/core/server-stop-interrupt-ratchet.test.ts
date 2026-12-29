@@ -141,7 +141,7 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
     expect(r.indexOf('interruptedByShutdown(err)')).toBeGreaterThan(0)
     // Only the start that did not confirm is let go of before it.
     const before = r.slice(0, r.indexOf('interruptedByShutdown(err)'))
-    expect(before).not.toMatch(/updateSessionRecord|linkSession|putQueuedRows|releaseMoveHeldRows/)
+    expect(before).not.toMatch(/updateSessionRecord|linkSession|putQueuedRows|releaseMoveHeldRows|releaseToOldSession/)
   })
 
   it('every catch throws what fail() answers, and hands restore() its error', () => {
@@ -190,15 +190,17 @@ describe('a move a server stop cuts short is paused for the next boot', () => {
     const watch = read('src/core/sessions/engine-switch-watch.ts')
     const resume = body(watch, 'async function resumeSwitches(')
     expect(resume).toContain("sw.state !== 'pending' && sw.state !== 'switching'")
+    expect(resume).toContain('await resumeOne(task, sw)')
+    const one = body(watch, 'async function resumeOne(')
     // A cut run took over only by the new session's own record, and its unconfirmed start is stopped first.
-    expect(resume).toMatch(/tookOver\(/)
-    expect(resume.indexOf('endUnconfirmedStarts(')).toBeLessThan(resume.indexOf("state: 'pending'"))
+    expect(one).toMatch(/tookOver\(/)
+    expect(one.indexOf('endUnconfirmedStarts(')).toBeLessThan(one.indexOf("state: 'pending'"))
   })
 
   it('only the leader resumes switches at boot', () => {
     const server = read('src/web/server.ts')
     const call = server.indexOf('m.resumeEngineSwitches()')
-    const gate = server.lastIndexOf("if (bootPolicy('one-session-per-task'))", call)
+    const gate = server.lastIndexOf("if (bootPolicy('one-session-per-task') && !IS_EPHEMERAL)", call)
     expect(gate).toBeGreaterThan(0)
     expect(call - gate).toBeLessThan(1500)
     expect(fs.readFileSync(path.join(ROOT, 'src/core/boot-policy.ts'), 'utf8')).toMatch(/job: 'one-session-per-task', leader: true, replica: false/)
@@ -275,11 +277,11 @@ describe('a long transfer waits out a dropped link', () => {
     expect(exec).toContain('return noLinkWait(() => handOver(')
     // What outlives the run (a start, a send, a queue that delivers) never carries the wait: none of
     // it is in execute or prepare, and restore puts rows back outside it.
-    const LONG = /\b(startSessionForTask|sendMessageToSession|putQueuedRows|landHeldRows|releaseMoveHeldRows)\(/
+    const LONG = /\b(startSessionForTask|sendMessageToSession|putQueuedRows|landHeldRows|releaseMoveHeldRows|releaseToOldSession)\(/
     expect(exec).not.toMatch(LONG)
     expect(body(src, 'async function prepare(')).not.toMatch(LONG)
     const r = body(src, 'async function restore(')
-    expect(r.slice(r.indexOf('noLinkWait('))).toMatch(/landHeldRows\([\s\S]*releaseMoveHeldRows\(/)
+    expect(r.slice(r.indexOf('noLinkWait('))).toMatch(/landHeldRows\([\s\S]*releaseToOldSession\(/)
     expect(r.slice(0, r.indexOf('noLinkWait('))).not.toMatch(LONG)
     // The new session holds the task and its messages before the source's cleanup runs.
     const hand = body(src, 'async function handOver(')

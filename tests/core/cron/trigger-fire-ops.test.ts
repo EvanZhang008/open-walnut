@@ -623,3 +623,47 @@ describe('a trigger fire with the automatic takeover off (nothing registers)', (
     expect(asked.at(-1)).toBe(`trigger-fire run:${id}`)
   })
 })
+
+/** A fire sent while its task moved is held for the move: its record names the session it lands in, whichever is written first. */
+describe('a fire held for its task\'s move', () => {
+  const heldBy = (then?: (id: string) => void) => {
+    cron.run = async (_job: unknown, _executor: unknown, message: unknown, ctx: { messageId?: string } = {}) => {
+      then?.(ctx.messageId!)
+      return { status: 'ok', summary: 'held while task task-watch moves', delivered: { sessionId: 'old-sid', text: String(message), heldMessageId: ctx.messageId } }
+    }
+  }
+  const rows = async (s: CronService, id: string) => {
+    const state = (await stored(s, id)).state!
+    return [state.fireLog?.[0]?.delivery, state.checkLog?.find((r) => r.outcome === 'fired')?.delivery]
+  }
+
+  it('the move ends after the record is written', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    let mid = ''
+    heldBy((m) => { mid = m })
+    await fires(id, [fire(id, 1)])
+    for (const d of await rows(s, id)) expect(d).toMatchObject({ sessionId: 'old-sid', heldMessageId: mid })
+    const { noteHeldFiresLanded } = await import('../../../src/core/session-queue-transit.js')
+    noteHeldFiresLanded([mid], 'new-sid')
+    await vi.waitFor(async () => { expect((await rows(s, id))[0]).toMatchObject({ sessionId: 'new-sid' }) })
+    for (const d of await rows(s, id)) {
+      expect(d).toMatchObject({ status: 'ok', sessionId: 'new-sid', summary: expect.stringContaining('new-sid') })
+      expect(d).not.toHaveProperty('heldMessageId')
+    }
+  })
+
+  it('the move ends before the record is written', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    const { noteHeldFiresLanded } = await import('../../../src/core/session-queue-transit.js')
+    heldBy((m) => noteHeldFiresLanded([m], 'new-sid'))
+    await fires(id, [fire(id, 1)])
+    for (const d of await rows(s, id)) {
+      expect(d).toMatchObject({ status: 'ok', sessionId: 'new-sid', summary: expect.stringContaining('new-sid') })
+      expect(d).not.toHaveProperty('heldMessageId')
+    }
+  })
+})

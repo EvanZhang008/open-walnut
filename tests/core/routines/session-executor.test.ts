@@ -405,6 +405,17 @@ describe('session executor: one delivery per task at a time', () => {
     expect(order).toEqual(['task-b', 'task-a']);
   });
 
+  it('a send that waited for an engine switch is recorded with the session that took over, not the one it was aimed at', async () => {
+    const marked: unknown[] = [];
+    const { delivery } = fakeDelivery({
+      sessionsForTask: async () => [{ claudeSessionId: 'sid-1', process_status: 'idle' }] as Sessions,
+      sendToSession: async (_sid, message, _task, opts) => { opts?.onStored?.({ id: 'qm-1', sessionId: 'sid-2', message }); },
+    });
+    const result = await createSessionExecutor({ delivery, launchVisibleWaitMs: 0 }).run(job(), REF, FIRE, { markSent: async (i: unknown) => { marked.push(i); } } as never);
+    expect(result).toMatchObject({ status: 'ok', delivered: { sessionId: 'sid-2' }, summary: expect.stringContaining('sid-2') });
+    expect(marked).toMatchObject([{ sessionId: 'sid-2' }]);
+  });
+
   // A delivery that ran after its caller had given up would deliver twice (the
   // daemon replays the unacked fire), so a waiter gives up BEFORE doing anything.
   it('a delivery stuck behind another gives up without delivering, and the task frees up', async () => {

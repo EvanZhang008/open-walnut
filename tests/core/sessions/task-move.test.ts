@@ -1675,6 +1675,37 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     expect(await herons()).toEqual([{ to: sid, status: 'pending', parked: undefined }]);
   }, 180_000);
 
+  it('a switch that takes the place of a move waiting to run again carries what was held for it, free to be sent', async () => {
+    const { taskId, sid } = await cutThenHeld();
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
+    expect(await resumeEngineSwitches()).toBe(1);
+    W.owner.set(sid, { alive: true, hold: 'idle' });
+    const res = await requestEngineSwitch({ taskId, engine: 'codex', source: 'test' });
+    expect(res.state).toBe('done');
+    expect(await herons()).toEqual([{ to: res.sessionId, status: 'pending', parked: undefined }]);
+  }, 180_000);
+
+  it('one cut move whose resume fails holds up no other, and stays held itself until it is decided', async () => {
+    const { taskId } = await cutThenHeld();
+    const bad = { taskId: (await addTask({ title: 'Mend the pier', project: 'Marina' } as never)).task.id, sid: 'bad-sid' };
+    await createSessionRecord(bad.sid, bad.taskId, 'Marina', shared);
+    // A row the queue cannot store makes that task's resume throw.
+    await updateTaskRaw(bad.taskId, { engine_switch: { ...(await getTask(taskId)).engine_switch!, id: 'es-bad', from_session_id: bad.sid, held_rows: [null] } } as never);
+    const { noteCutMoves } = await import('../../../src/core/sessions/switch-flight.js');
+    expect(noteCutMoves([await getTask(bad.taskId)])).toBe(2);
+    __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
+    const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
+    expect(await resumeEngineSwitches()).toBe(2);
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: loadScaled(30_000), interval: 250 });
+    await vi.waitFor(() => { expect(isSwitching(taskId)).toBe(false); }, { timeout: loadScaled(10_000), interval: 50 });
+    expect(isSwitching(bad.taskId)).toBe(true);
+    // Called off meanwhile: the next pass drops the mark.
+    await updateTaskRaw(bad.taskId, (cur) => ({ engine_switch: { ...cur.engine_switch!, state: 'failed', held_rows: undefined } }) as never);
+    await resumeEngineSwitches();
+    expect(isSwitching(bad.taskId)).toBe(false);
+  }, 180_000);
+
   it('work that changed between the cut and the rerun reaches the copy the cut run made; the old one is never kept', async () => {
     const { taskId, clone } = await taskInSharedCheckout();
     const destTaskDir = `${W.homes.cloud}/tasks/${taskId}`;
@@ -2048,6 +2079,8 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     W.stopAtStart = false;
     expect((await getTask(taskId)).engine_switch?.interrupted?.unconfirmed_start).toBeTruthy();
     resetServerStopping();
+    const { noteCutMoves } = await import('../../../src/core/sessions/switch-flight.js');
+    expect(noteCutMoves([await getTask(taskId)])).toBe(1);
     __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
     const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
     expect(await resumeEngineSwitches()).toBe(1);
@@ -2060,6 +2093,12 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     // nothing is put on the old session to run (the sweep leaves the cut run's rows to the move).
     expect(isSwitching(taskId)).toBe(true);
     expect(movingFrom({ taskId })).toBe(SID);
+    // The hold's end takes the running mark away before the pass that decides: the cut mark still covers that moment.
+    const { inFlight } = await import('../../../src/core/sessions/switch-flight.js');
+    const flight = inFlight.get(taskId)!;
+    inFlight.delete(taskId);
+    expect(isSwitching(taskId)).toBe(true);
+    inFlight.set(taskId, flight);
     const during = await performSessionSend({ to: taskId, text: 'Sent while the start is in doubt.', expectReply: false });
     expect(during.targetSessionId).toBe(SID);
     const { settleStrandedTransits } = await import('../../../src/core/session-queue-transit.js');

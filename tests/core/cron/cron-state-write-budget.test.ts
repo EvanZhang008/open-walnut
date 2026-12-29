@@ -262,7 +262,8 @@ describe('the writers of the routines store are enumerated', () => {
     'src/core/cron/trigger-check-batch.ts': 1,
     // Adds, edits (one, or many at once in updateMany: one write for all), removals, runs, boot
     // catch-up (a list's recompute that moved a next run writes through keptSection).
-    'src/core/cron/ops.ts': 16,
+    // settleHeldFires: once a finished move, for the fires that waited for it.
+    'src/core/cron/ops.ts': 17,
     // A due run's marks and results, the tick's recompute when it changed something; keptSection's
     // two writes (a step that changed something on the kept store, or again after a reload).
     'src/core/cron/timer.ts': 10,

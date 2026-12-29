@@ -18,6 +18,7 @@ import { isProcessAlive } from '../utils/process.js';
 import { processActionsRefused } from './sessions/replica-process-guard.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage, type QueueTransit } from './session-queue-store.js';
 import { MOVE_HELD_REASON } from './relay-fates.js';
+import { noteFiresLanded } from './cron/held-fires.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 
 /** Transits this process holds: the sweep leaves them to their owner. */
@@ -91,6 +92,7 @@ export async function adoptIntoTransit(id: string, kind: QueueTransit['kind'], f
  */
 export function noteHeldFiresLanded(ids: readonly string[], sessionId: string): void {
   if (!ids.length) return;
+  noteFiresLanded(ids, sessionId);
   void import('../web/routes/cron.js').then((m) => m.getCronService()?.settleHeldFires(ids, sessionId))
     .catch((err: unknown) => log.session.warn('fires held for a move: their records were not updated', { sessionId, error: err instanceof Error ? err.message : String(err) }));
 }

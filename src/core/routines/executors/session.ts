@@ -407,7 +407,7 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       // message has one id per slot, so a run of that slot again collapses onto the row while it
       // is still queued.
       const kept: { row?: StoredRow } = {};
-      const onStored = (row?: StoredRow) => { if (row) kept.row = row; void ctx?.markSent?.({ sessionId: target.claudeSessionId, summary }); };
+      const onStored = (row?: StoredRow) => { if (row) kept.row = row; void ctx?.markSent?.({ sessionId: row?.sessionId ?? target.claudeSessionId, summary, ...(moving && row ? { heldMessageId: row.id } : {}) }); };
       // A trigger fire names its own id (the same on every try); a scheduled run is keyed by its slot.
       const messageId = ctx?.messageId ?? (ctx?.slotMs !== undefined ? routineRunIdsOf(job.id, ctx.slotMs).messageId : undefined);
       // A fire of a trigger this conversation already heard says so in one line (trigger-fire-text.ts).
@@ -423,12 +423,14 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
         // Awaited, so the next fire into this task reads it.
         if (kept.row) await chosen?.stored(kept.row);
       }
+      // A send that waited for an engine switch went into the session that took over: the row says which.
+      const into = kept.row?.sessionId ?? target.claudeSessionId;
       return {
         status: 'ok',
-        summary,
+        summary: into === target.claudeSessionId ? summary : `sent to session ${into}, which took over while task ${taskId} switched`,
         // The audit trail's answer to "what got injected, and where":
         // the exact envelope, and the session that received it.
-        delivered: { sessionId: target.claudeSessionId, text, ...(moving && kept.row ? { heldMessageId: kept.row.id } : {}) },
+        delivered: { sessionId: into, text, ...(moving && kept.row ? { heldMessageId: kept.row.id } : {}) },
       };
     }
 

@@ -354,6 +354,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/core/plugins/plugin-storage.ts': 'a plugin\'s data files (plugin-data/), from any timer of the plugin',
   'src/core/plugins/plugin-bundle-warm.ts': 'the background evaluation of a plugin bundle\'s npm packages (a pause awaited in a loop): asked before each package and again once its wake turn is granted, so none is evaluated in a home being handed over; it writes no leader data itself (a package\'s own top level could)',
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
+  'src/core/sessions/engine-switch-watch.ts': 'the one-shot timer that looks again at a cut switch whose resume failed (tasks, sessions, the queue): resumeAgain',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',
   'src/core/org/thread-one-shape-run.ts': 'the change of every thread to today\'s shape, asked for by hand, writes one node after another: asked before each node, and the next run goes on from there',
   'src/core/org/thread-benchmark.ts': 'a Threads benchmark pass in flight (counts only, no model), checked before each node and before its one write of rows; a run-now checks before it counts and before it writes; its clock itself is stopped by stopServer',

@@ -7,6 +7,7 @@
 
 import type { CronJob, CronJobCreate, CronJobPatch, CronServiceState, CronStatusSummary, TriggerAuditEntry } from './types.js';
 import { applyRunOutcome, auditDelivery, patchFireRows } from './trigger-audit.js';
+import { landedSummary } from './held-fires.js';
 import {
   applyJobPatch,
   clockOnDaemon,
@@ -550,7 +551,7 @@ export async function settleHeldFires(state: CronServiceState, messageIds: reado
       if (job.state && patchFireRows(job.state, (row) => {
         if (!row.delivery?.heldMessageId || !ids.has(row.delivery.heldMessageId)) return null;
         const { heldMessageId: _held, ...delivery } = row.delivery;
-        return { ...row, delivery: { ...delivery, sessionId, summary: `sent to session ${sessionId} when its task's move ended` } };
+        return { ...row, delivery: { ...delivery, sessionId, summary: landedSummary(sessionId) } };
       })) n++;
     }
     if (n > 0) await persist(state);

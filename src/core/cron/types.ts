@@ -287,7 +287,7 @@ export interface TriggerFireText {
 }
 
 /** What an executor knows when its work went out. */
-export type SentInfo = { sessionId?: string; summary?: string };
+export type SentInfo = { sessionId?: string; summary?: string; /** Its message waits for its task's move (TriggerAuditDelivery.heldMessageId). */ heldMessageId?: string };
 
 /**
  * A run whose work went out before its record was written (ExecutorRunContext.markSent). Cleared

@@ -4861,38 +4861,39 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const { splitMultiSessionTasks } = await import('../core/sessions/split-multi-session-tasks.js')
     const split = await splitMultiSessionTasks()
     startupPhase(`one-session-per-task done (${split.tasks} split, guard ${split.guardReady ? 'ready' : 'pending'})`)
-    // An engine switch a restart interrupted, or one waiting for a turn's end, goes on
-    // once the hosts had a moment to come back (core/sessions/engine-switch-watch.ts).
-    // Never on an ephemeral server: its copied switches are the real Walnut's work.
-    if (!IS_EPHEMERAL) setTimeout(() => {
-      void import('../core/sessions/engine-switch-watch.js').then((m) => m.resumeEngineSwitches()).catch((err) => {
-        log.session.warn('engine switch resume failed', { error: err instanceof Error ? err.message : String(err) })
-      }).then(async () => {
-        // After a switch that committed here, the org nodes left on the old machine move here one at a time
-        // (core/org/agents-follow.ts): after the switches above resumed, so none of theirs is taken twice.
-        if (!leaderPermitHandle || !bootPolicy('session-reconcile')) return
-        // A trial server (a rehearsal's look at this home) never moves anyone here.
-        const { currentLeaderPermit } = await import('../core/leader/switch/boot.js')
-        if (currentLeaderPermit()?.trial !== false) return
-        const { startAgentsFollow } = await import('../core/org/agents-follow.js')
-        void startAgentsFollow(WALNUT_HOME)
-      }).catch((err) => {
-        log.session.warn('leader switch: the org nodes\' follow did not start', { error: err instanceof Error ? err.message : String(err) })
-      })
-      // A stop its host never confirmed keeps its deadline (core/sessions/session-stop.ts).
-      void import('../core/sessions/session-stop.js').then((m) => m.sessionStops.resumeDeadlines()).catch((err) => {
-        log.session.warn('session stop deadlines not resumed', { error: err instanceof Error ? err.message : String(err) })
-      })
-      // A team stop waiting for its sessions' turns to end stops them still (core/sessions/team-stop.ts).
-      void import('../core/sessions/team-stop.js').then((m) => m.resumeTeamStopWaits()).catch((err) => {
-        log.session.warn('team stop resume failed', { error: err instanceof Error ? err.message : String(err) })
-      })
-    }, 15_000).unref?.()
   } catch (err) {
     log.session.error('one-session-per-task migration failed', {
       error: err instanceof Error ? err.message : String(err),
     })
   }
+  // An engine switch a restart interrupted, or one waiting for a turn's end, goes on
+  // once the hosts had a moment to come back (core/sessions/engine-switch-watch.ts).
+  // Never on an ephemeral server: its copied switches are the real Walnut's work.
+  // Not tied to the split above: a move a restart cut holds its task's messages until this ran.
+  if (bootPolicy('one-session-per-task') && !IS_EPHEMERAL) setTimeout(() => {
+    void import('../core/sessions/engine-switch-watch.js').then((m) => m.resumeEngineSwitches()).catch((err) => {
+      log.session.warn('engine switch resume failed', { error: err instanceof Error ? err.message : String(err) })
+    }).then(async () => {
+      // After a switch that committed here, the org nodes left on the old machine move here one at a time
+      // (core/org/agents-follow.ts): after the switches above resumed, so none of theirs is taken twice.
+      if (!leaderPermitHandle || !bootPolicy('session-reconcile')) return
+      // A trial server (a rehearsal's look at this home) never moves anyone here.
+      const { currentLeaderPermit } = await import('../core/leader/switch/boot.js')
+      if (currentLeaderPermit()?.trial !== false) return
+      const { startAgentsFollow } = await import('../core/org/agents-follow.js')
+      void startAgentsFollow(WALNUT_HOME)
+    }).catch((err) => {
+      log.session.warn('leader switch: the org nodes\' follow did not start', { error: err instanceof Error ? err.message : String(err) })
+    })
+    // A stop its host never confirmed keeps its deadline (core/sessions/session-stop.ts).
+    void import('../core/sessions/session-stop.js').then((m) => m.sessionStops.resumeDeadlines()).catch((err) => {
+      log.session.warn('session stop deadlines not resumed', { error: err instanceof Error ? err.message : String(err) })
+    })
+    // A team stop waiting for its sessions' turns to end stops them still (core/sessions/team-stop.ts).
+    void import('../core/sessions/team-stop.js').then((m) => m.resumeTeamStopWaits()).catch((err) => {
+      log.session.warn('team stop resume failed', { error: err instanceof Error ? err.message : String(err) })
+    })
+  }, 15_000).unref?.()
 
   // -- Session↔task referential integrity (detect only, never repair) --
   // Counts orphaned session.task_id pointers AND duplicate remote sync ids. Both

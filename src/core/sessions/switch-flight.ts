@@ -40,6 +40,12 @@ export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { sta
 /** The boot's resume decided the cut move of `taskId`. */
 export function cutMoveDecided(taskId: string): void { cutMoves.delete(taskId); }
 
+/** A mark whose task is gone, or whose move ended some other way, holds nothing. */
+export function dropSettledCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string } | null }[]): void {
+  const cut = new Set(tasks.filter((t) => t.engine_switch?.state === 'switching').map((t) => t.id));
+  for (const id of cutMoves.keys()) if (!cut.has(id)) cutMoves.delete(id);
+}
+
 export function isSwitching(taskId: string): boolean {
   return inFlight.has(taskId) || cutMoves.has(taskId);
 }

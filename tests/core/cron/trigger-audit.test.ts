@@ -336,4 +336,15 @@ describe('what became known of a fire later, on every record of it', () => {
     expect(state.lastCheck.error).toBeUndefined();
     expect(JSON.stringify(state)).not.toContain('waiting for a free slot');
   });
+
+  it('a fire held for the task\'s move is no run of it: a later outcome of that task leaves its row alone', () => {
+    const state = stateOf();
+    const held = { atMs: at + 1_000, outcome: 'fired' as const, delivery: auditDelivery({ status: 'ok', retry: false, heldMessageId: 'qm-1', summary: 'held while task task-one moves to another host' }) };
+    state.fireLog = [held, ...state.fireLog];
+    state.checkLog = [held, ...state.checkLog];
+    applyRunOutcome(state, { atMs: at, outcome: 'fired', delivery: auditDelivery({ status: 'ok', retry: false, summary: 'task task-one: its session started', sessionId: 's1' }) }, 'task-one');
+    expect(state.fireLog[0]).toEqual(held);
+    expect(state.checkLog[0]).toEqual(held);
+    expect(state.fireLog[1]!.delivery?.sessionId).toBe('s1');
+  });
 });

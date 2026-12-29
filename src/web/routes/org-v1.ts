@@ -89,8 +89,8 @@ export function primaryOnly(what: string): void {
 async function hasSession(task: Task): Promise<boolean> {
   if (task.session_id || task.exec_session_id) return true
   // The start's own test of a conversation (rows that never held one do not count).
-  const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
-  return !!(await taskConversation(task.id))
+  const { conversationToContinue } = await import('../../core/sessions/task-session-claim.js')
+  return !!(await conversationToContinue(task.id))
 }
 
 orgV1Router.get('/org', async (req: Request, res: Response, next: NextFunction) => {

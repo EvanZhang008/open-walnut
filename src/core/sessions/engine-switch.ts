@@ -60,7 +60,7 @@ import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engin
 import { interruptedByShutdown } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
 import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
-import { inFlight, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
+import { cutMoveDecided, inFlight, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
@@ -564,7 +564,7 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
     return null;
   }, { source: 'engine-switch', emitEvent: true });
   if (!held) return { cancelled: false };
-  if (held.move) await releaseToOldSession(taskId, held.from_session_id);
+  if (held.state === 'pending') await releaseToOldSession(taskId, held.from_session_id);
   if (opts.deliver && held.message) {
     // His words go to the old session after all: filed there (engine-switch-words.ts).
     if (held.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, held.display_text ?? held.message, held.from_session_id);
@@ -595,6 +595,7 @@ export function runEngineSwitch(taskId: string, state: EngineSwitchState, opts: 
     if (state.move && r.state === 'done' && r.fromSessionId && r.sessionId) await carryLateRows(taskId, r.fromSessionId, r.sessionId);
     return r;
   }, (err: unknown) => { inFlight.delete(taskId); throw err; }).finally(() => clearSwitchRunning(taskId, marker));
+  cutMoveDecided(taskId);
   inFlight.set(taskId, { from: state.from_session_id, work, maxMs: state.move ? MOVE_WAIT_MS : SWITCH_WAIT_MS, move: !!state.move });
   return work;
 }
@@ -922,6 +923,8 @@ async function handOver(
   const movedRequests = await retargetRequestsToSession(old.claudeSessionId, sessionId).catch(() => 0);
   // Messages that came during a move (or before a restart cut an earlier try of it) were held
   // on the old session: they go too, deliverable again.
+  // (A switch that took the place of a move waiting to run again carries them just so.)
+  held = held.map(releaseMoveHeld);
   if (state.move) {
     // From here a message waits for the move and goes to the new session (carryLateRows takes
     // one that resolved to the old session before this).
@@ -933,7 +936,7 @@ async function handOver(
       log.session.warn('task move: taking the old session\'s late messages failed; they wait there', { taskId, error: err instanceof Error ? err.message : String(err) });
       return [] as HeldRow[];
     });
-    held = [...held, ...late].map(releaseMoveHeld);
+    held = [...held, ...late.map(releaseMoveHeld)];
   }
   const carried = prepared.context
     ? await stashSwitchContext(sessionId, prepared.context, state.id, held).catch((err: unknown) => {
@@ -1362,7 +1365,7 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
     return { engine_switch: { ...state, state: 'failed', error: message, ...(typeof code?.code === 'string' ? { error_code: code.code } : {}), ...(oldStopped ? { old_stopped: true } : {}), held_rows: undefined, interrupted: undefined } };
   }, { source: 'engine-switch', emitEvent: true }).catch(() => {});
   // One that failed before it stopped the old session restored nothing: what was held for it since a restart goes back here.
-  if (state.move) await noLinkWait(() => releaseToOldSession(taskId, state.from_session_id));
+  await noLinkWait(() => releaseToOldSession(taskId, state.from_session_id));
   const answer = as ?? err;
   if (oldStopped && answer instanceof EngineSwitchError) answer.oldStopped = true;
   return recorded(answer);

@@ -97,6 +97,7 @@ const SENDERS: Record<string, Kind> = {
   'src/core/offline-handover.ts': { kind: 'once', why: 'once per drained offline record, acked and ledgered on disk; one note per drain' },
   'src/core/sessions/caller-notice.ts': { kind: 'once', why: 'each item is a one-time outcome its caller records on disk first' },
   'src/core/sessions/app-state.ts': { kind: 'once', why: 'one debounced turn per published change; a restart forgets the state and sends nothing' },
+  'src/core/sessions/queued-start-words.ts': { kind: 'once', why: 'one id per queued start (task and entry.at), taken once by the queue; the entry is cleared on disk after' },
   'src/core/sessions/start-queue.ts': { kind: 'once', why: 'start_queue cleared on disk (conditional on entry.at) before the tell; live asker only' },
   'src/core/sessions/reply-outbox.ts': { kind: 'once', why: 'the outbox messageId on disk, checked against the queue and written lines' },
   'src/core/sessions/adopt-notice.ts': { kind: 'once', why: 'one per PATCH that changed the parent link, only into a mid-turn session' },

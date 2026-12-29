@@ -191,6 +191,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const ENTRY = /\b(sendMessageToSession|enqueueMessage|deliverToSession|performSessionSend|deps\.send)\s*\(/g
 
 const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward'; why: string }> = {
+  'src/core/sessions/queued-start-words.ts': 'one id per queued start (its task and when it was queued): the same words again, never news',
+  'src/core/sessions/task-session-claim.ts': 'the caller\'s id passed on (queued-start-words.ts)',
   'src/core/session-message-queue.ts': { kind: 'forward', why: 'sendMessageToSession hands its caller id to enqueueMessage' },
   'src/core/sessions/session-send-core.ts': { kind: 'forward', why: 'task_send and peer replies: the caller id for a retry, else a generated one' },
   'src/core/task-news.ts': { kind: 'event', why: 'watch news (changes, pull requests) told again later is a new event' },

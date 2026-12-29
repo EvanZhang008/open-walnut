@@ -269,7 +269,7 @@ export function mergeRunOutcome(
 ): TriggerAuditEntry[] {
   const base = Array.isArray(list) ? list : [];
   const at = ref
-    ? base.findIndex((e) => e.outcome === 'fired' && (e.delivery?.summary ?? '').includes(ref))
+    ? base.findIndex((e) => isRunRow(e, ref))
     : -1;
   // No row of this run yet: its fire is recorded once its start returns, and a run can end
   // first (a session that answers at once). Kept apart, named, for that row to fold in.
@@ -285,6 +285,11 @@ export function mergeRunOutcome(
     injected: entry.injected ?? base[at].injected,
   };
   return merged.slice(0, Math.max(1, max));
+}
+
+/** Whether this fire's row names run `ref`. A fire held for the task's move names the task too, and is no run of it. */
+function isRunRow(row: TriggerAuditEntry, ref: string): boolean {
+  return row.outcome === 'fired' && !row.delivery?.heldMessageId && (row.delivery?.summary ?? '').includes(ref);
 }
 
 /** Where one job keeps its fires: the fire log, the check log, and `lastCheck` when the newest check fired. */
@@ -318,7 +323,7 @@ export function applyRunOutcome(state: FireRecords, entry: TriggerAuditEntry, re
   state.fireLog = mergeRunOutcome(state.fireLog, entry, ref, TRIGGER_FIRE_LOG_MAX);
   let found = false;
   patchFireRows(state, (row) => {
-    if (found || !(row.delivery?.summary ?? '').includes(ref)) return null;
+    if (found || !isRunRow(row, ref)) return null;
     found = true;
     return { ...row, error: entry.error, delivery: entry.delivery ?? row.delivery };
   }, ['checkLog']);

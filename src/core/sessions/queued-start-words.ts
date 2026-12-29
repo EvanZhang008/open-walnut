@@ -12,7 +12,7 @@ import { storedProgramCaller } from '../program-owner.js';
 
 /**
  * `sent`: they are in the session's queue. `nothing`: there is nothing left to say (no words, or the
- * session is this start's own). `wait`: the task is on its way to another session, ask again. `nobody`:
+ * session is this start's own). `wait`: the task's session is on its way, ask again. `nobody`:
  * no session can take them.
  */
 export type HandOver = { how: 'sent'; sessionId: string } | { how: 'nothing' } | { how: 'wait' } | { how: 'nobody' };
@@ -27,6 +27,9 @@ export async function handOverQueuedWords(taskId: string, entry: StartQueueEntry
   if (entry.held_session || !words) return { how: 'nothing' };
   const { isSwitching } = await import('./switch-flight.js');
   if (isSwitching(taskId)) return { how: 'wait' };
+  // Started, with its workspace still being made: its session comes, and takes them then.
+  const { getTask } = await import('../task-manager.js');
+  if ((await getTask(taskId)).workspace?.pending_start) return { how: 'wait' };
   const { conversationToContinue, continueTaskConversation } = await import('./task-session-claim.js');
   const record = (await conversationToContinue(taskId))?.record;
   if (!record) return { how: 'nobody' };
@@ -42,6 +45,10 @@ export async function handOverQueuedWords(taskId: string, entry: StartQueueEntry
       text: words, messageId, callerSid: entry.caller_sid, source: entry.source ?? 'start-queue',
       expectReply: entry.params.expectReply, replyTimeoutSecs: entry.params.replyTimeoutSecs,
       ...(entry.params.handsOn ? { handsOn: entry.params.handsOn } : {}), ...(program ? { callerProgram: program } : {}),
+    }).catch((err: unknown) => {
+      // Its asker sent the session these very words itself meanwhile: they are there.
+      const said = (err as { detail?: { duplicate?: unknown; repeat?: unknown } } | null)?.detail;
+      if (!said?.duplicate && !said?.repeat) throw err;
     });
   }
   log.session.info('queued start: its words went into the session the task has now', { taskId, sessionId, queuedAt: entry.at, trigger: entry.routine?.jobId });

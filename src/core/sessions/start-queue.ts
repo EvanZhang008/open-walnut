@@ -204,6 +204,15 @@ const HAND_OVER_TRIES_MAX = 20;
 async function endOvertaken(task: Task, entry: StartQueueEntry, why: string): Promise<'dropped' | 'held' | 'failed'> {
   const key = `${task.id} ${entry.at}`;
   try {
+    // Read again: the caller may hold a minute-old copy, and one the user started or cancelled since says nothing more.
+    const { getTask } = await import('../task-manager.js');
+    if ((await getTask(task.id)).start_queue?.at !== entry.at) return 'dropped';
+    // A routine switched off or removed meanwhile is not wanted any more, its queued words with it.
+    const routine = await routineNow(task, entry);
+    if (routine !== 'on') {
+      await clearStartQueue(task.id, routine === 'removed' ? 'routine removed' : 'its routine was switched off', entry.at);
+      return 'dropped';
+    }
     const r = await handOverQueuedWords(task.id, entry);
     if (r.how === 'wait') return 'held';
     // Its row may still be on its way here: asked again before it counts as gone.
@@ -227,9 +236,19 @@ async function endOvertaken(task: Task, entry: StartQueueEntry, why: string): Pr
     log.session.warn('queued start: its words could not go into the session the task has now', { taskId: task.id, why, tries, error });
     if (tries < HAND_OVER_TRIES_MAX) return 'held';
     handOverTries.delete(key);
-    await failLoudly(task, entry, error);
+    await failLoudly(task, entry, error, { running: true });
     return 'failed';
   }
+}
+
+/** The routine a queued run is of, as it stands now. `on` too for a start no routine asked, and before the routines are up. */
+async function routineNow(task: Pick<Task, 'routine_start'>, entry: StartQueueEntry): Promise<'on' | 'off' | 'removed'> {
+  const jobId = entry.routine && (task.routine_start?.job_id ?? entry.routine.jobId);
+  const { getCronService } = await import('../../web/routes/cron.js');
+  const service = jobId ? getCronService() : undefined;
+  if (!service) return 'on';
+  const job = (await service.list({ includeDisabled: true })).find((j) => j.id === jobId);
+  return !job ? 'removed' : job.enabled ? 'on' : 'off';
 }
 
 /**
@@ -244,7 +263,8 @@ export async function queuedStartOvertaken(taskId: string, by: { callerSid?: str
   const sameAsker = !entry.routine && !!entry.caller_sid && entry.caller_sid === by.callerSid?.trim();
   const sameWords = !!by.message?.trim() && by.message.trim() === (entry.routine?.message ?? entry.params.message)?.trim();
   if (sameAsker || sameWords) await clearStartQueue(taskId, 'started', entry.at);
-  else await endOvertaken(task, entry, 'started');
+  // A stopped team hears nothing new until it goes on: the passes keep the words till then.
+  else if (!heldByTeamStop(task, (await queuedLine()).byId)) await endOvertaken(task, entry, 'started');
 }
 
 /**
@@ -303,12 +323,14 @@ export async function cancelQueuedStartByPerson(taskId: string): Promise<boolean
 /**
  * A queued start that could not start: the entry goes, the failure is the task's `last_start`
  * (unless its own start recorded one), and its asking session is told now, so it can fix it.
+ * `running`: the task works in a session it got another way, and only these words reached nobody;
+ * no start failed then, and none is recorded.
  */
-async function failLoudly(task: Task, entry: StartQueueEntry, error: string): Promise<void> {
+async function failLoudly(task: Task, entry: StartQueueEntry, error: string, opts: { running?: boolean } = {}): Promise<void> {
   const { updateTaskRaw } = await import('../task-manager.js');
   await updateTaskRaw(task.id, (cur) => {
     if (cur.start_queue?.at !== entry.at) return null;
-    const recorded = !!cur.last_start && cur.last_start.at >= entry.at;
+    const recorded = opts.running || (!!cur.last_start && cur.last_start.at >= entry.at);
     return {
       start_queue: null,
       ...droppedRoutine(cur, error),
@@ -325,7 +347,9 @@ async function failLoudly(task: Task, entry: StartQueueEntry, error: string): Pr
     const text = buildWalnutMessage({
       kind: 'notification',
       attrs: { from: 'Walnut', 'about-task': task.id, outcome: 'error', note: 'automated Walnut status notice' },
-      body: `"${task.title}" (${task.id}), which you started and Walnut had queued since ${entry.at}, did not start: ${error}\n`
+      body: opts.running
+        ? `"${task.title}" (${task.id}), which you started and Walnut had queued since ${entry.at}, was started another way meanwhile, and the words of your start did not reach its session: ${error}\nSend them with task_send if it still needs them.`
+        : `"${task.title}" (${task.id}), which you started and Walnut had queued since ${entry.at}, did not start: ${error}\n`
         + (entry.wait_for_host
           ? 'Its wait for a machine that has what it asks for ended with this failure. Read task_get for the cause before retrying the same id.'
           : entry.wait_for_slot
@@ -365,8 +389,13 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
   const { getSessionsForTask, getSessionByClaudeId } = await import('../session-tracker.js');
   const { startSessionForTask, SessionExistsError, QueuedStartGoneError } = await import('./task-start.js');
   const { isSwitching } = await import('./switch-flight.js');
-  for (const t of line) {
-    const entry = t.start_queue!;
+  const { getTask } = await import('../task-manager.js');
+  for (const queued of line) {
+    // Read again: a start earlier in this pass can take a minute, and the user may have started or
+    // cancelled this one meanwhile. An entry changed since is another start's, for the next pass.
+    const t = await getTask(queued.id).catch(() => null);
+    const entry = t?.start_queue;
+    if (!t || !entry || entry.at !== queued.start_queue!.at) continue;
     if (t.phase === 'COMPLETE') {
       await clearStartQueue(t.id, 'task complete', entry.at);
       out.dropped.push(t.id);
@@ -374,6 +403,16 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     }
     // On its way to another host: a start now would be a second session beside the one it brings up.
     if (isSwitching(t.id)) { out.held.push(t.id); continue; }
+    if (heldByTeamStop(t, byId)) { out.held.push(t.id); continue; }
+    // A start of it waits for its workspace (its words are kept there alone): one more would overwrite
+    // it. This entry's own is over; another's goes first, and its session then gets these words.
+    const preparing = t.workspace?.pending_start;
+    if (preparing) {
+      if (preparing.message.trim() !== (entry.routine?.message ?? entry.params.message)?.trim()) { out.held.push(t.id); continue; }
+      await clearStartQueue(t.id, 'started, its workspace is being made', entry.at);
+      out.dropped.push(t.id);
+      continue;
+    }
     // Started some other way since it was queued (a person's start, a message that resumed it).
     if (t.last_start && t.last_start.at > entry.at && t.last_start.state !== 'failed') {
       out[await endOvertaken(t, entry, 'started since queued')].push(t.id);
@@ -394,7 +433,6 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       out[await endOvertaken(t, entry, 'session since queued')].push(t.id);
       continue;
     }
-    if (heldByTeamStop(t, byId)) { out.held.push(t.id); continue; }
     if (t.org_role === 'main' || t.org_role === 'lead') {
       const { isOrgEnabled } = await import('../org/org-enabled.js');
       if (!await isOrgEnabled()) { out.held.push(t.id); continue; }
@@ -408,14 +446,9 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     }
     try {
       if (entry.routine) {
-        const { getCronService } = await import('../../web/routes/cron.js');
-        const service = getCronService();
-        const jobId = t.routine_start?.job_id ?? entry.routine.jobId;
-        if (service && jobId) {
-          const job = (await service.list({ includeDisabled: true })).find((j) => j.id === jobId);
-          if (!job) { await clearStartQueue(t.id, 'routine removed', entry.at); out.dropped.push(t.id); continue; }
-          if (!job.enabled) { out.held.push(t.id); continue; }
-        }
+        const routine = await routineNow(t, entry);
+        if (routine === 'removed') { await clearStartQueue(t.id, 'routine removed', entry.at); out.dropped.push(t.id); continue; }
+        if (routine === 'off') { out.held.push(t.id); continue; }
         const { defaultRunStartDeps } = await import('../routines/run-start-deps.js');
         await defaultRunStartDeps().launch(entry.routine, {
           existingTaskId: t.id, queuedAt: entry.at,

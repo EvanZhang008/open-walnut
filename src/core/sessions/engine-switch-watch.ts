@@ -20,7 +20,8 @@
  * The wait itself is turn-end-wait.ts; lifecycle-waits.ts lists it.
  */
 import { log } from '../../logging/index.js';
-import type { EngineSwitchState } from '../types.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import type { EngineSwitchState, Task } from '../types.js';
 import type { SwitchHold } from './engine-switch.js';
 import { TurnEndWait, turnEndVerdict, type TurnEndVerdict, type TurnHold } from './turn-end-wait.js';
 
@@ -95,7 +96,7 @@ async function expireSwitch(taskId: string, sw: EngineSwitchState, hold: SwitchH
     return { engine_switch: { ...cur.engine_switch, state: 'failed', error } };
   }, { source: 'engine-switch', emitEvent: true });
   if (!failed) return;
-  if (sw.move) await (await import('./engine-switch-io.js')).releaseToOldSession(taskId, sw.from_session_id);
+  await (await import('./engine-switch-io.js')).releaseToOldSession(taskId, sw.from_session_id);
   log.session.warn('engine switch: the wait ran out; the task stays on its session', { taskId, switchId: sw.id, hold, from: sw.from_session_id });
   await tellExpired(taskId, sw, error).catch((err: unknown) => log.session.warn('engine switch: telling the session the wait ran out failed', {
     taskId, error: err instanceof Error ? err.message : String(err),
@@ -145,6 +146,9 @@ let passes: Promise<unknown> = Promise.resolve();
 async function resumePass(): Promise<number> {
   try {
     return await resumeSwitches();
+  } catch (err) {
+    resumeAgain();
+    throw err;
   } finally {
     // Every switch a restart cut is settled (or its resume threw): rows any move left on the
     // way are placed now, and the sweep keeps trying those that do not land.
@@ -158,123 +162,148 @@ async function resumePass(): Promise<number> {
 }
 
 async function resumeSwitches(): Promise<number> {
-  const { listTasks, updateTaskRaw } = await import('../task-manager.js');
-  const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
+  const { listTasks } = await import('../task-manager.js');
   // The running markers an earlier server left: its switches ended with it (the deploy hold).
   const { sweepRunningSwitchMarkers } = await import('./running-switches.js');
   await sweepRunningSwitchMarkers().catch(() => 0);
   // A switch this server runs now is no restart's: the look comes 15 s after the boot, when a switch
   // asked since may still be under way (2026-11-25: its old session was made the task's again
   // under the live run, and the run's resume then met a second active session).
-  const { cutMoveDecided, inFlight } = await import('./switch-flight.js');
+  const { dropSettledCutMoves, inFlight } = await import('./switch-flight.js');
+  const tasks = await listTasks();
+  dropSettledCutMoves(tasks);
   let n = 0;
-  for (const task of await listTasks()) {
+  let again = false;
+  for (const task of tasks) {
     const sw = task.engine_switch;
-    if (!sw || (sw.state !== 'pending' && sw.state !== 'switching')) continue;
-    if (inFlight.has(task.id)) continue;
+    if (!sw || (sw.state !== 'pending' && sw.state !== 'switching') || inFlight.has(task.id)) continue;
     n++;
-    if (sw.state === 'switching') {
-      // Its held rows wait in the switch's transit in the queue file (session-queue-transit.ts); an
-      // older server kept them on the task (`held_rows`): those go into the transit first, and a
-      // failure leaves the switch as it is for the next boot rather than the rows nowhere.
-      if (sw.held_rows?.length) {
-        const { adoptIntoTransit } = await import('../session-queue-transit.js');
-        try {
-          await adoptIntoTransit(sw.id, 'switch', sw.from_session_id, sw.held_rows as never[]);
-        } catch (err) {
-          log.session.warn('engine switch: its held messages could not be stored; it waits for the next boot', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
-          continue;
-        }
-      }
-      const { landHeldRows, releaseToOldSession } = await import('./engine-switch-io.js');
-      const { taskConversation } = await import('./task-session-claim.js');
-      const active = await taskConversation(task.id);
-      const { endUnconfirmedStarts, tookOver } = await import('./engine-switch-restart.js');
-      // A run the stop cut short (`interrupted`) took over only when the new session's record says
-      // so: a start that never confirmed may still be the task's session (its detach can fail).
-      const holding = active && active.claudeSessionId !== sw.from_session_id ? active.claudeSessionId : undefined;
-      const took = !!holding && (!sw.interrupted || tookOver(await getSessionByClaudeId(holding).catch(() => null), sw));
-      if (holding && took) {
-        // The new session started (or the earlier one was resumed) before the restart:
-        // finish what follows it (each step is idempotent).
-        const to = holding;
-        if (sw.resume_session_id === to && sw.resume_message) {
-          // Its message may not have been queued yet; the same id collapses onto it when it was.
-          const { sendResumeMessage } = await import('./engine-switch-resume.js');
-          await sendResumeMessage(task.id, sw, to, sw.resume_message, sw.to.permission_mode).catch((err: unknown) => log.session.warn('engine switch: resending the resume message failed', {
-            taskId: task.id, sessionId: to, error: err instanceof Error ? err.message : String(err),
-          }));
-        }
-        await updateSessionRecord(sw.from_session_id, { supersededBy: to }).catch(() => {});
-        // The restart may have come between the start and the old session's stop: it ends now,
-        // through its owner, so the task never keeps two live sessions (replaced-session.ts).
-        const replaced = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
-        if (replaced) {
-          const { endReplacedSession } = await import('./replaced-session.js');
-          await endReplacedSession(replaced, { taskId: task.id }).catch((err: unknown) => log.session.warn('engine switch: the replaced session could not be stopped after a restart', {
-            taskId: task.id, sessionId: sw.from_session_id, error: err instanceof Error ? err.message : String(err),
-          }));
-        }
-        const { retargetRequestsToSession } = await import('../session-requests.js');
-        await retargetRequestsToSession(sw.from_session_id, to).catch(() => 0);
-        await landHeldRows(to, [], sw.id, { release: !!sw.move });
-        const [{ takeoverPlace }, { normalizeHost }] = await Promise.all([import('./engine-switch-place.js'), import('../transfer/planner.js')]);
-        const holder = await getSessionByClaudeId(to).catch(() => null);
-        await updateTaskRaw(task.id, (cur) => ({
-          // The task is on the engine its user picked now: a fallback start's note is done.
-          engine_fallback: null,
-          // Its folder, and the isolated workspace it leaves, as the cut run would have written them (engine-switch-place.ts).
-          ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host), holder?.cwd),
-          engine_switch: {
-            ...sw, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, error: undefined, interrupted: undefined,
-            resume_session_id: undefined, resume_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),
-          },
-        }), { source: 'engine-switch', emitEvent: true });
-        cutMoveDecided(task.id);
-        // Messages held on the old session since the restart (switch-flight.ts noteCutMoves) go too.
-        if (sw.move) await (await import('./engine-switch.js')).carryLateRows(task.id, sw.from_session_id, to);
-        continue;
-      }
-      // A start the cut run made that never confirmed is stopped through its owner first: one that
-      // may still run keeps the switch from running again (two CLIs would share the work).
-      const live = sw.interrupted ? await endUnconfirmedStarts(task.id, sw, holding) : null;
-      if (live && sw.carry_records) {
-        // A move that carries the engine's records never puts the old session back while its new one may run
-        // (engine-switch-records.ts): it waits for the owner's stop, then this resume runs again for it.
-        log.session.warn('engine switch: a cut start may still run; the move waits for its stop before the old session comes back', { taskId: task.id, switchId: sw.id, why: live });
-        // Held as a move in flight meanwhile (holdInDoubtMove): messages wait, no start goes ahead, its transit stays.
-        const start = sw.interrupted?.unconfirmed_start;
-        const [{ stopInDoubtStart }, { holdInDoubtMove }] = await Promise.all([import('./engine-switch-records.js'), import('./engine-switch.js')]);
-        let ended!: Promise<void>;
-        await holdInDoubtMove(task.id, sw, () => (ended = stopInDoubtStart(task.id, sw, start?.session_id ?? holding, start?.since ?? sw.at)));
-        cutMoveDecided(task.id);
-        void ended?.then(() => resumeEngineSwitches()).catch(() => { /* this server stops: the next boot looks again */ });
-        continue;
-      }
-      const old = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
-      if (old?.archived) await updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined }).catch(() => {});
-      if (old) {
-        const { linkSession } = await import('../task-manager.js');
-        await linkSession(task.id, old.claudeSessionId).catch(() => {});
-        await landHeldRows(old.claudeSessionId, [], sw.id);
-      }
-      cutMoveDecided(task.id);
-      // Messages held for the move stay held while it runs again, and go with it: given back to the old
-      // session they would start a turn there, and the move would wait for it. One that does not run gives them back.
-      if (live) {
-        if (old && sw.move) await releaseToOldSession(task.id, old.claudeSessionId);
-        const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
-        log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });
-        await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });
-        continue;
-      }
-      // An unconfirmed start is stopped: the next run starts clean of it.
-      const interrupted = sw.interrupted ? { ...sw.interrupted, unconfirmed_start: undefined } : undefined;
-      await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'pending', held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted } }, { source: 'engine-switch', emitEvent: true });
+    // One that fails keeps no other waiting, and is looked at again: until it is decided its messages are held and nothing starts.
+    try {
+      await resumeOne(task, sw);
+    } catch (err) {
+      again = true;
+      log.session.warn('engine switch: resuming it after a restart failed; trying again', { taskId: task.id, switchId: sw.id, error: err instanceof Error ? err.message : String(err) });
     }
-    // The watch looks at once and keeps the deadlines (counted from `sw.at`, kept on the task).
-    watchPendingSwitch(task.id, sw.from_session_id);
   }
+  if (again) resumeAgain(); else resumeTries = 0;
   if (n > 0) log.session.info('engine switches resumed at startup', { count: n });
   return n;
+}
+
+const RESUME_RETRY_MS = 30_000;
+const RESUME_RETRY_MAX_MS = 5 * 60_000;
+let resumeTries = 0;
+function resumeAgain(): void {
+  setTimeout(() => {
+    if (homeWritesStopped()) return;
+    void resumeEngineSwitches().catch(() => { /* said by the pass, which asks again */ });
+  }, Math.min(RESUME_RETRY_MS * 2 ** resumeTries++, RESUME_RETRY_MAX_MS)).unref?.();
+}
+
+/** One switch or move the restart found pending or cut: finished, put back to wait, or said failed. Every step may run again. */
+async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise<void> {
+  const { updateTaskRaw } = await import('../task-manager.js');
+  const { getSessionByClaudeId, updateSessionRecord } = await import('../session-tracker.js');
+  const { cutMoveDecided } = await import('./switch-flight.js');
+  if (sw.state === 'switching') {
+    // Its held rows wait in the switch's transit in the queue file (session-queue-transit.ts); an
+    // older server kept them on the task (`held_rows`): those go into the transit first, and a
+    // failure leaves the switch as it is for the next pass rather than the rows nowhere.
+    if (sw.held_rows?.length) {
+      const { adoptIntoTransit } = await import('../session-queue-transit.js');
+      try {
+        await adoptIntoTransit(sw.id, 'switch', sw.from_session_id, sw.held_rows as never[]);
+      } catch (err) {
+        throw new Error(`its held messages could not be stored: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    const { landHeldRows, releaseToOldSession } = await import('./engine-switch-io.js');
+    const { taskConversation } = await import('./task-session-claim.js');
+    const active = await taskConversation(task.id);
+    const { endUnconfirmedStarts, tookOver } = await import('./engine-switch-restart.js');
+    // A run the stop cut short (`interrupted`) took over only when the new session's record says
+    // so: a start that never confirmed may still be the task's session (its detach can fail).
+    const holding = active && active.claudeSessionId !== sw.from_session_id ? active.claudeSessionId : undefined;
+    const took = !!holding && (!sw.interrupted || tookOver(await getSessionByClaudeId(holding).catch(() => null), sw));
+    if (holding && took) {
+      // The new session started (or the earlier one was resumed) before the restart:
+      // finish what follows it (each step is idempotent).
+      const to = holding;
+      if (sw.resume_session_id === to && sw.resume_message) {
+        // Its message may not have been queued yet; the same id collapses onto it when it was.
+        const { sendResumeMessage } = await import('./engine-switch-resume.js');
+        await sendResumeMessage(task.id, sw, to, sw.resume_message, sw.to.permission_mode).catch((err: unknown) => log.session.warn('engine switch: resending the resume message failed', {
+          taskId: task.id, sessionId: to, error: err instanceof Error ? err.message : String(err),
+        }));
+      }
+      await updateSessionRecord(sw.from_session_id, { supersededBy: to }).catch(() => {});
+      // The restart may have come between the start and the old session's stop: it ends now,
+      // through its owner, so the task never keeps two live sessions (replaced-session.ts).
+      const replaced = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
+      if (replaced) {
+        const { endReplacedSession } = await import('./replaced-session.js');
+        await endReplacedSession(replaced, { taskId: task.id }).catch((err: unknown) => log.session.warn('engine switch: the replaced session could not be stopped after a restart', {
+          taskId: task.id, sessionId: sw.from_session_id, error: err instanceof Error ? err.message : String(err),
+        }));
+      }
+      const { retargetRequestsToSession } = await import('../session-requests.js');
+      await retargetRequestsToSession(sw.from_session_id, to).catch(() => 0);
+      await landHeldRows(to, [], sw.id, { release: !!sw.move });
+      const [{ takeoverPlace }, { normalizeHost }] = await Promise.all([import('./engine-switch-place.js'), import('../transfer/planner.js')]);
+      const holder = await getSessionByClaudeId(to).catch(() => null);
+      await updateTaskRaw(task.id, (cur) => ({
+        // The task is on the engine its user picked now: a fallback start's note is done.
+        engine_fallback: null,
+        // Its folder, and the isolated workspace it leaves, as the cut run would have written them (engine-switch-place.ts).
+        ...takeoverPlace(cur, sw, replaced?.host ?? sw.from_host, normalizeHost(holder?.host ?? sw.to.host), holder?.cwd),
+        engine_switch: {
+          ...sw, state: 'done', message: undefined, display_text: undefined, dictation: undefined, held_rows: undefined, error: undefined, interrupted: undefined,
+          resume_session_id: undefined, resume_message: undefined, session_id: to, ...(sw.resume_session_id === to ? { resumed: true } : {}),
+        },
+      }), { source: 'engine-switch', emitEvent: true });
+      cutMoveDecided(task.id);
+      // Messages held on the old session since the restart (switch-flight.ts noteCutMoves) go too.
+      if (sw.move) await (await import('./engine-switch.js')).carryLateRows(task.id, sw.from_session_id, to);
+      return;
+    }
+    // A start the cut run made that never confirmed is stopped through its owner first: one that
+    // may still run keeps the switch from running again (two CLIs would share the work).
+    const live = sw.interrupted ? await endUnconfirmedStarts(task.id, sw, holding) : null;
+    if (live && sw.carry_records) {
+      // A move that carries the engine's records never puts the old session back while its new one may run
+      // (engine-switch-records.ts): it waits for the owner's stop, then this resume runs again for it.
+      log.session.warn('engine switch: a cut start may still run; the move waits for its stop before the old session comes back', { taskId: task.id, switchId: sw.id, why: live });
+      // Held as a move in flight meanwhile (holdInDoubtMove): messages wait, no start goes ahead, its transit stays.
+      const start = sw.interrupted?.unconfirmed_start;
+      const [{ stopInDoubtStart }, { holdInDoubtMove }] = await Promise.all([import('./engine-switch-records.js'), import('./engine-switch.js')]);
+      let ended!: Promise<void>;
+      // Not decided yet: the cut mark stays, so nothing starts a second session between this hold's end and the pass it asks for.
+      await holdInDoubtMove(task.id, sw, () => (ended = stopInDoubtStart(task.id, sw, start?.session_id ?? holding, start?.since ?? sw.at)));
+      void ended?.then(() => resumeEngineSwitches()).catch(() => { /* this server stops: the next boot looks again */ });
+      return;
+    }
+    const old = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
+    if (old?.archived) await updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined }).catch(() => {});
+    if (old) {
+      const { linkSession } = await import('../task-manager.js');
+      await linkSession(task.id, old.claudeSessionId).catch(() => {});
+      await landHeldRows(old.claudeSessionId, [], sw.id);
+    }
+    cutMoveDecided(task.id);
+    // Messages held for the move stay held while it runs again, and go with it: given back to the old
+    // session they would start a turn there, and the move would wait for it. One that does not run gives them back.
+    if (live) {
+      if (old && sw.move) await releaseToOldSession(task.id, old.claudeSessionId);
+      const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
+      log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });
+      await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });
+      return;
+    }
+    // An unconfirmed start is stopped: the next run starts clean of it.
+    const interrupted = sw.interrupted ? { ...sw.interrupted, unconfirmed_start: undefined } : undefined;
+    await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'pending', held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted } }, { source: 'engine-switch', emitEvent: true });
+  }
+  // The watch looks at once and keeps the deadlines (counted from `sw.at`, kept on the task).
+  watchPendingSwitch(task.id, sw.from_session_id);
 }

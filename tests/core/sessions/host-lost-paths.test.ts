@@ -92,7 +92,7 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
   'archived target': {
     re: /'target_archived'/g,
     files: {
-      'src/core/sessions/session-send-core.ts': { count: 2, way: 'the code type, and the refusal: never for a session its task is moving away from (movingFrom): that message is held and goes with the task' },
+      'src/core/sessions/session-send-core.ts': { count: 2, way: 'the code type, and the refusal: never for a session its task is moving away from (switch-flight.ts takesMessages): that message is held and goes with the task' },
       'src/providers/gateway-core.ts': { count: 1, way: 'the code type the host gateway relays' },
       'src/core/human-inbox/item-plans.ts': { count: 1, way: 'attaching an email to an archived conversation: no move involved' },
       'src/core/router/service.ts': { count: 1, way: 'a router handoff\'s list of send refusals that end it as failed (SEND_REFUSED); the send core never answers it for a moving task' },
@@ -168,7 +168,7 @@ describe('paths that meet an unreachable session host', () => {
   it('a send to a task (or its old session) during its move is held, never refused as archived', () => {
     // 2026-11-08: task_send to a task whose move was copying its work answered target_archived.
     const src = read('src/core/sessions/session-send-core.ts')
-    expect(src).toMatch(/target\.session\.archived && !\(await import\('\.\/engine-switch\.js'\)\)\.movingFrom\(\{ sessionId: targetSid \}\)/)
+    expect(src).toMatch(/if \(!takesMessages\(target\.session\)\) \{\s*throw new SendError\('target_archived'/)
     const sw = read('src/core/sessions/engine-switch.ts')
     // Rows that reached the old session after the move took its queue follow it to the new one.
     expect(sw).toMatch(/carryLateRows\(taskId, r\.fromSessionId, r\.sessionId\)/)

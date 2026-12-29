@@ -138,6 +138,25 @@ async function oldEntry(taskId: string, parentId: string, callerSid: string, par
   } } as never)
 }
 
+/** A routine of the server's, for a queued fire that names one. */
+async function routine(name: string): Promise<string> {
+  const res = await fetch(api('/api/routines'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    name, enabled: true, schedule: { kind: 'every', everyMs: 3_600_000 }, executor: { type: 'claude-code', config: { instructions: 'Look.', cwd: os.tmpdir() } } }) })
+  return (await res.json() as { job: { id: string } }).job.id
+}
+
+async function queuedFire(taskId: string, jobId: string, message: string): Promise<void> {
+  await updateTaskRaw(taskId, { start_queue: { at: new Date(Date.now() - 60_000).toISOString(), parent_id: taskId, caller_sid: '', host: '__local__', wait_for_slot: true,
+    routine: { message, cwd: os.tmpdir(), source: 'routine-trigger', jobId, sessionTitle: 'Trigger: Pier watch' }, params: { message } } } as never)
+}
+
+/** The task's session, held one conversation: a message can go into it. */
+async function usedSession(taskId: string): Promise<string> {
+  const sid = await sessionFor(taskId)
+  await (await import('../../../src/core/session-tracker.js')).updateSessionRecord(sid, { messageCount: 2 } as never)
+  return sid
+}
+
 describe('a worker\'s start on each host\'s slots', () => {
   it('no host with room: a 409 hosts_full to the worker, naming the host and why; nothing is queued', async () => {
     const { parent, sid } = await worker('Busy lead')
@@ -455,10 +474,8 @@ describe('the starts an older Walnut queued', () => {
     const { parent, sid } = await worker('Lead overtaken by a start')
     const [asked, fired] = await children(parent.id, ['TODO', 'TODO'])
     await oldEntry(asked, parent.id, sid)
-    await updateTaskRaw(fired, { start_queue: { at: new Date(Date.now() - 60_000).toISOString(), parent_id: fired, caller_sid: '', host: '__local__', wait_for_slot: true,
-      routine: { message: 'the pier alarm rang', cwd: os.tmpdir(), source: 'routine-trigger', jobId: 'pier-watch', sessionTitle: 'Trigger: Pier watch' }, params: { message: 'the pier alarm rang' } } } as never)
-    const [askedSid, firedSid] = [await sessionFor(asked), await sessionFor(fired)]
-    for (const id of [askedSid, firedSid]) await (await import('../../../src/core/session-tracker.js')).updateSessionRecord(id, { messageCount: 2 } as never)
+    await queuedFire(fired, await routine('Pier watch'), 'the pier alarm rang')
+    const [askedSid, firedSid] = [await usedSession(asked), await usedSession(fired)]
     mac(false)
     const out = await drainStartQueue()
     expect(out.dropped.sort()).toEqual([asked, fired].sort())
@@ -469,6 +486,64 @@ describe('the starts an older Walnut queued', () => {
       expect(spawned).not.toContain(id)
       expect((await getTask(id)).start_queue ?? undefined).toBeUndefined()
     }
+  })
+
+  it('a start that waits for its workspace keeps its words: the queued one waits for its session, and then only adds its own', async () => {
+    const { parent, sid } = await worker('Lead beside a person')
+    const [prepared, own] = await children(parent.id, ['TODO', 'TODO'])
+    for (const id of [prepared, own]) await oldEntry(id, parent.id, sid)
+    const making = (message: string) => ({ workspace: { provider: 'git-worktree', state: 'creating', pending_start: { via: 'task-start', message, at: new Date().toISOString() } } }) as never
+    await updateTaskRaw(prepared, making('what the person asked'))
+    await updateTaskRaw(own, making(`queued ${own}`))
+    mac(false)
+    const out = await drainStartQueue()
+    expect(out.held).toContain(prepared)
+    expect((await getTask(prepared)).workspace?.pending_start?.message).toBe('what the person asked')
+    // The queued start itself is what waits for its workspace: its entry is over.
+    expect(out.dropped).toContain(own)
+    expect((await getTask(own)).start_queue ?? undefined).toBeUndefined()
+    await updateTaskRaw(prepared, (cur) => ({ workspace: { ...cur.workspace!, state: 'ready', pending_start: undefined } }) as never)
+    const s = await usedSession(prepared)
+    expect((await drainStartQueue()).dropped).toContain(prepared)
+    expect(await wordsIn(s, `queued ${prepared}`)).toBe(1)
+    for (const id of [prepared, own]) expect(spawned).not.toContain(id)
+  })
+
+  it('a start cancelled while an earlier one of the pass was starting says nothing any more', async () => {
+    const { parent, sid } = await worker('Lead of a slow pass')
+    const [slow, cancelled] = await children(parent.id, ['TODO', 'TODO'])
+    await oldEntry(slow, parent.id, sid)
+    await oldEntry(cancelled, parent.id, sid)
+    await updateTaskRaw(slow, { priority: 'immediate' } as never)
+    const s = await usedSession(cancelled)
+    mac(false)
+    const { cancelQueuedStartByPerson } = await import('../../../src/core/sessions/start-queue.js')
+    const real = vi.mocked(sessionRunner.startSession).getMockImplementation()!
+    vi.mocked(sessionRunner.startSession).mockImplementationOnce(async (...args) => { await cancelQueuedStartByPerson(cancelled); return real(...args) })
+    const out = await drainStartQueue()
+    expect(out.started).toContain(slow)
+    expect(out.dropped).not.toContain(cancelled)
+    expect(await wordsIn(s, `queued ${cancelled}`)).toBe(0)
+  })
+
+  it('a trigger switched off, or a stopped team: its queued words are not sent on', async () => {
+    const { parent } = await worker('Lead of a quiet team')
+    const [off, stopped] = await children(parent.id, ['TODO', 'TODO'])
+    const [offJob, onJob] = [await routine('Switched off'), await routine('Team stopped')]
+    await queuedFire(off, offJob, 'nobody wants this any more')
+    await queuedFire(stopped, onJob, 'for when the team goes on')
+    await fetch(api(`/api/routines/${offJob}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) })
+    await updateTaskRaw(stopped, { team_stop: { at: new Date().toISOString() } } as never)
+    const sids = [await usedSession(off), await usedSession(stopped)]
+    mac(false)
+    const out = await drainStartQueue()
+    expect(out.dropped).toContain(off)
+    expect(out.held).toContain(stopped)
+    expect(await wordsIn(sids[0]!, 'nobody wants this')).toBe(0)
+    expect(await wordsIn(sids[1]!, 'for when the team')).toBe(0)
+    await updateTaskRaw(stopped, { team_stop: null as never })
+    await drainStartQueue()
+    expect(await wordsIn(sids[1]!, 'for when the team')).toBe(1)
   })
 
   it('the same asker\'s newer start takes the queued one\'s place; another\'s leaves its words to be read', async () => {
