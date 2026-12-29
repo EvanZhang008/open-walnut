@@ -1,8 +1,8 @@
 /**
  * A task's Needs you that is its own thread's (user-status.ts askThreadOf: source thread), drawn as
- * that thread's card wherever the task's asks are listed (2026-11-30, the user, on a node's Needs
- * you list where such a row read 'Answer the thread "<title>"' with a box and nothing else: are
- * those threads at all, and the description is incomplete). An ask and its thread are one object,
+ * that thread's card wherever the task's asks are listed. Until 2026-11-30 such a row in a node's
+ * Needs you list read 'Answer the thread "<title>"' with a box and nothing else, so it was not
+ * recognizable as a thread and lacked its description. An ask and its thread are one object,
  * drawn once: the same card the task's own Threads view draws (OrgThreads ThreadItem: its title,
  * summary, choices as buttons, the box that files a reply in the thread, Snooze), with the task
  * named above it as the list names every other row's, and how many more of its threads wait on

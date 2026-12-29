@@ -1,7 +1,7 @@
 /**
  * Whether a Threads card starts open or folded to its one line (experiment threads_fold_by_state;
- * 2026-12-04, the user, of two Waiting cards drawn whole on a task's page: every card should fold,
- * the ones that need him and the ones for his information stay open, the others start folded). One rule, read
+ * until 2026-12-04 Waiting cards were drawn whole on a task's page). Any card can fold: one that needs
+ * the user or informs him starts open, any other starts folded. One rule, read
  * from the word the card shows (thread-badge.ts threadBadge): his own Show or fold wins over it
  * (actions/AskFold.tsx useAskFold), and a change of the word or of what the card asks brings the
  * rule back. Every word threadBadge can give has its default here
@@ -59,8 +59,8 @@ export interface FoldPlace { triage?: boolean; approval?: boolean; stay?: boolea
 
 /**
  * The groups where he must act: a card drawn there starts open whatever its word (threads_holding_ack in
- * force; 2026-12-08, the user, paraphrased: what is for him to act on is open by default, and a folded
- * row has no button). So with threads_ack_every_card in force (ack-every-card.ts: every card he has
+ * force; 2026-12-08: a folded row has no button, so a card that needs an action must not start
+ * folded). So with threads_ack_every_card in force (ack-every-card.ts: every card he has
  * not seen has Acknowledge). Every other group keeps the default of its word.
  */
 export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
@@ -69,8 +69,8 @@ export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
  * Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's
  * stay; `status`: what its head says, given with threads_keys_below on, alone decides: to read or to decide it is
  * open, else it has nothing for him and is one line, whatever group it is in). By its group, a Working card read
- * "Need you to read" and was one line (2026-12-24, the user: "why is there this one that auto collapses in the
- * middle"; 2026-12-23: only his Acknowledge folds, never what he has not read). Pure but for the switch.
+ * "Need you to read" and was one line (seen 2026-12-24 on a card in the middle of the list). Since 2026-12-23
+ * a card with unread content must stay open until his Acknowledge folds it. Pure but for the switch.
  */
 export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false, status?: HeadStatus | null): boolean {
   if (place.approval || (place.stay && held)) return false;

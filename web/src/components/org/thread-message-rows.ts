@@ -1,6 +1,6 @@
 /**
- * One row per message of a thread card, the seed of stage 3 ("#n · who · state"; 2026-12-21, the user:
- * "find a generic way, not an infinite fix"): who wrote what a box says ('ai': words for him; 'him': only
+ * One row per message of a thread card, the seed of stage 3 ("#n · who · state"; 2026-12-21: one rule
+ * for every card instead of case-by-case fixes): who wrote what a box says ('ai': words for him; 'him': only
  * his messages, an opener he wrote too), and what it asks ('decide': its choices; 'read': AI words he has
  * not acted on, its Acknowledge; null: nothing). Its status word is conversation-status.ts boxStatusOf's.
  * A box with nothing of its own (no words but the title or Description, none of his, nothing handed on)

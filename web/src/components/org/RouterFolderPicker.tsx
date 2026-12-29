@@ -1,6 +1,6 @@
 /**
- * The folders a router watches, picked from the mailboxes' own folder lists (2026-11-14, the user:
- * the folders should load by themselves and be picked, not typed). One picker, in the one router settings dialog
+ * The folders a router watches, picked from the mailboxes' own folder lists (since 2026-11-14), which
+ * are fetched automatically so no folder name has to be typed. One picker, in the one router settings dialog
  * (RouterSettingsDialog), opened from the Org page and from Apps › Mail alike; it saves the router's
  * own list (PATCH /api/v1/org/routers/:id `folders`), read back from GET /api/v1/router/areas.
  *

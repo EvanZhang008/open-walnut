@@ -1,7 +1,7 @@
 /**
  * A node's ORG rules and memory (src/core/org/org-rules.ts), in its Memory & instructions panel
- * (the CEO, a VP) or a Director's own dialog (2026-12-11, the user: each level keeps at most 20
- * rules, each 1 to 3 sentences). Two short lists; each item shows in full with who wrote it and
+ * (the CEO, a VP) or a Director's own dialog. Each level keeps at most 20 rules, each 1 to 3
+ * sentences. Two short lists; each item shows in full with who wrote it and
  * when. Add, edit and delete each save at once; a refused save keeps the words and says why (the
  * server holds every limit; the counter here only says it before the click).
  *

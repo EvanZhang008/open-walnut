@@ -44,8 +44,8 @@ export function GlobalNotesPopup({ content, onDirty, saving, onClose, pendingExt
   useModalOverlay(onClose);
   // A task link in the notes opens on Home: the popup gives way.
   useYieldsToTaskOpen(onClose);
-  // The Scratchpad's full screen is the same sheet as a side bar's or a session's (2026-12-10, the
-  // user: "side bar need ot be able to open in fiull screen also"): laid over the page area beside
+  // The Scratchpad opens full screen like the other side bars, in the same sheet as a side bar's
+  // or a session's: laid over the page area beside
   // the rail, which stays usable (fullscreen-tab.css reads --fullscreen-left), and a move to another
   // page ends it, as it ends theirs.
   useFullscreenArea(true);

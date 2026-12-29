@@ -1,7 +1,7 @@
 /**
  * The duty switches of the CEO or a VP (src/core/org/duties/), in its Memory &
- * instructions panel (2026-11-19, the user: "each VP can turn on some duty, we need to make
- * it generic"). One switch per registry entry the server lists, so a new duty needs no UI
+ * instructions panel. Duties are generic, so any VP can turn one on: one switch per registry
+ * entry the server lists, so a new duty needs no UI
  * of its own. Each switch saves at once; a refused save flips back and says why.
  */
 import { useEffect, useRef, useState } from 'react';

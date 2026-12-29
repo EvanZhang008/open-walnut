@@ -1,7 +1,6 @@
 /**
  * The divider between two panes of the Org page: the channel list and the node, the node's chat
- * and its side bar, the node and a task opened beside it (2026-11-02, the user, pointing at the line
- * before an opened task: "this line need ot move the bar"). One look and one behaviour for all of
+ * and its side bar, the node and a task opened beside it. One look and one behaviour for all of
  * them: drag it, or use the arrow keys (Home and End go to its edges); double-click resets it. The
  * width lives in useResizablePanel (an `open-walnut-` key, so it reaches the synced prefs).
  */

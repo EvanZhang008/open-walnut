@@ -1,6 +1,6 @@
 /**
- * An ask the user answered from its Org row stops counting at once (2026-10-26, the lead on the
- * user's ask: "答完立刻不再算需要你，计数马上变"). The server re-derives the task's status a moment
+ * An ask the user answered from its Org row stops counting as needing the user at once, and the
+ * counts change with it (2026-10-26). The server re-derives the task's status a moment
  * later (src/core/user-status-sync.ts) and the session's prompt clears a moment later; until then
  * the page shows the task as working, which is what an answer starts.
  *

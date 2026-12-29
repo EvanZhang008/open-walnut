@@ -56,8 +56,8 @@ interface ColumnProps extends Omit<Props, 'overlayLeft'> {
 
 /**
  * The agenda and the scratchpad as two independent side bars in one row, each shown while it is
- * open, the scratchpad right of the agenda (2026-11-16, the user: "side bar should be independent,
- * new one on the right, instead of top and bottom"). Each has its own width, dragged on its own
+ * open, the scratchpad right of the agenda: side by side, not stacked, so that neither depends
+ * on the other. Each has its own width, dragged on its own
  * right edge and kept per page (page-side-bar.ts), and its own scrolling. Home's side bars and
  * every other page's (PageSideBar) are this one component.
  */
@@ -67,8 +67,8 @@ export function CompanionColumn({ calendarOpen, scratchpadOpen, onCloseCalendar,
   const { view, setWidth } = usePageSideBar(place ?? null);
   const windowWidth = useWindowWidth();
   const paired = calendarOpen && scratchpadOpen;
-  // The agenda can go full screen (2026-12-10, the user: "side bar need ot be able to open in fiull
-  // screen also"): the pane itself is promoted (useFullscreen), so its day, an open create form and
+  // The agenda can go full screen, as the scratchpad can:
+  // the pane itself is promoted (useFullscreen), so its day, an open create form and
   // its scroll stay as they were. The scratchpad's own full screen is its editor's key
   // (GlobalNotesSection). A move to another page or a close of the agenda ends it.
   const agendaSheet = useFullscreen();

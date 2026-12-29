@@ -1,8 +1,8 @@
 /**
- * The Org list's DIRECTORS section: the "sections" Directors layout (Settings → Org; 2026-11-20, the
- * user's "P1"). After the VPs, a heading "Directors · N", then every Director as the list's one plain
+ * The Org list's DIRECTORS section: the "sections" Directors layout (Settings → Org).
+ * After the VPs, a heading "Directors · N", then every Director as the list's one plain
  * row (OrgListRow): a smaller round avatar in its VP's letter and colour and its title; its state and
- * its VP are in its hover and its label (2026-11-22, the user: "We need to be super simple"). By VP in the list's order, then the tree's order; a Director under a Director
+ * its VP are in its hover and its label, to keep the row plain. By VP in the list's order, then the tree's order; a Director under a Director
  * is just the next row (no indent, no fold). A click opens it beside the page, a right-click opens the
  * same menu as in the fold (director-actions.ts), and the section ends with "+ New Director", whose
  * picker lists every VP's projects; a VP's "New Director…" opens it on that VP's first project.

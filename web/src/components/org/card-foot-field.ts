@@ -1,7 +1,7 @@
 /**
  * Whether a card draws its own field at its end (thread-card-field.tsx, PoppedThreadCard.tsx). A card that waits on his
- * decision has none: his own answer is the last of the decision's options, in its box (2026-12-26, the user: a decision is a
- * few options "and the last one is for me to write"; the two fields were two ways to do one thing). None while the decision he
+ * decision has none: his own answer is the last of the decision's options, in its box (since 2026-12-26;
+ * before that the two fields were two ways to do one thing). None while the decision he
  * answered stands on the card either, so nothing under his press moves: its Reply takes more words.
  *
  * It stays drawn beside a question that came while he used it: words in it, his caret, or a send of it still on its way. One

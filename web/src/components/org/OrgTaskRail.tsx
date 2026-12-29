@@ -1,15 +1,14 @@
 /**
- * The Org node's Task rail (2026-10-31, the user picked design 10 of ten: "10, but kind of make the
- * space more effective used, and also make the answer layout if there are space so user can just
- * click ... show the summay of the issue veyr clear, with potentially a more secino"). Beside the
+ * The Org node's Task rail (design 10 of ten, 2026-10-31): it uses its space efficiently, states
+ * each issue's summary clearly, and lays out the answers to click where there is room. Beside the
  * chat on a wide page, so the chat keeps its full height; above it on a narrow one.
  *
  *   head     Tasks | Brief | Threads (a lead or Main keeps a Brief and Threads), each with its count or
- *            news dot; Fold on the Brief; widen (beside the chat) and close (2026-11-02, the user picked
- *            design 1 of the side-bar round: "1")
+ *            news dot; Fold on the Brief; widen (beside the chat) and close (design 1 of the
+ *            side-bar round, 2026-11-02)
  *   Tasks    All tasks | Board: every task of the node's work in one list (below), or the Board its
- *            lead keeps (when it keeps one). 2026-11-12, the user: "under tasks, just show all taks, and
- *            then board"; the Status and Team views it replaces drew the same work twice.
+ *            lead keeps (when it keeps one). Only these two since 2026-11-12:
+ *            the Status and Team views it replaces drew the same work twice.
  *   sections Watching (the tasks the user watches, Home's own list, of this node's work), then the home
  *            panel's names with counts: Needs you, Working, Waiting / snoozed, Not started, Completed;
  *            each folds on its heading, kept per node (only Needs you and Watching start open)
@@ -24,11 +23,11 @@
  *   Threads  the user's own requests to it, one per subject (OrgThreads)
  *
  * A row in Needs you always says what it asks (askSummary is never empty); a node is never a bare
- * row of its own (the user: "u need to show what are actually waiting"). The node's own ask is a row
+ * row of its own, since that would not show what is waiting. The node's own ask is a row
  * too, the first, named for the node: every Needs you count has its rows (2026-10-31). Each row is
  * the one ask card (AskCard.tsx): its task, what it asks, a line of why, the box to type in and its
- * buttons; no category word and no "Checked ..." line (2026-11-20, the user: "this is too
- * complcaited, just thread"). Any action that takes a row off (an answer, a snooze) takes it off on
+ * buttons; no category word and no "Checked ..." line, which made the card too complicated
+ * (2026-11-20). Any action that takes a row off (an answer, a snooze) takes it off on
  * the click. No title tooltips: they drew over the row's own menus.
  */
 import { countRender } from '@/utils/render-count';
@@ -138,10 +137,9 @@ export function OrgWatchToggle({ task, className = '' }: { task: Task; className
   );
 }
 
-/** A section other than Needs you: one row per task, drawn as a Home task row reads (2026-11-23, the
- *  user: "显示名字 ... 和这个正常的这个啊 task 都要 align ... 就显示一个名字"): the circle Home's row
- *  wears for its state, the name and its eye. No line under the name, no time (2026-11-23, the
- *  user: "remve the time also"), no avatar, no hover card. On Watching each row wears the circle of its own state. */
+/** A section other than Needs you: one row per task, drawn as a Home task row reads, so the two
+ *  align (2026-11-23): the circle Home's row wears for its state, the name and its eye. No line
+ *  under the name, no time, no avatar, no hover card. On Watching each row wears the circle of its own state. */
 function TaskTabList({ tasks, tab }: { tasks: readonly Task[]; tab: Exclude<OrgRailTab, 'needs'> }) {
   // A row is a task reference: it opens where the rail is (useOpenTask: beside the page on Org).
   const onOpen = useOpenTask();
@@ -269,7 +267,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
       tools={<>
         {quote}
         {task && <OrgWatchToggle task={task} className="btn btn-sm btn-ghost org-ask-tool" />}
-        {/* Done and asking nothing: close it from the card (2026-11-03, the user: "see if can closed"). */}
+        {/* Done and asking nothing: close it from the card (2026-11-03). */}
         {a.category === 'close' && (
           <button
             type="button"
@@ -471,8 +469,8 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
   // keeps a tab in the Tab order), and a click on it writes Tasks back as the choice.
   const shownView: OrgTopView = view === 'brief' && briefOff ? 'task' : view;
   // Full screen is the same pop-up sheet a session panel opens into, and the same one state of the
-  // tab (2026-11-02, the user: "that thread ... all full screens are that pop-up window"; it was a
-  // widen beside the chat before): entering it here leaves a session's, a reload keeps it.
+  // tab, so every full screen looks alike (until 2026-11-02 it was a widen beside the chat):
+  // entering it here leaves a session's, a reload keeps it.
   const sheetAt = useSheetPlace('org-rail', row.key);
   const { isFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt });
   // Search inside the node's Threads (threads_search): its field under the head (on a phone, behind the head's key), its hits over the list.
@@ -483,7 +481,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
     {FullscreenBackdrop}
     <aside className={`org-rail is-${placement}${isFullscreen ? ' is-wide' : ''}${fullscreenClass}`} data-testid="org-rail" data-placement={placement} {...(isFullscreen ? { 'data-fullscreen': '1' } : {})} {...(width && !isFullscreen ? { style: { width } } : {})}>
       <div className="org-top has-switch" data-choice-exempt="the header row that holds the tabs, not a switch" data-testid="org-top" data-view={view}>
-        {/* Threads first (2026-11-04, the user: "this thread shoudl also be the first"), then Tasks and Brief. */}
+        {/* Threads first, then Tasks and Brief. */}
         <TabList flush className="org-top-tabs" aria-label={tabsLabel(threadsTab, keepsBrief && !briefOff)}>
           {threadsTab && (
             <Tab selected={shownView === 'threads'} className="org-top-tab" data-testid="org-top-threads" onClick={() => onView('threads')}

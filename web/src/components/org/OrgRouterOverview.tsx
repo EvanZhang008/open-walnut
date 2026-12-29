@@ -1,7 +1,7 @@
 /**
- * A router's state on its Org page, above its chat (2026-11-11, the person, on a router page that
- * showed only "No conversation history found": "why it is empty that is weird it is not working or
- * what"). A router's chat stays empty until mail the person assigned to its area reaches it, so the
+ * A router's state on its Org page, above its chat. Until 2026-11-11 a router page showed only
+ * "No conversation history found", which did not tell an idle router from a broken one. A router's
+ * chat stays empty until mail the person assigned to its area reaches it, so the
  * page says what it does, whether it runs, what it routed and what feeds it, from
  * GET /api/v1/router/nodes/:id/summary (counts and the newest route's target; never an item's words).
  *

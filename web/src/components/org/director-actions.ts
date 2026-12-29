@@ -1,6 +1,6 @@
 /**
- * What the user does with a Director on the Org page (2026-11-20, the user: "we can also de-promote or
- * promote any task to director ... we can also create director"): its right-click menu (open its chat,
+ * What the user does with a Director on the Org page, where any task can be made a Director or stop
+ * being one, and a new Director can be created: its right-click menu (open its chat,
  * open it, take it off the Directors), and "New Director", asked for from a VP's own right-click menu
  * (org-row-menu.ts, the chart's card menu) and answered by that VP's fold or the DIRECTORS section,
  * which opens and shows its name input. Every write goes through the task store, so the row moves at

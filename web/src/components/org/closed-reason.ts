@@ -1,6 +1,6 @@
 /**
- * Why a closed thread is closed, in plain words, the same way for every kind (2026-11-29, the user,
- * paraphrased: a merged thread is closed with a clear reason and a link to where it went). One rule
+ * Why a closed thread is closed, in plain words, the same way for every kind; a merged thread's
+ * reason also links to the thread it went into. One rule
  * for every closed row of a node's Threads (OrgThreads.tsx, MergedThreadRow.tsx): he acknowledged
  * it, it was dropped, it moved to another node, or it was merged into another thread. Pure.
  */

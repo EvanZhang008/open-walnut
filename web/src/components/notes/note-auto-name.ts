@@ -1,7 +1,7 @@
 /**
- * A new note is named by what its owner writes in it (2026-11-11, the user: "When we new a
- * file please immediately new the file ... name will be provided as the title, by default if
- * no name provided"). New note makes `Untitled.md` (`Untitled 1.md`, ... when taken) at once
+ * A new note is named by what its owner writes in it (2026-11-11): the file exists as soon as
+ * New note is pressed, with a default name until there is a title to name it by.
+ * New note makes `Untitled.md` (`Untitled 1.md`, ... when taken) at once
  * and opens it; once the note's first line settles, the file takes that line's words as its
  * name, and keeps following them while the note is still auto-named. A name the user gives
  * it in the tree ends that. The pure parts live here; `useNoteAutoName` wires them to the

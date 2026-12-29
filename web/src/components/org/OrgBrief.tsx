@@ -2,7 +2,7 @@
  * The Brief: a short letter Main or a lead keeps for the user at the top of its chat, so they read
  * where things stand instead of scrolling the conversation. The session edits it itself
  * (brief_write, src/core/sessions/brief-write.ts), in three sections: Needs you, Working, Waiting / snoozed (src/core/sessions/brief-structure.ts). This
- * view shows only that letter (2026-10-30, the user: "brief 就是 AI 写的一个 brief. That's it"):
+ * view shows only that letter:
  * each task it names carries its live status dot and sits in the section of its live status (a
  * task that moved since the letter was written moves with it), and nothing else is added under
  * it. What needs the user lives in the Task view. The user answers in the chat.

@@ -1,8 +1,7 @@
 /**
  * One row of the Org list, the same look for every kind (the CEO, a VP, a router, a Director, a
  * topic, an archived project): its avatar, its name and, when something there waits on the user,
- * one red dot. Nothing else (2026-11-22, the user: "just show name of vp icon, read dot for thread
- * ... We need to be super simple"): no time, no line under the name, no count, no unread dot, no
+ * one red dot. Nothing else, to keep the list simple: no time, no line under the name, no count, no unread dot, no
  * state mark on the avatar, and the CEO's row is no card. What those said is one hover away in the
  * row's `title` (rowHover), and the dot's label says the count to a screen reader.
  * Guard: tests/web/org-list-row-plain.test.ts.
@@ -17,7 +16,7 @@ type RowButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'typ
   & { [data: `data-${string}`]: string | number | boolean | undefined };
 
 /** What the row's dot says, or null for no dot. On the CEO's and a VP's own row: its threads his view
- *  shows (threadsBadge; 2026-11-03, the user: "the little red should be thread instead of need u").
+ *  shows (threadsBadge), not the asks that need the user.
  *  On any other row: what opening it lets him answer (asks only: a card with only something to read is
  *  no ask). A count of 0 draws nothing. */
 export function rowDot(row: Pick<ChannelRow, 'threadsBadge' | 'alerts'>): string | null {

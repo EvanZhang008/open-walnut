@@ -1,15 +1,14 @@
 /**
  * The Directors under a VP (org-leaders.ts), drawn the same way under a VP's row in the Org list and in
- * its card on the Org chart: one quiet line, "▸ 6 directors", folded until it is clicked (2026-11-20,
- * the user: "by default it should be collapsed ... super customer friendly"). Opened, each of the
+ * its card on the Org chart: one quiet line, "▸ 6 directors", folded until it is clicked, to keep the
+ * default view simple. Opened, each of the
  * VP's projects that has Directors gives its name, then its Directors, one level only. In the list each is
- * the list's own row (DirectorListRow: avatar, title, a red dot when it needs him; 2026-11-25, the user on
- * a busier row: "too ugly lol"), and a VP with one project names none; in a chart card a row is a state
+ * the list's own row (DirectorListRow: avatar, title, a red dot when it needs the user; kept plain, with
+ * nothing more on it), and a VP with one project names none; in a chart card a row is a state
  * dot, the avatar, the title, the eye when he watches it, and "leads N". A click opens the task beside the page.
- * Each fold is kept (usePageViewOf), per surface. The list's VP row itself stays the one plain row
- * (2026-11-22, the user: "We need to be super simple"); the fold is its own line under it, since the
- * user wants his Directors there (2026-11-25: "Where is my Director?"). With the "sections" layout they
- * are one DIRECTORS section after the VPs instead (OrgDirectorSection).
+ * Each fold is kept (usePageViewOf), per surface. The list's VP row itself stays the one plain row;
+ * the fold is its own line under it, so the Directors can still be found there. With the "sections"
+ * layout they are one DIRECTORS section after the VPs instead (OrgDirectorSection).
  *
  * A search that finds a Director shows its VP's fold open while it does, without touching the kept
  * fold; a click on a fold the search opened closes it for that search only.
@@ -77,8 +76,8 @@ interface RowProps {
   onMenu: (e: MouseEvent, leader: LeaderNode) => void;
 }
 
-/** One Director: one level only, the first leaders under the VP (2026-11-24, the user: "only the first
- *  layer of leaders, the second layer is not needed"; `directorsOf` in src/core/org/org-directors.ts). */
+/** One Director: one level only, the first leaders under the VP; leaders below them are not shown
+ *  (`directorsOf` in src/core/org/org-directors.ts). */
 function LeaderRow({ leader: l, onOpen, onMenu }: RowProps) {
   const state = USER_STATE_LABELS[l.state];
   return (

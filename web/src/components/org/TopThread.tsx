@@ -1,15 +1,15 @@
 /**
- * The first of a task's Threads above its chat (experiment top_thread; 2026-11-20, the user: "Only
- * one type, is just called thread ... top only show one but will show how many left, but thread
- * will show all ... also top can be hide, and when hide people can also have a button show it").
+ * The first of a task's Threads above its chat (experiment top_thread). There is one kind of item,
+ * the thread: the top shows one at a time and how many are left, the Threads view shows them all.
+ * The top can be hidden, and a button then brings it back.
  *
  * Not a card of its own kind: the threads that wait on him (thread-groups.ts threadsForHim, in the
  * Threads view's order, newest change first), one thread at a time, through the same card (OrgThreads
  * ThreadItem) with its own reply box. "1 / N" and the arrows step through all of them; N is the
  * count the header and the Threads tab show. A thread that leaves the list gives its place to the
  * next one by itself: his reply makes it the node's or the task's move at once, a card of a task
- * below included while his reply is still on its way there (2026-11-21, the user: "i send it, but
- * the thread don't go away ... I have to manually click next"); the Threads view keeps it in Working
+ * below included while his reply is still on its way there (2026-11-21: a thread stayed on show after
+ * its reply was sent, until the next arrow was pressed by hand); the Threads view keeps it in Working
  * with his words. Its × hides it to one line that counts them, with Show; that choice is kept
  * (usePageView), for every chat alike. It counts the threads for him only: the count of those being
  * worked on ("· 2 working") was the experiment threads_each_question, removed with it 2026-12-19.

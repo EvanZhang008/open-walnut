@@ -1,9 +1,9 @@
 /**
- * A node's Threads filtered by where each came from (thread-origin.ts; 2026-11-23, the user: a VP
- * or a leader "able to see different threads. So doing the list, there can be a filter by ... By
- * default, at least all"). One row of chips, the standard filter over a list (standard.md, "Choice
- * controls"): All, This task, then each task below with a thread here, each with how many of its
- * threads still need him (the Threads tab's number under All). It is
+ * A node's Threads filtered by where each came from (thread-origin.ts), so that a VP or a leader can
+ * tell apart the threads of different tasks in one list; the default is All. One row of chips, the
+ * standard filter over a list (standard.md, "Choice controls"): All, This task, then each task below
+ * with a thread here, each with how many of its threads still need him (the Threads tab's number
+ * under All). It is
  * there only while a task below has a thread in the list; a node with its own threads alone shows no
  * row. The row is one line that scrolls sideways (ChipGroup `strip`): a chip per task, each with a
  * long name, stood one chip to a line (the list is 388 px wide in a wide window too) and pushed the

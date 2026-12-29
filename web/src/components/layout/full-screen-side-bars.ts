@@ -1,9 +1,8 @@
 /**
  * Which side bars show beside a full screen sheet. None by default: a sheet covers the task panel
  * and the side bars, and a click on a side bar's rail icon while it shows brings that one out
- * beside it (2026-12-17, the user, of a full screen chat with Home's task list and Scratchpad
- * beside it: "default don't show anything, but if user click one more time for the side bar icon
- * of that, show it"). The choice lasts while any sheet is full screen on screen: a sheet opened
+ * beside it. So a full screen chat opened over Home's task list and Scratchpad shows neither until
+ * its icon is clicked again. The choice lasts while any sheet is full screen on screen: a sheet opened
  * inside another, or one taking over from the last in the same commit, keeps it; once none is on
  * screen (closed, or its page left with the sheet kept behind it) the next one covers them again.
  * pageAreaLeft (page-side-bar.ts) starts the sheet's area beside the panes shown here, and

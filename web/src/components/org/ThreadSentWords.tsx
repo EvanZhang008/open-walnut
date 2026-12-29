@@ -1,7 +1,7 @@
 /**
  * His words on a thread card that the task has not answered yet, read from the thread's own record
- * (2026-11-20, the user, after his reply on a card vanished while the card stayed: "where is the
- * fucking history"). The card used to echo his reply from its own memory only, so a reload or a
+ * (2026-11-20: a reply sent on a card vanished while the card stayed, leaving no history of it).
+ * The card used to echo his reply from its own memory only, so a reload or a
  * redraw lost it. Now every card of a thread of a task below draws them from `t.messages`: the
  * messages after the node last spoke (an answer, its first post, or its summary), and any reply
  * still on its way, each with what became of it. A reply just sent and not yet in the record

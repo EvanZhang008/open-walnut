@@ -1,11 +1,11 @@
 /**
  * The Org page's left column, like a chat app's channel list: Main pinned on top, then one row per
  * project (org-channels-model.ts orders them). Every row is the one plain row (OrgListRow): its
- * avatar, its name and a red dot when something there waits on the user; the rest is in its hover
- * (2026-11-22, the user: "We need to be super simple"). Up and Down move the selection. While the
+ * avatar, its name and a red dot when something there waits on the user; the rest is in its hover,
+ * so the row stays minimal. Up and Down move the selection. While the
  * pointer is over the list the rows keep their order, so a click lands on the row aimed at.
- * After the VPs, the Routers (OrgRouterSection): router nodes, which are neither VPs nor tasks under one
- * (2026-11-10, the person: "router should be placed below all VPs"); then, with the `topics`
+ * After the VPs, the Routers (OrgRouterSection): router nodes, which are neither VPs nor tasks under
+ * one; then, with the `topics`
  * experiment on, the open topics (OrgTopicsSection), which Up and Down reach too.
  * A project another VP took over has no row of its own: it sits in "Archived" at
  * the bottom (folded); its hover says which VP has it now and a click opens that VP. A right-click on any
@@ -13,7 +13,7 @@
  * A row is only itself (2026-11-22): the tasks the user watches are in the node's own Watching
  * (OrgTaskRail) and Home's, and a locked panel stands beside the node it was locked at. With the
  * `org_leaders` experiment on, a VP with Directors has one folded "N directors" line under its row
- * (OrgLeaders, 2026-11-25, the user: "I want Director, where is my Director?"), as on the Org chart and
+ * (OrgLeaders), as on the Org chart and
  * the phone's drawer; with the "sections" layout (Settings → Org) they are one DIRECTORS section after
  * the VPs instead (OrgDirectorSection).
  */
@@ -211,9 +211,8 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
         </h1>
         {phone && orgSearch}
         <span className="org-list-actions" data-fit-actions="">
-          {/* Org chart is an icon with its name on hover (2026-11-21, the user: "org chart need to
-              be an icon with hover over"); New router lives in the Routers heading ("no new
-              router,put it sin the router section"). Two icons and the title fit the narrowest
+          {/* Org chart is an icon with its name on hover; New router lives in the Routers
+              heading, not here. Two icons and the title fit the narrowest
               list the divider allows, so this header needs no More (header-fit.css only). */}
           <FitButton icon={ICON_ORG_CHART} label="Org chart" iconOnly step={1} data-testid="org-open-chart" onClick={onOpenChart} title="Org chart: the CEO and every project's VP on one sheet; drag a project onto another VP to put it under that VP" />
           <OrgSettingsMenu />

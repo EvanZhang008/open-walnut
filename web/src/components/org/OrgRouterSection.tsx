@@ -1,8 +1,7 @@
 /**
  * The Org list's Routers: one row per router node (a task whose org_role is 'router', or a task that
  * routes by itself, Task.self_router: core/router/self-router.ts), drawn after
- * the CEO and every VP, before the folded Archived (2026-11-10, the person: "router should be placed
- * below all VPs"). A router is its own node, not a VP and not a task under one, so it
+ * the CEO and every VP, before the folded Archived. A router is its own node, not a VP and not a task under one, so it
  * has its own section and its own row kind; a click selects it like any node and the page opens its
  * chat (OrgNodeDetail). The rows come from the page (buildChannels' `routers`, already filtered by
  * the list's search); this section fetches nothing. It always shows its heading, "Routers · 0"
@@ -57,8 +56,8 @@ export function OrgRouterSection({ rows, selectedKey, onSelect, onMenu, onNewRou
   selectedKey: string | null;
   onSelect: (key: string) => void;
   onMenu?: RouterMenu;
-  /** New router, a + on this heading (2026-11-21, the user: "no new router,put it sin the router
-   *  section"). It is no option: the list's Up and Down walk option rows only, so they skip it. */
+  /** New router, a + on this heading, so a router is created from the section that lists it.
+   *  It is no option: the list's Up and Down walk option rows only, so they skip it. */
   onNewRouter?: () => void;
 }) {
   return (

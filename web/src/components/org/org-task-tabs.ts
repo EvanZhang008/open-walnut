@@ -1,6 +1,5 @@
 /**
- * The Task view of an Org node (OrgNodeDetail.tsx), 2026-10-31, the user, translated: "inside status, just
- * call it task ... with four small tabs: needs you, working, snooze waiting, completed", the same names and order
+ * The Task view of an Org node (OrgNodeDetail.tsx): small tabs with the same names and order
  * as the home panel's status sections. Pure: which of the node's tasks is in which tab, read from
  * each task's own user status (userStateOf), the one reading the node's counts and the Brief's
  * sections use too. The Needs you tab holds the node's asks (its row's alerts, the cards).
@@ -14,9 +13,8 @@ import { isPlaceholderColumnId } from '@/utils/column-ids';
 import type { LayoutSlot } from '@/utils/layout-record';
 
 // A task with only a result or an answer to look at (To read) is under Needs you, a card with
-// its line (2026-11-03, the user: "I dont wnat serpeate to read"): no tab of its own. A task nobody
-// started has its own tab after Waiting, as on Home (2026-11-09, the user: not started is
-// "completeli differnet" from wait and snooze; status-sections.ts isNotStarted).
+// its line: no tab of its own. A task nobody started has its own tab after Waiting, as on Home,
+// because not started is a different state from waiting or snoozed (status-sections.ts isNotStarted).
 export type OrgTaskTab = 'needs' | 'working' | 'waiting' | 'notstarted' | 'done';
 /** A tab one user status fills (Not started is a part of Waiting). */
 export type OrgStateTab = Exclude<OrgTaskTab, 'notstarted'>;
@@ -27,8 +25,8 @@ export const ORG_TASK_TAB_LABELS: Record<OrgTaskTab, string> = {
 };
 
 /** The rail's sections (All tasks): the tasks the user watches first, then the status sections, as on the home
- *  panel. Watching is Home's own list (Task.watched_at; 2026-11-02, the user: "if it watching then
- *  concideras pinnedl rename this to watching ... same wathcing as regular home pannel"): the
+ *  panel. Watching is Home's own list (Task.watched_at), the same watching as in the regular Home
+ *  panel, so since 2026-11-02 the tab is named Watching rather than Pinned: the
  *  node's tab holds the watched tasks of its work. A node still opens on Needs you. */
 export type OrgRailTab = 'watching' | OrgTaskTab;
 export const ORG_RAIL_TABS: readonly OrgRailTab[] = ['watching', ...ORG_TASK_TABS];
@@ -107,8 +105,8 @@ export function orgTaskTabs(row: ChannelRow, rows: readonly ChannelRow[], tasks:
 /**
  * Whether a node keeps Threads (the CEO, a VP): what the node IS, never whether its own task exists
  * yet. Its header then leads with its threads and draws no Needs you pill, and its side bar holds
- * Threads and the Brief (2026-11-03, the user: "the little red should be thread instead of need u,
- * also, even if no thread, show 0 thread"). Keyed on the row, so a CEO not started yet (no Main task,
+ * Threads and the Brief. The thread count takes the place of the red Needs you pill and shows even
+ * with no thread, as 0 threads. Keyed on the row, so a CEO not started yet (no Main task,
  * no contactId) reads the same as once it runs, and its "1 Needs you" never vanishes on start
  * (2026-11-20). A router keeps none.
  */
@@ -120,8 +118,7 @@ export function nodeKeepsThreads(row: Pick<ChannelRow, 'kind' | 'isLead'>, conta
 /** One count of a node's header: a tab and how many it counts (each opens its tab). */
 export interface HeaderPill { tab: OrgTaskTab; n: number }
 
-/** A header count in the user's own short words (2026-11-23, the user: "reduce text 5 threads 51
- *  workng tasks, 22 waiting tasks", then "acutally cahnge it to xx working, yy waiting"): the number
+/** A header count in few words, to keep the header short: the number
  *  and what it counts in lower case, never a tab's long name. Working and waiting count TASKS and say
  *  so (2026-12-03: the Threads groups beside them count threads, and "2 working" next to "Working 7"
  *  read as a contradiction): "2 tasks working", "1 task waiting". */
@@ -142,7 +139,7 @@ export function headerPills(tabs: OrgTaskTabs, approvals: number, keepsThreads: 
   const needs = askCount(tabs.needs) + approvals;
   const out: HeaderPill[] = [];
   if (!keepsThreads && needs > 0) out.push({ tab: 'needs', n: needs });
-  // Working and waiting only (2026-11-23, the user: "xx working, yy waiting", design 4): what nobody
+  // Working and waiting only (design 4): what nobody
   // started stays in its own Tasks section, never a third count here.
   for (const tab of ['working', 'waiting'] as const) if (tabs[tab].length > 0) out.push({ tab, n: tabs[tab].length });
   return out;
@@ -209,8 +206,8 @@ export const ownAskFirst = (alerts: readonly OrgAlertView[], ownId: string | und
   [...alerts.filter((a) => a.taskId === ownId), ...alerts.filter((a) => a.taskId !== ownId)];
 
 /**
- * All tasks: the node's work as one list, a section per tab in the rail's order (2026-11-12, the
- * user: "under tasks, just show all taks, and then board"; Status and Team were two views of it).
+ * All tasks: the node's work as one list, a section per tab in the rail's order (since 2026-11-12;
+ * Status and Team were two views of the same list).
  * The phone's Org Tasks draws the same sections (OrgNodeTasksModel.statusSections). A watched task
  * is drawn in Watching only, as on Home and the phone, except that an ask stays its card under Needs
  * you (the card answers it in place) and one finished this week is under Completed. Sections with
@@ -218,8 +215,7 @@ export const ownAskFirst = (alerts: readonly OrgAlertView[], ownId: string | und
  */
 export interface OrgTaskSection { tab: OrgRailTab; tasks: Task[]; alerts: OrgAlertView[] }
 /** Open on a node's first look: what needs the user, and the tasks he watches (Home's sticky pair,
- *  section-fold-rule.ts); Working, what waits and what is done fold (2026-11-23, the user: "working
- *  是 automatically collapsed，就像其他一样 ... 只有那个 needs you 是 default 是 show"). */
+ *  section-fold-rule.ts); Working, what waits and what is done start folded (since 2026-11-23). */
 export const ORG_SECTION_OPEN_BY_DEFAULT: ReadonlySet<OrgRailTab> = new Set<OrgRailTab>(['watching', 'needs']);
 export function allTasksSections(tabs: OrgTaskTabs, alerts: readonly OrgAlertView[], approvals = 0): OrgTaskSection[] {
   const asks = new Set(alerts.map((a) => a.taskId));

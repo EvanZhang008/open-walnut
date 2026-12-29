@@ -4,8 +4,7 @@
  *
  *   ThreadsSearchRow   the one search field (SearchField, as Home's) across its line. Off a phone
  *                      layout it always shows, one line under the view's bar, and never takes the
- *                      focus by itself (2026-12-16, the user: "the search bar should always show at
- *                      the top"). With the
+ *                      focus by itself. With the
  *                      hits the head line is under it: what was found in Home's words ("3 threads",
  *                      "5 threads, 2 in other agents"), a scope cut said plainly, and the family's
  *                      on/off key All agents (as Home's Threads key). On a phone it opens from the

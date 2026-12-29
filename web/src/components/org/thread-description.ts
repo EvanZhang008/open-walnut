@@ -1,7 +1,6 @@
 /**
- * A thread read as a formal thing, like a task (experiment threads_conversation_status; 2026-12-18,
- * the user: "a thread has a title, a TLDR and a description, the description may be hidden by
- * default, and under them the cards are the conversations"). The head draws the title and the TLDR
+ * A thread read as a formal thing, like a task (experiment threads_conversation_status; 2026-12-18):
+ * its head comes first, and the cards under it are its conversations. The head draws the title and the TLDR
  * (thread-tldr.ts headTldrOf); this module decides the Description row under them, folded by default
  * (thread-description-row.tsx), and which box it takes out of the conversations. Pure.
  *

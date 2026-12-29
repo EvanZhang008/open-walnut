@@ -3,8 +3,7 @@
  * and move its project the way the chart does (the chart opens on the same question, so a move is
  * confirmed in one place).
  *
- * The menu stays short (2026-10-26, the user: "too messy ... create a dedicated VP for this
- * project, that is what it means"): a list of VPs or of projects is ONE row that opens a picker at
+ * The menu stays short, so it is easy to scan: a list of VPs or of projects is ONE row that opens a picker at
  * the cursor, the way a folder menu's Project row does, never a run of rows; and a VP is named the
  * way a person says it ("the Routines VP", not "Routines's VP"). With the Directors on, a VP's row
  * also offers "New Director…" (director-actions.ts: its fold, or the DIRECTORS section, opens on a

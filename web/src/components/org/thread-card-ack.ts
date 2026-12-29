@@ -116,8 +116,8 @@ export function ackAllNow<B extends Marked>(t: { closed?: unknown }, boxes: { de
 
 /**
  * Finished, with no word on it he has not read (thread-done-kind.ts doneKind): what he picked was carried
- * out as he picked it. It draws no Acknowledge at all, the quiet one included (2026-12-23, the user: "you
- * already done it, why do I have to acknowledge again"): it leaves by itself. News on it brings the key back.
+ * out as he picked it. It draws no Acknowledge at all, the quiet one included (2026-12-23: the pick is
+ * carried out, so a further press is not needed): it leaves by itself. News on it brings the key back.
  * The server's own "done" says it first: a card whose question he answered on another one has no done time (2026-12-27).
  */
 export function doneAndRead(t: object): boolean {

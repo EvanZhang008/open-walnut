@@ -1,9 +1,8 @@
 /**
  * HostConnectCard: a host's first connect, in the corner, while it runs in the background.
  *
- * 2026-11-13, the user: "why isn't there some progress bar? ... make it clear, close & run
- * background that make it clear that it will still running ... make it maybe collapse into an
- * always on notification like this" (Walnut's approval card). So it is the approval card's
+ * A first connect can take a while, so its progress has to be visible, and it has to be clear
+ * that closing the card leaves the connect running in the background. So it is the approval card's
  * shape, in the same corner stack (CornerSlot: the two never overlap), one row per host with
  * the step in words and a measured bar, the line saying it keeps going, and a "–" that puts it
  * down to one line ("Connecting to build-box · 34%") that stays until the connect ends; a click

@@ -1,9 +1,9 @@
 /**
  * A thread's id on its card, for a developer who keeps the lines Walnut hides on screen (Settings >
- * Advanced, useShowHiddenLines; 2026-11-29: the user asked to see each thread's id on the thread
- * itself, so the id a card line in a reply names can be matched to a card). The full id in the
- * card's smallest muted type. A click jumps to that thread (2026-11-30, the user: the click should
- * jump, not copy): the Threads of the node that holds it, scrolled to it (useOpenThread), or, where
+ * Advanced, useShowHiddenLines; since 2026-11-29). It stands on the thread itself so the id a card
+ * line in a reply names can be matched to a card. The full id in the
+ * card's smallest muted type. A click jumps to that thread and does not copy the id
+ * (since 2026-11-30): the Threads of the node that holds it, scrolled to it (useOpenThread), or, where
  * the caller knows better (a chat's own link), its `open`. The text stays selectable for copying.
  * It never reaches the card under it, so it opens or folds nothing else. Off, it renders nothing
  * and the cards look as they always did.

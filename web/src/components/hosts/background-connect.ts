@@ -3,9 +3,9 @@
  * words. The rules are pure (the host statuses and a small memory in, the rows and the next
  * memory out); the tab's one copy of that memory is the store at the end.
  *
- * 2026-11-13, the user, of a first connect that takes minutes: "make it clear, close & run
- * background that make it clear that it will still running ... make it maybe collapse into an
- * always on notification like this" (the approval card).
+ * A first connect can take minutes, so the card has to say that it goes on in the background
+ * once closed, and it can shrink to a notification that stays on screen (the approval card's
+ * shape).
  *
  * A host is shown while its FIRST connect runs: the server says so (`firstConnect`: no daemon was
  * on the host and its link was never up), or the person just added it here (`asked`, which covers

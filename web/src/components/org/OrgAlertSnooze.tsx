@@ -1,12 +1,12 @@
 /**
- * Snooze on one "Needs you" row of the Org page (2026-10-31, the user: "this one should have 3
- * button, quote, answer, and snooze which after click will show snooze until x time"). It opens
+ * Snooze on one "Needs you" row of the Org page. Each row needs three actions, Quote, Answer and
+ * Snooze, and pressing Snooze has to present the time to snooze until (decided 2026-10-31). It opens
  * the task panel's own date picker (quick times, days, a date) and writes the same snooze the task
  * menu's "Start / Snooze until" does: the task's start date. Which state a snoozed task is in is
  * Walnut's call (the task's user status, which reads a start date still ahead as Waiting /
  * snoozed), never this button's: the row leaves Needs you, and the Waiting / snoozed tab says until when.
- * The row goes on the pick, before the server answers (2026-10-31, the user, translated: "I clicked
- * snooze ... it should just disappear, why wait?"); a refused snooze brings it back with the reason.
+ * The row goes on the pick, before the server answers, so the user never waits on the request
+ * to see it leave; a refused snooze brings it back with the reason.
  * The menu holds Walnut's own picker (DatePicker's month, never the browser's date field) and no
  * title tooltips, which drew over it.
  */

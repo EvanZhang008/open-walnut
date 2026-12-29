@@ -6,10 +6,9 @@
  *   state   alert   a task in the project needs the user: its session waits on an answer
  *                   or approval or failed, or its status (src/core/user-status.ts) says so,
  *                   or it has a result or an answer to look at (To read, shownState).
- *                   On the CEO's and a VP's own row only its Threads do (2026-11-03, the user:
- *                   "the little red should be thread instead of need u ... even if no thread,
- *                   show 0 thread"): the badge counts them, 0 in grey, and a task's ask there
- *                   is in its Tasks, never the node's red
+ *                   On the CEO's and a VP's own row only its Threads do (since 2026-11-03):
+ *                   the badge counts them, 0 in grey when there are none, and a task's ask
+ *                   there is in its Tasks, never the node's red
  *           working a task in the project is Working
  *           quiet   open work, nothing running (Waiting)
  *           parked  every open task is parked (WAITING) or snoozed
@@ -71,8 +70,8 @@ export function topLevelOf(task: Task, byId: ReadonlyMap<string, Task>): Task | 
   return cur.id === task.id ? undefined : cur;
 }
 
-/** What every ask card says about how fresh its ask is (2026-10-31, the user: every card shows when
- *  it was checked): its session's check, a prompt open in its session now, or Not verified. */
+/** What every ask card says about how fresh its ask is, so each one shows when it was checked:
+ *  its session's check, a prompt open in its session now, or Not verified. */
 export function cardChecked(a: OrgAlertView): { text: string; unverified: boolean } | null {
   if (a.checked) return a.checked;
   // Nothing asked, only a result or an answer to look at: there is no ask to check.

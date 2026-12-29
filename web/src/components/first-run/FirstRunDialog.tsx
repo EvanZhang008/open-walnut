@@ -60,8 +60,8 @@ function AddedState({ row }: { row: FirstRunHostRow }) {
 }
 
 /**
- * The daemon file going onto a host while it connects, as a measured bar (2026-11-12, the user:
- * "this uploading to old dev please have some kind of progress bar"); nothing between files.
+ * The daemon file going onto a host while it connects, as a measured bar, so a long upload shows
+ * its progress; nothing between files.
  */
 function TransferLine({ status }: { status: Parameters<typeof transferProgress>[0] }) {
   const transfer = transferProgress(status);
@@ -262,7 +262,7 @@ function HostsStep({ hosts, saidYes, onSaidYes, onUndone, onAddByHand }: {
         <button type="button" tabIndex={0} className="btn btn-link fr-link" onClick={onAddByHand} data-testid="first-run-add-by-hand">
           Add a machine that is not listed
         </button>
-        {/* Every host still waiting, in one click (2026-11-12, the user: "pelase have a connect to all button"). */}
+        {/* Every host still waiting, in one click. */}
         {waiting.length > 1 && (
           <button
             type="button"
@@ -325,8 +325,8 @@ export function FirstRunDialog({ steps, mode, onClose, onAddByHand }: {
   const addedAliases = new Set([...saidYes, ...firstRunHostRows(config?.hosts).filter((r) => !r.waits).map((r) => r.alias)]);
   const connectedHere = [...addedAliases].some((a) => statusOf(a)?.connected);
   const failedHere = !connectedHere && [...addedAliases].some((a) => { const s = statusOf(a); return !!s && !s.connected && (s.phase === 'failed' || !!s.lastError); });
-  // A first connect can take minutes; it runs in the server, so the dialog can go (2026-11-12, the
-  // user: "make it clear that this will working in the background, feel free to close").
+  // A first connect can take minutes; it runs in the server, so the dialog can go, and the dialog
+  // has to say so.
   const connectingHere = [...addedAliases].some((a) => isHostConnecting(statusOf(a)));
 
   const close = useCallback(() => onClose({ added: addedHere, answered: true }), [onClose, addedHere]);
@@ -346,8 +346,8 @@ export function FirstRunDialog({ steps, mode, onClose, onAddByHand }: {
   const step = steps[index] ?? 'hosts';
   const last = index >= steps.length - 1;
   // Run in background while an added host connects: it closes the dialog and the connect goes on,
-  // shown in the corner card (2026-11-13, the user: "make it clear, close & run background that
-  // make it clear that it will still running"). Done once a host is connected; Close while added
+  // shown in the corner card, so the label has to say that closing does not stop it.
+  // Done once a host is connected; Close while added
   // hosts have not connected (and always in Settings' picker); Not now when nothing was added.
   const primaryLabel = !last ? 'Next' : connectingHere ? 'Run in background' : connectedHere ? 'Done' : addedAliases.size > 0 || mode === 'picker' ? 'Close' : 'Not now';
   const primaryStrong = !last || connectingHere || connectedHere;

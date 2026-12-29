@@ -17,7 +17,7 @@ export interface BriefPill {
  * line the session wrote an hour ago still shows where each task stands now, and each of the three
  * section headings (BRIEF_SECTIONS) carries its section, for the same dot. Set in place: a status
  * change moves one attribute on one pill, instead of a new innerHTML that rebuilt the whole letter
- * every time any task it names changed state (2026-10-28, the user: the Org page "is flashing").
+ * every time any task it names changed state and made the Org page flash (2026-10-28).
  * Returns how many attributes changed.
  */
 export function applyBriefDecorations(
@@ -42,7 +42,7 @@ export function applyBriefDecorations(
 
 /** Beside an Org node's chat, in this order: Threads (the user's own requests, OrgThreads; the view a
  *  node first opens on, then the one it was left on), Task (its tasks by status, the Needs you cards
- *  first), and the Brief. 2026-11-04, the user: "this thread shoudl also be the first ... and default ooen this". */
+ *  first), and the Brief. This thread must also come first and be the one opened by default. */
 export const ORG_TOP_VIEWS = ['threads', 'task', 'brief'] as const;
 export type OrgTopView = typeof ORG_TOP_VIEWS[number];
 export const ORG_TOP_DEFAULT: OrgTopView = 'threads';
@@ -114,7 +114,7 @@ const NOW_CLASS = 'org-brief-now';
 
 /**
  * Each line whose task moved since the letter was written is marked as changed and carries its
- * task's live words under the writer's (2026-10-31, the user: a VP's Brief read 3.5 hours old), and
+ * task's live words under the writer's (on 2026-10-31 a VP's Brief read 3.5 hours old), and
  * each line Walnut added for an ask the letter missed says so (`added`: id -> its note). A line is
  * a list item; its task is its first pill. Set in place like applyBriefDecorations, and undone on a
  * line whose task no longer reads so. Returns how many lines are marked.

@@ -1,7 +1,7 @@
 /**
- * Which keys a Threads card shows, by where it stands (2026-12-01, the user, on a Working card with
- * Acknowledge: "if it is imporgress why it has ack? it shoudl only has follow up right, why ack, it
- * is already wip"). Acknowledge means "I have read the result": only a card whose result is in (its
+ * Which keys a Threads card shows, by where it stands (2026-12-01: a Working card showed Acknowledge
+ * while its work was still in progress, with no result to acknowledge; such a card needs only
+ * Follow up). Acknowledge means "I have read the result": only a card whose result is in (its
  * state answered: his to read, Done, or one he snoozed) has it. A card still on its way (Pending
  * triage, Working, Waiting, the AI deciding after his Acknowledge) has only Follow up; one waiting on
  * his decision answers in its own ask row (its options, its box, Snooze; with threads_one_card off,

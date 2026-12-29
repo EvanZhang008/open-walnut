@@ -36,7 +36,7 @@ export const UNREAD_REPLY_WORDS = 'A reply you have not read';
  * `unread` (a folded row, thread-fold.tsx): a reply he has not read waits on it. The row has one dot, this mark's, and it
  * is the red of what needs him then, whatever group's word stands beside it (rule 17: unread or needs-you is one small red
  * dot; a second dot beside the mark made a whole column red). Needs you has that same red
- * itself, to decide or to read (2026-12-24: the split "has no meaning"). Never on a card's head: no caller there passes it.
+ * itself, to decide or to read: the two are not split (2026-12-24). Never on a card's head: no caller there passes it.
  */
 export function ThreadState({ badge, threadId, signal = false, was, unread = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean; /** The word it had at his press, on a card outside a list's stay: its room is kept. */ was?: string | undefined; unread?: boolean }) {
   const stays = useAckStaysFor(threadId ?? '');

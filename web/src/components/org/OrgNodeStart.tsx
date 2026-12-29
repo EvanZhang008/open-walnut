@@ -1,6 +1,6 @@
 /**
- * What an Org node's chat shows while it has no session yet (2026-11-03, the user: the VPs should
- * "start from the behind instead of people have to click start and jump to another window").
+ * What an Org node's chat shows while it has no session yet. A VP's session must not need a click
+ * on Start or a move to another window.
  *
  * Main and every VP start by themselves in the background (src/core/org/org-autostart.ts). This
  * view says so while it happens, and asks the server once to start a node it shows with none (an

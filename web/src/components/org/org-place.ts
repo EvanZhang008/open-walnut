@@ -1,9 +1,7 @@
 /**
  * Where the Org page was in this window, so coming back to it (the sidebar, a reload, the
  * Mac app reopened) shows the same place: the node picked (Main or a VP), its tab, the task
- * open beside it, and how far the list and the Team view were scrolled. 2026-10-26, the
- * user: "if last time I am in Main it stay in Main, if I am in Lead 12 it should be in lead
- * 12 after I click back".
+ * open beside it, and how far the list and the Team view were scrolled.
  *
  * Kept in this device's localStorage under a key ui-prefs-sync never mirrors (it syncs only
  * `open-walnut-*` and `walnut-todo-*`): a phone's place is not the Mac's, and syncing it would

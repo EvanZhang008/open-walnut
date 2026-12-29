@@ -1,7 +1,6 @@
 /**
- * The Agenda and the Scratchpad beside any page, not only Home (2026-11-06, the user, of the
- * rail's Agenda and Scratchpad: "extract it to global, any page can show this side bar, I find I
- * sometimes need it for the org page").
+ * The Agenda and the Scratchpad beside any page, not only Home: they are needed on other pages
+ * too, such as Org.
  *
  * Home keeps its own place (HomeCompanionPanel, right of the task panel, under Home's own flags).
  * Every other page gets the same two panes on its left edge, beside the rail that opens them,
@@ -10,8 +9,8 @@
  * left after another page, a reload or a restart.
  *
  * The two panes are two side bars side by side, the Scratchpad right of the Agenda, never one
- * column stacked (2026-11-16, the user: "side bar should be independent, new one on the right,
- * instead of top and bottom"). Each has its own width, dragged on its own right edge and kept
+ * column stacked: each is independent, and a newly opened one goes on the right, not below.
+ * Each has its own width, dragged on its own right edge and kept
  * per page, Home's under the id `home` (its panes' flags stay Home's own).
  */
 import { useCallback } from 'react';

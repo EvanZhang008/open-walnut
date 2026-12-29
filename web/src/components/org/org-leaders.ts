@@ -1,9 +1,9 @@
 /**
- * The leaders under a VP, pure (2026-11-20, the user: "show the leaders under VP, also leader below
- * them ... also in org chart, but by default it should be collapsed"). A leader is an open task with
+ * The leaders under a VP and the leaders below them, pure. The Org chart shows them too, collapsed
+ * by default. A leader is an open task with
  * at least one open task under it (its team). They are listed by the project they belong to, the
- * VP's projects in the chart's order (2026-11-20, the user: "那个 project 下面有 leader 就放在那个
- * project 下面"): VP -> project -> leader -> the leaders under it. A project with no leader is left
+ * VP's projects in the chart's order: VP -> project -> leader -> the leaders under it. A project
+ * with no leader is left
  * out, and a VP with one project still names it. The Org chart draws the groups (OrgLeaders.tsx) and
  * the list's DIRECTORS section their rows (OrgDirectorSection.tsx), behind the `org_leaders` experiment.
  *
@@ -91,7 +91,7 @@ export function leaderGroups(projects: readonly LeaderSource[], byId: ReadonlyMa
 /** How many leaders the toggle counts: the ones right under the VP's projects. */
 export const leaderTotal = (groups: readonly LeaderGroup[]): number => groups.reduce((n, g) => n + g.leaders.length, 0);
 
-/** The fold's words (2026-11-20, the user: "the tab leader should change to directors"). */
+/** The fold's label: it counts "directors", not "leaders" (since 2026-11-20). */
 export const directorsLabel = (n: number): string => `${n} director${n === 1 ? '' : 's'}`;
 
 /** The groups the fold draws: by project (the default), or, with the project names off (Settings →

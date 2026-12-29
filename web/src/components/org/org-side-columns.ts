@@ -2,17 +2,16 @@
  * The panels beside the Org page, as a strip of columns: the same column model as Home's
  * session columns (pages/sessionColumns.ts), with a panel count of one.
  *
- * 2026-10-31, the user: "a lock icon in the org section ... it just lock it in the org
- * section, and second one come it will open next to it". So the strip holds ONE free panel
+ * A panel can be locked in place, and the next one opened stands next to it. So the strip holds ONE free panel
  * (what `?open=` names: a link, a click, a phone's Back still drive it) plus every panel the
  * user locked; opening another task replaces the free panel and leaves the pins standing,
  * the way a pin on Home works with a panel count of one (panelBudget grants the free slot
  * beside the pins). Slot ids are the `?open=` strings, `task:<id>` / `session:<id>`. The
  * strip is a layout record field (`orgColumns`), so the pins survive a restart.
  *
- * Each pin belongs to the node it was locked under and stands only beside that node (2026-11-16,
- * the user: "the page I lock shows on every VP ... I locked it under this VP, it should only show
- * under this VP"): the record keeps every node's pins in one list, each slot naming its `node`.
+ * Each pin belongs to the node it was locked under and stands only beside that node (until
+ * 2026-11-16 a locked panel showed on every VP): the record keeps every node's pins in one list,
+ * each slot naming its `node`.
  */
 import type { Task } from '@open-walnut/core';
 import { removeSessionColumn, replaceSessionColumn, toggleLockSlot, type SessionSlot } from '@/pages/sessionColumns';
@@ -145,8 +144,8 @@ export function orgStripView(pins: readonly SessionSlot[], open: string | null, 
 }
 
 /**
- * The panels locked on Home that belong to one node of the Org page, as its locked panels (2026-11-04,
- * the user, on a VP: "the lock view is not there, the lock should always show for that vp"): in
+ * The panels locked on Home that belong to one node of the Org page, as its locked panels, so a
+ * lock made on Home also shows on its VP (it was missing there until 2026-11-04): in
  * Home's order, each a `session:<id>` / `task:<id>` slot, the node's own chat and the ones taken off
  * here (`off`) left out. `rowKeyOf` places a task under its row (org-task-tabs taskRowKey).
  */
@@ -199,10 +198,9 @@ export function releaseHomeTakeoff(columnId: string): void {
 }
 
 /**
- * Each node's free panel (the unlocked one `?open=` names), kept per node (2026-11-17, the user: "I
- * have this task open, but I did not lock it. Then I switch to other chat, and come back, it should
- * be there ... whether it is locked or not"). Picking a node used to clear `?open=`, so the panel
- * left open beside a node was gone when the user came back to it. Now leaving a node keeps its
+ * Each node's free panel (the unlocked one `?open=` names), kept per node, so a task left open
+ * beside a node is still there on return, locked or not. Until 2026-11-17 picking a node cleared
+ * `?open=`, so the panel left open beside a node was gone when the user came back to it. Now leaving a node keeps its
  * free panel here, and coming back opens it again; only the user's × (or another task opened beside
  * that same node) changes it. The last VIEW_IDS_MAX nodes written are kept.
  */

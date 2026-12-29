@@ -1,7 +1,6 @@
 /**
  * Make a VP or a project, or set a VP's name and the CEO's or a VP's own instructions, inside the
- * org chart (2026-10-26, the user: "in org chart should be able to create VP or Project ... during
- * regular or creation, I can define VP name, some Instruction").
+ * org chart. Name and instructions can be set both when a node is created and later.
  *
  * The server owns the rules (src/core/org/org-node-edit.ts): a new project has its own VP, a new
  * VP has no project until one is dragged under it, and the instructions ride the node's session

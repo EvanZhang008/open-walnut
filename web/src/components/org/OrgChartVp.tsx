@@ -2,11 +2,11 @@
  * One VP card of the org chart (OrgChartSheet.tsx), and the CEO's card above them.
  *
  * A card is its avatar, its name, how many it has open and, in one line, what it is doing now
- * (2026-11-06, the user: "just show the name", "and can expand for more detail"; 2026-11-08,
- * names alone went too far: after the name, how many it has and what it is doing). The avatar
- * is the Org list's own, its corner dot that row's state (red: its threads wait on him). The
- * chart is a look at the hierarchy, not a place to decide (2026-11-08, the user: it is "not for
- * making decisions"), so an opened card says nothing about asks: it holds Open chat and its
+ * (from 2026-11-06 the card showed the name alone, which was too little; since 2026-11-08 the
+ * count and the current work follow it). The avatar
+ * is the Org list's own, its corner dot that row's state (red: its threads wait on the user). The
+ * chart gives an overview of the hierarchy and takes no decisions,
+ * so an opened card says nothing about asks: it holds Open chat and its
  * menu. Each card remembers whether it was open (usePageViewOf, per card).
  */
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';

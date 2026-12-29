@@ -2,9 +2,9 @@
  * Where a full screen sheet's area starts: `--fullscreen-left`, written on the boxes that read
  * it (FULLSCREEN_LEFT_READERS), and only while a sheet that reads it is on screen.
  *
- * 2026-11-22, the user, in the Mac app: "the sidebar is extremely laggy when I open and
- * close it, and many animations feel laggy." Measured in the system WebKit on the page he
- * had open: ONE write of this variable cost 57 ms on Home and 96 ms on Org. A custom
+ * Until 2026-11-22 the sidebar lagged badly in the Mac app when it opened and closed, and
+ * many animations lagged too. Measured in the system WebKit on the page open at the
+ * time: ONE write of this variable cost 57 ms on Home and 96 ms on Org. A custom
  * property on the root is inherited by every element, so changing it restyles the whole
  * document. The shell wrote it from a ResizeObserver on every change of the page area: on
  * each frame of the sidebar's slide (a 250 ms slide drew 3 frames), on each frame of a side

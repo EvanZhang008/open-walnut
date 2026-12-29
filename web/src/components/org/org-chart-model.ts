@@ -152,7 +152,7 @@ export interface DropPlan {
   confirm: string;
 }
 
-/** A VP named in a sentence (2026-10-26, the user: "Routines's VP" reads badly): "the Routines VP". */
+/** A VP named in a sentence: "the Routines VP", since a possessive reads badly on a name ending in s. */
 export const theVp = (name: string): string => `the ${name} VP`;
 const TheVp = (name: string): string => `The ${name} VP`;
 
@@ -207,8 +207,8 @@ function listNames(names: readonly string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 }
 
-/** What a closed card says after its name (2026-11-08, the user: after the name, how many it has,
- *  then what it is doing): its open tasks, and the newest task at work, by its title. */
+/** What a closed card says after its name: its open task count, then the newest task at work, by
+ *  its title. */
 export interface NowLine {
   open: number;
   /** The newest working task's title, and where it stands in its own words (for the tooltip). */

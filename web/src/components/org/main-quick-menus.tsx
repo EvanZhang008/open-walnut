@@ -4,8 +4,8 @@
  *   "+" of Main's own composer   rows under "Quick actions" (useMainQuickPlusActions.tsx)
  *   a project's ⋮ on Tasks       the same actions for that project (useAskMainAbout, here)
  *
- * Never a bar of their own (the user, 2026-10-26: "not that commonly used; at most quick
- * actions in the +"). A click sends at once, as before, and Main answers with a list first, so
+ * Never a bar of their own (decided 2026-10-26): they are used too rarely to need one, so the
+ * composer has them only in its "+" menu. A click sends at once, as before, and Main answers with a list first, so
  * the click itself changes nothing.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';

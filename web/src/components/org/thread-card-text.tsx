@@ -59,8 +59,8 @@ function Fold({ children, className, testId }: { children: ReactNode; className:
 
 /**
  * A card's own words (the node's summary, Walnut's stand-in for it, a held ask's question and
- * reply), shown whole: never a line clamp and never a fold (2026-11-20, the user: "the threa over
- * here shoud show all , not just 2 line only the one show on top"). A long path or address in them
+ * reply), shown whole: never a line clamp and never a fold (2026-11-20: cards were cut to two
+ * lines; only the card above a chat may shorten its words). A long path or address in them
  * reads short (shortLinks), which is what keeps a long card short (2026-11-22, UI audit). Every
  * card body goes through here (tests/web/thread-card-words-guard.test.ts).
  */

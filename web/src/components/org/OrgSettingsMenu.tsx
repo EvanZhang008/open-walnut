@@ -1,6 +1,6 @@
 /**
- * The Org page's own settings (2026-11-03, the user: "the setting should also be in the org view,
- * some kind of setting right"): a gear beside "Org chart" opens a small panel with the org's one
+ * The Org page's own settings, so they can be reached from the org view too (2026-11-03):
+ * a gear beside "Org chart" opens a small panel with the org's one
  * switch (useOrgSwitch.ts, the same value Settings → Org shows),
  * one short line under it (what turning it off stops is its hover, and Settings → Org), and a link
  * to the full Settings page. The gear reads "Off" while the org is off.
@@ -70,8 +70,7 @@ export function OrgSettingsMenu() {
           onPointerDown={(e) => e.stopPropagation()}
         >
           {/* A settings panel holds settings: one short line under the switch, the why on hover and in
-              Settings › Org (2026-11-21, the user on this panel, full of explanation: "the setting is
-              shit", "no taste"). */}
+              Settings › Org (until 2026-11-21 this panel was full of explanation). */}
           <div className="org-settings-row" title={orgSwitchTitle(on)}>
             <label htmlFor="org-settings-enabled" className="org-settings-label">
               <strong>Org</strong>

@@ -1,7 +1,7 @@
 /**
  * Between a thread card, the decision it holds and what he sends from it. The decision draws his own answer as the last of its
- * options, in its own box, on every surface (2026-12-26, the user: "it gives me a few options and the last one is for me to
- * write"); the card's one field at its end (thread-card-field.tsx) is for a card that asks him nothing (card-foot-field.ts).
+ * options, in its own box, on every surface (since 2026-12-26); the card's one field at its end
+ * (thread-card-field.tsx) is for a card that asks him nothing (card-foot-field.ts).
  */
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { OrgThreadMessage } from '@/api/org-threads';

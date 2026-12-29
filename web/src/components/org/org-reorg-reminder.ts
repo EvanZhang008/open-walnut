@@ -1,14 +1,13 @@
 /**
- * The Org page's reorg reminder, pure (2026-11-12, the user: "if the VP more than 6 remind them to
- * do reorg, if they select close we keep remind each one more vp created, like remind in 6, 7, 8
- * but if they close, we at least don't remind in current load, they can also choose never remind").
+ * The Org page's reorg reminder, pure. It suggests a reorg once the org has 6 VPs, and again at
+ * each VP added after that (7, 8, ...). Closing it keeps it hidden for at least the current page
+ * load, and a "never remind" choice turns it off for good.
  *
  *   - From REORG_REMIND_AT VPs (vpCount: every project row), one line suggests
  *     merging some.
  *   - Close hides it until the count passes the one it was closed at: one more VP brings it back.
  *     The count is kept (REORG_CLOSED_KEY, a ui-prefs key the server mirrors), so a reload, a
- *     restart or another device keeps it closed at that count (2026-11-23, the user: "我已经close
- *     了 ... 他至少在六个VP，他就不要再提醒我了").
+ *     restart or another device keeps it closed at that count.
  *   - "Never remind me" turns it off for good: the ui-prefs key REORG_NEVER_KEY, which
  *     ui-prefs-sync mirrors to the server (`PUT /api/ui-prefs`, kept apart for a test run by
  *     src/core/test-run-prefs.ts). An agent sets it the same way, through the `api` op:

@@ -1,5 +1,5 @@
 /**
- * A router's settings in their own dialog (2026-11-14, the user: a popup window, not a drawer): the
+ * A router's settings in their own dialog (a modal since 2026-11-14, not a drawer): the
  * one form for a router, opened from its Org node and from Apps › Mail. Centered over the page,
  * closed by its close button, Escape or a click outside (useModalOverlay); what was typed stays a
  * draft, so closing loses nothing. The form itself is RouterSettingsBody.

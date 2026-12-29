@@ -1,8 +1,8 @@
 /**
- * How one ask of the Org rail (OrgTaskRail.tsx) reads and answers, pure (2026-10-31, the user: "show
- * the summay of the issue veyr clear, with potentially a more secino", and an answer "so user can
- * just click ... yes and noe, or single or multiple choice, or text right, ideally prefer non
- * text"). The ask's shape comes from the task that asks: `user_status.askForm` (its turn-end report,
+ * How one ask of the Org rail (OrgTaskRail.tsx) reads and answers, pure. The row states the issue in
+ * a clear summary, with any further detail under More. An answer is a click wherever the ask allows
+ * it (yes or no, single or multiple choice); typed text is the last resort.
+ * The ask's shape comes from the task that asks: `user_status.askForm` (its turn-end report,
  * or its lead's), else the structure of where the ask lives (a live prompt, a letter's actions, a
  * Board choice), else its plain words, which take a line of text.
  */
@@ -65,7 +65,7 @@ export function askWords(a: OrgAlertView): string {
 }
 
 /** The row's one clear line, and the detail under More. Never empty: a Needs you row always says
- *  what it asks (2026-10-31, the user: "u need to show what are actually waiting"). */
+ *  what it asks, so the user can see what is waiting. */
 export function askSummary(a: OrgAlertView): { summary: string; more?: string } {
   if (a.form) return { summary: a.form.summary, ...(a.form.more ? { more: a.form.more } : {}) };
   const text = askWords(a).replace(/\r\n/g, '\n');

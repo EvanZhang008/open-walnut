@@ -1,8 +1,8 @@
 /**
  * A router node's settings. On the Org page (OrgNodeDetail) a router shows one line under its
  * header (its area, Paused or Ready for new items, how many VPs it works with) and a button that
- * opens the settings in their own dialog (RouterSettingsDialog, 2026-11-14, the user: a popup
- * window, not a drawer). Apps › Mail opens the same dialog for each mailbox's router, so there is
+ * opens the settings in their own dialog (RouterSettingsDialog), a popup window and not a
+ * drawer. Apps › Mail opens the same dialog for each mailbox's router, so there is
  * one form and one saved value.
  *
  * The dialog shows the area (set at creation, read only), the mailboxes it reads, the folders it

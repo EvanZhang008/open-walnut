@@ -1,9 +1,8 @@
 /**
  * One project on a VP card of the org chart (OrgChartSheet.tsx). Closed, its name and how many
  * it has open; opened, every task in it as a tree (workers under their team), each row its
- * title and its status as an icon in the row (2026-11-08, the user: "just list all the tasks",
- * each task with its status, and the hierarchy is the point; the chart is a glance, not a place
- * to decide, so no counts, asks or status words in it). A task opens beside the page (useOpenTask). The
+ * title and its status as an icon in the row. The chart gives an overview of the hierarchy and
+ * takes no decisions, so it shows no counts, asks or status words. A task opens beside the page (useOpenTask). The
  * move under another VP is a drag or a right-click on the row. Every VP card lists its
  * projects, its own included. Each row remembers whether it was open (usePageViewOf).
  */
