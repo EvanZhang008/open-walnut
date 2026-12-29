@@ -193,7 +193,7 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
   if (steps.includes('decision_pairs') && itself) {
     const p = out.decided = decisionPairs(out.made, read, now, named), was = out.after, from = out.made;
     if (p.done.length) {
-      const want = { ...was, messages: was.messages - p.done.length, characters: was.characters - p.characters, unread: was.unread - p.done.filter((x) => x.unread).length };
+      const want = { ...was, messages: was.messages - p.done.length, characters: was.characters - p.characters, unread: was.unread - p.done.filter((x) => x.unread).length, decisions: was.decisions - p.done.filter((x) => x.waited).length };
       took('decision_pairs', p.made, (after) => [...unlike(want, after, ['requests_wip']), ...(decisionsHold(from, p.made, p.done) ? [] : [{ what: 'a text of a message' }])], p.joined);
       out.joined.push(...p.joined);
     }
