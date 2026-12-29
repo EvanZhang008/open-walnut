@@ -96,6 +96,23 @@ test('what he does on the card, and what he sees while it is open, puts the dot 
   await expect(key(page, SHORT), 'it came while he had it open').not.toHaveAttribute('data-news', '')
 })
 
+test('a choice and a reply of his in the list put the dot out', async ({ page, request }) => {
+  await open(page, 2300)
+  const own = card(page, SHORT), lit = async (patch: Record<string, unknown>) => { await nodeSays(request, look!.lead, SHORT, patch); await expect(key(page, SHORT)).toHaveAttribute('data-news', '') }
+  await lit({ state: 'answered', reply: 'The bed is dug.' })
+  await own.getByRole('button', { name: /^Acknowledge/ }).last().click()
+  await expect(key(page, SHORT)).not.toHaveAttribute('data-news', '')
+  await lit({ state: 'needs', reply: 'Do we order ten more?', ask: 'Do we order ten more?', user_kind: 'user_own', user_kind_why: 'It is his garden.', options: [{ label: 'Ten more', recommended: true }, { label: 'Enough' }] })
+  await own.getByText('Enough').first().click()
+  await expect(key(page, SHORT), 'his choice').not.toHaveAttribute('data-news', '')
+  await lit({ state: 'answered', reply: 'Then forty it is.' })
+  await own.locator('[data-testid="org-request-response"], [data-testid="org-thread-entry"]').filter({ hasText: 'Then forty it is.' }).last().locator('xpath=ancestor-or-self::li[1]').getByRole('button', { name: 'Reply', exact: true }).last().click()
+  await page.keyboard.type('Good, thank you.')
+  await page.keyboard.press('Enter')
+  await expect(own.getByText('Good, thank you.').first()).toBeVisible()
+  await expect(key(page, SHORT), 'his reply').not.toHaveAttribute('data-news', '')
+})
+
 test('its key pressed again brings up what came while it was open, and another key says nothing of it', async ({ page, request }) => {
   await open(page, 2300)
   await key(page, LONG).click()
@@ -107,7 +124,7 @@ test('its key pressed again brings up what came while it was open, and another k
   // Another thread's card in its place: the words under the first one's end were never in sight.
   await key(page, SHORT).click()
   await expect(float).toHaveAttribute('data-thread-id', SHORT)
-  await expect(float.getByText('How many?').first()).toBeInViewport()
+  await expect(float.getByText('Order the bulbs').first()).toBeInViewport()
   await expect(key(page, LONG)).toHaveAttribute('data-news', '')
   await key(page, LONG).click()
   await expect(late).toBeInViewport({ ratio: 0.9 })

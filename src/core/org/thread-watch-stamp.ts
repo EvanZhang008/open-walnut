@@ -6,7 +6,7 @@
  * News is what he would read: its latest line, its words, a decision put to him, an answer or a reply. What he does himself, a
  * read mark, a new place or state alone is none, nor are words a merge or a split only moved. What he does on the card, wherever he
  * does it (Acknowledge, a choice, a reply), puts the dot out with the last thing that waited for him there (2026-12-29: it stayed
- * lit after his Acknowledge), never with one of two. An older version keeps both fields unread.
+ * lit after his Acknowledge), never with one of two; a message he puts aside until later waits no more, a card he snoozes does. An older version keeps both fields unread.
  */
 import { waitingDecisions } from './thread-decision-waits.js';
 import { answerTo, cardSays } from './thread-said.js';
