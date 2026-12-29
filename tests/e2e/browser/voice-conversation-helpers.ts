@@ -1210,7 +1210,10 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-status')).toHaveText('Compacting context')
     await compacts(false)
     await expect(page.getByTestId('voice-status')).toHaveText('Working on it')
-    // A noise takes the floor, and the words come under it.
+    // A noise takes the floor, and the words come under it. (This mic sounds like a voice, so where the browser does not
+    // cancel the speaker, as in WebKit, the engine is asked what was said: nothing.)
+    const said = { text: '', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
     await quietOnceListening(page)
     await micGain(page, LOUD)
     await expect(bar).toHaveAttribute('data-phase', 'listening', { timeout: 5_000 })
@@ -1220,6 +1223,7 @@ export function registerVoiceConversationScenarios(): void {
     expect(cuts).toEqual([])
     await expect(bar).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
     // They say more; the words for it come while they say the next thing.
+    said.text = 'What is on today?'
     await talkAndPause(page)
     await expect.poll(() => asked.length, { timeout: 20_000 }).toBe(2)
     expect(asked[1]!.unsaid).toBeUndefined()
@@ -1265,7 +1269,7 @@ export function registerVoiceConversationScenarios(): void {
 
   // Review of 2026-12-21: a noise that opened a take while the session worked left the streamed answer unread.
   test('a noise while the session works loses nothing: the answer that streamed into the quiet take is read once it gives way', async ({ page }) => {
-    const captured = await setup(page, { serverVoice: true })
+    const captured = await setup(page, { serverVoice: true, noVoice: true })
     await openVoice(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
