@@ -27,6 +27,7 @@ const flags = vi.hoisted(() => new Set<string>(['threads_leave_at_once']))
 vi.mock('@/hooks/useExperimental', () => ({ useExperimental: (id: string) => flags.has(id), experimentalOn: (id: string) => flags.has(id), experimentOnAt: () => undefined }))
 
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { useLeaveCard } = await import('../../web/src/components/org/useLeaveCard')
 const { LEFT_HOLD_MS, drawLeft, leftMark, overtaken, patchLeaves } = await import('../../web/src/components/org/thread-left')
 const { movesBetween, placesOf } = await import('../../web/src/components/org/thread-moves')
 
@@ -290,5 +291,46 @@ describe('thread-left, pure', () => {
     expect(movesBetween(was, now, new Set(['needs', 'read']) as never)).toEqual([])
     const node = placesOf({ needs: [], read: [], working: [{ ...answered(), state: 'working' }] } as never)
     expect(movesBetween(was, node, new Set(['needs', 'read']) as never)).toHaveLength(1)
+  })
+})
+
+describe('his answer to a question the card keeps open beside another', () => {
+  const m = (n: number) => `tm-00000000000${n}`, r = (n: number) => `rp-00000000000${n}`, at = (min: number) => new Date(Date.parse(T0) - (60 - min) * 60_000).toISOString()
+  const says = (n: number, name: string, over: object = {}) => ({ id: r(n), name, kind: 'answer', from: 'answer', at: at(n), filedAt: at(n), text: `Row ${n} is dug.`, ...over })
+  const asks = (n: number, name: string, askId: string, ask: string, over: object = {}) => says(n, name, { kind: 'ask', askId, ask, text: ask, options: ['Yes', 'No'], ...over })
+  /** One Request: an update, the older question and the newer one the thread itself waits on. */
+  const beds = (over: object = {}): OrgThread => ({
+    id: 'th-beds', title: 'Garden beds', state: 'needs', ask: 'Lock the gate?', askId: 'ask-gate1', needsAt: at(3), options: [{ label: 'Yes' }, { label: 'No' }], createdAt: at(0), updatedAt: at(3),
+    messages: [{ id: m(1), at: at(0), text: 'How are the beds?', via: 'chat', req: 1, round: 'A', ownAnswer: true, replies: [says(1, 'A1', over), asks(2, 'A2', 'ask-fence1', 'Paint the fence?', { undecided: true, keptOpen: at(3) }), asks(3, 'A3', 'ask-gate1', 'Lock the gate?')] }],
+  } as unknown as OrgThread)
+  const acts = () => (s.threads!.find((t) => t.id === 'th-beds')!.messages[0] as unknown as { replies: Array<{ acted?: { how: string } }> }).replies.map((x) => x.acted?.how ?? 'waits')
+  const BOX = { re: m(1), replies: ['A2'], answers: true as const, seen: null }
+  let went: (ok: boolean) => void
+  const press = async () => {
+    let leave: ReturnType<typeof useLeaveCard>
+    const Card = () => { leave = useLeaveCard(s, 'th-beds'); return null }
+    const card = createRoot(document.createElement('div'))
+    await act(async () => { card.render(createElement(Card)) })
+    let sent: Promise<boolean>
+    await act(async () => { sent = leave.boxWords(BOX, 'Yes', () => new Promise((resolve) => { went = resolve })) })
+    return { ended: async (ok: boolean) => { await act(async () => { went(ok); await sent }); await act(async () => { card.unmount() }) } }
+  }
+  beforeEach(async () => { await act(async () => { void s.heard('th-beds') }); await answer([beds()]) })
+
+  it('reads the rest of its Request at his press, also over a read that comes before the server has it, and leaves the other question', async () => {
+    expect(acts()).toEqual(['waits', 'waits', 'waits'])
+    const sent = await press()
+    expect(acts()).toEqual(['reply', 'waits', 'waits'])
+    await act(async () => { s.heard('th-other') })
+    await answer([beds()])
+    expect(acts(), 'the server\'s row from before his answer').toEqual(['reply', 'waits', 'waits'])
+    await sent.ended(true)
+    expect(acts(), 'taken: read until the server\'s row says so').toEqual(['reply', 'waits', 'waits'])
+  })
+
+  it('takes that back when it did not go', async () => {
+    const sent = await press()
+    await sent.ended(false)
+    expect(acts()).toEqual(['waits', 'waits', 'waits'])
   })
 })

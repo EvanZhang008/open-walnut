@@ -33,6 +33,7 @@ import { heardOn } from '../../../web/src/components/org/thread-drawn-now'
 import { leftOnPress } from '../../../web/src/components/org/thread-pressed'
 import { boxesIn, itemsOfThread } from '../../../web/src/components/org/thread-time-model'
 import { requestBoxes } from '../../../web/src/components/org/request-one-answer'
+import { inAskedOrder, requestHeads, runOfBox, runsOf } from '../../../web/src/components/org/request-runs'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -150,8 +151,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
         expect(x.word, x.ask).toBe('decide')
       }
       expect(await inTime(id), 'in Time').toBe(2)
-      // His answer on its way, before the server has it: the question's own field says it, so nothing is drawn beside it.
-      const texts = (p: Awaited<ReturnType<typeof page>>) => [...p.boxes.earlier, ...p.boxes.open].flatMap((b) => b.messages.map((m) => m.text)), was = texts(await page(id))
+      // His answer on its way, before the server has it: the question's own field says it, so nothing is drawn beside it, and each Request keeps its place on the card (request-runs.ts inAskedOrder), whatever that answer reads.
+      const texts = (p: Awaited<ReturnType<typeof page>>) => inAskedOrder(runsOf([...p.boxes.open, ...p.boxes.earlier].map((b) => ({ b })), (b) => runOfBox(requestHeads(p.t), b as never))).flat().flatMap(({ b }) => b.messages.map((m) => m.text)), was = texts(await page(id))
       for (const { box } of list) if (box) expect(texts(await page(id, (x) => heardOn(x, undefined, 'Oak', new Date().toISOString(), { re: box.re, answers: true, seen: null } as never)))).toEqual(was)
       // His answer to the one in the decision's box, or words on the whole card, leaves the other his: the card does not grey whole.
       for (const press of [[{ id: 'decision' }], 'card'] as const) expect(leftOnPress((await page(id)).t as never, press as never), String(press)).toMatchObject({ his: true, status: 'decide' })

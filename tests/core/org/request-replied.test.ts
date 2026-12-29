@@ -26,7 +26,7 @@ import { drawnTo } from '../../../src/core/org/request-replied.js'
 import { endedHow } from '../../../src/core/sessions/standing-asks.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
-import { heardOn } from '../../../web/src/components/org/thread-drawn-now.js'
+import { heardOn, repliedOn } from '../../../web/src/components/org/thread-drawn-now.js'
 import { answersReadWith, pressedOn } from '../../../web/src/components/org/thread-pressed.js'
 import { setChoiceReadsRead } from '../../../src/core/org/reads-nothing.js'
 
@@ -209,6 +209,20 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     const t = { ...await card(), status5: status5Of(await card() as never, Date.now()) } as never, sent = heardOn(t, undefined, 'Quince', at(60)) as Raw, pressed = pressedOn(t, [{ id: DECISION_KEY }], at(60)) as Raw
     expect([acts(sent)[11], acts(sent)[41]]).toEqual(['reply', 'unread'])
     expect(acts(pressed)).toEqual({ 11: 'reply', 31: 'choice', 41: 'unread' })
+  })
+
+  it.each(['Blue', 'Neither, plant a pear.'])('his answer to a question the card keeps open beside another reads on the page, from his press, what the server reads with it: "%s"', async (text) => {
+    await put([...twoAsks(), his(50, 1, [reply(12, 'A4', 41)])], ASK)
+    const was = { ...await card(), status5: status5Of(await card() as never, Date.now()) } as never, before = acts(was), box = { re: tm(20), replies: ['A2'], answers: true as const, seen: null }
+    const page = [repliedOn(was, text, at(60), box), heardOn(was, undefined, text, at(60), box)] as Raw[]
+    const server = acts(await type({ re: tm(20), reReplies: ['A2'], text }))
+    expect(server, 'the updates of its Request').toMatchObject({ 11: 'reply', 12: 'reply' })
+    for (const drawn of page) {
+      for (const id of ['11', '12']) expect(acts(drawn)[id]).toBe(server[id])
+      // The questions are the server's to end.
+      for (const id of ['21', '31', '41']) expect(acts(drawn)[id]).toBe(before[id])
+      expect(drawn.messages.map((m: Raw) => m.id), 'his answer stands in the question').toEqual((was as Raw).messages.map((m: Raw) => m.id))
+    }
   })
 
   it.each([['his "ok, thanks"', { text: 'ok, thanks' }], ['a Branch out', { reReplies: ['A1', 'Z0'] }]])('%s reads the one it is on alone', async (_what, over) => {

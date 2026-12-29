@@ -104,9 +104,11 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
     boxWords: async (box, words, send) => {
       // Before the send: it empties the field and disables a clicked Send (ack-stay-focus.ts BoxPress).
       const dropPress = state.boxPress?.(threadId, box);
+      // His answer reads the rest of its Request at his press, as one to the thread's own decision does (2026-12-29: they said "Needs you" for 1 to 2 s more).
+      const undrawn = box.answers ? state.answering?.(threadId, words, box) : undefined;
       // A refusal that says why goes on to the box's "Not sent" line (thread-follow-up-send.ts FollowUpRefused).
-      const ok = await send().catch((e: unknown) => { dropPress?.(); if (e instanceof FollowUpRefused) throw e; return false; });
-      if (!ok) { dropPress?.(); return false; }
+      const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) { dropPress?.(); undrawn?.(); throw e; } return false; });
+      if (!ok) { dropPress?.(); undrawn?.(); return false; }
       if (box.seen) {
         // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
         const row = state.threads?.find((t) => t.id === threadId);
@@ -115,6 +117,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
         else noteOwnEntryAcks(threadId, [box.seen.id], motion);
       }
       state.heard(threadId, undefined, words, box);
+      undrawn?.();
       return true;
     },
     answer: (said, drewTo) => {

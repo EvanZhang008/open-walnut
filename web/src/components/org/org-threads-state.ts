@@ -33,6 +33,11 @@ export interface OrgThreadsState {
    */
   boxPress?: (threadId: string, box: HeardBox) => () => void;
   /**
+   * His answer to a question the thread keeps open beside another goes out (KeptAnswer.tsx): what the server reads with it is
+   * drawn read from his press on, on every surface of the node. Returns what ends that: once `heard` draws it, or it did not go.
+   */
+  answering?: (threadId: string, words: string, box: HeardBox) => () => void;
+  /**
    * He acted on a thread's card (experiment threads_leave_at_once, thread-left.ts): it is drawn out of
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings
    * it back with `why`). The one way in is useLeaveCard.ts.

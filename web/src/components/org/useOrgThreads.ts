@@ -25,7 +25,7 @@ import { foldsWithFirstRead } from './fold-as-he-leaves';
 import { hearCardsRead, resetCardsReadForTest } from './cards-read';
 import { LEFT_HOLD_MS, drawLeft, leftAnswered, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
-import { heardOn, keptOpen, nextSnoozeEnd, optimistic, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
+import { heardOn, keptOpen, nextSnoozeEnd, optimistic, repliedOn, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
@@ -54,6 +54,8 @@ interface NodeThreads {
   read: OrgThread[] | null; pending: Map<string, OrgThreadPatch>; drawn: OrgThread[] | null; seq: number;
   /** The reads of its cards still out, several per card at once (reads-in-flight.ts): `pending` draws them as one. */
   reads: ReadsInFlight;
+  /** His answers to questions its cards keep open, still out: what each reads is drawn read (thread-drawn-now.ts repliedOn). */
+  answering: Set<{ id: string; words: string; at: string; box: HeardBox }>;
   /** performance.now() of the last write answered: the server's statuses for it may still be on the way. */
   settledAt: number;
   /** The server counts this node's threads into its status (seen once on a row). */
@@ -102,7 +104,7 @@ const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
 onRefusedLate((taskId) => { notifyLeft(); if (taskId && nodes.has(taskId)) void readNode(taskId, 'write'); });
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
-  if (!n) { n = { read: null, pending: new Map(), reads: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
+  if (!n) { n = { read: null, pending: new Map(), reads: new Map(), answering: new Set(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
   return n;
 }
 /**
@@ -126,9 +128,10 @@ function redraw(taskId: string): OrgThread[] | null {
   const n = nodeOf(taskId);
   const now = Date.now();
   for (const [id, m] of n.left) if (!leftHolds(m, now)) endHold(n, taskId, id, m, now);
-  const patched = n.read && n.pending.size
+  let patched = n.read && n.pending.size
     ? n.read.map((t) => { const p = n.pending.get(t.id); return p ? optimistic(t, p, n.read!) : t; })
     : n.read;
+  for (const a of n.answering) patched = patched && patched.map((t) => (t.id === a.id ? repliedOn(t, a.words, a.at, a.box) : t));
   n.drawn = patched && drawLeft(waitsEnded(patched, now), n.left, now);
   // Never written in place from here on (an update is a new row): what the list, its groups and its counts work out of
   // a row is kept with it, so a draw works out the rows that changed and no other (thread-kept.ts).
@@ -657,6 +660,14 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     void load('write');
   }, [taskId, load]);
 
+  const answering = useLeanCallback((threadId: string, words: string, box: HeardBox): (() => void) => {
+    if (!taskId) return () => {};
+    const node = nodeOf(taskId), one = { id: threadId, words, at: new Date().toISOString(), box };
+    node.answering.add(one);
+    redraw(taskId);
+    return () => { if (node.answering.delete(one) && nodes.get(taskId) === node) redraw(taskId); };
+  }, [taskId]);
+
   const leave = useLeanCallback((threadId: string, how: LeaveHow, words?: string, card?: string, _pictures?: number, drewTo?: string): LeaveSettle => {
     if (!taskId) return () => {};
     const node = nodeOf(taskId);
@@ -700,5 +711,5 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
   // Kept while nothing in it changed: the Threads list is drawn again only when it does (OrgThreads is memo).
-  return useMemo(() => ({ threads, error, update, takeBack, heard, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, heard, leave, failureOf, isLeft, subscribeLeft, catchUp]);
+  return useMemo(() => ({ threads, error, update, takeBack, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp]);
 }

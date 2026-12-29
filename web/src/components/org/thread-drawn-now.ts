@@ -92,7 +92,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
-  if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : box.answers ? read : requestRead(read, t, local, at); }
+  if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : requestRead(read, t, local, at); }
   const heard: OrgThread = merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
   // His press on an option, or his words in the decision's own field: every message of its Request is read with it.
   return pick && !saved && local.text.trim() ? requestRead(heard, t, local, at) : heard;
