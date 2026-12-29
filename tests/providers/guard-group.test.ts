@@ -70,6 +70,8 @@ describe('the guards of a Bash call in one shell', () => {
     for (const c of SHARED) expect(c.length).toBeLessThan(80 * 1024)
     for (const [name, groups] of GUARDS) for (const g of groups) for (const h of g.hooks) {
       expect(guardPattern(h.command), name).not.toBeNull()
+      // The shared shell leaves out each line that reads the call: the one, and no other.
+      expect(h.command.split('\n').filter((l) => /\$\(cat( 2>\/dev\/null)?\)/.test(l)), name).toHaveLength(1)
       expect(holds(guardInGroup(h.command)), `${name}: its own text, but for its read of the call, once`).toHaveLength(1)
     }
   })
