@@ -61,6 +61,7 @@ const CALL_SITES: Record<string, number> = {
   'src/web/routes/personal-ai-v1.ts': 1,
   // Walnut, a task or a script sends: framed unless an envelope already frames the text
   'src/core/boards/board-delivery.ts': 1,          // a due reminder is `board-reminder`; a user's thread message is theirs
+  'src/core/sessions/queued-start-words.ts': 2,    // a queued start's words, sent to the session its task got another way: a routine's as `routine-trigger`, any other with the start's own source
   'src/core/sessions/start-queue.ts': 3,           // a queued start run as `start-queue`, framed as the asking session's (the pass's, the user's Start now), and its failure told to the asker
   'src/core/hooks/actions.ts': 1,
   // The answer to a session's own approval request, and its held ask's "ask again" or lapse: one Walnut notice each (walnut-notify).
@@ -252,6 +253,7 @@ const PASSED_ON: Record<string, { files: string[]; why: string }> = {
   answerSource: { files: ['src/core/sessions/session-send-core.ts'], why: 'an answer goes as the answering task\'s send source' },
   cliSource: { files: ['src/commands/direct-commands.ts'], why: '`walnut start` typed at a terminal: cli, a person\'s' },
   'entry.source ?? START_QUEUE_SOURCE': { files: ['src/core/sessions/start-queue.ts'], why: 'a queued start keeps the source it was asked with' },
+  "entry.source ?? 'start-queue'": { files: ['src/core/sessions/queued-start-words.ts'], why: 'the words of a queued start go on with the source it was asked with, as its replay\'s do; a session\'s start stores none and names its caller (callerSid)' },
   "firstSource === 'ui' ? 'api-v1' : firstSource": { files: ['src/web/routes/quick-input-v1.ts'], why: 'the launcher\'s route source (routeSource), api-agent for a session' },
   'keptStartSource(params)': { files: ['src/core/sessions/task-start.ts'], why: 'a continued conversation keeps its start\'s source' },
   'opts.source': { files: ['src/core/boards/board-delivery.ts', 'src/core/session-message-queue.ts', 'src/core/sessions/lane-turn.ts', 'src/core/sessions/session-send-core.ts', 'src/core/sessions/task-session-claim.ts'], why: FORWARDS },

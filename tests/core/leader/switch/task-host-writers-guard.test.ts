@@ -42,6 +42,8 @@ const KNOWN: Record<string, string[]> = {
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/sessions/mac-resume-hold.ts updateTaskRaw',
+    // endOvertaken: a queued start whose words went to the session the task has now is cleared; no host is written.
+    'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
@@ -78,6 +80,8 @@ const KNOWN: Record<string, string[]> = {
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
+    // endOvertaken: the same write marks the current row's run started and drops `launch`, its one host.
+    'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw via patch via droppedRoutine()',
   ],
   program_owner: [
