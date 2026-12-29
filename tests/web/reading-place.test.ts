@@ -151,7 +151,7 @@ describe('one owner of the reading place', () => {
     expect(standDown, 'the resize asks the hold first').toBeGreaterThan(0)
     expect(standDown).toBeLessThan(ro.indexOf('putBack('))
     expect(ro.split('onResized?.(').length, 'the stand-down is the one call: a line put back never stops the hold').toBe(2)
-    expect(history).toContain('useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });')
+    expect(history).toContain('useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized, readerHolds: () => readerHolds.current() });')
   })
 
   it('the stack landing defers to a kept place', () => {

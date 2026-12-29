@@ -61,6 +61,8 @@ async function stood(page: Page, what: string, frames = 60) {
   expect(Math.abs((await seen(page)).far), `${what}: the line he reads was painted elsewhere (px)`).toBeLessThanOrEqual(1)
 }
 
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => { let k = 60; const on = () => { if (k-- > 0) requestAnimationFrame(on); else done() }; on() }))
+
 async function reading(page: Page) {
   test.setTimeout(240_000)
   await pinExperiment(page, true, { chat_render_window_bound: true })
@@ -105,6 +107,40 @@ test('he reads mid chat: a row above him that grows, shrinks or goes, and a scro
   const { hist } = await reading(page)
   await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '240px' }); await stood(page, 'a row above grows')
   await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '' }); await stood(page, 'and shrinks')
+  // 2026-12-29, his page: a message over his line grew by 259 px in the frame a note left the top of the chat, and he was moved by all of it.
+  await hist.evaluate((b) => { b.before(Object.assign(document.createElement('div'), { id: 'strip', style: 'height:36px;flex:none' })) }); await stood(page, 'a strip comes over the chat')
+  await hist.evaluate((b) => { document.getElementById('strip')!.remove(); (b.children[2] as HTMLElement).style.paddingBottom = '259px' }); await stood(page, 'the strip goes as a row above grows')
+  await hist.evaluate((b) => { b.after(Object.assign(document.createElement('div'), { id: 'strip', style: 'height:40px;flex:none' })); (b.children[2] as HTMLElement).style.paddingBottom = '' }); await stood(page, 'the chat gets shorter as a row above shrinks')
+  await hist.evaluate(() => document.getElementById('strip')!.remove()); await stood(page, 'and taller again')
+  // The same with the row in his view, under the line at the top edge: that line stands, and his alone would go.
+  const inView = (px: string, strip: boolean) => hist.evaluate((b, { px, strip }) => {
+    const r = b.getBoundingClientRect(), had = b.querySelector<HTMLElement>('[data-grew]')
+    const row = had ?? [...b.children].filter((x) => x.getBoundingClientRect().height > 0 && x.getBoundingClientRect().bottom < r.top + r.height / 2).pop() as HTMLElement
+    row.dataset.grew = ''
+    row.style.paddingBottom = px
+    if (strip) b.before(Object.assign(document.createElement('div'), { id: 'strip', style: 'height:36px;flex:none' }))
+    else document.getElementById('strip')?.remove()
+  }, { px, strip })
+  await inView('150px', true); await stood(page, 'a row in his view grows as a strip comes')
+  await inView('', false); await stood(page, 'it shrinks as the strip goes')
+  await inView('150px', false); await stood(page, 'it grows alone')
+  await inView('', true); await stood(page, 'it shrinks as a strip comes')
+  await inView('150px', false); await stood(page, 'it grows as the strip goes')
+  await inView('', false); await stood(page, 'and shrinks')
+  // A banner over all of Walnut (an update to install) pushes the whole chat down: 41 px on his page, and back up as it went.
+  await page.evaluate(() => {
+    const root = document.getElementById('root')!, app = root.firstElementChild as HTMLElement
+    document.body.style.cssText += ';display:flex;flex-direction:column;height:100vh'
+    root.style.cssText += ';flex:1;min-height:0;height:auto;overflow:hidden'
+    app.style.height = '100%'
+  })
+  await frames(page); await watch(hist)
+  const top = () => hist.evaluate((b) => Math.round(b.getBoundingClientRect().top)), was = await top()
+  await page.evaluate(() => { document.getElementById('root')!.before(Object.assign(document.createElement('div'), { id: 'banner', style: 'height:41px;flex:none' })) }); await stood(page, 'a banner comes over all of Walnut')
+  expect(await top(), 'the chat itself went down').toBe(was + 41)
+  await inView('150px', false); await stood(page, 'a row grows under it')
+  await page.evaluate(() => document.getElementById('banner')!.remove()); await stood(page, 'the banner goes')
+  await inView('', false); await stood(page, 'and the row shrinks')
   await hist.evaluate((b) => {
     const mid = b.getBoundingClientRect().top + b.clientHeight / 2
     const line = [...b.querySelectorAll('p')].find((p) => p.getBoundingClientRect().bottom > mid)!

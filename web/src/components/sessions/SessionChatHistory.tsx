@@ -2051,7 +2051,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const releasePlace = readerPane ? NOOP_RELEASE : readingPlace.release;
   // The top line stays the top line when the box changes size (fullscreen, the
   // window, the panel's width, the split's divider and its turn): line-anchor.ts.
-  const lineAnchor = useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized });
+  const readerHolds = useRef<() => boolean>(() => false);
+  const lineAnchor = useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized, readerHolds: () => readerHolds.current() });
   // WebKit keeps old layer surfaces for rows off the view: drop them after each reply settles, after
   // rows are drawn, and after the column's width changes (release-offscreen-layers.ts). What its
   // hold scrolls the box by is no move of the reader: the line anchor hears it.
@@ -6635,6 +6636,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, readerAnchorOn);
   useLayoutEffect(() => { readerAnchor.settle(); });
   readFar.current = readerAnchor.far;
+  readerHolds.current = readerAnchor.holds;
 
   // ── The comment card: the target question beside its passage (Conversation Mode).
   const cardLayerRef = useRef<HTMLDivElement | null>(null);

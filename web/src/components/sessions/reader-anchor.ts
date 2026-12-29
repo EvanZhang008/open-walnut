@@ -44,6 +44,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { RouteShownSignal } from '@/contexts/RouteShownContext';
 import { LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
 import { endLayerRelease, layerReleaseOut } from './release-offscreen-layers';
+import { pointerHeld } from '@/utils/still-watch';
 import { ROWS_HELD_EVENT } from './line-anchor';
 import { keepFrom, placeShift, pressable, readerPlaceIn, sendsInto, type ReaderPlace } from './reader-place';
 import { pressOnScrollbar } from '@/utils/scrollbar-press';
@@ -119,9 +120,11 @@ export interface ReaderAnchor {
    *  reading, the box was moved or got another size since it was read, or none of it is drawn any more.
    *  Reads only. The one rule for every writer of the box asks it around each write (utils/still-watch.ts). */
   far(): number | null;
+  /** Whether a box that got taller or shorter now, its width the same, is this hold's to put back: the line anchor then leaves it alone (one owner). */
+  holds(): boolean;
 }
 
-const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, put: () => false, landed() {}, at() {}, far: () => null };
+const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, put: () => false, landed() {}, at() {}, far: () => null, holds: () => false };
 /** The hook's one answer for the component's life: it keeps the door, never a render. */
 const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
   settle: () => door.current.settle(),
@@ -131,6 +134,7 @@ const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
   landed: () => door.current.landed(),
   at: (el, again) => door.current.at(el, again),
   far: () => door.current.far(),
+  holds: () => door.current.holds(),
 });
 const now = (): number => performance.now();
 
@@ -157,6 +161,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
     /** The box's size when the place was read. */
     let w = box.clientWidth;
     let h = box.clientHeight;
+    /** Where the box's top stood on the screen then: a strip or a banner that comes or goes over it moves no line he sees. */
+    let edge = box.getBoundingClientRect().top;
     /** A write made in the ResizeObserver phase, watched for a few frames. */
     let chase: { before: number; wrote: number; frames: number; raf: number } | null = null;
     /** Where a hold of this commit left the box (`held`), until this commit settles: no move of the reader. */
@@ -180,6 +186,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       if (jump && pressed && !pressed.isConnected) pressed = jump.again();
       w = box.clientWidth;
       h = box.clientHeight;
+      edge = box.getBoundingClientRect().top;
       place = h > 0 ? readerPlaceIn(box, pressed, sends) : null;
     };
     /**
@@ -208,6 +215,12 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       const full = box.scrollHeight;
       return top < p.scrollTop && full < p.scrollHeight && top >= full - box.clientHeight - 1;
     };
+    /** `placeShift` as he sees it: with how far the box itself went on the screen. As useLineAnchor: what comes in over a chat at its very top pushes it down. */
+    const offPlace = (p: ReaderPlace) => {
+      const shift = placeShift(box, p), down = box.getBoundingClientRect().top - edge;
+      if (shift && (down < 0 || box.scrollTop > 0)) shift.by += down;
+      return shift;
+    };
     const watchWrite = (before: number, wrote: number) => {
       stopChase();
       const tick = () => {
@@ -225,8 +238,9 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
     };
     /**
      * Put the place back where it stood. Else, with nothing changed, why not: 'none' no place is
-     * held or the reader is not reading; 'theirs' not this hold's to put back: the box changed size
-     * (line-anchor.ts keeps its top line), another writer moved it since the place was read (a
+     * held or the reader is not reading; 'theirs' not this hold's to put back: the box changed width
+     * (line-anchor.ts keeps its top line; a box only taller or shorter, a field that grew or a strip over it, is this hold's:
+     * a row over the middle that grew in the same frame moved his line by all of it, 2026-12-29, 259 px), another writer moved it since the place was read (a
      * jump, a window step; `theirs`: where a hold of this commit left it, which is no move), or it
      * is scrolling (the reader's own scroll, a smooth jump: a write would stop it half way);
      * 'gone' nothing of the place is drawn any more.
@@ -238,18 +252,20 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       if (chase && box.scrollTop === chase.before) box.scrollTop = chase.wrote;
       const top = box.scrollTop;
       const kept = top === p.scrollTop || clampedSince(p, top) || top === theirs;
-      const resized = box.clientWidth !== w || box.clientHeight !== h;
+      const wider = box.clientWidth !== w, resized = wider || box.clientHeight !== h;
       // In a commit: what the box's own observer will see (`resize`) is that observer's to judge.
-      if (resized && why === 'commit' && clampedSince(p, top)) live.current.onClamped?.(top);
-      if (resized || !kept || now() - scrolledAt < SCROLL_QUIET_MS) return 'theirs';
+      const clamped = resized && why === 'commit' && clampedSince(p, top);
+      if (clamped) live.current.onClamped?.(top);
+      // A divider in his hand takes the box and its lines along (line-anchor.ts pushedDown).
+      if (wider || clamped || (resized && pointerHeld()) || !kept || now() - scrolledAt < SCROLL_QUIET_MS) return 'theirs';
       // Rows WebKit's layer release has out for this frame keep the height they went out with:
       // what this commit drew into them would take its room a frame later. They come back first.
       // (A row that changes size by itself tells the observer again when it is back.)
       if (why === 'commit' && layerReleaseOut(box)) endLayerRelease(box);
-      const shift = placeShift(box, p);
+      const shift = offPlace(p);
       if (!shift) return 'gone';
       if (Math.abs(shift.by) < 0.5) {
-        if (top !== p.scrollTop) adopt();
+        if (resized || top !== p.scrollTop) adopt();
         else { keepFrom(box, p, shift.mark, shift.el); p.scrollHeight = box.scrollHeight; }
         return 'put';
       }
@@ -433,10 +449,11 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
         seekTarget();
       },
       far: () => {
-        if (!place || !live.current.reading() || box.clientWidth !== w || box.clientHeight !== h) return null;
-        // Where the box stood when the tops were read is taken out: a write not yet told of is what is asked about.
-        return placeShift(box, place)?.by ?? null;
+        if (!place || !live.current.reading() || box.clientWidth !== w) return null;
+        // A write not yet told of is what is asked about.
+        return offPlace(place)?.by ?? null;
       },
+      holds: () => !!place && live.current.reading() && box.clientWidth === w && box.scrollTop === place.scrollTop && !pointerHeld() && now() - scrolledAt >= SCROLL_QUIET_MS,
     };
     adopt();
     // Shown again: what the box shows now is the place (nothing was read while it was away).

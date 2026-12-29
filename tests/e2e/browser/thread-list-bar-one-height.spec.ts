@@ -476,6 +476,9 @@ for (const l of LAYOUTS) {
     await frames(page, 6)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await expect(clear).toHaveCount(0)
+    // The greyed card's own words may come over the line at the middle, which stands (useScrollAnchor.ts): the list went down by their height.
+    await page.evaluate((rail) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = 0 }, RAIL)
+    await frames(page, 6)
     const after = await walk(page, !!l.phone)
     holds(l, at, after, 'a card greyed')
     check([...new Set(Object.values(after.heights))], `${l.name}: a card greys and the row and the first card stay`).toEqual([...new Set(Object.values(before.heights))])

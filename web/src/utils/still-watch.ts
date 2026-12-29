@@ -14,6 +14,7 @@
  * Costs next to nothing while nothing changes: it reads the page only for a few frames after a row changed size,
  * the box scrolled or its scroll position was written, and once after it went quiet (the line it measures from).
  */
+import { topLineIn } from '@/components/sessions/line-anchor';
 import { READER_SCROLL_EVENT } from '@/components/sessions/phone-session-layer';
 import { log } from './log';
 import { whenPressServed } from './press-served';
@@ -72,11 +73,16 @@ function listen(): void {
   for (const t of ['wheel', 'touchstart', 'touchmove', 'pointerdown', 'pointerup', 'click', 'keydown']) window.addEventListener(t, his, { capture: true, passive: true });
 }
 
-interface Line { el: Element; top: number; tag: string; words: string; row: Element | null; id: string; box: number; w: number; h: number; scrollTop: number; scrollHeight: number }
+/** Whether he holds a pointer down now: a divider he drags, a scrollbar. */
+export const pointerHeld = (): boolean => { listen(); return down; };
+
+interface Line { el: Element; top: number; tag: string; words: string; row: Element | null; id: string; box: number; w: number; h: number; scrollTop: number; scrollHeight: number; pad: number }
 export interface Moved { max: number; end: number | null; frames: number; gone: number; redrawn: boolean }
 
 const ROW = '[data-message-id], [data-thread-id], [data-turn-fold-index]';
 const idOf = (el: Element | null): string => el?.getAttribute('data-message-id') ?? el?.getAttribute('data-thread-id') ?? el?.getAttribute('data-turn-fold-index') ?? '';
+/** The room at the box's top: what lies over it (a header, a strip) sets it, and every row stands under it. */
+const padOf = (box: Element): number => Math.round(parseFloat(getComputedStyle(box).paddingTop) || 0);
 const nameOf = (el: Element): string => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') ?? '').split(' ').slice(0, 2).join('.')}`;
 
 /** What the frames painted say of a line that stood at `from` (null: not drawn in that frame). Pure. */
@@ -140,10 +146,13 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: S
     seenTop = box.scrollTop;
     if (stopped || !box.isConnected || box.clientHeight === 0 || follows?.()) return;
     const r = box.getBoundingClientRect();
-    const el = document.elementFromPoint(r.left + r.width * 0.4, r.top + r.height * 0.45);
-    if (!el || el === box || !box.contains(el) || getComputedStyle(el).position === 'sticky') return;
+    const y = r.top + r.height * 0.45, hit = document.elementFromPoint(r.left + r.width * 0.4, y);
+    if (!hit || hit === box || !box.contains(hit) || getComputedStyle(hit).position === 'sticky') return;
+    // Between two lines the point is on what holds them, whose top stands far above it: what came or went between that top and
+    // the point read as a move of his line (2026-12-29: 259 px of a card's boxes that left). The first line under the point.
+    const at = topLineIn(hit, y, r.bottom)?.node, el = (at instanceof Element ? at : at?.parentElement) ?? hit;
     const row = el.closest(ROW);
-    line = { el, top: el.getBoundingClientRect().top, tag: el.tagName, words: (el.textContent ?? '').slice(0, 200), row, id: idOf(row), box: r.top, w: box.clientWidth, h: box.clientHeight, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight };
+    line = { el, top: el.getBoundingClientRect().top, tag: el.tagName, words: (el.textContent ?? '').slice(0, 200), row, id: idOf(row), box: r.top, w: box.clientWidth, h: box.clientHeight, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, pad: padOf(box) };
     parts = partsOf(row);
     sync();
   };
@@ -174,7 +183,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far }: S
         saidAt = performance.now();
         log.warn('still', `${name} moved by itself`, {
           of, by: m.max, end: m.end, frames: m.frames, gone: m.gone, redrawn: m.redrawn, idleMs: Math.round(idle), at: l.id, line: nameOf(l.el),
-          top: Math.round(l.top - l.box), boxBy: Math.round(box.getBoundingClientRect().top - l.box), scroll: [Math.round(l.scrollTop), Math.round(box.scrollTop)], height: [l.scrollHeight, box.scrollHeight],
+          top: Math.round(l.top - l.box), pad: [l.pad, padOf(box)], boxBy: Math.round(box.getBoundingClientRect().top - l.box), scroll: [Math.round(l.scrollTop), Math.round(box.scrollTop)], height: [l.scrollHeight, box.scrollHeight],
           rows: changed.slice(0, 8), inside: inside(), writes: writes.slice(0, 6), unsaid,
         });
         unsaid = 0;

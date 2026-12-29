@@ -104,6 +104,8 @@ export interface UseLineAnchorArgs {
    *  put its row back (useReadingPlace `resized`); a line read off that landing is not
    *  the reader's, so none is put back. */
   onResized?: () => boolean;
+  /** The reader anchor puts back a box that only got taller or shorter (reader-anchor.ts `holds`). */
+  readerHolds?: () => boolean;
 }
 
 export interface LineAnchorDoor {
@@ -158,7 +160,9 @@ export function toldAsHeld(door: Pick<LineAnchorDoor, 'held'>, el: HTMLElement, 
   if (by !== 0) door.held(by);
 }
 
-export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized }: UseLineAnchorArgs): LineAnchorDoor {
+export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized, readerHolds }: UseLineAnchorArgs): LineAnchorDoor {
+  const holds = useRef(readerHolds);
+  holds.current = readerHolds;
   const door = useRef<LineAnchorDoor['held']>(() => {});
   const settledDoor = useRef<LineAnchorDoor['settled']>((run) => run());
   const clampedDoor = useRef<LineAnchorDoor['clampedTo']>(() => {});
@@ -391,6 +395,9 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
       // of a layout before this one, the rows grown since (`clampedTo`).
       const clamped = top < topAtRead && (top >= el.scrollHeight - el.clientHeight - 1 || Math.abs(top - clampTop) <= 1);
       clampTop = NaN;
+      // Only taller or shorter, and the reader anchor has the line at the middle: it alone puts that back. The line at the top edge
+      // put back after it undid it when a row between the two grew in that frame (2026-12-29, 259 px).
+      if (!widthChanged && !settling && !clamped && !held && holds.current?.()) { stopChase(); readSoon(); return; }
       // Following: before the change, or since by a path that set it with no scroll (a
       // wheel down at the end, End), unless that is the clamp's echo.
       // A held line goes first: only the reader's input or a new row lets go of it.
