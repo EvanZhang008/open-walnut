@@ -64,7 +64,7 @@ async function open(page: Page, width: number): Promise<void> {
   await framesDrawn(page, 8)
 }
 /** A decision in its Request, by words in it. */
-const decision = (item: Locator, words: string) => item.locator('[data-kind="decision"]').filter({ hasText: words })
+const decision = (item: Locator, words: string) => item.locator('[data-decision-box]').filter({ hasText: words })
 /** What he is done with stands behind the Request's own line of it: he opens each such line. */
 async function openHandled(item: Locator): Promise<void> {
   const shut = item.locator('[data-testid="org-request-read"]:not([aria-expanded="true"])')
@@ -92,6 +92,9 @@ for (const width of WIDTHS) {
     const ack = shed.getByRole('button', { name: 'Acknowledge', exact: true })
     await expect(ack).toHaveCount(1)
     await shot(page, at(page, 'org-threads').first(), `answers-newest-${width}`)
+    // The key is in view first, so the press scrolls nothing.
+    await ack.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 8)
     const stood = (await shed.boundingBox())!
     await ack.click()
     await expect(shed).toHaveClass(/is-greyed/)
@@ -136,7 +139,8 @@ for (const width of WIDTHS) {
     await page.keyboard.press('Enter')
     // His words are said once: on the decision he answered, which stands greyed where it was while he looks.
     const first = decision(order, 'Which shop for the soil?'), asks = decision(order, 'Does the order go today?')
-    await expect(first).toHaveAttribute('data-grey', '')
+    await expect(first).toHaveAttribute('data-kind', 'decided')
+    await expect(first).toHaveAttribute('data-ack-stay-box', '')
     await expect(first).toContainText(typed)
     await nodeSays(request, look!.lead, ORDER[width], { reply: said, state: 'answered' })
     const answer = order.getByTestId('org-request-response').filter({ hasText: said })
@@ -181,7 +185,7 @@ for (const width of WIDTHS) {
     await expect(order.getByText(said)).toHaveCount(1)
     await expect(answer.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(1)
     expect(Math.abs((await answer.boundingBox())!.height - tall), 'as tall as it was').toBeLessThan(2)
-    await expect(asks).not.toHaveAttribute('data-grey', '')
+    await expect(asks).toHaveAttribute('data-kind', 'decision')
     await expect(order).not.toHaveClass(/is-greyed|is-line/)
     expect((await stored(request, ORDER[width])).state, 'the server has the decision open').toBe('needs')
     await framesDrawn(page, 8)
