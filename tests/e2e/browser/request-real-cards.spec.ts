@@ -4,7 +4,7 @@
  *  1. What the agent wrote by itself, whose stored reply has no id, says "Needs you" and has an Acknowledge that reads it
  *     and nothing beside it; read, it folds as any other.
  *  2. A Request with nothing left but the decision asked in it is folded; the decision's own box says it needs him.
- *  3. What he chose is said by the line the message folds to.
+ *  3. What he chose is said at the end of the line that what he is through with folds to.
  *  4. A question later in one Request says "No reply yet" until it is answered there, whatever is answered in another.
  *  5. The answer to what he asks in a Request stands in that Request, one card of it, before a reload and after.
  *
@@ -97,11 +97,19 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width}, ${view}: c
     await expect(pick.locator('.org-thread-head')).toContainText('Needs you')
   }
 
-  // 3: his choice, at the end of its question's own line, over the reply he has not read.
-  const chose = await show(CHOSE, '3-choice')
-  await expect(chose.locator('[data-testid="org-request-read"].is-answered')).toContainText('Chose On Monday')
-  // The times at the line's end are read across, never a column of words beside a long name.
-  expect((await chose.getByTestId('org-request-read').first().locator('.org-request-when').boundingBox())!.height, 'the times on two lines at most').toBeLessThan(40)
+  // 3: his choice, at the end of the line of all he is through with there, over the reply he has not read.
+  const chose = await show(CHOSE, '3-choice'), through = chose.getByTestId('org-request-read').first()
+  await expect(through).toContainText('Acknowledged')
+  await expect(through).toContainText('Chose On Monday')
+  // Both are read across on one line, never one under the other.
+  const middles = await through.evaluate((el) => ['Acknowledged', 'Chose On Monday'].map((words) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange()
+    while (walk.nextNode()) if (walk.currentNode.textContent!.includes(words)) { range.selectNodeContents(walk.currentNode); const r = range.getBoundingClientRect(); return { at: r.top + r.height / 2, high: r.height } }
+    return null
+  }))
+  expect(middles.every(Boolean), JSON.stringify(middles)).toBe(true)
+  expect(Math.abs(middles[0]!.at - middles[1]!.at), 'on one line').toBeLessThan(6)
+  for (const m of middles) expect(m!.high, 'each in one row').toBeLessThan(30)
   await expect(message(chose, 'It is dug.')).toContainText('Needs you')
 
   // 4: nobody answered his second question.
