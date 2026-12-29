@@ -189,7 +189,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
 
   /** What the Request says, line by line, as he reads it. */
   const both = async (when: string) => {
-    if ((await box(1).getAttribute('data-folded')) === null) for (const words of [FAR, AGAIN]) await expect(box(1), when).toContainText(words)
+    for (const words of [FAR, AGAIN]) await expect(box(1), when).toContainText(words)
     await beside(box(1), [FAR, AGAIN], when)
     await expect(box(1), when).not.toContainText('Acknowledged')
     expect(await waiting(), when).toEqual([FAR, AGAIN])
@@ -208,15 +208,10 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
     await shot(page, card(), `${when}-${s.w}`)
     if (!when.endsWith('loaded')) pane = await openPane(page, s, lead)
   }
-  // Loaded anew it is a line that says it waits; opened, both his sentences stand in it.
-  await expect(box(1)).toHaveAttribute('data-folded')
-  await box(1).scrollIntoViewIfNeeded()
-  await shot(page, card(), `7-loaded-line-${s.w}`)
-  await box(1).locator('.org-request-title').click()
+  // Loaded anew it still stands whole: the last he said in it waits.
   await expect(box(1)).not.toHaveAttribute('data-folded')
-  await both('opened')
   await box(1).scrollIntoViewIfNeeded()
-  await shot(page, card(), `7-loaded-opened-${s.w}`)
+  await shot(page, card(), `7-loaded-whole-${s.w}`)
   const SIZE = 'The far bed is four feet wide and nine long.'
   await agentLine(request, lead.sid, `${SIZE}\n\n<walnut-card thread="${id}" state="answered" continues="#${far} #${again}"/>`)
   await expect(box(1)).toContainText(SIZE, { timeout: 60_000 })
