@@ -1,10 +1,10 @@
 /**
  * What he pressed in the Time view is his to take back and to clear, and nothing he looks at moves (2026-12-25):
- * the Undo of one Acknowledge takes back that one alone, on the page and on the server, in the List too, where the press before it has the keys then; a Clear all
- * is never lost, however soon he presses it, and its key stays while anything is greyed; List and back orders anew;
+ * the Undo of one Acknowledge takes back that one alone, on the page and on the server, in the List too, where the press before it has the keys then; a Hide all
+ * is never lost, however soon he presses it, nor what it hid if the server refuses, and its key stays while anything is greyed; List and back orders anew;
  * what an answer adds to an item grows away from the one he is on. At the widths of daily use, made-up threads only.
  */
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
@@ -119,19 +119,30 @@ for (const width of WIDTHS) {
 }
 
 for (const width of WIDTHS) {
-  test(`${width}: Hide all pressed the moment its key is there, his Acknowledge still on its way: it clears once that is answered`, async ({ page }) => {
+  test(`${width}: Hide all pressed the moment its key is there, his Acknowledge still on its way: it is a line at once, whole again if that is refused`, async ({ page, request }) => {
+    const id = ID(KIND.clear, width)
     await open(page, width)
-    const butt = ofThread(page, ID(KIND.clear, width))
+    const butt = ofThread(page, id)
     await butt.scrollIntoViewIfNeeded()
-    let answer = () => {}
-    const held = new Promise<void>((r) => { answer = r })
-    await page.route(`**/threads/${ID(KIND.clear, width)}*`, async (route) => { if (route.request().method() === 'PATCH') await held; await route.continue() })
-    await button(butt, 'Acknowledge').click()
-    await butt.getByTestId('thread-ack-stay-clear').click()
-    await framesDrawn(page, 10)
-    await expect(butt, 'greyed till the server has it').toHaveClass(/is-greyed/)
-    answer()
-    await expect(butt, 'then it is the one line it is once cleared').toHaveClass(/is-line/)
+    for (const refused of [true, false]) {
+      let answer = () => {}
+      const held = new Promise<void>((r) => { answer = r })
+      const hold = async (route: Route) => { if (route.request().method() !== 'PATCH') return route.fallback(); await held; return refused ? route.fulfill({ status: 500, json: { error: 'not now' } }) : route.continue() }
+      await page.route(`**/threads/${id}*`, hold)
+      await button(butt, 'Acknowledge').click()
+      await butt.getByTestId('thread-ack-stay-clear').click()
+      await expect(butt, 'hidden at his press').toHaveClass(/is-line/)
+      answer()
+      if (refused) {
+        await expect(butt, 'the server did not take it: it is his to read, as it stood').not.toHaveClass(/is-line/, { timeout: 30_000 })
+        await expect(button(butt, 'Acknowledge')).toBeVisible()
+      } else {
+        await expect.poll(() => read(request, id), { timeout: 30_000 }).toEqual([true])
+        await framesDrawn(page, 20)
+        await expect(butt, 'and it stays the line').toHaveClass(/is-line/)
+      }
+      await page.unroute(`**/threads/${id}*`, hold)
+    }
     await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
   })
 
@@ -159,11 +170,14 @@ for (const width of WIDTHS) {
     await shot(page, at(page, 'org-threads').first(), `pick-${width}-news`)
     await expect(clear, 'as long as it is grey').toBeVisible()
     expect(moved, 'the one he pressed on stays where it is').toBeLessThan(1.5)
-    const decided = page.locator(`[data-testid="thread-time-item"][data-group="${await asks.getAttribute('data-group')}"]`)
-    await clear.click()
-    await expect(decided.and(page.locator(':not(.is-line)')), 'one line, or gone').toHaveCount(0)
-    await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+    // The decision and what came after it are one Request, so one item: the decision is the line in it, and what he has not read stands.
     const news = order.filter({ hasText: said })
+    expect(await news.getAttribute('data-group')).toBe(await asks.getAttribute('data-group'))
+    await clear.click()
+    await expect(news.getByTestId('org-answer-option')).toHaveCount(0)
+    await expect(news.getByTestId('org-request-read')).toContainText('Chose On Monday')
+    await expect(news).not.toHaveClass(/is-line/)
+    await expect(page.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
     await expect(news.getByTestId('thread-time-unread')).toBeVisible()
     await expect(button(news, 'Acknowledge').first()).toBeVisible()
   })
