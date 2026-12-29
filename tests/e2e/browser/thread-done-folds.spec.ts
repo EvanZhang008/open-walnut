@@ -147,14 +147,12 @@ for (const [run, [w, light]] of RUNS.entries()) {
 
     // To Time and back to the List.
     await expandAll(page, run, light)
-    const left = (await jobs(page, run)).sort()
-    expect(left.length).toBeGreaterThan(2)
+    expect((await jobs(page, run)).length).toBeGreaterThan(2)
     await at(page, 'org-threads-view-time').click()
     await framesDrawn(page, 20)
     await at(page, 'org-threads-view-list').click()
-    await framesDrawn(page, 40)
-    // Open as he left it while request-folds.tsx FOLDS_BY_ITSELF is off.
-    expect((await jobs(page, run)).sort(), 'he left the view and came back').toEqual(left)
+    // Drawn anew, not under his eyes: request-folds.tsx FOLDS_BY_ITSELF holds off only what folds on the page he has open.
+    await expect.poll(() => jobs(page, run), { message: 'he left the view and came back' }).toEqual(['5'])
 
     // 4. A reload.
     await expandAll(page, run, light)

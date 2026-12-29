@@ -177,12 +177,15 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await shot(page, `${w}-${view}-${as}`)
     if (waits) await openWaiting(pane, [])
   }
-  /** The question, its greyed options and his answer `lines` are in one box, with no press; each of his lines stands on the page once. */
+  /** The question and its greyed options are one line of the box (2026-12-29: replied to or not); his answer `lines` stands with no press while it waits (`yet`), each of his lines on the page once. */
   const together = async (c: Card, lines: string[], as: string, yet: boolean) => {
-    // Once the agent replied, what he answered is a line with his answer at its end: one press opens it.
     const line = cards(c).locator('[data-testid="org-request-read"].is-answered [aria-expanded="false"], [data-testid="org-request-read"].is-answered[aria-expanded="false"]')
     if (yet) await shows(c)
-    else { await expect.soft(line, `${as} ${c}: one line`).toHaveCount(1); if (await line.count()) await line.first().click(); await framesDrawn(page, 20) }
+    await expect.soft(line, `${as} ${c}: one line`).toHaveCount(1)
+    await shot(page, `${w}-${view}-${as}-${c}-line`)
+    if (yet) expect.soft([await readable(cards(c).first(), lines), await readable(cards(c).first(), ['On Monday', 'On Friday'])], `${as} ${c}: his answer, and no options`).toEqual([lines.length, 0])
+    if (await line.count()) await line.first().click()
+    await framesDrawn(page, 20)
     const box = cards(c).getByTestId('org-thread-entry').filter({ hasText: ASK })
     await expect.soft(box, `${as} ${c}: one box has the question`).toHaveCount(1)
     if (await box.count() !== 1) return
