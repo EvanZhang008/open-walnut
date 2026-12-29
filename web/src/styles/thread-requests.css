@@ -108,6 +108,12 @@
 .org-request-decision { margin: 0 var(--request-edge, 0px); padding: 0; list-style: none; }
 :is(.org-thread, .thread-time-item) .org-request-decision > .org-thread-box.org-thread-box.is-decision { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 
+/* As wide as its last row, whose ends reach the Request's edges, so the grey of one he answered is one width; and clear of the Request's
+   own last row, which comes up over what stands above it: it cut the keys of that row in half (2026-12-29). */
+.org-thread.is-keys-below:not(.thread-light) .org-request-decision { margin-inline: 0; }
+.org-thread.is-keys-below:not(.thread-light) .org-request-decision > .org-thread-box.org-thread-box.is-decision { padding-inline: var(--request-edge, 0px); }
+.org-thread.is-keys-below:not(.thread-light) .org-thread-box.is-request > .org-request-decision + .org-thread-box-last { margin-bottom: calc(0px - var(--foot-under)); }
+
 /* --- done with: one line where it stands. A Request: its name, its status, a chevron. Messages: three dots and how many. */
 .org-thread.is-keys-below .org-thread-box.is-request.is-line { padding: 0; border-color: transparent; background: transparent; }
 .is-line > .org-request-title { position: static; padding: 0; background: transparent; }
