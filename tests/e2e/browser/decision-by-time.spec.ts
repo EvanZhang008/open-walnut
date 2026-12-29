@@ -125,5 +125,6 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
     expect(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))), `${step}: by time`).toEqual(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))).sort((a, b) => a - b))
   }
   expect(over.flat().filter((px) => px > 4), 'no empty room under a name').toEqual([])
-  expect(drift, 'nothing he looks at moves').toEqual([0, 0])
+  // The first sentence of a decision goes from the card's line into its words as a reply comes: the same room to a pixel.
+  expect(drift.filter((px) => Math.abs(px) > 1), 'nothing he looks at moves').toEqual([])
 })

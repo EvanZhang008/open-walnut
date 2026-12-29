@@ -117,6 +117,8 @@
 
 /* --- under his words in its Request: a part of that one card, no box in it */
 .thread-light .org-request-decision:not([data-follows]) > .org-thread-box.is-decision > .org-thread-decision-words:first-child { margin-top: 8px; }
+/* Its words with the question in them have the room under them its question alone has: it is said as either, and a reply under it changes which. */
+.thread-light .org-request-decision > .org-thread-box.is-decision > .org-thread-decision-words:has(+ .org-thread-box-choices) { margin-bottom: 6px; }
 .thread-light .org-request-decision[data-follows] { padding-top: 10px; border-top: 1px solid var(--border); }
 .thread-light.thread-light .org-request-decision > .org-thread-box.is-decision { gap: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 /* One with no Request is a part of the card as a Request is: no box of its own, its words under the card's name. */

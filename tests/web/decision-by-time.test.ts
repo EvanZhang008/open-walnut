@@ -73,6 +73,7 @@ const { letterThreadId, openLetterThread } = await import('../../src/core/org/le
 const { letterHisWords, letterOutcome } = await import('../../src/core/human-inbox/letter-threads.js')
 const { prepareThreadCapture } = await import('../../src/core/org/thread-capture.js')
 const { status5Of } = await import('../../src/core/org/thread-status5.js')
+const { messageStatus, statusItemsOf } = await import('../../src/core/org/thread-status5.js')
 const { newestWords } = await import('../../src/core/org/thread-one-wording')
 const { _forgetNumberMarks } = await import('../../src/core/org/thread-numbers.js')
 const { _resetThreadsBackendForTesting } = await import('../../src/core/org/threads-backend.js')
@@ -160,6 +161,34 @@ Object.assign(OPENS, {
     await remade((t) => ({ ...t, messages: t.messages.map((m: any) => ({ ...m, replies: (m.replies ?? []).filter((r: any) => !isAsk(r)) })) }))
   },
 })
+/** What else the first post keeps, as the store files it: a question that is over, an update to read, a word on the way, an answer he acknowledged. */
+const KEPT: Record<string, (min: number) => object> = {
+  ended: (min) => ({ kind: 'ask', from: 'ask', text: `The hedge is high, w${min}.`, ask: `Trim the hedge, w${min}?`, askId: `ask-hedge-${min}`, options: ['Trim it', 'Leave it'], choices: [{ id: 'o1', label: 'Trim it' }, { id: 'o2', label: 'Leave it' }], acted: { at: at(min + 0.5), how: 'done' } }),
+  unread: (min) => ({ kind: 'update', from: 'summary', text: `The gate has a new lock, w${min}.` }),
+  told: (min) => ({ kind: 'update', from: 'summary', text: `On my way to the shed, w${min}.`, told: true, said: true }),
+  read: (min) => ({ kind: 'answer', from: 'answer', text: `The well is clean, w${min}.`, acted: { at: at(min + 0.5), how: 'ack' } }),
+}
+/** Up to three of those in every mix, all before the decision (minutes 4 to 6), all after it (12 to 14), or on both sides. */
+const MIXES = (() => {
+  const kinds = Object.keys(KEPT), of = (k: number): string[][] => (k === 0 ? [[]] : of(k - 1).flatMap((xs) => kinds.slice(xs.length ? kinds.indexOf(xs.at(-1)!) + 1 : 0).map((x) => [...xs, x])))
+  return [1, 2, 3].flatMap(of).flatMap((xs) => [xs.map((x, i) => [x, 4 + i] as const), xs.map((x, i) => [x, 12 + i] as const), ...(xs.length > 1 ? [xs.map((x, i) => [x, i % 2 ? 12 + i : 4 + i] as const)] : [])])
+})()
+const opened = async (min: number, more: object) => { go(min); id = (await store.openNodeThread(NODE, { title: 'The old bench', from: 'node', ...more } as never, by())).id }
+const POSTS: Record<string, () => Promise<void>> = {
+  'opened with a question that is over': async () => { await opened(2, { text: 'Paint the fence, w2?', ...needs(2, { ask: 'Paint the fence, w2?', reply: 'Paint the fence, w2?' }) }); await asks(10, { decision: 'new', separate_reason: 'another matter' }) },
+  'opened with a text': async () => { await opened(1, { text: 'I walked the garden, w1.', state: 'answered' }); await asks(10) },
+  'opened with the decision': async () => opened(10, { text: 'It stands in the way of the path, w10.', ...needs(10) }),
+}
+const MIXED: string[] = []
+for (const [post, open] of Object.entries(POSTS)) for (const mix of MIXES) {
+  if (post === 'opened with the decision' && mix.some(([, min]) => min < 10)) continue
+  const name = `${post}, beside ${mix.map(([k, min]) => `${k} w${min}`).join(', ')}`
+  MIXED.push(name)
+  OPENS[name] = async () => {
+    await open()
+    await remade((t) => ({ ...t, opener: { ...t.opener, replies: [...(t.opener.replies ?? []), ...mix.map(([k, min]) => ({ name: `Z${min}`, at: at(min), filedAt: at(min), placed: true, id: `rp-${min}`, by: by(), ...KEPT[k]!(min) }))].sort((x: any, y: any) => x.at.localeCompare(y.at)) } }))
+  }
+}
 /** What came of it, at minute 20. */
 const THEN: Record<string, (opens: string) => Promise<void>> = {
   'it waits': async () => {},
@@ -199,35 +228,48 @@ async function draw(t: Row, anew = true): Promise<void> {
 /** Every line he can open, opened: what is folded stands in its place too. */
 async function openAll(): Promise<void> {
   for (let i = 0; i < 12; i++) {
-    const shut = [...host.querySelectorAll('[data-testid="org-thread-boxes"] [aria-expanded="false"]')].filter((k) => !/Snooze|More for|menu/i.test(`${k.getAttribute('aria-label')} ${k.getAttribute('aria-haspopup')}`))
+    const shut = [...host.querySelectorAll('[data-testid="org-thread-boxes"] [aria-expanded="false"], [data-testid="org-thread-handled"][aria-expanded="false"], [data-testid="org-thread-handled-list"] [aria-expanded="false"]')].filter((k) => k.getAttribute('data-testid') !== 'org-request-more' && !/Snooze|More for|menu/i.test(`${k.getAttribute('aria-label')} ${k.getAttribute('aria-haspopup')}`))
     if (!shut.length) return
     await act(async () => { shut[0]!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   }
 }
 const minutes = (s: string) => [...s.matchAll(/\bw(\d+)/g)].map((m) => Number(m[1]))
 /** The card's boxes in order: the Request each is, and the minute of every thing said in it, as it stands. */
-const stands = () => [...host.querySelectorAll('[data-testid="org-thread-boxes"] > ol > li')].map((li) => {
+const stands = (of = '[data-testid="org-thread-boxes"] > ol:not([data-testid="org-thread-handled-list"]) > li') => [...host.querySelectorAll(of)].map((li) => {
   // The name of an open line says again what stands under it. What he typed in a question's own field stands in that field till the card is drawn anew: it is that question's.
   const own = li.cloneNode(true) as Element
   for (const key of [...own.querySelectorAll('[data-testid="org-request-read"][aria-expanded="true"], [data-testid="org-thread-decision-answer"]')]) key.remove()
-  return { request: li.getAttribute('data-request'), said: minutes(own.textContent ?? '').filter((m, i, all) => m !== all[i - 1]), text: own.textContent ?? '' }
+  const said = (e: Element) => minutes(e.textContent ?? '').filter((m, i, all) => m !== all[i - 1]), all = said(own), text = own.textContent ?? ''
+  // What he handled on both sides of a decision is one line, over it (RequestCard.tsx handledRuns): opened, what is in it is by time, and so is the rest.
+  const lines = [...own.querySelectorAll('.org-request-fold')].map((e) => { const its = said(e); e.remove(); return its })
+  return { request: li.getAttribute('data-request'), said: all, rows: [said(own), ...lines], text }
 })
 /** What breaks the rule on the card as it is drawn; none: []. `times`: every line on it is open, so each says when; `waits`: a decision waits on it. */
 function breaks(times: boolean, waits = false): string[] {
   const out: string[] = [], boxes = stands(), now = Date.now()
   const options = [...host.querySelectorAll('[data-testid="org-answer-option"]')]
   for (const o of options) if (!o.closest('[data-request]')) { out.push('the decision is in no Request'); break }
-  for (const b of boxes) {
+  for (const b of [...boxes, ...stands('[data-testid="org-thread-handled-list"] > li')]) {
     if (!b.request) out.push(`a box in no Request: ${b.said}`)
-    if (b.said.some((m, i) => i > 0 && m < b.said[i - 1]!)) out.push(`out of order in a Request: ${b.said}`)
+    if (b.rows.some((row) => row.some((m, i) => i > 0 && m < row[i - 1]!))) out.push(`out of order in a Request: ${b.said}`)
     if (times) for (const m of new Set(b.said)) if (!b.text.includes(clock(at(m), now))) out.push(`no time for w${m}`)
   }
   const all = boxes.map((b) => b.text).join('\n')
   for (const q of ['Which bench goes, w10?', 'Which gate goes, w20?']) if (all.split(q).length > 2) out.push(`said ${all.split(q).length - 1} times: ${q}`)
   if (waits && !host.querySelector('[data-request] [data-kind="decision"] :is(textarea, [data-testid="org-answer-option"])')) out.push('the decision has no field')
   const first = boxes.filter((b) => b.said.length).map((b) => Math.min(...b.said))
-  if (first.some((m, i) => i > 0 && m < first[i - 1]!)) out.push(`the Requests out of order: ${boxes.map((b) => `[${b.said}]`).join(' ')}`)
+  if (times && first.some((m, i) => i > 0 && m < first[i - 1]!)) out.push(`the Requests out of order: ${boxes.map((b) => `[${b.said}]`).join(' ')}`)
   return out
+}
+
+/** What the store keeps on the card that the page does not show. `open`: each line on it is; else only what is his to read, which stands with its key. */
+function lost(t: Row, opened: boolean): string[] {
+  const kept = statusItemsOf(t as never).map((x) => ({ x, r: (x as { reply?: { r: { text: string; ask?: string; kind: string } } }).reply?.r })).filter((k) => !!k.r)
+  const flat = (x: string) => x.replace(/\s+/g, ''), shown = flat([...host.querySelectorAll('[data-testid="org-thread-title"], [data-testid="org-thread-tldr"], [data-testid="org-thread-boxes"], [data-testid="org-thread-handled-list"]')].map((e) => e.textContent ?? '').join('\n'))
+  const mine = kept.filter(({ x }) => opened || messageStatus(x.item, Date.now()) === 'read').map(({ r }) => (r!.kind === 'ask' ? r!.ask ?? r!.text : r!.text.replace(/^You answered: /, '')))
+  const keyed = opened ? '' : flat([...host.querySelectorAll('[data-testid="org-request-response"][data-each="read"]')].map((e) => e.textContent ?? '').join('\n'))
+  if (!opened) for (const w of new Set(mine)) if (shown.includes(flat(w)) && !keyed.includes(flat(w))) return [`his to read, with no key: ${w}`]
+  return [...new Set(mine)].filter((w) => w.split(/(?<=[.?]) /).some((x) => !shown.includes(flat(x)))).map((w) => `${opened ? 'nowhere on the card' : 'his to read, and not in sight'}: ${w}`)
 }
 
 beforeAll(() => { setReadsNothingRead(() => true); setAnswerBeforeAsk(true); setChoiceReads(true); vi.useFakeTimers({ toFake: ['Date'] }) })
@@ -264,20 +306,54 @@ async function watched(opens: string, then: string, after: string): Promise<void
   await draw(await read(), false)
 }
 
-const SHAPES = Object.keys(OPENS).flatMap((opens) => Object.keys(THEN).filter((then) => !(opens === 'a letter' && then === 'a newer question took its place')).flatMap((then) => Object.keys(AFTER).map((after) => [opens, then, after] as const))).filter((x) => !process.env.BYTIME_ONLY || x.join('; ').includes(process.env.BYTIME_ONLY))
-// Every second shape once, each in one of the four ways in turn: all of them in all four ways (BYTIME=1) is three minutes of work.
+const SHAPES = Object.keys(OPENS).flatMap((opens) => Object.keys(THEN).filter((then) => !(opens === 'a letter' && then === 'a newer question took its place')).flatMap((then) => Object.keys(AFTER).filter((after) => !MIXED.includes(opens) || after === 'nothing' || after === 'his new words').map((after) => [opens, then, after] as const))).filter((x) => !process.env.BYTIME_ONLY || x.join('; ').includes(process.env.BYTIME_ONLY))
+// A part of the shapes once, each in one of the four ways in turn. BYTIME=1: all of them, in all four ways, those beside other words under the first post in one way each.
 const WAYS = [['the card', 'loaded'], ['the lighter card', 'kept open'], ['the card', 'kept open'], ['the lighter card', 'loaded']] as const
 for (const [w, [look, open]] of WAYS.entries()) describe(`${look}, ${open}`, () => {
-  it.each(SHAPES.filter((_, i) => !!process.env.BYTIME || i % 2 === Math.floor(i / 8) % 2 && ((i >> 1) + (i >> 3)) % 4 === w))('%s; %s; %s', async (opens, then, after) => {
+  it.each(SHAPES.filter(([opens], i) => (MIXED.includes(opens) ? (!!process.env.BYTIME || i % 11 === 0) && (i + Math.floor(i / 12)) % 4 === w : !!process.env.BYTIME || i % 2 === Math.floor(i / 8) % 2 && ((i >> 1) + (i >> 3)) % 4 === w)))('%s; %s; %s', async (opens, then, after) => {
     if (look === 'the lighter card') flags.threads_light_card = true
     if (open === 'kept open') await watched(opens, then, after)
     else { await OPENS[opens]!(); await THEN[then]!(opens); await AFTER[after]!(); go(60); await draw(await read()) }
     const waits = (then === 'it waits' || then === 'he put it off') && (after === 'nothing' || after === 'a reply'), shut = breaks(false, waits), name = `${look}, ${open}; ${opens}; ${then}; ${after}`
     if (process.env.BYTIME_HTML?.split('|').includes(name)) console.log(`HTML\t${name}\t${host.innerHTML.replace(/\n/g, ' ')}\nJSON\t${JSON.stringify(await read())}`)
+    const t = await read(), gone = lost(t, false)
     const before = stands().map((b) => `${b.request ? '' : 'OUT'}[${b.said}]`).join(' ')
     await openAll()
     if (process.env.BYTIME_HTML?.split('|').includes(name)) console.log(`OPEN\t${name}\t${host.innerHTML.replace(/\n/g, ' ')}`)
-    if (process.env.BYTIME) console.log(`SHAPE\t${look}, ${open}\t${opens}\t${then}\t${after}\t${before}\t${stands().map((b) => `${b.request ? '' : 'OUT'}[${b.said}]`).join(' ')}\t${JSON.stringify([...new Set([...shut, ...breaks(true, waits)])])}`)
-    expect([...new Set([...shut, ...breaks(true, waits)])]).toEqual([])
+    const broken = [...new Set([...shut, ...gone, ...breaks(true, waits), ...lost(t, true)])]
+    if (process.env.BYTIME) console.log(`SHAPE\t${look}, ${open}\t${opens}\t${then}\t${after}\t${before}\t${stands().map((b) => `${b.request ? '' : 'OUT'}[${b.said}]`).join(' ')}\t${JSON.stringify(broken)}`)
+    expect(broken).toEqual([])
+  })
+})
+
+// 2026-12-29, a tester: he answered one of two open decisions, each in a Request of its own; loaded again, the other stood in his answer's Request.
+describe.each(['the card', 'the lighter card'] as const)('%s, two Requests with an open decision each', (look) => {
+  const BENCH = 'Which bench goes, w10?', GATE = 'Which gate goes, w14?'
+  it.each([null, ...[1, 2].flatMap((n) => (['by an option', 'by his words'] as const).flatMap((how) => ['nothing', 'a reply', 'a new Request, answered'].map((after) => [n, how, after] as const)))])('he answered: %s', async (did) => {
+    if (look === 'the lighter card') flags.threads_light_card = true
+    await he(1, 'The path'); await asks(10); await he(12, 'The gate'); await says(13); await asks(14, { ask: GATE, decision: 'new', separate_reason: 'another matter' })
+    // His words about the gate took nothing off the bench.
+    await remade((t) => ({ ...t, messages: t.messages.map(({ took: _t, onQuestion: _q, chose: _c, sameAs: _s, ...m }: any) => ({ ...m, replies: (m.replies ?? []).map(({ acted, ...r }: any) => (r.ask === BENCH ? { ...r, undecided: true, keptOpen: at(12) } : { ...r, ...(acted ? { acted } : {}) })) })) }))
+    const home = (q: string) => [...host.querySelectorAll('[data-request]')].filter((r) => (r.textContent ?? '').includes(q)).map((r) => r.getAttribute('data-n'))
+    if (did) {
+      const kept = (await store.readThreads(NODE)).threads.find((t) => t.id === id)!.messages as Array<{ id: string; replies?: Array<{ name: string; ask?: string; askId?: string }> }>
+      const m = kept.find((x) => x.replies?.some((r) => r.ask === (did[0] === 1 ? BENCH : GATE)))!, ask = m.replies!.find((r) => r.ask === (did[0] === 1 ? BENCH : GATE))!
+      go(20)
+      await (await prepareThreadCapture({ task: { id: NODE, threads_on: true } as never, message: did[1] === 'by an option' ? PICK.label : 'Ask the neighbour first, w20.', inChat: true, threadId: id, key: `qm-${n}-a`, box: { re: m.id, replies: [ask.name] }, press: { ask: ask.askId!, ...(did[1] === 'by an option' ? { pick: PICK.label } : {}) } } as never))!.commit({ told: false } as never)
+      await AFTER[did[2]]!()
+    }
+    go(60)
+    const t = await read()
+    await draw(t)
+    if (process.env.BYTIME) console.log(`TWO\t${look}\t${did}\t${stands().map((b) => `[${b.said}]`).join(' ')}\t${home(BENCH)}\t${home(GATE)}\t${JSON.stringify(t)}`)
+    const open = t.messages.flatMap((m: any) => (m.replies ?? []).filter((r: any) => isAsk(r) && !r.acted).map((r: any) => r.ask as string))
+    const waits = [...host.querySelectorAll('[data-request]')].flatMap((r) => (r.querySelector('[data-testid="org-answer-option"]:not([disabled])') ? [[r.getAttribute('data-n'), [BENCH, GATE].find((q) => (r.textContent ?? '').includes(q))]] : []))
+    const shut = [...breaks(false), ...lost(t, false)]
+    if (process.env.BYTIME) console.log(`HT\t${look}\t${did}\t${host.innerHTML.replace(/\n/g, ' ')}`)
+    await openAll()
+    if (process.env.BYTIME) console.log(`TWO-OPEN\t${look}\t${did}\t${stands().map((b) => `${b.request}[${b.said}]`).join(' ')}\t${home(BENCH)}\t${home(GATE)}`)
+    expect([...new Set([...shut, ...breaks(true), ...lost(t, true)])]).toEqual([])
+    expect(waits).toEqual(open.map((q) => [q === BENCH ? '1' : '2', q]))
+    expect([home(BENCH), home(GATE)]).toEqual([['1'], ['2']])
   })
 })

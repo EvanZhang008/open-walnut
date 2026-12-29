@@ -85,11 +85,15 @@ export const looseHead = (b: { key: string }): RequestHead => ({ id: b.key, n: 0
 /** The run a box stands in before the card says otherwise (drawn-open.ts): its Request's, a decision's box always its own, never by the name of the Request it was asked in, which other boxes stand in; the box of his answer to a decision that question's (decision-answer.ts). `home`: the Request a decision is drawn in, on the lighter card (light-request.ts). */
 export const runOfBox = (heads: ReadonlyMap<string, RequestHead> | null, b: { key: string; kind: string; card?: string; messages: ReadonlyArray<{ id: string }> }, home?: string): string => (b.kind === 'decision' ? home ?? `decision ${b.key}` : b.card ?? headOfBox(heads, b)?.id ?? b.key);
 
-/** A card's line of boxes as runs: the boxes of one Request together, where the first of them stands. Pure. */
-export function runsOf<X extends { b: { key: string } }>(line: readonly X[], run: (b: X['b']) => string): X[][] {
+/**
+ * A card's line of boxes as runs: the boxes of one Request together, where the first of them stands. A run is named and placed by its first
+ * box, so that is one of the Request's own: his answer to a decision there may have opened another, and Request 1 stood as "Request 3"
+ * after Request 2 (2026-12-29). Pure.
+ */
+export function runsOf<X extends { b: { key: string; card?: string } }>(line: readonly X[], run: (b: X['b']) => string): X[][] {
   const at = new Map<string, X[]>();
   for (const x of line) { const k = run(x.b); const r = at.get(k); if (r) r.push(x); else at.set(k, [x]); }
-  return [...at.values()];
+  return [...at.values()].map((run) => { const own = run.findIndex((x) => !x.b.card); return own > 0 ? [run[own]!, ...run.filter((_, i) => i !== own)] : run; });
 }
 
 /** When a run stands on the card's time line: its question's asking, else when its words came; a decision put before that, when that was. Pure. */
