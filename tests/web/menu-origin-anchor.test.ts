@@ -3,7 +3,7 @@
  * (ContextMenu's `returnFocus`, the third argument of a useCursorFlyout `open`). With the row
  * known, only a scroll that moves that row closes it; without it ANY scroll on the page does: a
  * session column following its own tail, a list restoring its offset after a sync (the
- * 2026-09-22 "right-click disappears after about two seconds" report). On 2026-11-03 the folder
+ * 2026-09-22 bug: a right-click menu closed by itself after about 2 s). On 2026-11-03 the folder
  * menu and its Sprint picker passed no row, and on a busy CI fixture both closed under the click.
  *
  * The scan finds every `<ContextMenu` element and every open of a cursor picker (and of the bulk

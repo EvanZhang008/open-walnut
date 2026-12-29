@@ -1,7 +1,6 @@
 /**
  * A lazy stack on the phone sits right inside a scroll view, or says why it may sit elsewhere
- * (2026-11-10, the user: was Expand tested on iOS? the page got pushed out and the buttons were gone
- * for a while). A
+ * (2026-11-10: on iOS, Expand pushed the page out of place and its buttons went missing for a time). A
  * LazyVStack nested in a card answers its height from estimates it keeps: the thread card's
  * summary and answers render Markdown through MarkdownView, whose LazyVStack left the card at the
  * old height after an Expand or Collapse, with blank bands above and below or the text and the

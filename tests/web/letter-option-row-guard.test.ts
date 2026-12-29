@@ -2,8 +2,8 @@
  * A letter's actions are the card family's option rows (standard.md, "The button family": Option is
  * "each choice of a question, a letter's actions, a Board choice").
  *
- * 2026-11-20, the user, of a choice's buttons: "it has to be unified ... it can always give an
- * option". The cards went to one row (AskOptions, drawn in components/actions/ask-card.css); the
+ * A choice's buttons draw the same way wherever a choice is offered (decided 2026-11-20). The
+ * cards went to one row (AskOptions, drawn in components/actions/ask-card.css); the
  * Inbox reader's own action keys (LetterView.tsx, `.hib-action-btn`) stayed capsule keys with a
  * bold label, its why under it, until 2026-12-13.
  *

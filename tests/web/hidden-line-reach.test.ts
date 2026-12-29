@@ -2,10 +2,9 @@
  * Every hidden line a chat shows says whether the model sees it
  * (web/src/components/sessions/hidden-line-reach.ts, experiment chat_hidden_parts).
  *
- * 2026-12-18, the user, on a fold that read "Claude Code: 3 bookkeeping lines ·
- * attachment:output_style, api-request-blob, api-request", translated: "categorize them: which
- * ones the model sees and which it does not". The first of the three goes to the model each turn;
- * the other two are the engine's own records, and nothing on the screen told them apart.
+ * Until 2026-12-18 a fold read "Claude Code: 3 bookkeeping lines · attachment:output_style,
+ * api-request-blob, api-request". The first of the three goes to the model each turn; the other
+ * two are the engine's own records, and nothing on the screen told them apart.
  *
  * The class: a hidden line whose reach is left to be guessed. These fail when a new member
  * appears: a transcript line type the parser learns, an attachment type or a system subtype

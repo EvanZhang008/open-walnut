@@ -1,7 +1,7 @@
 /**
  * Browser specs place a full-screen sheet where web/src/styles/fullscreen-tab.css puts it: the
- * tab's full screen, a `--fullscreen-gutter` strip above and below (2026-10-27, "full screen is
- * the tab's"). The sheet it replaced sat 2.5vh from the top (globals.css, still there and always
+ * tab's full screen, a `--fullscreen-gutter` strip above and below (since 2026-10-27). The sheet
+ * it replaced sat 2.5vh from the top (globals.css, still there and always
  * overridden), and workflow-overview.spec.ts kept expecting that one: its "fullscreen sheet inside
  * the window" check failed on every run from then on, listed as a known failure, and hid what the
  * test checks after it.

@@ -1,9 +1,9 @@
 /**
  * A quiet fold's line (web/src/components/sessions/fold-steps.ts): counts only,
- * "Received 12 messages · Sent 3 · Ran 8 tools". 2026-10-28, the user, of a line
- * that named every sender, notice and command and ran past the screen: no titles
- * or commands. 2026-10-31, the user, of a line that named its senders: "just
- * Received 1 message". The opened fold shows each step with its sender and target.
+ * "Received 12 messages · Sent 3 · Ran 8 tools". It holds no titles, commands or
+ * sender names: until 2026-10-28 a line that named every sender, notice and command
+ * ran past the screen, and on 2026-10-31 a line still named its senders.
+ * The opened fold shows each step with its sender and target.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -55,7 +55,7 @@ describe('foldStepsPhrase', () => {
       .toBe('Sent 2 \u00b7 Ran 1 tool');
   });
 
-  it('names no one, whatever the steps carry (2026-10-31, the user: "just Received 1 message")', () => {
+  it('names no one, whatever the steps carry', () => {
     const named: FoldStep[] = [note('Product regressions the browser suite caught'), { kind: 'sent', to: 'Brief task' }, { kind: 'inbox' }, bash('ls')];
     expect(foldStepsPhrase(named)).toBe('Received 1 message · Sent 2 · Ran 1 tool');
     expect(foldStepsPhrase(named)).not.toMatch(/ (from|to) /);

@@ -3,8 +3,8 @@
  *
  * 2026-11-04: the passage Comment box drew a blue border AND a 3 px blue glow (a global
  * `input:focus` glow). 2026-11-22: a 2 px accent ring was added for keyboard focus on every field.
- * 2026-11-23, the user, of that ring round the quick bar's box on open: "don't do this ... that
- * highlight after it is selected, so gross!" (skill walnut-ui-requirements, rule 19). So every rule
+ * 2026-11-23: that ring also showed round the quick bar's box on open, and was too heavy a
+ * highlight for a selected field (skill walnut-ui-requirements, rule 19). So every rule
  * that styles a focused field (`input:focus`, `.x-search:focus-within`, `.wn-field:has(input:focus)`)
  * may only set its edge to a grey (`--input-focus-edge`, `--border-strong`): never an outline, a
  * box-shadow, or an edge in the accent or primary colour. The engine's own controls (a box to tick,

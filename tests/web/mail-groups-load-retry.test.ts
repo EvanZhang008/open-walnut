@@ -1,9 +1,9 @@
 /**
  * A grouped read that failed on a dropped link recovers by itself, with no click.
  *
- * The bug this pins (2026-11-09, the person: "why this is not reload correctly? automatically"): a
- * deploy restarted the server under an open Mail window, every group page in flight failed with
- * WebKit's bare "Load failed", and nothing read them again, so five groups sat on "Load failed Retry".
+ * The bug this pins (2026-11-09): a deploy restarted the server under an open Mail window, every
+ * group page in flight failed with WebKit's bare "Load failed", and nothing read them again, so five
+ * groups sat on "Load failed Retry".
  *
  * Only the API layer is replaced. The class guard at the end fails on a new read in the grouped store
  * whose failure does not go through the retry.

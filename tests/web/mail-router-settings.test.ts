@@ -1,6 +1,6 @@
 /**
- * Mail's routers on its page in Apps (web/src/apps/mail/MailRouterSettings.tsx, 2026-11-14, the user:
- * the router is something the Mail plugin provides, so its folders are set there too). Each router
+ * Mail's routers on its page in Apps (web/src/apps/mail/MailRouterSettings.tsx). The Mail plugin
+ * provides the router, so the router's folders are set on that page too. Each router
  * that reads a mailbox is one block with its mailboxes; the folders field is the same component and
  * the same saved value as the router's Org settings, never a second copy.
  *

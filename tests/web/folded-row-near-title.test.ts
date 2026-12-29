@@ -34,7 +34,7 @@ describe('a merged record\'s folded row: the line under its title is never nearl
     ['an answer: not now', 'Mulch the rose beds', 'Mulch the rose beds: not now'],
     ['an answer after the question', 'Mulch the rose beds', 'Mulch the rose beds? No.'],
     ['an answer: yes, now', 'Mulch the rose beds', 'Mulch the rose beds: yes, now'],
-    // Asking words said as a statement answer too ("go ahead." is his yes): only a line that asks drops its tail.
+    // Asking words said as a statement answer too ("go ahead." is a yes): only a line that asks drops its tail.
     ['an answer: go ahead.', 'Mulch the rose beds', 'Mulch the rose beds: go ahead.'],
   ])('%s: the line stays', (_name, title, latest) => {
     expect(nearTitle(latest, title)).toBe(false)

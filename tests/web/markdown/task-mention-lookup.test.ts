@@ -12,9 +12,8 @@ import {
 import { isTaskLookupToken, isTaskPrefixToken, taskTokensIn } from '@/utils/task-id-shape';
 
 /**
- * Every task a chat message names reads as the task's name (2026-10-31, the
- * user: "make all the task if it is reference in the chat output all name so
- * that user can click"). The reported Org chat cited tasks three ways the old
+ * Every task a chat message names reads as the task's name and is clickable.
+ * On 2026-10-31 an Org chat was seen to cite tasks three ways the old
  * renderer left as raw text or as an id pill: a full id beside its title, an
  * id's first segment ("Ask here is being changed by mvkghc5v"), and a synced
  * task's UUID prefix ("the Chat order task (2ac88910)"). Ids are invented in

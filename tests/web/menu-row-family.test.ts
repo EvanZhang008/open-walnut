@@ -3,8 +3,7 @@
  *
  * 2026-11-23, the UI audit: 54 menus drew their one-line rows at eleven heights from 24 to 36 px; four
  * key-hint footers had four paddings, three type sizes and filled, outlined and bare keys; two menu
- * triggers stayed grey while their menu was open, where the others turn on. The user: "all of it
- * should be consistent".
+ * triggers stayed grey while their menu was open, where the others turn on.
  *
  *   1. Every row class of a hand-built `wn-menu` box is in the family's row list (one height,
  *      --overlay-row-height), or named below with why it is not one line of words.

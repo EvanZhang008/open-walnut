@@ -1,8 +1,7 @@
 /**
  * A New task send opens only the new session; Main (the chat slot) shows only when the user
- * opens it (2026-11-10 review, the user: "In New Task ... there was a CEO from the beginning ...
- * it's weird"). The draft borrowed the open chat's spot, and its Start gave the spot back, so
- * every launch brought the CEO panel back beside the new session.
+ * opens it. Until 2026-11-10 the draft borrowed the open chat's spot, and its Start gave the
+ * spot back, so every launch brought the CEO panel back beside the new session.
  *
  * The class, enumerated from MainPage's source: every way the chat slot is shown, every draft
  * exit, and every column a launch opens.

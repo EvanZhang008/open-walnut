@@ -57,7 +57,7 @@ describe('decideHostToasts', () => {
 
 describe('once per host until it heals', () => {
   it('a host whose cause changed while still broken toasts nothing; a host that joins a group toasts', () => {
-    // 2026-11-17, the user: "if it show once don't show it so many times".
+    // A problem that has been shown once must not be shown again repeatedly.
     const was = known([['host:home-pc', ['home-pc']]]);
     const readiness = row('home-pc', { type: 'readiness', group: 'readiness', kind: 'claude_missing' });
     expect(decideHostToasts([readiness], was, all, none).toast).toHaveLength(0);

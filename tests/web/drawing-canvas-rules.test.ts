@@ -34,7 +34,7 @@ describe('lists in a canvas text box', () => {
     expect(enter('1. one|\n2. two')).toBe('1. one\n2. |\n3. two');
   });
 
-  // 2026-11-29, the user: "when I type there for the thing like 1. 2. it auto sugges tin next time after I enter".
+  // Typing a numbered list ("1.", "2.") and pressing Enter starts the next line with the next number (2026-11-29).
   it('counts the items below on when one goes in between', () => {
     expect(enter('1. a|\n2. b\n3. c')).toBe('1. a\n2. |\n3. b\n4. c');
     // Their sub-lists are passed over; a line back at the list's indent that is no item ends it.

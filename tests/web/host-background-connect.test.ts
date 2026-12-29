@@ -1,8 +1,8 @@
 /**
  * Which hosts the "connecting in the background" card shows (web/src/components/hosts/
- * background-connect.ts) and its words (2026-11-13, the user: "make it clear, close & run
- * background that make it clear that it will still running ... collapse into an always on
- * notification"). A host's FIRST connect shows, an established host's reconnect never does; a
+ * background-connect.ts) and its words: closing the dialog must make clear that the connect
+ * keeps running in the background, so it collapses into a notification that stays on
+ * screen. A host's FIRST connect shows, an established host's reconnect never does; a
  * connected host reads "is connected" for a moment and goes; a failure lets the host go.
  */
 import { describe, expect, it } from 'vitest'

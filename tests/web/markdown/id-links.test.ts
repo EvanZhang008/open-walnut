@@ -8,9 +8,9 @@ import { noteThreadLookup, resetThreadLinkFactsForTesting, setThreadLinksOn } fr
 /**
  * An id in agent text opens what it names (web/src/utils/id-links.ts, opened by
  * utils/open-anywhere.ts): a letter's always, a thread's with the experiment
- * thread_id_links on. 2026-11-02, the user on a Thread card that pointed at a
- * letter: "u can give me a link to the letter"; a thread id written beside a task
- * pill asked the same of threads.
+ * thread_id_links on. Until 2026-11-02 a Thread card could point at a letter
+ * by id with no way to open it from there; a thread id written beside a task
+ * pill had the same gap.
  */
 
 const ID = 'lt-mvx2abcd-9f3k';

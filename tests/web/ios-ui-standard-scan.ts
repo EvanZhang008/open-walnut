@@ -20,7 +20,7 @@
  *     background): words on it read at 3.7:1 in dark; a solid fill is `Theme.accent`.
  *   - wideCapsule: a capsule drawn around something that spans its line (`.frame(maxWidth:
  *     .infinity)`, an option row or a full-width family key, in the same modifier chain): a long
- *     block is a rounded rectangle, only a small key or tag is round (Evan, 2026-11-22: "long and square is fine, small must be round").
+ *     block is a rounded rectangle, only a small key or tag is round.
  *
  * A line that has to keep its shape (a drag handle, a camera's shutter) says why with a
  * `ui-standard-ok: <why>` comment on that line.

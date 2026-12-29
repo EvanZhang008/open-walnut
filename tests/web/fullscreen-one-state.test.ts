@@ -1,6 +1,6 @@
 /**
- * Full screen is ONE state of the tab (2026-11-02, the user, on a plugin's session
- * panel still full page: "isn't this global setting?"). Every sheet asks one owner
+ * Full screen is ONE state of the tab, not one per sheet (on 2026-11-02 a plugin's
+ * session panel was found still full page). Every sheet asks one owner
  * (web/src/hooks/fullscreen-owner.ts) whether it is full screen; none keeps a flag
  * of its own. The source half fails on a host or a sheet that would keep its own.
  */
@@ -75,7 +75,7 @@ describe('one full screen for the tab', () => {
   });
 
   it('the place full screen is kept: the sheet showing it after a remount, a reload or a restart is full screen until the user leaves it', () => {
-    // 2026-11-02, the user: "it keep lost my state like the open state of the session, like full screen".
+    // Seen on 2026-11-02: a session's open state, full screen included, kept getting lost.
     const store = new Map<string, string>();
     (globalThis as { localStorage?: unknown }).localStorage = {
       getItem: (k: string) => store.get(k) ?? null,
@@ -151,13 +151,13 @@ describe('one full screen for the tab', () => {
   });
 
   it('every full screen is the pop-up sheet, and each sheet says whose state it is', () => {
-    // 2026-11-02, the user: "all full screens are that pop-up window, a little margin on both
-    // sides, not really the whole screen". Each sheet: the tab's one state, or a flag of its own.
+    // Every full screen is a pop-up sheet with a small margin left and right, never the entire
+    // display. Each sheet: the tab's one state, or a flag of its own.
     const SHEETS: Record<string, 'tab' | 'own'> = {
       'components/sessions/SessionPanel.tsx': 'tab', // a session panel, wherever it is hosted
       'components/org/OrgTaskRail.tsx': 'tab', // an Org node's side bar (Tasks, Brief, Threads)
       'components/tasks/HomeBoardSheet.tsx': 'tab',
-      'components/sessions/SideQuestionDrawer.tsx': 'tab', // a panel's Side threads pop-up (2026-11-05: "can also full screen like the outside")
+      'components/sessions/SideQuestionDrawer.tsx': 'tab', // a panel's Side threads pop-up, which goes full screen as the panel does (2026-11-05)
       'components/dock/FocusDock.tsx': 'own', // the dock, beside every page
       'components/sessions/WorkflowProgress.tsx': 'own', // a workflow card inside a panel's chat
       'components/layout/HomeCompanionPanel.tsx': 'own', // the Agenda side bar, beside every page (2026-12-10)

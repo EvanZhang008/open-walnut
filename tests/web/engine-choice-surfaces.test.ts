@@ -3,8 +3,8 @@
  * as the model picker's rail: the ones Settings, Sessions turns on (by default the few common
  * ones), plus the one already chosen.
  *
- * Evan, 2026-11-20: the picker shows only the common engines, the others live in Settings. On 2026-11-25 he saw a
- * rail of nine engines ("why so many shit here, I said only these 4"): a proof video's frame,
+ * The picker shows only the common engines; the others live in Settings (decided 2026-11-20). On
+ * 2026-11-25 a rail of nine engines appeared instead of the four defaults: a proof video's frame,
  * recorded on the browser fixture, which turned every engine on. The class has two halves:
  *   - a surface that lists an engine list as it is (the rail, a project's default engine, the
  *     transfer dialog's harnesses) instead of through `offeredEngines` (web/src/utils/engines.ts);

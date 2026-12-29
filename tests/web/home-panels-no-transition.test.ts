@@ -1,6 +1,6 @@
 /**
  * Home's panels and the New task draft are at their final size and fully opaque in the frame they
- * open in: no stylesheet animates them (2026-11-04, the user: "it should instantly show, no delay").
+ * open in: no stylesheet animates them, so opening one has no visible delay (since 2026-11-04).
  *
  * The chat slot (flex), the task panel and the sessions strip (width) and their opacity used to
  * transition for 0.2 to 0.25 s, so the draft, which takes the chat's spot, drew squeezed and faded for

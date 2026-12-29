@@ -1,6 +1,5 @@
 /**
- * Every feature is there whatever the connection (the user, 2026-11-18: "make sure all
- * feature is availble. no matter the connection ntype"). A feature a host cannot give
+ * Every feature is there whatever the connection type. A feature a host cannot give
  * right now keeps its place and says why and how to fix it, never vanishes:
  *
  *   route     the host frame's `ssh: false` + `via` name how this machine reaches a host;

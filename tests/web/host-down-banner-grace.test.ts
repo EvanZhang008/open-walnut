@@ -1,7 +1,7 @@
 /**
  * The session panel's "cannot be reached" notice waits out a short drop (2026-11-11: a
  * link a relay kept ending came back in 3 to 5 s each time, 14 times in 30 minutes, and
- * the notice blinked on and off with every drop: "it keep showing reconnect what happend?").
+ * the notice blinked on and off with every drop, with nothing to explain why).
  *
  *   - a re-dial shows the notice only once it has lasted HOST_DOWN_GRACE_MS, counted from
  *     its start or from when the panel first saw it, whichever is earlier; a dial with no
@@ -162,8 +162,8 @@ describe('hostDownShowsAt classifies every kind of host problem', () => {
 
 /**
  * A session whose host is added but not connected, with nothing dialling and nothing failed,
- * says so with Connect after the same grace, and a re-dial has Reconnect now (2026-11-12, the
- * user: someone who skipped setup reconnects with one click, never a trip to Settings).
+ * says so with Connect after the same grace, and a re-dial has Reconnect now: someone who
+ * skipped setup must be able to connect with one click, without going to Settings.
  */
 describe('one click connects a host from the session panel', () => {
   const idle = { ...up, connected: false, phase: 'idle', connectedAt: undefined } as unknown as HostStatus

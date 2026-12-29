@@ -1,8 +1,7 @@
 /**
  * The phone's twin of answer-box-pictures-guard.test.ts: every iOS box whose words go to an AI
- * takes pictures, as the chat composer does (2026-11-03, the user: "the follow up in org thread or
- * anywhere ... should be able to copy pictures"). A letter's reply and decision note and a
- * question's "Other" answer took text only.
+ * takes pictures, as the chat composer does. Until 2026-11-03 an Org thread's Follow up, a
+ * letter's reply and decision note and a question's "Other" answer took text only.
  *
  * The members are read from source, so a new box fails here until it is decided: every Swift file
  * under ios-native/Walnut that draws a text input (TextField, TextEditor, the letter reply
@@ -114,8 +113,8 @@ describe('every iOS box that writes to an AI takes pictures', () => {
     expect(read('API/WalnutAPILetterReply.swift')).toMatch(/let images: \[ImagePayload\]\?/)
     expect(read('API/WalnutAPIInbox.swift')).toMatch(/"\/human-inbox\/\\\(escape\(id\)\)\/answer"[\s\S]{0,200}images: images\.isEmpty \? nil : images/)
     expect(read('Stores/LetterReplyStore.swift')).toMatch(/SelectedImage\.buildPayloads\(pendingImages\[clientId\]/)
-    // An Org thread's Follow up (the user, 2026-11-03: "the follow up in org thread ... should be
-    // able to copy pictures") sends them with its words into the node's chat. It is the shared
+ // An Org thread's Follow up accepts pasted pictures (required since 2026-11-03) and
+ // sends them with its words into the node's chat. It is the shared
     // reply box on the thread's card; its words and pictures live in the draft store
     // (`ComposerDrafts`), per thread, so a card that scrolls away or a push keeps them.
     const followUp = read('Views/Org/OrgThreadsView.swift')

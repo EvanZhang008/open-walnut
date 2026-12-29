@@ -1,6 +1,6 @@
 /**
- * Editor-style positioned history (2026-08-18 feedback: "Back should return to
- * the exact position I jumped FROM, like every code editor").
+ * Editor-style positioned history: Back returns to the line a jump was made
+ * from, not only to the file.
  *
  * Contract:
  *  - A reference jump pushes {path, line} — Forward returns to the landing spot.

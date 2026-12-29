@@ -1,9 +1,8 @@
 /**
  * The home task panel's sections are the one user status (src/core/user-status.ts), as the
- * Org page, the Board and the phone read it. 2026-10-31, the user: Working held tasks whose
- * sessions had stopped hours to months ago and tasks nobody started ("你怎么计算是 need my
- * action? ... This thing's calculation is not right"), because the panel mapped a not-started
- * task to Working on its own.
+ * Org page, the Board and the phone read it. Until 2026-10-31 Working held tasks whose
+ * sessions had stopped hours to months ago and tasks nobody started, because the panel
+ * mapped a not-started task to Working on its own.
  *
  * Checked: every user status the server can write (each state, each wait kind, snoozed or
  * not, on every phase) lands in the section of its state, and a Waiting row names why it
@@ -117,10 +116,10 @@ describe('Home sections equal the user status', () => {
     expect(waitingReason(task({ phase: 'IN_PROGRESS', user_status: { state: 'working' } as Task['user_status'] }), fmt)).toBe('')
   })
 
-  // 2026-11-02, the user: under Waiting the rows wore the needs ring and "looks kike they
-  // are waiting for my input", and finished results sat there too. 2026-11-03: "I dont wnat
-  // serpeate to read", "thridline cna show what need u", with a category ("read, makde decison,
-  // review, see if can closed").
+  // Until 2026-11-02 the rows under Waiting wore the needs ring, so they read as waiting for the
+  // user's input, and finished results sat there too. Since 2026-11-03 To read has no separate
+  // section: the row's third line shows what is needed, with a category (read, decide, review,
+  // close).
   it('To read sits under Needs you, its line saying what to do with it; no section of its own', () => {
     expect(STATUS_SECTION_ORDER).toEqual(['watching', 'needs', 'working', 'waiting', 'notstarted', 'background', 'done'])
     const older = task({ phase: 'NEED_ACTION', user_status: { state: 'waiting', kind: 'other', toRead: 'result', waitingOn: 'The result is ready' } as Task['user_status'] })

@@ -1,14 +1,14 @@
 /**
  * Files-panel "resume where I left off" store.
  *
- * Contract under test (the user-visible behavior from the 2026-07-28 report —
- * "every time I open a file I have to click it again, and it starts at the top"):
+ * Contract under test (until 2026-07-28 reopening the panel lost the selected
+ * file, and every file opened at the top):
  *   - The file you were reading is remembered PER host + tree root, so reopening
  *     the Files panel reselects it instead of showing the empty preview pane.
  *   - Each file's scroll offset is remembered PER host + path, so a long document
  *     resumes at your reading position.
- *   - Scrolling back to the top DROPS the entry — a stale offset must not resurrect
- *     later ("I scrolled up, then it jumped down again").
+ *   - Scrolling back to the top DROPS the entry: a stale offset must not resurrect
+ *     later and move the reader back down the file.
  *   - The scroll map is capped, evicting oldest-written first, so a long-lived
  *     browser profile can't grow localStorage without bound.
  *   - Corrupt / non-object / denied storage degrades to "start at the top" instead

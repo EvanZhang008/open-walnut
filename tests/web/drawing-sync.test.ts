@@ -896,7 +896,7 @@ describe('"New drawing" is a sketch until its first content', () => {
     expect(server.puts()[0].scene!.appState.walnutTitle).toBe('auto');
   });
 
-  // 2026-11-20, the user: "I click this new but doesn't work". The composer's drawing waited on a
+  // Until 2026-11-20 pressing New here did nothing. The composer's drawing waited on a
   // conflict, which counted as "not in Notes yet", and the refusal hid behind the conflict bar.
   it('a New over a drawing in Notes that waits on a conflict starts blank; the file keeps my edits and asks again', async () => {
     const path = 'Tasks/t1/plan.excalidraw';

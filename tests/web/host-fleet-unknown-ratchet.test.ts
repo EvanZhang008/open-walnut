@@ -1,7 +1,8 @@
 /**
  * The fleet's numbers (the summary line, each row and its Details) never draw a bare "?"
- * (2026-11-04, the user on the Mac's card: "why sesison is ?"). A number it does not have is drawn by FleetNumber.tsx, which always puts
- * why in words beside the mark, or by a ring that names its reason (`why`).
+ * (on 2026-11-04 the Mac's card showed its session count as "?" with no reason). A number
+ * it does not have is drawn by FleetNumber.tsx, which always puts why in words beside the
+ * mark, or by a ring that names its reason (`why`).
  *
  * Over the TypeScript AST of every Overview file (enumerated from the folder, so a new
  * card part is checked the day it lands), a string literal, template literal or JSX text

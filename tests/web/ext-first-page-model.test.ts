@@ -57,7 +57,7 @@ describe('Send on the first page', () => {
   });
 });
 
-describe('Where the first page starts its next task (2026-11-10: "choose which folder")', () => {
+describe('Where the first page starts its next task: the folder can be chosen (2026-11-10)', () => {
   const picked = () => applyDraftPathPick(draft(), { cwd: '/work/marina', host: 'devbox', hostLabel: 'Dev box' }, draft().meta, undefined, () => 'Marina', () => true);
 
   it('a launch keeps its folder, host and the folder\'s project', () => {

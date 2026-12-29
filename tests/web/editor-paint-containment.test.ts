@@ -1,11 +1,10 @@
 /**
  * The rich-text editor's paint area stays bounded: WKWebView ratchet.
  *
- * The report (2026-09-02, three times): "the Mac app is super laggy — I open a
- * session's Files tab and clicking outside to close it takes ~3 seconds, Chrome is
- * smooth." Then the detail that cracked it: "if the file is OPEN I basically freeze
- * and can't close the panel for a very long time; if it was just opened and is still
- * loading or empty, that same close is fine."
+ * What went wrong (2026-09-02): in the Mac app, clicking outside a session's Files tab to
+ * close it took ~3 seconds, while Chrome closed it smoothly. The delay needed a file already
+ * open in the preview, which blocked the app and kept the panel from closing; with a file
+ * still loading or empty, the same close was fast.
  *
  * Benchmarked 2026-09-03 (scripts/local/panel-bench.local.mjs, six enter/exit cycles
  * per arm against the live server, all timing taken inside the page):

@@ -332,7 +332,7 @@ describe('mailRowSelector', () => {
 });
 
 describe('an unsubscribe the click just does is not a Walnut row', () => {
-  // 2026-09-25: "if it can unsubscribe through one click, show it, not under AI". A rung the server runs
+  // A one-click unsubscribe is shown as a plain row, outside the AI group. A rung the server runs
   // itself is an ordinary thing to do with this mail; only the states that open a conversation are Walnut's.
   const keys = (items: ContextMenuItem[]) => items.map((one) => (one.divider ? '-' : one.key));
 

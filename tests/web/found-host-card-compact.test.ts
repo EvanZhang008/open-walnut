@@ -1,8 +1,8 @@
 /**
  * The "Your other computers" card stays small and holds only real choices (FoundHostPrompts.tsx).
  * 2026-11-11 review F8: at 1280x560 a failed and a reconnecting host took half the task list.
- * 2026-11-13, the user, of a Mac that read "Could not connect" there after every reload: "I don't
- * want it keep showing ... Just show it inside notification is fine". A connect in progress is the
+ * 2026-11-13: a Mac that could not be reached read "Could not connect" there after every reload.
+ * That state belongs in Notifications, not on the card. A connect in progress is the
  * background connect card's, and a host that cannot connect is one Notifications entry
  * (src/core/hosts/found-host-alert.ts). Source guards: the card has no DOM test harness here.
  */

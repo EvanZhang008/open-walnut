@@ -4,9 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { Task } from '@open-walnut/core';
 import { mailRouterRows, routerTone } from '../../web/src/apps/mail/mail-router-rows';
 
-// The user (2026-11-08): the router, the central task, must be visible in Mail, and as a router
-// at the Org level. Mail lists every open router with its live state; the Org chart draws each
-// router beside the VPs.
+// The router is the central task, so it must be visible in Mail, and as a router at the Org level.
+// Mail lists every open router with its live state; the Org chart draws each router beside the VPs.
 const ROOT = path.resolve(__dirname, '../..');
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const router = (id: string, extra: Partial<Task> = {}): Task => ({

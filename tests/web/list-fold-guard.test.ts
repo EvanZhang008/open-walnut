@@ -8,8 +8,7 @@
  * / "Show less" a hand-made line of 11 px grey words with no focus ring and no `aria-expanded`
  * (it closes with "Show fewer" now: cards are counted);
  * the phone's Needs you strip's "Show all N" a hand-made line of 15 px blue words; a thread
- * organizer's "Show all N" already the Disclosure control. The user, 2026-11-23: "everything
- * should be one".
+ * organizer's "Show all N" already the Disclosure control. All of them must be that one control.
  *
  * What this reads (every component file under web/src, comments removed; a plugin's own pages
  * are not read): each `<button>` whose words say it

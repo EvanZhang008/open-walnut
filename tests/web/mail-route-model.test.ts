@@ -138,8 +138,8 @@ describe('the route line on every surface', () => {
     expect(mailRouteView(undefined, false, null, 'bogus' as never).text).toBe('No router has seen this');
   });
 
-  // 2026-12-08, the user, of an inbox whose every row ended in a grey "Not processed" or "Not routed":
-  // "so messy". A row carries the line when the mail went somewhere or something is wrong.
+  // Until 2026-12-08 every row of an inbox could end in a grey "Not processed" or "Not routed", which
+  // cluttered the list. A row carries the line when the mail went somewhere or something is wrong.
   it('a row draws the line for where the mail went and for what is wrong, and for nothing else', () => {
     const target = { id: 't1', title: 'Dock slot', kind: 'task' as const, available: true };
     const drawn = (props: Record<string, unknown>) => inRouter(createElement(MailRouteLine, { route: undefined, surface: 'row', ...props } as never));
@@ -247,8 +247,8 @@ describe('the route line on every surface', () => {
   });
 });
 
-// 2026-11-16, the user on a DoorDash invitation the router had sent him as a letter, shown as a grey
-// "Not routed": "can we have 2 status, first does it go to processed by router abc, and then the decision".
+// Until 2026-11-16 a DoorDash invitation the router had sent to the person as a letter was shown as a
+// grey "Not routed". The line names the router that processed the mail first, then its decision.
 describe('two layers: which router processed it, then what it decided', () => {
   const router = { id: 'router-1', name: 'Personal mail router', available: true };
   it('a letter to the person reads as a letter, never as not routed', () => {

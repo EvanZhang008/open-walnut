@@ -2,10 +2,9 @@
  * Every hidden line a chat shows names who wrote it and says what it is
  * (web/src/components/sessions/hidden-line-words.ts, experiment chat_hidden_parts).
  *
- * 2026-12-09, the user, on a fold that read "Engine: 59 state lines · queue-operation:remove ×55,
- * last-prompt, mode, atis-latch": "is this the walnut one or the claude code one, can we make it
- * clear there, also what is this?". The label said "Engine", which is no one's name, and a line
- * such as atis-latch had no words at all.
+ * Until 2026-12-09 a fold read "Engine: 59 state lines · queue-operation:remove ×55, last-prompt,
+ * mode, atis-latch". The label said "Engine", which is no one's name, so it did not tell Walnut's
+ * lines from Claude Code's, and a line such as atis-latch had no words at all.
  *
  * The class: a hidden line whose writer or meaning is left to be guessed. These fail when a new
  * member appears, read from the parser's own source (src/core/history-parse.ts): a transcript line

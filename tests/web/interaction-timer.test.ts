@@ -1,8 +1,8 @@
 /**
  * Interaction timer: one click, measured to the first painted frame.
  *
- * Reported 2026-09-02: "I open the file tab and click outside to get out, and it
- * takes like 3 s — do you have a log?" There was none, which is the bug this
+ * On 2026-09-02 closing the file tab by clicking outside it took about 3 s, and
+ * no log recorded the delay. That missing log is the bug this
  * file guards against coming back. What it pins: the number spans click → the
  * frame after the paint (two rAFs, not one), a felt delay is a warning while a
  * fast one is info, and the per-minute cap holds (a wedged UI must not turn its

@@ -7,7 +7,6 @@
  * rows' titles, with the browser's own focus ring; the board's "Show more completed tasks" a
  * bordered white row that did not answer the pointer. Each had a class of its own and they grew
  * apart file by file. Mail's "Load older" was a fourth: blue words in the middle of its line.
- * The user, 2026-11-23: "everything should be one".
  *
  * What this reads (every component file under web/src, comments removed; a plugin's own pages
  * are not read): every `<button>`.

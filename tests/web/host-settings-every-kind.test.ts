@@ -1,6 +1,6 @@
 /**
  * Settings > Hosts gives every kind of host the same features, whatever the connection
- * (the user, 2026-11-18: "make sure all feature is availble. no matter the connection ntype"):
+ * (required since 2026-11-18):
  *
  *   profile   "What Walnut knows" (GET/PATCH /api/v1/hosts/:host/profile takes any host) is
  *             in the Details of an SSH host, a host-network machine, This Mac and the cloud box

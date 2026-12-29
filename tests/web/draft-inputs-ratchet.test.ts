@@ -1,9 +1,9 @@
 /**
  * Every box a person can type into keeps its unsent words, or says why not.
  *
- * 2026-10-27, the user: "all the input boxes must save permanently". A reply
- * typed into the Ask here card was gone after they went to chat elsewhere and
- * came back: that box held its words in React state only.
+ * Every input box must keep its unsent text permanently. Until 2026-10-27 a
+ * reply typed into the Ask here card was gone after the user went to chat
+ * elsewhere and came back: that box held its words in React state only.
  *
  * The rule, read off the source: each `<textarea>`, text `<input>` and
  * `contentEditable` element in web/src carries, in its own opening tag,

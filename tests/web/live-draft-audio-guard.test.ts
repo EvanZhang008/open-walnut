@@ -2,8 +2,8 @@
  * The live draft hears the recorder's own audio, and every place the web app
  * taps the mic through Web Audio is listed here.
  *
- * 2026-11-08, the user on the Mac app: "the most recent speech to text is
- * extremely weird". The draft was built from a Web Audio side capture. In WebKit
+ * 2026-11-08, the Mac app: the live draft's text came out wrong.
+ * The draft was built from a Web Audio side capture. In WebKit
  * a MediaStreamAudioSourceNode pulls the mic's samples on the audio thread and
  * outputs zeros whenever the read gets ahead of the mic's writes, so the capture
  * kept time while holes opened in it; the recording (MediaRecorder, which the
@@ -63,8 +63,8 @@ describe('ratchet: Web Audio taps of the mic', () => {
   });
 
   it('the stop sends the whole recording once and hands its text over untouched', () => {
-    // 2026-11-09, the user: "just send full ... just what ever we said it should
-    // send it, without modify". The drafts are a preview; the text the stop
+    // The stop sends the full recording and must not alter the transcript.
+    // The drafts are a preview; the text the stop
     // delivers is /transcribe's answer for the whole clip, as it came.
     const hook = readFileSync(join(ROOT, 'web/src/hooks/useSpeechToText.ts'), 'utf8');
     const stop = hook.slice(hook.indexOf('const handleStop = async'), hook.indexOf('recorder.onerror ='));
@@ -77,8 +77,8 @@ describe('ratchet: Web Audio taps of the mic', () => {
   });
 
   it('the recorder\'s draft has no byte cap, the first draft comes near a second, and every engine reads repaired audio', () => {
-    // 2026-11-20, the user: "I talk and it just doesn't show anything for long
-    // time". A headset take doubled its bytes (src/lib/audio-block-repeat.ts) and
+    // Until 2026-11-20 live drafts could stop appearing partway through a long
+    // take. A headset take doubled its bytes (src/lib/audio-block-repeat.ts) and
     // hit the 4 MB cap 76 s in: no drafts for the rest of the take. The recorder's
     // path uploads only its open window, and moves onto a fresh draft recorder
     // instead of a time cap (the test below).

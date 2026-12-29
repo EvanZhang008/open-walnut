@@ -1,6 +1,6 @@
 /**
  * The header rule (components/common/HeaderFit.tsx): a header row's buttons never press on its
- * title. 2026-11-21, the user on the Org list ("ui is shit now what the fuck?"): "New router",
+ * title. On 2026-11-21 the Org list broke this: "New router",
  * "Org chart" and the gear squeezed the title "Org" to one clipped letter in a 220 px column.
  *
  * Every header row in web/src (header-fit-scan.ts: a `*-head` / `*-header` / `<header>` element

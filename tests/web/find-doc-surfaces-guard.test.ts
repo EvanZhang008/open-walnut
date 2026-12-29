@@ -1,8 +1,8 @@
 /**
  * Every editable document in the web app is reachable by a find bar.
  *
- * 2026-11-04, the user in the Mac app: Cmd+F over an open note found nothing,
- * "it doesn't even find it", though the words were on screen. The page find
+ * 2026-11-04, in the Mac app: Cmd+F over an open note found nothing,
+ * though the words were on screen. The page find
  * skips every contenteditable (a composer, a title being renamed), and the
  * note's editor is one, so its words never counted. The fix marks a document
  * with `data-find-doc` (utils/find-doc.ts), and a CodeMirror source view gets

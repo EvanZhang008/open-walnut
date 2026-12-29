@@ -1,6 +1,6 @@
 /**
- * A New task with no folder picked starts in the home folder (draft-home-default.ts; 2026-11-11,
- * the user: New task defaults to HOME). It is not a pin and names no project.
+ * A New task with no folder picked starts in the home folder (draft-home-default.ts; since
+ * 2026-11-11). It is not a pin and names no project.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import fs from 'node:fs';

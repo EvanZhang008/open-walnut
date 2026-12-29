@@ -1,8 +1,6 @@
 /**
  * A full screen sheet covers the side bars by default; a rail click brings one out beside it,
- * another puts it back, and the next full screen starts covered again (2026-12-17, the user:
- * "default don't show anything, but if user click one more time for the side bar icon of that,
- * show it").
+ * another puts it back, and the next full screen starts covered again.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { fullscreenArea } from '../../web/src/components/layout/fullscreen-area';

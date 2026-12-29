@@ -158,7 +158,7 @@ describe("where a composer's Draw saves", () => {
     expect(drawingPlace({ fileTarget: {} })).toEqual({});
   });
 
-  // 2026-11-20, the user: "each session has its own drawing open by default".
+  // Every session starts with a drawing of its own already open (decided 2026-11-20).
   it("each session's Draw is its own: two sessions never share a drawing draft", () => {
     const a = composerDrawing(undefined, { mentionSelfTaskId: 't1', sessionMentionSelfId: 's1' });
     const b = composerDrawing(undefined, { mentionSelfTaskId: 't2', sessionMentionSelfId: 's2' });

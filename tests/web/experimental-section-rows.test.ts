@@ -1,6 +1,6 @@
 /**
  * Settings, Experimental lists Threads as ONE row, the switch named Threads, never one of its parts
- * (2026-12-19, the owner: "keep the setting easy ... open thread or not"). The page is drawn as it
+ * (decided 2026-12-19, so that Threads is a single on/off choice). The page is drawn as it
  * is (server render of the real section) with Threads on and off: a part of Threads (needsThreads,
  * brief_off and ack_means_known included) that comes back as a row fails here. On, the parts are
  * one set (`inThreadsSet` in the registry); a choice saved in config.yaml still wins.

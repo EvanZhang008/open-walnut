@@ -2,8 +2,8 @@
  * `--fullscreen-left` is written only while a full screen sheet reads it, and the page's
  * slide starts at the click, ahead of the layout that moves it.
  *
- * 2026-11-22, the user, in the Mac app: "the sidebar is extremely laggy when I open and
- * close it." One write of that variable on <html> restyled the whole document (57 ms on
+ * Seen on 2026-11-22 in the Mac app: the side bar stuttered badly while opening and
+ * closing. One write of that variable on <html> restyled the whole document (57 ms on
  * Home, 96 ms on Org, measured in the system WebKit), and the shell wrote it on every frame
  * of the slide with no sheet open to read it.
  */

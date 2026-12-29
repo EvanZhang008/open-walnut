@@ -1,6 +1,6 @@
 /**
- * No chat draws a message hint (2026-11-01, the user, of the line under his message
- * that said what Walnut added: "just remove this, no idea why we need this"). The
+ * No chat draws a message hint (until 2026-11-01 a line under the user's message
+ * said what Walnut added; it served no purpose for the reader). The
  * hints are for the model; the session's Raw input & output shows them. A history
  * row still carries `hints` (question numbers and the raw view read the kinds), so
  * this fails when a web component or page reads a message's `hints`, which is how

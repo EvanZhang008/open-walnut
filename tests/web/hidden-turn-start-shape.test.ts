@@ -2,8 +2,9 @@
  * Turns split where the CLI began one on a hidden line (`opensTurn`), and a finished turn's
  * shape never depends on which path computed it.
  *
- * 2026-11-19, the user, of a lead's chat whose background agent woke it ten times for one
- * progress line each: "it sometime become this ... after few second turn back". With no turn
+ * Seen 2026-11-19 in a lead's chat whose background agent woke it ten times for one progress
+ * line each: the chat intermittently took on a wrong shape, then reverted a few seconds later.
+ * With no turn
  * boundary between the wake-ups, the hour read as ONE turn: settled, nine lines folded as
  * "9 updates" before the last; while the reader watched a reply stream, the same lines showed
  * flat. Each wake-up is its own turn (the CLI's transcript says so), so each line is that

@@ -126,7 +126,7 @@ describe('shouldAutoOpenFirstDraft', () => {
 });
 
 describe('a new user lands on New task, not the CEO chat', () => {
-  // 2026-11-12, the user: "it keep first show the CEO panel ... it should show the new task!!! not CEO".
+  // Until 2026-11-12 a new browser showed the CEO chat first instead of the New task draft.
   // The chat spot starts open on a new browser; the first-draft rule had read that default as the
   // user's choice, so the draft never opened. The input here is built the way MainPage builds it.
   const inputFor = (stored: string | null) => {

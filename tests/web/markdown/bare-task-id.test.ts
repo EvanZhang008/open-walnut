@@ -75,8 +75,8 @@ describe('bare task ids become task pills', () => {
   });
 
   it('shows the title even when the title is already written beside the id, and only once', () => {
-    // 2026-10-31, the user: a lead wrote `"<title>" (<id>)` and the pill showed
-    // only the id, so he could not tell which task it was ("all name").
+    // Until 2026-10-31 text like `"<title>" (<id>)` got a pill that showed only
+    // the id, so the pill did not tell which task it was.
     const after = renderMarkdownWithRefs(`From task ${B} (${TITLE_B.toLowerCase()}) a reply came back.`);
     expect(pills(after, B)).toEqual([expect.stringContaining(`>${TITLE_B}</a>`)]);
     const before = renderMarkdownWithRefs(`**${TITLE_A}** (\`${A}\`) is done.`);

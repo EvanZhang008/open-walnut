@@ -1,9 +1,8 @@
 /**
  * A path whose writer's machine is unknown (FileViewer `anywhere`): the viewer looks it up on every
  * machine at once, the task the words belong to first, and opens it from the one that has it. It never
- * asks the person to pick a machine (2026-11-23, Evan, on a Threads card whose writer Walnut had not
- * recorded: "Why walnut not auto pic the host it need me to pick bro", "or which task it is ... then
- * walnut will take care find it"). The static guard over every surface is in
+ * asks the person to pick a machine: on 2026-11-23 a Threads card whose writer Walnut had not
+ * recorded did ask, though Walnut can find the machine itself. The static guard over every surface is in
  * tests/web/never-ask-which-machine.test.ts.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

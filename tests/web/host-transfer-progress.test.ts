@@ -1,7 +1,7 @@
 /**
- * The progress bar of the daemon file going onto a host (2026-11-12, the user: "this
- * uploading to old dev please have some kind of progress bar"): read from the active step,
- * worded in megabytes, and nothing at all when the server sends no numbers.
+ * The progress bar of the daemon file going onto a host (added 2026-11-12, so a long upload
+ * shows how far it is): read from the active step, worded in megabytes, and nothing at all
+ * when the server sends no numbers.
  */
 import { describe, expect, it } from 'vitest'
 import { transferProgress, transferWords } from '@/utils/host-connect'

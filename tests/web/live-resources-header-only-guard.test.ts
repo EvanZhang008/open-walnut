@@ -1,10 +1,9 @@
 /**
  * What a session holds live (the servers it started, the person's browser tabs it uses) shows only
  * as a small pill in the session header, with its details and actions (Open, Stop, the Browser view)
- * in the pill's popover; never as a card in the chat timeline or above the composer. 2026-11-09, the
- * user, of a "Server this turn started" card at the bottom of the chat: "not show bottom,only show
- * the top one there", then "same for brwoser, we only show as a small pill tehere people can click
- * and see detail".
+ * in the pill's popover; never as a card in the chat timeline or above the composer. Until
+ * 2026-11-09 a "Server this turn started" card at the bottom of the chat repeated what the header
+ * already showed. Servers and browser tabs follow the same rule.
  *
  * The class is enumerated from the source: every file in web/src that reads a live resource (the
  * hooks, the API module, the list and view components, the routes they call) must be listed here

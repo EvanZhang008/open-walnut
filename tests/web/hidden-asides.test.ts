@@ -1,8 +1,8 @@
 /**
  * The lines a chat that shows hidden parts draws beside a row (hidden-asides-model.ts, experiment
  * chat_hidden_parts): each of the transcript's lines no chat draws as one named line, and the
- * setting that keeps only Walnut's (2026-12-05, the user, translated: a setting that picks
- * everything or only Walnut's, everything by default).
+ * setting that keeps only Walnut's (2026-12-05: the setting has two values, every line or only
+ * Walnut's, and the default is every line).
  */
 import { describe, expect, it } from 'vitest'
 import { STATE_LINES_SHOWN_MAX, asideDuration, asideLine as asideLineOf, asideLines as asideLinesOf, sentBackPlace } from '../../web/src/components/sessions/hidden-asides-model'
@@ -40,7 +40,7 @@ describe('asideLine', () => {
   })
 
   it('the engine\'s state lines open to each line under its group: its name, what it is, its own fields', () => {
-    // 2026-12-07, the user, of the count: "can u acutally show the detail line? ot sur ehwat are tehse", then "not clickable. fix".
+    // Until 2026-12-07 the line showed only a count and did not open, so nothing told what the counted lines were.
     const kept: HistoryAside = {
       ...lines, count: 7,
       lines: [
@@ -155,7 +155,8 @@ describe('asideLines', () => {
     expect(asideLines(apart, { after: false, engine: true }).map((l) => l.label)).toEqual(['Claude Code: 1 bookkeeping line', 'Walnut: note for the agent only', 'Claude Code: 1 bookkeeping line'])
   })
 
-  // 2026-12-21, the user: "also has a sub option to turn the modelnot see one hideen".
+  // The setting also has a sub-option that turns off the lines the model does
+  // not see (2026-12-21).
   describe('without the lines the model does not see (the switch under the engine\'s one)', () => {
     const off = { after: false, engine: true, unseen: false }
 

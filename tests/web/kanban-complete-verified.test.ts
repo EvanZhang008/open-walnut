@@ -1,8 +1,8 @@
 /**
- * A completed task is verified (2026-10-27, the user: "If the task is closed, mostly close by me
- * means I already verified"): its kanban card never reads as needing the user, whatever it still
- * carries (an unanswered choice, a live prompt, the last open user_status), and it rolls up no
- * need to its parent.
+ * A completed task counts as verified (since 2026-10-27), because a task is mostly closed by the
+ * user, after checking the result: its kanban card never reads as needing the user, whatever it
+ * still carries (an unanswered choice, a live prompt, the last open user_status), and it rolls up
+ * no need to its parent.
  */
 import { describe, expect, it } from 'vitest';
 import type { Task } from '@open-walnut/core';

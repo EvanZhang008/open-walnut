@@ -1,8 +1,8 @@
 /**
  * The parts of a header row stand on one line (web/src/styles/header-fit.css).
  *
- * 2026-11-23, the user, of a node's header on the Org page whose name, counts and tools stood at
- * three heights: "why this 3 part not aligned". That header was laid out again the same day. The
+ * On 2026-11-23 a node's header on the Org page had its name, counts and tools at three
+ * different heights. That header was laid out again the same day. The
  * audit of 2026-12-20 measured every row marked `data-fit-header` and found seven more whose title
  * stood 2 to 3 px off the keys beside it, of two causes:
  *  - a head that keeps its keys at the top of a title that wraps, or has a line under it, by an
