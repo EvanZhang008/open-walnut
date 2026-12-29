@@ -37,13 +37,14 @@ extension WalnutAPI {
     /// The person cut voice mode's reading short (`POST /sessions/:id/voice/cut`): the
     /// words they heard, plain. The server keeps the last of them for a few minutes and
     /// tells the session with the person's next message where they stopped listening.
+    /// `unheard`: words that were not begun at all (additive 2026-12-29; an older server leaves it).
     /// Best effort: an older server answers 404, and nothing waits on it.
-    func reportVoiceCut(id: String, heard: String) async throws {
-        struct Body: Encodable { let heard: String }
+    func reportVoiceCut(id: String, heard: String, unheard: String? = nil) async throws {
+        struct Body: Encodable { let heard: String; let unheard: String? }
         struct Answer: Decodable { let ok: Bool? }
         let _: Answer = try await send(
             "POST", "/sessions/\(escape(id))/voice/cut",
-            body: Body(heard: String(heard.suffix(Self.voiceCutMaxChars))), timeout: 10
+            body: Body(heard: String(heard.suffix(Self.voiceCutMaxChars)), unheard: unheard.map { String($0.prefix(Self.voiceUnheardMaxChars)) }), timeout: 10
         )
     }
 
@@ -63,6 +64,8 @@ extension WalnutAPI {
 
     /// The most of the heard words the server takes.
     static let voiceCutMaxChars = 4000
+    /// The session is told how those words start (VOICE_UNHEARD_START in voice-cut.ts keeps 150).
+    static let voiceUnheardMaxChars = 500
 
     /// Launch a Walnut ask with a spoken first message (`POST /sessions
     /// { walnutAgent, voice }`). The server files it under the agent's

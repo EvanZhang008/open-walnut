@@ -294,6 +294,7 @@ extension VoiceModeController {
             // What is left of it is kept for Replay.
             turn.held = true
             turn.heldForTake = true
+            noteUnderTake(pieces)
             turn.done = final
             streamTurn = turn
             if notAloud { awaitNoMore() }
@@ -301,7 +302,7 @@ extension VoiceModeController {
         }
         if recorder.state == .recording, !pieces.isEmpty { yieldTake(reason: "gave way to an answer") }
         guard recorder.state == .idle else {
-            if !pieces.isEmpty { wroteUnderTake = true }
+            noteUnderTake(pieces)
             streamTurn = turn
             return
         }
@@ -313,6 +314,12 @@ extension VoiceModeController {
         turn.done = final
         streamTurn = turn
         speak(pieces, turn: turn.id, language: queue.language)
+    }
+
+    private func noteUnderTake(_ pieces: [VoiceReadQueue.Piece]) {
+        guard wroteUnderTake == nil else { return }
+        let words = pieces.filter { !$0.isRest }.map(\.text).joined(separator: " ")
+        if !words.isEmpty { wroteUnderTake = words }
     }
 
     /// Queue `pieces` on the speaker, after what is queued already.
@@ -450,7 +457,7 @@ extension VoiceModeController {
         guard !reading.isDone || (ofTurn && writing) else { return ofTurn }
         // A turn cut before its first piece reached the voice: none of it was heard.
         let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
-        let heard = writing && reading.id != turn?.id ? "" : reading.heard(leavingOut: rest)
+        let heard = writing && reading.id != turn?.id && !Self.isBeside(reading.id) ? "" : reading.heard(leavingOut: rest)
         reportedCuts.insert(reading.id)
         if heard.isEmpty, Self.isBeside(reading.id) { besideUnsaid = besideSaid }
         AppLog.info("voice-mode", "reading cut short", [
@@ -486,7 +493,7 @@ extension VoiceModeController {
     /// Said by Walnut itself, no answer of the session's.
     static func isOwnLine(_ id: String) -> Bool { id.hasPrefix("needs-answer-") }
 
-    func sendCutReport(heard: String) {
+    func sendCutReport(heard: String, unheard: String? = nil) {
         // It may be no person at all: told once their words are heard (`cutHeldAnswer`).
         if heldAnswer != nil {
             heldAnswer?.report = heard
@@ -494,7 +501,7 @@ extension VoiceModeController {
         }
         let report = reportCut
         pendingCut?.cancel()
-        pendingCut = Task { await report(heard) }
+        pendingCut = Task { await report(heard, unheard) }
     }
 
     /// The words of the next send go out after the server heard where the person cut in,

@@ -233,7 +233,7 @@ extension VoiceModeController {
             if !fromTap, worksBeside, let turn = streamTurn, turn.held, !turn.over { streamTurn?.held = false }
         }
         startingTake = true
-        wroteUnderTake = false
+        wroteUnderTake = nil
         defer { startingTake = false }
         let standsBy = !fromTap && answerIsDue
         // The turn is read on once it says more, and the speaker reads no more of what it was stopped in.

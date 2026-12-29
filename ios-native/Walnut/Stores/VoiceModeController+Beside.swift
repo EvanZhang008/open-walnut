@@ -63,13 +63,13 @@ extension VoiceModeController {
         besideWaits = nil
         besideUnsaid = answer.messageID
         AppLog.info("voice-mode", "the answer beside the step is not said", [:])
-        tellNothingWasHeard()
+        tellNothingWasHeard(unheard: answer.words)
     }
 
     /// Unless it is about to hear of another cut: the server keeps the newest one only.
-    func tellNothingWasHeard(_ heard: String = "") {
+    func tellNothingWasHeard(_ heard: String = "", unheard: String? = nil) {
         guard heldAnswer == nil, heldCut == nil, pendingCut == nil else { return }
-        sendCutReport(heard: heard)
+        sendCutReport(heard: heard, unheard: unheard)
     }
 
     /// Read what waits, once nothing is in its way: a sound, whose take holds no words after all, and a line of
@@ -100,14 +100,16 @@ extension VoiceModeController {
         }
     }
 
-    /// Words said into a take that stood by, while the session wrote what was then not read over them: it is told
-    /// where they stopped hearing it, as a tap of the mic or talking over the voice does.
+    /// They talked while the session wrote, and that was then not read over them: it is told where they stopped
+    /// hearing it, and how the words start that nobody heard. Without those it takes them for heard, and what they
+    /// answered is never answered aloud (on the web until 2026-12-29).
     func tellWhatWaitedUnheard() {
-        guard takeStandsBy, !notAloud, leftForTake != nil || streamTurn?.heldForTake == true || wroteUnderTake else { return }
+        let unheard = leftForTake.map { SpokenText.prepare($0.text)?.text ?? $0.text } ?? wroteUnderTake
+        guard !notAloud, unheard != nil || takeStandsBy && streamTurn?.heldForTake == true else { return }
         let turn = streamTurn
         let reading = speaker.reading.flatMap { leftForTake == nil && turn?.read == true && $0.id == turn?.id ? $0 : nil }
         let rest = restSaid.flatMap { $0.id == reading?.id ? $0.line : nil }
-        tellNothingWasHeard(reading?.heard(leavingOut: rest) ?? "")
+        tellNothingWasHeard(reading?.heard(leavingOut: rest) ?? "", unheard: unheard)
     }
 
     // MARK: - Listening while it works

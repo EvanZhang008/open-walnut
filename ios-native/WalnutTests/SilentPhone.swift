@@ -46,6 +46,8 @@ final class SilentPhone {
     /// It hears how long someone talks in a take, and writes that: "1.0".
     var hearsHowLong = false
     var cuts: [String] = []
+    /// What each report said was not begun.
+    var unheard: [String?] = []
     /// How many of the next takes get no answer from the server.
     var loses = 0
     /// How long the server takes to hear a take.
@@ -84,7 +86,10 @@ final class SilentPhone {
                     .init(words: words, messageID: "to \(to)") { [weak self] in self?.besideShown.append("\(to) > \(words)") }
                 }
             }),
-            reportCut: { [weak self] in self?.cuts.append($0) }
+            reportCut: { [weak self] heard, unheard in
+                self?.cuts.append(heard)
+                self?.unheard.append(unheard)
+            }
         ) { [weak self] words in
             guard let self else { return false }
             while self.holdsSends { try? await Task.sleep(for: .milliseconds(10)) }

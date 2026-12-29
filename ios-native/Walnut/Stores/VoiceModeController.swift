@@ -91,7 +91,8 @@ final class VoiceModeController {
     /// when the send did not go through.
     private let send: (String) async -> Bool
     /// Tells the server the words heard of a reading the person cut short (best effort).
-    let reportCut: (String) async -> Void
+    /// What was heard before a cut, and words that were not begun at all.
+    let reportCut: (_ heard: String, _ unheard: String?) async -> Void
     /// How the session is asked for an answer beside its running step (VoiceModeController+Beside.swift); nil: never.
     let beside: VoiceBeside?
     /// Whether the owner shows these words as a failed message of its own (a
@@ -264,8 +265,8 @@ final class VoiceModeController {
     @ObservationIgnored var besideSoon = false
     /// The microphone listens while the session works: its next words take the take's place.
     @ObservationIgnored var takeStandsBy = false
-    /// The session wrote on while that take was being heard.
-    @ObservationIgnored var wroteUnderTake = false
+    /// What the session wrote first while they talked or a take was being heard, not read over them.
+    @ObservationIgnored var wroteUnderTake: String?
     /// When the session last wrote or the voice last read something.
     @ObservationIgnored var lastWord = Date.distantPast
     @ObservationIgnored var listenOnceQuiet: Task<Void, Never>?
@@ -325,7 +326,7 @@ final class VoiceModeController {
         streamingNow: Bool = false,
         duplex: VoiceDuplex? = nil,
         beside: VoiceBeside? = nil,
-        reportCut: @escaping (String) async -> Void = { _ in },
+        reportCut: @escaping (_ heard: String, _ unheard: String?) async -> Void = { _, _ in },
         send: @escaping (String) async -> Bool
     ) {
         self.recorder = recorder ?? VoiceRecorder()

@@ -56,7 +56,7 @@ final class VoiceTalkOverWalkTests: XCTestCase {
                 hearAhead: VoiceHearAhead { [weak self] wav in try await self?.hear(wav) },
                 isAppActive: { true },
                 notifications: NotificationCenter(), duplex: duplex,
-                reportCut: { [weak self] in self?.cuts.append($0) }
+                reportCut: { [weak self] heard, _ in self?.cuts.append(heard) }
             ) { [weak self] words in
                 guard let self else { return false }
                 self.sent.append(words)

@@ -147,6 +147,7 @@ final class VoiceBesideTests: XCTestCase {
         await waitUntil("sent") { p.sent.count == 2 }
         XCTAssertEqual(p.cuts.count, 1)
         XCTAssertFalse(p.cuts.first?.contains("Two tests failed") ?? true, "\(p.cuts)")
+        XCTAssertEqual(p.unheard, ["Two tests failed."])
     }
 
     /// The link drops under words said during a step: they go out once it is back, not at the step's end.
@@ -167,6 +168,23 @@ final class VoiceBesideTests: XCTestCase {
         return (0..<Int(seconds * SilentRoom.rate)).map { loud * Float(sin(2 * .pi * 200 * Double($0) / SilentRoom.rate)) }
     }
 
+    /// The session is quiet, and an answer nobody asked for just now lands as they talk: theirs goes first, and the
+    /// session is told which words they never heard.
+    func testAnAnswerThatLandsAsTheyTalkIsToldAsUnheard() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 2))
+        await waitUntil("hearing them") { p.voice.takeHeardSpeech }
+        p.writes("The nightly build failed. ")
+        p.answer("The nightly build failed.")
+        await waitUntil("sent") { p.sent.count == 1 }
+        XCTAssertEqual(p.unheard, ["The nightly build failed."])
+        XCTAssertEqual(p.cuts, [""])
+        XCTAssertEqual(p.room.said, [])
+    }
+
     /// The session writes on while their words are being heard: it is told that too.
     func testWhatWasWrittenWhileTheyWereHeardIsToldAsUnheard() async {
         let p = await working(says: .some(nil))
@@ -179,6 +197,7 @@ final class VoiceBesideTests: XCTestCase {
         await waitUntil("sent") { p.sent.count == 2 }
         XCTAssertEqual(p.cuts.count, 1)
         XCTAssertFalse(p.cuts.first?.contains("Two tests failed") ?? true, "\(p.cuts)")
+        XCTAssertEqual(p.unheard, ["Two tests failed."])
     }
 
     /// The session writes under words the link then loses: the rest of the turn is still read.
@@ -221,6 +240,7 @@ final class VoiceBesideTests: XCTestCase {
         // The newer sentence gets none.
         p.besideSays = .some(nil)
         await waitUntil("told") { p.cuts == [""] }
+        XCTAssertEqual(p.unheard, [beside])
         XCTAssertFalse(p.room.said.contains(beside))
         XCTAssertEqual(p.besideShown.count, 0)
         // Its answer covers the one that was never said, and only the next does.

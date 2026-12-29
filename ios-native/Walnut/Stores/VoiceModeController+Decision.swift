@@ -80,7 +80,7 @@ extension VoiceModeController {
                 isOn: { ServerClientSettings.shared.isOn(VoiceBeside.experiment) },
                 ask: { await store.answerBeside($0, unsaid: $1) }
             ),
-            reportCut: { heard in await store.reportVoiceCut(heard: heard) }
+            reportCut: { heard, unheard in await store.reportVoiceCut(heard: heard, unheard: unheard) }
         ) { text in
             await store.send(text, voice: true)
         }

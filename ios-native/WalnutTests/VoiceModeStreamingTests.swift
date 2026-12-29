@@ -97,7 +97,7 @@ final class VoiceModeStreamingTests: XCTestCase {
             liveWords: VoiceLiveWords(draft: { _ in "" }), isAppActive: { activeBox?() ?? true },
             notifications: NotificationCenter(),
             streamingNow: streamingNow,
-            reportCut: { heard in cutBox?(heard) }
+            reportCut: { heard, _ in cutBox?(heard) }
         ) { text in
             sentBox?(text)
             return true
@@ -558,7 +558,7 @@ final class VoiceModeStreamingTests: XCTestCase {
         let voice = VoiceModeController(
             sessionID: "tap-mode", rows: [], recorder: recorder, speaker: speaker, handsFree: false,
             liveWords: VoiceLiveWords(draft: { _ in "" }), isAppActive: { true },
-            notifications: NotificationCenter(), reportCut: { cuts.append($0) }
+            notifications: NotificationCenter(), reportCut: { heard, _ in cuts.append(heard) }
         ) { _ in true }
         defer { voice.shutDown() }
         voice.observe(rows: [], streaming: true, liveText: "First. Second. ", turnEnds: 0)

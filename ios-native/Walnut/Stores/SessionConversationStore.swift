@@ -1898,9 +1898,9 @@ final class SessionConversationStore {
     }
 
     /// Voice mode: the person cut a reading short after hearing `heard`. Best effort.
-    func reportVoiceCut(heard: String) async {
+    func reportVoiceCut(heard: String, unheard: String?) async {
         do {
-            try await api.reportVoiceCut(id: sessionId, heard: heard)
+            try await api.reportVoiceCut(id: sessionId, heard: heard, unheard: unheard)
         } catch {
             AppLog.info("voice-mode", "the server did not take where the reading was cut", [
                 "error": String(describing: error),
