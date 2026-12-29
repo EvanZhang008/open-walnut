@@ -4,11 +4,12 @@ import Foundation
 enum OrgThreadChange: Equatable {
     case edit(OrgThreadEdit)
     /// His Follow up went into the node's chat: the thread is the node's move again.
-    case followUp
+    /// `ask`: the question it answers, and `reach`, what of its Request it reads with it.
+    case answered(ask: String? = nil, reach: OrgThreadItems.Reach? = nil)
     /// His Follow up from one box's own field (threads_box_input): that box reads as its
     /// Acknowledge reads it (`seen`; nil: it drew none, nothing is read), nothing else on the card.
-    /// `request`: when he sent words of his own (`OrgThreadItems.answers`), which read every reply of that Request up to then.
-    case boxFollowUp(OrgThreadAckSeen?, request: Date? = nil)
+    /// `reach`: what else of that Request it reads.
+    case boxFollowUp(OrgThreadAckSeen?, reach: OrgThreadItems.Reach? = nil)
 
     /// What it stands in place of (`OrgThreadEdit.kind`); nil: it stands beside every other.
     var kind: String? { if case .edit(let e) = self { e.kind } else { nil } }
@@ -47,15 +48,15 @@ extension OrgThreadModel {
             t.status5?.boxes = nil
         }
         switch change {
-        case .followUp:
-            return afterHisFollowUp(t)
-        case .boxFollowUp(let seen, let sent):
+        case .answered(let ask, let reach):
+            return afterHisFollowUp(OrgThreadItems.reading(t, ids: OrgThreadItems.besides(ask, reach, on: thread), now: at, how: "reply"))
+        case .boxFollowUp(let seen, let reach):
             // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
             if let one = seen.first, OrgThreadItems.isReply(one.id) || OrgThreadItems.lists(one.id, thread) {
                 t.status5 = thread.status5
-                return OrgThreadItems.afterWords(t, on: sent.map { OrgThreadItems.ofRequest(t, of: one.ids, upTo: stamp($0)) } ?? one.ids, now: at)
+                return OrgThreadItems.afterWords(t, on: reach.map { OrgThreadItems.ofRequest(t, of: one.ids, $0) } ?? one.ids, now: at)
             }
             var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
             for s in seen { next.status5?.boxes?[s.id] = OrgKeysBelow.Status.acknowledged.rawValue }

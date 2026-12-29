@@ -9,8 +9,8 @@ final class OrgThreadItemsTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-23T10:00:00.000Z")!
     private static let stamp = "2026-12-23T10:00:00.000Z"
 
-    private func reply(_ n: String, _ name: String, _ at: String, _ text: String, kind: String = "update", from: String = "summary", read: Bool = false, told: Bool = false) -> String {
-        #"{"id":"rp-0000000000\#(n)","name":"\#(name)","at":"2026-12-23T\#(at):00.000Z","filedAt":"2026-12-23T\#(at):00.000Z","text":"\#(text)","kind":"\#(kind)","from":"\#(from)"\#(read ? #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"# : "")\#(told ? #","told":true,"acted":{"at":"2026-12-23T\#(at):00.000Z","how":"told"}"# : "")}"#
+    private func reply(_ n: String, _ name: String, _ at: String, _ text: String, kind: String = "update", from: String = "summary", read: Bool = false, told: Bool = false, more: String = "") -> String {
+        #"{"id":"rp-0000000000\#(n)","name":"\#(name)","at":"2026-12-23T\#(at):00.000Z","filedAt":"2026-12-23T\#(at):00.000Z","text":"\#(text)","kind":"\#(kind)","from":"\#(from)"\#(read ? #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"# : "")\#(told ? #","told":true,"acted":{"at":"2026-12-23T\#(at):00.000Z","how":"told"}"# : "")\#(more)}"#
     }
     /// `answered`: the time and words of the answer filed under it, as the server sends it beside the replies.
     private func his(_ id: String, _ at: String, _ text: String, req: Int, answered: (at: String, text: String)? = nil, _ replies: String...) -> String {
@@ -299,15 +299,33 @@ final class OrgThreadItemsTests: XCTestCase {
         t.requests = .init([.init(ids: ["tm-eeee01", "tm-eeee02"], title: "The gate")])
         let read = { (sent: String?) -> [String] in
             let now = t, at = sent.flatMap { WalnutTask.parseISO("2026-12-23T\($0):00.000Z") }
-            let after = OrgThreadModel.optimistic(now, .boxFollowUp(.init(id: "#1 A1", at: "2026-12-23T09:10:00.000Z"), request: at), now: Self.now)
+            let after = OrgThreadModel.optimistic(now, .boxFollowUp(.init(id: "#1 A1", at: "2026-12-23T09:10:00.000Z"), reach: at.map { .init(upTo: $0, decisions: true) }), now: Self.now)
             return (after.status5?.messages ?? [:]).filter { $0.value == "acknowledged" }.map(\.key).sorted()
         }
         XCTAssertEqual(read("09:15"), ["rp-000000000051", "rp-000000000052", "rp-000000000053"], "the latch's reply came after")
         XCTAssertEqual(read("09:40"), ["rp-000000000051", "rp-000000000052", "rp-000000000053", "rp-000000000054"])
         XCTAssertEqual(read(nil), ["rp-000000000051"])
-        XCTAssertTrue(OrgThreadItems.answers("Oil the hinge too", option: false))
-        XCTAssertFalse(OrgThreadItems.answers("ok, thanks", option: false))
-        XCTAssertFalse(OrgThreadItems.answers("Oil the hinge", option: true))
+        XCTAssertEqual(OrgThreadItems.reach("Oil the hinge too", pick: nil, on: t)?.decisions, true)
+        XCTAssertNil(OrgThreadItems.reach("ok, thanks", pick: nil, on: t))
+    }
+
+    /// An option he pressed reads the replies of its Request that stood there, and nothing else: another question there waits on, as
+    /// do another Request and what came later. The card held as at his press shows them handled too (the user, 2026-12-29).
+    func testHisPickReadsTheRepliesOfItsRequest() throws {
+        let ask = { (id: String) in #","askId":"ask-\#(id)","ask":"\#(id)?","options":["Yes","No"]"# }
+        var t = try thread("needs", "decide", served: ["rp-000000000061": "read", "rp-000000000062": "decide", "rp-000000000063": "decide", "rp-000000000064": "read"],
+                           his("eeee01", "09:00", "Is the gate dry?", req: 1, reply("61", "A1", "09:10", "It is dry."),
+                               reply("62", "A2", "09:11", "Paint it?", kind: "ask", from: "ask", more: ask("paint")), reply("63", "A3", "09:12", "Oil it?", kind: "ask", from: "ask", more: ask("oil"))),
+                           his("eeee03", "09:30", "And the fence?", req: 3, reply("64", "A1", "09:31", "It leans.")))
+        t.askId = "ask-oil"
+        t.requests = .init([.init(ids: ["tm-eeee01"], title: "The gate")])
+        XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("Yes", pick: "Yes", on: t), on: t), ["#1 A1"])
+        XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("No", pick: nil, on: t), on: t), ["#1 A1"], "the option's name typed is the option")
+        XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("Yes\n\nwith linseed", pick: "Yes", on: t), on: t), ["#1 A1", "#1 A2"], "words of his own are for all of it")
+        XCTAssertEqual(OrgThreadItems.besides("ask-oil", OrgThreadItems.reach("ok, thanks", pick: nil, on: t), on: t), [])
+        let after = OrgThreadModel.optimistic(t, .answered(ask: "ask-oil", reach: OrgThreadItems.reach("Yes", pick: "Yes", on: t)), now: Self.now)
+        XCTAssertEqual(after.status5?.messages, ["rp-000000000061": "acknowledged", "rp-000000000062": "decide", "rp-000000000063": "decide", "rp-000000000064": "read"])
+        XCTAssertEqual(OrgThreadModel.optimistic(t, .answered(), now: Self.now).status5?.messages, t.status5?.messages, "words to the thread name no Request")
     }
 
     /// His words on the one box read it wherever the reply is filed.

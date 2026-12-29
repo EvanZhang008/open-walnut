@@ -869,7 +869,7 @@ final class OrgThreadsStore {
     /// it moved. `question`: the one they answer, where that reply asks it.
     func followUpBox(_ threadId: String, sessionId: String, box: OrgThreadBoxes.Ref, draftKey: String?, text: String,
                      images: [SelectedImage] = [], marksCard: Bool = false, staysInPlace: Bool = false, asMessage: Bool = true, question: String? = nil,
-                     on: OrgThreadSent.On? = nil, request: Date? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                     on: OrgThreadSent.On? = nil, reach: OrgThreadItems.Reach? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let row = asMessage || on != nil ? says(threadId, text, ref: box, on: on) : nil
         let settings = ServerClientSettings.shared
         await settings.refresh()
@@ -880,13 +880,13 @@ final class OrgThreadsStore {
             return .notSent(Self.boxUpdatingWords)
         }
         return await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, box: box, question: question,
-                                  tells: !staysInPlace, typedIn: draftKey, request: request, heard: heard, row: row)
+                                  tells: !staysInPlace, typedIn: draftKey, reach: reach, heard: heard, row: row)
     }
 
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: OrgThreadBoxes.Ref? = nil, press: OrgThreadPress? = nil, question: String? = nil,
-                              tells: Bool = true, typedIn: String? = nil, request: Date? = nil, heard: (@MainActor () -> Void)? = nil,
+                              tells: Bool = true, typedIn: String? = nil, reach: OrgThreadItems.Reach? = nil, heard: (@MainActor () -> Void)? = nil,
                               row said: String? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { unsays(threadId, row: said); return .notSent(nil) }
@@ -898,7 +898,7 @@ final class OrgThreadsStore {
         // His reply makes it the node's move: out of his view at once, the node's count with it. A
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
-        let change = box == nil ? begin(threadId, .followUp) : nil
+        let change = box == nil ? begin(threadId, .answered(ask: press?.ask, reach: was.flatMap { OrgThreadItems.reach(words, pick: press?.pick, on: $0) })) : nil
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
         let draftKey = typedIn ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
@@ -940,7 +940,7 @@ final class OrgThreadsStore {
             refused(unpredict, threadId: threadId)
         } else if let box {
             heard?()
-            settle(begin(threadId, .boxFollowUp(box.seen, request: request)), saved: true)
+            settle(begin(threadId, .boxFollowUp(box.seen, reach: reach)), saved: true)
             _ = predictNode()
         } else if let change {
             settle(change, saved: true)

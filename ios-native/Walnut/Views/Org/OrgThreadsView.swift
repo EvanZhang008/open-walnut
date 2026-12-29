@@ -1186,10 +1186,10 @@ struct OrgThreadsView: View {
     /// whole; when his words take the card away (its last unread box: the node's turn, the store's
     /// own prediction of them) the card keeps its place till the timer. The focus stays in a field
     /// (onward is his Acknowledge's only).
-    func pressFollowed(_ t: OrgThread, _ seen: OrgThreadAckSeen, request: Date?) -> (whole: Bool, ids: [String], key: String?) {
+    func pressFollowed(_ t: OrgThread, _ seen: OrgThreadAckSeen, reach: OrgThreadItems.Reach?) -> (whole: Bool, ids: [String], key: String?) {
         let threads = store.threads ?? []
         let now = Date()
-        let last = takesAway(t, .boxFollowUp(seen, request: request), threads: threads, now: now)
+        let last = takesAway(t, .boxFollowUp(seen, reach: reach), threads: threads, now: now)
         return (false, [seen.id], ackStays.pressFollowed(t, id: seen.id, place: placeOf(threads)(t.id), last: last, at: now))
     }
 
@@ -1197,9 +1197,12 @@ struct OrgThreadsView: View {
     /// for the whole stay, greyed whole, or only its decision box while another box drawn on it still
     /// shows its own Acknowledge (`owed`, read from the boxes the card draws; nil: it draws none, so
     /// its row's unread answers decide, web othersWait / unreadAnswerLeft). Returns its undo, for a
-    /// write the server refuses.
-    func holdChoice(_ t: OrgThread, word: String, owed: Bool?) -> () -> Void {
-        let owes = lightOn || owed ?? OrgAckStay.unreadAnswerLeft(t)
+    /// write the server refuses. What his answer to `ask` reads beside it (`reach`) greys with it.
+    func holdChoice(_ t: OrgThread, word: String, owed: Bool?, ask: String?, reach: OrgThreadItems.Reach?) -> () -> Void {
+        let beside = OrgThreadItems.besides(ask, reach, on: t)
+        let t = beside.isEmpty ? t : OrgThreadItems.reading(t, ids: beside, now: OrgThreadModel.stamp(Date()), how: "reply")
+        let left = beside.isEmpty || OrgThreadItems.of(t)?.contains { $0.status == "read" } == true
+        let owes = lightOn || (left && owed ?? OrgAckStay.unreadAnswerLeft(t))
         let was = ackStays.stays[t.id]
         if !owes { focusAfter(t, in: store.threads ?? []) }
         let key = ackStays.choose(t, word: word, owed: owes, at: Date())

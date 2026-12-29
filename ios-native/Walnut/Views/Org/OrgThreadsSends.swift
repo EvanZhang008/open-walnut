@@ -20,7 +20,8 @@ extension OrgThreadsView {
                  draftKey: String?, marksCard: Bool = false, asMessage: Bool = true, on: OrgThreadSent.On? = nil) async -> OrgThreadsStore.FollowUpOutcome {
         guard let sessionId else { return .notSent(nil) }
         feed.acted(t.id)
-        let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed) } : nil
+        let reach = OrgThreadItems.reach(text, pick: pick, on: t)
+        let undo: (() -> Void)? = stays ? word.map { holdChoice(t, word: $0, owed: owed, ask: asked?.id, reach: reach) } : nil
         let still = undo != nil || on != nil
         let outcome: OrgThreadsStore.FollowUpOutcome
         if let to = asked?.to {
@@ -45,10 +46,10 @@ extension OrgThreadsView {
         // question live in it (web stayFollowed). It keeps its place while it sends, and a
         // send not sent greys nothing.
         var press: (whole: Bool, ids: [String], key: String?)?
-        let request = OrgThreadItems.answers(text, option: on?.option != nil) ? Date() : nil
+        let reach = OrgThreadItems.reach(text, pick: on?.option?.label, on: t)
         let outcome = await store.followUpBox(t.id, sessionId: sessionId, box: ref, draftKey: draftKey, text: text, images: images,
-                                              staysInPlace: stays, on: on, request: request) {
-            if stays, let seen = ref.seen { press = pressFollowed(t, seen, request: request) }
+                                              staysInPlace: stays, on: on, reach: reach) {
+            if stays, let seen = ref.seen { press = pressFollowed(t, seen, reach: reach) }
         }
         if outcome == .taken, let key = press?.key {
             let threads = store.threads ?? []

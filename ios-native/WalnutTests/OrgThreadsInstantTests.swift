@@ -578,7 +578,7 @@ final class OrgThreadsInstantTests: XCTestCase {
         let reopened = OrgThreadModel.optimistic(acked, .edit(.reopen), now: now)
         XCTAssertNil(reopened.closed)
         XCTAssertTrue(OrgThreadModel.inView(reopened, shared: [], now: now), "an answered thread is his again")
-        let followed = OrgThreadModel.optimistic(t, .followUp, now: now)
+        let followed = OrgThreadModel.optimistic(t, .answered(), now: now)
         XCTAssertEqual(followed.state, "working")
         XCTAssertFalse(OrgThreadModel.inView(followed, shared: [], now: now))
     }
