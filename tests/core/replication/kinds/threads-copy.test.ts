@@ -293,6 +293,20 @@ describe('a removal takes the copy alone', () => {
     expect(fs.readdirSync(path.join(WALNUT_HOME, 'org'))).toEqual(['threads'])
   })
 
+  it('nor in the folder another home\'s leader keeps its Threads in', async () => {
+    const other = `${WALNUT_HOME}-other`, theirs = path.join(other, 'org', 'threads')
+    await fsp.mkdir(path.join(theirs, 'worker-01'), { recursive: true })
+    await fsp.writeFile(path.join(theirs, 'mine-1.json'), '{"original":true}')
+    await fsp.mkdir(path.join(WALNUT_HOME, 'cache', 'replica'), { recursive: true })
+    await fsp.symlink(theirs, copyDir())
+    try {
+      await expect(onHost(() => removeCopiedNode('worker-01'))).rejects.toThrow('leader\'s own Threads')
+      expect((await round())?.action).toBe('failed')
+      expect(fs.readdirSync(theirs).sort()).toEqual(['mine-1.json', 'worker-01'])
+      expect(fs.readdirSync(path.join(theirs, 'worker-01'))).toEqual([])
+    } finally { await fsp.rm(other, { recursive: true, force: true }) }
+  })
+
   it('a copy on another disk (cache is a link to it) is stored, and removed when its task moves away', async () => {
     const disk = `${WALNUT_HOME}-disk`
     await fsp.mkdir(disk, { recursive: true })
@@ -409,16 +423,34 @@ describe('what a long thread costs the leader', () => {
       await syncCopyKinds([THREADS_KIND], { targets: () => targets, privacy: async () => hostPrivacyOf(store.tasks as never, store.sessions as never) })
       return store.taskReads
     }
-    const one = await reads(['devbox'])
+    // A pass over the task list, counted where the list is walked: one for each host would read the store no more often.
+    let passes = 0
+    const count = (): void => {
+      passes = 0
+      const walk = Array.prototype[Symbol.iterator]
+      Object.defineProperty(store.tasks, Symbol.iterator, { configurable: true, value(this: unknown[]) { passes++; return walk.call(this) } })
+    }
+    count()
+    const one = await reads(['devbox']), passesOfOne = passes
+    store.sessions = [...store.sessions, session('s-second', 'worker-01', 'otherbox'), session('s-third', 'worker-01', 'thirdbox')]
+    count()
     expect(await reads(['devbox', 'otherbox', 'thirdbox'])).toBe(one)
+    expect(passesOfOne).toBeGreaterThan(0)
+    expect(passes).toBe(passesOfOne)
   })
 
   it('the node changed last goes first', async () => {
-    const next = updateThread(threadsOf('worker-01', ['worker-01 one', 'worker-01 two']), 'th-222222222222', { title: 'said just now' }, 'task:worker-01', '2026-12-29T09:00:00.000Z').file
-    await writeLeader(next)
-    await round()
-    const first = h.calls.find((c) => c.op === 'put')!
-    expect([...new Set([...first.text.matchAll(/"t":"([^"]+)"/g)].map((m) => m[1]))][0]).toBe('worker-01')
+    // Each in turn, to a host that is new: whatever order the folder lists them in, that one is no accident.
+    for (const [i, id] of ['worker-01', 'lead-0001'].entries()) {
+      await writeLeader(updateThread(threadsOf(id, [`${id} one`, `${id} two`]), 'th-222222222222', { title: 'said just now' }, `task:${id}`, `2026-12-29T09:0${i}:00.000Z`).file)
+      await fsp.rm(path.join(WALNUT_HOME, 'cache'), { recursive: true, force: true })
+      _resetThreadsCopyForTesting()
+      _resetReplicaStatusForTesting()
+      h.calls.length = 0
+      await round()
+      const first = h.calls.find((c) => c.op === 'put')!
+      expect([...new Set([...first.text.matchAll(/"t":"([^"]+)"/g)].map((m) => m[1]))][0]).toBe(id)
+    }
   })
 })
 

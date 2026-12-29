@@ -108,8 +108,9 @@ const isIn = (p: string, dir: string): boolean => p === dir || p.startsWith(dir 
 async function copyFolder(taskId?: string): Promise<string> {
   if (!isFollower()) throw new Error('threads copy: only a follower writes or removes a copy')
   if (taskId !== undefined && !COPIED_TASK_ID_RE.test(taskId)) throw new Error(`threads copy: not a task id: ${taskId}`)
-  const [home, originals] = await Promise.all([realOf(root()), realOf(path.join(WALNUT_HOME, 'org', 'threads'))])
-  if (isIn(home, originals) || isIn(originals, home) || `${home}${path.sep}`.includes(path.join(path.sep, 'org', 'threads', path.sep))) {
+  const { threadsDir } = await import('../../org/threads-sync.js')
+  const [home, originals] = await Promise.all([realOf(root()), realOf(threadsDir())])
+  if (isIn(home, originals) || isIn(originals, home) || `${home}${path.sep}`.includes(path.join(path.sep, path.relative(WALNUT_HOME, threadsDir()), path.sep))) {
     throw new Error(`threads copy: ${root()} leads to the leader's own Threads (${home})`)
   }
   if (taskId === undefined) return home

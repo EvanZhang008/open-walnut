@@ -147,7 +147,7 @@ it('a list says how many writes wait on top of the copy, and only the first word
   const { installHeldThreadWrites } = await import('../../../src/replica/threads-overlay.js')
   const { copyWords } = await import('../../../src/ops/org-answer-shapes.js')
   const w = (seq: number, args: Record<string, unknown>, op = 'thread_update') => ({ opId: `held-w${seq}`, seq, at: Date.parse('2026-12-29T09:00:00.000Z') + seq * 1_000, op, args, forTask: mine, callerSid: 's-acme-1', state: 'pending' as const })
-  installHeldThreadWrites(async () => [w(1, { id: FIRST, reply: 'long '.repeat(300) }), w(2, { id: FIRST, reply: 'The north hall is imported.' }), w(3, { id: FIRST, to: elsewhere, why: 'theirs' }, 'thread_move')])
+  installHeldThreadWrites(async () => [w(1, { id: FIRST, reply: 'long '.repeat(300) }), w(2, { id: FIRST, reply: 'The north hall is imported.', state: 'done' }), w(3, { id: FIRST, to: elsewhere, why: 'theirs' }, 'thread_move')])
   try {
     const list = (await get(`/tasks/${mine}/threads`)).body
     expect(list.copy.on_top).toBe(3)

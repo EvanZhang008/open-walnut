@@ -5,6 +5,7 @@
  * No other caller can name an id: it is read from the drain's own mark, never from the request.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isAskThread } from './ask-thread-mark.js';
 import type { OrgThread } from './thread-types.js';
 
 /**
@@ -20,7 +21,7 @@ export async function awayOpenOf(taskId: string, opId: unknown, sid: string | un
   const there = await threadHolder(taskId, id);
   if (!there) return { id };
   // One Walnut opened for a task's own question (openingUnder) names no session as its opener: it is this task's by its place.
-  return there.thread.opener?.sid === sid || (there.thread.askThread && there.node === taskId) ? { made: there.thread } : {};
+  return there.thread.opener?.sid === sid || (isAskThread(there.thread) && there.node === taskId) ? { made: there.thread } : {};
 }
 
 const underId = new AsyncLocalStorage<string>();
