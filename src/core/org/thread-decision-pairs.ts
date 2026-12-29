@@ -18,7 +18,8 @@
  *
  * One decision stored twice in one write or at one time, with an id each (2026-12-29: the question of a report was put in one write and got
  * its id in the next), is one too, by `write` or `moment` and the very same words and question. The one he answered stays, else the one that
- * waits, else the one stored last, with what the other says of who wrote it.
+ * waits, else the one stored last, with what the other says of who wrote it. Of their two ids the one that his choice, the report or the
+ * card itself names is kept.
  *
  * A decision and any other message of its card that hold the same words, the first post too, are never passed by in silence: with none
  * of these proofs they stay, named with how far apart they are and what speaks against it (`lacks`).
@@ -77,7 +78,7 @@ function foundBy(d: Placed, a: Placed, heads: readonly Raw[]): PairFound | null 
   if (sameDoor(d.r as FromWrite, a.r as FromWrite)) return 'write';
   if (d.r.sid && a.r.sid && d.r.sid !== a.r.sid) return null;
   if (!(named(d.r) && named(a.r)) && d.r.at === a.r.at) return 'moment';
-  if (!(named(d.r) && named(a.r)) && sameEnd(d.r.at, a.r.at) && !hisBetween(d, a, heads) && wordsOf(d.r, a.r)) return 'end';
+  if (!(named(d.r) && named(a.r)) && sameEnd(d.r.at, a.r.at) && String(a.head.at ?? '') <= d.r.at && !hisBetween(d, a, heads) && wordsOf(d.r, a.r)) return 'end';
   // One that names a chat message was put by that turn's own end, so another end is another turn.
   if (!d.r.sid || d.r.sid !== a.r.sid || a.r.at < d.r.at || !(named(d.r) === undefined || isCallId(named(d.r)))) return null;
   const asked = String(a.head.at ?? '');
@@ -87,7 +88,7 @@ function foundBy(d: Placed, a: Placed, heads: readonly Raw[]): PairFound | null 
 function lacksOf(d: Placed, a: Placed, heads: readonly Raw[]): Lacks[] {
   const x = d.r as FromWrite, y = a.r as FromWrite, on: Array<[Lacks, boolean]> = [
     ['time', !sameEnd(x.at, y.at)], ['session', !!d.r.sid && !!a.r.sid && d.r.sid !== a.r.sid], ['write', twoTurns(x, y) || (!!named(d.r) && !!named(a.r) && !sameDoor(x, y) && !isCallId(named(d.r)))],
-    ['his_between', hisBetween(d, a, heads)], ['call', !named(d.r) && !sameEnd(x.at, y.at)],
+    ['his_between', hisBetween(d, a, heads) || String(a.head.at ?? '') > d.r.at], ['call', !named(d.r) && !sameEnd(x.at, y.at)],
   ];
   return on.filter(([, is]) => is).map(([k]) => k);
 }
@@ -97,6 +98,16 @@ const withoutIt = (was: Sees, gone: string, less: number, is: Sees): Sees => {
   const { [gone]: _gone, ...words } = was.words;
   return { ...was, words, ...(less && was.thread === 'read' ? { thread: is.thread } : {}) };
 };
+
+/** Whether anything stored on `t` but the two themselves holds this very id, whatever the field is called. */
+function namedBeside(t: Raw, id: unknown, ...but: readonly Raw[]): boolean {
+  const want = typeof id === 'string' ? id.toLowerCase() : '';
+  const holds = (x: unknown): boolean => (typeof x === 'string' ? x.toLowerCase() === want : !!x && typeof x === 'object' && !but.includes(x as Raw) && Object.values(x).some(holds));
+  return !!want && holds(t);
+}
+/** A decision's id, with the word on how sure it is. */
+const theirId = (r: Raw): Raw => ({ askId: r.askId, ...(r.askIdAlike !== undefined ? { askIdAlike: r.askIdAlike } : {}) });
+const without = (r: Placed['r'], k: string): Placed['r'] => Object.fromEntries(Object.entries(r).filter(([x]) => x !== k)) as Placed['r'];
 
 function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: readonly Placed[], read: ReadBy, now: number, repliedTo: ReadonlySet<string>, found: PairFound): { made: Raw; joined: Joined; done: Omit<PairJoined, keyof Pair>; characters: number } | { why: Why; holds?: string[] } {
   const kept = wordsOf(d.r, a.r);
@@ -110,20 +121,22 @@ function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: reado
   // `replaces` alone is the store's reading of a slot written again, and both are answers he was given; with `corrects` the agent said the older one was wrong, and that must stay beside it.
   const again = isAsk(a.r), ITS = ['for', 'noAnswer', 'othersWaited', 'byName', 'tldr', ...(a.r.corrects ? [] : ['replaces']), ...(again ? OF_ASK : [])];
   if (again && (kept !== 'same' || !same(a.r.ask, d.r.ask) || !same(a.r.options, d.r.options) || (!!pressed(a.r) && !!pressed(d.r) && !same(a.r.acted!.pick, d.r.acted!.pick)))) return { why: 'other_question' };
-  // The card asks by the id that would go; and words of the task's report name the decision they stand under.
-  if (again && t.state === 'needs' && t.askId === a.r.askId && a.r.askId !== d.r.askId) return { why: 'would_change' };
-  if (all.some(({ r }) => [r.explains, r.stoodUnder].some((x) => x !== undefined && (x === a.r.id || x === a.r.askId)) && r !== a.r)) return { why: 'named' };
+  // Something else on the card names the one that goes: his choice or the task's report the decision's id, the report's words the message they stand under.
+  // The id that is named is the one that stays; where both are, or the message itself is, the two stay.
+  const byIt = again && !same(a.r.askId, d.r.askId) && namedBeside(t, a.r.askId, d.r, a.r), bySelf = again && namedBeside(t, d.r.askId, d.r, a.r);
+  if (namedBeside(t, a.r.id, d.r, a.r) || (byIt && bySelf)) return { why: 'named' };
   const more = moreThan(a.r).filter((k) => !ITS.includes(k) && !(k === 'by' && d.r[k] === undefined) && !same(a.r[k], d.r[k]));
   if (more.length) return { why: 'holds_more', holds: more };
   // A question that is over by no act of his says nothing of the words he has not read beside it.
   // Nor does his act on it, of words it did not hold then, or that a later turn may have said: his choice may have begun one, and only the very words tell it from this turn's end.
-  if (!again && unread(a.r) && d.r.acted && (!pressed(d.r) || kept === 'answer' || ((found === 'turn' || found === 'end') && kept !== 'same'))) return { why: 'still_to_read' };
+  // With no write named not even those: the same words said after his choice may be the answer to it.
+  if (!again && unread(a.r) && d.r.acted && (!pressed(d.r) || kept === 'answer' || ((found === 'turn' || found === 'end') && kept !== 'same') || (found === 'end' && a.r.at > d.r.acted.at))) return { why: 'still_to_read' };
 
   const own = d.head.req as number | undefined, to = a.r.noAnswer ? [] : [...numbers(a.r.for), ...(typeof a.head.req === 'number' ? [a.head.req] : [])];
   const answers = [...new Set([...numbers(d.r.for), ...to])].filter((n) => n !== own).sort((x, y) => x - y);
-  const { for: _for, noAnswer, askSaid, ...rest } = d.r, words = kept === 'answer' ? a.r.text : d.r.text;
+  const { for: _for, noAnswer, askSaid, ...rest } = byIt ? without(d.r, 'askIdAlike') : d.r, words = kept === 'answer' ? a.r.text : d.r.text;
   const stays: Raw = {
-    ...rest, text: words,
+    ...rest, text: words, ...(byIt ? theirId(a.r) : {}),
     ...(noAnswer && !to.includes(own as number) ? { noAnswer } : {}),
     // Its words still hold its question: marked for the words as they are now (ask-in-words.ts).
     ...(askSaid !== undefined ? { askSaid: d.r.ask && askSaid === askSaidKey(d.r.ask, d.r.text) ? askSaidKey(d.r.ask, words) : askSaid } : {}),
@@ -183,7 +196,7 @@ export function decisionsHold(kept: Raw, made: Raw, done: readonly PairJoined[])
   return done.every(({ decision, answer }) => {
     const [was, copy, is] = [on(kept, decision), on(kept, answer), on(made, decision)];
     return !!was && !!copy && !!is && !on(made, answer) && [was, copy].every(({ r }) => text(is.r).includes(text(r)))
-      && (['ask', 'askId', 'options', 'choices', 'acted', 'at', 'keptOpen'] as const).every((k) => same(was.r[k], is.r[k]))
+      && (['ask', 'options', 'choices', 'acted', 'at', 'keptOpen'] as const).every((k) => same(was.r[k], is.r[k])) && [was, copy].some(({ r }) => !!r.askId === !!is.r.askId && same(r.askId, is.r.askId))
       && (copy.r.noAnswer ? [] : [copy.head.req, ...numbers(copy.r.for)]).every((n) => n === is.head.req || numbers(is.r.for).includes(n as number));
   });
 }
