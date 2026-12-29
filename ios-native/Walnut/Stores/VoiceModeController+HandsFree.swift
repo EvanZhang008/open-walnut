@@ -131,7 +131,8 @@ extension VoiceModeController {
     /// The person talked over the voice (`VoiceDuplex`): stop it, say where, and record
     /// them from their first word, which may be longer ago than `bargeInPreRoll` when they
     /// talked before the voice began.
-    func bargeIn() {
+    /// `from`: how much of what was heard starts the take, when that is known.
+    func bargeIn(from: TimeInterval? = nil) {
         guard handsFree, recorder.state == .idle, !takeOpens, speaker.isSpeaking,
               isPresent, !pausedForAway else { return }
         listensOnItsOwn = true
@@ -143,8 +144,33 @@ extension VoiceModeController {
         speaker.stop(handoff: true)
         saidOver = said
         speechBeforeTake = true
-        let talked = duplex?.unrecordedTalk ?? 0
+        let talked = from ?? duplex?.unrecordedTalk ?? 0
         Task { await startTake(fromTap: true, preRoll: max(Self.bargeInPreRoll, talked)) }
+    }
+
+    /// They spoke while the take that stopped the answer was being heard, and nothing recorded them: another
+    /// take, from where that one ended. The answer waits on for it.
+    func hearWhatCameSince(over: String?) -> Bool {
+        guard listensOnItsOwn, isPresent, !pausedForAway, recorder.state == .idle, !takeOpens,
+              duplex?.heardSinceTheTake(over: detector.thresholdDB) == true else { return false }
+        saidOver = over
+        speechBeforeTake = true
+        Task { await startTake(fromTap: true, preRoll: DuplexInput.keepSeconds, answerWaits: true) }
+        return true
+    }
+
+    /// The answer is about to be read on: a word said before the voice sounds stops it again, at the room's
+    /// own level, as there is no voice in the microphone yet.
+    func listenUntilItSounds() {
+        let level = detector.thresholdDB
+        Task { [weak self] in
+            while let self, let duplex = self.duplex, self.speakingSoon || self.speaker.isSpeaking, !duplex.speaker.sounds {
+                if self.speaker.isSpeaking, duplex.heardSinceTheTake(over: level) {
+                    return self.bargeIn(from: DuplexInput.keepSeconds)
+                }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+        }
     }
 
     /// What a take that began over the voice turned out to hold. Nothing, or only the voice's own
@@ -161,9 +187,10 @@ extension VoiceModeController {
 
     /// `fromTap`: the person asked to talk, so an answer on its way or being read
     /// gives way; on its own it listens only when nothing else is going on.
+    /// `answerWaits`: the take before this one stopped it, and what came since is still to be read.
     /// `byPerson`: the person opened this take to talk (a tap of the mic, talking over the
     /// voice), so nothing arriving makes it give way (`takeMayHoldWords`).
-    private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2) async {
+    private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2, answerWaits: Bool = false) async {
         let spokeBefore = speechBeforeTake
         speechBeforeTake = false
         let over = saidOver
@@ -177,7 +204,7 @@ extension VoiceModeController {
             return
         }
         // With the earphones out, what is unread waits through every take.
-        if !notAloud, !aloudSoon {
+        if !notAloud, !aloudSoon, !answerWaits {
             leftForTake = nil
             leftAt = nil
             leftTurn = nil
@@ -336,7 +363,8 @@ extension VoiceModeController {
     /// the box while they talk.
     private func hearTakeSoFar(elapsed: TimeInterval) {
         let url = recorder.liveTakeURL
-        if hearAhead.tick(takeURL: url, stillFor: detector.hasSpeech ? detector.stillFor : nil, elapsed: elapsed) {
+        let stillFor = heldAnswer != nil ? detector.calmFor : detector.stillFor
+        if hearAhead.tick(takeURL: url, stillFor: detector.hasSpeech ? stillFor : nil, elapsed: elapsed) {
             liveWords.yieldEngine()
         }
         if !hearAhead.isHearing {

@@ -440,7 +440,8 @@ final class VoiceModeController {
         // phone or switch apps right after tapping send. The recorder's own
         // assertion ends with the transcription, before the words go out.
         await withBackgroundTime("voice-take") {
-            let stillLevel = detector.stillLevelDB
+            let stillLevel = detector.stillLevelDB, calmLevel = detector.calmLevelDB
+            let takesWords = detector.stillFor != nil
             let heldASound = takeRoseOverRoom || takePreRoll >= Self.bargeInPreRoll
             let takeID = recorder.liveTakeID
             let ended = Date()
@@ -451,7 +452,7 @@ final class VoiceModeController {
             takeSaidOver = nil
             let hanging = handsFree ? endWhenNobodyAnswers() : nil
             let heard = await recorder.stopAndTranscribe(ahead: handsFree ? { [hearAhead] url in
-                await hearAhead.claim(takeURL: url, level: stillLevel)
+                await hearAhead.claim(takeURL: url, level: stillLevel, calmLevel: calmLevel, takesWords: takesWords)
             } : nil)
             let nobodyAnswered = await hanging?.end() ?? false
             guard let text = heard else {
@@ -463,7 +464,13 @@ final class VoiceModeController {
                     // No words in it (a cough, a door, or a voice the engine missed): listen on,
                     // and say so beside it.
                     if recorder.lastTakeHadNoWords { noteNoWords(take: takeID, heldASound: heldASound) }
-                    if !pausesIfEmpty, recorder.lastTakeHadNoWords, readWhatTheSoundStopped() { return }
+                    if !pausesIfEmpty, recorder.lastTakeHadNoWords {
+                        if over?.isEmpty == false, hearWhatCameSince(over: over) { return }
+                        if readWhatTheSoundStopped() {
+                            listenUntilItSounds()
+                            return
+                        }
+                    }
                     cutHeldAnswer()
                     if pausesIfEmpty {
                         listensOnItsOwn = false

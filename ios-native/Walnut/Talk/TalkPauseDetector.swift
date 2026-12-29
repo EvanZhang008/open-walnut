@@ -64,6 +64,7 @@ struct TalkPauseDetector {
     private var lastTime: TimeInterval?
     private var quietSince: TimeInterval?
     private var stillSince: TimeInterval?
+    private var calmSince: TimeInterval?
     /// How loud their voice is on average, once 5 readings told it.
     private var voiceDB: Float?
     private var voiceReadings: Float = 0
@@ -77,6 +78,11 @@ struct TalkPauseDetector {
     /// speech is one too. Never over `VoiceHearAhead.stillDB`: past that a soft word cannot be
     /// told from the room.
     var stillLevelDB: Float { min(VoiceHearAhead.stillDB, max(-60, (floorDB ?? -160) + 8)) }
+
+    /// The same against this room however loud it is: how long nothing stood out of it. A word as soft
+    /// as the street hides in it, so this ends only a take in which no word was heard (`VoiceHearAhead`).
+    var calmFor: TimeInterval? { calmSince.flatMap { since in lastTime.map { $0 - since } } }
+    var calmLevelDB: Float { max(stillLevelDB, min(thresholdDB, (floorDB ?? -160) + 8)) }
 
     var hasSpeech: Bool { heardSpeech >= minSpeech }
 
@@ -124,6 +130,11 @@ struct TalkPauseDetector {
             stillSince = nil
         } else if stillSince == nil {
             stillSince = time
+        }
+        if reading >= calmLevelDB || step > 0.25 {
+            calmSince = nil
+        } else if calmSince == nil {
+            calmSince = time
         }
         if time >= maxDuration { return .tooLong }
         if sendsOnPause, hasSpeech, let quiet = quietSince, time - quiet >= pauseToSend { return .pauseAfterSpeech }

@@ -37,6 +37,10 @@ final class SilentPhone {
     var takes: [Data] = []
     /// What the server hears in each take, in turn; then always the same.
     var hears: [String] = []
+    /// What it hears in a take while the closing pause is waited out, given how many seconds of it
+    /// someone talks in; nil: the server gives previews only.
+    var hearsAhead: ((Double) async throws -> String?)?
+    var heardAhead: [Double] = []
     var cuts: [String] = []
     /// How many of the next takes get no answer from the server.
     var loses = 0
@@ -62,7 +66,8 @@ final class SilentPhone {
         recorder = VoiceRecorder(store: store)
         voice = VoiceModeController(
             sessionID: "goes-on", rows: [], recorder: recorder, handsFree: true,
-            liveWords: VoiceLiveWords(draft: { _ in "" }), hearAhead: VoiceHearAhead { _ in nil },
+            liveWords: VoiceLiveWords(draft: { _ in "" }),
+            hearAhead: VoiceHearAhead { [weak self] in try await self?.hear(soFar: $0) },
             isAppActive: { [weak self] in self?.active ?? false }, notifications: center, duplex: duplex,
             beside: VoiceBeside(isOn: { [weak self] in self?.besideSays != nil }, ask: { [weak self] in
                 self?.besideAsked.append($0)
@@ -93,6 +98,26 @@ final class SilentPhone {
             guard let self, !self.hears.isEmpty else { return "turn on the lights" }
             return self.hears.removeFirst()
         }
+    }
+
+    private func hear(soFar wav: Data) async throws -> String? {
+        guard let hearsAhead else { return nil }
+        let seconds = Double(wav.count - VoiceLiveWords.wavHeaderBytes) / 32_000
+        heardAhead.append(seconds)
+        return try await hearsAhead(Self.talked(in: wav))
+    }
+
+    /// Seconds of the take as loud as someone near: 20 ms at a time.
+    private static func talked(in wav: Data) -> Double {
+        let bytes = [UInt8](wav.dropFirst(VoiceLiveWords.wavHeaderBytes))
+        let loud = stride(from: 0, to: bytes.count - 640, by: 640).filter { from in
+            let sum = stride(from: from, to: from + 640, by: 2).reduce(0.0) {
+                let sample = Double(Int16(bitPattern: UInt16(bytes[$1]) | UInt16(bytes[$1 + 1]) << 8)) / 32_768
+                return $0 + sample * sample
+            }
+            return 10 * log10(max(sum / 320, 1e-16)) > -28
+        }
+        return Double(loud.count) * 0.02
     }
 
     func leave() {

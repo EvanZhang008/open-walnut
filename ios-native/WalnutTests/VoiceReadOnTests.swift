@@ -31,12 +31,17 @@ final class VoiceReadOnTests: XCTestCase {
 
     /// Reads the answer with a sound over it 2 s in, in which the server hears `words`. `written`: what the
     /// session has written of it so far; nil, and it is all there.
-    private func soundOverTheAnswer(hears words: String, written: String? = nil) async -> SilentPhone {
+    private func soundOverTheAnswer(
+        hears words: String, written: String? = nil, sound: [Float] = SilentRoom.words(seconds: 1), roomDB: Float? = nil,
+        ahead: ((Double) async throws -> String?)? = nil
+    ) async -> SilentPhone {
         let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
         p.hears = [words]
+        p.hearsAhead = ahead
+        if let roomDB { p.room.noiseDB = roomDB }
         p.voice.begin()
         await waitUntil("listening") { p.voice.phase == .listening }
-        p.room.talksOver = (2, SilentRoom.words(seconds: 1))
+        p.room.talksOver = (2, sound)
         if let written { p.writes(written) } else { p.answer(answer) }
         await waitUntil("the voice stopped for it") { p.voice.heldAnswer != nil }
         XCTAssertFalse(p.voice.speaker.isSpeaking, "it talked on over the sound")
@@ -57,6 +62,140 @@ final class VoiceReadOnTests: XCTestCase {
         await waitUntil("listening again") { p.voice.phase == .listening }
         XCTAssertEqual(p.cuts, [], "the session was told of a cut nobody made")
         XCTAssertEqual(p.sent, [])
+    }
+
+    // MARK: - Read on as the closing pause ends (`VoiceHearAhead.Found.noWords`)
+
+    private static func silence(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * SilentRoom.rate)) }
+    /// A quiet room, and one as loud as a street.
+    private let rooms: [Float] = [-65, -44, -40]
+
+    func testNoWordsAreKnownBeforeThePauseEndsAndNothingIsHeardTwice() async {
+        for roomDB in rooms {
+            let p = await soundOverTheAnswer(hears: "", roomDB: roomDB) { _ in
+                try await Task.sleep(for: .milliseconds(300))
+                return ""
+            }
+            await waitUntil("reading on, room \(roomDB)") { p.voice.speaker.isSpeaking }
+            let wait = Date().timeIntervalSince(p.room.personUntil ?? .distantPast)
+            print("voice-wait read on after a sound with no words, room \(roomDB) dB: \(wait) s")
+            XCTAssertGreaterThan(wait, 1.1, "the pause was cut short")
+            XCTAssertTrue(p.takes.isEmpty, "the whole take was heard again")
+            XCTAssertEqual(p.voice.keptNote, VoiceModeController.noWordsNote, "the sound is not kept")
+            await waitUntil("read to its end") { p.voice.speaker.reading?.isDone == true }
+            XCTAssertEqual(p.cuts, [])
+            XCTAssertEqual(p.sent, [])
+            p.end()
+        }
+    }
+
+    /// A cough, and then what they had to say: while the cough is being heard, and just after.
+    func testWordsAfterTheSoundAreSentOnce() async {
+        for roomDB in rooms {
+            for gap in [0.5, 0.9] {
+                let p = await soundOverTheAnswer(
+                    hears: "turn them off", sound: SilentRoom.words(seconds: 0.6) + Self.silence(gap) + SilentRoom.words(seconds: 1.2), roomDB: roomDB
+                ) { talked in
+                    try await Task.sleep(for: .milliseconds(300))
+                    // The cough alone is 0.6 s.
+                    return talked < 0.8 ? "" : "turn them off"
+                }
+                await waitUntil("sent, room \(roomDB), gap \(gap)") { !p.sent.isEmpty }
+                try? await Task.sleep(for: .seconds(2))
+                XCTAssertEqual(p.sent, ["turn them off"], "room \(roomDB), gap \(gap)")
+                XCTAssertEqual(p.cuts.count, 1, "room \(roomDB), gap \(gap)")
+                p.end()
+            }
+        }
+    }
+
+    /// A short word said and over while the sound before it is still being heard: nothing records then.
+    func testAWordSaidWhileTheSoundIsHeardIsSent() async {
+        let p = await soundOverTheAnswer(
+            hears: "", sound: SilentRoom.words(seconds: 1) + Self.silence(1.8) + SilentRoom.words(seconds: 0.6)
+        )
+        defer { p.end() }
+        p.hears = ["", "turn them off"]
+        p.hearsAfter = .seconds(2)
+        await waitUntil("sent") { p.sent == ["turn them off"] }
+        XCTAssertEqual(p.takes.count, 2)
+        XCTAssertEqual(p.room.said.count, 1, "it read on over a word nobody heard: \(p.room.said)")
+        XCTAssertEqual(p.cuts.count, 1)
+    }
+
+    /// The voice takes a moment to sound again: a word said in it stops it, one too soft to stop a voice too.
+    func testAWordSaidJustBeforeItSoundsAgainIsSent() async {
+        let p = await soundOverTheAnswer(
+            hears: "", sound: SilentRoom.words(seconds: 1) + Self.silence(2) + SilentRoom.words(seconds: 0.6, db: -42)
+        ) { $0 > 0.8 ? "" : "turn them off" }
+        defer { p.end() }
+        p.room.synthesisDelay = .seconds(3)
+        await waitUntil("sent", seconds: 40) { p.sent == ["turn them off"] }
+        XCTAssertEqual(p.cuts.count, 1)
+        XCTAssertEqual(p.takes.count, 0)
+    }
+
+    func testAnAnswerThatCameWaitsForASecondSoundToo() async {
+        let p = await soundOverTheAnswer(
+            hears: "", sound: SilentRoom.words(seconds: 1) + Self.silence(1.8) + SilentRoom.words(seconds: 0.6)
+        )
+        defer { p.end() }
+        p.hears = ["", ""]
+        p.hearsAfter = .seconds(2)
+        await waitUntil("recording") { p.recorder.state == .recording }
+        p.answer(answer, then: "The garden gate is open.")
+        await waitUntil("the newer answer") { p.room.said.last == "The garden gate is open." }
+        XCTAssertEqual(p.takes.count, 2)
+        XCTAssertEqual(p.cuts, [])
+        XCTAssertEqual(p.sent, [])
+    }
+
+    /// Too soft to count as speech, and over the room.
+    func testASoftWordAfterTheSoundHasTheWholeTakeHeard() async {
+        for (roomDB, word): (Float, Float) in [(-65, -52), (-44, -32)] {
+            let p = await soundOverTheAnswer(
+                hears: "turn them off", sound: SilentRoom.words(seconds: 1) + Self.silence(0.75) + SilentRoom.words(seconds: 0.4, db: word), roomDB: roomDB
+            ) { _ in
+                try await Task.sleep(for: .milliseconds(500))
+                return ""
+            }
+            await waitUntil("sent, room \(roomDB)") { p.sent == ["turn them off"] }
+            XCTAssertFalse(p.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
+            XCTAssertEqual(p.takes.count, 1)
+            p.end()
+        }
+    }
+
+    func testAPassWithNoAnswerHasTheWholeTakeHeard() async {
+        for roomDB in rooms {
+            let p = await soundOverTheAnswer(hears: "turn them off", roomDB: roomDB) { _ in throw URLError(.networkConnectionLost) }
+            await waitUntil("sent, room \(roomDB)") { p.sent == ["turn them off"] }
+            XCTAssertEqual(p.takes.count, 1)
+            p.end()
+        }
+    }
+
+    /// Words heard ahead in a street are not the message: one as soft as the street could be missing.
+    func testInALoudRoomTheWordsSentAreThoseOfTheWholeTake() async {
+        let p = await soundOverTheAnswer(hears: "turn them all off", roomDB: -44) { _ in "turn them" }
+        defer { p.end() }
+        await waitUntil("sent") { p.sent == ["turn them all off"] }
+        XCTAssertFalse(p.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
+        XCTAssertEqual(p.takes.count, 1)
+        XCTAssertEqual(p.cuts.count, 1)
+    }
+
+    /// Nothing waits for a take that stopped no answer: its pause is as long as ever.
+    func testASoundWhileItOnlyListensKeepsItsPause() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.hears = ["turn them off"]
+        p.hearsAhead = { $0 < 0.8 ? "" : "turn them off" }
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 0.6) + Self.silence(0.7) + SilentRoom.words(seconds: 1.2))
+        await waitUntil("sent") { p.sent == ["turn them off"] }
+        XCTAssertNil(p.voice.keptNote, "the take was split at the sound")
     }
 
     func testWordsOverItCutItAndAreSent() async {

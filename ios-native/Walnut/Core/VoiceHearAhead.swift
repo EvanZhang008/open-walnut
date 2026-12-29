@@ -13,6 +13,10 @@ import Foundation
 /// transcribed (`isStill`), every 20 ms of it, not the ten readings a second that started the
 /// pass. What is a sound follows the room (`TalkPauseDetector.stillLevelDB`); in one louder than
 /// `stillDB` a soft word cannot be told from the room, so nothing is heard ahead there.
+///
+/// A take with no words in it is not heard a second time either: the answer it stopped waits for that.
+/// There a loud room is heard ahead too, while nothing stands out of it (`TalkPauseDetector.calmFor`).
+/// The pause is not cut short for it: a word said just as the voice comes back would be missed.
 @MainActor
 final class VoiceHearAhead {
     /// The words of a take so far (a WAV), heard with every check of a finished one. Nil: the
@@ -29,7 +33,16 @@ final class VoiceHearAhead {
     /// Once the take has ended, its words get this long before the whole take is asked for: a
     /// voice engine that is loading takes 4 to 19 s, and asking again only starts it over.
     static let claimWait: TimeInterval = 8
+    /// In a room too loud for its words to be used, a pass is waited for only this long: the whole
+    /// take is heard next, and the person may be waiting for an answer.
+    static let loudClaimWait: TimeInterval = 0.3
     static let missesMax = 2
+
+    /// What is known of a finished take without hearing it again.
+    enum Found: Equatable {
+        case words(String)
+        case noWords
+    }
 
     private struct Pass {
         let takeURL: URL
@@ -39,8 +52,9 @@ final class VoiceHearAhead {
     private enum Heard {
         /// `bytes`: how much of the take's sound the pass was given.
         case words(String, bytes: Int)
-        /// The engine found no words: the whole take says whether it was a noise.
-        case none
+        case noWords(bytes: Int)
+        /// The server gives previews only.
+        case unsupported
         /// No answer: an error, or given up on.
         case failed
     }
@@ -78,13 +92,14 @@ final class VoiceHearAhead {
                 try Task.checkCancellation()
                 guard let words = try await hear(wav) else {
                     self?.unsupported = true
-                    return .none
+                    return .unsupported
                 }
                 let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 if Task.isCancelled { return .failed }
-                if trimmed.isEmpty { return .none }
+                let bytes = wav.count - VoiceLiveWords.wavHeaderBytes
+                if trimmed.isEmpty { return .noWords(bytes: bytes) }
                 self?.onWords?(trimmed)
-                return .words(trimmed, bytes: wav.count - VoiceLiveWords.wavHeaderBytes)
+                return .words(trimmed, bytes: bytes)
             } catch {
                 return .failed
             }
@@ -93,13 +108,15 @@ final class VoiceHearAhead {
         return true
     }
 
-    /// The take ended and its file is complete: its words, or nil when it must be heard whole.
-    /// `level`: what counted as a sound in this take (`TalkPauseDetector.stillLevelDB`).
-    func claim(takeURL: URL, level: Float) async -> String? {
+    /// The take ended and its file is complete: what is known of it, or nil when it must be heard whole.
+    /// `level`: what counted as a sound in this take (`TalkPauseDetector.stillLevelDB`); `calmLevel`:
+    /// what stood out of its room, for one with no words (`TalkPauseDetector.calmLevelDB`).
+    /// `takesWords`: the room is quiet enough for the words heard ahead to be the message.
+    func claim(takeURL: URL, level: Float, calmLevel: Float, takesWords: Bool) async -> Found? {
         guard let pass, pass.takeURL == takeURL else { drop(); return nil }
         self.pass = nil
         let began = Date()
-        let wait = claimWait
+        let wait = takesWords ? claimWait : min(Self.loudClaimWait, claimWait)
         let limit = Task {
             try await Task.sleep(for: .seconds(wait))
             pass.heard.cancel()
@@ -110,32 +127,42 @@ final class VoiceHearAhead {
         switch result {
         case .words(let words, let bytes):
             misses = 0
-            let still = await Task.detached(priority: .userInitiated) {
-                guard let wav = try? VoiceLiveWords.wav(ofTakeAt: takeURL) else { return false }
-                return Self.isStill(wav, from: bytes, under: level)
-            }.value
-            if still {
-                AppLog.info("voice-mode", "heard during the pause", [
-                    "waitedMs": String(Int(Date().timeIntervalSince(began) * 1000)),
-                ])
-                return words
-            }
+            if await Self.isStill(takeURL, from: bytes, under: level) { return heard(.words(words), since: began) }
             why = "a sound came after"
-        case .none:
+        case .noWords(let bytes):
             misses = 0
-            why = unsupported ? "the server hears previews only" : "no words"
+            if await Self.isStill(takeURL, from: bytes, under: calmLevel) { return heard(.noWords, since: began) }
+            why = "no words, and a sound came after"
+        case .unsupported:
+            why = "the server hears previews only"
         case .failed:
-            misses += 1
+            // Given up on early in a loud room: no fault of the engine's.
+            if takesWords { misses += 1 }
             why = "no answer"
         }
         AppLog.info("voice-mode", "the whole take is heard", ["why": why])
         return nil
     }
 
+    private func heard(_ found: Found, since began: Date) -> Found {
+        AppLog.info("voice-mode", "heard during the pause", [
+            "words": String(found != .noWords),
+            "waitedMs": String(Int(Date().timeIntervalSince(began) * 1000)),
+        ])
+        return found
+    }
+
     /// The person goes on, or the take is not sent.
     func drop() {
         pass?.heard.cancel()
         pass = nil
+    }
+
+    private static func isStill(_ takeURL: URL, from bytes: Int, under level: Float) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            guard let wav = try? VoiceLiveWords.wav(ofTakeAt: takeURL) else { return false }
+            return isStill(wav, from: bytes, under: level)
+        }.value
     }
 
     /// No 20 ms of the sound past `from` bytes is as loud as `level` (dBFS).

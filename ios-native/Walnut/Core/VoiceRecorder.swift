@@ -538,9 +538,9 @@ final class VoiceRecorder: NSObject {
     private var asksForWaiting = false
     private static let hearingWaitCodes: Set<String> = ["stt_pending", "bridge_unavailable"]
 
-    /// `ahead`: the take's words when they were heard already (`VoiceHearAhead`), asked once its
-    /// file is complete; nil from it and the take is transcribed whole.
-    func stopAndTranscribe(ahead: ((URL) async -> String?)? = nil) async -> String? {
+    /// `ahead`: what was heard of the take already (`VoiceHearAhead`), asked once its file is
+    /// complete; nil from it and the take is transcribed whole.
+    func stopAndTranscribe(ahead: ((URL) async -> VoiceHearAhead.Found?)? = nil) async -> String? {
         guard state == .recording, let url = fileURL, let id = recordingID else { return nil }
         lastTakeHadNoWords = false
         lastTakeGotNoAnswer = false
@@ -557,9 +557,12 @@ final class VoiceRecorder: NSObject {
             settle(words == nil ? .failed : .landed)
         }
         // Saved with the recording first, as `transcribeOne` does; its upload follows by itself.
-        if let ahead, let text = await ahead(url), (try? store.saveTranscription(id: id, text: text)) != nil {
+        let found = await ahead?(url)
+        if case .words(let text) = found, (try? store.saveTranscription(id: id, text: text)) != nil {
             AppLog.info("voice", "transcribed during the pause", ["chars": "\(text.count)", "id": id])
             words = text
+        } else if found == .noWords {
+            _ = noteNoWords(id: id, trigger: .liveTake)
         } else if case .text(let text) = await transcribeOne(url: url, id: id) {
             words = text
         }
@@ -1064,17 +1067,12 @@ final class VoiceRecorder: NSObject {
             }
             let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
-                if trigger == .liveTake { lastTakeHadNoWords = true }
                 // The server answered but heard nothing. Keep the audio — an
                 // engine mishearing real speech must not destroy the take — but
                 // COUNT the verdict: the same bytes through the same engine will
                 // answer the same way, and pretending otherwise is what left the
                 // banner up forever.
-                return note(
-                    .empty, id: id, message: "No speech recognized",
-                    userNotice: "No speech recognized. Recording kept.",
-                    trigger: trigger, extra: ["bytes": "\(bytes)"]
-                )
+                return noteNoWords(id: id, trigger: trigger, extra: ["bytes": "\(bytes)"])
             }
             // This MUST finish before any return or composer callback. A
             // network success is not a local save, and a failed write is not
@@ -1121,6 +1119,15 @@ final class VoiceRecorder: NSObject {
                 trigger: trigger, extra: Self.diagnosticMeta(error)
             )
         }
+    }
+
+    private func noteNoWords(id: String, trigger: AttemptTrigger, extra: [String: String] = [:]) -> TranscribeOutcome {
+        if trigger == .liveTake { lastTakeHadNoWords = true }
+        return note(
+            .empty, id: id, message: "No speech recognized",
+            userNotice: "No speech recognized. Recording kept.",
+            trigger: trigger, extra: extra
+        )
     }
 
     /// One place where a failed attempt is written down, so no path can preserve

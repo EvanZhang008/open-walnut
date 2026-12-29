@@ -304,6 +304,11 @@ final class VoiceDuplex {
         return bargeIn.talkingSeconds(at: now).map { min($0 + 0.4, DuplexInput.keepSeconds) }
     }
 
+    /// A sound as loud as speech came since the last take ended, and is in no take.
+    func heardSinceTheTake(over level: Float) -> Bool {
+        isOn && !input.writing && input.secondsSinceTheTake(over: level) >= 0.15
+    }
+
     /// Levels for the log, and how much sound each reading of the microphone covers.
     private var levels: [String: String] {
         bargeIn.summary.merging(["pieceMs": String(input.pieceMs)]) { a, _ in a }
@@ -374,7 +379,7 @@ final class DuplexInput: @unchecked Sendable {
     /// in two takes.
     private var recent: [AVAudioPCMBuffer] = []
     private var recentFrames: AVAudioFrameCount = 0
-    static let keepSeconds: Double = 10
+    static let keepSeconds: Double = 30
     private var file: AVAudioFile?
     private var written: AVAudioFramePosition = 0
     private var _level: Float = -160
@@ -467,6 +472,13 @@ final class DuplexInput: @unchecked Sendable {
             recent = []
             recentFrames = 0
             _level = -160
+        }
+    }
+
+    /// How much of what came since the last take ended is as loud as `level`.
+    func secondsSinceTheTake(over level: Float) -> TimeInterval {
+        lock.withLock {
+            Double(recent.filter { Self.dBFS($0) >= level }.reduce(0) { $0 + $1.frameLength }) / takeFormat.sampleRate
         }
     }
 
