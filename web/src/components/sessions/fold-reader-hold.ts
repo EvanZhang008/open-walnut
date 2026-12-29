@@ -64,6 +64,8 @@ const KEYED = '[data-message-id], [data-row-keys]';
 export function readReaderView(box: HTMLElement): ReaderView {
   const view = box.getBoundingClientRect();
   const keys = new Map<string, Box>();
+  // A message's reasoning drawn as a row of its own is named by the message too: the message's own row is the one meant.
+  const named = new Set<string>();
   const indices = new Map<number, Box>();
   let across: ReaderView['anchor'] = null;
   let below: ReaderView['anchor'] = null;
@@ -74,6 +76,8 @@ export function readReaderView(box: HTMLElement): ReaderView {
     if (index !== undefined && !indices.has(Number(index))) indices.set(Number(index), at);
     const own = keysOfElement(el);
     for (const k of own) if (!keys.has(k)) keys.set(k, at);
+    const id = el.dataset.messageId && `m:${el.dataset.messageId}`;
+    if (id && !named.has(id)) { named.add(id); keys.set(id, at); }
     if (own.length === 0 || r.bottom - view.top < MIN_VISIBLE_PX || r.top >= view.bottom) continue;
     // Nested rows (a run and the rows in it) all cross the top edge; the inner one
     // starts lowest and moves with what the reader sees.
@@ -99,9 +103,14 @@ export function readReaderView(box: HTMLElement): ReaderView {
  * keep show the receive for every message"; every reply another task sent made
  * its turn's fold open with the call and the whole card in it, because the new
  * rows were in view.
+ *
+ * `words`: the keys among them that are the session's own words. Those are read wherever they stand down to the middle of
+ * the view, which is the line held for him (reader-anchor.ts), not only at its top edge (2026-12-29).
  */
-export function foldPlace(view: ReaderView, rows: { keys: readonly string[]; indices: readonly number[] }): 'inside' | 'after' | 'above' | null {
+export function foldPlace(view: ReaderView, rows: { keys: readonly string[]; indices: readonly number[]; words?: readonly string[] }): 'inside' | 'after' | 'above' | null {
   if (view.anchor && rows.keys.includes(view.anchor.key)) return 'inside';
+  const mid = (view.top + view.bottom) / 2;
+  if (rows.words?.some((k) => { const b = view.keys.get(k); return !!b && b.bottom > view.top && b.top <= mid; })) return 'inside';
   const read = view.anchor ? view.keys.get(view.anchor.key) : undefined;
   let above = false;
   let after = false;

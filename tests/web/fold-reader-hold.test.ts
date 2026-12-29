@@ -28,6 +28,13 @@ const view: ReaderView = {
 }
 
 describe('foldPlace', () => {
+  it('the session\'s own words are read down to the middle of the view, whatever crosses its top edge; other rows there are not', () => {
+    const long = { ...view, keys: new Map([['m:long', { top: 700, bottom: 1100 }], ['m:words', { top: 1180, bottom: 1240 }], ['m:late', { top: 1300, bottom: 1360 }]]), anchor: { key: 'm:long', top: 700 } }
+    expect(foldPlace(long, { keys: ['m:words'], indices: [], words: ['m:words'] })).toBe('inside')
+    expect(foldPlace(long, { keys: ['m:words'], indices: [] })).toBe('after')
+    expect(foldPlace(long, { keys: ['m:late'], indices: [], words: ['m:late'] })).toBe('after')
+  })
+
   it('the row the reader reads, or a row across the top edge, makes the fold open, by key or by history index', () => {
     expect(foldPlace(view, { keys: ['m:above', 'm:seen'], indices: [] })).toBe('inside')
     expect(foldPlace(view, { keys: ['t:call-1'], indices: [] })).toBe('inside')
@@ -174,6 +181,11 @@ describe('keys on the DOM', () => {
     expect(v.anchor).toEqual({ key: 'm:step', top: 900 })
     expect(v.keys.get('t:a')).toEqual({ top: 200, bottom: 1800 })
     expect(v.indices.get(7)).toEqual({ top: 200, bottom: 1800 })
+  })
+
+  it('a message is found by its own row, not by its reasoning drawn above it under the same name', () => {
+    const v = readReaderView(box([el({ rowKeys: 'm:x' }, 700, 900), el({ messageId: 'x' }, 950, 1250)]))
+    expect(v.keys.get('m:x')).toEqual({ top: 950, bottom: 1250 })
   })
 
   it('with nothing across the top edge, the first row below it; a sliver at the edge is not read', () => {

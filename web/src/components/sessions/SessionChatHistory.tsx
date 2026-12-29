@@ -6103,6 +6103,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // fold keeps its mid-turn key at the turn's end) counts too, and each row is
   // looked up as last commit drew it (committedRows).
   const committedFoldRows = useRef<ReadonlyMap<string, ReadonlySet<SessionHistoryMessage>>>(new Map());
+  /** The same for the running turn's own blocks a fold holds, by the keys they wore (meetReaderLive). */
+  const committedFoldBlocks = useRef<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const foldBlocksNow = new Map<string, Set<string>>();
   const committedRows = useRef<{ messages: readonly SessionHistoryMessage[]; from: number; blocks: readonly StreamingBlock[] }>({ messages: [], from: 0, blocks: [] });
   const committedAbsorbed = useRef(0);
   // The live rows drawn outside a fold: one he opened opens the fold that takes it (opened-live-rows.ts).
@@ -6186,6 +6189,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   };
   /** An answer's reasoning, folded above it: the fold holds that alone, none of the answer's calls. */
   const thoughtOf = (answer: Item | undefined): SessionHistoryMessage[] => (answer ? [{ ...headOf(answer.part).m, tools: undefined }] : []);
+  /** Open only over rows the reader reads; rows after their row fold as usual. In the fold, `words` in view stay whole too: there they are one line each. */
+  const openForReader = (view: ReaderView, key: string, words: readonly string[]) => {
+    readerOpened.add(key);
+    for (const k of words) { const b = view.keys.get(k); if (b && b.bottom > view.top && b.top < view.bottom) readerOpened.add(wordsFoldKey(k.slice(2))); }
+  };
   const meetReader = (key: string, items: readonly Item[]) => {
     const rows = new Set<SessionHistoryMessage>();
     for (const { part } of items) {
@@ -6202,10 +6210,34 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!drawn) return;
     const view = viewNow();
     if (!view) return;
-    const place = foldPlace(view, drawn);
+    const words = items.filter((x) => isWordsPart(x.part)).flatMap((x) => rowsOf(x.part)).filter((m) => joined.includes(m)).flatMap(rowKeysOf).filter((k) => k.startsWith('m:'));
+    const place = foldPlace(view, { ...drawn, words });
     if (!place) return;
-    // Open only over rows the reader reads; rows after their row fold as usual.
-    if (place === 'inside') readerOpened.add(key);
+    if (place === 'inside') openForReader(view, key, words);
+    readerHold.at ??= view.anchor;
+  };
+  /**
+   * The same for the running turn's blocks: short words of its own stand till a step comes after them, then join its fold
+   * (stream-step-groups.ts settleWords), and he may be reading them (2026-12-29: they went from under his eyes).
+   */
+  const meetReaderLive = (key: string, members: readonly number[]) => {
+    // Named with what it is: a message's reasoning and its words have one id, and only one of them may have joined.
+    const keys = new Set<string>();
+    for (const k of members) {
+      const item = timeline[k];
+      if (item?.kind !== 'block') continue;
+      const b = item.block;
+      if (b.type === 'tool_call') { if (b.toolUseId) keys.add(`t:${b.toolUseId}`); } else if ((b.type === 'text' || b.type === 'thinking') && b.msgId) keys.add(`${b.type} m:${b.msgId}`);
+    }
+    foldBlocksNow.set(key, keys);
+    if (isAtBottom.current) return;
+    const worn = (k: string) => k.slice(k.indexOf(' ') + 1);
+    const joined = joinedRows(keys, committedFoldBlocks.current.get(key)).filter((k) => committed().keys.has(worn(k)));
+    const words = joined.filter((k) => k.startsWith('text ')).map(worn);
+    const view = joined.length > 0 ? viewNow() : null;
+    const place = view && foldPlace(view, { keys: joined.map(worn), indices: [], words });
+    if (!view || !place) return;
+    if (place === 'inside') openForReader(view, key, words);
     readerHold.at ??= view.anchor;
   };
   let quiet: Item[] = [];
@@ -6535,6 +6567,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         : firstLiveId ?? (tail[0] ? idOf(tail[0]) : opener ? `${idOf(opener)}:after` : `live-turn:${sessionId}`);
       markAll(tailItems, turnFoldKey(id));
       meetReader(turnFoldKey(id), tailItems);
+      meetReaderLive(turnFoldKey(id), leadingGroup.members);
       if (prevLiveKey?.sessionId === sessionId) carryTurnFold(prevLiveKey.key, turnFoldKey(id));
       liveTailKeyRef.current = { sessionId, key: turnFoldKey(id) };
       const head = opener ? headOf(opener) : undefined;
@@ -6584,6 +6617,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const hold = readerHold.at;
     renderHold.current = null;
     committedFoldRows.current = foldRowsNow;
+    committedFoldBlocks.current = foldBlocksNow;
     committedLiveRows.current = liveRowsNow;
     committedRows.current = { messages, from: hiddenCount, blocks };
     committedAbsorbed.current = absorbedNow;
@@ -7141,6 +7175,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       : runRowKey(first.kind === 'block' ? [first.block as StreamRunMember] : [], group.members[0]);
     const live = isThinkingTail(stepIdx[stepIdx.length - 1] ?? -1);
     noteLiveRow(liveRowsNow, members, () => foldIsOpen(turnFoldKey(key), null));
+    meetReaderLive(turnFoldKey(key), group.members);
     return [...liftedSteps([], key, streamToolsOf(members)), (
       <div key={`turn-${key}`} className="session-msg-bare" data-testid="session-step-group-row">
         <ProcessFoldRow foldId={key} foldKey={turnFoldKey(key)} testId="step-group-fold" failed={{ calls: streamFailedOf(members), errors: streamErrorLinesOf(group) }}

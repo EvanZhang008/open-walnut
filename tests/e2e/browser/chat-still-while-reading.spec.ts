@@ -103,6 +103,33 @@ test('he reads mid chat: no update of a running turn moves the line he looks at,
   rows.push(note()); await saved(page); await go(call()); await go(ack()); rows.push(...live.splice(0)); await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false }); await saved(page); await stood(page, 'a quiet turn of another task')
 })
 
+// 2026-12-29: what the session says on the way is short, and goes into the turn's one fold once more comes after it: from under his eyes as he read it.
+for (const kept of ['still streaming', 'saved'] as const) {
+  test(`he reads the running turn's own short words, ${kept}: what comes after them folds nothing he looks at`, async ({ page }) => {
+    const { hist, rows } = await reading(page)
+    const go = async (r: Row) => { live.push(r); await stream(page, r) }, live: Row[] = []
+    const save = async () => { rows.push(...live.splice(0)); await saved(page) }
+    // Room under the end, so the newest words can stand at the middle of his view.
+    await hist.evaluate((b) => { (b.lastElementChild as HTMLElement).style.marginBottom = '900px' })
+    const words: Row = { role: 'assistant', msgId: `a${++n}`, timestamp: at(n), text: `RS short ${n}, five steps wide with the edge.\n\nThe edge takes half a step on both sides ${n}.` }
+    const last = `on both sides ${n}`
+    await go(call()); await go(words)
+    if (kept === 'saved') await save()
+    await expect(hist).toContainText(last)
+    const line = hist.locator('p', { hasText: last })
+    await line.evaluate((p) => { const b = p.closest('.session-history')!; b.dispatchEvent(new Event('walnut:reader-scroll')); b.scrollTop += p.getBoundingClientRect().top + 8 - b.getBoundingClientRect().top - b.clientHeight / 2 })
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 3800)))
+    await watch(hist)
+    expect(await page.evaluate(() => (window as unknown as { __rs: { line: string } }).__rs.line), 'he reads them').toBe('The edge tak')
+    await go(call()); await stood(page, 'a step comes after them')
+    await go(said(6)); await stood(page, 'the next answer comes')
+    await save(); await stood(page, 'it is saved')
+    rows.push(note()); await saved(page); await go(call()); await stood(page, 'a message comes in and the turn goes on')
+    await go(said(5)); await save(); await injectEvent(page, 'session:result', { sessionId: SID, result: 'done', isError: false }); await saved(page); await stood(page, 'the turn ends')
+    await expect(line).toBeVisible()
+  })
+}
+
 test('he reads mid chat: a row above him that grows, shrinks or goes, and a scroll no part owns, leave his line', async ({ page }) => {
   const { hist } = await reading(page)
   await hist.evaluate((b) => { (b.children[2] as HTMLElement).style.paddingBottom = '240px' }); await stood(page, 'a row above grows')
