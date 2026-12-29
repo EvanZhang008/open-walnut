@@ -74,6 +74,8 @@ export const same = (a: unknown, b: unknown): boolean => JSON.stringify(sorted(a
 const headsBy = (x: Raw): Map<unknown, Raw> => { const out = new Map<unknown, Raw>(); withHeads(x, (h) => { out.set(h.id ?? null, h); return h; }); return out; };
 /** What holds the messages, each put back by itself, and the number the next one gets, which never goes back. */
 const NOT_FIELDS: ReadonlySet<string> = new Set(['opener', 'messages', 'replies', 'nextN']);
+/** What the replies under his message hang on: the Request's number, and the mark that its answer is one of them. Without these the next write files that message anew and drops the replies. */
+const HELD_BY = ['req', 'reqNode', 'round', 'answerFiled'];
 /** The fields of a thread or of a message that are otherwise in `to` than in `from`. */
 const fieldsMoved = (from: Raw, to: Raw): string[] => [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !NOT_FIELDS.has(k) && !same(from[k], to[k]));
 /** `x` with the fields `ks` as `to` has them: one it has not is gone. */
@@ -114,7 +116,8 @@ export function faultsOf(kept: unknown, made: Raw, before: ShapeCounts, now: Sha
 
 /**
  * The stored thread `t` with what the change did taken back: each message of the node that still is as the change left it
- * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. So is each other field of his message that the change moved, and of the thread while nobody wrote on it since.
+ * (`made`) is what it was before (`was`), the two it was `joined` of included, and one the change put there goes; one written on since stays, and so does all that is new. So is each other field of his message that the change moved, and of the thread while nobody wrote on it since;
+ * but for the number and the marks the change gave a message of his that something written since stands under (2026-12-28: they went, and the next write lost the agent's new answer).
  */
 export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[] = []): { thread: Raw; back: number; kept: number } {
   const byPlace = (x: Raw): Map<string, Raw> => { const out = new Map<string, Raw>(); withHeads(x, (h) => { for (const r of repliesIn(h)) out.set(placeOf(h.id, r), r); return h; }); return out; };
@@ -137,7 +140,7 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
   // The thread's own say where it stands: once anybody wrote on it, that is the newer write's to say.
   const own = same(t.updatedAt, made.updatedAt) ? fields(t, was, made) : t;
   if (own === t && fieldsMoved(was, made).length) kept++;
-  const thread = withHeads(own, (now) => {
+  const backOn = (now: Raw): Raw => {
     const h = fields(now, oldHeads.get(now.id ?? null), leftHeads.get(now.id ?? null));
     // The only reply of a message may have gone to another: that message has none left, and gets it back.
     if (!Array.isArray(h.replies) && !free.some((j) => j.from === h.id)) return h;
@@ -160,6 +163,10 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
     }
     if (!replies.length && bare.has(h.id ?? null)) { const { replies: _none, ...rest } = h as Raw; return rest; }
     return { ...h, replies };
+  };
+  const thread = withHeads(own, (now) => {
+    const h = backOn(now), gone = HELD_BY.filter((k) => now[k] !== undefined && h[k] === undefined);
+    return gone.length && repliesIn(h).some((r) => !same(old.get(placeOf(h.id, r)), r)) ? putFields(h, now, gone) : h;
   });
   return { thread, back, kept };
 }

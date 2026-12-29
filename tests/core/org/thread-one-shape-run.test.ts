@@ -202,6 +202,28 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await both()).wrote).toMatchObject({ nodes: { written: expect.any(Number), done_before: 0, refused: 0 }, not_adding_up: { count: 0 } })
   })
 
+  // 2026-12-28, a review: the number the change gave his message went back, its answers stayed, and the next write dropped them.
+  it('an answer written on a changed card stays through the way back and the write after it', async () => {
+    const id = 'th-0000000000e1', old = {
+      id, title: 'The plum tree', state: 'answered', by: 'agent', createdAt: ago(9), updatedAt: ago(7), reply: 'It is tied with the blue rope.', replyAt: ago(7),
+      messages: [{ id: 'tm-0000000000e1', at: ago(9), text: 'Is the plum tree tied?', via: 'chat', answer: { text: 'I am looking for the rope.', at: ago(8) } }],
+    }
+    await lay(Object.fromEntries(NODES.map((n) => [n, { version: 1, taskId: n, threads: n === 'bed-a' ? [JSON.parse(JSON.stringify(old))] : [] }])))
+    const dry = await runOneShape({ dryRun: true, step: 'old_texts' })
+    await runOneShape({ dryRun: false, dryRunAt: dry.at, step: 'old_texts' })
+    const card = async (): Promise<Raw> => (await stored())['bed-a'].threads[0], said = (t: Raw) => t.messages.flatMap((m: Raw) => (m.replies ?? []).map((r: Raw) => r.text)).sort()
+    expect((await card()).messages[0].req, 'the change numbered his message').toBeTypeOf('number')
+    const NEW = 'The rope broke, so I tied it anew.'
+    await store.patchThread('bed-a', id, { reply: NEW, state: 'answered' }, 'task:bed-a')
+    const back = await takeOneShapeBack('all', { step: 'old_texts', dryRun: true })
+    await takeOneShapeBack('all', { step: 'old_texts', dryRunAt: back.at })
+    const left = said(await card())
+    expect(left).toContain(NEW)
+    await store.fileThreadMessage('bed-a', { text: 'And the pear tree?', via: 'chat', at: new Date().toISOString(), threadId: id })
+    expect(said(await card())).toEqual(expect.arrayContaining(left))
+    expect(JSON.stringify(await card())).toContain('I am looking for the rope.')
+  })
+
   // The database keeps an id beside every row, so a thread with none is in the files alone.
   it.skipIf(onDb)('a thread no reader takes is named and stays as it is; the others are written', async () => {
     const nodes = made(8), odd = { title: 'No id', messages: 'none' }
