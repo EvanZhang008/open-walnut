@@ -54,6 +54,19 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   const news = card.getByTestId('thread-light-news'), fields = card.locator('textarea').filter({ visible: true })
   const shot = async (p: Page, name: string) => { if (process.env.MY_OUT) { await p.mouse.move(2, 2); await card.screenshot({ path: `${process.env.MY_OUT}/${act}-${name}.png` }) } }
   const stored = async () => Object.fromEntries((await threadsOf(page.request, lead)).filter((t) => t.id === idOf(k)).flatMap((t) => (t as unknown as Stored).messages.flatMap((m) => (m.replies ?? []).map((r) => [r.text, r.acted?.how ?? (r.snoozed ? 'aside' : 'unread')]))))
+  /** He writes once the field has the keys: a letter typed before is lost. */
+  const write = async () => {
+    const field = card.locator('textarea:focus')
+    await expect(field, 'the field has the keys').toHaveCount(1, { timeout: 30_000 })
+    await page.keyboard.type(WORDS)
+    await expect(field).toHaveValue(WORDS, { timeout: 30_000 })
+  }
+  /** The late one comes: stored first, then his page is told. */
+  const lateComes = async (when: string) => {
+    await nodeSays(page.request, lead, idOf(k), { reply: LATE })
+    await expect.poll(async () => (await stored())[LATE], { timeout: 60_000 }).toBe('unread')
+    await expect(news, when).toHaveText('1 new', { timeout: 60_000 })
+  }
   // While `held`, his page is told nothing new: each read of the threads waits.
   let held = false, tell = () => {}
   const told = new Promise<void>((go) => { tell = go })
@@ -71,21 +84,19 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   if (act === 'reply') {
     await card.getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click()
     // sweep-keys: words in a field, and its Enter.
-    await page.keyboard.type(WORDS)
-    await nodeSays(page.request, lead, idOf(k), { reply: LATE })
-    await expect(news, 'it came as he typed').toHaveText('1 new', { timeout: 30_000 })
+    await write()
+    await lateComes('it came as he typed')
     await shot(page, '1-late-came')
     await page.keyboard.press('Enter')
   } else if (act === 'words') {
     await fields.last().click()
-    await page.keyboard.type(WORDS)
-    await nodeSays(page.request, lead, idOf(k), { reply: LATE })
-    await expect(news, 'it came as he typed').toHaveText('1 new', { timeout: 30_000 })
+    await write()
+    await lateComes('it came as he typed')
     await page.keyboard.press('Enter')
   } else if (act === 'words-untold') {
     held = true
     await fields.first().click()
-    await page.keyboard.type(WORDS)
+    await write()
     await nodeSays(page.request, lead, idOf(k), { reply: LATE })
     await expect.poll(async () => (await stored())[LATE], { timeout: 60_000 }).toBe('unread')
     await page.keyboard.press('Enter')
@@ -103,8 +114,7 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
     held = false
     tell()
   } else {
-    await nodeSays(page.request, lead, idOf(k), { reply: LATE })
-    await expect(news, 'it waits behind its key').toHaveText('1 new', { timeout: 30_000 })
+    await lateComes('it waits behind its key')
     await expect(says(LATE), 'so he has not seen it').toHaveCount(0)
     await card.getByRole('button', { name: 'Cedar', exact: true }).first().click()
     await expect(keyOf(SEEN), 'read at his press').toHaveCount(0)
