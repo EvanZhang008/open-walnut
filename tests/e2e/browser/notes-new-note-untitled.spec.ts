@@ -107,7 +107,7 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
     let go = () => {}
     let held = Promise.resolve()
     const hold = () => { held = new Promise<void>((resolve) => { go = resolve }) }
-    const wait = async (route: import('@playwright/test').Route) => { await held; await route.fallback() }
+    const wait = async (route: import('@playwright/test').Route) => { await held; await route.fallback().catch(() => { /* the page went meanwhile */ }) }
     const isNew = (url: URL) => url.pathname === '/api/v1/notes' || /^\/api\/notes-v2\/content\/(Untitled|Quick)/.test(url.pathname)
     await page.route(isNew, wait)
     const ways: Array<{ what: string; press: () => Promise<void>; words: string; at: string }> = [
@@ -135,6 +135,8 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
       expect((await readNote(request, at))!.match(new RegExp(words, 'g')), `${what}: once`).toHaveLength(1)
     }
 
+    for (const { what, words, at } of ways) expect((await readNote(request, at))!.match(new RegExp(words, 'g')), `${what}: still once`).toHaveLength(1)
+
     // The name was taken a moment ago: the words go along to the next number, never into that note.
     hold()
     const post = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes')
@@ -147,7 +149,80 @@ test('New note opens an Untitled note at once, ready to type, and the file takes
     await expect.poll(() => readNote(request, `Second bird ${STAMP}.md`), { timeout: 20_000 }).toContain(`Second bird ${STAMP}`)
     expect((await readNote(request, wanted))!.replace(/^---[\s\S]*?---\n/, '')).toBe('Someone else was here.\n')
     expect((await request.delete(notePath(wanted))).ok()).toBe(true)
-    await page.unroute(isNew, wait)
+
+    // Each of these loses his words in its own way: all are looked at, whichever fails.
+    const soft = expect.configure({ soft: true })
+    const tab = (label: string) => page.locator('.notes-tab-strip .notes-tab').filter({ has: page.locator('.notes-tab-label', { hasText: label }) }).first()
+    /** The note stays open in its own tab, and another one is opened beside it. */
+    const elsewhere = async () => {
+      await page.getByRole('button', { name: 'New tab', exact: true }).click()
+      await page.locator('.notes-cmdk input').fill(`Second bird ${STAMP}`)
+      await page.locator('.notes-cmdk-item:not(.notes-cmdk-create)').filter({ hasText: `Second bird ${STAMP}` }).first().click()
+      await expect.poll(() => openPath(page)).toBe(`Second bird ${STAMP}.md`)
+    }
+    await test.step('left and opened again before it was read, a note that was there keeps its text', async () => {
+      const there = `Quick ask ${STAMP}.md`
+      made.add(there)
+      expect((await request.post('/api/v1/notes', { data: { path: there, content: 'A page of text.\n' } })).status()).toBe(201)
+      hold()
+      await page.keyboard.press('ControlOrMeta+k')
+      await page.locator('.notes-cmdk input').fill(`Quick ask ${STAMP}?`)
+      await page.locator('.notes-cmdk-create').click()
+      await page.keyboard.type('first words')
+      await elsewhere()
+      await tab(`Quick ask ${STAMP}`).click()
+      await expect(editor(page)).toHaveText('first words')
+      await editor(page).click()
+      await page.keyboard.press('End')
+      await page.keyboard.type(', and more')
+      await soft(page.locator('.notes-save-status.saving'), 'it says that they are not saved yet').toBeVisible()
+      go()
+      await soft.poll(() => readNote(request, there), { timeout: 20_000 }).toContain('first words, and more')
+      soft(await readNote(request, there)).toContain('A page of text.')
+      await soft(editor(page)).toContainText('A page of text.')
+    })
+
+    await test.step('left before its name was found taken, its words go to the next number too', async () => {
+      hold()
+      const asked = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes')
+      const given = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes' && r.status() === 201)
+      await page.getByTitle('New note', { exact: true }).click()
+      const taken: string = (await asked).postDataJSON().path
+      await page.keyboard.type('Third bird')
+      expect((await request.post('/api/v1/notes', { data: { path: taken, content: 'Someone else was here.\n' } })).status()).toBe(201)
+      await elsewhere()
+      go()
+      const next: string = (await (await given).json()).path
+      made.add(taken).add(next)
+      await soft.poll(() => readNote(request, next), { timeout: 20_000 }).toContain('Third bird')
+      soft((await readNote(request, taken))!.replace(/^---[\s\S]*?---\n/, '')).toBe('Someone else was here.\n')
+      await soft(tab(next.replace(/\.md$/, '')), 'its tab goes along').toBeVisible()
+      for (const p of [taken, next]) expect((await request.delete(notePath(p))).ok()).toBe(true)
+    })
+
+    await test.step('the page goes while the write is out: the next one brings the words back', async () => {
+      hold()
+      const asked = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/v1/notes')
+      await page.getByTitle('New note', { exact: true }).click()
+      const lost: string = (await asked).postDataJSON().path
+      made.add(lost)
+      await page.keyboard.type('Fourth bird')
+      await soft(page.locator('.notes-save-status.saving')).toBeVisible()
+      await soft.poll(() => page.evaluate(() => new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('walnut-unsaved-notes')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const all = open.result.transaction('copies').objectStore('copies').getAll()
+          all.onsuccess = () => { open.result.close(); resolve(JSON.stringify(all.result)) }
+          all.onerror = () => reject(all.error)
+        }
+      }))).toContain('Fourth bird')
+      await page.unroute(isNew, wait)
+      await page.reload()
+      go()
+      await soft.poll(() => readNote(request, lost), { timeout: 30_000 }).toContain('Fourth bird')
+      await request.delete(notePath(lost))
+    })
   })
   // Give a stray save to the old path its chance: it must never come.
   await page.waitForTimeout(1500)

@@ -74,9 +74,11 @@ describe('the last save of a text is kept until the server has it', () => {
   // `takeIn` alone, which merges unsaved words into it. A new line that takes a version's hash is a
   // new way to lose them: send it through takeIn, or list it here with why nothing is unsaved then.
   it('an open note takes a newer version in one place', () => {
-    const takes = (f: string) => [...files.find((x) => x.f === f)!.src.matchAll(/\bcontentHashRef\.current = ([^;]+);/g)].map((m) => m[1]).sort();
+    const takes = (f: string) => [...files.find((x) => x.f === f)!.src.matchAll(/\bcontentHashRef\.current (?:\?\?)?= ([^;]+);/g)].map((m) => m[1]).sort();
     expect(takes('hooks/useNoteContent.ts')).toEqual([
       'UNREAD_HASH', // a note being made has someone's text: its save is refused, so merged
+      'UNREAD_HASH', // a new note, and someone made it meanwhile: the same
+      'UNREAD_HASH', // a note being made that may be there, by a read that was refused: the same
       'contentHash', // the load of a note just opened
       'draft.hash ?? UNREAD_HASH', // held text shown, with its own version
       'left.hash', // text on its way shown, with its own version

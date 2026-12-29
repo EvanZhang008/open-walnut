@@ -15,9 +15,15 @@ import { parseHTML } from 'linkedom';
 import { createElement, act, useLayoutEffect } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 
+import { ApiError } from '../../web/src/api/api-error';
+
 const disk = vi.hoisted(() => ({
   files: new Map<string, string>(),
   saves: [] as Array<{ path: string; content: string; expectedHash?: string }>,
+  /** The server cannot be reached. */
+  offline: false,
+  /** While set, a read waits for it, and answers with the file as it is then. */
+  readGate: null as Promise<void> | null,
   reads: [] as string[],
 }));
 const ws = vi.hoisted(() => ({ handlers: new Map<string, (data: unknown) => void>() }));
@@ -25,21 +31,25 @@ const hashOf = (s: string) => `h${s.length}:${[...s].reduce((a, c) => (a * 31 + 
 
 vi.mock('@/api/notes-v2', () => ({
   createNote: async (p: string, content = '') => {
-    if (disk.files.has(p)) throw Object.assign(new Error('exists'), { status: 409 });
+    if (disk.files.has(p)) throw new ApiError(409, 'exists');
     disk.files.set(p, content);
     return { path: p };
   },
   fetchNoteContent: async (p: string) => {
     disk.reads.push(p);
+    if (disk.offline) throw new TypeError('Failed to fetch');
+    if (disk.readGate) await disk.readGate;
     const content = disk.files.get(p);
-    if (content == null) throw Object.assign(new Error('Note not found'), { status: 404 });
+    if (content == null) throw new ApiError(404, 'Note not found');
     return { content, updatedAt: '2026-11-11T00:00:00.000Z', contentHash: hashOf(content) };
   },
   saveNoteContent: async (p: string, content: string, expectedHash?: string) => {
+    if (disk.offline) throw new TypeError('Failed to fetch');
     disk.saves.push({ path: p, content, expectedHash });
     const current = disk.files.get(p);
+    // The server never makes a note again for a save that names a version of it.
+    if (expectedHash && current == null) throw new ApiError(410, 'Note was deleted', {});
     if (expectedHash && current != null && hashOf(current) !== expectedHash) {
-      const { ApiError } = await import('../../web/src/api/client');
       throw new ApiError(409, 'Content was modified externally', {});
     }
     disk.files.set(p, content);
@@ -62,6 +72,10 @@ vi.mock('@/components/notes/editor-keep-source', () => ({
 vi.mock('@/components/notes/editor-merge', () => ({ showInEditor: (ed: { md: string }, body: string) => { ed.md = body; } }));
 
 const { useNoteContent } = await import('../../web/src/hooks/useNoteContent');
+const { copiesSettled, setCopiesAdapterForTests } = await import('../../web/src/components/notes/unsaved-copies');
+const { listUnsavedWork } = await import('../../web/src/utils/unsaved-work');
+const { moveUnsavedText } = await import('../../web/src/components/notes/departed-note-save');
+const { forgetHeld, heldPaths } = await import('../../web/src/hooks/useNoteGone');
 const { splitFrontmatter } = await import('../../web/src/components/notes/frontmatter');
 const { clearNoteContentCache } = await import('../../web/src/stores/note-content-cache');
 const { resetDocSaveSignals } = await import('../../web/src/stores/file-save-signal');
@@ -84,15 +98,19 @@ function Probe({ path }: { path: string | null }) {
     hook.onEditorUpdate(typeAtOnce.editor as never);
     typeAtOnce = null;
   });
-  return null;
+  return createElement('span', { className: `notes-save-status ${hook.saveStatus}` });
 }
+
+/** This browser's own storage of words the server has not taken. */
+const copies = new Map<string, import('../../web/src/components/notes/unsaved-copies').UnsavedCopy>();
+const copied = async (): Promise<string[]> => { await act(async () => { await copiesSettled(); }); return [...copies.values()].map((c) => c.md); };
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null;
 async function settle(ms: number): Promise<void> {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 async function show(path: string | null): Promise<void> {
-  if (!root) root = createRoot((globalThis as unknown as { document: Document }).document.createElement('div'));
+  if (!root) { const box = document.createElement('div'); document.body.append(box); root = createRoot(box); }
   await act(async () => { root!.render(createElement(Probe, { path })); });
   await settle(0);
 }
@@ -125,12 +143,22 @@ beforeAll(() => {
   g.window = dom.window;
   g.document = dom.document;
   g.IS_REACT_ACT_ENVIRONMENT = true;
+  setCopiesAdapterForTests({
+    get: async (k) => copies.get(k) ?? null,
+    put: async (k, r) => { copies.set(k, r); },
+    delete: async (k) => { copies.delete(k); },
+    keysWithPrefix: async (prefix) => [...copies.keys()].filter((k) => k.startsWith(prefix)),
+    agesOldestFirst: async () => [...copies].map(([key, r]) => ({ key, updatedAt: r.updatedAt })),
+  });
 });
 beforeEach(() => {
   vi.useFakeTimers();
   disk.files.clear();
   disk.saves.length = 0;
   disk.reads.length = 0;
+  disk.offline = false;
+  disk.readGate = null;
+  copies.clear();
   ws.handlers.clear();
   draws.length = 0;
   making.clear();
@@ -141,6 +169,11 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount(); }); root = null; }
+  // What a test left on its way ends with it.
+  disk.offline = false;
+  disk.readGate = null;
+  await settle(300_000);
+  for (const path of heldPaths()) forgetHeld(path);
   vi.useRealTimers();
 });
 
@@ -215,6 +248,123 @@ describe('a note being made', () => {
     await settle(5_000);
     expect(lines('Mine.md')).toEqual(['my words']);
     expect(lines('Taken.md')).toEqual(['from someone else', 'more words']);
+  });
+
+  it('left and opened again before its file was read, is not saved over a note that was there', async () => {
+    disk.files.set('Old.md', `${FM}old words\n`);
+    const taken = making201('Taken.md');
+    disk.files.set('Taken.md', THEIRS);
+    typeAtOnce = { path: 'Taken.md', editor: fakeEditor('first words') };
+    await show('Taken.md');
+    await show('Old.md');
+    await show('Taken.md');
+    expect(hook.content, 'the words are there again').toBe('first words');
+    await act(async () => { hook.onEditorUpdate(fakeEditor('first words, and more') as never); });
+    await settle(3_000);
+    expect(disk.files.get('Taken.md'), 'nothing goes out before the answer').toBe(THEIRS);
+    await act(async () => { taken.answer(); });
+    await settle(5_000);
+    expect(lines('Taken.md')).toEqual(['first words, and more', 'from someone else']);
+  });
+
+  it('counts its words as unsaved, and keeps a copy of them, while its write is out', async () => {
+    const { write, answer } = making201('Untitled.md');
+    typeAtOnce = { path: 'Untitled.md', editor: fakeEditor('first words') };
+    await show('Untitled.md');
+    await settle(2_000);
+    expect(listUnsavedWork(document, null).map((u) => u.what)).toEqual(['A note that is still saving']);
+    expect(await copied()).toEqual(['first words']);
+    await act(async () => { write(); answer(); });
+    await settle(2_000);
+    expect(lines('Untitled.md')).toEqual(['first words']);
+    expect(await copied(), 'they are in the note').toEqual([]);
+    await settle(3_000);
+    expect(listUnsavedWork(document, null)).toEqual([]);
+  });
+
+  for (const left of [false, true]) {
+    it(`is made with its words once a server that could not be reached is back${left ? ', left meanwhile' : ''}, and is not called deleted`, async () => {
+      disk.files.set('Old.md', `${FM}old words\n`);
+      const { answer } = making201('Untitled.md');
+      typeAtOnce = { path: 'Untitled.md', editor: fakeEditor('first words') };
+      await show('Untitled.md');
+      if (left) await show('Old.md');
+      disk.offline = true;
+      await act(async () => { answer(); });
+      await settle(left ? 60_000 : 600_000);
+      expect(await copied()).toEqual(['first words']);
+      expect(hook.pendingExternal).toBeNull();
+      disk.offline = false;
+      await settle(30_000);
+      expect(lines('Untitled.md')).toEqual(['first words']);
+      if (left) await show('Untitled.md');
+      expect(hook.pendingExternal).toBeNull();
+    });
+  }
+
+  it('left, and the server not reached for minutes: its words are held as not saved, never as deleted', async () => {
+    disk.files.set('Old.md', `${FM}old words\n`);
+    const { answer } = making201('Untitled.md');
+    typeAtOnce = { path: 'Untitled.md', editor: fakeEditor('first words') };
+    await show('Untitled.md');
+    await show('Old.md');
+    disk.offline = true;
+    await act(async () => { answer(); });
+    await settle(600_000);
+    disk.offline = false;
+    await show('Untitled.md');
+    expect(hook.content).toBe('first words');
+    expect(hook.pendingExternal).toMatchObject({ stillThere: true });
+  });
+
+  it('deleted before its file was read, is first saved with the text that was in it', async () => {
+    const { answer } = making201('Untitled.md');
+    disk.files.set('Untitled.md', THEIRS);
+    typeAtOnce = { path: 'Untitled.md', editor: fakeEditor('first words') };
+    await show('Untitled.md');
+    let passed = false;
+    await act(async () => { void hook.beforeDelete('Untitled.md').then(() => { passed = true; }); });
+    await settle(1_000);
+    expect(passed).toBe(false);
+    expect(disk.files.get('Untitled.md')).toBe(THEIRS);
+    await act(async () => { answer(); });
+    await settle(3_000);
+    expect(passed).toBe(true);
+    expect(lines('Untitled.md')).toEqual(['first words', 'from someone else']);
+  });
+
+  it('renamed before its file was read, keeps the text that was in it', async () => {
+    making.set('Untitled.md', undefined);
+    disk.files.set('Untitled.md', THEIRS);
+    let open!: () => void;
+    disk.readGate = new Promise<void>((resolve) => { open = resolve; });
+    typeAtOnce = { path: 'Untitled.md', editor: fakeEditor('first words') };
+    await show('Untitled.md');
+    const move = async () => { disk.files.set('Named.md', disk.files.get('Untitled.md')!); disk.files.delete('Untitled.md'); };
+    await act(async () => { void hook.renameOpenNote('Untitled.md', 'Named.md', move, () => { void show('Named.md'); }, true); });
+    await settle(1_000);
+    await act(async () => { open(); disk.readGate = null; });
+    await settle(5_000);
+    expect(disk.files.has('Untitled.md')).toBe(false);
+    expect(lines('Named.md')).toEqual(['first words', 'from someone else']);
+  });
+
+  it('left, then renamed before its file was read, keeps the text that was in it', async () => {
+    disk.files.set('Old.md', `${FM}old words\n`);
+    making.set('Untitled.md', undefined);
+    disk.files.set('Untitled.md', THEIRS);
+    let open!: () => void;
+    disk.readGate = new Promise<void>((resolve) => { open = resolve; });
+    typeAtOnce = { path: 'Untitled.md', editor: fakeEditor('first words') };
+    await show('Untitled.md');
+    await show('Old.md');
+    disk.files.set('Named.md', THEIRS);
+    disk.files.delete('Untitled.md');
+    moveUnsavedText('Untitled.md', 'Named.md');
+    await act(async () => { open(); disk.readGate = null; });
+    await settle(5_000);
+    expect(disk.files.has('Untitled.md')).toBe(false);
+    expect(lines('Named.md')).toEqual(['first words', 'from someone else']);
   });
 
   it('is not saved over a note someone made after it was read as not there', async () => {

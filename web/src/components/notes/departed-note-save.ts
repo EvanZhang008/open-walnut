@@ -19,13 +19,16 @@ import { log } from '@/utils/log';
 import { heldPaths, holdDepartedText, keepBeside, moveHeld, trackSave } from '@/hooks/useNoteGone';
 import { keepUnsavedEdit } from './locked-note-saves';
 import { dropCopy, keepCopy } from './unsaved-copies';
-import { mergeOver, pauseBeforeRead, sameText, type SentText } from './unsaved-words';
+import { mergeOver, pauseBeforeRead, sameText, UNREAD_HASH, type SentText } from './unsaved-words';
 
 /** The text left behind, and the bytes and hash it was made from. */
 export interface DepartedEdit { text: string; base: string | null; hash: string | null }
 
-/** A save of the same editor that was still out when the note was left: its text, and its answer. */
-export interface OutSave { md: string; result: Promise<{ contentHash: string }> }
+/**
+ * A save of the same editor that was still out when the note was left: its text, and its answer. Or the
+ * first read of a note being made (useNoteContent readFirst), which `readAt` tells: the path it read.
+ */
+export interface OutSave { md: string; result: Promise<{ contentHash: string; readAt?: string }> }
 
 /** One text on its way. `sent` grows as it is tried; `path` follows the note when it is renamed. */
 export interface LeftText extends DepartedEdit {
@@ -56,6 +59,7 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
   };
   let cur: DepartedEdit = { text: t.text, base: t.base, hash: t.hash };
   let first = out;
+  let beingMade = false;
   for (let tries = 0; ; tries++) {
     const at = t.path;
     t.sent.push({ text: t.text, landed: cur.text });
@@ -66,7 +70,11 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
         if (o) {
           const landed = await o.result;
           if (o.md === cur.text) return { ...landed, updatedAt: new Date().toISOString() };
-          cur = { text: cur.text, base: o.md, hash: landed.contentHash };
+          beingMade = landed.readAt !== undefined;
+          // Renamed since that read: what it said is of the old name, and the file at the new one may have text.
+          const known = !beingMade || landed.readAt === t.path;
+          cur = { text: cur.text, base: o.md, hash: known ? landed.contentHash : UNREAD_HASH };
+          if (t.taken) throw new WriteSuperseded();
         }
         // No origin: the editor, open on the note again, takes these bytes as another view's save.
         return saveNoteContent(t.path, cur.text, cur.hash ?? undefined);
@@ -76,6 +84,8 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
     } catch (err) {
       const status = (err as { status?: unknown } | null)?.status;
       if (status === 410 && t.path !== at) { tries--; continue; } // renamed while this was out: it goes to the new name
+      // A note being made that is not there was not deleted: it was never written, and these are its first words.
+      if (status === 410 && beingMade && cur.hash === UNREAD_HASH) { cur = { ...cur, hash: null }; continue; }
       if (status !== 409) throw err;
     }
     await pauseBeforeRead(tries);

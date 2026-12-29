@@ -23,6 +23,8 @@ import { showInEditor } from '@/components/notes/editor-merge';
 import {
   dropCachedNote, getCachedNote, loadNoteIntoCache, peekCachedNote, putCachedNote, wireNoteContentCacheEvents, type CachedNote,
 } from '@/stores/note-content-cache';
+import { KEEP_SAVING_LIMIT_MS, untilAnswered } from '@/api/keep-saving';
+import { writeRetryable } from '@/api/write-retry';
 import { forgetAutoName } from '@/components/notes/note-auto-name';
 import type { OwnSave } from '@/hooks/useNoteAutoName';
 
@@ -531,6 +533,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
         const left = leftText(path);
         if (left) { await inTime(left.done); continue; }
         if (outRef.current?.path === path) { await inTime(outRef.current.settled); continue; }
+        if (open() && firstReadRef.current) { await inTime(firstReadRef.current.result); continue; }
         const md = open() ? departingMarkdown(path) : null; // read first: it brings in the raw view's last keys
         if (md == null || !dirtyRef.current || gone.isHeld(path)) break;
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
@@ -579,6 +582,18 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     return { undo, done };
   }, []);
 
+  /** The note as it was read is what is shown, and what the next save starts from. */
+  const adopt = (c: string, u: string, contentHash: string): void => {
+    // Split frontmatter out of the editing surface; keep it for re-save so
+    // the stamped id never renders as a heading or gets duplicated.
+    const { frontmatter, body } = splitFrontmatter(c);
+    frontmatterRef.current = frontmatter;
+    lastWrittenRef.current = c;
+    contentHashRef.current = contentHash;
+    showBody(body);
+    setUpdatedAt(u);
+  };
+
   const someoneWrote = (path: string, contentHash: string): void => {
     // Typed text here: say so now, and let its save (or this event's read, for a note not typed in) take
     // the change in. A conflict waits for its press; held words try to merge with every change.
@@ -594,37 +609,45 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     reloadContent(path);
   };
 
-  /** Read the note being made, once its file is written: only then is it known what its first save starts from. */
-  const readFirst = (notePath: string, adopt: (content: string, updatedAt: string, contentHash: string) => void): void => {
+  /**
+   * Read the note being made, once its file is written: only then is it known what its first save starts
+   * from. A server that cannot be reached is asked again until it answers, as long as the note is open.
+   */
+  const readFirst = (notePath: string): void => {
     const visit = visitRef.current;
-    const read = async (): Promise<{ contentHash: string }> => {
-      let base = '';
-      try {
-        const at = await whenMadeRef.current?.(notePath) ?? notePath;
-        const r = await loadNoteIntoCache(at);
-        const { frontmatter, body } = splitFrontmatter(r.content);
-        base = body.trim() ? UNREAD_HASH : r.contentHash;
-        if (visitRef.current !== visit || contentHashRef.current !== null) return { contentHash: base };
-        if (body.trim()) {
-          // A note of that name is there after all. Nothing typed: it is shown. Else the words are merged
-          // into it, or its save is refused and says so.
-          if (!dirtyRef.current) adopt(r.content, r.updatedAt, r.contentHash);
-          else {
-            contentHashRef.current = UNREAD_HASH;
-            if (untilComposed()) reloadContent(at); else takeIn(at, r);
+    const here = () => visitRef.current === visit;
+    const read = async (): Promise<{ contentHash: string; readAt: string }> => {
+      const at = await whenMadeRef.current?.(notePath) ?? notePath;
+      let r: CachedNote | null = null;
+      for (let answered = false; !answered;) {
+        try {
+          r = await untilAnswered(() => loadNoteIntoCache(at), Date.now() + KEEP_SAVING_LIMIT_MS);
+          answered = true;
+        } catch (err) {
+          if ((err as { status?: unknown } | null)?.status === 404) answered = true; // no such file: the first save makes it
+          else if (!here() || !writeRetryable(err)) {
+            if (here()) contentHashRef.current ??= UNREAD_HASH; // may be there: nothing is written over it
+            return { contentHash: UNREAD_HASH, readAt: at };
           }
-        } else {
-          // The file just made, with the id the server gave it. The editor is not touched: what is in it was typed.
-          frontmatterRef.current = frontmatter;
-          lastWrittenRef.current = r.content;
-          contentHashRef.current = r.contentHash;
-          setUpdatedAt(r.updatedAt);
         }
-      } catch (err) {
-        if ((err as { status?: unknown } | null)?.status !== 404) base = UNREAD_HASH; // may be there: nothing is written over it
-        if (visitRef.current === visit && base) contentHashRef.current ??= UNREAD_HASH;
       }
-      return { contentHash: base };
+      if (!r) return { contentHash: '', readAt: at };
+      const { frontmatter, body } = splitFrontmatter(r.content);
+      const base = { contentHash: body.trim() ? UNREAD_HASH : r.contentHash, readAt: at };
+      if (!here() || contentHashRef.current !== null) return base;
+      if (!body.trim()) {
+        // The file just made, with the id the server gave it. The editor is not touched: what is in it was typed.
+        frontmatterRef.current = frontmatter;
+        lastWrittenRef.current = r.content;
+        contentHashRef.current = r.contentHash;
+        setUpdatedAt(r.updatedAt);
+      } else if (!dirtyRef.current) adopt(r.content, r.updatedAt, r.contentHash);
+      else {
+        // A note of that name is there after all: the words are merged into it, or their save is refused and says so.
+        contentHashRef.current = UNREAD_HASH;
+        if (untilComposed()) reloadContent(at); else takeIn(at, r);
+      }
+      return base;
     };
     const first: OutSave = { md: '', result: read() };
     firstReadRef.current = first;
@@ -731,6 +754,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
 
   // Load content when path changes
   useEffect(() => {
+    const first = typedFirstRef.current;
+    typedFirstRef.current = null;
     if (followedPathRef.current != null && followedPathRef.current === notePath && currentPathRef.current === notePath) {
       // renameOpenNote moved the open note here: the same note in the same editor,
       // already loaded, hashes and unsaved text included. Nothing to flush or load.
@@ -798,17 +823,6 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     }
     let cancelled = false;
 
-    const adopt = (c: string, u: string, contentHash: string) => {
-      // Split frontmatter out of the editing surface; keep it for re-save so
-      // the stamped id never renders as a heading or gets duplicated.
-      const { frontmatter, body } = splitFrontmatter(c);
-      frontmatterRef.current = frontmatter;
-      lastWrittenRef.current = c;
-      contentHashRef.current = contentHash;
-      showBody(body);
-      setUpdatedAt(u);
-    };
-
     // 404: a note the person is making starts empty (its first save, with no hash, creates
     // it); any other shows as not here (useNoteGone).
     const startEmpty = () => {
@@ -859,10 +873,8 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       // went nowhere (2026-12-28: the first letters after Create).
       takeAtHandRef.current = null;
       startEmpty();
-      const first = typedFirstRef.current;
-      typedFirstRef.current = null;
       if (first?.path === notePath) onEditorUpdate(first.editor);
-      readFirst(notePath, adopt);
+      readFirst(notePath);
       return () => { cancelled = true; };
     } else if (docRef.current.path === notePath) setDoc({ path: null, body: null }); // its text of an earlier visit, older than the note
     const landed = landedRef.current;
@@ -903,7 +915,12 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
     const pathToSave = currentPathRef.current;
     // A rename in place is on the server: the edit is written once its path is known. A delete: never.
     if (!pathToSave || savingRef.current || renamingRef.current || deletingRef.current === pathToSave) return;
-    if (firstReadRef.current) return; // sent once that is answered
+    if (firstReadRef.current) {
+      // Sent once that is answered. Until then they are nowhere but here: a copy is kept, and it shows.
+      const words = departingMarkdown(pathToSave);
+      if (words) { keepWords(pathToSave, words); setSaveStatus('saving'); }
+      return;
+    }
     // Deleted since it was read: the text is held, never sent, until the person saves it as a new note.
     if (gone.keepIfHeld(pathToSave, departingMarkdown(pathToSave))) return;
 
@@ -1184,6 +1201,7 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
       takeBack(left);
       sentRef.current = left.sent;
       keepWords(currentPathRef.current!, left.text); // its copy goes with it
+      if (contentHashRef.current === null) readFirst(currentPathRef.current!); // left before its file was read, so that is still to know
     }
 
     dirtyRef.current = true;
@@ -1208,21 +1226,29 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    * nothing (a timeout, a dropped connection, a 5xx) may have happened on the server, so
    * `from` is read first: gone means it moved, so nothing is written back to `from` (a
    * save there would make the old file again beside the moved one).
+   * `move` null: there is nothing to move, the note being made has its file at `to`. A real move of a note
+   * being made waits for its first read, which is of the old name.
    */
   const renameOpenNote = useLeanCallback(async (
     from: string,
     to: string,
-    move: () => Promise<void>,
+    move: (() => Promise<void>) | null,
     onMoved: (to: string) => void,
     withUnsaved = false,
   ): Promise<'moved' | 'busy'> => {
+    if (move && firstReadRef.current && currentPathRef.current === from) {
+      if (!withUnsaved) return 'busy';
+      await Promise.race([firstReadRef.current.result, new Promise((_ok, no) => {
+        setTimeout(() => no(new Error(`${noteLabel(from)} is still being made. Try again in a moment.`)), DELETE_WAIT_MS);
+      })]);
+    }
     if (currentPathRef.current !== from || propPathRef.current !== from || renamingRef.current) return 'busy';
     if (!withUnsaved && (savingRef.current || timerRef.current || dirtyRef.current || pendingExternalRef.current || leftRef.current)) return 'busy';
     const visit = visitRef.current;
     const renaming: Renaming = { from, departed: null };
     renamingRef.current = renaming;
     let failure: unknown = null;
-    try { await move(); } catch (err) { failure = err ?? new Error('move failed'); }
+    try { await move?.(); } catch (err) { failure = err ?? new Error('move failed'); }
     if (failure && moveOutcomeUnclear(failure)) {
       let atFrom: boolean | null = null;
       for (let probe = 0; probe < MOVE_PROBES && atFrom == null; probe++) {
