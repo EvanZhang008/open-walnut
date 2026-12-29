@@ -99,8 +99,10 @@ async function completeThenMessage(
   // ── Human marks it done on the task card ──
   await card.getByRole('button', { name: 'Mark complete', exact: true }).click()
   await expect(card).toHaveClass(/todo-pinned-card-done/)
+  // The card turns green at the click, before the server has the write (2026-12-29: a read right then
+  // still said NEED_ACTION), so wait for the server's own word.
+  await expect.poll(async () => (await readTask(page, taskId)).phase, { timeout: 15_000 }).toBe('COMPLETE')
   const done = await readTask(page, taskId)
-  expect(done.phase).toBe('COMPLETE')
   expect(done.status).toBe('done')
   expect(typeof done.completed_at).toBe('string')
   // Completing kills the CLI, so the follow-up below is a genuine cold resume —
