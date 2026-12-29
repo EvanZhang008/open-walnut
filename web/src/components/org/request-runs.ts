@@ -97,6 +97,21 @@ export function runsOf<X extends { b: { key: string; card?: string } }>(line: re
 }
 
 /**
+ * The runs of one Request, each by the key of the first of them: put together by an agent while the card is drawn, two boxes said the
+ * same number, one over the other (2026-12-29). `of`: the boxes that name a run; one of decisions alone is named by its key. Pure.
+ */
+export function sameRequests(heads: ReadonlyMap<string, RequestHead>, runs: ReadonlyArray<{ key: string; of: ReadonlyArray<Parameters<typeof headOfBox>[1]> }>): ReadonlyMap<string, string> {
+  const first = new Map<string, string>(), out = new Map<string, string>();
+  for (const { key, of } of runs) {
+    const h = of.map((b) => headOfBox(heads, b)).find(Boolean) ?? (of.length && of.every((b) => !b.messages.length || b.kind === 'decision') ? heads.get(key) : undefined);
+    if (!h?.n) continue;
+    const had = first.get(h.id);
+    if (had === undefined) first.set(h.id, key); else out.set(key, had);
+  }
+  return out;
+}
+
+/**
  * When a run stands on the card's time line: its question's asking, else when its words came; his answer to a decision there (`card`), or a
  * decision, said before that, when that was. Pure.
  */

@@ -329,7 +329,7 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
     expect(names, 'nothing of it is a message of no Request').not.toContain('Message')
     const on = [...host.querySelectorAll('[data-request]')].filter((x) => times(said, x))
     expect(on.map((x) => x.querySelector('.org-request-title')!.textContent)).toEqual([expect.stringContaining('Request 2')])
-    expect(host.querySelectorAll('[data-request]').length, 'the two Requests, and the one card of the reply').toBe(3)
+    expect(host.querySelectorAll('[data-request]').length, 'the two Requests, each one card').toBe(2)
     // Drawn anew: in Request 2, all of it.
     await act(async () => { root!.unmount() })
     root = createRoot(host)

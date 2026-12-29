@@ -114,6 +114,8 @@ interface RequestCardProps {
   heads: Heads; /** Its name; of a box in no Request: request-runs.ts looseHead. */ h: RequestHead; t: OrgThread; now: number; state: OrgThreadsState; leave: CardLeave; tasks: readonly Task[];
   /** Its own status word, beside its name; none while one of its messages says it. */
   status: ReactNode;
+  /** That word says it needs him: said only over what he can read or decide in it (`needs`). */
+  asksHim: boolean;
   /** Its name is the line it folds to. */
   fold: Turn | null;
   /** He opened it from its line: it stands where the line stood (thread-requests.css). */
@@ -190,7 +192,7 @@ export function RequestRow({ rests, done, ...card }: RequestRowProps) {
   );
 }
 
-export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, doneHere, late, inside }: RequestCardProps) {
+export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave, tasks, status, asksHim, grey: isGrey, readWith, words, onShow, reply: to, snooze, fold, opened, doneHere, late, inside }: RequestCardProps) {
   const beside = useChatBeside();
   const titleRef = useRef<HTMLDivElement>(null);
   const light = useLightCard(), held = useHeld();
@@ -291,10 +293,12 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The decision he answered a moment ago is drawn as he left it, and asks nothing of him now, before his answer is filed and after (`waits` ends there).
   // A Request with none in it hears no press by this.
   const asks = !!inside?.some((d) => d.key === DECISION_BOX), chose = useAckStaysOf((m) => asks && (boxGreyed(m, t.id, DECISION_BOX) || cardGreyed(m, t.id)));
-  const needs = !useContext(CardAside) && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(chose && d.key === DECISION_BOX)) || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done));
+  const needs = !useContext(CardAside) && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(chose && d.key === DECISION_BOX)) || all.some((x) => x.each.status === 'decide' && !x.gave) || (!!key && !served && !done));
+  // "Needs you" is said of what stands in this box with its key and of nothing else: not of the thread, of a box beside it, or of a status served before his press
+  // (2026-12-29: two boxes said so with every message in them read and no key).
   // All he can read is read and a question of his has no answer: that says so beside its time, so nothing is said here, never "Acknowledged". One he put aside
   // says until when. Only a sentence drawn in none of its own places here (it stands in the decision's field, which has no time) is said to wait here.
-  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : chose && !needs ? null : status;
+  const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : (chose || asksHim) && !needs ? null : status;
   // `lead`, the newest of them, is what the press is named by; one he greyed before is read already. Every Response drawn unread is
   // named too: a box's own mark knows one of its answers, and five drawn were two read (2026-12-24, QA).
   const acks = namesOf(all, left, reads.filter((b) => b === lead || (!b.live && !greyed(b))));

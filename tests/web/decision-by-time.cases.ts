@@ -25,7 +25,7 @@ vi.hoisted(() => {
   Object.defineProperty(g, 'localStorage', { value: new StorageShim(), configurable: true, writable: true })
 })
 import { parseHTML } from 'linkedom'
-import { act, createElement } from '../../web/node_modules/react/index.js'
+import { act, createElement, Fragment } from '../../web/node_modules/react/index.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-decision-by-time'))
 /** The page's switches of daily use. */
@@ -86,7 +86,11 @@ const { ConversationList } = await import('../../web/src/components/org/ThreadTi
 const { ByTimeContext, InTimeContext, newVisit } = await import('../../web/src/components/org/thread-by-time')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 export const { clock } = await import('../../web/src/components/org/thread-card-text')
-export const { drawsOther } = await import('../../web/src/components/org/drawn-open')
+const { drawsOther: drawingDrawsOther, useDrawingOf } = await import('../../web/src/components/org/drawn-open')
+let drawing = ''
+/** Asked of the card's drawing in this list. */
+export const drawsOther = (_id: string): boolean => drawingDrawsOther(drawing)
+const Reads = ({ id }: { id: string }) => { drawing = useDrawingOf(id); return null }
 const { setAnswerBeforeAsk } = await import('../../src/core/org/answer-before-ask-switch.js')
 const { setChoiceReads } = await import('../../src/core/org/choice-reads-switch.js')
 await import('../../web/src/components/org/reads-nothing-switch')
@@ -253,7 +257,7 @@ function List({ t }: { t: Row }) {
   const drawn = list.state.threads!
   if (way === 'By conversation') return list.provide(createElement(ConversationList, { threads: drawn, root: { current: host }, handle: null, name: 'Garden', shared: new Set(), tasks: [owner], state: list.state, onFollowUp: async () => true, now: Date.now(), owner, toCard: () => {}, whole: () => null, onNeeds: () => {}, waiting: 0 } as never)) as never
   const cards = createElement('ul', { className: 'org-threads is-keys-below-list' }, drawn.map((x) => createElement(ThreadItem, { key: x.id, t: x, all: drawn, shared: new Set(), tasks: [owner], state: list.state, onFollowUp: async () => true, name: 'Garden', now: Date.now(), snoozed: false, owner, foldable: false, inList: true } as never)))
-  return list.provide(way === 'By thread' ? createElement(InTimeContext.Provider, { value: visit }, createElement(ByTimeContext.Provider, { value: Date.now() }, cards)) : cards) as never
+  return list.provide(createElement(Fragment, null, createElement(Reads, { id: String(t.id) }), way === 'By thread' ? createElement(InTimeContext.Provider, { value: visit }, createElement(ByTimeContext.Provider, { value: Date.now() }, cards)) : cards)) as never
 }
 const clear = async () => { if (root) await act(async () => { root!.unmount() }); root = null; document.body.innerHTML = ''; visit = newVisit(); await new Promise((r) => setTimeout(r, 0)) }
 export async function draw(t: Row, anew = true): Promise<void> {

@@ -17,8 +17,7 @@ import { greysSome, type AckStays } from './ack-stay';
 import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
 import { DONE_IN, DONE_OPEN, foldAll, noteBack, noteCleared, type StayClear } from './ack-stay-release';
-import type { AckStaysStore } from './ack-stay-store';
-import { drawingOf, drawnAtClear, keepAtClear } from './drawn-open';
+import { drawnAtClear, keepAtClear } from './drawn-open';
 import { greysTillHeLeaves, type GreysStay } from './fold-as-he-leaves';
 import { CLEAR_ROWS, holdPastClear } from './keep-past-clear';
 import { MIC_AT_WORK, cardsWithWords, writesUnder } from './stay-writing';
@@ -62,7 +61,7 @@ export interface ClearAll {
 }
 
 /** `drawn`: the model as the page last drew it, never a press made since. `key`: the list; another one shown has nothing to put back. */
-export function useClearAll({ on, listKey, list, m, drawn, setModel }: { on: boolean; /** The list's store: its cards' drawings are kept by it. */ list: AckStaysStore; listKey: string; m: AckStays; drawn: { readonly current: AckStays }; setModel: SetModel }): ClearAll {
+export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; listKey: string; m: AckStays; drawn: { readonly current: AckStays }; setModel: SetModel }): ClearAll {
   const [cleared, setCleared] = useState<{ key: string; m: AckStays } | null>(null);
   // His writes still on their way, by card (his press, his choice, his Undo, his Reopen): let go now, such a card would leave and come back.
   const out = useRef(new Map<string, number>());
@@ -86,7 +85,7 @@ export function useClearAll({ on, listKey, list, m, drawn, setModel }: { on: boo
     const { c, went } = goes(seen, staying);
     if (!went.stays.size) return;
     focusPastClear(from, new Set(c.ids));
-    keepAtClear([...went.stays.keys()].map((id) => drawingOf(list, id)), more);
+    keepAtClear(went.stays.keys(), more);
     noteCleared(went.stays.keys(), c.ids, c.boxes);
     holdPastClear(from, new Set(c.ids));
     setCleared((was) => ({ key: listKey, m: more && was?.key === listKey ? { ...went, stays: new Map([...was.m.stays, ...went.stays]), presses: new Map([...was.m.presses, ...went.presses]) } : went }));
@@ -100,7 +99,7 @@ export function useClearAll({ on, listKey, list, m, drawn, setModel }: { on: boo
     const staying = new Set([...writes, ...later]);
     if (!goes(seen, staying).went.stays.size) holdPastClear(from, new Set());
     letGo(seen, staying, from, false);
-    if (later.length) keepAtClear(later.map((id) => drawingOf(list, id)), true);
+    if (later.length) keepAtClear(later, true);
     foldAll();
   }, [letGo]);
   // As he leaves the page all of it goes, as at a reload, and with no Undo of its own: he pressed nothing. What he writes in stays, and so does one whose write is on its way.
@@ -133,7 +132,7 @@ export function useClearAll({ on, listKey, list, m, drawn, setModel }: { on: boo
     // A card he pressed again since keeps that newer act, as putBack does.
     const back = [...cleared.m.stays.keys()].filter((id) => !m.stays.has(id));
     noteBack(back);
-    drawnAtClear(back.map((id) => drawingOf(list, id)));
+    drawnAtClear(back);
     setModel((now) => putBack(now, cleared.m));
   }, [cleared, m]);
   const n = on ? greyedCount(m) : 0;

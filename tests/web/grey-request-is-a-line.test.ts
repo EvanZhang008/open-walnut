@@ -96,6 +96,13 @@ const decided = { asked: ASK, askId: 'ask-bed', label: 'Leeks', at: at(0), optio
 
 /** THE rule: the grey Requests that stand whole. */
 const greyWhole = (p: Place) => [...p.host.querySelectorAll('li[data-testid="org-thread-entry"][data-grey]:not(.is-line)')].map((x) => `${x.getAttribute('data-request')} ${x.querySelector('.org-request-name')?.textContent}`)
+/** A Request that says it needs him has in its own box what he can read or decide, with its key; and one Request is one box. */
+const wrong = (p: Place) => {
+  const heads = [...p.host.querySelectorAll('li[data-request]')].map((x) => ({ x, name: x.querySelector('.org-request-name')?.textContent ?? '', says: x.querySelector('.org-request-title .org-request-state, .org-request-title [data-testid="org-conversation-status"]')?.textContent ?? '' }))
+  const empty = heads.filter(({ x, says }) => says.includes('Needs you') && !x.querySelector(':is([data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"], [data-testid="org-answer-option"]):not([disabled])')).map(({ name }) => `${name} needs him for nothing`)
+  const numbers = heads.map(({ name }) => name).filter((n) => /^Request \d/.test(n))
+  return [...empty, ...numbers.filter((n, i) => numbers.indexOf(n) !== i).map((n) => `${n} twice`)]
+}
 const all = (p: Place) => [...p.host.querySelectorAll('li[data-request]')].length
 const click = async (p: Place, sel: string) => {
   const el = p.host.querySelector(sel)
@@ -110,6 +117,7 @@ describe('no grey Request stands whole', () => {
   it.each(MIXES.map((m) => [m.join(', '), m] as const))('the card opened fresh, with %s', async (_name, mix) => {
     const p = await place(row([first(mix.flatMap((k) => PARTS[k]!)), other()]))
     expect(greyWhole(p)).toEqual([])
+    expect(wrong(p)).toEqual([])
     expect(p.host.textContent, 'what he has not read is there').toContain('The hedge is cut, part 1.')
     // He opens all of it, then hides it.
     if (p.host.querySelector('[data-testid="org-request-all"]')) await click(p, '[data-testid="org-request-all"]')
@@ -123,7 +131,9 @@ describe('no grey Request stands whole', () => {
     const p = await place(choice ? row([first([...rest, asks(60)]), other()], needs) : row([first([...rest, reply(8, 60, 'The second bed is dug.')]), other()]))
     server = choice ? row([first([...rest, picked(60)]), other()], { decided: [decided], picks: [decided] }) : row([first([...rest, reply(8, 60, 'The second bed is dug.', { acted: { how: 'ack', at: at(0) } })]), other()])
     await click(p, choice ? '[data-testid="org-answer-option"]' : `[data-request="${FIRST}"] :is([data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"])`)
+    expect(wrong(p), 'at his press').toEqual([])
     await p.draw(server)
+    expect(wrong(p), 'once the server has it').toEqual([])
     expect(all(p), 'nothing folds as he looks').toBeGreaterThan(1)
     const stood = p.host.querySelector(`li[data-request="${FIRST}"]:not(.is-line)`)
     expect(stood, 'nothing folds as he looks').not.toBeNull()
@@ -135,6 +145,15 @@ describe('no grey Request stands whole', () => {
     await (from === 'this list' ? p : next).hideAll()
     await p.draw(server)
     expect(greyWhole(p), 'after Hide all').toEqual([])
+    expect(p.host.textContent).toContain('The hedge is cut, part 1.')
+  })
+
+  it('two Requests the agent puts together while the card is drawn are one box', async () => {
+    const p = await place(row([first(PARTS['an answer he read']!), other()]))
+    expect(wrong(p)).toEqual([])
+    const { asks: _asks, ...hedge } = other()
+    await p.draw(row([first(PARTS['an answer he read']!), { ...hedge, sameAs: FIRST, req: 1, round: 'A' }]))
+    expect(wrong(p)).toEqual([])
     expect(p.host.textContent).toContain('The hedge is cut, part 1.')
   })
 })

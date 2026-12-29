@@ -276,7 +276,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [m.deadline, clearOn]);
   // His Clear all, and the Undo of it (stay-clear-all.ts): the list's one, for its cards' keys and for the Organize menu.
   // Each write of his says it is on its way (`pressOut`).
-  const { clear: listClear, pressOut } = useClearAll({ on: on && clearOn, listKey: key, list: model.cards, m, drawn, setModel: (f) => setHeld((h) => ({ key: h.key, m: f(h.m) })) });
+  const { clear: listClear, pressOut } = useClearAll({ on: on && clearOn, listKey: key, m, drawn, setModel: (f) => setHeld((h) => ({ key: h.key, m: f(h.m) })) });
   const clearCount = listClear?.n ?? 0, clearNow = listClear?.run;
   const clear = useMemo(() => (clearNow ? clearOf(clearCount, clearNow) : null), [clearCount, clearNow]);
 
