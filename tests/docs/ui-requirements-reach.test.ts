@@ -112,9 +112,9 @@ describe('the UI requirements skill', () => {
 });
 
 /**
- * Go-live of a Walnut change is not the user's to ask (2026-11-21, the user, by voice: "just ship it
- * when it is ready to ship, don't ask me about this"): a new design ships after its review and tests
- * and he hears in one line after; only a real choice of look and his own kinds of decision go to him.
+ * Go-live of a Walnut change needs no approval from the user (decided 2026-11-21): a new design
+ * ships after its review and tests, and the user is told in one line after; only a real choice of
+ * look and the kinds of decision reserved for the user go to him.
  * Every rule text an agent doing UI work reads must say so, and none may bring back the old gate.
  */
 describe('a new design ships after review and tests, the user hears after', () => {
@@ -144,7 +144,7 @@ describe('a new design ships after review and tests, the user hears after', () =
     expect(text).toMatch(/4\. \*\*A new design ships once its review and tests pass; tell the user in one line in its thread after it is live\./)
     expect(text).toMatch(/Only a real choice of look \(which of several designs\) goes to him first/)
     expect(text).toMatch(/a public release, an outward send, spending, credentials, deleting data\) stay his/)
-    // 2026-11-22: a look the user did not ask about changed without him ("you did not align with me").
+    // 2026-11-22: a look outside the request was changed without checking with the user first.
     expect(text).toMatch(/any change to a look he did not ask about \(a shape, colour, icon or layout beyond his words\), as ONE before\/after page/)
   })
 })

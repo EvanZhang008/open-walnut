@@ -464,7 +464,7 @@ struct PopoutWindowTests {
     }
 
     /// Open the session's window in a new tab the way a person does since 2026-11-19 (the header's
-    /// button went into the kebab: "open in new tab can be added into drop down"): the session's
+    /// button moved into the kebab menu): the session's
     /// kebab, its Window group, then Open in new tab.
     @MainActor
     static func popoutFromKebab(_ parent: WKWebView, _ sid: String) async throws {

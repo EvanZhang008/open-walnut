@@ -1,6 +1,6 @@
 /**
- * A live model change is no turn (2026-11-05, the user: "I switch and terminate
- * and then go, why it still continue"). Claude Code 2.1.284 answers an
+ * A live model change is no turn. Until 2026-11-05 a session kept showing as
+ * working after one. Claude Code 2.1.284 answers an
  * apply_flag_settings model change with ONE stream line of its own,
  * `{"type":"user","message":{"content":"<local-command-stdout>Set model to …"}}`,
  * and no result after it. Both folds read a string `user` line as a turn start, so

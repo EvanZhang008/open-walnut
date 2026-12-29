@@ -1,6 +1,6 @@
 /**
- * The Mac app's dictation, two things the user asked for on 2026-12-04 ("should have some
- * button for me to close", "this should have in voice recognition for me to set the shortcut"):
+ * The Mac app's dictation: the shortcut can be set by the person, and the recording pill has a
+ * close button (both since 2026-12-04):
  *
  *  1. The dictation key is the one the person set, everywhere the app uses it. It was fixed at
  *     Control-Option-Command-D in two places (the Carbon registration and the menu item); a new

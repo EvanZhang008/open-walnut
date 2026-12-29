@@ -1869,7 +1869,7 @@ describe('the session panel Changed chip', () => {
   }
 
   it('no count badge on Changed anywhere it is drawn: the header chip, "...", its menu, the phone', () => {
-    // 2026-11-05, the user of the "611" on the chip: "don't show". Every place that drew the
+    // Until 2026-11-05 the chip showed a count ("611"); it must show none. Every place that drew the
     // count used the one badge class; a new place drawing it, or a count read into one of
     // the session header's files, fails here.
     expect(panelSource).toContain('data-testid="session-changed-chip"')

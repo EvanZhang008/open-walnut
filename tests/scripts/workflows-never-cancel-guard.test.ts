@@ -1,10 +1,10 @@
 /**
  * No workflow run of main is cancelled by a newer one: a new run waits its turn.
  *
- * Evan, 2026-12-07: "don't cancel previous one and run, like pipeline pile and run" (and on
- * 2026-11-26, when 24 of main's last 25 CI runs were cancelled: a new run should queue). A
- * `concurrency` block may cancel a run in progress only for a pull request, where a newer push
- * replaces the older one; a push, a schedule, a dispatch or a call always runs to its end.
+ * On 2026-11-26, 24 of main's last 25 CI runs were found cancelled by newer ones, so a new run
+ * queues behind the one in progress. A `concurrency` block may cancel a run in progress only for a
+ * pull request, where a newer push replaces the older one; a push, a schedule, a dispatch or a call
+ * always runs to its end.
  *
  * The class: any workflow under .github/workflows whose `concurrency` (top level or a job's) sets
  * `cancel-in-progress` to anything but `false` or the pull-request-only expression. A new one

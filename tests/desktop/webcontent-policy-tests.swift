@@ -171,7 +171,7 @@ struct WebContentPolicyTests {
         }
 
         // Once per page process: a reload in place (a server found again) does not
-        // bring back a notice already shown; only a new process starts over (2026-11-29, "this keep showing").
+        // bring back a notice already shown; only a new process starts over (2026-11-29: the notice came back repeatedly).
         do {
             let held = WatchdogVerdict.suppressed(.footprint, why: "unsaved_work")
             var once = MemoryNoticeState()

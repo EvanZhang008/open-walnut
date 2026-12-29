@@ -3,7 +3,7 @@
  * threads_reply_is_card). 2026-12-06, real use: in 24 of 976 turns with card lines a second message
  * of the turn (after a Stop hook that is not Walnut's sent it on) added a few sentences under the
  * thread's line again, and the card kept only those. The rule: later words are added below, whatever
- * the state of either line (2026-12-23, the user: only the agent takes words of its own away); they take
+ * the state of either line (decided 2026-12-23: nothing but the agent may remove what it wrote); they take
  * the place of an earlier piece only when they say all of it again (every sentence and line of it,
  * whole, one of theirs: rewrites).
  *

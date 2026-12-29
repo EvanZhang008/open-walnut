@@ -233,7 +233,7 @@ struct WebContentHoldsTests {
                                     // screen, never reloaded and with no notice (a swap on screen left +2081 MB on
                                     // kernel_task, 2026-12-03 04:13Z). Off screen a clean page goes at once (its swap
                                     // budget spent, it waits for the person); otherwise the notice, once per process
-                                    // (2026-11-29, "this keep showing": a notice already spent stays off).
+                                    // (since 2026-11-29 a notice already spent stays off, so it does not keep coming back).
                                     if visible {
                                         precondition(out == Outcome(recycledAt: nil, noticeAt: nil),
                                                      "a page on screen under forceBytes waits for the window, with no notice: \(label) -> \(out)")

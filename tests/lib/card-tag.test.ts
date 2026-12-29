@@ -1,6 +1,6 @@
 /**
  * The card line a session ends its reply with (src/lib/card-tag.ts; experiment threads_reply_tag,
- * 2026-11-25, the user: the chat reply is "both its reply to me and its reply to the thread"):
+ * 2026-11-25: one chat reply serves as the answer in the chat and as the update to the thread):
  * every form it may take, every reason a wrong one gives, where it counts, and that no reader of a
  * reply's text shows it, while the reply streams in too.
  */

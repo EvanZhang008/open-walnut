@@ -1,7 +1,7 @@
 /**
  * scripts/dev-prod.sh runs the production server under Walnut.app's session host.
  *
- * 2026-11-04, the user: "why it keep asking me". launchd started the compiled file
+ * Seen 2026-11-04: launchd started the compiled file
  * straight from each deploy's new stage directory, and macOS Local Network privacy
  * keys an unbundled program's choice on its path (and Mach-O UUID), so every deploy
  * asked "Allow walnut-darwin-arm64 to find devices on local networks?" again. Under

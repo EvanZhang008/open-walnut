@@ -29,8 +29,8 @@ describe('resolveMainProviderName', () => {
     expect(resolveMainProviderName(cfg(), false)).toBe('bedrock');
   });
 
-  // The user's own machine: Bedrock credentials saved by an earlier onboarding, Claude
-  // Code installed, no main_provider. "AI provider should be Claude Code, that is it."
+  // Bedrock credentials saved by an earlier onboarding, Claude Code installed, no
+  // main_provider: the AI provider must resolve to Claude Code.
   it('Bedrock auth saved in Walnut config does not outrank an installed Claude Code', () => {
     for (const bedrock of [
       { api: 'bedrock', bearer_token: 't' },

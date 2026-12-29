@@ -6,7 +6,7 @@ import Carbon.HIToolbox
 // The dictation key the person sets in Settings > Voice (desktop/DictationShortcut.swift):
 // what the page sends becomes a key macOS can register, a key that would break other apps
 // is refused with the reason, and what was saved comes back the same after a restart.
-// 2026-12-04, the user: "this should have in voice recognition for me to set the shortcut".
+// Voice recognition settings must let the user set the dictation shortcut (2026-12-04).
 @main
 struct DictationShortcutTests {
     static func parsed(_ chord: String, _ code: String) -> DictationShortcut? {

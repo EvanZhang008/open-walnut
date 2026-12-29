@@ -4,7 +4,7 @@
  * macOS Local Network privacy asks for the program it holds responsible for a connection, and keys
  * an unbundled program's choice on its path. Walnut.app answers for everything run under its
  * session host, once; a compiled walnut file run as its own program is asked for its own path, and
- * a deploy's stage is a new path every time. 2026-11-12 (the user: "every day bro"): the deploy ran
+ * a deploy's stage is a new path every time. 2026-11-12: the deploy ran
  * the smoke boot straight from the file, from the land queue (a launchd agent, its own responsible
  * program), and the smoke server's daemon probed the cloud metadata address 169.254.169.254, so
  * macOS asked "Allow walnut-darwin-arm64 to find devices on local networks?" for that stage; a

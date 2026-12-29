@@ -11,7 +11,7 @@
  *
  * Since the hint registry (src/core/hints/) the tail holds only the hints OWED
  * right now, as `<system-reminder>` blocks (a session never told rich output, a mode
- * switch), never a line on every message (2026-11-05, the user: not every round). The
+ * switch), never a line on every message (decided 2026-11-05). The
  * reply language is in the system prompt since 2026-11-06, never in a tail; the bracket-line
  * tail of an older server still works on a host.
  *

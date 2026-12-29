@@ -3,9 +3,9 @@
  * (ios-native/Walnut/Core/SendKeepsPlace.swift, the server experiment chat_send_keeps_place; the
  * web's twin is tests/web/send-keeps-place-guard.test.ts).
  *
- * 2026-12-15, the user: "walnut shouldn't auto go to bottom if user is reply not at bottom". Five
+ * A send made away from the bottom must leave the reading place alone. Until 2026-12-15 five
  * send paths of the two conversation stores each pinned the conversation to its end and scrolled
- * there, wherever he was reading ("Sending explicitly accepts a re-pin").
+ * there, wherever the user was reading ("Sending explicitly accepts a re-pin").
  *
  * Read from the source: every line of the app that pins a conversation to its end
  * (`bottomPinned = true`) stands inside `if SendKeepsPlace.goesToEnd(pinned: bottomPinned, gap: endGap) {`,
@@ -207,7 +207,7 @@ describe('a send on the phone pins a conversation to its end only by the one rul
     expect(src('Views/Sessions/SessionConversationView.swift')).toContain('readsEarlier: { store.readsEarlier },')
     expect(src('Views/Chat/ChatView.swift')).toContain('hasFailedSend: { chat.hasFailedSend },')
     expect(src('Views/Sessions/SessionConversationView.swift')).toContain('hasFailedSend: { store.hasFailedSend },')
-    // At the bottom and centred, as the web's jump button is (the user, 2026-11-22: "need to be round and in middle").
+    // Round, at the bottom and centred, as the web's jump button is.
     for (const rel of users) {
       const lines = codeLines(src(rel))
       const at = lines.findIndex((l) => l.startsWith('JumpToNewestButton('))

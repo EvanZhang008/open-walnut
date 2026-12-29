@@ -1,8 +1,8 @@
 /**
  * Every team list on the phone carries the way out of the team, shown at rest.
  *
- * 2026-12-01, the user, on a worker's Team list with no unlink: "it shodl show clealrly unlink
- * icon in current task also in leader of the workder so that I can unlink". The web holds its
+ * On 2026-12-01 a worker's Team list was found with no unlink. The unlink icon must be plainly
+ * visible on the current task and on the worker's leader, so the link can be undone from there. The web holds its
  * team lists to it in tests/web/team-list-unlink-guard.test.ts; this is the iPhone's half.
  *
  * A view draws a team relation when it builds a team tree (`TeamStatusModel.build(`), draws a

@@ -1,8 +1,7 @@
 import Cocoa
 
 // The dictation HUD's recording pill and its close button (desktop/DictationPillView.swift),
-// with no window: nothing is put on a screen. 2026-12-04, the user, of the pill: "should have
-// some button for me to close".
+// with no window: nothing is put on a screen. The pill must offer a button that closes it.
 //
 // WALNUT_PILL_SHOTS=<directory> also draws the pill (at rest, and with the pointer on the
 // button) over a light and a dark desktop, as PNG files there, for a person to look at.

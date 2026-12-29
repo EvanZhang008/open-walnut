@@ -144,7 +144,7 @@ describe('PeerThrottle — duplicate suppression', () => {
 });
 
 describe('PeerThrottle — a send that was never delivered', () => {
-  // 2026-11-23, the user: no message is ever lost, and an error is retried. A send whose delivery
+  // A failed send must stay retryable, or its message would be lost. A send whose delivery
   // threw is taken back, so the sender's retry of the same words is not refused as a repeat.
   it('forget lets the same words in again and frees their slot in the window', () => {
     const { throttle } = makeThrottle();

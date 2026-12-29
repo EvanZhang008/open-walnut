@@ -1,7 +1,7 @@
 /**
  * Words for the user that name a code review, ticket or pull request with no link to open it
- * get one note back to the writer (src/lib/missing-links.ts; 2026-11-20, the user: every thread,
- * letter and question carries what he needs, "like link i cna just lcick"). The examples are written
+ * get one note back to the writer (src/lib/missing-links.ts): every thread, letter and question
+ * must carry the links needed to open what it names. The examples are written
  * the way agents write to him: linked, not linked, and only Walnut's own ids (which must stay quiet).
  * The class guard: every op that hands the user words is checked or says why not.
  */

@@ -356,7 +356,7 @@ describe('macKnownPatterns', () => {
 })
 void GIB
 
-describe('one run only (Evan: "run it once"): a VOID or an ABORT stops, nothing starts it again', () => {
+describe('one run only: a VOID or an ABORT stops, nothing starts it again', () => {
   it('has no ledger, no steady wait and no rerun in the judge', async () => {
     const m = await import('../../scripts/leader-switch/mac-judge.js')
     for (const gone of ['ledgerAdd', 'ledgerRefusal', 'readLedger', 'MAX_VOIDS', 'steadyFor']) expect(gone in m).toBe(false)

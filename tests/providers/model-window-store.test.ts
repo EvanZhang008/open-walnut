@@ -1,7 +1,7 @@
 /**
- * The exact model windows Claude Code reported survive a restart (2026-11-07, the user: find the
- * real window, not the model name's guess). Before, the host+model cache lived in memory only, so
- * every deploy sent each session back to the name rule until its first turn ended.
+ * The exact model windows Claude Code reported survive a restart, so a session uses its real
+ * window and not a guess from the model name. Until 2026-11-07 the host+model cache lived in memory
+ * only, so every deploy sent each session back to the name rule until its first turn ended.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs/promises';

@@ -1,5 +1,5 @@
-// Every new mail of a bound mailbox goes straight to its router (2026-11-14, Evan: "mailbox goes
-// straight to the router; the router itself is the triage"). Real sync, service and store; the area
+// Every new mail of a bound mailbox is handed to its router with no triage step before it, because
+// the router does the triage (2026-11-14). Real sync, service and store; the area
 // file and the confirm are stand-ins, except in the bound-router blocks at the end, which use the
 // real areas file and confirmAccountArrivals.
 import fs from 'node:fs';

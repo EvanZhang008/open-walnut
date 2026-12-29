@@ -1,6 +1,6 @@
 /**
  * The companion's file-read scenarios, run against a host replica, which is not in cloud mode and
- * has no bridge (2026-11-10, the user: "this is generic walnut replica server thing"). The real
+ * has no bridge: the recovery must work on any replica server, not only the companion. The real
  * dispatcher, the real route table and the real byte forward (host-server/proxy.ts) in front of a
  * door standing in for the Mac; the link to the Mac (the route, its drop) is the test's.
  *

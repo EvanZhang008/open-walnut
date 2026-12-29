@@ -1,9 +1,9 @@
 /**
  * Every Walnut op belongs to exactly one group (src/ops/op-groups.ts), and a role lists some groups.
  *
- * The guard: a core op that no group holds fails here, so a new op is placed when it is added
- * (2026-11-21, the user: "way too many tools in mcp, is there a way to organize them"). The ops are
- * enumerated from the registry itself, never from a list kept in this file.
+ * The guard: a core op that no group holds fails here, so a new op is placed when it is added and
+ * the MCP tool list stays organized as it grows. The ops are enumerated from the registry itself,
+ * never from a list kept in this file.
  */
 import { describe, it, expect } from 'vitest'
 import { listOpEntries } from '../../../src/ops/index.js'

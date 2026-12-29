@@ -5,8 +5,8 @@
  * Playwright fixture's deterministic stand-in; nothing reaches a real model or mailbox. Every name and
  * address is invented.
  *
- * What it pins (2026-11-09, the person: "I want all of these go to a filter folder, this is crazy too
- * crowded"):
+ * What it pins (2026-11-09: a filter must be able to move all the mail it matches into a folder, so
+ * that mail does not fill up the inbox):
  * - a rule with `moveTo` needs a group in `then`, and a folder name Walnut can use;
  * - `/rules/apply` files EVERY inbox mail the filter decides, read or unread, whenever it arrived, into
  *   the folder, never marking anything read, and skips the account that cannot file mail;

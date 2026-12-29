@@ -237,9 +237,9 @@ describe('shortModelId', () => {
   });
 });
 
-// 2026-11-07, the user: "find the actual model context window for the current model ... not by
-// string matching which is flaky". The CLI's own numbers come first and are kept; a name rule is
-// the last resort and says it is an estimate.
+// The window must come from the model actually running, because matching on the model name is
+// unreliable. The CLI's own numbers come first and are kept; a name rule is the last resort and
+// says it is an estimate.
 describe('the window from the real source', () => {
   it('an unclamped get_context_usage reading is exact, before any turn ends', () => {
     // CLI 2.1.312, Opus 5.5 with no auto-compact setting: maxTokens 1000000, autocompactSource "auto".

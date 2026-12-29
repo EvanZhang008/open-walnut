@@ -1,6 +1,6 @@
 /**
- * The person's choices once a run is live (2026-11-01, the user: rest early, extend, and
- * start with Focus or with Rest, "this is the user's choice"): Rest now during a block,
+ * The choices a person has once a run is live (rest early, extend, and start with Focus
+ * or with Rest are all left to the person): Rest now during a block,
  * Rest from off, Extend a block or a break, Focus now during a break. Quiet and Mac Do
  * Not Disturb follow whichever phase is live, and a longer block moves macOS's own end
  * time. macOS is the harness's fake Focus store.

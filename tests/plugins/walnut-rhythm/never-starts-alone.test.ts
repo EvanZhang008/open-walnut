@@ -1,6 +1,6 @@
 /**
- * Rhythm never starts on its own (2026-10-31, the user: "it should not start by itself,
- * I start it ... and if I don't start, don't start it yourself").
+ * Rhythm never starts on its own (decided 2026-10-31): a run begins only when the
+ * person starts it.
  *
  * Every way a run could begin without the person is walked here: a fresh launch, a
  * clock running for a day, waking from sleep mid-run, a restart and a reload of the

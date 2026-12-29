@@ -1,8 +1,8 @@
 /**
  * Guard: agents use Walnut Passwords by default, and another password manager (Bitwarden, Apple
- * Passwords, 1Password) only when the person names it (2026-11-30, the person: "it should use walnut
- * password by default unless separately asked", after tasks kept saving new logins to Bitwarden
- * because the skills they read said it was "the main password store for agents").
+ * Passwords, 1Password) only when the person names it. Until 2026-11-30 tasks kept saving new
+ * logins to Bitwarden because the skills they read said it was "the main password store for
+ * agents".
  *
  * Reads every instruction Walnut ships to agents (its skills, the op descriptions, the repo's
  * agent guides) and fails on a line that makes another store the default again; and checks that

@@ -1,8 +1,8 @@
 /**
  * A stream-json `system` line with no handler never renders as its subtype name plus
  * a JSON payload. `vcs_state_changed {"kind":"push","cwd":...}` rows sat between two
- * step rows in a live turn and split them (2026-10-26, the user: "the vcs changes
- * should be combined also"). CLI 2.1.284 reports some thirty subtypes Walnut has no
+ * step rows in a live turn and split them (seen 2026-10-26); such rows must fold into the
+ * steps around them. CLI 2.1.284 reports some thirty subtypes Walnut has no
  * handler for; the shapes below copy the CLI's own field names.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
