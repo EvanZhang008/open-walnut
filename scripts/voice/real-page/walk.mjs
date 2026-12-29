@@ -67,10 +67,15 @@ export async function walk(h) {
   const began = (v) => v.startEpoch ?? Number.MAX_SAFE_INTEGER
   /** The session has the message that was just sent: for the round's clock. */
   const delivered = async () => p.event('session:messages-delivered', { sessionId: h.session, messageIds: [(await p.ev('window.__voiceSendIds?.at(-1)')) ?? 'none'] })
-  /** A reply of the session: in its history (the chat shows it), then as the event voice mode reads aloud. Null: its speech was never asked for. */
+  /**
+   * A reply of the session: in its history (the chat shows it), then as the events voice mode reads aloud: its words as
+   * they are written, and the turn's result. (A result alone, after words of the same turn were read, is taken for those
+   * words and not read.) Null: its speech was never asked for.
+   */
   const reply = async (asked, text) => {
     const from = run.speaks.length
     run.messages.push({ role: 'user', text: asked, timestamp: new Date(Date.now() - 1000).toISOString() }, { role: 'assistant', text, timestamp: new Date().toISOString() })
+    await p.event('session:text-delta', { sessionId: h.session, msgId: `walk-reply-${from}`, taskId: '', delta: text })
     await p.event('session:result', { sessionId: h.session, result: text })
     if (!(await p.reach('speaking', 20_000))) return null
     for (const end = Date.now() + 10_000; Date.now() < end && run.speaks.length <= from; await h.sleep(50));
