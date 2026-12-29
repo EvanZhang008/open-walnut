@@ -1364,7 +1364,9 @@ describe('a report whose question no card holds (ask_threads off)', () => {
       for (const phase of ['NEED_ACTION', 'IN_PROGRESS']) {
         await updateTaskRaw(beans.id, { phase } as never, { source: 'test' })
         await vi.waitFor(async () => expect((await getTask(beans.id)).phase).toBe(phase), SOON)
-        expect(JSON.stringify(await statusOf(beans)), phase).not.toContain('It answered your question')
+        // The status is written after the phase: a read right behind it finds none yet.
+        const reads = await vi.waitFor(async () => { const now = await statusOf(beans); expect(now, phase).toBeTruthy(); return now }, SOON)
+        expect(JSON.stringify(reads), phase).not.toContain('It answered your question')
       }
       await takesBack(shed, above)
       await vi.waitFor(async () => expect((await statusOf(beans))?.state).toBe('needs'), SOON)
