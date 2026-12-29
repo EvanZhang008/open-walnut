@@ -134,6 +134,23 @@ test.describe('a short drop of the live read shows no banner', () => {
 });
 
 test.describe('stale history banner self-heals on reconnect', () => {
+  test('an open that failed draws the kept copy a later retry brings, instead of staying blank', async ({ page }) => {
+    let asks = 0;
+    await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
+      const q = new URL(route.request().url()).searchParams;
+      if (q.get('source') === 'streams') return route.fulfill({ json: { messages: [], total: 0 } });
+      if (q.get('since') !== null || ++asks < 3) return route.fulfill({ status: 503, json: { error: 'Reconnecting to Dev box', code: 'host_reconnecting' } });
+      const rows = q.get('rowsHeld') === '1' ? [] : [
+        { role: 'user', text: 'Question kept by the server', timestamp: '2026-01-01T00:00:00.000Z' },
+        { role: 'assistant', text: 'Answer kept by the server', timestamp: '2026-01-01T00:00:01.000Z' },
+      ];
+      return route.fulfill({ json: { messages: rows, total: 2, stale: true, staleReason: 'Reconnecting to Dev box' } });
+    });
+    await mockSessionDetail(page);
+    await page.goto(`/sessions?id=${SESSION_ID}`);
+    await expect(page.locator('.session-history')).toContainText('Answer kept by the server', { timeout: 15000 });
+  });
+
   test('banner appears on a stale payload and disappears once the live read recovers — no turn, no WS reconnect', async ({ page }) => {
     const cached = [
       { role: 'user', text: 'Old cached question', timestamp: '2026-01-01T00:00:00.000Z' },
@@ -151,6 +168,8 @@ test.describe('stale history banner self-heals on reconnect', () => {
     // Records whether any retry ever hit the DELTA path (?since=) — it must NOT,
     // because a delta live-read failure 502s and corrupts the cursor.
     let deltaRequested = false;
+    // The rows each stale answer carried: a retry holds the copy already and must ask for none (rowsHeld=1).
+    const staleRows: number[] = [];
 
     await page.route(`**/api/sessions/${SESSION_ID}/history**`, async (route) => {
       const url = new URL(route.request().url());
@@ -168,9 +187,11 @@ test.describe('stale history banner self-heals on reconnect', () => {
       }
       // Full fetch (no since): degraded → stale payload; recovered → live parse.
       if (sshDown) {
+        const rows = url.searchParams.get('rowsHeld') === '1' ? [] : cached;
+        staleRows.push(rows.length);
         return route.fulfill({
           json: {
-            messages: cached,
+            messages: rows,
             total: cached.length,
             stale: true,
             staleReason: 'Remote read failed (clouddev): Connection to clouddev failed recently (52s ago)',
@@ -187,12 +208,17 @@ test.describe('stale history banner self-heals on reconnect', () => {
 
     // Banner is visible over the cached content.
     const banner = page.locator('.session-history-stale-banner');
-    await expect(banner).toBeVisible({ timeout: 8000 });
+    await expect(banner).toBeVisible({ timeout: 20000 });
     await expect(banner).toContainText('Showing cached history');
     const history = page.locator('.session-history');
     await expect(history).toContainText('Old cached answer');
     // Cached content is shown, live-only content is NOT yet present.
     await expect(history).not.toContainText('Fresh answer after reconnect');
+
+    // The copy stays on screen through the retries, which bring no rows.
+    await expect.poll(() => staleRows.filter((n) => n === 0).length, { timeout: 8000 }).toBeGreaterThan(1);
+    await expect(history).toContainText('Old cached answer');
+    expect(staleRows.slice(staleRows.indexOf(0)).every((n) => n === 0), 'a retry must not fetch the kept copy again').toBe(true);
 
     // Host recovers in the background — NO turn, NO WS reconnect, NO nav.
     // The self-heal poll (500ms here) must pick this up on its own.

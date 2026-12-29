@@ -1611,6 +1611,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // question's turns fold under one row each (history-turn-window.ts).
     const questionIds = questionTurnIds(record?.threadAnchors)
     const isMainTurn = (m: HistoryTurnRow & HistoryRowIds): boolean => isHistoryUserTurn(m) && !isQuestionTurnRow(m, questionIds)
+    // A page that shows a copy and asks whether its host can be read again: while it cannot, the answer says
+    // so with no rows. It asks every few seconds, and a kept copy is the whole conversation (many MB) each time.
+    const rowsHeld = req.query.rowsHeld === '1'
     const sliceHistory = <T extends { role: string; text: string; injected?: boolean }>(rows: T[]): T[] => {
       const limit = Math.max(tail && tail > 0 ? tail : 0,
         turnCount > 0 ? historyTurnWindowLimit(rows, turnCount, mainLineRows(rows, record?.threadAnchors)) : 0)
@@ -2179,7 +2182,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           res.json({
             // While loading, the window asked for with its images as a page shows them (the fresh read's rows are
             // rewritten so too; copy on write and memoized by row, so the kept copy stays as it is).
-            messages: loading.loading ? await diskRowsShown(shownWhileLoading(cached), record, sessionId) : cached, total: cached.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
+            messages: rowsHeld ? [] : loading.loading ? await diskRowsShown(shownWhileLoading(cached), record, sessionId) : cached, total: cached.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
             ...(staleOrphans && staleOrphans.size > 0 ? { finishedAgentIds: [...staleOrphans].sort() } : {}),
           })
           return
@@ -2192,7 +2195,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             sessionId, host: record?.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
           })
           res.json({
-            messages: await diskRowsShown(shownWhileLoading(diskCached.messages), record, sessionId), total: diskCached.messages.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
+            messages: rowsHeld ? [] : await diskRowsShown(shownWhileLoading(diskCached.messages), record, sessionId), total: diskCached.messages.length, stale: true, staleReason: condenseStaleReason(msg), ...loading,
             ...(diskCached.finishedAgentIds?.length ? { finishedAgentIds: diskCached.finishedAgentIds } : {}),
           })
           return
@@ -2260,7 +2263,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           sessionId, host: record.host, messages: diskCached.messages.length, cachedAt: diskCached.cachedAt,
         })
         res.json({
-          messages: await diskRowsShown(diskCached.messages, record, sessionId),
+          messages: rowsHeld ? [] : await diskRowsShown(diskCached.messages, record, sessionId),
           total: diskCached.messages.length,
           cursor: diskCached.messages.length,
           delta: false,
@@ -2396,7 +2399,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       const diskCached = await readHistoryCache(sessionId)
       if (diskCached && diskCached.messages.length > 0) {
         res.json({
-          messages: await diskRowsShown(diskCached.messages, record, sessionId),
+          messages: rowsHeld ? [] : await diskRowsShown(diskCached.messages, record, sessionId),
           total: diskCached.messages.length,
           cursor: diskCached.messages.length,
           delta: false,

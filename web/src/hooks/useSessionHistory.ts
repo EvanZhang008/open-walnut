@@ -523,7 +523,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     let rebuilding = false;
     const rebuildFull = () => {
       rebuilding = true;
-      fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
+      fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal, rowsHeld: messagesRef.current.length > 0 },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
         .then((full) => {
           full = keptOverUnread(full);
@@ -826,7 +826,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
       const endP2 = perf.start(`session:full:${sid}`);
       // The cache stays on screen while the host is still sending (fetchJoiningLoad).
-      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: personHasPressed(), heldOk: true },
+      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, interactive: personHasPressed(), heldOk: true, rowsHeld: cached.messages.length > 0 },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
         .then((result) => {
           result = keptOverUnread(result);
@@ -1230,7 +1230,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const tick = () => {
         if (busy) return;
         busy = true;
-        fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal },
+        fetchJoiningLoad(sessionId, { tail: refreshTail(messagesRef.current.length), signal: controller.signal, rowsHeld: messagesRef.current.length > 0 },
           (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
           .then((result) => {
             result = keptOverUnread(result);
@@ -1241,6 +1241,12 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             // Still down: keep the banner, retry next tick. Only another cause of a storage failure is
             // another sentence: a reason that merely words itself anew would restart the early retries.
             if (result.stale) {
+              // Nothing on screen (the open itself failed): the server's copy is drawn, as an open draws it.
+              if (messagesRef.current.length === 0 && result.messages.length > 0) {
+                setMessages(result.messages);
+                setForkBoundaryIndex(result.forkBoundaryIndex);
+                setEarlierInSource(!!result.earlierInSource);
+              }
               const now = result.staleReason ?? 'live read failed';
               if (storedHistoryFailure(now)?.words !== storedHistoryFailure(stale)?.words) setStale(now);
               return;

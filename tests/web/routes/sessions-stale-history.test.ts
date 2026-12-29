@@ -104,6 +104,29 @@ describe('GET /:sessionId/history — degraded mode on live-read failure', () =>
     expect(res.body.messages.map((m: { text: string }) => m.text)).toEqual(['cached-1', 'cached-2']);
   });
 
+  it('a page that shows its copy already (`rowsHeld=1`) is told the host is away with no rows, from memory and from disk, and gets every row once it can be read', async () => {
+    await seedRemoteSession('sid-held');
+    const { writeHistoryCache } = await import('../../../src/core/history-disk-cache.js');
+    const app = createApp();
+    const ask = async (q: string) => (await request(app).get(`/api/sessions/sid-held/history?tail=400&turns=10${q}`)).body as { messages: unknown[]; total?: number; stale?: boolean; staleReason?: string };
+    failingSids.add('sid-held');
+    cacheBySid.set('sid-held', [msg('cached-1'), msg('cached-2')]);
+    const memory = await ask('&rowsHeld=1');
+    expect(memory).toMatchObject({ messages: [], total: 2, stale: true });
+    expect(memory.staleReason).toBe((await ask('')).staleReason);
+
+    cacheBySid.clear();
+    writeHistoryCache('sid-held', [msg('disk-1'), msg('disk-2'), msg('disk-3')] as never);
+    await vi.waitFor(async () => expect((await ask('')).messages).toHaveLength(3));
+    expect(await ask('&rowsHeld=1')).toMatchObject({ messages: [], total: 3, stale: true });
+
+    failingSids.clear();
+    historyBySid.set('sid-held', [msg('live-1')]);
+    const live = await ask('&rowsHeld=1');
+    expect(live.stale).toBeUndefined();
+    expect(live.messages).toHaveLength(1);
+  });
+
   it('read failure + NO cache → 502 (unchanged)', async () => {
     await seedRemoteSession('sid-nocache');
     failingSids.add('sid-nocache');

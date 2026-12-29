@@ -363,6 +363,9 @@ export async function fetchSessionHistory(
     /** The caller shows a loading answer's rows (it has less of its own to show): a server holding
      *  a copy answers it within a moment (COPY_HELD_READ_MS) and the fresh rows on the next ask. */
     copyOk?: boolean;
+    /** The caller drops a stale answer's rows (it shows a copy already and asks only for a fresh read):
+     *  the server sends none with one. */
+    rowsHeld?: boolean;
     /** A chat's open: a server holding the chat's page, proven to be its host's still, answers it with
      *  no ask of the host and says so (`held`); the caller asks for what is new at once. */
     heldOk?: boolean;
@@ -434,6 +437,7 @@ async function fetchSessionHistoryOnce(
   // long to read whole at the fork point for it. A page that does not say so keeps the older answer.
   if (!opts?.source) params.olderFromOk = '1';
   if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
+  if (opts?.rowsHeld && !opts.source && opts.since === undefined) params.rowsHeld = '1';
   if (opts?.heldOk && !opts.source && opts.since === undefined) params.heldOk = '1';
   if (opts?.fromHost && opts.since !== undefined) { params.fromHost = '1'; if (opts.ahead) params.ahead = opts.ahead; }
 
