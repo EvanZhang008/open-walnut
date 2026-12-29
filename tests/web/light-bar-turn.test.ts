@@ -22,5 +22,12 @@ describe('which one he is at', () => {
     expect(['aq', 'cq'].map((id) => turnOf(stops, el(id), asks))).toEqual([1, 2])
     expect(turnOf(stops, el('a1'), asks), 'none of them').toBe(0)
   })
+  // 2026-12-29: he picked on the first card, went on to the second, and a number took him back to the first and changed his answer.
+  it('never stops at a decision he answered in this visit, alone on its card or with the whole of it', () => {
+    const own = (id: string, stay = '') => `<li class="org-thread-box is-decision" data-kind="decision" ${stay} id="${id}"></li>`
+    const page = parseHTML(`<section>${card('d', own('d1', 'data-ack-stay-box=""') + read('d2'))}${card('e', own('e1'))}<div data-ack-stay="">${card('f', own('f1'))}</div></section>`).document.querySelector('section') as unknown as HTMLElement
+    expect(stopsOf(page, ['d', 'e', 'f'], new Map([['e', 1]]), 'decide').map((s) => s.el?.id)).toEqual(['e1'])
+    expect(stopsOf(page, ['d', 'e', 'f'], new Map([['d', 1]]), 'read').map((s) => s.el?.id), 'what is left to read there stays').toEqual(['d2'])
+  })
   it('says it before the count', () => expect([sweepTurnWords(3, sweepReadWords(8)), sweepTurnWords(2, sweepDecideWords(2))]).toEqual(['3 of 8 to acknowledge', '2 of 2 to decide']))
 })

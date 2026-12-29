@@ -49,6 +49,13 @@ describe('the numbers, with an answer marked', () => {
   })
 })
 
+// 2026-12-29: pressing 1 on a card he had answered changed the stored answer and sent another message.
+it.each([['as he pressed, the rest of its card his to read', (x: string) => `<div data-ack-stay-box="">${x}</div>`], ['its whole card done', (x: string) => `<div data-ack-stay="">${x}</div>`], ['on a page drawn anew', (x: string) => `<div class="org-decided-options">${x}</div>`]])('no number changes a decision he answered: %s', (_, answered) => {
+  for (const light of [true, false]) {
+    expect(numbers(card(answered(options('q')) + answer('a'), light))).toEqual([])
+    expect(numbers(card(answered(options('q')) + question('p'), light)), 'the one that waits has its own').toEqual(['p1', 'p2'])
+  }
+})
 it('with no mark and one that waits, the keys act on that one', () => {
   expect(enter(card(answer('a')))).toEqual(['a'])
   expect(numbers(card(question('q')))).toEqual(['q1', 'q2'])
