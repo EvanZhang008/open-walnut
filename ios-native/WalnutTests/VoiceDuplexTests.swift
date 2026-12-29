@@ -240,24 +240,53 @@ final class VoiceDuplexTests: XCTestCase {
         }
     }
 
-    /// More comes back than was kept, and each stop of itself is taken for a person: it ends by itself.
-    func testAKeptValueThatIsTooLowDoesNotStopEveryVoiceMode() {
-        var kept: Float = -40, stops = 0
-        for _ in 0..<8 {
-            var b = BargeIn()
-            b.microphoneStarted()
-            b.outputChanged(knownLeakDB: kept)
-            for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
-            for i in 0..<100 where b.feed(level: i % 8 < 6 ? -30 : -55, playing: true, own: i % 8 < 7 ? -8 : -40,
-                                          at: t0.addingTimeInterval(2 + Double(i) * 0.05), voiced: { true }) {
-                stops += 1
-                break
+    /// Kept too low, the voice stops itself at the start of each voice mode and is taken for a person; kept too
+    /// high, the person has to shout. Neither lasts.
+    func testAKeptValueThatIsWrongIsRightAgainInAFewReadings() {
+        for wrong: Float in [-46, -2] {
+            var leaks = VoiceLeaks(), stops = 0
+            leaks.learn(.init(leakDB: wrong, inQuiet: true), output: "Speaker", volume: 50)
+            for _ in 0..<8 {
+                var b = BargeIn()
+                b.microphoneStarted()
+                b.outputChanged(knownLeakDB: leaks.leakDB(output: "Speaker", volume: 50))
+                for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+                var stopped = false
+                for i in 0..<100 where b.feed(level: i % 8 < 6 ? -30 : -55, playing: true, own: i % 8 < 7 ? -8 : -40,
+                                              at: t0.addingTimeInterval(2 + Double(i) * 0.05), voiced: { true }) {
+                    stopped = true
+                    stops += 1
+                    break
+                }
+                _ = feed(&b, -62, at: 8, playing: false)
+                if let measured = b.measured { leaks.learn(measured, output: "Speaker", volume: 50) }
+                else if stopped { leaks.stopped(output: "Speaker", volume: 50) }
             }
-            _ = feed(&b, -62, at: 8, playing: false)
-            kept = b.learnedLeakDB ?? kept
+            XCTAssertLessThanOrEqual(stops, VoiceLeaks.mostStops, "\(wrong)")
+            XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50) ?? 0, -22, accuracy: 4, "\(wrong)")
         }
-        XCTAssertGreaterThan(stops, 0)
-        XCTAssertLessThan(stops, 6)
+    }
+
+    /// He cuts in early every time: what is asked of him does not grow without end.
+    func testStoppingEveryReadingEarlyDoesNotRaiseWhatIsAsked() {
+        var leaks = VoiceLeaks()
+        leaks.learn(.init(leakDB: -38, inQuiet: true), output: "Speaker", volume: 50)
+        for _ in 0..<20 {
+            leaks.stopped(output: "Speaker", volume: 50)
+            XCTAssertLessThanOrEqual(leaks.leakDB(output: "Speaker", volume: 50) ?? -38, -32)
+        }
+    }
+
+    /// On a street the street is all the microphone hears: that is no measure of what comes back, only its most.
+    func testAStreetRaisesNothingThatWasKept() {
+        var leaks = VoiceLeaks()
+        leaks.learn(.init(leakDB: -38, inQuiet: true), output: "Speaker", volume: 50)
+        leaks.learn(.init(leakDB: -25, inQuiet: false), output: "Speaker", volume: 50)
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -38)
+        leaks.learn(.init(leakDB: -25, inQuiet: true), output: "Speaker", volume: 50)
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -35, "somebody may have talked all through it")
+        leaks.learn(.init(leakDB: -40, inQuiet: true), output: "Speaker", volume: 50)
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -40)
     }
 
     /// Kept for each place the voice comes out of and volume; one from a much louder phone would ask them to shout.
@@ -265,9 +294,8 @@ final class VoiceDuplexTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "voice-leaks-\(UUID().uuidString)"))
         var leaks = VoiceLeaks.kept(in: defaults)
         XCTAssertNil(leaks.leakDB(output: "Speaker", volume: 50))
-        leaks.learn(-38, output: "Speaker", volume: 50)
-        leaks.learn(-20, output: "Speaker", volume: 100)
-        leaks.learn(nil, output: "Speaker", volume: 60)
+        leaks.learn(.init(leakDB: -38, inQuiet: true), output: "Speaker", volume: 50)
+        leaks.learn(.init(leakDB: -20, inQuiet: true), output: "Speaker", volume: 100)
         leaks.keep(in: defaults)
         leaks = VoiceLeaks.kept(in: defaults)
         XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -38)

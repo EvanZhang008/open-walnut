@@ -45,6 +45,20 @@ struct BargeIn {
     /// first reading that is stopped asks for this much more, once. Too much, a whole reading brings down.
     var untriedStepDB: Float = 3
     private var isUntried = false
+    /// The loudest heard against the loudest played, for each half second of loud voice: no more than that
+    /// comes back, whoever else is heard. The least of these is what is kept (`measured`), and one well under
+    /// what was learned ends that at once: a kept value that is too high would ask the person to shout.
+    static let blockReadings = 10
+    static let blocksToMeasure = 3
+    static let tooHighDB: Float = 6
+    static let overLeastDB: Float = 3
+    private var block: [Float] = []
+    private var blocks: [Float] = []
+    /// What the last reading said comes back, and whether its room was quiet enough to say so: on a street
+    /// the street itself is all that is heard. Nil: too short to tell.
+    private(set) var measured: Measured?
+    struct Measured: Equatable { let leakDB: Float; let inQuiet: Bool }
+    static let quietRoomDB: Float = -52
     /// How fast what comes back is learned: up at its next loud syllable, down slowly.
     var leakRise: Float = 0.2
     var leakFall: Float = 0.03
@@ -139,6 +153,7 @@ struct BargeIn {
             return false
         }
         if now.timeIntervalSince(since) >= settleSeconds { isSettling = false }
+        if let own { noteBlock(reading, of: own) }
         let threshold = thresholdDB(over: own, settling: isSettling)
         lastOwnDB = own
         lastThresholdDB = threshold
@@ -150,6 +165,22 @@ struct BargeIn {
         if isUntried { leakDB = leakDB.map { $0 + untriedStepDB } }
         isUntried = false
         return true
+    }
+
+    private mutating func noteBlock(_ reading: Float, of own: Float) {
+        guard own > max(ownLoudestDB, own) - ownSoftDB else { return }
+        ownLoudestDB = max(ownLoudestDB, own)
+        block.append(reading - own)
+        guard block.count >= Self.blockReadings, let most = block.max() else { return }
+        block = []
+        blocks.append(most)
+        if let leakDB, knowsLeak, most < leakDB - Self.tooHighDB { self.leakDB = most + Self.overLeastDB }
+    }
+
+    /// The least but for a quarter of them: one that fell in a gap of the voice says too little.
+    private func measure() -> Measured? {
+        guard blocks.count >= Self.blocksToMeasure else { return nil }
+        return Measured(leakDB: blocks.sorted()[(blocks.count - 1) / 4], inQuiet: (roomDB ?? 0) <= Self.quietRoomDB)
     }
 
     private func isOverRoom(_ reading: Float) -> Bool { reading > (roomDB ?? -160) + 6 }
@@ -168,6 +199,9 @@ struct BargeIn {
         knowsLeak = leakDB != nil && (knowsLeak || echoes.count >= 20)
         if !knowsLeak || leakIsOld { dropLeak() }
         isUntried = false
+        measured = measure()
+        block = []
+        blocks = []
         lastOwnDB = nil
         lastThresholdDB = nil
         usualDB = nil
@@ -200,9 +234,6 @@ struct BargeIn {
         stoppedItself = false
         isUntried = true
     }
-
-    /// Learned from whole readings, for the next voice mode. Nil: not yet, or it no longer holds.
-    var learnedLeakDB: Float? { knowsLeak && !leakIsOld ? leakDB : nil }
 
     private mutating func dropLeak() {
         leakIsOld = false
@@ -294,6 +325,7 @@ struct BargeIn {
         func share(_ of: Double) -> String { sorted.isEmpty ? "none" : String(format: "%.0f", sorted[Int(Double(sorted.count - 1) * of)]) }
         return [
             "leakDB": leakDB.map { String(format: "%.0f", $0) } ?? "none",
+            "measuredLeakDB": measure().map { String(format: "%.0f", $0.leakDB) } ?? "none",
             "echoMedianDB": share(0.5), "echo95DB": share(0.95), "echoReadings": String(sorted.count),
             "roomDB": roomDB.map { String(format: "%.0f", $0) } ?? "none",
             "usualDB": usualDB.map { String(format: "%.0f", $0) } ?? "none",
@@ -308,8 +340,13 @@ struct BargeIn {
 /// phone was set, kept between voice modes. With nothing kept, every voice mode took its first 0.3 s of
 /// reading to learn it, and a word said just then was taken for the voice (the user, 2026-12-28).
 struct VoiceLeaks: Codable, Equatable {
+    struct Leak: Codable, Equatable {
+        var dB: Float
+        /// The readings that were stopped since, before they told anything.
+        var stops = 0
+    }
     /// By output, then by volume in percent.
-    private(set) var learned: [String: [Int: Float]] = [:]
+    private(set) var learned: [String: [Int: Leak]] = [:]
     static let mostOutputs = 12
     /// Two presses of the volume key. No more comes back than at a slightly louder volume; one from a much
     /// louder volume asks the person to shout.
@@ -317,13 +354,31 @@ struct VoiceLeaks: Codable, Equatable {
 
     /// At that volume, or at a slightly louder one.
     func leakDB(output: String, volume: Int) -> Float? {
-        learned[output]?.filter { (volume...(volume + Self.nearVolume)).contains($0.key) }.min { $0.key < $1.key }?.value
+        near(output, volume).map { $0.value.dB + Float($0.value.stops) * Self.stopStepDB }
     }
 
-    mutating func learn(_ leakDB: Float?, output: String, volume: Int) {
-        guard let leakDB, leakDB.isFinite else { return }
+    private func near(_ output: String, _ volume: Int) -> (key: Int, value: Leak)? {
+        learned[output]?.filter { (volume...(volume + Self.nearVolume)).contains($0.key) }.min { $0.key < $1.key }
+    }
+
+    mutating func learn(_ measured: BargeIn.Measured, output: String, volume: Int) {
+        guard measured.leakDB.isFinite else { return }
+        // It is at most this: somebody may have talked all through it, and on a street the street does. So down
+        // at once, up a little for each reading, and not at all for a loud room.
+        let before = learned[output]?[volume]?.dB ?? measured.leakDB
+        let dB = min(measured.leakDB, before + (measured.inQuiet ? Self.stopStepDB : 0))
         if learned[output] == nil, learned.count >= Self.mostOutputs { learned = [:] }
-        learned[output, default: [:]][volume] = leakDB
+        learned[output, default: [:]][volume] = Leak(dB: dB)
+    }
+
+    /// A reading was stopped before it told anything: by the person, or by itself, for what is kept is too
+    /// low now. A little more is asked each time, and then it is learned afresh.
+    static let stopStepDB: Float = 3
+    static let mostStops = 3
+    mutating func stopped(output: String, volume: Int) {
+        guard let at = near(output, volume)?.key else { return }
+        learned[output]?[at]?.stops += 1
+        if let stops = learned[output]?[at]?.stops, stops >= Self.mostStops { learned[output]?[at] = nil }
     }
 
     /// The voice stopped itself there: more came back than was learned.
@@ -331,7 +386,7 @@ struct VoiceLeaks: Codable, Equatable {
         learned[output] = learned[output]?.filter { !(volume...(volume + Self.nearVolume)).contains($0.key) }
     }
 
-    private static let key = "walnut.voiceMode.leaks"
+    private static let key = "walnut.voiceMode.leaks.2"
     static func kept(in defaults: UserDefaults = .standard) -> VoiceLeaks {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(VoiceLeaks.self, from: $0) } ?? VoiceLeaks()
     }

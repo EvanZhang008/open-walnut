@@ -379,14 +379,23 @@ final class VoiceDuplex {
         ])
     }
 
+    /// Somebody, or the voice itself, was heard over the reading.
+    private var readingWasStopped = false
+
     /// What this reading told holds for the first reading of a later voice mode; not where the volume was
     /// changed on the way.
     private func keepWhatComesBack() {
-        guard let output, let leakDB = bargeIn.learnedLeakDB else { return }
+        let measured = bargeIn.measured, stopped = readingWasStopped
+        readingWasStopped = false
+        guard let output, measured != nil || stopped else { return }
         readOutput { _, now in
             guard now == output else { return }
             var leaks = VoiceLeaks.kept()
-            leaks.learn(leakDB, output: output.port, volume: output.volume)
+            if let measured {
+                leaks.learn(measured, output: output.port, volume: output.volume)
+            } else {
+                leaks.stopped(output: output.port, volume: output.volume)
+            }
             leaks.keep()
         }
     }
@@ -433,6 +442,7 @@ final class VoiceDuplex {
                 if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds,
                                      own: self.speaker.ownLevel, at: self.now, voiced: { self.input.isVoiced() }) {
                     AppLog.info("voice-mode", "the person talked over the voice", self.levels)
+                    self.readingWasStopped = true
                     self.onBargeIn?()
                 }
                 if readingEnded { self.keepWhatComesBack() }

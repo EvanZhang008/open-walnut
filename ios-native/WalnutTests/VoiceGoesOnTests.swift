@@ -78,7 +78,7 @@ final class VoiceGoesOnTests: XCTestCase {
             p.room.synthesisDelay = .seconds(early)
             if known {
                 var leaks = VoiceLeaks.kept()
-                leaks.learn(-38, output: p.room.output.port, volume: p.room.output.volume)
+                leaks.learn(.init(leakDB: -38, inQuiet: true), output: p.room.output.port, volume: p.room.output.volume)
                 leaks.keep()
             }
             p.voice.begin()
