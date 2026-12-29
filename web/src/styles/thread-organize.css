@@ -30,8 +30,8 @@
   .thread-sweep-top > .btn > .thread-sweep-go { display: none; }
 }
 @container thread-list-bar (max-width: 335.98px) {
-  .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .thread-sweep + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+  .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
 }
 .org-organize-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 10px; }
 

@@ -186,6 +186,8 @@ import { LiveLatestRoom, LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { ThreadListBar } from './ThreadListBar';
+import { ThreadWatchBar, useWatchBar, WatchesContext, WatchKey } from './ThreadWatchBar';
+import { useWatchedThreads } from './useWatchedThreads';
 import { inTree, useCardsTree, useDrawnLists } from './thread-cards-tree';
 import { useTreeRow } from './thread-tree-row';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
@@ -310,6 +312,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const [unfolded, setUnfolded] = useState(false);
   const closed = !!t.closed;
   const watched = watchedNow(t);
+  const inBar = useWatchBar(), watchKey = inBar && !closed && !copy ? <WatchKey t={t} state={state} /> : null;
   const domId = `${t.id}${copy ? '-watching' : ''}`;
   // Every control below that takes the card out of his sight goes through this one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
@@ -575,7 +578,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <ThreadState badge={badge} threadId={t.id} />
         <span className={`org-thread-meta${writer ? ' has-writer' : ''}`}>
           {/* Its own group's copy says it is also in Watching; the Watching copy needs no word for it. */}
-          {watched && !copy && (<>
+          {watched && !copy && !watchKey && (<>
             <span className="org-thread-watch" data-testid="org-thread-watched" title={t.watched!.by === 'human' ? 'You watch this thread: it is also in Watching' : `${name} watches this thread: it is also in Watching`}>
               {ICON_EYE_FILLED}<span className="org-thread-watch-who">{t.watched!.by === 'human' ? 'Watching' : `Watched by ${name}`}</span>
             </span>{META_DOT}
@@ -589,7 +592,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{writer ? '' : 'updated '}{timeAgo(lastAt, { now })}</span>}
         </span>
         {/* A press renames an open card; folded in Watching, or read whole elsewhere, a press opens it. */}
-        <ThreadTitle t={t} {...(folded || onReadWhole ? {} : { state })} />
+        <ThreadTitle t={t} {...(folded || onReadWhole ? {} : { state })} {...(watchKey ? { after: watchKey } : {})} />
         {/* Its TLDR under the title, whatever it holds (threads_conversation_status, amendment 1). */}
         <CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} line={headLine} />
         {/* Only a latest line of its own, and not the head's line above it again (the folded row keeps it).
@@ -1036,6 +1039,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Watching: his watched threads, each also drawn in its own group below (a thread of a task
   // below is watched in that task's own Threads, never from here).
   const watching = useMemo(() => watchingOf(origin.only((all ?? []).filter((t) => !t.owner))), [all, origin]);
+  const watchBar = useWatchBar();
+  const inBar = useWatchedThreads(owner?.id, watchBar, state);
+  const watches = useMemo(() => (watchBar ? { ids: inBar.ids, update: inBar.update } : null), [watchBar, inBar.ids, inBar.update]);
   const watchingList = all !== null && (
     <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={writeWatchOrder(state)} {...(folds.watching ? { fold: folds.watching, news: newsOf('watching', watching) } : {})} />
   );
@@ -1052,13 +1058,13 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const waitingHidden = waitingOn(flatDrawn.hidden, waiting);
   const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
   return provide(
-    <>
+    <WatchesContext.Provider value={watches}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}${time ? ' is-by-time' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} noTop={!!time} />
       {time === 'thread' && all !== null && <ThreadNews key={`${owner?.id ?? ''}/${origin.pick}`} name={`${owner?.id ?? ''}/${origin.pick}`} threads={[...flatDrawn.open, ...flatDrawn.hidden].filter((t) => !hold.feed?.waiting.has(t.id))} root={rootRef} onGo={turn.toTop} forHim={(t) => serverShows(t, listedIds.has(t.id))} />}
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
-      <ThreadOrganize node={owner?.id} bar={(key) => <ThreadListBar sweep={sweep} three={cardsTree.timeOn} line={cardsTree.wayKey} lineKey={cardsTree.wayMenu}>{cardsTree.key}{key}</ThreadListBar>} />
+      <ThreadOrganize node={owner?.id} bar={(key) => <ThreadListBar sweep={sweep} three={cardsTree.timeOn} {...(watchBar && owner ? { watch: <ThreadWatchBar node={owner.id} threads={inBar.threads} update={inBar.update} /> } : {})} line={cardsTree.wayKey} lineKey={cardsTree.wayMenu}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
@@ -1077,6 +1083,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       </ByTimeContext.Provider></InTimeContext.Provider></DrawnSinceContext.Provider>
     </div>
     <ThreadsFound node={owner?.id} threads={all} card={(t) => card(t, undefined, true)} onClick={onEntityClick} />
-    </>
+    </WatchesContext.Provider>
   );
 }

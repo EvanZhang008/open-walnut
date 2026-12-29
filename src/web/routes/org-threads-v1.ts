@@ -121,7 +121,7 @@ import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
-import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
+import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives, watchedBelow } from '../../core/org/thread-popup.js'
 import { checkRequestCalls, requestCallOf, requestDone, writeRequestCalls } from '../../core/org/request-call.js'
 import { requestResponseNow } from '../../core/org/request-response-switch.js'
 import { requestsField } from '../../core/org/requests-served.js'
@@ -437,6 +437,13 @@ orgThreadsV1Router.get('/threads-kept', route(async (_req, res) => {
   const kept = await Promise.race([import('../../core/org/threads-store.js').then((s) => s.threadTaskIds()).then((ids) => ids.length, () => 0), late])
   clearTimeout(timer)
   res.json({ on, kept })
+}))
+
+/** The threads of tasks below this one that he watches: what the bar over its Threads keeps beside its own (thread-popup.ts watchedBelow). Enough to name each and light its dot (a phone reads it as a thread, so its messages are there, none); the card is read where it lives. */
+orgThreadsV1Router.get('/tasks/:id/threads-watched', leaderOnly, route(async (req, res) => {
+  const task = await resolveTask(param(req.params.id))
+  const rows = await threadsPopUpOn() ? await watchedBelow(task.id) : []
+  res.json({ task_id: task.id, threads: rows.map((t) => ({ id: t.id, title: t.title, state: t.state, latest: t.latest, createdAt: t.createdAt, updatedAt: t.updatedAt, messages: [], owner: t.owner, watched: t.watched })) })
 }))
 
 orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) => {
@@ -1090,6 +1097,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   else if (watch !== undefined) throw new RouteError(400, 'bad_request', 'watch must be true or false.')
   if (typeof b.watch_at === 'string') patch.watch_at = b.watch_at
   else if (b.watch_at !== undefined) throw new RouteError(400, 'bad_request', 'watch_at must be an ISO datetime.')
+  if (b.watch_seen === true) patch.watch_seen = true
+  else if (b.watch_seen !== undefined) throw new RouteError(400, 'bad_request', 'watch_seen must be true.')
   // The join's branch leaves the patch, kept for a refused join's fallback write (thread-followup-joins.ts takeJoinedBranch).
   const joinBranch = joinFor ? (await import('../../core/org/thread-followup-joins.js')).takeJoinedBranch(patch) : null
   // With a merge, user_words are his words asking to combine the threads (mergeThreads), no change of this thread.

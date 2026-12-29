@@ -126,11 +126,15 @@ export function pressProps(onPress: () => void): Pick<HTMLAttributes<HTMLElement
 }
 
 /** A card's title: a press edits it on an open card (`state`, the list it writes to); with none it is plain words (a folded copy, a card read whole elsewhere). */
-export function ThreadTitle({ t, state, className, rename = 0, onEnd }: { t: OrgThread; state?: OrgThreadsState; className?: string; /** The field shut again. */ onEnd?: () => void; /** Counts up at each Rename of the card's menu, which opens the field as a press on the name does (thread-light-head.tsx). */ rename?: number }) {
+export function ThreadTitle({ t, state, className, rename = 0, onEnd, after }: { t: OrgThread; /** A key right after its last word, on that word's line (thread-watch-bar.css). */ after?: ReactNode; state?: OrgThreadsState; className?: string; /** The field shut again. */ onEnd?: () => void; /** Counts up at each Rename of the card's menu, which opens the field as a press on the name does (thread-light-head.tsx). */ rename?: number }) {
   const words = useCardIds()(t.title);
   const { editing, opener, start, done } = useWordsEdit<HTMLSpanElement>();
   useEffect(() => { if (rename) start(); }, [rename]); // eslint-disable-line react-hooks/exhaustive-deps -- once per press
   const look = { className: `org-thread-title${className ? ` ${className}` : ''}`, 'data-testid': 'org-thread-title' };
+  if (after && !(state && editing)) {
+    const named = { className: 'org-thread-title-words', 'data-testid': 'org-thread-title' };
+    return <span className={`${look.className} has-title-key`}>{state ? <span {...named} ref={opener} {...pressProps(start)} onClick={(e) => { e.stopPropagation(); start(); }} title="Click to rename">{words}</span> : <span {...named}>{words}</span>}{after}</span>;
+  }
   if (!state) return <span {...look}>{words}</span>;
   if (editing) return <span {...look} className={`${look.className} is-renamed-here`}><WordsField t={t} state={state} what="title" onDone={onEnd ? (...all) => { done(...all); onEnd(); } : done}>{words}</WordsField></span>;
   return <span {...look} ref={opener} {...pressProps(start)} onClick={(e) => { e.stopPropagation(); start(); }} title="Click to rename">{words}</span>;

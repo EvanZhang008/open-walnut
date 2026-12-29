@@ -86,6 +86,7 @@ import { LightDetails } from './thread-light-details';
 import { useOneAnswer } from './thread-light-count';
 import { LightAckAll } from './thread-light-foot';
 import { LightHead } from './thread-light-head';
+import { useWatchBar, WatchKey } from './ThreadWatchBar';
 import { LightReply } from './thread-light-reply';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { timeAgo } from '@/utils/time';
@@ -190,6 +191,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its messages' keys at their bottom, and its field at the card's end, a decision's too (keys-below.ts).
   const keysBelow = useKeysBelow() && boxed;
   const lightCard = useLightCard() && boxed;
+  const watchKey = useWatchBar() && !lightCard ? { after: <WatchKey t={t} state={state} /> } : {};
   // A task its words name has no chip beside them (ThreadTaskChips.tsx), whichever part of the card draws the chips.
   const cardWords = t.reply;
   const [details, setDetails] = useRowDisclosure(`thread-details\n${t.id}`, false), detailsId = useId();
@@ -428,7 +430,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // With threads_conversation_status its head names its thread always (amendment 1): its title and TLDR, whatever it holds,
         // above its question row kept whole (its links; none with a decision box, which says its question); a TLDR the row says is not drawn twice.
         // Else its decision says its question in its own box (boxed), or the card's question line.
-        {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} {...watchKey} drawn={headDrawn} desc={desc} line={headLine} />{(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         {...(lightCard ? { question: <>
           <LightHead t={t} state={readWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTime ? <>updated {timeAgo(t.updatedAt, { now })}</> : null} open={details} onOpen={setDetails} controls={detailsId}
             tools={{ snooze: { current: until, to: (at) => void leave.patch({ snooze: at }) }, ...(toThread && oneAnswer && !replies ? { reply: () => setReplies(true) } : {}), unread: () => (boxed ? bringBack(leave, t, boxes) : null) }} />

@@ -28,7 +28,7 @@ import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
 import { movedAway, type OrgThread } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
-import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, type AboveReasonName } from './thread-view.js';
+import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, watchedNow, type AboveReasonName } from './thread-view.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { isReadOnlyThread, markReadOnly } from './thread-kept.js';
@@ -171,6 +171,9 @@ export function _forgetDoneOwnersForTesting(): void { doneNothing.clear(); doneF
 
 type ThreadsRead = Awaited<ReturnType<typeof import('./threads-store.js')['readThreads']>>;
 
+/** He watches it: the bar above its task keeps it (watchedBelow), also once that task is done. */
+const hisWatch = (t: OrgThread): boolean => watchedNow(t) && t.watched?.by === 'human';
+
 /**
  * One owner's file for poppedIndex, or null: nothing of it can be listed. A completed one is read
  * only when its version changed since it had nothing listable, and a failed read of it skips it
@@ -192,7 +195,7 @@ async function ownerFile(store: typeof import('./threads-store.js'), owner: Task
     return null;
   }
   doneFailed.delete(owner.id);
-  if (file.threads.some((t) => mayListAbove(t, DONE_TASK_REASONS))) { doneNothing.delete(owner.id); return file; }
+  if (file.threads.some((t) => mayListAbove(t, DONE_TASK_REASONS) || hisWatch(t))) { doneNothing.delete(owner.id); return file; }
   if (version !== null) doneNothing.set(owner.id, version);
   return null;
 }
@@ -280,6 +283,22 @@ export async function carriedRows(carried: ReadonlyArray<{ thread: OrgThread; ta
 /** The threads listed above `viewerId` (the route's read). */
 export async function poppedThreadsFor(viewerId: string, opts: { answerable?: boolean; reader?: NodeViewReader } = {}): Promise<PoppedThread[]> {
   return (await poppedIndex({ onlyViewer: viewerId, ...opts })).byViewer.get(viewerId) ?? [];
+}
+
+/**
+ * The open threads of tasks below `viewerId` that he watches, wherever they stand (threads_watch_bar): his bar keeps each one
+ * until he stops watching it, also while nothing lists it above its task. As poppedRow; in no order.
+ */
+export async function watchedBelow(viewerId: string): Promise<PoppedThread[]> {
+  const c = await context();
+  const store = await import('./threads-store.js');
+  const keepers = keepersByViewer(c, new Set(await store.threadTaskIds())).get(viewerId) ?? [];
+  const out: PoppedThread[] = [];
+  for (let i = 0; i < keepers.length; i += READ_AT_ONCE) {
+    const some = keepers.slice(i, i + READ_AT_ONCE), files = await Promise.all(some.map((o) => ownerFile(store, o)));
+    for (const [n, file] of files.entries()) for (const t of file?.threads ?? []) if (hisWatch(t)) out.push(poppedRow(t, some[n]!, undefined));
+  }
+  return out;
 }
 
 /**

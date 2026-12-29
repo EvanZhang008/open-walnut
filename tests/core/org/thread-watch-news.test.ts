@@ -1,0 +1,94 @@
+/**
+ * The red dot of a watched thread in the bar over the list (src/core/org/thread-watch-news.ts): lit by what is written on the
+ * thread for him, put out when he opens it from the bar (`watch_seen`), and never by what he does himself.
+ */
+import { describe, expect, it } from 'vitest'
+import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
+import { hasWatchNews, stampWatchNews } from '../../../src/core/org/thread-watch-news.js'
+import { watchKeysThatFit } from '../../../web/src/components/org/thread-watch-fit'
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 28, 18, min)).toISOString()
+const NODE: ThreadWriter = 'task:lead-1'
+
+function one(): { f: ThreadsFile; id: string; msg: string } {
+  const r = fileMessage(emptyThreads('lead-1'), { text: 'pick a routing design', via: 'chat', at: at(0) })
+  return { f: r.file, id: r.thread.id, msg: r.thread.messages[0].id }
+}
+const thread = (f: ThreadsFile, id: string) => f.threads.find((t) => t.id === id)!
+/** One write as the store makes it: the change, then the mark. */
+const write = (f: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, min: number) => stampWatchNews(f, updateThread(f, id, patch, by, at(min)).file, at(min))
+
+describe('the red dot of a watched thread', () => {
+  it('is out when he starts to watch, whatever is on it', () => {
+    const { f, id } = one()
+    const g = write(write(f, id, { state: 'answered', reply: 'Option 2.' }, NODE, 1), id, { watch: true }, 'human', 2)
+    expect(hasWatchNews(thread(g, id))).toBe(false)
+  })
+
+  it.each<[string, (f: ThreadsFile, id: string, msg: string) => ThreadsFile]>([
+    ['a reply', (f, id) => updateThread(f, id, { reply: 'Option 3.' }, NODE, at(5)).file],
+    ['its latest line', (f, id) => updateThread(f, id, { latest: 'Trying option 3' }, NODE, at(5)).file],
+    ['an answer to his message', (f, _id, msg) => setAnswers(f, new Map([[msg, { text: 'Option 2.', at: at(5) }]])).file],
+  ])('is lit by %s, and goes as he opens it', (_what, news) => {
+    const { f, id, msg } = one()
+    const g = write(f, id, { watch: true }, 'human', 2)
+    const lit = stampWatchNews(g, news(g, id, msg), at(5))
+    expect(hasWatchNews(thread(lit, id))).toBe(true)
+    const seen = write(lit, id, { watch_seen: true }, 'human', 6)
+    expect(hasWatchNews(thread(seen, id))).toBe(false)
+    expect(thread(seen, id).updatedAt, 'opening it moves no clock').toBe(thread(lit, id).updatedAt)
+    // The next words light it again.
+    expect(hasWatchNews(thread(write(seen, id, { latest: 'Option 4 works' }, NODE, 7), id))).toBe(true)
+  })
+
+  it('stays out for what he does himself, and for a thread he does not watch', () => {
+    const { f, id } = one()
+    expect(hasWatchNews(thread(write(f, id, { reply: 'Option 3.' }, NODE, 1), id))).toBe(false)
+    const g = write(f, id, { watch: true }, 'human', 2)
+    const more = fileMessage(g, { text: 'and the docs?', via: 'thread', threadId: id, at: at(3) } as never).file
+    expect(hasWatchNews(thread(stampWatchNews(g, more, at(3)), id))).toBe(false)
+    expect(hasWatchNews(thread(write(g, id, { title: 'Routing' }, 'human', 4), id))).toBe(false)
+  })
+
+  it('is lit by a question its task\'s report placed on it, once', () => {
+    const { f, id } = one()
+    const g = write(f, id, { watch: true }, 'human', 2)
+    const asks = (h: ThreadsFile, askId: string, min: number) => ({ ...h, threads: h.threads.map((t) => (t.id === id ? { ...t, reportAsk: { id: askId, at: at(min) } } : t)) })
+    const lit = stampWatchNews(g, asks(g, 'ask-1', 3), at(3))
+    expect(hasWatchNews(thread(lit, id))).toBe(true)
+    const seen = write(lit, id, { watch_seen: true }, 'human', 4)
+    expect(stampWatchNews(seen, { ...seen, threads: seen.threads.map(({ reportAsk: _r, ...t }) => t) }, at(5)), 'a question that went is no news').not.toHaveProperty('threads.0.watched.newsAt', at(5))
+    expect(hasWatchNews(thread(stampWatchNews(seen, asks(seen, 'ask-2', 6), at(6)), id))).toBe(true)
+  })
+
+  it('stays out for words taken off it', () => {
+    const { f, id } = one()
+    const g = write(write(f, id, { reply: 'Option 3.', latest: 'Trying' }, NODE, 1), id, { watch: true }, 'human', 2)
+    expect(hasWatchNews(thread(stampWatchNews(g, { ...g, threads: g.threads.map(({ latest: _l, reply: _r, ...t }) => t) }, at(3)), id))).toBe(false)
+  })
+
+  it('is out when he takes over a watch of the task\'s own, whatever was written meanwhile', () => {
+    const { f, id } = one()
+    const own = write(write(f, id, { watch: true }, NODE, 1), id, { reply: 'Option 3.' }, NODE, 2)
+    const his = write(own, id, { watch: true }, 'human', 3)
+    expect(thread(his, id).watched?.by).toBe('human')
+    expect(hasWatchNews(thread(his, id))).toBe(false)
+    expect(hasWatchNews(thread(write(his, id, { latest: 'Option 4 works' }, NODE, 4), id))).toBe(true)
+  })
+
+  it('is kept through a drag and a reload', () => {
+    const { f, id } = one()
+    const lit = write(write(f, id, { watch: true }, 'human', 2), id, { reply: 'Option 3.' }, NODE, 3)
+    const moved = write(lit, id, { watch_at: at(0) }, 'human', 4)
+    expect(hasWatchNews(thread(normalizeThreads(JSON.parse(JSON.stringify(moved)), 'lead-1'), id))).toBe(true)
+  })
+})
+
+describe('how many keys the bar has room for', () => {
+  it('all, some with room for "+N", or none', () => {
+    expect(watchKeysThatFit(400, 18, 50, [100, 100, 100])).toBe(3)
+    expect(watchKeysThatFit(300, 18, 50, [100, 100, 100])).toBe(2)
+    expect(watchKeysThatFit(120, 18, 50, [100, 100, 100])).toBe(0)
+    expect(watchKeysThatFit(0, 18, 50, [])).toBe(0)
+  })
+})

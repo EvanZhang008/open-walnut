@@ -9,8 +9,8 @@
   .has-three > .thread-sweep .thread-sweep-top > .btn > .thread-sweep-go { display: none; }
 }
 @container thread-list-bar (min-width: 304px) and (max-width: 383.98px) {
-  .has-three > .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .has-three > .thread-sweep + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+  .has-three > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .has-three > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
 }
 
 /* What an item has room for is read from this list, as a card's is from its own (thread-keys-below.css). */

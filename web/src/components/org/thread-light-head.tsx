@@ -26,6 +26,7 @@ import { useAsksOn } from './thread-light-count';
 import { NewsKey } from './thread-light-news';
 import { useWaiting } from './useNewsLater';
 import { useCompactMenu } from './useThreadCompact';
+import { useWatchBar, WatchKey } from './ThreadWatchBar';
 import type { OrgThreadsState } from './useOrgThreads';
 
 /** Its Description and tasks, opened in place where no line of the head does it. */
@@ -60,19 +61,19 @@ interface Props {
 }
 
 export function LightHead({ t, state, line, needs, word, ago, open, onOpen, controls, tools }: Props) {
-  const says = useCardIds()(line ?? '').trim(), [rename, setRename] = useState(0);
+  const inBar = useWatchBar(), says = useCardIds()(line ?? '').trim(), [rename, setRename] = useState(0);
   const held = useAckStaysOf((m) => m.stays.has(t.id));
   // Put aside, or taken by another's write: no answer's row says that, nor has its Undo.
   const aside = useAckStaysOf((m) => { const s = m.stays.get(t.id); return !!s && (!!s.snoozed || !!s.gone); });
   const late = useWaiting(t.id), news = late.n > 0;
   const { decide, read } = useAsksOn(t), n = Math.max(0, decide - late.over), through = held && !decide && !read;
   // Nothing on it is his after his press: the word it has when it is drawn anew, at once; that its press left him something, only its messages say.
-  const stands = through && word === STATUS5_WORDS.read ? '' : word, right = needs && !through ? '' : [tools.watch?.on ? 'Watching' : '', stands].filter(Boolean).join(' \u00b7 ');
+  const stands = through && word === STATUS5_WORDS.read ? '' : word, right = needs && !through ? '' : [tools.watch?.on && !inBar ? 'Watching' : '', stands].filter(Boolean).join(' \u00b7 ');
   const just = useJustNow(held, decide + read > 0);
   return (
     <div className="thread-light-head">
       <div className="thread-light-name">
-        <ThreadTitle t={t} {...(state ? { state } : {})} rename={rename} />
+        <ThreadTitle t={t} {...(state ? { state } : {})} rename={rename} {...(inBar && state && !t.closed ? { after: <WatchKey t={t} state={state} /> } : {})} />
         <ToDecide n={n} keep={held || news} of=".org-thread" says={aside ? '' : stands} />
         <DisclosureButton expanded={open} className="thread-light-latest" data-testid="org-thread-details-key" aria-controls={controls} {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); onOpen(!open); }}>{says ? <span data-testid="org-thread-tldr">{says}</span> : 'Details'}</DisclosureButton>
       </div>

@@ -1,0 +1,56 @@
+/* The threads he watches (components/org/ThreadWatchBar.tsx, experiment threads_watch_bar): the middle of the one line of the bar
+   over the Threads list, between the count and List / Tree / Time, and the eye beside a card's name. */
+
+/* The bar's line in three: the count, the watched threads with the room that is left (an eye's at least), the list's keys. As tall
+   as it was: what has no room goes under "+3" (thread-watch-fit.ts), never onto another line. The count, one eye and the keys need
+   340 px; a narrower list has the keys on their own line under them, as it has below 304 px with no eye (thread-list-bar.css). */
+.thread-list-bar.has-watch { grid-template-columns: minmax(0, auto) minmax(28px, 1fr) minmax(0, auto); column-gap: 8px; }
+.thread-list-bar.has-watch > .thread-sweep > .thread-sweep-top { grid-column: 1; }
+.thread-list-bar.has-watch > .thread-watch-bar { grid-column: 2 / -1; grid-row: 1; }
+.thread-list-bar.has-watch > .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
+@container thread-list-bar (min-width: 340px) {
+  .thread-list-bar.has-watch > .thread-watch-bar { grid-column: 2; }
+  .thread-list-bar.has-watch > .thread-list-bar-keys { grid-column: 3; grid-row: 1; justify-self: stretch; }
+}
+/* A narrow row over lighter cards keeps only its last line, the counts, as the cards scroll (thread-light-bar.css): one eye for all of
+   them stands at that line's end, so a dot is seen there too. (The row is the container asked here, so its own columns cannot change
+   with its width: the eye is laid over the line's end instead.) */
+@container thread-list-bar (max-width: 640px) {
+  .thread-list-bar.thread-light-bar.has-watch > .thread-sweep > .thread-light-keys-line { grid-column: 1 / -1; padding-right: 36px; }
+  .thread-list-bar.thread-light-bar.has-watch > .thread-watch-bar { position: absolute; right: 4px; bottom: 4px; width: 28px; height: 44px; justify-content: flex-end; }
+  .thread-list-bar.thread-light-bar.has-watch > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; justify-self: stretch; }
+}
+.thread-watch-bar { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; align-self: stretch; }
+/* In a short pane it stays with the count, on whose line it is. */
+.thread-list-bar[data-tucks]:not(.thread-light-bar) > .thread-watch-bar { position: sticky; top: var(--bar-pad); z-index: 1; }
+.thread-watch-bar > .btn { flex: none; }
+.thread-watch-bar > [hidden] { display: none; }
+.thread-watch-eye { flex: none; display: inline-flex; width: 18px; color: var(--fg-secondary); }
+.thread-watch-name, .thread-watch-more { gap: 6px; padding-inline: 8px; font-weight: 400; color: var(--fg-secondary); white-space: nowrap; }
+.thread-watch-name { max-width: 208px; }
+.thread-watch-name.has-news, .thread-watch-more.has-news, .thread-watch-name[aria-expanded="true"] { color: var(--fg); }
+.thread-watch-name[aria-expanded="true"] { background: var(--bg-tertiary); }
+.thread-watch-words { overflow: hidden; text-overflow: ellipsis; }
+/* Its seat stays while it is out, so nothing moves as it comes and goes. */
+.thread-watch-dot { flex: none; display: inline-block; width: 7px; height: 7px; }
+/* One eye for all of them, its dot at its corner. */
+.thread-watch-all { position: relative; color: var(--fg-secondary); }
+.thread-watch-all > .thread-watch-dot { position: absolute; top: 1px; right: 1px; }
+/* Every key at its own width, read to tell how many fit; out of sight and out of the layout. */
+.thread-watch-ruler { position: absolute; inset: 0 auto auto 0; display: flex; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.thread-watch-ruler > * { flex: none; }
+
+/* The eye after the name's last word, never alone on a line of its own: the name keeps the eye's room at its end, and the eye,
+   which takes no width, stands in it. */
+.org-thread-title.has-title-key > .org-thread-title-words { padding-right: 28px; }
+.org-thread-title-words[role='button'] { cursor: text; }
+.org-thread-title-words[role='button']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.org-thread-title.has-title-key > .thread-watch-key { margin: -4px 0 -4px -24px; vertical-align: middle; }
+.org-thread-title.has-title-key > .thread-watch-key:not(.is-watched) { color: var(--fg-tertiary, var(--fg-secondary)); }
+/* A narrow list pins a card's name, two lines of it at most (thread-keys-below.css): the words are cut, and the eye stands beside
+   them, never in what is cut. */
+@container thread-cards (max-width: 640px) {
+  .org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title.has-title-key:not(.is-renamed-here) { display: flex; align-items: flex-start; overflow: visible; }
+  .org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title.has-title-key > .org-thread-title-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; padding-right: 0; }
+  .org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title.has-title-key > .thread-watch-key { flex: none; margin: 0 0 0 4px; }
+}

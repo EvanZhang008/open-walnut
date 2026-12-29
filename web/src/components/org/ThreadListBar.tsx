@@ -48,6 +48,8 @@ export interface ThreadListBarProps {
   three?: boolean;
   /** A line of its own under the keys, whatever the row's width: the Time view's By thread / By conversation. */
   line?: ReactNode;
+  /** The threads he watches, between the count and the keys (threads_watch_bar, ThreadWatchBar.tsx). */
+  watch?: ReactNode;
   /** What stands for that line among the keys of a narrow row over lighter cards. */
   lineKey?: ReactNode;
 }
@@ -81,7 +83,7 @@ function overCounts(bar: HTMLElement): number {
   return counts && keys && counts.offsetTop >= keys.offsetTop + keys.offsetHeight ? counts.offsetTop : 0;
 }
 
-export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadListBarProps) {
+export function ThreadListBar({ sweep, children, three, line, lineKey, watch }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
   const row = barRow(swept, more.length);
@@ -147,9 +149,10 @@ export function ThreadListBar({ sweep, children, three, line, lineKey }: ThreadL
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
+    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}${watch ? ' has-watch' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
       {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(under ? { [BAR_LINE]: under } : {}), ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
+      {watch}
       {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{light && lineKey ? [more[0], lineKey, ...more.slice(1)] : more}</div>}
       {line && <div className="thread-list-bar-line">{line}</div>}
     </div>

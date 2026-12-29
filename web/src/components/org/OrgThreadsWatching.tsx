@@ -52,7 +52,7 @@ const SortableCard = memo(function SortableCard({ t, card }: { t: OrgThread; car
 });
 
 /** The places a drop writes: each moved thread's new `watched.at`. Pure. */
-export function watchingReorder(threads: readonly OrgThread[], fromId: string, toIndex: number, now: number): { id: string; watch_at: string }[] {
+export function watchingReorder(threads: ReadonlyArray<Pick<OrgThread, 'id' | 'watched'>>, fromId: string, toIndex: number, now: number): { id: string; watch_at: string }[] {
   const rows = threads.map((t) => ({ id: t.id, watched_at: t.watched?.at }));
   return watchReorder(rows, fromId, toIndex, now).map((w) => ({ id: w.id, watch_at: w.watched_at }));
 }

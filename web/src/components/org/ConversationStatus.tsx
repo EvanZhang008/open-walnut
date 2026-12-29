@@ -244,7 +244,7 @@ export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, d
  * on a thread with no `latest`: a reply written without one clears it, threads-model.ts setReply) moves no
  * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down). Off: nothing.
  */
-export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: true | OrgThreadsState; line?: string | null; className?: string }) {
+export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, className = '', after }: HeadLineOf & { t: OrgThread; /** The key right after its title (ThreadTitle). */ after?: ReactNode; title?: true | OrgThreadsState; line?: string | null; className?: string }) {
   const on = useCardNames();
   const own = useHeadLine(t, { ...(ask ? { ask } : {}), drawn, desc: desc ?? null, hold }, line !== undefined);
   // Its ids out before the line is asked whether it says anything: a pointer-only line keeps the empty slot.
@@ -254,7 +254,7 @@ export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, c
   const tldr = shown.trim() ? shown : null;
   return (
     <>
-      {title && <ThreadTitle t={t} {...(title === true ? {} : { state: title })} className={`org-thread-head-name ${className}`.trim()} />}
+      {title && <ThreadTitle t={t} {...(title === true ? {} : { state: title })} className={`org-thread-head-name ${className}`.trim()} {...(after ? { after } : {})} />}
       {tldr
         ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
         : lineRoom(null, className)}

@@ -86,6 +86,7 @@ const WEB_READERS: Record<string, { marked: boolean; why: string }> = {
   'web/src/components/org/useOrgThreads.ts': { marked: false, why: 'the Threads page shows cards, not marks' },
   'web/src/components/board/kanban/useTeamThreadStates.ts': { marked: false, why: 'a mark moves no thread state' },
   'web/src/components/org/stay-row-read.ts': { marked: false, why: 'a held card the list dropped is read again for news on it, and a mark is no news' },
+  'web/src/components/org/useWatchedThreads.ts': { marked: false, why: 'the bar keeps the watched threads of tasks below: only a change below moves them' },
 }
 
 /**

@@ -242,6 +242,8 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
 }) {
   // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
+  // It stands beside the card's name (ThreadWatchBar.tsx WatchKey).
+  const inBar = useExperimental('threads_watch_bar');
   if (useContext(ToolsInHead)) return <CardStayTools threadId={t.id} />;
   return (<>
     {/* A greyed card's part of the stay in its tools row, at its start (stay-label.tsx CardStayTools). */}
@@ -252,12 +254,12 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
       onSnooze={(until) => { const write = () => leave.patch({ snooze: until }); if (onSnoozed && until) onSnoozed(until, write); else void write(); }}
     />}
     {/* An icon: the row keeps one line in the side bar (the label is its name and tooltip). */}
-    <button
+    {!inBar && <button
       type="button" className={`btn btn-sm btn-ghost org-thread-watch-btn${watched ? ' is-watched' : ''}`} data-testid="org-thread-watch" aria-pressed={watched}
       aria-label={watched ? `Stop watching "${t.title}"` : `Watch "${t.title}"`}
       title={watched ? 'Watching \u00b7 click to take it off your Watching list' : 'Watch: keep it on your Watching list at the top, whatever its state; it stays in its own group too'}
       onClick={() => void state.update(t.id, { watch: !watched })}
-    >{watched ? ICON_EYE_FILLED : ICON_EYE}</button>
+    >{watched ? ICON_EYE_FILLED : ICON_EYE}</button>}
     {/* What is done to the whole thread (Compact). */}
     <ThreadCardMenu t={t} />
   </>);

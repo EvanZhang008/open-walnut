@@ -61,15 +61,15 @@
    Organize as its icon at the end; the counts last, the only line that stays as the cards scroll
    (ThreadListBar.tsx overCounts). */
 @container thread-list-bar (max-width: 640px) {
-  .thread-light-bar > .thread-sweep + .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; order: 0; justify-self: stretch; margin-left: 0; min-height: 36px; }
+  .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; order: 0; justify-self: stretch; margin-left: 0; min-height: 36px; }
   .thread-light-bar > .thread-sweep > p { order: 1; }
   .thread-light-bar > .thread-sweep > .thread-light-keys-line { grid-column: 1 / -1; grid-row: auto; order: 2; min-height: 44px; column-gap: 6px; }
   .thread-light-bar > .thread-list-bar-line { display: none; }
   .thread-light-bar .thread-light-way { display: inline-flex; min-width: 0; }
   .thread-light-bar .org-organize-key { margin-left: auto; }
   .thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
-  .thread-light-bar > .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .thread-light-bar > .thread-sweep + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+  .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
   /* No arrows, as on the page the user picked: "3 of 12 to acknowledge" takes their room. */
   .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
   /* Its words end where the cards do. */

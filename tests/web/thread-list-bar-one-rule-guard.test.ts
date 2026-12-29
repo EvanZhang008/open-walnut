@@ -115,7 +115,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
 
   it('on a phone every line of the row is a finger tall by one rule, and so are the two keys of the older cards\' confirm', () => {
     const tall = rulesOf(BAR).filter(([, body]) => /min-height:\s*44px/.test(body)).map(([sel]) => sel.replace(/\s+/g, ' '))
-    expect(tall).toEqual([':is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys, :is(.app-shell-navigation, .is-phone-layer) .thread-sweep-scope-acts > .btn:where(:not(.btn-icon))'])
+    expect(tall).toEqual([':is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep ~ .thread-list-bar-keys, :is(.app-shell-navigation, .is-phone-layer) .thread-sweep-scope-acts > .btn:where(:not(.btn-icon))'])
   })
 
   it('the Organize key keeps one width: the room of its wider words, the spinner in the caret\'s place', () => {

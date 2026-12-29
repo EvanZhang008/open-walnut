@@ -984,6 +984,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_watch_bar',
+    name: 'Watched threads in the bar',
+    description: 'An eye beside the name of each thread\'s card watches that thread, and the bar over the Threads list then keeps a key for every thread you watch, in List, Tree and Time. A key gets a red dot when something is written on its thread for you; a press opens the thread\'s whole card under it and the dot goes. The keys stay in your order (drag one to move it), and those with no room stand under "+3" at the end. The Watching group in the list stays as it is. Off: the eye is at the foot of the card, and nothing stands in the bar.',
+    summary: 'The threads you watch stay in the bar over the list, each with a red dot when it has something new.',
+    default: false,
+    inThreadsSet: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_node_closes_finished',
     name: 'Finished threads close without your click',
     description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; what you had not read on it counts as handled, and is yours to read again if the thread is reopened. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in Needs you. Off: nodes are not told to close them.',

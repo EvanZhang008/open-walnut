@@ -77,7 +77,7 @@ export const CORRECTIONS: readonly Correction[] = [
     offers: [{ add: { same_ask_reason: '<one line: why this is a different decision>' }, then: ', or leave the ask to that task and keep this thread working' }],
     instead: 'Leave the ask to that task and keep this thread working.',
   },
-  { name: 'watched', when: (r) => r.code === 'watched_by_user', offers: [{ drop: ['watch', 'watch_at', 'close'] }], said: watchedSaid },
+  { name: 'watched', when: (r) => r.code === 'watched_by_user', offers: [{ drop: ['watch', 'watch_at', 'watch_seen', 'close'] }], said: watchedSaid },
 ]
 
 /** The call carries field `k`: given, and not empty (an empty text or list is what a refusal asks to fill). Pure. */

@@ -1400,6 +1400,7 @@ function checkPatch(p: ThreadPatch): void {
   if (p.watch !== undefined && typeof p.watch !== 'boolean') throw new ThreadError('bad_input', 400, 'watch must be true or false.');
   if (p.watch && p.close) throw new ThreadError('bad_input', 400, 'watch and close cannot go together.');
   if (p.watch_at !== undefined && !(typeof p.watch_at === 'string' && Number.isFinite(Date.parse(p.watch_at)))) throw new ThreadError('bad_input', 400, 'watch_at must be an ISO datetime.');
+  if (p.watch_seen !== undefined && p.watch_seen !== true) throw new ThreadError('bad_input', 400, 'watch_seen must be true.');
   if (p.watch_at !== undefined && p.watch === false) throw new ThreadError('bad_input', 400, 'watch_at places a watched thread: it cannot go with watch false.');
   if (p.known !== undefined && p.known !== 'all' && !(typeof p.known === 'string' && THREAD_MESSAGE_ID_RE.test(p.known))) {
     throw new ThreadError('bad_input', 400, 'known must be a message id of this thread (tm-...) or "all".');
@@ -1592,7 +1593,7 @@ function checkHisWatch(t: OrgThread, by: ThreadWriter, what: string): void {
 
 /** Only a watch, an unwatch or a new place in Watching asked: the thread's change time stays as it is. */
 function onlyWatch(p: ThreadPatch): boolean {
-  return (p.watch !== undefined || p.watch_at !== undefined) && Object.entries(p).every(([k, v]) => k === 'watch' || k === 'watch_at' || v === undefined);
+  return (p.watch !== undefined || p.watch_at !== undefined || p.watch_seen !== undefined) && Object.entries(p).every(([k, v]) => k === 'watch' || k === 'watch_at' || k === 'watch_seen' || v === undefined);
 }
 
 function taskList(ids: readonly unknown[]): string[] {
@@ -1952,17 +1953,19 @@ export function onlyAskReworded(cur: OrgThread, next: OrgThread): boolean {
  * Watch (a closed thread first needs reopen) or unwatch `next`, then place it in Watching
  * (`watch_at`); a watch of his stays his when a node watches it again, and keeps its place.
  */
-function applyWatch(next: OrgThread, cur: OrgThread, patch: Pick<ThreadPatch, 'watch' | 'watch_at'>, by: ThreadWriter, at: string): void {
+function applyWatch(next: OrgThread, cur: OrgThread, patch: Pick<ThreadPatch, 'watch' | 'watch_at' | 'watch_seen'>, by: ThreadWriter, at: string): void {
   if (patch.watch === false) { delete next.watched; return; }
   if (patch.watch) {
     if (next.closed) throw new ThreadError('thread_closed', 409, `Thread ${cur.id} is closed: reopen it to watch it.`);
     if (!cur.watched) next.watched = { at, by };
-    else if (by === 'human' && cur.watched.by !== 'human') next.watched = { at: cur.watched.at, by };
+    else if (by === 'human' && cur.watched.by !== 'human') next.watched = { ...cur.watched, by, ...(cur.watched.newsAt ? { seenAt: at } : {}) }; // what was written while a node watched it is no news to him
   }
   if (patch.watch_at !== undefined) {
     if (!next.watched) throw new ThreadError('bad_input', 409, `Thread ${cur.id} is not watched: watch it first (watch: true), then place it.`);
     next.watched = { ...next.watched, at: new Date(Date.parse(patch.watch_at)).toISOString() };
   }
+  // Seen on one he watches no longer (another window took it off) is nothing to refuse.
+  if (patch.watch_seen && next.watched) next.watched = { ...next.watched, seenAt: at };
 }
 
 /** A watch, an unwatch or a new place alone: nothing else of the thread moves (its change time keeps its place in its group). */

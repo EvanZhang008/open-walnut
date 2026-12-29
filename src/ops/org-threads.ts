@@ -361,8 +361,9 @@ const UPDATE_INPUT = {
   place: z.enum(ACK_PLACES).optional().describe('After his Acknowledge, when his card asks where it goes: closed (over), waiting (on something outside) or working, with place_why'),
   place_why: z.string().max(PLACE_WHY_MAX).optional().describe('What it waits on, or why over'),
   snooze: z.string().max(40).optional().describe('Hide until a time or duration ("4h", "3d", max a year) that wakes you, or news; "" ends it'),
-  watch: z.boolean().optional().describe('true adds it to his Watching group, false takes it off; never unwatch or close his'),
-  watch_at: z.string().max(40).optional().describe('Its place in Watching (ISO time, oldest first)'),
+  watch: z.boolean().optional().describe('In his Watching group; never take his off'),
+  watch_at: z.string().max(40).optional().describe('Its place there (ISO time)'),
+  watch_seen: z.literal(true).optional().describe('Dot off'),
   // The Organize key's stale request (core/org/organize/outdated.ts). A plain string, no union (thread-op-size.test.ts).
   outdated: z.string().max(200).optional().describe('No longer holds: one line why ("" clears); stays, question ends'),
   // Its own route (routes/thread-items-v1.ts); bare types, the route checks each (thread-op-size.test.ts).

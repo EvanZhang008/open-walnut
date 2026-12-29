@@ -74,6 +74,7 @@ import { withNewsEndingSnooze } from './news-ends-snooze.js';
 import { withNewsOpening } from './news-opens-card.js';
 import { askThreadsView, askThreadsWriteView, type AskScope } from './ask-threads.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
+import { stampWatchNews } from './thread-watch-news.js';
 import { giveOwnCardsDecisions } from './card-decision.js';
 import type { ReplyTurn } from './thread-question.js';
 import { takenOut, withBranchBefore } from './thread-branch-before.js';
@@ -401,7 +402,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // What he has to read or decide opens a closed card, whichever door filed it (news-opens-card.ts), before what its close had
     // handled is his to read again (thread-close-handled.ts).
     const filed = opts.covers ? opts.covers(r.file, stamped) : r.file;
-    const quiet = withQuietRead(read, withCloseHandled(read, withNewsOpening(read, filed, stamped), stamped), stamped);
+    const kept = withQuietRead(read, withCloseHandled(read, withNewsOpening(read, filed, stamped), stamped), stamped);
+    const quiet = opts.move ? kept : stampWatchNews(read, kept, stamped);
     out = freshOut(out, quiet);
     return quiet;
   };

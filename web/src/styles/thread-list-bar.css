@@ -32,7 +32,7 @@
 /* Under a count, a narrow row: the count's line first, the row's whole width; the keys on the line
    under it, at its right; then the sweep's other lines, each the row's whole width. */
 .thread-sweep > .thread-sweep-top { grid-row: 1; }
-.thread-sweep + .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
+.thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
 /* THE KEYS' THRESHOLD, written once: from this width of the row the keys stand at the right of the
    count's line, always; under it they are on their own line, always. It is what that line holds
    with a count of two digits, in px, measured in Chromium on Linux and, wider, on a Mac (his data,
@@ -47,7 +47,7 @@
    (above). The note takes what is left of the count's line, cut with an ellipsis. */
 @container thread-list-bar (min-width: 304px) {
   .thread-sweep > .thread-sweep-top { grid-column: 1; align-self: stretch; }
-  .thread-sweep + .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
+  .thread-sweep ~ .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
 }
 /* THE OLDER LINE'S THRESHOLD, written once (the line itself: thread-sweep.css): from this width of
    the row the key "Acknowledge all before <day>" stands beside its words, always; under it the key is
@@ -115,7 +115,7 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top,
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p,
-  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys,
+  :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep ~ .thread-list-bar-keys,
   :is(.app-shell-navigation, .is-phone-layer) .thread-sweep-scope-acts > .btn:where(:not(.btn-icon)) { min-height: 44px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar { row-gap: 2px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-older { padding-top: 4px; padding-bottom: 0; row-gap: 0; }

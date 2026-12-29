@@ -65,6 +65,8 @@ export interface ThreadPatch {
   watch?: boolean;
   /** Its place in Watching (an ISO time; Watching lists the oldest first): where he dragged it. Only on a watched thread. */
   watch_at?: string;
+  /** He opened it from the bar: its red dot goes (thread-watch-news.ts). Only on a watched thread. */
+  watch_seen?: boolean;
   /** With state needs from an agent: which of the user's kinds this is, and why (user-kind.ts). Never stored. */
   user_kind?: string;
   user_kind_why?: string;

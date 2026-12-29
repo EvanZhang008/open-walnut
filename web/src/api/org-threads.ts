@@ -166,7 +166,7 @@ export interface OrgThread {
   /** Put aside until `until` (core/org/thread-view.ts snoozedNow says whether it still is). */
   snoozed?: { until: string; at: string; by: string };
   /** On his Watching list, whatever its state, and in its own group too (core/org/thread-view.ts watchingOf). */
-  watched?: { at: string; by: string };
+  watched?: { at: string; by: string; newsAt?: string; seenAt?: string };
   /** When it entered its group, stamped by the server (core/org/thread-entered.ts): the order of a group with threads_feed_stable on. */
   entered?: { group: ThreadGroup; at: string };
   /** Walnut woke the node about this thread's overdue stretch (core/org/thread-recheck.ts). */
@@ -294,6 +294,13 @@ export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
   return threads;
 }
 
+/** A thread of a task below that he watches, as the bar over a node's Threads names it (core/org/thread-popup.ts watchedBelow). */
+export type WatchedBelow = Pick<OrgThread, 'id' | 'title' | 'state' | 'watched'> & { owner: { task_id: string; title: string } };
+export async function fetchWatchedBelow(taskId: string): Promise<WatchedBelow[]> {
+  // A server from before the route (404) has none.
+  return (await apiGet<{ threads?: WatchedBelow[] }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/threads-watched`, undefined, { quietStatuses: [404, 409, 501] })).threads ?? [];
+}
+
 /** Forget the answers held for `fetchOrgThreads` (one node, or all): its next read is whole. */
 export function forgetHeldThreads(taskId?: string): void {
   if (taskId === undefined) held.clear();
@@ -344,6 +351,8 @@ export interface OrgThreadPatch {
   watch?: boolean;
   /** Its place on the Watching list (an ISO time; oldest first): a drag. */
   watch_at?: string;
+  /** He opened it from the bar: its red dot goes (core/org/thread-watch-news.ts). */
+  watch_seen?: boolean;
 }
 
 /** An entry his press named that the server did not read, and why (`thread_changed`: filed anew since he saw it). */

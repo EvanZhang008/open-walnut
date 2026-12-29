@@ -23,10 +23,12 @@ function fieldIn(root: HTMLElement | null): boolean {
     && el.matches('textarea, input, select, [contenteditable=""], [contenteditable="true"]');
 }
 
-export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, room = 0, threadId, title, onClose, children }: {
+export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width, room = 0, threadId, title, onClose, children }: {
   id?: string; testId: string;
   /** What it stands beside; a press in it is not outside the card. */
   anchorRef: RefObject<HTMLElement | null>;
+  /** What else a press in is not outside it: the row of keys its opener is one of (ThreadWatchBar.tsx). */
+  insideRef?: RefObject<HTMLElement | null>;
   /** It stays inside this element; none: the window. */
   boundsRef?: RefObject<HTMLElement | null>;
   /** Its width; null: not measured yet, so not placed. */
@@ -58,7 +60,7 @@ export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, room = 0,
   // takes Escape first; only one it leaves unclaimed closes the card (OrgSettingsMenu.tsx, the same rule).
   useOverlayLayer({
     open: true,
-    refs: [floatRef, anchorRef],
+    refs: [floatRef, anchorRef, ...(insideRef ? [insideRef] : [])],
     closeOnEscape: () => (fieldIn(floatRef.current) ? 'if-unclaimed' : true),
     onClose,
   });

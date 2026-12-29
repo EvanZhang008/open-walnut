@@ -121,8 +121,9 @@ export function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly O
   if (patch.watch || patch.watch_at !== undefined) {
     // A new watch lands at the bottom of Watching; one already watched keeps its place unless dragged.
     const was = t.watched ?? { at, by: 'human' };
-    return { ...t, watched: { at: patch.watch_at ?? was.at, by: patch.watch ? 'human' : was.by } };
+    return { ...t, watched: { ...was, at: patch.watch_at ?? was.at, by: patch.watch ? 'human' : was.by, ...(patch.watch && was.by !== 'human' && was.newsAt ? { seenAt: at } : {}) } };
   }
+  if (patch.watch_seen) return t.watched ? { ...t, watched: { ...t.watched, seenAt: at } } : t;
   // Its title or description he wrote on the card (thread-words-edit.tsx): no news, as the store keeps it (onlyWordsMoved).
   if (patch.title !== undefined || patch.description !== undefined) return { ...t, ...(patch.title !== undefined ? { title: patch.title, titled: true } : {}), ...(patch.description !== undefined ? { description: patch.description } : {}) };
   // A task he attached to it or dropped (ThreadTaskChips.tsx).

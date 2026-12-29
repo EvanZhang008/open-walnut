@@ -161,6 +161,9 @@ export interface ThreadWatched {
   /** When the watch began, or where he dragged it to: its place in Watching (oldest first). */
   at: string;
   by: ThreadWriter;
+  /** When something was last written on it for him, and when he last opened it from the bar: its red dot (thread-watch-news.ts). */
+  newsAt?: string;
+  seenAt?: string;
 }
 
 /** Why a thread his message opened is another subject than the threads it could have joined. */

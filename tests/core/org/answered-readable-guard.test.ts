@@ -308,7 +308,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/user-status-sync.ts': [2, 'a task\'s user state, and its work\'s beside a question he has open, not a thread'],
   'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
   'src/ops/org-threads.ts': [8, 'prose in an op description; the state words the two write ops take, and working or pending for words written while the work goes on; and the word an agent wrote read as the one the store takes (lib/card-line-words.ts olderState), sent to the route, where updateThread and openThread check it'],
-  'src/web/routes/org-threads-v1.ts': [3, 'the open body\'s state, opened as given, and the PATCH body\'s (its done read as answered), checked by updateThread; and a task\'s report state in an answer'],
+  'src/web/routes/org-threads-v1.ts': [4, 'the row of a watched thread as it stands (an answer), the open body\'s state, opened as given, and the PATCH body\'s (its done read as answered), checked by updateThread; and a task\'s report state in an answer'],
 }
 
 describe('(b) every writer of state answered is listed', () => {
