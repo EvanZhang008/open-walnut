@@ -455,6 +455,17 @@ test('a Notes search hit opens with the word found, painted, and the hit\'s matc
   await expect(page.locator(NOTE)).toContainText('typed at once')
   expect(await findInput(page).inputValue()).not.toContain('typed')
 
+  // Ctrl by itself, on the way to another app, is no key for the note: the bar opens.
+  await input.click()
+  await input.fill(NEEDLE)
+  await expect(hit2.first()).toBeVisible({ timeout: 20_000 })
+  await hit2.first().evaluate((el: HTMLElement) => {
+    el.click()
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }))
+  })
+  await expect(page.locator(NOTE)).toContainText('Lantern ledger', { timeout: 20_000 })
+  await expect(findInput(page)).toHaveValue(NEEDLE, { timeout: 10_000 })
+
   // A key pressed while the note was still on its way: the reader moved on, no bar opens over them.
   let answer = () => {}
   const held = new Promise<void>((resolve) => { answer = resolve })

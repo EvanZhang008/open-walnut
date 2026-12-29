@@ -39,6 +39,7 @@ import { dropUnsavedEdits, moveUnsavedEdits } from '@/components/notes/locked-no
 import { isLockablePath, useLockNote } from '@/components/notes/useLockNote';
 import { useNoteAutoName } from '@/hooks/useNoteAutoName';
 import { fileBaseFromTitle, followAutoName, forgetAutoName, markAutoNamed, pickUntitledPath } from '@/components/notes/note-auto-name';
+import { isIdleKey } from '@/components/notes/wiki-link/useFollowWikiLink';
 import { keptChatKey, useKeptChatScrollers } from '@/components/common/KeptBox';
 
 const LS_WIDTH_KEY = 'open-walnut-notes-tree-width';
@@ -191,19 +192,22 @@ function notePathsOf(nodes: NoteTreeNode[], out = new Set<string>()): Set<string
   return out;
 }
 
-/** Whether the reader pressed a key or a button since `watchReader`. */
+/** Whether the reader pressed a key or a button since `watchReader`, to do something else. */
 interface ReaderActs { acted: boolean; stop: () => void }
 function watchReader(): ReaderActs {
-  const onAct = () => { reader.acted = true; };
+  let before = false;
+  const onAct = (e: Event) => {
+    if (isIdleKey(e)) return;
+    if (e.type === 'pointerdown') before = reader.acted;
+    // Which click of a row a press is comes with its mousedown: the second of a double click is no other press.
+    reader.acted = e.type === 'mousedown' && (e as MouseEvent).detail > 1 ? before : true;
+  };
+  const events = ['pointerdown', 'mousedown', 'keydown'];
   const reader: ReaderActs = {
     acted: false,
-    stop: () => {
-      document.removeEventListener('keydown', onAct, true);
-      document.removeEventListener('pointerdown', onAct, true);
-    },
+    stop: () => { for (const name of events) document.removeEventListener(name, onAct, true); },
   };
-  document.addEventListener('keydown', onAct, true);
-  document.addEventListener('pointerdown', onAct, true);
+  for (const name of events) document.addEventListener(name, onAct, true);
   return reader;
 }
 

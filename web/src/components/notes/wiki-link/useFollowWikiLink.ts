@@ -9,6 +9,9 @@ export interface FollowOptions { mayCreate?: true }
 export type FollowLink = (path: string, opts?: FollowOptions) => void;
 
 const MODIFIERS = new Set(['Meta', 'Control', 'Alt', 'Shift']);
+/** A key held down, or one that does nothing by itself (Cmd or Ctrl, on the way to another app): the person did not move on. */
+export const isIdleKey = (e: Event): boolean =>
+  e.type === 'keydown' && ((e as KeyboardEvent).repeat || MODIFIERS.has((e as KeyboardEvent).key));
 
 /**
  * Follow a clicked `[[link]]`: open its note, let the person pick among several, or, when no note has
@@ -35,7 +38,7 @@ export function useFollowWikiLink({ list, navigate, onAmbiguous, onUnknown }: {
     // Which click of a row a press is comes with its mousedown; a touch that scrolls has none.
     const other = (e: Event) => {
       const mine = waiting.current;
-      if (e.type === 'keydown' && ((e as KeyboardEvent).repeat || MODIFIERS.has((e as KeyboardEvent).key))) return;
+      if (isIdleKey(e)) return;
       if (mine && e.type === 'pointerdown') mine.pressed = true;
       else if (mine && e.type === 'mousedown' && (e as MouseEvent).detail > 1) mine.pressed = false;
       else drop();
