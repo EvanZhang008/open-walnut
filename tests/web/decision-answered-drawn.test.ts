@@ -83,6 +83,7 @@ const { createRoot } = await import('../../web/node_modules/react-dom/client.js'
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
+const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
 const { setAnswerBeforeAsk } = await import('../../src/core/org/answer-before-ask-switch.js')
 const { setChoiceReads } = await import('../../src/core/org/choice-reads-switch.js')
 await import('../../web/src/components/org/reads-nothing-switch')
@@ -296,5 +297,73 @@ describe.each([['his words opened it', false], ['the agent opened it', true]] as
     expect([...host.querySelectorAll('button')].map((b) => b.textContent), 'and nothing to acknowledge').not.toContain('Acknowledge')
     await draw(after, true)
     expect(said(), 'drawn anew').not.toContain('Needs you')
+  })
+})
+
+describe('By conversation, he picks on one card and others ask the same decision', () => {
+  const POTS = 'May I throw away the old pots?', POTS_ID = 'ak-0d0000000001', SHELF = 'Which wall takes the shelf?', WORDS = 'Five are cracked, two are whole.', SWEPT = 'The path to the gate is swept.'
+  const id = (k: number) => `th-0d000000000${k}`
+  const pots = { ask: POTS, askId: POTS_ID, options: ['Yes', 'No'] }, shelf = (k: number) => ({ ask: SHELF, askId: `ak-0d00000000s${k}`, options: ['The east wall', 'The door'] })
+  type Q = { ask: string; askId: string; options: string[] }
+  const reply = (k: number, i: number, min: number, more: object) => ({ name: `A${i}`, id: `rp-0d00000000${k}${i}`, at: at(min), filedAt: at(min), placed: true, ...more })
+  const asks = (k: number, i: number, min: number, q: Q, more: object = {}) => reply(k, i, min, { kind: 'ask', from: 'ask', text: WORDS, ...q, ...more })
+  const his = (k: number, i: number, min: number, title: string, replies: object[]) => ({ id: `tm-0d00000000${k}${i}`, at: at(min), text: `matter ${i}`, via: 'chat', req: i, round: 'AB'[i - 1], readsNothing: true, asks: title, replies })
+  const needs = (q: Q, min: number) => ({ state: 'needs', ...q, needsAt: at(min), reply: WORDS, replyAt: at(min), options: q.options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay' })
+  const thread = (k: number, more: object) => ({ id: id(k), title: `Old pots ${k}`, titled: true, createdAt: at(0), updatedAt: at(40), latest: 'The old pots', by: by(), state: 'answered', ...more })
+  const left = { undecided: true, keptOpen: at(42) }
+  /** The cards: the one he picks on, one that asks the same alone, one with news over it, and four that ask a second question, the shared one first or last. */
+  const CARDS = () => [
+    thread(1, { ...needs(pots, 30), messages: [his(1, 1, 20, 'The old pots', [asks(1, 1, 30, pots)])] }),
+    thread(2, { ...needs(pots, 30), messages: [his(2, 1, 20, 'The old pots', [asks(2, 1, 30, pots)])] }),
+    thread(3, { ...needs(pots, 30), messages: [his(3, 1, 20, 'The old pots', [reply(3, 1, 25, { kind: 'update', from: 'summary', text: SWEPT }), asks(3, 2, 30, pots)])] }),
+    ...[[pots, shelf(4), false], [shelf(5), pots, false], [pots, shelf(6), true], [shelf(7), pots, true]].map(([a, b, plain], i) => { const k = i + 4; return thread(k, { ...(plain ? needs(b as Q, 26) : {}), messages: [his(k, 1, 16, 'First', [asks(k, 1, 18, a as Q, left)]), his(k, 2, 24, 'Second', [asks(k, 1, 26, b as Q, plain ? {} : left)])] }) }),
+  ]
+  function Time({ rows }: { rows: Row[] }) {
+    const owner = { id: NODE, title: 'Garden', phase: 'AGENT_COMPLETE', session_id: 'sess-garden-1', threads_on: true, org_role: 'lead', user_status: { state: 'working', actions: [] } } as never
+    list = useAckStay({ threads: rows, error: null, update: async () => true, split: async () => true, heard: () => {} } as never, NODE)
+    const root = { current: host as never }
+    return list.provide(createElement(ConversationList, { threads: list.state.threads!, root, handle: null, name: NODE, waiting: 0, onNeeds: () => {}, shared: SHARED, owner, state: list.state, onFollowUp: async () => true, tasks: [owner], now: Date.now(), whole: () => null, toCard: () => {} } as never)) as never
+  }
+  const SHARED = new Set<string>()
+  const show = async (rows: Row[]) => {
+    await act(async () => { root.render(createElement(MemoryRouter, null, createElement(Time, { rows }))) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  }
+  const items = () => [...host.querySelectorAll('[data-testid="thread-time-item"]')].map((el) => `${el.getAttribute('data-thread-id')!.slice(-1)} ${el.getAttribute('data-group')!.split('/').pop()}${el.classList.contains('is-line') ? ' LINE' : ''}`)
+
+  // 2026-12-29: those under the edge of the window folded to a line as his pick ended them, and all he had under them came up by 1,085 px. A browser
+  // tells of every item it is asked to watch at once, so each here is out of his sight.
+  const Seen = globalThis.IntersectionObserver
+  beforeEach(() => {
+    globalThis.IntersectionObserver = class {
+      constructor(private told: (seen: object[]) => void) {}
+      observe(target: Element) {
+        if (target.getAttribute('data-testid') !== 'thread-time-item') return
+        target.getClientRects ??= (() => [{}]) as never
+        setTimeout(() => act(async () => this.told([{ target, isIntersecting: false }])), 0)
+      }
+      unobserve() {}
+      disconnect() {}
+    } as never
+  })
+  afterEach(() => { globalThis.IntersectionObserver = Seen })
+
+  it('each stays whole where it stood, in his sight or out of it, and no item comes or goes', async () => {
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    await fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads: CARDS() }))
+    const rows = async () => Promise.all(CARDS().map((c) => read(c.id)))
+    await show(await rows())
+    const before = items()
+    expect(before.filter((x) => x.endsWith('LINE'))).toEqual([])
+    let settle: ((ok?: boolean) => void) | undefined
+    await act(async () => { settle = list.state.hold!(id(1), 'choice', 'Yes') })
+    expect(items(), 'at his press').toEqual(before)
+    await (await prepareThreadCapture({ task: { id: NODE, threads_on: true } as never, message: 'Yes', inChat: true, threadId: id(1), key: `qm-pots-${n}` }))!.commit({ told: false } as never)
+    const after = await rows()
+    await act(async () => { settle!(true) })
+    await show(after)
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
+    expect(items(), 'as it is filed').toEqual(before)
   })
 })

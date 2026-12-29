@@ -50,7 +50,7 @@ import { BoxAloneContext } from './stay-label';
 import { onClearAll } from './ack-stay-release';
 import { onLeaving } from './fold-as-he-leaves';
 import { MIC_AT_WORK } from './stay-writing';
-import { doneOpen, useStandsDone } from './request-folds';
+import { FOLDS_BY_ITSELF, doneOpen, useStandsDone } from './request-folds';
 import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
@@ -207,9 +207,9 @@ const Item = memo(function Item(p: ItemProps & FieldProps & { whole: (t: OrgThre
 });
 
 /**
- * What was drawn whole (`whole`) stays whole while he has it in sight, whoever read it and however long ago (a
- * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line once it is out of his
- * sight, at his Clear all, or the next time he comes, opened by him or not. Says whether `c` is one such.
+ * What was drawn whole (`whole`) stays whole while he is on the page, whoever read it and however long ago (a card's own
+ * rule: drawn-open.ts): folded, it moved what he reads, out of his sight too (2026-12-29). It is a line at his Clear all,
+ * as he leaves the page, or the next time he comes, opened by him or not (FOLDS_BY_ITSELF). Says whether `c` is one such.
  */
 const keptOf = (whole: ReadonlySet<string>, c: Conversation): boolean => whole.has(c.id);
 
@@ -324,7 +324,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
     // Left at the top: by the time again when he is back.
     if (atListTop(root.current)) { was.current = null; setTurn((n) => n + 1); seenAll(); }
   }), [shown, root]);
-  // Those he is done with that are out of his sight (none: all of them, his Clear all) are lines again; what he sees stays where it is.
+  // Those he is done with, `ids` of them (none: all, at his Clear all and as he leaves the page), are lines again; what he sees stays where it is.
   const [turnedAway, turnAway] = useState(0), owes = useRef<ReadonlySet<string>>(new Set());
   const foldOut = useLeanCallback((ids?: readonly string[]) => {
     const itemsNow = [...(root.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])], keeps = new Set([...owes.current, ...itemsNow.filter((x) => x.querySelector(MIC_AT_WORK)).map((x) => x.dataset.group ?? '')]);
@@ -347,7 +347,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const doneOpenNow = [...drawn, ...under].filter((c) => c.b && !c.his && (c.read || greyed.has(c.id)) && (opened.has(c.id) || whole.current.has(c.id))).map((c) => c.id).join('\n');
   openDone.current = doneOpenNow;
   useEffect(() => {
-    if (!doneOpenNow || typeof IntersectionObserver === 'undefined') return undefined;
+    if (!FOLDS_BY_ITSELF || !doneOpenNow || typeof IntersectionObserver === 'undefined') return undefined;
     const seen = new Set<string>();
     const look = new IntersectionObserver((entries) => {
       const out: string[] = [];
