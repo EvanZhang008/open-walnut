@@ -21,7 +21,7 @@ const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
-const { drawAnew } = await import('../../web/src/components/org/drawn-open')
+const { drawAnew, useDrawingOf } = await import('../../web/src/components/org/drawn-open')
 const { useStayHeld } = await import('../../web/src/components/org/ConversationStatus')
 const { useListClear } = await import('../../web/src/components/org/stay-clear-all')
 const { requestSwitches } = await import('../helpers/request-page')
@@ -170,9 +170,9 @@ it.each([
     return { ...t, status5: status5Of(t as never, NOW) } as never as { id: string }
   }
   const first = () => host.querySelector('[data-request="tm-0a1b2c3d4f31"]')!
-  let clear: import('../../web/src/components/org/stay-clear-all').ListClear | null = null, about = ''
+  let clear: import('../../web/src/components/org/stay-clear-all').ListClear | null = null, about = '', drawing = ''
   // What the card holds of its description, as OrgThreads.tsx asks it.
-  const Reads = ({ now }: { now: string }) => { clear = useListClear(); about = useStayHeld('th-0a1b2c3d4f0c', now); return null }
+  const Reads = ({ now }: { now: string }) => { clear = useListClear(); drawing = useDrawingOf('th-0a1b2c3d4f0c'); about = useStayHeld('th-0a1b2c3d4f0c', now); return null }
   under = createElement(Reads, { now: 'The barrel under the shed roof.' })
   await draw(barrel(false))
   server = barrel(true)
@@ -180,7 +180,7 @@ it.each([
   await draw(server)
   expect(first().hasAttribute('data-ack-stay-box'), first().outerHTML).toBe(true)
   if (away) {
-    drawAnew('th-0a1b2c3d4f0c')
+    drawAnew(drawing)
     await draw(server)
     expect(first().hasAttribute('data-folded'), first().outerHTML).toBe(true)
   }
