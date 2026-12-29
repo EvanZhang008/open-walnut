@@ -9345,6 +9345,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   shutdownWork('stopCompleteArchive', () => import('../core/human-inbox/complete-archive.js').then((m) => m.stopCompleteArchive()))
   shutdownWork('stopTriggerCompletionPause', () => import('../core/routines/trigger-completion-pause.js').then((m) => m.stopTriggerCompletionPause()))
   shutdownWork('stopLeadWaits', () => import('../core/org/lead-waits.js').then((m) => m.stopLeadWaits()))
+  shutdownWork('stopHoldTending', () => import('../core/private-tasks/hold-tending.js').then((m) => m.stopHoldTending()))
   bus.unsubscribe('task-workspaces') // core/workspaces/watch.ts
   try {
     const { stopBoardReminders } = await import('../core/boards/board-reminders.js')

@@ -439,14 +439,16 @@ describe('private tasks against a sync plugin', () => {
     it('a text still changing at the last try is released on the text judged; the new text is judged at its push', async () => {
       const { updateDescription } = await import('../../../src/core/task-manager.js');
       const next = ['second', 'third', 'about my zephyr plan'];
-      let taskId = '';
+      // The check may start before addTask has answered with the id.
+      let created!: (id: string) => void;
+      const taskId = new Promise<string>((r) => { created = r; });
       verdict = async (input) => {
         const change = next.shift();
-        if (change) await updateDescription(taskId, change);
+        if (change) await updateDescription(await taskId, change);
         return { private: /zephyr/.test(input.description ?? ''), reason: 'a private matter' };
       };
       const { task } = await addTask({ title: 'Prep notes', project: PROJECT, description: 'first', asyncPush: true });
-      taskId = task.id;
+      created(task.id);
       await settleSyncGates();
       await settleBackgroundPushes();
       await settleEditStops();

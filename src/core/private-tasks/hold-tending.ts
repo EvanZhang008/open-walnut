@@ -19,12 +19,16 @@
  */
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
+import { bus, EventNames } from '../event-bus.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { SyncHold, Task } from '../types.js';
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { ownHold, readsAsInherited } from './hold-owner.js';
 
 /** How often the rows are read when no event asked for it. */
 const EVERY_MS = 5 * 60_000;
+/** One pass asks a model per task: a freed parent with many subtasks takes a while. */
+const HUNG_MS = 2 * 3600_000;
 /** After a hold's or a task's place changed: one pass for a burst. */
 const SOON_MS = 2_000;
 const FIRST_RETRY_MS = 5 * 60_000;
@@ -109,6 +113,7 @@ export function tendHolds(now = Date.now()): Promise<number> {
         if (n && await freedMore(now)) again = true;
       } while (again && !homeWritesStopped());
     } catch (err) {
+      loopFailed('private-holds', err);
       log.task.warn('private tasks: holds not looked after', { error: err instanceof Error ? err.message : String(err) });
     }
     return total;
@@ -126,21 +131,34 @@ async function freedMore(now: number): Promise<boolean> {
 /** The task fields whose change can leave a subtask's hold without its reason. */
 const FREEING = ['source', 'sync_hold', 'project', 'parent_task_id'];
 
-let started = false;
+const SUBSCRIBER = 'private-task-holds';
+let timer: ReturnType<typeof setInterval> | null = null;
+let soon: ReturnType<typeof setTimeout> | null = null;
+let beat: WatchLoop | null = null;
 
 /** Look after the holds from now on, and once now (the primary, at boot). */
 export async function startHoldTending(): Promise<void> {
-  if (!started) {
-    started = true;
-    let soon: ReturnType<typeof setTimeout> | null = null;
-    const { bus, EventNames } = await import('../event-bus.js');
-    bus.subscribe('private-task-holds', (event) => {
+  if (!timer) {
+    beat = watchLoop('private-holds', EVERY_MS, { hungMs: HUNG_MS });
+    timer = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => tendHolds()); }, EVERY_MS);
+    timer.unref?.();
+    bus.subscribe(SUBSCRIBER, (event) => {
       const { task, fields } = (event.data ?? {}) as { task?: Task; fields?: string[] };
       if (!task || soon || !fields?.some((f) => FREEING.includes(f))) return;
       soon = setTimeout(() => { soon = null; if (homeWritesStopped()) return; void tendHolds(); }, SOON_MS);
       soon.unref?.();
     }, { global: true, interest: [EventNames.TASK_UPDATED] });
-    setInterval(() => { if (homeWritesStopped()) return; void tendHolds(); }, EVERY_MS).unref?.();
   }
   await tendHolds();
+}
+
+/** Server stop. */
+export function stopHoldTending(): void {
+  if (timer) clearInterval(timer);
+  if (soon) clearTimeout(soon);
+  timer = null;
+  soon = null;
+  beat?.stop();
+  beat = null;
+  bus.unsubscribe(SUBSCRIBER);
 }

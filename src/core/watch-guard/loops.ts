@@ -54,6 +54,7 @@ export const WATCH_LOOPS = {
   'health-errors': 'errors that keep happening are not counted',
   'topic-mail': 'people outside Walnut do not get a topic\'s messages by mail',
   'battery': 'the user is not told that this machine\'s battery runs out',
+  'private-holds': 'work tasks held back by mistake stay out of their project\'s service',
   'ssh-login-expiry': 'the user is not told that the SSH sign-in for remote hosts runs out',
 } as const;
 

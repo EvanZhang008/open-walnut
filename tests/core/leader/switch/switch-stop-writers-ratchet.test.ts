@@ -60,6 +60,7 @@ const STOPS: Record<string, [Kind, string]> = {
   stopCompleteArchive: ['short', 'writeJsonFile of the archive state'],
   stopTriggerCompletionPause: ['short', 'writeJsonFile of the pause state'],
   stopLeadWaits: ['short', 'a check in flight updates a task'],
+  stopHoldTending: ['short', 'a pass in flight sets a hold or lets a task out; it asks before each task'],
   'triageRunsHandle.stop': ['short', 'a handler in flight completes the task and appends the runs note'],
   'recordingReaperHandle.stop': ['short', 'removes old files under tmp/recordings'],
   'replaySweeperHandle.stop': ['short', 'a sweep in flight removes old browser replays'],
