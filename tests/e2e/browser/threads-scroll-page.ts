@@ -132,6 +132,9 @@ export async function openScrollPage(page: Page, request: APIRequestContext): Pr
     fs.writeFileSync(file, JSON.stringify({ version: 1, taskId: task, threads: made }))
     await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((x) => x.id === threadId(1)) ?? false, { timeout: 30_000 }).toBe(true)
     release = await holdServerFlags(request, walnutHome, SERVER_FLAGS)
+    // The first write of a file made by hand stores every thread anew (its numbers, its answers as replies), and the page draws every card for it.
+    // A file the server wrote is past that, so it is done here, not in the first press a spec measures (press-draws-the-list.test.ts counts that one).
+    await send(request, 'patch', `/api/v1/tasks/${task}/threads/${made.at(-1)!.id}`, { title: 'Water the last bed' })
     await trackSocket(page)
     await openHeavyHome(page, DAILY_FLAGS)
     await page.evaluate((id) => window.dispatchEvent(new CustomEvent('main:open-session', { detail: { sessionId: id } })), sid)
