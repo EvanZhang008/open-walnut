@@ -10,9 +10,8 @@
  *     the native installer's build                  → update-claude
  *     (Homebrew or a wrapper: never touched, the line says how to update)
  *   (these two only when a person asked, with the line's Install or Update: a coding
- *   agent is the user's choice, never installed by joining or connecting a host;
- *   2026-11-03, the user: "user can choose to install it, but we don't install for
- *   them automatically". Walnut's own parts below are set up by themselves.)
+ *   agent is the user's choice, never installed by joining or connecting a host.
+ *   Walnut's own parts below are set up by themselves.)
  *   no compiler and no dtach, host not a Mac, and
  *     no prebuilt dtach this server ships for it    → install-compiler (sudo -n)
  *   dtach missing, and a compiler or a prebuilt     → build-dtach

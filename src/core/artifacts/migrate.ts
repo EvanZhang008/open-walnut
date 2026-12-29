@@ -1,7 +1,6 @@
 /**
- * The move into Walnut's artifacts folder (paths.ts). Since 2026-11-20 the folder is the only place
- * (the user: "only use now location please, migrate all"): nothing writes the places before it, and
- * what is still found there is taken in and moved out.
+ * The move into Walnut's artifacts folder (paths.ts). Since 2026-11-20 the folder is the only place:
+ * nothing writes the places before it, and what is still found there is taken in and moved out.
  *
  * The places before: `agent-skills/<key>.json` (a scope's skills), `agent-memory/<key>/*.md` (a
  * memory folder), a task row's `agent_memory` (its MEMORY.md), and the folder's own first name,

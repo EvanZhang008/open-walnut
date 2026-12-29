@@ -1,8 +1,7 @@
 /**
  * The Browser replay: a picture of each step an agent takes in the person's browser, kept on this
- * machine so the task's Browser view can play the run back later (2026-11-14, the user: "can we
- * make sure the browser action screenshot or video is saved for 7 days (configurable), and can be
- * played back").
+ * machine so the task's Browser view can play the run back later. Pictures are kept for 7 days by
+ * default, and the number of days is configurable.
  *
  * How a step is recorded (one capture path, the live view's own: the extension's agent-replay.ts):
  *   1. an agent's acting step (click, type, open, navigate...) leaves the act route with a one-use

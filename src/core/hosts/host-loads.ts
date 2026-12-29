@@ -10,8 +10,8 @@
  * chosen. Each host carries a weight (config placement_weights: 100 prefer, 50 normal, 25 less
  * often, 0 never) that scales its room score.
  *
- * Slots per host (2026-11-05, the user: "per host can handle x amount ... make limit per host, and
- * auto able to assign based on each host"): each host runs as many sessions in a turn as its cores
+ * Slots per host (2026-11-05): the limit is set for each host, not one number for all, and work is
+ * assigned by it: each host runs as many sessions in a turn as its cores
  * and memory allow (hostSlots), counting the starts admitted there and not yet running.
  */
 import os from 'node:os';
@@ -50,7 +50,7 @@ function num(env: string | undefined, dflt: number): number {
 
 /**
  * Free disk under which a host takes no new work (GB), unless config `placement_min_disk_gb`
- * says otherwise. 2026-11-21, the user: "20gb is too aggressive, like 3gb is good": at 20 GB
+ * says otherwise. 3 GB, not 20 (decided 2026-11-21): at 20 GB
  * the Mac, which hovers between 15 and 30 GB while its tasks build, turned work away all day.
  */
 export const DEFAULT_PLACE_MIN_DISK_GB = 3;

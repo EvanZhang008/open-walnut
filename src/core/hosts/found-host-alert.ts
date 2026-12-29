@@ -1,8 +1,7 @@
 /**
  * A found host (~/.ssh/config, found-hosts.ts) that cannot be added or cannot connect is ONE entry
- * in the Notifications panel, never a block on Home. 2026-11-13, the user, of a Mac he once said
- * Connect to that read "Could not connect" on Home after every reload: "I don't want it keep
- * showing ... Just show it inside notification is fine".
+ * in the Notifications panel, never a block on Home. Until 2026-11-13 a Mac that was once told to
+ * Connect showed "Could not connect" on Home after every reload.
  *
  *   not Linux   its SSH probe named another system (not_linux). The first answer marks the host
  *               (found-host-marks.ts: off, never offered or dialled again) and raises the entry:

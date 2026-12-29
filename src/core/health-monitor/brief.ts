@@ -49,9 +49,9 @@ function evidence({ def, inst, reason, now, rows, hours, sample }: BriefInput): 
 }
 
 /**
- * What an agent looking into Walnut Health's errors may do alone, and what goes to the person
- * (2026-11-17, the user: "if no risk just fix, if there is an issue, then show as a potential
- * error notification").
+ * What an agent looking into Walnut Health's errors may do alone, and what goes to the person:
+ * a fix without risk is made right away, anything else is shown to the person as a possible
+ * problem.
  */
 function healthErrorsRules(): string[] {
   return [

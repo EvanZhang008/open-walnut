@@ -325,8 +325,8 @@ export interface CreateInput {
   /** Approving it needs Passwords unlocked in the answering window (an agent's ask for a locked note). */
   needsPasswords?: boolean
   /**
-   * Whether the ask stays open until the person answers (2026-11-29, the user: "这个 approval 老自己去
-   * expire ... 能不能他不要有 expiration 啊"): every ask of a task's or a session's (they are told the
+   * Whether the ask stays open until the person answers, rather than expiring on its own before
+   * they do: every ask of a task's or a session's (they are told the
    * answer, and a rerun picks the same ask up) has no clock of its own, only OPEN_MS as a keep limit;
    * it ends when the person answers, or its asker withdraws it (its task finished, its script was
    * stopped). `timeoutMs` is then how long the asker itself waits. `false`: its own clock. Every

@@ -1,9 +1,9 @@
 /**
  * The fleet view's memory of each host (Settings › Remote Hosts › Overview): the
  * last `host.vitals` answer and placement view each host gave, when Walnut last
- * read it, and why its last read failed. 2026-11-03, the user: the Overview sat on
- * "Reading each host..." for half a minute on every open; "just show cache and
- * fetch when user click". So the page opens on what Walnut read last
+ * read it, and why its last read failed. Until 2026-11-03 the Overview sat on
+ * "Reading each host..." for half a minute on every open, because it read the hosts
+ * each time. So the page opens on what Walnut read last
  * (fleet-refresh.ts builds the cards from this plus the live link state) and reads
  * the hosts again only when the person asks.
  *

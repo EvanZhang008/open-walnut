@@ -1,12 +1,12 @@
 /**
  * What the person reads to decide an approval: why it is asked, the task it is for and where that
- * task stands, and the asking session's last steps before it asked (2026-11-07, the user: "but how
- * do I know which session is this so that I can have some context?"). Walnut reads it once, when
+ * task stands, and the asking session's last steps before it asked, so the person can tell which
+ * session is asking and has some context. Walnut reads it once, when
  * the request is made, from the asking session's own transcript, so a script needs to do nothing.
  *
  * A request from outside any session (a terminal, cron) has none of this: each part it cannot know
- * stays absent, and the screen says so ("Session: unknown"), never a blank (2026-11-07, the user:
- * "if some is missing at least we know some info, it will still work, but will show xx is unknown").
+ * stays absent, and the screen says so ("Session: unknown"), never a blank: a request with parts
+ * missing still works and shows the parts that are known.
  */
 import { withoutCredentials } from '../credential-text.js'
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js'

@@ -1,9 +1,9 @@
 /**
  * Every sign-in the person must take with their own hands rings them. The tab is an agent's, in a
  * window behind theirs, so the ask on the task's Browser view alone reaches nobody who is not
- * looking at that task (2026-12-03, the user, after a task told him to press Touch ID: "I didn't
- * get any prompt to do touch id"; the same for a code to his phone or a QR scan, a step asked of
- * him with nothing in front of him).
+ * looking at that task (seen 2026-12-03: a task said to press Touch ID, and no prompt for it reached
+ * the person; the same for a code to their phone or a QR scan, a step asked of them with nothing in
+ * front of them).
  *
  * `askPerson` is the one way an ask is made: the tab's sign-in ask (sign-in-ask.ts: the Browser
  * view asks over the picture, with Take over) and one approval, the prompt the person gets
@@ -13,8 +13,8 @@
  * closed or went on). Two kinds ask: an agent's `request_sign_in` (routes/browser-v1.ts), and a
  * page's passkey request, which Walnut hears by itself (passkey-ask.ts).
  *
- * A page waits for the person only so long (sign-in-late.ts; 2026-12-05, "the handed-over page
- * expired with no reminder"). Once a passkey's held request ran out, its card is replaced by one
+ * A page waits for the person only so long (sign-in-late.ts; until 2026-12-05 a page handed to them
+ * could run out without a word). Once a passkey's held request ran out, its card is replaced by one
  * that says so (`lapse`, the one reminder); their yes on that card is "ready": the ask ends as
  * ready, the task is woken to do the step again, and the tab goes to them the moment the page asks
  * (`readyTakeOver`), with no second card. And an answer of theirs that no call of the agent's read

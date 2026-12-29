@@ -1,6 +1,5 @@
 /**
- * Where a task's first session runs, by load (2026-10-31, the user: "it is overloaded
- * why u keep put it in mac?", "they can load balance we should be able to"). The Mac
+ * Where a task's first session runs, by load. Seen 2026-10-31: the Mac
  * ran 14 task sessions at load 400 to 800 while clouddev sat idle, because every start
  * took its project's default host (or its lead's) whatever that host was doing.
  *

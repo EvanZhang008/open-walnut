@@ -1,6 +1,6 @@
 /**
- * `host_http`: a task's session makes one HTTP request FROM another host (the
- * user, 2026-10-31: "a web service ... we can call it directly"), so it reaches a
+ * `host_http`: a task's session makes one HTTP request FROM another host, so a
+ * web service there can be called directly. It reaches a
  * service only that machine can: a dev server on its localhost, a service on its
  * network. The request itself is the host's daemon's (src/providers/host-http-core.ts);
  * this file is the gate, the same as host_exec's (host-exec.ts): a task's session

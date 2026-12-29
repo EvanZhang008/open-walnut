@@ -1,6 +1,6 @@
 /**
- * The session that asked hears the answer (2026-11-07, the user: "I approved the approval request
- * but the source session didn't get notified, it should get notified"). A `walnut approve` still
+ * The session that asked hears the answer (until 2026-11-07 an approved request did not notify
+ * the session it came from). A `walnut approve` still
  * waiting, an approval_wait call and a browser step holding for its answer read the decision
  * themselves (the store marks `readAt` / `consumedAt`); a session that asked with the
  * approval_request op and ended its turn, or whose command was stopped meanwhile, has nothing

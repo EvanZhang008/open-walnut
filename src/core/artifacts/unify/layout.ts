@@ -1,8 +1,6 @@
 /**
- * One tree for the user's notes and Walnut's artifacts, by project (2026-11-20, the user: "can we
- * unified the note and the artifacts? ... I want all the artifact need for a project inlcude
- * drawaing wthat ever, is stored here"; the names his lead picked when he asked for advice, and he
- * agreed: "ok, sounds good."):
+ * One tree for the user's notes and Walnut's artifacts, by project (decided 2026-11-20), so that
+ * everything a project needs, drawings included, is stored in one place:
  *
  *   artifacts/projects/<project>/notes/      his notes of that project
  *   artifacts/projects/<project>/skills/     the skills of its tasks

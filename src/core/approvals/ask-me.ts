@@ -1,8 +1,7 @@
 /**
- * Whether Walnut's own asks wait for the person's yes (2026-11-12, the user: "can we make this
- * optional, and I want it to be off by default don't need my approval for anything"; later the
- * same day, of what it covers: browser steps never ask, and an approval the person put in place
- * on purpose always does).
+ * Whether Walnut's own asks wait for the person's yes. A setting since 2026-11-12, off unless the
+ * person turns it on. Browser steps never ask, and an approval the person put in place on purpose
+ * always does.
  *
  * `config.approvals.ask_me` absent or false (the default): none of Walnut's own asks waits. A
  * post, a mail, a browser step that buys, sends or deletes, a hand-off outside a router's area,
@@ -143,8 +142,8 @@ export function _resetAskMeLatchForTesting(): void {
 }
 
 /**
- * The steps that still wait for the person's yes with approvals off: this list and nothing else
- * (2026-11-17, the user: "Only as me for payment, that is it."). A new one fails
+ * The steps that still wait for the person's yes with approvals off: this list and nothing else.
+ * Since 2026-11-17 it holds only payments. A new one fails
  * tests/core/approvals/ask-me-gates-guard.test.ts until it is named here. A payment asks while the
  * person turned on the experiment `payments_always_ask` (Settings, Experimental).
  */

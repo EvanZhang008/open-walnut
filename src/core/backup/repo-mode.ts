@@ -1,9 +1,9 @@
 /**
  * Encrypted or not: the one switch of a backup (Settings, Backup, "Encrypt backups").
  *
- * 2026-11-19, the user: "We know, encryption. It is optional. We default, just don't
- * add encryption." Off is the default: no recovery key to keep, backups start as soon
- * as the service is connected. On: the recovery key flow (recovery-key.ts).
+ * Encryption is optional. Off is the default (since 2026-11-19): no recovery key to
+ * keep, backups start as soon as the service is connected. On: the recovery key flow
+ * (recovery-key.ts).
  *
  * Both kinds live side by side at one destination and never touch each other:
  *   <root>/walnut-backup.json, packs/, ...         encrypted (every repository before 2026-11-19)

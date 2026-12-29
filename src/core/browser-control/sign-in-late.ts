@@ -24,8 +24,8 @@
  * with no Done after TAKEN_IDLE_MS they get one card, once per ask, asking whether they finished
  * there: its Approve is their Done (`stillWords`, sign-in-ring.ts `remind`); the agent is told they
  * may be away (`stillNote`), and the ask is kept for days, so their Done, whenever it comes, still
- * reaches the task. (2026-12-13, real use: they had finished and not pressed Done, twice; the first
- * card's Approve only brought the tab up again, and a second card followed: "why u keep asking".)
+ * reaches the task. (Seen 2026-12-13 in real use: they had finished and not pressed Done, twice; the
+ * first card's Approve only brought the tab up again, and a needless second card followed.)
  */
 import { log } from '../../logging/index.js'
 import type { ApprovalRequester } from '../approvals/types.js'

@@ -1,9 +1,9 @@
 /**
- * An ask whose answer lives outside Walnut is read there again before it is asked or kept
- * (2026-11-20, the user: "Alreqady did, can y fucking remove the rehad, after u saw my reply").
- * A Slack monitor task asked him for two hours which time to move a meeting to, though he had
- * answered in the same DM at once: its trigger delivered only other people's messages, and the
- * task never read the DM again before rewording its ask.
+ * An ask whose answer lives outside Walnut is read there again before it is asked or kept, so one
+ * the user has already answered there is taken down. On 2026-11-20 a Slack monitor task asked the
+ * user for two hours which time to move a meeting to, though the user had answered in the same DM
+ * at once: its trigger delivered only other people's messages, and the task never read the DM again
+ * before rewording its ask.
  *
  * The rule itself is in the charter every task and lead gets (tell-and-ask-rule.ts). This is the line for
  * its one re-check, of an ask still open: the task's status, a Board choice or a letter

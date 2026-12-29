@@ -1,7 +1,7 @@
 /**
  * Found hosts: a Host block of the person's ~/.ssh/config that Walnut lists on
- * Remote Hosts and never dials until the person says yes (2026-11-02, the user:
- * "we shouldn't do auto connection ... default we discover only"). Before this,
+ * Remote Hosts and never dials until the person says yes. Discovery alone must
+ * not open a connection. Until 2026-11-02,
  * every found host was merged as on, and anything that walks the enabled hosts
  * (a path clicked in agent text, the tunnel's Auto placement, the terminal
  * sweep) dialled machines the person never set up.

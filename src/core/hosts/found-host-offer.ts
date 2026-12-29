@@ -3,9 +3,9 @@
  * that the server's lists and the browser's read alike (web alias `@open-walnut/found-host-offer`),
  * so no surface offers a host the others leave out.
  *
- * A found host is not offered once its SSH probe said it is not Linux. 2026-11-13: a Mac found in
- * ~/.ssh/config, said Connect to once, showed "Could not connect" on Home after every reload ("I
- * don't want it keep showing"). `hosts.<alias>.not_offered` keeps it:
+ * A found host is not offered once its SSH probe said it is not Linux. Until 2026-11-13 a Mac found
+ * in ~/.ssh/config, said Connect to once, showed "Could not connect" on Home after every reload.
+ * `hosts.<alias>.not_offered` keeps it:
  *   reason: not_linux   what `uname -s` named (`os`), on the SSH target it was learned on
  *                       (`target`: hostname, user, port). The row is also turned off
  *                       (`enabled: false`): nothing dials it again, and an older Walnut, which

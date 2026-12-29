@@ -1,8 +1,8 @@
 /**
  * Walnut opens the person's browser itself when its extension stopped reaching Walnut with agents
  * still on (the browser was quit, or its profile has no window left, which stops the profile's
- * extensions). 2026-11-21, the user, after an agent stopped and asked him to open Chrome:
- * "怎么就连接不到那个 Chrome 了？... 别他妈老问我". Opening a browser needs no hand of his.
+ * extensions). Until 2026-11-21 an agent stopped there and asked the person to open Chrome, though
+ * opening a browser needs no hand of theirs.
  *
  *   - Only a Chrome-family browser on this machine (its polls came from here, browser-v1.ts
  *     noteLocalBrowser), on a Mac, with the experiment `browser_opens_itself` on, from this

@@ -1,8 +1,8 @@
 /**
  * The user's grants for `host_exec` (host-exec.ts): may this task run commands
  * on that host? One grant covers one task on one host, any folder, until the
- * user revokes it (the user, 2026-10-31: "task + host, no time limit, any
- * folder"; he first picked 2 hours and one folder, then found both too tight).
+ * user revokes it. It has no time limit and is not tied to a folder: a grant of
+ * 2 hours and one folder proved too tight.
  *
  * A task without a grant gets ONE letter per host asking the user (Allow /
  * Deny), never one per command; while it waits every call is refused with
@@ -13,8 +13,8 @@
  * an answer a task records in the user's place counts as none.
  *
  * A task on a host the user registered (this Mac, a host in Settings > Remote
- * Hosts) asks no one (the user, 2026-11-01: "why must you ask me, can't it just use it,
- * stop asking me"): its first call makes the grant (`via: 'own-host'`), logged and
+ * Hosts) asks no one, because registering the host is enough for its tasks to use it
+ * without a letter: its first call makes the grant (`via: 'own-host'`), logged and
  * counted like any other, and a grant the user revokes stays revoked, so that task asks
  * by letter from then on. Each host also has a hard stop (the closed hosts, in their own file
  * beside this one so an older Walnut's writes never drop them): while it is on,

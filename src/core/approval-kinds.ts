@@ -7,10 +7,11 @@
  * approvals off the prompt said an outward message was no longer the user's decision, while
  * answers_ask still refused every outward ask with user_words and left it on his Needs you).
  *
- * 2026-11-17, the user, after a VP signed him up for a colleague's office hour and replied "I am
- * signing up" in his name with the switch off: "you need my approval for everything that is
- * irreversible or involves other people, and tell me when you decide for me". The switch now settles
- * no kind: it changes what Walnut stops, never whose decision a step is (USERS_OWN_YES_RULE).
+ * On 2026-11-17, with the switch off, a VP signed the user up for a colleague's office hour and
+ * replied "I am signing up" in the user's name. A step that cannot be undone or that affects other
+ * people needs the user's yes, and a decision made in the user's place is reported to them. The
+ * switch now settles no kind: it changes what Walnut stops, never whose decision a step is
+ * (USERS_OWN_YES_RULE).
  */
 
 /** Ask kinds only the user may approve: an answer in their place quotes their words (user_words). */

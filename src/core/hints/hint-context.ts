@@ -1,9 +1,8 @@
 /**
  * What a client tells the model about the thing a person asks about (a web page in the browser
  * side panel, a mail, the tab they let an ask act in), kept here for the `object-context` message
- * hint. 2026-11-04, the user: "the instruction to walnut should be ... some automatic thing", not
- * his words. The web composed it into the person's message before, so it read as his and
- * `sentBy: "person"` carried it.
+ * hint. Walnut adds this text by itself, apart from the person's own words. The web composed it
+ * into the person's message before, so it read as the person's and `sentBy: "person"` carried it.
  *
  * The client stores the text (POST /api/v1/hints/context) and asks for the hint by its id on the
  * send that should carry it (`hints: { "object-context": "<id>" }`), and the registry renders it

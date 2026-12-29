@@ -1,7 +1,7 @@
 /**
  * `host_mcp_*`: a task's session calls an MCP server configured on ANOTHER host
- * (the user, 2026-10-31: route the work "to the host that has it"; "it can call
- * this MCP across places"), through the link (link.ts). The server's config, its
+ * through the link (link.ts), so work that needs the server can use it from
+ * wherever the task runs. The server's config, its
  * sign-in and its env values stay on that host; the run itself is the host's
  * daemon's (src/providers/host-mcp-core.ts). This file is the gate, the same one
  * as host_exec's (host-exec.ts):

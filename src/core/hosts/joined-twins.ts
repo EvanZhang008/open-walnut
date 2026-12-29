@@ -127,8 +127,8 @@ export function pickableHosts<T extends { enabled?: unknown }>(hosts: Record<str
 
 /**
  * The found hosts still waiting for the person's yes (found-hosts.ts `foundHostWaits`), each
- * machine once: what a picker offers to add next to its live hosts (2026-11-11, the user: a
- * host found but not connected "should always show in the new task panel"). They are off, so
+ * machine once: what a picker offers to add next to its live hosts, so that the new task
+ * panel lists a found host even before it is connected. They are off, so
  * pickableHosts leaves them out and nothing dials them; the picker only offers Connect.
  */
 export function foundPickableHosts<T extends { enabled?: unknown; discovered?: unknown; connect?: unknown }>(

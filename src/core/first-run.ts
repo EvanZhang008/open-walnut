@@ -1,6 +1,6 @@
 /**
- * First-run setup: a few questions a fresh install asks once (2026-11-05, the user:
- * "we ask some q, so far only the remotes host which one to add").
+ * First-run setup: a few questions a fresh install asks once. The only one so
+ * far is which remote hosts to add.
  *
  * The rule is in the config itself, so it holds for every install kind (npm, the
  * install script, the Mac app): the config.yaml a fresh install creates gets

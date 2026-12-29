@@ -2,10 +2,9 @@
  * The user's "Changed since you last looked" baseline of a Board's kanban
  * (spec 8.4): kept on the server beside the board (`kanban_seen`), so every
  * window and device counts the same changes. An agent may mark cards seen too,
- * as the user would (2026-10-27, the user: "all human action can be done by
- * agent also"), but its baseline is its own (`kanban_seen_agent`, with `by`):
- * only the user moves `kanban_seen`, so their "Changed" count stays until they
- * look.
+ * as the user would (since 2026-10-27 an agent may take every action the user
+ * can), but its baseline is its own (`kanban_seen_agent`, with `by`): only the
+ * user moves `kanban_seen`, so their "Changed" count stays until they look.
  *
  * A write names cards (a list, or 'all'), may carry the snapshot the browser
  * showed for some of them (those entries win: they are what the user saw), and

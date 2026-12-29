@@ -1,6 +1,6 @@
 /**
- * Whether an approval really comes from the session it names (2026-11-07, the user: "it just
- * starts from a script, so how does it know which session it is?"). A command a session runs
+ * Whether an approval really comes from the session it names, even when a script makes the
+ * request. A command a session runs
  * inherits WALNUT_SESSION_ID, so a Python or shell script it starts carries it; but a session id
  * is a name, and any process of this account could send one. So Walnut checks the process on the
  * other end of the request itself: the one holding the connection must descend from that session's

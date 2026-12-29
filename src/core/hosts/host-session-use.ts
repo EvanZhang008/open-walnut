@@ -1,7 +1,7 @@
 /**
- * Which remote hosts Walnut's work leans on for sessions (2026-11-05, the user: "fix all the
- * errors in errors fix the root cause"; the first card in System attention was a fleet Mac
- * with no Claude Code, though no session ran there or was meant to). A host is used for
+ * Which remote hosts Walnut's work leans on for sessions. Seen 2026-11-05: the first card in
+ * System attention was a fleet Mac with no Claude Code, though no session ran there or was
+ * meant to, so the card reported a problem that stopped nothing. A host is used for
  * sessions when a project starts its sessions there (its `default_host`), an open task last
  * started there, or a session process is open there. A Claude Code problem on a host none of
  * that points at stops nothing: placement never picks such a host on its own

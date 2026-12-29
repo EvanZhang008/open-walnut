@@ -1,8 +1,8 @@
 /**
  * Whether this Mac's screen is shared or recorded right now, for the browser on this machine:
  * while it is, the extension keeps Walnut's agent window minimized, so an agent's pages never show
- * in a share (2026-11-17, the user: "sometimes I'm screen sharing and it suddenly grabs me and
- * does something very sensitive ... my screen share is usually by application"). Sharing Chrome
+ * in a share (2026-11-17: during a screen share an agent's window could come up and show sensitive
+ * content; shares are often of one application, not the whole screen). Sharing Chrome
  * as an application shares every Chrome window that is on screen, the agent window behind theirs
  * included; a minimized window is not drawn, so it is in no share.
  *

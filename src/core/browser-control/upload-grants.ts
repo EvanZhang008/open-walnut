@@ -5,8 +5,8 @@
  * no bytes crossing to the session's machine (2026-11-16: a 652 MB screen recording on the Mac, a
  * session on a cloud box).
  *
- * The Approvals switch decides, as for every other step (2026-11-17, the user: "don't ask me ...
- * Only as me for payment, that is it."): off (the default), the upload goes ahead and is recorded
+ * The Approvals switch decides, as for every other step (since 2026-11-17): off (the default), only
+ * a payment needs the person's yes, so the upload goes ahead and is recorded
  * where the person reads what went ahead unasked (`grantUnasked`; routes/browser-v1.ts). On, Walnut
  * asks the person (an approval on their Mac and phone, naming the task, the files and the site), and
  * their yes lets that task send those files into that site for a day. A no holds for an hour: the

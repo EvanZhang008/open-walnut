@@ -279,8 +279,8 @@ export interface FleetInputs {
 }
 
 /**
- * The host's own count from its last reading, fresh or not, with when it was read (2026-11-04,
- * the user: "cache should cache for long tie until the real data come"); Walnut's records only
+ * The host's own count from its last reading, fresh or not, with when it was read: a cached
+ * count stays shown until a new reading replaces it. Walnut's records only
  * for a host never read; never a number with no source.
  */
 function fleetSessions(i: FleetInputs): FleetHost['sessions'] {

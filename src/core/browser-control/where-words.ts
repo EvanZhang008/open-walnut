@@ -1,8 +1,8 @@
 /**
  * Where an agent is in the person's browser, in the words every answer carries (2026-11-07: a
- * session drove the person's browser in a window he never saw and signed in to his bank again in
- * a new tab, while he was signed in in his own front tab; he asked "why this session keeps using
- * my browser but I didn't see it"). Pure: the server's act route, the `browser` op's outcome and
+ * session drove the person's browser in a window they never saw and signed in to their bank again
+ * in a new tab, while they were signed in in their own front tab, and nothing told them where the
+ * session was working). Pure: the server's act route, the `browser` op's outcome and
  * `walnut browser` all read these.
  *
  *   - which window and tab: Walnut's agent window (behind theirs, not minimized) or the person's

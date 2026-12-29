@@ -1,6 +1,6 @@
 /**
- * The gateway Claude Code talks to, as a pi provider (2026-11-04, the user: every Walnut engine
- * reaches models through the configured gateway when one is configured).
+ * The gateway Claude Code talks to, as a pi provider: when a gateway is configured, every Walnut
+ * engine must send its model requests through it.
  *
  * When Claude Code names a base URL (ANTHROPIC_BEDROCK_BASE_URL on Bedrock, ANTHROPIC_BASE_URL
  * otherwise), "Import from Claude Code" adds ONE provider to pi's models.json, named

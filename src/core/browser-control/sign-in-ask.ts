@@ -1,7 +1,7 @@
 /**
  * `browser request_sign_in`: an agent that meets a sign-in page (or a page that refuses it, such as
  * Google's "This browser or app may not be secure") asks the person to sign in themselves, in place
- * (2026-11-08, the user, on another agent's browser: "let our browser task learn from this"). The
+ * (since 2026-11-08). The
  * task's Browser view shows the ask on its card with Take over, and one approval rings them
  * wherever Walnut is open (sign-in-ring.ts, the one place an ask is made); the person takes the tab, signs in
  * with their own hands, and presses Done (Hand back), and the agent's waiting call answers `done`.
@@ -54,7 +54,7 @@ export interface SignInAsk {
   takenAt?: number
   /** When they were reminded that the tab still waits for them (sign-in-late.ts); gone once the tab goes to them anew or the card is gone. */
   still?: number
-  /** They were reminded for this ask: once, however often the tab goes to them again (2026-12-13: a second card for one sign-in read as "why u keep asking"). */
+  /** They were reminded for this ask: once, however often the tab goes to them again (2026-12-13: a second card for one sign-in came across as needless repeat asking). */
   reminded?: true
   /** They said they are finished (their yes on the reminder) and the browser did not take the tab back yet: handed back as soon as it answers (sign-in-ring.ts doneDue). */
   doneSaid?: number

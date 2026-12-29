@@ -190,8 +190,8 @@ export function buildDiffText(file: FileForSummary): string {
 /**
  * The side question sent to the session's own CLI. The session has the full
  * edit history in context — the diff below is only a reminder/anchor. EXTREMELY
- * short output by design (user feedback: "几个词几句话 + 一个 simple diagram
- * 就够了") — the reader glances mid-review, not reads. Exported for tests.
+ * short output by design (a short caption plus at most one tiny diagram): the
+ * reader glances mid-review, not reads. Exported for tests.
  */
 export function buildDiffSummaryQuestion(file: FileForSummary, lang: string): string {
   const langName = uiLanguageName(lang);

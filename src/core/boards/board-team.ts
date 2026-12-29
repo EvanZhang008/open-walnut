@@ -1,9 +1,9 @@
 /**
  * Who writes a task's Board, and which board a team shares.
  *
- * Anyone may write any board (2026-10-27, the user: "all human action can be done
- * by agent also"): the user (no caller sid: the web UI, the phone), a session's
- * task (`task:<id>`), and an agent Walnut cannot place ('agent': a session with no
+ * Anyone may write any board (since 2026-10-27 an agent may take every action the
+ * user can): the user (no caller sid: the web UI, the phone), a session's task
+ * (`task:<id>`), and an agent Walnut cannot place ('agent': a session with no
  * task, an env-less `walnut`). The writer is recorded, never refused; the Board
  * shows who wrote what, and the user can change it back.
  *

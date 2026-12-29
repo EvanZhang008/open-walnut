@@ -1,19 +1,19 @@
 /**
- * Passing on the user's request: his words, checked context, and no steering (2026-11-21, the user,
- * by voice, to the Walnut VP, which had added its own approach and checklist to his words and so led
- * a task off course): "pass my original words on to the task as far as you can, because that task
- * will understand more; only at the end can you discuss ... you can add some context, but you cannot
- * influence its decision ... this should be something for all of Walnut's VPs: update Walnut itself".
+ * Passing on the user's request: their exact words, checked context, and no steering. On 2026-11-21
+ * the Walnut VP added its own approach and checklist to a request and so led a task off course. The
+ * task holds more context, so it gets the request verbatim and decides; added context must not
+ * influence that decision, and discussion comes at the end. This holds for every VP in Walnut, so it
+ * is built into Walnut itself.
  *
  * Every reader, one rule: the charter bullet every task, lead and Main gets (team-charter.ts), the
  * live op help of every send (MESSAGE_TEXT_HINT, and the instruction of task_create and task_start),
  * the `hand-on` hint that rides Main's and a lead's messages (org/core-instructions.ts), and the
  * walnut-session-messaging skill. tests/core/delegate-words-ratchet.test.ts keeps every reader.
  *
- * 2026-11-22, the user: "if my original words are already enough, there is no need for you to twist my meaning": a
- * VP put "my reading" beside his "can be put in more under +" and dropped the More, so a camera button landed on the
- * wrong level. Clear words get no reading; words with several readings get them named, none picked. And (the same
- * day): "you only ever give the context; the actual instruction, pass on my original words": they are the whole instruction.
+ * On 2026-11-22 a VP put its own reading beside a request that was already clear and dropped the More
+ * menu under + that the request named, so a camera button landed on the wrong level. Clear words get no
+ * reading; words with several readings get them named, none picked. The sender adds only context: the
+ * user's original words are the whole instruction.
  */
 
 /** The charter bullet. */

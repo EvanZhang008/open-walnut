@@ -423,8 +423,7 @@ function offHostStatus(hostKey: string, def: HostDef, now: number, label: string
  * Every kind of host this Mac reaches opens a terminal: over SSH where it has an SSH
  * route, else as a terminal stream on the host's daemon link ('pty-stream-v1',
  * web/terminal/link-route.ts). A connection is an abstraction; a terminal never depends
- * on which one (the user, 2026-11-18: "it should always have ... no matter what
- * connection"). One row per transport: a new one fails to compile until it is given its
+ * on which one. One row per transport: a new one fails to compile until it is given its
  * terminal, and the class guard (tests/web/terminal/terminal-every-host-kind.test.ts)
  * reads every transport from the source and fails for one missing here.
  */

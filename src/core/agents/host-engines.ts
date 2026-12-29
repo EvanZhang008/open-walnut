@@ -1,6 +1,6 @@
 /**
- * Which engines a host can run, asked of that host (2026-10-30, the user: "if no
- * engine should grey"). This machine answers from its own probe (engine-probe.ts);
+ * Which engines a host can run, asked of that host.
+ * This machine answers from its own probe (engine-probe.ts);
  * another host's daemon looks for each engine's CLI on its own PATH
  * (providers/acp-host-artifacts.ts, `acpHostEngines`). The engine picker greys out
  * what the task's host cannot run, and an engine switch refuses it.

@@ -1,7 +1,7 @@
 /**
  * What each host can do, so a task on any host can find the one that has what
- * it needs (the user, 2026-10-31: "each node has different capability ... if it
- * needs iOS testing it can use our Mac's capability"). Pure: built from what the
+ * it needs (a task that needs iOS testing, for example, can run it on a Mac
+ * from any other host). Pure: built from what the
  * fleet card already holds (the host's probed facts, its uptime ledger, its
  * profile) plus the tags the user declared for it in config
  * (`hosts.<key>.capabilities`, `local_capabilities` for this machine). fleet-model.ts attaches it to every card, so

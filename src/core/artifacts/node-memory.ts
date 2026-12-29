@@ -1,6 +1,6 @@
 /**
  * A node's MEMORY.md (sessions/agent-memory.ts) as a file: `artifacts/nodes/<taskId>/MEMORY.md`, its
- * only place since 2026-11-20 (the user: "only use now location please, migrate all"). Before, it
+ * only place since 2026-11-20. Before, it
  * lived on the task row (`agent_memory`). A row may still carry one (an older release wrote it after
  * a roll back, a sync brought one): every read and write of that memory takes it in first, merged
  * with the file so neither loses a line, and clears it from the row (migrate.ts takeLegacyMemory).

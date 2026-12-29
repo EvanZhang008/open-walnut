@@ -1,6 +1,6 @@
 /**
  * The last conversation view the history route served for a REMOTE session, kept so the next open
- * paints at once (2026-11-08, the user: "open asap, if need load more load later").
+ * paints at once, before any older history is loaded.
  *
  * A remote session's first paint (the history route's `source=streams` phase) has no local
  * transcript to read, so it served only the disk cache (history-disk-cache.ts). That cache holds

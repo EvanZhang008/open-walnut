@@ -1,7 +1,7 @@
 /**
- * A remote host that stays down is looked into, not shown (2026-11-17, the user: a Mac that
- * was not connected kept asking him to run `walnut net status`; "if there are issues, start a
- * session to investigate it"). Every minute each configured host whose problem is Walnut's to
+ * A remote host that stays down gets a fix task that investigates it, not a repeated request to
+ * the person (until 2026-11-17 a Mac that was not connected kept asking for `walnut net status`
+ * to be run by hand). Every minute each configured host whose problem is Walnut's to
  * clear (audience.ts hostProblemNeedsYou: not a login of the person's) and that is not connected
  * reports 1 on the gauge `host.down{host=<alias>}`, else 0. The health monitor's built-in alarm
  * `host.down` reads it: after 30 minutes it dials the host again (auto-fix `host-reconnect`),

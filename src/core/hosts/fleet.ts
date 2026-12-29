@@ -260,7 +260,7 @@ function refreshSpend(): Promise<void> {
     recordFleetSpend({ at: spendCache.at, from, byHost: Object.fromEntries(byHost) })
   })().catch((err) => {
     // Tried again only after the TTL, so a failing report never costs every read its wait; the
-    // last spend it read stays shown until a report succeeds (2026-11-04: "cache ... until the real data come").
+    // last spend it read stays shown until a report succeeds.
     spendCache = { at: Date.now(), byHost: spendCache?.byHost ?? null, from: spendCache?.from ?? '' }
     log.web.warn('fleet: spend by host failed', { error: String(err) })
   })

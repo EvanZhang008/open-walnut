@@ -1,8 +1,8 @@
 /**
  * The session prompt's host line: which machines this Walnut can run work on
  * and what each can do (capabilities.ts), so a task on any host knows the Mac
- * has Xcode and the user's browser before it guesses (the user, 2026-10-31:
- * "it can see there is a Mac, and use the Mac for the iOS part").
+ * has Xcode and the user's browser before it guesses, and can send the iOS
+ * part of its work to the Mac.
  *
  * State, not a rule: session-context.ts puts it beside the task directory and
  * leaves it out of the default instructions, so a change never reaches a

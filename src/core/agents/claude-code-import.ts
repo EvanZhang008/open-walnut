@@ -1,6 +1,6 @@
 /**
- * "Import from Claude Code" for the pi engine (2026-11-01, the user: "I have skills etc,
- * how does it know it? also the mcp etc? import setting from claude code").
+ * "Import from Claude Code" for the pi engine: makes the skills, MCP servers and other
+ * settings a person already has in Claude Code available to pi.
  *
  * One click, per host: Walnut installs the walnut-claude-code pi extension
  * (src/data/pi/walnut-claude-code.ts) into that host's pi folder and points pi's own

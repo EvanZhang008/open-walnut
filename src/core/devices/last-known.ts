@@ -1,9 +1,9 @@
 /**
  * The last good cloud device list and Tailscale summary GET /api/devices
- * answered (the user, 2026-11-04: "cache should cache for long time until the
- * real data come"). A companion that is slow or down, or a Tailscale probe
- * still cold after a restart, answers with these, marked with when they were
- * read, instead of an empty list or nothing.
+ * answered, kept with no short expiry and used until a fresh read succeeds. A
+ * companion that is slow or down, or a Tailscale probe still cold after a
+ * restart, answers with these, marked with when they were read, instead of an
+ * empty list or nothing.
  *
  * Kept in memory and at WALNUT_HOME/cache/devices-last-known.json (git sync
  * ignores cache/), so a restart keeps them too. Reads are async and happen once;

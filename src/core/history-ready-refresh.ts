@@ -36,8 +36,8 @@ export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * A remote host's sessions are kept current for as long as the store keeps a view (its age limit):
  * a remote first paint without one asks the host over its link, while a Mac-local one reads its own
- * file's tail in milliseconds (2026-11-17, the user: a chat on any host opens at once, its last
- * page first). The pass fetches only views that are missing or changed, and a missing one only
+ * file's tail in milliseconds. A chat must paint its last page first and without a wait, whichever
+ * host it is on. The pass fetches only views that are missing or changed, and a missing one only
  * when the store keeps it (reconnectPass): the window can hold more sessions than the store views.
  */
 export const REMOTE_WINDOW_MS = VIEW_MAX_AGE_MS;

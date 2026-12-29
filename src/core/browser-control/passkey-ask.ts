@@ -3,7 +3,7 @@
  * phone). Only the person can give one, and the browser puts its prompt on the tab that asked: in
  * a tab behind their window nothing showed in front of them (a new passkey is refused at once, a
  * sign-in's dialog is unopened or behind their window), while the task told them to press Touch ID
- * (2026-12-03, the user: "I didn't get any prompt to do touch id").
+ * (seen 2026-12-03).
  *
  * The extension holds such a request and tells Walnut (packages/browser-extension/src/
  * agent-passkey-page.ts, POST /browser/passkey). Here that becomes, with no step of the agent's:

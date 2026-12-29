@@ -9,7 +9,7 @@
  * agy's sign-in file, runs agy only as a whole session engine, and signs each host in for its own
  * person). A violation "may result in suspension of your Antigravity access" with "no impact on
  * your broader Google account". The switch
- * is on by default (2026-11-29, the maintainer: wrapping an agent CLI is a common pattern), and a
+ * is on by default (decided 2026-11-29, since running an agent CLI inside another UI is widely done), and a
  * person who turns it off gets a Walnut where no path starts `agy acp` (a session start or resume,
  * an engine switch, a model list, a sign-in, its status check or a sign-out).
  *

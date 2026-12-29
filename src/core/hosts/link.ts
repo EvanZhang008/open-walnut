@@ -1,8 +1,7 @@
 /**
  * The link to a host: the one way a feature reaches another machine's daemon
- * (the user, 2026-10-31: "each connection is an abstraction ... SSH direct, or
- * through a middleman like the companion that the host dials itself, it does
- * not matter, as long as they connect").
+ * whatever route joins the two: direct SSH, or a relay that the host itself
+ * dials out to.
  *
  * A feature asks `link(host)` by name and gets the pooled daemon connection;
  * it never builds an SSH target, spawns `ssh`, or knows which way the bytes go.

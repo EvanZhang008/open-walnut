@@ -1,6 +1,6 @@
 /**
- * The summary on top of an approval (2026-11-14, the user: "Broi..... I need the summary AI write",
- * after "I just need to know which task and which path right.. this si confuing"): one or two plain
+ * The summary on top of an approval, there because the task and path alone were hard to
+ * make out from the request (2026-11-14): one or two plain
  * sentences saying what the step does and why, read before the Task and Repo lines.
  *
  * An asker that says why (`walnut approve --why`, approval_request `why`) wrote its own: the dialog

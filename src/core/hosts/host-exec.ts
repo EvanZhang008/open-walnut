@@ -1,7 +1,7 @@
 /**
  * `host_exec`: a task's session runs one command on ANOTHER host Walnut knows,
- * through the link (link.ts), and gets its exit code and output back (the user,
- * 2026-10-31: "use another host's capability ... a terminal"). The way across
+ * through the link (link.ts), and gets its exit code and output back, so a task
+ * can use what only that host has. The way across
  * is the link's business; the run itself is the host's daemon's
  * (src/providers/host-exec-core.ts). This file is the gate, all server-side:
  *

@@ -1,7 +1,7 @@
 /**
- * The Overview's two halves (2026-11-03, the user, on Settings › Remote Hosts ›
- * Overview sitting on "Reading each host..." for half a minute: "just show cache
- * and fetch when user click"):
+ * The Overview's two halves. Until 2026-11-03 Settings › Remote Hosts › Overview
+ * sat on "Reading each host..." for half a minute, so it shows the cache at once
+ * and reads the hosts only when the user clicks:
  *
  *   cachedFleet()        every card at once: what this server holds itself (the
  *                        link, the profile, the host's Walnut server, all live) plus

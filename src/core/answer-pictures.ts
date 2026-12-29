@@ -1,7 +1,7 @@
 /**
  * Pictures the person sends with words that go to a session outside the chat: a letter answer or
- * reply, a Board thread message or choice answer (2026-11-03, the user: every box he types to an AI
- * in "should be able to copy pictures"). They come as the chat's pictures do: `imageRefs`
+ * reply, a Board thread message or choice answer. Every box where the person types to an AI must
+ * accept pictures. They come as the chat's pictures do: `imageRefs`
  * (the web uploads first through POST /api/images/upload, so no bytes ride a socket) or inline
  * `images` (the phone posts base64, as it does to a session). They are saved where every session
  * picture lives (IMAGES_DIR), the stored turn keeps their file names (`ThreadEntry.images`, `BoardMessage.images`, read back
