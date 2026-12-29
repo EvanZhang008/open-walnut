@@ -9,6 +9,7 @@
  *  5. Enter of the bar's walk, on a card with something to read, presses a key that reads all of it.
  *  6. "No reply yet" is said where the record says an answer is owed, on this card and on today's.
  *  7. After his Clear all nothing he is done with stands open, however it came to: the card is as a page just opened draws it.
+ *  8. One message is drawn once and counted once, by its name, on both looks: the card's own last word is the answer it says.
  *
  * Real React on a DOM, no store: the thread as stored and as served. Invented garden data. A new shape goes into SHAPES.
  */
@@ -116,6 +117,9 @@ const raised = (copy: Raw = {}): Raw => { const own = post(); return { ...own, r
 const EARLIER = '**Earlier on this card:**' // as the store writes it (core/org/thread-reply-view.ts EARLIER_LABEL)
 /** `n` paragraphs of about a hundred characters, found by `name`. */
 const PARA = (name: string, n: number) => Array.from({ length: n }, (_, i) => `The ${name} part, ${i + 1}: the boards were sawn and stacked under the roof so that the rain of the week did not reach them.`).join('\n\n')
+/** A first post he read, and an answer with older words at its end. */
+const OLDER_AT_END = `${PARA('newest', 4)}\n\n${EARLIER} ${PARA('older', 2)}`
+const lastWord = (): Raw => { const own = post(); return { ...own, replies: [{ ...own.replies[0], acted: { how: 'done', at: at(200) } }, reply(2, 60, OLDER_AT_END, { from: 'summary' })] } }
 
 const LETTER = 'lt-00000000-0000-4000-8000-000000000001'
 /** A thread as stored; `old`: served by a server of before the statuses. */
@@ -147,6 +151,10 @@ const SHAPES: Record<string, { t: () => Raw; old?: true }> = {
   'an Update of the agent, no question of his': { t: () => card({ opener: post() }) },
   'an Update beside a Request': { t: () => card({ opener: post(), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
   'an Update beside a Request with a decision': { t: () => card({ ...DECIDES, opener: post(), messages: [his(1, 100, 'Which wood?', [asks(1, 20)]), again(2, 1, 80, 'And how thick?', [reply(3, 70, 'Four centimetres.')])] }) },
+  'a first post he read, and the last word an answer whose older words stand nowhere else': { t: () => card({ opener: lastWord(), reply: OLDER_AT_END, replyAt: at(30) }) },
+  'the same, the last word kept without them': { t: () => card({ opener: lastWord(), reply: PARA('newest', 4), replyAt: at(60) }) },
+  'a first post kept in fewer words, which are the last word too': { t: () => card({ opener: post({ text: 'The beds are dug.\n\nFive of them, along the wall.' }), reply: 'The beds are dug.', replyAt: at(300) }) },
+  'a last word he read, of the moment of an answer he did not': { t: () => card({ known: { by: 'human', at: at(2) }, opener: lastWord(), reply: 'The boards came early.', replyAt: at(60) }) },
   'a decision the agent raised, under its first words': { t: () => card({ ...DECIDES, opener: raised() }) },
   'the same, those words read': { t: () => card({ ...DECIDES, opener: raised(READ) }) },
   'the same, beside a Request of his': { t: () => card({ ...DECIDES, opener: raised(READ), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
@@ -316,13 +324,16 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
   })
 })
 
-describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, "No reply yet"', (v) => {
-  it.each(Object.keys(SHAPES).filter((x) => !SHAPES[x]!.old))('%s: said in both looks where the record says an answer is owed, and nowhere else', async (name) => {
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, "No reply yet", and each message once', (v) => {
+  it.each(Object.keys(SHAPES).filter((x) => !SHAPES[x]!.old))('%s: said in both looks where the record says an answer is owed, and nowhere else; no message drawn or counted twice', async (name) => {
     for (const light of [true, false]) {
       flags.threads_light_card = light
-      const t = await show(v, name)
+      const t = await show(v, name), look = light ? 'the lighter card' : "today's card"
+      expect(toRead(), `${look}: one message to read is one\n${words(host)}`).toHaveLength(unreadOf(t).length)
       await openAll()
-      expect(/no reply yet/i.test(words(host)), `${light ? 'the lighter card' : "today's card"}\n${words(host)}`).toBe((t.status5.unanswered ?? []).length > 0)
+      const names = [...host.querySelectorAll('[data-testid="org-request-response"][data-reply]')].map((x) => x.getAttribute('data-reply')!)
+      expect(names.filter((x, i) => names.indexOf(x) !== i), `${look}: one message drawn twice\n${words(host)}`).toEqual([])
+      expect(/no reply yet/i.test(words(host)), `${look}\n${words(host)}`).toBe((t.status5.unanswered ?? []).length > 0)
     }
   })
 })

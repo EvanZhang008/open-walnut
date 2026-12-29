@@ -120,7 +120,8 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const bare = said.length || summed ? undefined : unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words));
   const timed = said.length || summed || bare ? [] : under.filter(({ r }) => r.at === p.at);
   const cut = timed.filter(({ r }) => within(r.text, words) || within(p.text!, ownPart(r.text)));
-  const here = said.length ? said : cut.length ? cut : timed;
+  // The card's own last word, which no reply says, is not the reply of its moment either where the server says it is read.
+  const here = said.length ? said : cut.length || saysSummary(t as unknown as Status5Thread, p.text) ? cut : timed;
   const same = here.length || bare ? here : of.filter(({ r }) => says(r) && (sameEnd(r.at, p.at) || (!mine.size && r === replyOfSummary(t))));
   // Words kept as text alone (thread-unrecorded.ts) that a later reply there says whole are that reply's: its status, and one press for both.
   const base = same.length || bare ? same : under.filter(({ r }) => r.at >= p.at && saidWhole(p.text!, r.text)).slice(0, 1);

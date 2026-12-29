@@ -46,7 +46,7 @@ export const withOlderOf = (text: string, from: string | undefined): string =>
 /** The replies stored on `t` that say the last word (`has`), the first post among them. */
 const storedAs = (t: OrgThread, has: (text?: string) => boolean): ReadonlyArray<{ at: string }> => {
   const post = t.opener as (Keeps & { at?: string }) | undefined;
-  return [...(post?.at && has(post.text) ? [{ at: post.at }] : []), ...[...(post ? [post] : []), ...(t.messages as readonly Keeps[])].flatMap((m) => (m.replies ?? []).filter((r) => !isOpenerCopy(r) && has(r.text)))];
+  return [...(post?.at && (has(post.text) || post.replies?.some((r) => isOpenerCopy(r) && has(r.text))) ? [{ at: post.at }] : []), ...[...(post ? [post] : []), ...(t.messages as readonly Keeps[])].flatMap((m) => (m.replies ?? []).filter((r) => !isOpenerCopy(r) && has(r.text)))];
 };
 
 /**
@@ -68,10 +68,10 @@ function withoutTwice<B extends CardBoxes<OrgThreadMessage>>(boxes: B, u: Box, t
   const at = pieces.find((p) => p.same) ?? pieces.find((p) => within(ownPart(p.text), words));
   if (!at || (its.length > 1 && its.some((r) => r.at === u.at && r.at !== at.at))) return boxes;
   const twin = at.b, said = pieces.map((p) => flat(p.text));
-  // A cut one the thread counts as his to read beside the whole one he read: it stands, for its key is the only one that reads it.
-  if (flat(ownPart(at.text)) !== words && u.ack && !twin.ack) return boxes;
   const left = notesIn(u.text!).filter((n) => !said.some((x) => saysNote(x, n))), text = left.reduce(joinedNote, at.text);
-  const kept: Box = !left.length ? twin : at.i < 0 ? { ...twin, text } : { ...twin, more: twin.more!.map((r, i) => (i === at.i ? { ...r, text } : r)) };
+  // A cut one the thread counts as his to read, the whole one read: its key is the only one that reads it, so it goes with the words.
+  const keyed: Box = flat(ownPart(at.text)) !== words && u.ack && !twin.ack ? { ...twin, ack: u.ack, ackId: u.ackId } : twin;
+  const kept: Box = !left.length ? keyed : { ...keyed, ...(at.i < 0 ? { text } : { more: twin.more!.map((r, i) => (i === at.i ? { ...r, text } : r)) }) };
   // Where the one he may have to read stood, if the other was out of sight.
   const seen = boxes.open.includes(twin) || !boxes.open.includes(u);
   return { ...boxes, open: boxes.open.flatMap((b) => (b === u ? (seen ? [] : [kept]) : [b === twin ? kept : b])), earlier: boxes.earlier.filter((b) => b !== u && (seen || b !== twin)).map((b) => (b === twin ? kept : b)) };

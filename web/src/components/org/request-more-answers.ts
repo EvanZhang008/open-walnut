@@ -101,6 +101,9 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
   const idsOf = (b: Box): string[] => [...(b === first ? ['opener'] : []), ...b.messages.map((m) => m.id)];
   const holders = [...answered, ...(first && !answered.includes(first) ? [first] : [])].sort((x, y) => (y.asked ?? y.at).localeCompare(x.asked ?? x.at));
   const every = holders.flatMap((b) => idsOf(b).flatMap((id) => keptOf(id).answers));
+  // The card's own last word holds `r` without its older words: the newest reply that says it.
+  const isLastWord = (r: ThreadReply, words: string): boolean => all.some((d) => d.kind === 'update' && !d.messages.length && flat(ownPart(d.text ?? '')) === words)
+    && !every.some((x) => x.at > r.at && flat(ownPart(x.text)) === words);
   // The older words a write kept at the end of a reply (ownPart): said by a box of the card or an answer of their own, else with it.
   // Only what stands nowhere: its own words may be another box's, the note one of them carries (`b`: whose own words they are is drawn whole).
   const wordsOf = (r: ThreadReply, b: Box): string => {
@@ -110,6 +113,8 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
     const { note } = splitEarlier(r.text);
     const left = !note || said(note) ? [] : notesIn(r.text).filter((n) => !said(n));
     const own = left.length > 0 && flat(head) !== flat(ownPart(b.text ?? '')) && drawn.some((d) => within(d, head)) ? '' : head;
+    // The card's own last word is this very message: its older words stand with it there (request-older-words.ts), never as a second one to read (2026-12-29).
+    if (!own && isLastWord(r, flat(head))) return '';
     return [own, ...left.map((n) => `${earlierHeadFor(head, n)} ${n}`)].filter(Boolean).join('\n\n');
   };
   // Of one moment (a turn that said several), the order they are stored in is the order they were said.
