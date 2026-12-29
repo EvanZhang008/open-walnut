@@ -15,8 +15,8 @@
  * (keepAskOnThread), a report holding one asks it again, word for word and under its decision id,
  * unless (takenAskHeld):
  *   - the report asks its own ask, or the task ended;
- *   - an open card of the task still carries the decision in needs (needsThreadOf: by its id or the
- *     same words exactly; a card he snoozed carries it, one an agent snoozed does not), the card a
+ *   - an open card of the task still carries the decision in needs (carriesTaken: by its id, or the
+ *     same words exactly where a side has none; a card he snoozed carries it, one an agent snoozed does not), the card a
  *     merge kept included, or the card now points to another task's ask (askOwner);
  *   - the card was replaced by the task's own new card (`supersedes`, thread-supersede.ts: its question
  *     is marked with that card, thread-ended.ts askedNowOn) and that card asks him, or he closed it:
@@ -58,9 +58,9 @@ import { rethrowFrozenWrite } from './frozen-read.js';
 import { askedNowOn } from './thread-ended.js';
 import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
 import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-taken-report.js';
-import { asideNotByHim, asksHim, asksOwn, needsThreadOf } from './card-decision.js';
+import { asideNotByHim, asksHim, asksOwn, decisionOn } from './card-decision.js';
 import { isDecisionId } from '../ask-decision.js';
-import { holdsDecisionId } from './ask-id-words.js';
+import { holdsDecisionId, shownAskId } from './ask-id-words.js';
 import { askedExactly } from './ask-alike.js';
 
 export { takenWords };
@@ -75,6 +75,14 @@ export function replacedBy(card: OrgThread | undefined, threads: readonly OrgThr
   const id = card && askedNowOn(card);
   return id ? threads.find((t) => t.id === id && t.id !== card.id) : undefined;
 }
+
+/** One of `threads` asks him the taken question: by its decision id where both have one, the same words under another id being another decision; else in exactly its words with its choices (needsThreadOf). */
+function carriesTaken(threads: readonly OrgThread[], taken: AskTaken): boolean {
+  const on = decisionOn(threads, takenWords(taken));
+  return !!on && !holdsOther(on.as, taken.ask.ask_id);
+}
+/** The card holds a decision for certain, and it is not `id`. */
+const holdsOther = (t: OrgThread, id: string | undefined): boolean => isDecisionId(id) && isDecisionId(shownAskId(t)) && !holdsDecisionId(t, id);
 
 /** The card points the decision at another task's ask, which asks it (thread-task-ask.ts). */
 const pointsAway = (t: OrgThread | undefined): boolean => !!t && !t.closed && !t.movedTo && !!t.askOwner;
@@ -96,7 +104,7 @@ export function takenAskHeld(task: TakenTask, threads: readonly OrgThread[], tak
   // One ask at a time: while the report says itself what it asks (its own, or a pointer), every taken one waits.
   if (asksOwn(r) || saysWhatItAsks(r)) return 'asks';
   const card = threads.find((t) => t.id === taken.thread);
-  if (needsThreadOf(threads, takenWords(taken)) || pointsAway(card)) return 'carried';
+  if (carriesTaken(threads, taken) || pointsAway(card)) return 'carried';
   // Replaced by the task's own new card: that card asks him in its place (2026-12-15 review: the old
   // words came back beside the card the task said replaced them), or he closed it on his word.
   const by = replacedBy(card, threads);
@@ -132,7 +140,7 @@ function hisWordOn(taken: AskTaken, all: readonly AskTaken[], threads: readonly 
 /**
  * The cards of a taken decision: the one that took it, the one it was merged into, the one that
  * replaced it, any that holds its id (holdsDecisionId), and the one card that asked it since then in
- * exactly its words with its choices (askedExactly): the card needsThreadOf says asks it while it does.
+ * exactly its words with its choices (askedExactly) under no other decision's id: the card carriesTaken says asks it while it does.
  * Of two such cards nothing says which one asks it, and one that asked before the take stood beside the
  * card that took it, as another decision: his word there settles nothing here, nor on words only alike. Pure.
  */
@@ -142,7 +150,7 @@ function cardsOf(taken: AskTaken, threads: readonly OrgThread[], card: OrgThread
   const by = replacedBy(card, threads);
   if (by) out.add(by.id);
   for (const t of threads) if (holdsDecisionId(t, taken.ask.ask_id)) out.add(t.id);
-  const again = threads.filter((t) => !out.has(t.id) && (t.needsAt ?? '') > taken.at && askedExactly(t, takenWords(taken)));
+  const again = threads.filter((t) => !out.has(t.id) && (t.needsAt ?? '') > taken.at && askedExactly(t, takenWords(taken)) && !holdsOther(t, taken.ask.ask_id));
   if (again.length === 1) out.add(again[0]!.id);
   return out;
 }
@@ -153,7 +161,7 @@ async function movedCarries(card: OrgThread, taken: AskTaken): Promise<boolean> 
   if (!to?.task) return false;
   const { readThreads } = await import('./threads-store.js');
   const there = (await readThreads(to.task)).threads.filter((t) => t.id === (to.merged ?? card.id) && !t.movedTo);
-  return !!needsThreadOf(there, takenWords(taken)) || there.some(pointsAway);
+  return carriesTaken(there, taken) || there.some(pointsAway);
 }
 
 /**

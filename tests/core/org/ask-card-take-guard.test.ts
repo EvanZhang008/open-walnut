@@ -199,8 +199,7 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'ownCardsBeside: a report known to be a card\'s decision needs no asking back, by its own words', re: /needsThreadOf\(threads, reportWords\(report, readDeclared\(report\.ask_id, undefined\)\.id\)\)/ },
   ],
   'src/core/org/ask-taken.ts': [
-    { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },
-    { what: 'a taken ask carried where the card went', re: /needsThreadOf\(there, takenWords\(taken\)\)/ },
+    { what: 'carriesTaken: a taken ask still carried by a card, here or where the card went, never one under another decision id', re: /decisionOn\(threads, takenWords\(taken\)\);\s*return !!on && !holdsOther\(on\.as, taken\.ask\.ask_id\)/ },
   ],
 }
 
