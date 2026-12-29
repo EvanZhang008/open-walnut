@@ -17,7 +17,7 @@ import { WebSocketServer } from 'ws'
 import { OWNER_HOME_FILE, dirStartRefusal, readOwnerHome, recordOwnerHome, startedInSession, type DirStart } from '../../src/providers/daemon-dir-owner.js'
 import { anotherServiceHolds } from '../../src/providers/in-process-daemon.js'
 import { LocalDaemon } from '../../src/providers/local-daemon.js'
-import { accountInfo } from '../../src/lib/account.js'
+import { EXEC_GUARD_HOME_PREFIX } from '../setup/exec-guard-core.js'
 import { holderEnv, startHolder, stopHolders } from '../helpers/service-holder.js'
 
 const BUN = process.versions.bun ? process.execPath : null
@@ -129,7 +129,7 @@ describe('a server whose data dir the production dir does not belong to', () => 
   it('uses a program that runs there, as it is, and starts nothing when none does', async () => {
     const root = tempRoot('dir-owner-use-')
     const dir = path.join(os.homedir(), '.cache', 'open-walnut')
-    expect(os.homedir()).not.toBe(accountInfo().homedir) // the test harness's own HOME, never the account's
+    expect(path.basename(os.homedir())).toContain(EXEC_GUARD_HOME_PREFIX) // the test harness's own HOME, never the account's
     fs.mkdirSync(dir, { recursive: true })
     const owner = path.join(dir, OWNER_HOME_FILE)
     const door = new WebSocketServer({ port: 0, host: '127.0.0.1' })
