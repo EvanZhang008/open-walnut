@@ -22,6 +22,7 @@ import { sameJson } from '@/utils/same-json';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { letGoOf } from './ack-stay-release';
+import { hearCardsRead, resetCardsReadForTest } from './cards-read';
 import { LEFT_HOLD_MS, drawLeft, leftAnswered, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { readEnded, readGoesOut, readsShown, type ReadsInFlight } from './reads-in-flight';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, waitsEnded, withQueued, type HeardBox } from './thread-drawn-now';
@@ -277,6 +278,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
   const p: Promise<boolean | 'stale'> = fetchOrgThreads(taskId).then((next) => {
     // A later read of this node wins: an answer that comes back late is dropped.
     if (mine !== node.seq) return 'stale';
+    hearCardsRead(taskId, next);
     // The marks this read overtook (his action filed, news after it, out of his sight anyway): the server's row now.
     let dropped = false;
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
@@ -420,7 +422,7 @@ export function useOrgThreadsShown(taskId: string | undefined): number {
 export function resetOrgThreadsForTest(): void {
   for (const n of nodes.values()) { if (n.ownerTimer) clearTimeout(n.ownerTimer); for (const t of n.leftTimers.values()) clearTimeout(t); }
   nodes.clear(); listeners.clear(); leftListeners.clear(); heardTasks.clear();
-  forgetHeldThreads();
+  forgetHeldThreads(); resetCardsReadForTest();
 }
 
 /**

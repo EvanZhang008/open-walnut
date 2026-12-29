@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act } from '../../web/node_modules/react/index.js'
+import { createElement, act, useState } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: { onEvent: () => {}, offEvent: () => {}, subscribeAll: () => () => {} } }))
@@ -17,6 +17,7 @@ vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 
 const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveWords, useLiveWriting } = await import('../../web/src/components/org/card-stream')
+const { hearCardsRead, noteCardsRead, resetCardsReadForTest } = await import('../../web/src/components/org/cards-read')
 const { ThreadFoldedItem } = await import('../../web/src/components/org/thread-fold')
 
 const A = 'th-aaaaaaaaaaaa'
@@ -58,11 +59,19 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   renders.cardA = 0; renders.cardB = 0; renders.wordsA = 0; renders.markA = 0
+  resetCardsReadForTest()
 })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
 })
+
+/** The node's store takes a list with the count it came with (cards-read.ts); no row of it is new. */
+function listed(counts: Record<string, number>): void {
+  const list: never[] = []
+  noteCardsRead(list, counts)
+  hearCardsRead('task-garden', list)
+}
 
 describe('a stream redraws only the words being written', () => {
   it('ten deltas of one thread: its words redraw ten times, its card and the sibling card never', async () => {
@@ -132,17 +141,52 @@ describe('a stream redraws only the words being written', () => {
     const store = new LiveStore()
     store.begin(TURN)
     store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: true }]]))
-    const read = (n: number) => ({ ...thread(A), cards_read: { 'sid-garden': n, 'sid-other': 7 } }) as unknown as Parameters<typeof useLiveFor>[0]
-    const draw = (t: Parameters<typeof useLiveFor>[0]) => createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(Card, { id: A, t }))
-    await act(async () => { root!.render(draw(read(4))) })
+    const states = () => [...host.querySelectorAll('[data-live]')].map((e) => e.getAttribute('data-live'))
+    listed({ 'sid-garden': 4, 'sid-other': 7 })
+    const own = thread(A)
+    await act(async () => { root!.render(createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(Card, { id: A, t: own }), createElement(Card, { id: B }))) })
     await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false }]])) })
-    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
-    // Another session's count moved: still the words.
-    await act(async () => { root!.render(draw({ ...read(4), cards_read: { 'sid-garden': 4, 'sid-other': 8 } } as never)) })
-    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
-    // Its own session's count moved, its answers did not: the stored card stands, in this very render.
-    await act(async () => { root!.render(draw(read(5))) })
-    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('none')
+    expect(states()).toEqual(['done', 'none'])
+    const before = { ...renders }
+    // Another session's count moved: still the words, and nothing draws.
+    await act(async () => { listed({ 'sid-garden': 4, 'sid-other': 8 }) })
+    expect(states()).toEqual(['done', 'none'])
+    expect(renders).toEqual(before)
+    // Its own session's count moved, its answers did not, and no row is new: the stored card stands, in that very
+    // render, and the card with no words does not draw.
+    await act(async () => { listed({ 'sid-garden': 5, 'sid-other': 8 }) })
+    expect(states()).toEqual(['none', 'none'])
+    expect(renders.cardA - before.cardA).toBe(1)
+    expect(renders.cardB).toBe(before.cardB)
+  })
+
+  it('a turn\'s answer and its count come in one list: the words go in the render that brings the stored answer, never one before it', async () => {
+    const store = new LiveStore()
+    store.begin(TURN)
+    store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: true }]]))
+    const row = (answer?: string) => ({ ...thread(A), messages: [{ id: 'tm-1', at: '2026-12-04T09:01:00.000Z', text: 'How deep?', via: 'chat', ...(answer ? { answer: { text: answer, at: '2026-12-04T09:02:00.000Z', part: true } } : {}) }] }) as unknown as Parameters<typeof useLiveFor>[0]
+    // Each render's picture: whether the words stand, and the stored answer drawn beside them.
+    const seen: string[] = []
+    function Seen({ t }: { t: Parameters<typeof useLiveFor>[0] }) {
+      const live = useLiveFor(t)
+      seen.push(`${live ? 'words' : 'stored'}: ${t.messages[0]!.answer?.text ?? 'no answer'}`)
+      return null
+    }
+    const stream = { sid: 'sid-garden', store }
+    let take: (t: Parameters<typeof useLiveFor>[0]) => void = () => {}
+    function Node() {
+      const [t, setT] = useState(row())
+      take = setT
+      return createElement(CardStreamContext.Provider, { value: stream }, createElement(Seen, { t }))
+    }
+    listed({ 'sid-garden': 4 })
+    await act(async () => { root!.render(createElement(Node)) })
+    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false }]])) })
+    expect(seen.at(-1)).toBe('words: no answer')
+    // As useOrgThreads.ts takes a list: the count, then the rows, in one step.
+    await act(async () => { listed({ 'sid-garden': 5 }); take(row('Forty cm')) })
+    expect(seen).not.toContain('stored: no answer')
+    expect(seen.at(-1)).toBe('stored: Forty cm')
   })
 
   it('a card folded to its line keeps its one line while its words are written: the quiet "Writing" mark, and no Show of its own', async () => {

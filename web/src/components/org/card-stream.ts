@@ -27,7 +27,7 @@
  * stream cache. The stored card takes the live words' place, in the same render, once their end line
  * came and the stored thread holds their write, made since the turn began (its start on the server's
  * clock, LiveStore.turnAt; the answer under his message where they answer one), or the server says the turn's lines are written and gave this thread
- * nothing (storedTookOver: by the stored thread as it is now and the thread's `cards_read`, never by
+ * nothing (storedTookOver: by the stored thread as it is now and the node's `cards_read`, never by
  * comparing words or by what the card held when first drawn); words the server never spoke for go
  * END_WAIT_MS (the server's own bound) after the turn ended; an error turn, and a
  * session whose status left running with no result (a stop, a lost process), end them at once; a
@@ -44,7 +44,8 @@ import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { serverNow } from '@/hooks/useHostStatus';
 import { pageNow } from './page-clock';
 import type { OrgThread } from '@/api/org-threads';
-import { cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
+import { cardsReadOf, subscribeCardsRead } from './cards-read';
+import { cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
 
@@ -65,14 +66,15 @@ export class LiveStore {
   begin(now: number): void { this.turn++; this.turnAt = new Date(now).toISOString(); }
   /**
    * The server's count of written turn ends (cards_read) as this turn's cards first read it: one count
-   * per session, the same on every thread of the node (routes/org-threads-v1.ts), so the first reader
+   * per session, the same for every thread of the node (cards-read.ts), so the first reader
    * of the turn keeps it, whichever card or list it is.
    */
   readAtStart(read: number): number {
     if (this.readTurn !== this.turn) { this.readTurn = this.turn; this.read = read; }
     return this.read;
   }
-  subscribe = (cb: () => void): (() => void) => { this.subs.add(cb); return () => { this.subs.delete(cb); }; };
+  /** Told of the words, and of a turn end written (cards-read.ts): each reader's own slice says whether it is about it. */
+  subscribe = (cb: () => void): (() => void) => { this.subs.add(cb); const off = subscribeCardsRead(cb); return () => { this.subs.delete(cb); off(); }; };
   card = (thread: string): LiveCard | undefined => this.cards.get(thread);
   /** The threads whose words are being written now, sorted, as one string: a snapshot that changes only when the set does. */
   idsKey = (): string => this.ids;
@@ -139,8 +141,9 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
     const [, writing, ends, seen, at] = slice.split(' ');
     return { writing: writing === '1', at: at ?? '', seen: seen ? Number(seen) : Number.NaN, ...(ends === '1' ? { ends: true } : {}) };
   }, [slice]);
+  // Its own slice too: a count that moves draws the card whose words wait for it, and no other.
+  const read = useSyncExternalStore(store?.subscribe ?? noSub, () => (slice ? cardsReadOf(t, sid) : 0));
   if (!live || !store) return null;
-  const read = cardsReadOf(t, sid);
   return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read, sid) ? null : live;
 }
 

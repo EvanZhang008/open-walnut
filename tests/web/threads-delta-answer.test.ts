@@ -26,6 +26,9 @@ vi.mock('@/api/client', async () => {
   }
 })
 const { fetchOrgThreads, forgetHeldThreads } = await import('../../web/src/api/org-threads')
+const { cardsReadWith } = await import('../../web/src/components/org/cards-read')
+/** The server's rows as the page keeps them: the node's count of written turn ends is beside the list, on no thread (cards-read.ts). */
+const kept = (rows: Row[]) => rows.map(({ cards_read: _count, ...r }) => r)
 
 const row = (i: number, n = 0): Row => ({ id: `th-${String(i).padStart(6, '0')}`, title: `Orchard ${i}`, n, words: 'apples '.repeat(100) })
 const body = (threads: Row[], over: Partial<Body> = {}): Body => ({ task_id: 'n1', title: 'Lead', threads, closed_count: 0, ...over })
@@ -115,20 +118,38 @@ describe('what the server answers', () => {
 })
 
 describe('what the page draws', () => {
-  it('has a moved fact of the node on every thread that carries it, and the same objects where nothing moved', async () => {
+  it('keeps the node\'s count of written turn ends beside the list, and every thread the same object when only it moved', async () => {
     forgetHeldThreads()
     const list = (count: number, n = 0) => { const cards_read = { 'sid-garden': count }; return [{ ...row(1, n), cards_read }, { ...row(2), cards_read }, row(3)] }
     server.body = body(list(1))
     const first = await fetchOrgThreads('n1')
     server.body = body(list(2))
     const moved = await fetchOrgThreads('n1')
-    expect(moved).toEqual(list(2))
+    expect(moved).toEqual(kept(list(2)))
+    expect([first, moved].map(cardsReadWith)).toEqual([{ 'sid-garden': 1 }, { 'sid-garden': 2 }])
+    moved.forEach((t, i) => expect(t).toBe(first[i]))
     expect((server.sent.at(-1) as { threads: unknown[] }).threads).toEqual([])
-    expect(moved[2]).toBe(first[2])
     server.body = body(list(2, 5))
     const one = await fetchOrgThreads('n1')
-    expect(one).toEqual(list(2, 5))
+    expect(one).toEqual(kept(list(2, 5)))
     expect(one[1]).toBe(moved[1])
+    // One thread of its own carries the count itself (no fact of several): read off it, and gone with it.
+    server.body = body([{ ...row(1), cards_read: { 'sid-garden': 4 } }])
+    const alone = await fetchOrgThreads('n1')
+    expect([alone, cardsReadWith(alone)]).toEqual([kept([row(1)]), { 'sid-garden': 4 }])
+    // A thread of a task below changed beside it: the answer says nothing of the count, so it is the one held.
+    const below = (n: number) => ({ ...row(3, n), owner: { task_id: 't2', title: 'Bed' } }) as Row
+    server.body = body([{ ...row(1), cards_read: { 'sid-garden': 4 } }, below(1)])
+    expect(cardsReadWith(await fetchOrgThreads('n1'))).toEqual({ 'sid-garden': 4 })
+    expect((server.sent.at(-1) as { threads: Row[] }).threads.map((t) => t.id)).toEqual([below(1).id])
+    server.body = body([row(1), below(1)])
+    expect(cardsReadWith(await fetchOrgThreads('n1'))).toEqual({})
+    // The server restarted: the whole list, with no count.
+    server.body = body(list(6))
+    await fetchOrgThreads('n1')
+    _resetThreadsDeltaForTesting()
+    server.body = body(kept(list(6)) as Row[])
+    expect(cardsReadWith(await fetchOrgThreads('n1'))).toEqual({})
   })
 
   it('is the whole list after any run of changes, with the threads that did not change the same objects', async () => {
@@ -151,7 +172,7 @@ describe('what the page draws', () => {
       const before = new Map((held as Row[]).map((r) => [r.id, r]))
       const wasWhole = server.asks.length
       const got = await fetchOrgThreads('n1')
-      expect(got).toEqual(rows)
+      expect(got).toEqual(kept(rows))
       const last = server.sent.at(-1) as { order?: string[]; threads?: Row[] }
       if (last.order && !(last as { each?: unknown }).each) for (const r of got as unknown as Row[]) if (!last.threads!.some((t) => t.id === r.id)) expect(r).toBe(before.get(r.id))
       expect(server.asks.length - wasWhole).toBe(1)

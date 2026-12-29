@@ -8,6 +8,7 @@ import type { AckPlaced, AckWaits, BranchVia, LayerParent, ThreadBranchOf, Threa
 import type { ThreadCompact } from '../../../src/core/org/thread-compact';
 import { boxWire, THREAD_BOX_BELOW_CAP, type BoxRef, type PressRef } from '../../../src/core/org/box-ref';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
+import { cardsReadWith, noteCardsRead, takeCardsRead } from '@/components/org/cards-read';
 import { replyOfBox } from '../../../src/core/org/thread-requests';
 import type { ThreadOutdated } from '../../../src/core/org/organize/outdated';
 import type { UndoableChange } from '../../../src/core/org/thread-undoable';
@@ -135,8 +136,6 @@ export interface OrgThread {
   was?: string[];
   /** Each of them by id: who merged it here, when, and its title then (core/org/thread-types.ts OrgThread.wasBy). */
   wasBy?: Record<string, { by: string; at: string; title?: string }>;
-  /** threads_card_stream: how many turn ends of each of the node's sessions had their card lines written (core/org/turn-cards-read.ts). */
-  cards_read?: Record<string, number>;
   /** threads_card_stream: his messages still waiting in each session's queue, by session (core/org/turn-queued.ts): the live words answer none of them. */
   queued?: Record<string, string[]>;
   follows?: string;
@@ -280,9 +279,12 @@ export async function fetchOrgThreads(taskId: string): Promise<OrgThread[]> {
     // Unchanged against nothing this page holds (it never should be): read it whole.
     res = await ask('');
   }
-  const whole = res.order ? wholeFrom(res, kept) : null;
-  if (res.order && !whole) res = await ask('');
-  const threads = whole ?? res.threads ?? [];
+  // The node's count of written turn ends is no fact of a thread: off the rows, noted beside the list (cards-read.ts).
+  let took = takeCardsRead(res, cardsReadWith(kept?.threads));
+  const whole = res.order ? wholeFrom(took.res, kept) : null;
+  if (res.order && !whole) { res = await ask(''); took = takeCardsRead(res); }
+  const threads = whole ?? took.res.threads ?? [];
+  noteCardsRead(threads, took.counts);
   held.delete(taskId);
   // An older server sends no digest: nothing is held, and every read is whole, as before.
   if (typeof res.digest === 'string' && !res.unchanged) {

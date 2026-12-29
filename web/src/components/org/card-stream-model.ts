@@ -126,7 +126,7 @@ const answeredSince = (t: Pick<OrgThread, 'messages'>, since: string): boolean =
  * Whether the stored card has taken the live words' place: their end line came (they are no longer
  * being written) and the stored thread holds this turn's write (wroteSince the turn's start
  * `turnAt`), or the server said a turn end of the session wrote its card lines since the turn began
- * (`readAtStart`, `readNow`: the thread's `cards_read` for the session) and this card got nothing
+ * (`readAtStart`, `readNow`: cards-read.ts cardsReadOf) and this card got nothing
  * from it, so its stored card stands. It reads only the stored thread as it is now, never what the
  * card looked like when it was first drawn: a card first drawn after the write (a new thread that
  * came with its answer, a page that read the stream late) never draws the words at all. Either way
@@ -146,11 +146,6 @@ export function storedTookOver(live: { writing: boolean; at?: string; ends?: boo
 
 /** What the swap reads of a stored thread. */
 type StoredForSwap = Parameters<typeof liveAnswers>[0] & Pick<OrgThread, 'latest_at'> & { createdAt?: string };
-
-/** A thread's count of written turn ends for session `sid` (cards_read), 0 when none is known. Pure. */
-export function cardsReadOf(t: Pick<OrgThread, 'cards_read'>, sid: string | undefined): number {
-  return (sid && t.cards_read?.[sid]) || 0;
-}
 
 /** Whether the experiment is in force as the server reads it (the one rule: thread-reply-view.ts cardStreamIn). */
 export { cardStreamIn } from '../../../../src/core/org/thread-reply-view';

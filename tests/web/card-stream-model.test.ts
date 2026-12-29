@@ -8,7 +8,8 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep, wroteSince } from '../../web/src/components/org/card-stream-model'
+import { cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep, wroteSince } from '../../web/src/components/org/card-stream-model'
+import { cardsReadOf, hearCardsRead, noteCardsRead, resetCardsReadForTest } from '../../web/src/components/org/cards-read'
 import { liveAnswers, liveRowsThread } from '../../web/src/components/org/card-live-thread'
 import { partAnswers } from '../../src/core/org/reply-part-answers'
 import { listedNow } from '../../web/src/components/org/useThreadLists'
@@ -167,11 +168,19 @@ describe('the words wait for the server\'s write by the server\'s own bound (rev
     expect(storedTookOver({ writing: true }, before, TURN, 4, 5)).toBe(false)
   })
 
-  it('the count is the session\'s own: another session of the node moves nothing', () => {
-    const t = thread(A, { cards_read: { 'sid-garden': 3, 'sid-other': 9 } }) as Parameters<typeof cardsReadOf>[0]
-    expect(cardsReadOf(t, 'sid-garden')).toBe(3)
-    expect(cardsReadOf(t, 'sid-new')).toBe(0)
-    expect(cardsReadOf(t, undefined)).toBe(0)
+  it('the count is the session\'s own, by node; none for another session, and none on a card of a task below', () => {
+    resetCardsReadForTest()
+    const lists: never[][] = [[], []]
+    noteCardsRead(lists[0]!, { 'sid-garden': 3, 'sid-other': 9 })
+    noteCardsRead(lists[1]!, { 'sid-pond': 2 })
+    expect(cardsReadOf({}, 'sid-garden'), 'a list read and not taken says nothing').toBe(0)
+    hearCardsRead('task-garden', lists[0]!)
+    hearCardsRead('task-pond', lists[1]!)
+    expect(cardsReadOf({}, 'sid-garden')).toBe(3)
+    expect(cardsReadOf({}, 'sid-pond')).toBe(2)
+    expect(cardsReadOf({}, 'sid-new')).toBe(0)
+    expect(cardsReadOf({}, undefined)).toBe(0)
+    expect(cardsReadOf({ owner: { task_id: 'task-bed', title: 'Bed' } }, 'sid-garden')).toBe(0)
   })
 })
 

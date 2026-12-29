@@ -25,11 +25,31 @@ function frozen<T>(x: T): T {
   return x
 }
 const flags: Record<string, boolean> = {}
-const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[], hold: null as Promise<void> | null }))
+const api = vi.hoisted(() => ({ calls: 0, list: [] as unknown[], patches: [] as unknown[], hold: null as Promise<void> | null, server: false, sent: [] as Array<{ base?: string; order?: string[]; threads?: unknown[]; each?: unknown }> }))
+// `api.server`: the list is asked for and answered as in use, by the page's own reader and the route's own answer (what changed, or whole).
+vi.mock('@/api/client', async (orig) => {
+  const real = await orig<{ apiGet: (path: string, params?: Record<string, string>, opts?: unknown) => Promise<unknown> }>()
+  const { deltaAnswer } = await import('../../src/web/routes/threads-delta-answer.js')
+  return {
+    ...real,
+    apiGet: async (path: string, params?: Record<string, string>, opts?: unknown) => {
+      if (!api.server || !path.endsWith('/threads')) return real.apiGet(path, params, opts)
+      const said = JSON.parse(JSON.stringify(deltaAnswer({ threads: api.list }, params!.known!, { each: params!.each === '1' })))
+      api.sent.push(said)
+      return said
+    },
+  }
+})
+type RealApi = { fetchOrgThreads: (node: string) => Promise<unknown>; forgetHeldThreads: () => void }
+const realApi = () => vi.importActual<RealApi>('../../web/src/api/org-threads')
 vi.mock('@/api/org-threads', () => ({
   // Every read answers fresh objects, as a JSON body does (after `hold`, when a case keeps the first read out).
   // Frozen: what the page works out of a row is kept with it (thread-kept.ts), so a write in place throws here.
-  fetchOrgThreads: async () => { api.calls++; if (api.hold) await api.hold; return frozen(JSON.parse(JSON.stringify(api.list))) },
+  fetchOrgThreads: async (node: string) => {
+    api.calls++
+    if (api.hold) await api.hold
+    return frozen(api.server ? await (await realApi()).fetchOrgThreads(node) : JSON.parse(JSON.stringify(api.list)))
+  },
   forgetHeldThreads: () => undefined,
   fetchOrgThread: async () => null,
   patchOrgThread: async (_n: string, id: string, patch: unknown) => {
@@ -167,6 +187,8 @@ beforeEach(() => {
   api.calls = 0
   api.patches = []
   api.hold = null
+  api.server = false
+  api.sent = []
   api.list = Array.from({ length: 60 }, (_, i) => threadOf(i + 1))
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -384,6 +406,87 @@ for (const [label, set] of SWITCHES) {
       expect(cardsDrawn(), 'only the changed thread\'s cards drew, in the list and in the layer').toEqual([target])
       const foundCard = slot.querySelector(`[data-found-thread="${target}"] [data-testid="org-thread"]`)
       expect(foundCard?.textContent).toContain('The bed is mulched and watered.')
+    })
+
+    it('a turn end draws no card: the node\'s count of written turn ends moves, comes and goes, and only a thread that changed draws', async () => {
+      const { _resetThreadsDeltaForTesting } = await import('../../src/web/routes/threads-delta-answer.js')
+      const counted = (n: number | undefined) => {
+        const cards_read = { 'sess-garden-1': n }
+        api.list = (api.list as Array<Record<string, unknown>>).map(({ cards_read: _was, ...t }) => (n === undefined ? t : { ...t, cards_read }))
+      }
+      const read = async (change: () => void): Promise<string[]> => {
+        const calls = api.calls
+        change()
+        cardsDrawn()
+        await emit('org-threads:changed', { taskId: NODE, kind: 'cards-read' })
+        await settle(40, 4)
+        expect(api.calls - calls, 'the node was read').toBe(1)
+        return cardsDrawn()
+      }
+      const [A, B] = ['th-garden0007', 'th-garden0012']
+      ;(await realApi()).forgetHeldThreads()
+      api.server = true
+      counted(1)
+      await mountPane()
+      const drew: Record<string, string[]> = {}
+      drew['only the count moved'] = await read(() => counted(2))
+      expect(api.sent.at(-1), 'told once, for all').toMatchObject({ threads: [], each: { cards_read: { 'sess-garden-1': 2 } } })
+      drew['the count moved and A changed'] = await read(() => { replyOn(A, 'The bed is mulched.'); counted(3) })
+      // The server restarts: its count starts over, and it knows no answer it gave, so it sends the whole list.
+      drew['a whole list, the count gone'] = await read(() => { _resetThreadsDeltaForTesting(); counted(undefined) })
+      expect(api.sent.at(-1)!.base).toBeUndefined()
+      expect(api.sent.at(-1)!.threads).toHaveLength(60)
+      // The first turn end after it: every thread comes again, for the count it now carries.
+      drew['every thread again, with the count'] = await read(() => counted(1))
+      expect(api.sent.at(-1)!.order).toHaveLength(60)
+      expect(api.sent.at(-1)!.threads).toHaveLength(60)
+      drew['a whole list, the count gone and B changed'] = await read(() => { _resetThreadsDeltaForTesting(); counted(undefined); replyOn(B, 'The canes are up.') })
+      drew['every thread again, with the count, and A changed'] = await read(() => { counted(1); replyOn(A, 'The mulch is thicker.') })
+      expect(Object.fromEntries(Object.entries(drew).map(([way, ids]) => [way, ids.length > 3 ? `${ids.length} cards` : ids]))).toEqual({
+        'only the count moved': [], 'the count moved and A changed': [A], 'a whole list, the count gone': [],
+        'every thread again, with the count': [], 'a whole list, the count gone and B changed': [B], 'every thread again, with the count, and A changed': [A],
+      })
+    })
+
+    it('the words a turn wrote give way to the stored card when the list takes the turn\'s count: in the render that brings its answer, and alone when it brings none', async () => {
+      const A = 'th-garden0007', sid = 'sess-garden-1'
+      const { CardStreamContext, LiveStore, useLiveFor } = await import('../../web/src/components/org/card-stream')
+      const counted = (n: number) => { const cards_read = { [sid]: n }; api.list = (api.list as OrgThread[]).map((t) => ({ ...t, cards_read }) as OrgThread) }
+      const store = new LiveStore(), stream = { sid, store }
+      const seen: string[] = []
+      function Live({ t }: { t: OrgThread }) { seen.push(`${useLiveFor(t) ? 'the words' : 'the stored card'}, ${t.reply}`); return null }
+      function Node() {
+        const t = useOrgThreads(NODE, true).threads?.find((x) => x.id === A)
+        return createElement(CardStreamContext.Provider, { value: stream }, t ? createElement(Live, { t }) : null)
+      }
+      const turn = async () => {
+        store.begin(Date.now())
+        await act(async () => { store.put(new Map([[A, { thread: A, words: 'Mulched', writing: true }]])) })
+        await act(async () => { store.put(new Map([[A, { thread: A, words: 'Mulched', writing: false }]])) })
+        seen.length = 0
+      }
+      const read = async () => { await emit('org-threads:changed', { taskId: NODE, kind: 'cards-read' }); await settle(20, 3) }
+      ;(await realApi()).forgetHeldThreads()
+      api.server = true
+      counted(1)
+      await act(async () => { root!.render(createElement(Node)) })
+      await settle(20, 3)
+      const was = (api.list as OrgThread[]).find((t) => t.id === A)!.reply
+      expect(seen.at(-1)).toBe(`the stored card, ${was}`)
+      // The turn answers this thread: its answer and the count come in one list.
+      await turn()
+      replyOn(A, 'The bed is mulched.')
+      counted(2)
+      await read()
+      expect(seen.at(-1)).toBe('the stored card, The bed is mulched.')
+      expect(seen, 'never the old stored card in between').not.toContain(`the stored card, ${was}`)
+      // The next turn gives this thread nothing: only the count comes, and its row is the same object.
+      await turn()
+      await read()
+      expect(seen, 'the turn\'s lines are not written yet').toEqual([])
+      counted(3)
+      await read()
+      expect(seen).toEqual(['the stored card, The bed is mulched.'])
     })
 
     it('a pushed change shows on its card at once', async () => {
