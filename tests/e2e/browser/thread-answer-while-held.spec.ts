@@ -2,7 +2,8 @@
  * He presses an option of a card in List, and the agent writes its result on the same Request while the card stands greyed
  * under his press: the result is on the card at once, unread, with its own Acknowledge, under what he answered, with no
  * reload and no other view in between (2026-12-25: the card said "Needs you, updated just now" and nothing on it was
- * unread). What he looks at stays where it is, his choice stays greyed with its word, and each Acknowledge reads its own words alone.
+ * unread). What he looks at stays where it is, his choice stays greyed with its word, and the update that stood over the
+ * decision in its Request is read by his choice (2026-12-29), so the result alone asks him.
  * Every act and every view: tests/web/answer-while-held.test.ts. Invented garden data; the agent writes as an agent does,
  * by the thread's PATCH.
  */
@@ -91,19 +92,20 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) test(`${width
   expect(await topOf(question), 'what he looks at stays where it is').toBe(before)
   expect(await topOf(result), 'under the question he answered').toBeGreaterThan(before)
   await expect(it).toContainText('Chose On Monday')
-  // The update that stood unread under his press has its key too, in the ink of a live one.
-  const older = it.locator('[data-testid="org-request-response"], [data-testid="org-thread-entry"]').filter({ has: page.getByText(UPDATE) }).last().getByRole('button', { name: /^Acknowledge/ }).first()
-  await expect(older).toBeVisible()
-  await expect(older).toBeEnabled()
+  // The update that stood over the decision in its Request was read by his choice: in its place, asking nothing more.
+  const older = it.locator('[data-testid="org-request-response"], [data-testid="org-thread-entry"]').filter({ has: page.getByText(UPDATE) }).last()
+  await expect(older.getByText(UPDATE)).toBeVisible()
+  await expect(older.getByRole('button', { name: /^Acknowledge/ })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath(`${width}-2-result.png`) })
 
   const unread = async () => { const all = await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json(); const s = all.threads.find((t: { id: string }) => t.id === id).status5.messages as Record<string, string>; return Object.keys(s).filter((k) => s[k] === 'read') }
+  const asking = await unread()
+  expect(asking, 'the result alone').toHaveLength(1)
+  expect(asking).not.toContain('rp-000000080001')
   await key.click()
-  await expect.poll(unread, { message: 'it reads that one alone' }).toEqual(['rp-000000080001'])
+  await expect.poll(unread, { message: 'and it is read by its own key' }).toEqual([])
   await expect(result).toBeVisible()
   await expect(box).toContainText('Acknowledged')
-  await older.click()
-  await expect.poll(unread, { message: 'and the older one its own' }).toEqual([])
   await expect(it.locator('[data-needs-him]')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath(`${width}-3-acknowledged.png`) })
 })
