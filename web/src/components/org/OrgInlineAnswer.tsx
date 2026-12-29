@@ -48,7 +48,6 @@ import { forgetBegun, hadTo, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
-import type { OrgThread } from '@/api/org-threads';
 import '@/styles/inline-answer.css';
 import '@/components/common/option-label.css';
 import { shownOptionLabel } from '@/components/common/option-label';
