@@ -13,7 +13,7 @@ import path from 'node:path'
 import { createCliOwner, type CliOwnerDeps, type CliOwnerHolder } from '../../src/providers/cli-owner-core.js'
 import { heldByAnotherProcess, holderKindOf, holderPidOf } from '../../src/providers/delivery-failure.js'
 
-interface Proc { startTime: string; args: string; home?: string | null; configDir?: string; pgid?: number; stat?: string; environ?: string }
+interface Proc { startTime: string; args: string; sid?: string; home?: string | null; configDir?: string; pgid?: number; stat?: string; environ?: string }
 
 let root = ''
 let procs: Map<number, Proc>
@@ -59,7 +59,7 @@ function owner(instance: string, pid: number, extra: Partial<CliOwnerDeps> = {})
       if (args[0] === '-o' && args[1] === 'stat=') return `${x.stat ?? 'S'}\n`
       if (args[0] === '-ww') return x.args + '\n'
       if (x.home === null) return x.args + '\n'
-      return `${x.args} PATH=/usr/bin HOME=${x.home ?? HOME}${x.configDir ? ` CLAUDE_CONFIG_DIR=${x.configDir}` : ''}\n`
+      return `${x.args} PATH=/usr/bin HOME=${x.home ?? HOME}${x.configDir ? ` CLAUDE_CONFIG_DIR=${x.configDir}` : ''}${x.sid ? ` WALNUT_SESSION_ID=${x.sid}` : ''}\n`
     },
     nonce: () => `${instance}-${++n}-${Math.random().toString(16).slice(2)}`,
     ...extra,
@@ -358,6 +358,22 @@ describe('adopt and prune', () => {
   })
 })
 
+describe('cliIn', () => {
+  it('names the session\'s CLIs in that group, and apart those a Walnut server started', async () => {
+    const o = owner('a', 100)
+    procs.set(321, { startTime: 's', args: cliArgs(SID), pgid: 310, sid: SID })
+    procs.set(322, { startTime: 's', args: 'node mcp-server.js', pgid: 310, sid: SID })
+    procs.set(323, { startTime: 's', args: cliArgs(SID), pgid: 310 }) // typed in a terminal
+    procs.set(324, { startTime: 's', args: cliArgs(SID), pgid: 310, sid: SID, configDir: '/other' })
+    procs.set(325, { startTime: 's', args: cliArgs(SID), pgid: 311, sid: SID })
+    procs.set(326, { startTime: 's', args: cliArgs(SID), pgid: 310, home: null }) // its env cannot be read
+    expect(await o.cliIn(SID, 310)).toEqual({ running: [321, 323, 326], ours: [321] })
+    expect(await o.cliIn(SID, 1)).toBeNull()
+    psDown = true
+    expect(await o.cliIn(SID, 310)).toBeNull()
+  })
+})
+
 // The server reads this refusal's words (delivery-failure.ts): a change to them here
 // must not quietly turn a held session back into a retry loop (2026-10-28).
 describe('the refusal as the server reads it', () => {
@@ -372,6 +388,23 @@ describe('the refusal as the server reads it', () => {
     expect(heldByAnotherProcess(text)).toBe(true)
     expect(holderKindOf(text)).toBe('terminal')
     expect(holderPidOf(text)).toBe(300)
+  })
+
+  // 2026-12-29: the refusal named the launcher's group, a pid that had ended 11 days before, as a terminal.
+  it('a CLI whose launcher ended is named by its own pid, and as this session\'s leftover in the asker\'s own group', async () => {
+    procs.set(320, { startTime: 's', args: cliArgs(SID), pgid: 310 })
+    const own = await refusalText(owner('a', 100).claim(SID, { ownGroup: 310 }))
+    expect(heldByAnotherProcess(own)).toBe(true)
+    expect(holderKindOf(own)).toBe('leftover')
+    expect(holderPidOf(own)).toBe(320)
+    const other = await refusalText(owner('a', 100).claim(SID, { ownGroup: 77 }))
+    expect(holderKindOf(other)).toBe('terminal')
+    expect(holderPidOf(other)).toBe(320)
+    // The process that leads the group still runs: nothing was left behind, somebody has the session open.
+    procs.set(310, { startTime: 's', args: 'sh -c claude' })
+    const led = await refusalText(owner('a', 100).claim(SID, { ownGroup: 310 }))
+    expect(holderKindOf(led)).toBe('terminal')
+    expect(holderPidOf(led)).toBe(310)
   })
 
   it('another daemon\'s CLI is another Walnut; this daemon\'s own CLI is not held elsewhere', async () => {

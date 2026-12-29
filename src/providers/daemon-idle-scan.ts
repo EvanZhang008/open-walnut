@@ -41,6 +41,8 @@ export interface DaemonIdleScanDeps<W extends object> {
   /** The command drain: a stopping daemon kills nothing. */
   daemonCommands: { readonly closed: boolean }
   isProcessGroupAlive: (pgid: number) => boolean
+  /** End what the session's last process left in the group this file names, when it is the session's own CLI. */
+  endLeftAtBoot: (sid: string, pgidPath: string) => void
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   killSessionProcessGroup: (pid: number, sid: string) => unknown
   namedSessionId: (args: string[]) => string | undefined
@@ -58,7 +60,7 @@ export interface DaemonIdleScanDeps<W extends object> {
 }
 
 export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<W>) {
-  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, streamEpochOf, logMsg } = deps
+  const { daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime, daemonCommands, isProcessGroupAlive, endLeftAtBoot, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl, startOrphanPoll, streamEpochOf, logMsg } = deps
 
   // ── Session idle scanner ──
   // Runs every 60s, kills orphaned sessions per the decision tree:
@@ -347,6 +349,9 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
         if (!f.endsWith('.pgid')) continue
         scanned++
         const sid = f.replace('.pgid', '')
+
+        // A dead session's CLI that outlived its launcher (daemon-leftover-group.ts): judged beside this scan.
+        if (sessions.get(sid)?.state !== 'running') endLeftAtBoot(sid, path.join(STREAMS_DIR, f))
 
         // reconcileRegistry() already adopted this one with authoritative state.
         // Skipping here is load-bearing: without it, cleanup kills every session

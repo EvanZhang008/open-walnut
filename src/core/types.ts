@@ -4662,7 +4662,7 @@ export interface SessionRecord {
   chatInputAt?: string;
   /** The last time the host refused to start this session because another process
    *  had it open (a terminal's `claude -r`, most often the user's; or another Walnut). */
-  heldElsewhere?: { at: string; host: string; pid?: number; holder: 'terminal' | 'walnut' };
+  heldElsewhere?: { at: string; host: string; pid?: number; holder: 'terminal' | 'walnut' | 'leftover' };
   /** The session's working folder was gone when Walnut last tried to start or resume it
    *  (sessions/folder-gone.ts). `history`: whether its conversation history is still on the
    *  host ('found' = it can continue in a new folder with its history, 'missing' = only a new

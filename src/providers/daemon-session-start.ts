@@ -27,6 +27,7 @@ import type { createSpawnPool } from './spawn-pool.js'
 import type { createRuntimeTimers } from './daemon-runtime-timers.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { CliOwner } from './cli-owner-core.js'
+import { leftoverOf, readPgidFile, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
 import type { HostResume } from './host-resume-core.js'
 import type { createStreamCompact } from './stream-compact-core.js'
 import type { createFoldCheckpoint } from './fold-checkpoint-core.js'
@@ -77,6 +78,10 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   cancelledStartPath: (sid: string) => string
   isJournalSid: (sid: unknown) => sid is string
   readStartTimeAsync: (pid: number) => Promise<string | null>
+  /** What a CLI that ended left in its process group (daemon-leftover-group.ts). */
+  leftoverGroup: Pick<ReturnType<typeof createDaemonLeftoverGroup>, 'endLeftCli'>
+  /** The pid is gone while its process group still has members. */
+  leaderGoneWithGroup: (pid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   reapSession: (sid: string, code: number, reason: string, groupExited?: boolean) => void
   broadcastSessionState: DaemonCore<SessionData<W>>['broadcastSessionState']
@@ -138,7 +143,7 @@ export function landStartTime<W extends object>(
 }
 
 export function createDaemonSessionStart<W extends object>(deps: DaemonSessionStartDeps<W>) {
-  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, leftoverGroup, leaderGoneWithGroup, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
 
   async function cmdStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const sid = cmd.sid as string
@@ -311,7 +316,6 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     // daemon's spawn in flight, refuses the start. Before the teardown, so a refusal
     // leaves everything as it was.
     const ownedSid = cliOwner.transcriptIdOf(args)
-    const replacedPid = existing && existing.state === 'running' && existing.pid ? existing.pid : undefined
     const askingHome = (cmd.origin as { home?: unknown } | undefined)?.home
     const ownerHome = typeof askingHome === 'string' && askingHome ? askingHome : undefined
     // A resume by its args too, whatever the flag says (a fork is a new transcript).
@@ -339,7 +343,20 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       stopIfSuperseded()
     }
 
-    const ownerClaim = ownedSid ? await cliOwner.claim(ownedSid, { exceptPid: replacedPid, home: ownerHome }) : null
+    // This session's last process is gone and what it started lives on: a launcher that ended while the
+    // CLI it ran did not (2026-12-29). That CLI holds the transcript, so the claim below would refuse this
+    // start for good; it is ended first when proven this session's own, as a stop does.
+    // Its group file names it when this server no longer lists the session, or lists it with no pid (an attach).
+    const groupFile = path.join(STREAMS_DIR, sid + '.pgid')
+    const ownGroup = existing?.pid ?? await readPgidFile(groupFile) ?? undefined
+    if (ownGroup && leaderGoneWithGroup(ownGroup)) {
+      const last = existing?.pid ? existing : { pid: ownGroup, pgidPath: groupFile, state: 'dead' }
+      await leftoverGroup.endLeftCli(leftoverOf(sid, last, () => sessions.get(sid) === existing))
+      stopIfSuperseded()
+    }
+    // Read here: the wait above lets a process that just exited be reaped.
+    const replacedPid = existing && existing.state === 'running' && existing.pid ? existing.pid : undefined
+    const ownerClaim = ownedSid ? await cliOwner.claim(ownedSid, { exceptPid: replacedPid, home: ownerHome, ownGroup }) : null
     let ownerCommitted = false
     try {
 

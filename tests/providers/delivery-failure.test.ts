@@ -171,6 +171,12 @@ describe('classifyDeliveryFailure — the host refuses the session (another proc
   it('another Walnut holding it is named as that, and this machine plainly', () => {
     const walnut = 'start: this session already has a running CLI (pid 9, started by the Walnut at /data/other); not started a second time';
     expect(holderKindOf(walnut)).toBe('walnut');
+    // What an earlier process of the session left running is nobody's terminal (2026-12-29).
+    const left = 'start: this session already has a running CLI (pid 20, started by an earlier process of this session that has ended); not started a second time';
+    expect(heldByAnotherProcess(left)).toBe(true);
+    const leftReason = classifyDeliveryFailure(new SessionHeldElsewhereError('devbox', 'session_live', holderPidOf(left), holderKindOf(left))).reason;
+    expect(leftReason).toContain('pid 20');
+    expect(leftReason).not.toMatch(/terminal|another Walnut/);
     const reason = classifyDeliveryFailure(new SessionHeldElsewhereError('__local__', 'session_live', 9, holderKindOf(walnut))).reason;
     expect(reason).toMatch(/^Not delivered yet: another Walnut runs this session right now \(Claude Code pid 9 on this machine\)/);
     expect(isHeldElsewhereReason(reason)).toBe(true);

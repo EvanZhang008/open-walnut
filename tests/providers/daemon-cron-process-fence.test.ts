@@ -22,6 +22,7 @@ import {
 import { DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
 import { createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { createHostResume } from '../../src/providers/host-resume-core.js'
+import { leftoverOf } from '../../src/providers/daemon-leftover-group.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
 interface TestSession extends CoreSessionData {
@@ -1003,7 +1004,7 @@ function buildProcessStop() {
     readStartTimeAsync: async (pid: number) => startTime(pid),
     killProcessGroup: groupSignal,
     isProcessGroupAlive: groupAlive,
-    leftoverGroup: { endLeftoverGroup: leftover }, exitSeenOf: () => 'unreaped', LEFTOVER_STOP_BUDGET_MS: 8_000,
+    leftoverGroup: { endLeftoverGroup: leftover }, leftoverOf, LEFTOVER_STOP_BUDGET_MS: 8_000,
     reapSession: reaped, persistRegistry: persist, persistRegistryDurable: async () => { persist() },
     cancelTurnRetry: vi.fn(), clearTurnRetryStreak: vi.fn(), logMsg: vi.fn(), wsId: () => 1,
     // A reused pid is daemon-stop-missing-start-time-twins.test.ts's subject; here the pid is the CLI's.

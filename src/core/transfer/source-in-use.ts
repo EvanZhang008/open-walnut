@@ -43,7 +43,7 @@ export async function sourceInUse(task: Task, callerSid?: string, now = Date.now
     const sessions = callerSid && all.some((s) => s.claudeSessionId === callerSid) ? [] : all;
     const wrote = sessions.map((s) => s.humanInputAt).filter((at) => recent(at, now)).sort().pop();
     if (wrote) out.push({ code: 'user_wrote', text: `the user wrote in it at ${wrote}` });
-    const held = sessions.map((s) => s.heldElsewhere).filter((h) => h && recent(h.at, now))
+    const held = sessions.map((s) => s.heldElsewhere).filter((h) => h && h.holder !== 'leftover' && recent(h.at, now))
       .sort((a, b) => a!.at.localeCompare(b!.at)).pop();
     if (held) {
       out.push({

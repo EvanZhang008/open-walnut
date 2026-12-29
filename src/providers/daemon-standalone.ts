@@ -159,7 +159,7 @@ import { createDaemonTriggerCommands } from './daemon-trigger-commands.js'
 import { createDaemonHostTransfer } from './daemon-host-transfer.js'
 import { createDaemonHostServices } from './daemon-host-services.js'
 import { createDaemonProcessGroups } from './daemon-process-groups.js'
-import { createDaemonLeftoverGroup, hostBootTimeSec, psGroupMembers, readPgidFile } from './daemon-leftover-group.js'
+import { LEFTOVER_EXIT_GRACE_MS, createDaemonLeftoverGroup, hostBootTimeSec, leftoverOf, psGroupMembers, readPgidFile } from './daemon-leftover-group.js'
 import { settleAnswer, fail, type Answer, type AnswerFn, type Answers } from './daemon-module-deps.js'
 import { Worker as ThreadWorker } from 'node:worker_threads'
 import { trackWorker } from '../lib/worker-census.js'
@@ -1666,6 +1666,8 @@ const core = createDaemonCore<SessionData>({
   killFn: (pid, sig) => { process.kill(pid, sig as NodeJS.Signals) },
   readStartTimeAsyncFn: (pid) => readStartTimeAsync(pid),
   killProcessGroupFn: killProcessGroup,
+  // Made further down, so asked on use.
+  endLeftoverAfterExitFn: (sid, session) => leftoverGroup.endLeftCliInTurn(leftoverOf(sid, session, () => sessions.get(sid) === session), (work) => sessionStartGate.run(sid, work), LEFTOVER_EXIT_GRACE_MS),
   streamsDir: STREAMS_DIR,
   pictureRoots,
   registryFile: REGISTRY_FILE,
@@ -6940,12 +6942,23 @@ const { cmdAcpStart, cmdAcpOp, cmdAcpStop, cmdAcpSubscribe, cancelledStartPath, 
 
 // ── Start a Claude session (daemon-session-start.ts) ──
 // What is defined further down in the body is asked on use.
+// A CLI's group left without its leader: proven the session's own and ended, or left unsignalled
+// (daemon-leftover-group.ts). Asked by the start, the stop and the reap of a watched exit.
+const leftoverGroup = createDaemonLeftoverGroup({ isProcessGroupAlive, killProcessGroup, lookAtGroup, setTimeout, logMsg, bootTimeSec: () => hostBootTimeSec(),
+  readStartTimeAsync, groupMembers: (pgid, timeoutMs) => psGroupMembers(pgid, childUse.execFile, daemonEnv, timeoutMs),
+  readPgidFile, cliIn: (sid, pgid, timeoutMs) => cliOwner.cliIn(sid, pgid, timeoutMs) })
+const endLeftAtBoot = async (sid: string, pgidPath: string): Promise<void> => {
+  const entry = sessions.get(sid)
+  const pid = entry?.pid ?? await readPgidFile(pgidPath)
+  if (!pid || !sessionStop.leaderGoneWithGroup(pid)) return
+  leftoverGroup.endLeftCliInTurn(leftoverOf(sid, entry?.pid ? entry : { pid, pgidPath, state: 'dead' }, () => sessions.get(sid) === entry), (work) => sessionStartGate.run(sid, work))
+}
 const sessionStart = createDaemonSessionStart({ daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT: () => SECRETS_ROOT,
   secretsSessionEnv: () => secretsSessionEnv(), SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers,
   clearInterval, sessionStopVersions, sessionStartGate, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, demoQuiesce, cliArgvFiles, cliOwner,
   hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid,
-  readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal,
-  namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
+  readStartTimeAsync, leftoverGroup, leaderGoneWithGroup: (pid) => sessionStop.leaderGoneWithGroup(pid), killProcessGroup, reapSession,
+  broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
   cronMetadataConfig: () => cronMetadataConfig, cronProcess, hostCallTokens, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf,
   buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf,
   turnSnapshots: { onTurnStart: (sid, cwd) => turnSnapshots.onTurnStart(sid, cwd) },
@@ -7035,10 +7048,7 @@ const { cmdAttach, cmdLineFate, cmdSend, sendSessionMessage, cmdSendRaw, cmdAppe
 const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING_MS: () => SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS: () => SESSION_IDLE_KILL_MS,
   sessions, cliArgvFiles, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
   walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
-  // A CLI's group left without its leader: proven the session's own and ended, or left unsignalled (daemon-leftover-group.ts).
-  leftoverGroup: createDaemonLeftoverGroup({ isProcessGroupAlive, killProcessGroup, lookAtGroup, setTimeout, logMsg, bootTimeSec: () => hostBootTimeSec(),
-    readStartTimeAsync, groupMembers: (pgid, timeoutMs) => psGroupMembers(pgid, childUse.execFile, daemonEnv, timeoutMs),
-    readPgidFile }),
+  leftoverGroup,
   acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },
   deriveSessionProtection: (session, sid, now) => deriveSessionProtection(session, sid, now),
   hasRecentSchedulerFiring: (sid, withinMs) => hasRecentSchedulerFiring(sid, withinMs),
@@ -7501,7 +7511,7 @@ function sendFrame(ws: ServerWebSocket<WsData>, frame: Record<string, unknown>, 
 // before this process started as idle time (daemon-idle-scan.ts, lib/sleep-ledger.ts).
 if (IS_PROD_DAEMON_DIR) void readSleepsFrom(path.join(HOME_DIR, '.open-walnut', 'cache', 'sleep-ledger.json'))
 const idleScan = createDaemonIdleScan({ daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime: () => cronRuntime, daemonCommands,
-  isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
+  endLeftAtBoot: (sid, pgidPath) => { void endLeftAtBoot(sid, pgidPath) }, isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
   startOrphanPoll, streamEpochOf, logMsg })
 const { SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, SESSION_SCAN_INTERVAL_MS, SESSION_IDLE_SCAN_MS, hasRecentSchedulerFiring, deriveSessionProtection,
   scanIdleSessions, recordAdoptedOwners, cleanupOrphanedProcessGroups } = idleScan

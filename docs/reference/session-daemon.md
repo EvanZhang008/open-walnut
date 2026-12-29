@@ -290,6 +290,18 @@ host's reap never ends such a group (it cannot read the gone leader's start time
 the session was refused too. Tests: `tests/providers/daemon-leftover-group.test.ts`,
 `tests/providers/daemon-stop-leftover-group-twins-e2e.test.ts`.
 
+The CLI itself can be what is left: a session started through a launcher (a sandbox wrapper) whose
+launcher exits while the Claude Code it ran lives on. That CLI holds the transcript, so the one-CLI
+guard refuses every start. The same proof and end therefore also run without a stop, but only while a CLI
+of the session is still in the group (`endLeftCli`; a job the session left running is ended by a stop
+alone): 2 s after an exit the server watched, before a start's claim when the session's last group has
+lost its leader, and once at a server's start for each `.pgid` file. For an exit nobody watched, the
+session's own CLI among the members stands in for it (`cli-owner-core.ts` `cliIn`: its command line runs
+the session id in this config dir, and its environment carries that id as `WALNUT_SESSION_ID`; a session
+renamed since its start carries its first id, so it is not proven this way).
+A CLI that proves nothing is not signalled; the start's refusal then names its pid as
+an earlier process of the session, not a terminal. Test: `tests/providers/daemon-launcher-exit-e2e.test.ts`.
+
 A CLI's group can also hold a process that is the person's: a terminal service (`shpool daemon`) their
 shell start-up file starts when it finds none, from a shell the CLI ran. Every signal to a session's group
 goes through `killProcessGroup` (`daemon-process-groups.ts`), which reads the process table first and leaves

@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
-import { LEFTOVER_STOP_BUDGET_MS, exitSeenOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
+import { LEFTOVER_STOP_BUDGET_MS, leftoverOf, parsePgid, type createDaemonLeftoverGroup } from './daemon-leftover-group.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
@@ -42,7 +42,7 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   isProcessGroupAlive: (pgid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
   /** A leaderless group's proof and end (daemon-leftover-group.ts). */
-  leftoverGroup: ReturnType<typeof createDaemonLeftoverGroup>
+  leftoverGroup: Pick<ReturnType<typeof createDaemonLeftoverGroup>, 'endLeftoverGroup'>
   /** The process's start time (daemon-core createAsyncStartTimeReader): ASYNC, a `ps` on macOS must never hold the loop. */
   readStartTimeAsync: (pid: number) => Promise<string | null>
   /** A live process's command line, or null when it cannot be read. ASYNC for the same reason. */
@@ -430,10 +430,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
       (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
     )
     const endLeftover = async (): Promise<void> => {
-      const answer = await leftoverGroup.endLeftoverGroup({
-        sid, pid, startTime: session.startTime, spawnTs: session.spawnTs, pgidPath: session.pgidPath,
-        exitSeen: () => exitSeenOf(session), isCurrent: () => sessions.get(sid) === session,
-      }, arrivedAt + LEFTOVER_STOP_BUDGET_MS)
+      const answer = await leftoverGroup.endLeftoverGroup(leftoverOf(sid, session, () => sessions.get(sid) === session), arrivedAt + LEFTOVER_STOP_BUDGET_MS)
       // Reaped with no group signal either way; only an ended group reads as a confirmed stop. A group
       // left running is no exit this daemon watched, so a later stop proves nothing against this one.
       // Each reason literal, so the reap-reason ratchet (daemon-settled-exit.test.ts) classifies both.
@@ -608,5 +605,5 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     return answer
   }
 
-  return { cmdStop, stopOwnerRefusal, stopSessionProcess, stopInHandedOverHome }
+  return { cmdStop, stopOwnerRefusal, stopSessionProcess, stopInHandedOverHome, leaderGoneWithGroup }
 }

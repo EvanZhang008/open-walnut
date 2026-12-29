@@ -205,6 +205,9 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   orphanStartTimeCheckMs?: number
   /** Send signal to an entire process group (pgid===pid for detached spawns). */
   killProcessGroupFn: (pid: number, signal: string) => boolean | Promise<boolean>
+  /** Supervised mode: end what a CLI whose exit was watched left in its group (daemon-leftover-group.ts
+   *  endLeftCli). The reap itself cannot: the leader whose start time it would compare is gone. */
+  endLeftoverAfterExitFn?: (sid: string, session: CoreSessionData) => void
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   setTimeoutFn?: typeof setTimeout
@@ -1124,6 +1127,11 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
         }, () => {})
       }, 2000)
     }, (err) => logger('warn', 'reap: group identity read failed; no group signal', { sid, error: (err as Error).message }))
+
+    // A stop ends its own leftovers, inside its answer.
+    if (deps.bootId && !unownedReap && !leaveGroup && !session.budgetGracefulStop && !intentionalStop && session.exitWatchedAt !== undefined) {
+      try { deps.endLeftoverAfterExitFn?.(sid, session) } catch {}
+    }
 
     // Drain tail of stderr for diagnostics before broadcast.
     let stderrTail: string | undefined

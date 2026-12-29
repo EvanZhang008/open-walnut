@@ -52,7 +52,10 @@ export interface CliOwnerRecord {
 export interface CliOwnerHolder {
   /** live: a CLI runs it; starting: a daemon is spawning one now. */
   kind: 'live' | 'starting'
+  /** The process itself: a group's leader, or the member that runs the session once the leader is gone. */
   pid: number
+  /** The process group it was found in (process table only). */
+  group?: number
   /** The daemon instance the record names, when there is a record. */
   instance?: string
   /** The Walnut data dir the record names. */
@@ -61,6 +64,8 @@ export interface CliOwnerHolder {
   self: boolean
   /** True when no record names it (found in the process table). */
   unrecorded?: boolean
+  /** True when it was found in the group the asker's own earlier process of this session led (`ownGroup`). */
+  leftover?: boolean
 }
 
 export interface CliOwnerDeps {
@@ -90,6 +95,8 @@ export interface CliClaim {
   release(): Promise<void>
 }
 
+export interface CliInGroup { running: number[]; ours: number[] }
+
 export interface CliOwner {
   /** The transcript id the args resume or start (a fork's own `--session-id`); null for an unnamed new session or fork. */
   transcriptIdOf(args: readonly string[]): string | null
@@ -99,13 +106,23 @@ export interface CliOwner {
    * `exceptPid`: the caller's own process the spawn replaces, from its registry
    * (it is stopped after the claim and before the spawn); its record is taken
    * over and its process group is left out of the scan. Records that cannot be
-   * written leave the process table to decide alone.
+   * written leave the process table to decide alone. `ownGroup`: the group the
+   * asker's last process of this session led; a CLI still in it is that process's
+   * leftover (a launcher that exited while the CLI it ran lives on), and the
+   * refusal says so instead of naming a terminal.
    */
-  claim(sid: string, opts?: { exceptPid?: number; home?: string }): Promise<CliClaim>
+  claim(sid: string, opts?: { exceptPid?: number; home?: string; ownGroup?: number }): Promise<CliClaim>
   /** Record a CLI this daemon has proven its own. `home`: the Walnut it runs for, when known. */
   adopt(sid: string, pid: number, startTime: string | null, home?: string): Promise<'written' | 'kept' | 'conflict'>
   /** The live holder of a sid, from its record and the process table, or null. */
   holderOf(sid: string, opts?: { exceptPid?: number }): Promise<CliOwnerHolder | null>
+  /**
+   * The CLIs of this session in process group `group` (their command line runs `sid`, in this config dir).
+   * `ours`: those whose environment also carries the session id a Walnut server gives every CLI it starts
+   * (WALNUT_SESSION_ID), which a `claude -r` typed in a terminal has not. null when the table is unread.
+   * `timeoutMs`: how long each read may take.
+   */
+  cliIn(sid: string, group: number, timeoutMs?: number): Promise<CliInGroup | null>
   /** Remove records whose process is gone. Returns how many went. */
   prune(): Promise<number>
 }
@@ -119,6 +136,7 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
   const TORN_GRACE_MS = 10_000
   const MAX_RECORD_BYTES = 16 * 1024
   const PS_TIMEOUT_MS = 8000
+  const PROCESS_LIST = ['-A', '-ww', '-o', 'pid=', '-o', 'pgid=', '-o', 'args=']
   const RESUME_FLAGS = ['--resume', '-r', '--session-id']
 
   function configKey(dir: string): string {
@@ -153,6 +171,7 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
 
   function refusal(sid: string, holder: CliOwnerHolder): Error {
     const who = holder.self ? 'this daemon'
+      : holder.leftover ? 'an earlier process of this session that has ended'
       : holder.unrecorded ? 'a process no Walnut daemon recorded'
         : holder.home ? `the Walnut at ${holder.home}` : 'another Walnut server'
     const text = holder.kind === 'starting'
@@ -255,6 +274,12 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
 
   /** The CLI config dir a live process writes into, or null when its env cannot be read. */
   async function configDirOf(pid: number): Promise<string | null> {
+    const env = await envOf(pid)
+    return env && configDirFromEnv(env)
+  }
+
+  /** A live process's environment, or null when it cannot be read. */
+  async function envOf(pid: number, timeoutMs = PS_TIMEOUT_MS): Promise<Record<string, string> | null> {
     if (deps.platform === 'linux') {
       try {
         const env: Record<string, string> = {}
@@ -262,12 +287,12 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
           const eq = kv.indexOf('=')
           if (eq > 0) env[kv.slice(0, eq)] = kv.slice(eq + 1)
         }
-        return configDirFromEnv(env)
+        return env
       } catch { return null }
     }
     // macOS: `ps -E` prints the env after the args; the args alone tell where it starts.
-    const args = await deps.exec('ps', ['-ww', '-o', 'args=', '-p', String(pid)], PS_TIMEOUT_MS)
-    const withEnv = await deps.exec('ps', ['-Eww', '-o', 'args=', '-p', String(pid)], PS_TIMEOUT_MS)
+    const args = await deps.exec('ps', ['-ww', '-o', 'args=', '-p', String(pid)], timeoutMs)
+    const withEnv = await deps.exec('ps', ['-Eww', '-o', 'args=', '-p', String(pid)], timeoutMs)
     if (!args || !withEnv) return null
     const a = args.replace(/\n+$/, '')
     const w = withEnv.replace(/\n+$/, '')
@@ -277,34 +302,57 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
       const eq = kv.indexOf('=')
       if (eq > 0) env[kv.slice(0, eq)] = kv.slice(eq + 1)
     }
-    return configDirFromEnv(env)
+    return env
   }
 
   /**
    * Live CLIs that run `sid` in this config dir, from the process table, by
    * process group: a CLI is often a tree (a launcher shim, its node, the binary)
    * whose members all carry the sid, spawned detached so the group id is the
-   * leader's pid. Groups in `except` are left out. Returns group ids; null when
-   * the table could not be read (the caller says so and goes on).
+   * leader's pid. Groups in `except` are left out. Returns one holder per group (its
+   * leader while that lives, else the member found); null when the table could not
+   * be read (the caller says so and goes on).
    */
-  async function scan(sid: string, except: Set<number>): Promise<number[] | null> {
+  async function scan(sid: string, except: Set<number>, ownGroup?: number): Promise<CliOwnerHolder[] | null> {
     if (deps.platform === 'win32') return null
-    const out = await deps.exec('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'pgid=', '-o', 'args='], PS_TIMEOUT_MS)
+    const out = await deps.exec('ps', PROCESS_LIST, PS_TIMEOUT_MS)
     if (out === null) return null
     const mine = real(deps.configDir)
-    const found: number[] = []
+    const found: CliOwnerHolder[] = []
     for (const line of out.split('\n')) {
       const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
       if (!m) continue
       const pid = Number(m[1])
       const group = Number(m[2]) > 1 ? Number(m[2]) : pid
-      if (except.has(pid) || except.has(group) || found.includes(group) || !namesSession(m[3], sid)) continue
+      if (except.has(pid) || except.has(group) || found.some((h) => h.group === group) || !namesSession(m[3], sid)) continue
       const dir = await configDirOf(pid)
       // An env that cannot be read is not proof of another store: it counts.
       if (dir !== null && dir !== mine) continue
-      if (deps.isAlive(pid)) found.push(group)
+      if (!deps.isAlive(pid)) continue
+      // A launcher that exited leaves the CLI it ran in a group whose id names no process any more.
+      const led = deps.isAlive(group)
+      found.push({ kind: 'live', pid: led ? group : pid, group, self: false, unrecorded: true, ...(group === ownGroup && !led ? { leftover: true } : {}) })
     }
     return found
+  }
+
+  async function cliIn(sid: string, group: number, timeoutMs = PS_TIMEOUT_MS): Promise<CliInGroup | null> {
+    if (deps.platform === 'win32' || !SID_RE.test(sid) || !Number.isSafeInteger(group) || group <= 1) return null
+    const out = await deps.exec('ps', PROCESS_LIST, timeoutMs)
+    if (out === null) return null
+    const mine = real(deps.configDir)
+    const cli: CliInGroup = { running: [], ours: [] }
+    for (const line of out.split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+      if (!m || Number(m[2]) !== group || !namesSession(m[3], sid)) continue
+      const env = await envOf(Number(m[1]), timeoutMs)
+      const dir = env && configDirFromEnv(env)
+      // As in scan: an environment that cannot be read is not proof of another store.
+      if (dir && dir !== mine) continue
+      cli.running.push(Number(m[1]))
+      if (dir && env.WALNUT_SESSION_ID === sid) cli.ours.push(Number(m[1]))
+    }
+    return cli
   }
 
   function exceptSet(opts?: { exceptPid?: number }): Set<number> {
@@ -343,10 +391,10 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
   }
 
   /** The records cannot be written (disk full, read-only): the process table alone decides. */
-  async function scanOnlyClaim(sid: string, opts: { exceptPid?: number } | undefined, err: unknown): Promise<CliClaim> {
+  async function scanOnlyClaim(sid: string, opts: { exceptPid?: number; ownGroup?: number } | undefined, err: unknown): Promise<CliClaim> {
     deps.log('warn', 'cli owner: records unavailable; process table check only', { sid, error: (err as Error)?.message })
-    const found = await scan(sid, exceptSet(opts))
-    if (found && found.length > 0) throw refusal(sid, { kind: 'live', pid: found[0], self: false, unrecorded: true })
+    const found = await scan(sid, exceptSet(opts), opts?.ownGroup)
+    if (found && found.length > 0) throw refusal(sid, found[0])
     return { sid, commit() {}, async release() {} }
   }
 
@@ -359,7 +407,7 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
     return recordsDirMade
   }
 
-  async function claim(sid: string, opts?: { exceptPid?: number; home?: string }): Promise<CliClaim> {
+  async function claim(sid: string, opts?: { exceptPid?: number; home?: string; ownGroup?: number }): Promise<CliClaim> {
     if (!SID_RE.test(sid)) throw new Error('cli owner: bad session id')
     try { await makeRecordsDir() } catch (err) { return scanOnlyClaim(sid, opts, err) }
     const file = fileOf(sid)
@@ -386,11 +434,11 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
         const release = async () => {
           if ((await readRecord(file)).rec?.nonce === mine.nonce) { try { await fs.promises.unlink(file) } catch { /* gone */ } }
         }
-        const found = await scan(sid, exceptSet(opts))
+        const found = await scan(sid, exceptSet(opts), opts?.ownGroup)
         if (found === null) deps.log('warn', 'cli owner: process table unreadable; record check only', { sid })
         else if (found.length > 0) {
           await release()
-          throw refusal(sid, { kind: 'live', pid: found[0], self: false, unrecorded: true })
+          throw refusal(sid, found[0])
         }
         // A breaker that misjudged our claim moved it aside while we scanned. It
         // puts a record it should not have moved back, so look again, take ours
@@ -463,7 +511,7 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
       if (holder && holder.pid !== opts?.exceptPid) return holder
     }
     const found = await scan(sid, exceptSet(opts))
-    return found && found.length > 0 ? { kind: 'live', pid: found[0], self: false, unrecorded: true } : null
+    return found && found.length > 0 ? found[0] : null
   }
 
   async function prune(): Promise<number> {
@@ -487,5 +535,5 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
     return removed
   }
 
-  return { transcriptIdOf, claim, adopt, holderOf, prune }
+  return { transcriptIdOf, claim, adopt, holderOf, cliIn, prune }
 }

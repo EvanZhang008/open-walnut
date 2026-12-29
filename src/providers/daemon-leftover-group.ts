@@ -14,6 +14,13 @@
  *    where the exit was seen as it happened: never by a death found late, nor by a stop). That member
  *    was in the group then, and a group id is not reused while it has a member, so the group never
  *    emptied since: a group of the same id made later (the id reused) has only later members.
+ *  - or, for an exit nobody watched (the server was down or restarted since), one member is the
+ *    session's own CLI itself (cli-owner-core.ts cliIn: it runs this session id, in this config dir,
+ *    with the session id the server put in its environment). That is a launcher that ended while the CLI
+ *    it ran lives on (2026-12-29): the CLI holds the transcript, so every start is refused until it ends.
+ * A stop asks it for any such group. With no stop it is asked only while a CLI of the session is still in
+ * the group (`endLeftCli`): after an exit the server watched, at a server's start, and by a start that
+ * finds the group in its way (daemon-session-start.ts).
  * Start times come from the daemon's async start-time reader (Linux clock ticks, zone-free) or from
  * ps's lstart text printed in this process's own zone, refused within an hour of a daylight saving
  * change. Both are whole seconds rounded down, so the member that predates the exit must predate it
@@ -28,6 +35,7 @@
 import fs from 'node:fs'
 import type { execFile } from 'node:child_process'
 import type { DaemonLog } from './daemon-module-deps.js'
+import type { CliInGroup } from './cli-owner-core.js'
 import { psProgram } from '../utils/ps-program.js'
 
 /** A `.pgid` file's text: the group id the daemon wrote at spawn, or null when it holds none. */
@@ -114,14 +122,20 @@ export function cliStartMs(spawnTs: number | undefined, startTime: string | null
   return /^\d+$/.test(startTime) ? ticksToMs(startTime, bootTimeSec) : lstartMs(startTime)
 }
 
-/** Whether members with these starts are provably the leftover of a CLI started at `startMs` and seen exit at `goneMs`. Pure. */
-export function leftoverGroupVerdict(starts: Array<number | null>, startMs: number | null, goneMs: number | null): { ours: true } | { ours: false; why: string } {
+/**
+ * Whether members with these starts are provably the leftover of a CLI started at `startMs` and seen exit
+ * at `goneMs`. `ownCli`: a member is the session's own CLI, which stands in for the watched exit. Pure.
+ */
+export function leftoverGroupVerdict(starts: Array<number | null>, startMs: number | null, goneMs: number | null, ownCli = false): { ours: true } | { ours: false; why: string } {
   if (starts.length === 0) return { ours: false, why: 'no_members_listed' }
-  if (startMs === null) return { ours: false, why: 'cli_start_unknown' }
-  if (goneMs === null) return { ours: false, why: 'exit_not_watched' }
+  // The session's own CLI in the group is proof enough without its launcher's start time, which a server
+  // that no longer lists the session cannot tell; a start it knows is still held against every member.
+  if (startMs === null && !ownCli) return { ours: false, why: 'cli_start_unknown' }
+  if (goneMs === null && !ownCli) return { ours: false, why: 'exit_not_watched' }
   if (starts.some((at) => at === null)) return { ours: false, why: 'member_start_unread' }
   const known = starts as number[]
-  if (known.some((at) => at < startMs - 2_000)) return { ours: false, why: 'member_older_than_cli' }
+  if (startMs !== null && known.some((at) => at < startMs - 2_000)) return { ours: false, why: 'member_older_than_cli' }
+  if (ownCli || goneMs === null) return { ours: true }
   // Every start here is whole seconds rounded down (lstart; Linux ticks over a whole-second boot
   // time), so a start may read up to a second early: a member that started just after the exit (a
   // reused id) could read as before it. It counts only a whole second before the watched exit.
@@ -150,6 +164,8 @@ export interface LeftoverGroupDeps {
   /** Whether `pid` is gone (kill 0: ESRCH); a member gone since the listing is skipped. */
   pidGone?: (pid: number) => boolean
   readPgidFile: (file: string) => Promise<number | null>
+  /** The session's CLIs in the group, and which of them a Walnut server started (cli-owner-core.ts cliIn); null when unread. */
+  cliIn: (sid: string, pgid: number, timeoutMs: number) => Promise<CliInGroup | null>
   setTimeout: (fn: () => void, ms: number) => unknown
   logMsg: DaemonLog
 }
@@ -172,11 +188,22 @@ export interface LeftoverSession {
   isCurrent: () => boolean
 }
 
+/** What a registry entry says of its leftover group. `isCurrent`: the entry is still the session's. */
+export function leftoverOf(sid: string, session: { pid: number | null; startTime?: string | null; spawnTs?: number; pgidPath: string; state: string; exitWatchedAt?: number }, isCurrent: () => boolean): LeftoverSession {
+  return { sid, pid: session.pid ?? 0, startTime: session.startTime, spawnTs: session.spawnTs, pgidPath: session.pgidPath, exitSeen: () => exitSeenOf(session), isCurrent }
+}
+
+/** How long a CLI's children get to end by themselves after its exit (an MCP server whose stdin closed). */
+export const LEFTOVER_EXIT_GRACE_MS = 2_000
+
+/** What the session's own CLI in the group answers instead: how the group relates to the launcher's exit and start. */
+const OWN_CLI_ANSWERS: ReadonlySet<string> = new Set(['exit_not_watched', 'cli_start_unknown', 'no_member_from_before_exit'])
+
 /** How long a stop may take from its arrival: under the server's 10 s wait for the answer. */
 export const LEFTOVER_STOP_BUDGET_MS = 8_000
 
 export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
-  const { isProcessGroupAlive, killProcessGroup, lookAtGroup, groupMembers, bootTimeSec, readPgidFile, readStartTimeAsync, setTimeout, logMsg } = deps
+  const { isProcessGroupAlive, killProcessGroup, lookAtGroup, groupMembers, bootTimeSec, readPgidFile, cliIn, readStartTimeAsync, setTimeout, logMsg } = deps
   const pidGone = deps.pidGone ?? ((pid: number) => { try { process.kill(pid, 0); return false } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' } })
   const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 
@@ -193,7 +220,7 @@ export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
     }
     let lastPids: number[] = []
     const notProven = (reason: 'leftover_group_not_proven' | 'leftover_group_survived', detail: string): LeftoverAnswer => {
-      logMsg('warn', 'stop: the leftover process group is not ended; the stop answers so a restart can go ahead', { sid: s.sid, pgid: s.pid, reason, detail, leftoverPids: lastPids })
+      logMsg('warn', 'the leftover process group is not ended', { sid: s.sid, pgid: s.pid, reason, detail, leftoverPids: lastPids })
       return { noop: true, reason, detail, leftoverPids: lastPids }
     }
     // A CLI just gone is reaped by its exit handler or the 1 s orphan poll, which times the exit: a
@@ -223,14 +250,21 @@ export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
       if (!s.isCurrent()) return 'record_changed'
       if (!isProcessGroupAlive(s.pid)) return 'gone'
       const seen = s.exitSeen()
-      const verdict = leftoverGroupVerdict(starts, cliStartMs(s.spawnTs, s.startTime, boot), typeof seen === 'number' ? seen : null)
+      const judge = (ownCli: boolean) => leftoverGroupVerdict(starts, cliStartMs(s.spawnTs, s.startTime, boot), typeof seen === 'number' ? seen : null, ownCli)
+      let verdict = judge(false)
+      if (!verdict.ours && OWN_CLI_ANSWERS.has(verdict.why)) {
+        const cli = await cliIn(s.sid, s.pid, Math.max(500, Math.min(3_000, left())))
+        if (!s.isCurrent()) return 'record_changed'
+        if (left() <= 0) return 'out_of_time'
+        if (cli?.ours.some((pid) => lastPids.includes(pid))) verdict = judge(true)
+      }
       return verdict.ours ? 'ours' : verdict.why
     }
     if (left() <= 0) return notProven('leftover_group_not_proven', 'out_of_time')
     const first = await prove()
     if (first === 'gone') return { noop: true, reason: 'already_exited' }
     if (first !== 'ours') return notProven('leftover_group_not_proven', first)
-    logMsg('info', 'stop: ending the CLI\'s leftover process group (its leader is gone)', { sid: s.sid, pgid: s.pid, pids: lastPids })
+    logMsg('info', 'ending the CLI\'s leftover process group (its leader is gone)', { sid: s.sid, pgid: s.pid, pids: lastPids })
     const ended = lastPids
     // The window from the read above to this signal is the time of one sync step: for another group
     // to hold this id here, every member read a moment ago must have exited and the pid space wrapped
@@ -246,5 +280,30 @@ export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
     return notProven('leftover_group_survived', 'after SIGKILL')
   }
 
-  return { endLeftoverGroup }
+  /**
+   * With no stop asked: end the group only while a CLI of this session is still in it, which holds the
+   * transcript and has every start refused. A job the session left running stands in nobody's way and
+   * ends with a stop. null: no such CLI.
+   */
+  async function endLeftCli(s: LeftoverSession): Promise<LeftoverAnswer | null> {
+    const deadline = Date.now() + LEFTOVER_STOP_BUDGET_MS
+    if (!s.isCurrent() || !isProcessGroupAlive(s.pid)) return null
+    if (!(await cliIn(s.sid, s.pid, 3_000))?.running.length) return null
+    return endLeftoverGroup(s, deadline)
+  }
+
+  /**
+   * endLeftCli in the session's own order (`inTurn`: its start gate), so a start or a stop asked meanwhile
+   * goes before or after it, never beside it. After a watched exit (`graceMs`), and at a server's start for
+   * the exits it missed.
+   */
+  function endLeftCliInTurn(s: LeftoverSession, inTurn: (work: () => Promise<unknown>) => Promise<unknown>, graceMs = 0): void {
+    setTimeout(() => {
+      if (!s.isCurrent() || !isProcessGroupAlive(s.pid)) return
+      void inTurn(() => endLeftCli(s))
+        .catch((error) => logMsg('warn', 'the leftover process group could not be judged', { sid: s.sid, pgid: s.pid, error: (error as Error)?.message }))
+    }, graceMs)
+  }
+
+  return { endLeftoverGroup, endLeftCli, endLeftCliInTurn }
 }

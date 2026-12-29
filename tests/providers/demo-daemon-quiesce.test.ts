@@ -14,7 +14,7 @@ import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { forEachBounded } from '../../src/providers/fs-find-core.js'
 import { LIST_READ_WINDOW } from '../../src/providers/daemon-session-state.js'
 import { compileExtracted, offPath } from '../helpers/extracted-free-names.js'
-import { LEFTOVER_STOP_BUDGET_MS, createDaemonLeftoverGroup, exitSeenOf, hostBootTimeSec, psGroupMembers, readPgidFile } from '../../src/providers/daemon-leftover-group.js'
+import { LEFTOVER_STOP_BUDGET_MS, createDaemonLeftoverGroup, hostBootTimeSec, leftoverOf, psGroupMembers, readPgidFile } from '../../src/providers/daemon-leftover-group.js'
 
 const ROOT = '/fixture/share/open-walnut-demo'
 const GEN = 'gen-1'
@@ -286,7 +286,7 @@ setTimeout(() => process.exit(0), 60000)
         isProcessGroupAlive: groupAnswers, killProcessGroup: off.env.killProcessGroup as (pid: number, signal: NodeJS.Signals) => unknown,
         lookAtGroup: async () => null,
         groupMembers: (pgid, ms) => psGroupMembers(pgid, execFile, process.env, ms), bootTimeSec: () => hostBootTimeSec(),
-        readPgidFile: (file) => readPgidFile(String(file)), setTimeout, logMsg: () => {},
+        readPgidFile: (file) => readPgidFile(String(file)), cliIn: async () => null, setTimeout, logMsg: () => {},
         readStartTimeAsync: off.env.readStartTimeAsync as (pid: number) => Promise<string | null>,
       })
       const env: Record<string, unknown> = {
@@ -296,7 +296,7 @@ setTimeout(() => process.exit(0), 60000)
         sendError: (_ws: unknown, id: number, error: string) => replies.push({ id, ok: false, data: { error } }),
         cronRuntime: null, daemonBootId: undefined, SERVICE_MODE: false, logMsg: () => {},
         reapSession: () => {}, persistRegistry: () => {}, persistRegistryDurable: async () => {}, recordMissingStartTime: () => {},
-        leftoverGroup, exitSeenOf, LEFTOVER_STOP_BUDGET_MS,
+        leftoverGroup, leftoverOf, LEFTOVER_STOP_BUDGET_MS,
         // What isProcessGroupAlive asks with (daemon-process-groups.ts): nothing of the person's is in this group.
         send: (target: number, signal: NodeJS.Signals | 0) => process.kill(target, signal), onlyKeptLeft: () => false,
         // A stop that goes ahead (killing the group, its retry state, its start time) is not this run's.

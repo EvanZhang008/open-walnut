@@ -142,7 +142,7 @@ describe('endLeftoverGroup', () => {
   const ticksOf = (ms: number) => String((ms - BOOT * 1000) / 10)
   function world(o: {
     members?: GroupMember[] | null; pgid?: number | null; diesOn?: 'SIGTERM' | 'SIGKILL' | 'never'
-    starts?: Record<number, number | null>; gone?: number[]; diesOnTerm?: number[]; kept?: number[]
+    starts?: Record<number, number | null>; gone?: number[]; diesOnTerm?: number[]; kept?: number[]; ownCli?: number[] | null; otherCli?: number[]
   } = {}) {
     let alive = true
     let looked = false
@@ -168,13 +168,17 @@ describe('endLeftoverGroup', () => {
       pidGone: (pid) => gone.has(pid),
       bootTimeSec: async () => BOOT,
       readPgidFile: async () => (o.pgid === undefined ? 33310 : o.pgid),
+      cliIn: async () => {
+        const ours = o.ownCli === undefined ? [] : o.ownCli
+        return ours && { ours, running: [...ours, ...(o.otherCli ?? [])] }
+      },
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       logMsg: (_level, msg) => { logs.push(msg) },
     })
     const session: { state: string; exitWatchedAt?: number; exitedAt?: number; exitReason?: string } = { state: 'dead', exitWatchedAt: EXIT }
     const s: LeftoverSession = { sid: 's1', pid: 33310, startTime: null, spawnTs: CLI_START, pgidPath: '/streams/s1.pgid', exitSeen: () => exitSeenOf(session), isCurrent: () => true }
     const run = async (deadline = Date.now() + 8_000) => { const p = leftover.endLeftoverGroup(s, deadline); await vi.runAllTimersAsync(); return p }
-    return { run, signals, logs, session, s }
+    return { run, signals, logs, session, s, leftover, end: () => { alive = false } }
   }
 
   it('a proven group is sent SIGTERM and answered ended once it is gone', async () => {
@@ -241,6 +245,73 @@ describe('endLeftoverGroup', () => {
     expect(await w.run()).toMatchObject({ noop: true, reason: 'leftover_group_not_proven', detail, ...(detail === 'members_unread' ? {} : { leftoverPids: [501] }) })
     expect(w.signals).toEqual([])
     expect(w.logs.some((m) => m.includes('not ended'))).toBe(true)
+  })
+
+  // 2026-12-29: a launcher ended while the CLI it ran lived on; after a restart of the server no exit was
+  // watched, and that CLI kept every start of the session refused until someone ended it by hand.
+  it('an exit nobody watched is proven by the session\'s own CLI in the group, and by nothing less', async () => {
+    const unwatched = (o: Parameters<typeof world>[0]) => { const w = world(o); delete w.session.exitWatchedAt; return w }
+    const own = unwatched({ members: [member(501), member(502)], ownCli: [502] })
+    expect(await own.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501, 502] })
+    expect(own.signals).toEqual(['SIGTERM'])
+    for (const o of [
+      { ownCli: [] }, { ownCli: null },
+      // Named by the guard's read, gone or spared by the listing: no member stands for the CLI.
+      { ownCli: [999] }, { members: [member(501), member(502)], kept: [502], ownCli: [502] },
+    ]) {
+      const w = unwatched(o)
+      expect(await w.run()).toMatchObject({ reason: 'leftover_group_not_proven', detail: 'exit_not_watched' })
+      expect(w.signals).toEqual([])
+    }
+    // A server that no longer lists the session knows no start time; the CLI is proof without it.
+    const unlisted = unwatched({ ownCli: [501] })
+    unlisted.s.spawnTs = undefined
+    expect(await unlisted.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
+    // Every other check still holds beside it.
+    const older = unwatched({ ownCli: [501], starts: { 501: CLI_START - 60_000 } })
+    expect(await older.run()).toMatchObject({ detail: 'member_older_than_cli' })
+    const reused = unwatched({ ownCli: [501], pgid: 4 })
+    expect(await reused.run()).toMatchObject({ detail: 'pgid_file_mismatch' })
+    expect([...older.signals, ...reused.signals]).toEqual([])
+  })
+
+  // The launcher ended within the second it started the CLI in: no member predates the watched exit by one.
+  it('a watched exit no member predates by a second is proven by the session\'s own CLI', async () => {
+    const w = world({ starts: { 501: at('2026-12-14T18:28:19Z') }, ownCli: [501] })
+    expect(await w.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
+  })
+
+  it('with no stop asked, only a group that still holds a CLI of the session is ended', async () => {
+    const ask = async (w: ReturnType<typeof world>) => { const p = w.leftover.endLeftCli(w.s); await vi.runAllTimersAsync(); return p }
+    // The watched exit proves the group; the CLI need not carry the id (a launcher that clears the environment).
+    const cli = world({ otherCli: [501] })
+    expect(await ask(cli)).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
+    // A job the session left running, and a table nobody could read: left alone, and not a word in the log.
+    for (const o of [{}, { ownCli: null }]) {
+      const job = world(o)
+      expect(await ask(job)).toBeNull()
+      expect([job.signals, job.logs]).toEqual([[], []])
+    }
+  })
+
+  it('it runs after a moment, in the session\'s turn; what ended by itself or was replaced is left alone', async () => {
+    const turns: string[] = []
+    const inTurn = async (work: () => Promise<unknown>) => { turns.push('in'); await work(); turns.push('out') }
+    const w = world({ ownCli: [501] })
+    w.leftover.endLeftCliInTurn(w.s, inTurn, 2_000)
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect([w.signals, turns]).toEqual([[], []])
+    await vi.runAllTimersAsync()
+    expect(w.signals).toEqual(['SIGTERM'])
+    expect(turns).toEqual(['in', 'out'])
+    const gone = world({ ownCli: [501] })
+    gone.leftover.endLeftCliInTurn(gone.s, inTurn, 2_000)
+    gone.end()
+    const replaced = world({ ownCli: [501] })
+    replaced.leftover.endLeftCliInTurn({ ...replaced.s, isCurrent: () => false }, inTurn)
+    await vi.runAllTimersAsync()
+    expect([...gone.signals, ...replaced.signals]).toEqual([])
+    expect(turns).toEqual(['in', 'out'])
   })
 
   it('a death found late, its reason suffixed by the reap, is not proven', async () => {

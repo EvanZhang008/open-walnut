@@ -193,6 +193,9 @@ export class SendOutcomeUnknownError extends Error {
   }
 }
 
+/** Who holds a session its host would not start: a terminal, another Walnut, or what an earlier process of it left running. */
+export type SessionHolder = 'terminal' | 'walnut' | 'leftover';
+
 /**
  * The host refused to start the session's CLI because another process already
  * runs it there (the daemon's one-CLI-per-session guard, cli-owner-core.ts:
@@ -208,8 +211,8 @@ export class SessionHeldElsewhereError extends Error {
     readonly host: string,
     readonly kind: 'session_live' | 'session_other_walnut',
     readonly holderPid?: number,
-    /** Who holds it: a process no Walnut recorded (a terminal: most likely the user), or another Walnut. */
-    readonly holder: 'terminal' | 'walnut' = 'terminal',
+    /** Who holds it: a process no Walnut recorded (a terminal: most likely the user), another Walnut, or its own leftover. */
+    readonly holder: SessionHolder = 'terminal',
   ) {
     super(heldElsewhereText(host, kind, holderPid, holder));
     this.name = 'SessionHeldElsewhereError';
@@ -221,10 +224,14 @@ export class SessionHeldElsewhereError extends Error {
  * purpose (2026-10-28: a lead read the old wording as "this task is broken",
  * moved the work to a new task and closed the one the user was working in).
  */
-function heldElsewhereText(host: string, kind: SessionHeldElsewhereError['kind'], pid: number | undefined, holder: 'terminal' | 'walnut'): string {
+function heldElsewhereText(host: string, kind: SessionHeldElsewhereError['kind'], pid: number | undefined, holder: SessionHolder): string {
   const where = host === '__local__' ? 'this machine' : `host "${host}"`;
   const proc = pid ? `Claude Code pid ${pid} on ${where}` : `on ${where}`;
   if (kind === 'session_other_walnut') return `Not delivered: this session belongs to another Walnut on ${where}, and ${thisServer()} does not run it.`;
+  if (holder === 'leftover') {
+    return `Not delivered yet: an earlier Claude Code of this session is still running (${proc}). End that process, then press Retry. `
+      + 'What started it has ended, and Walnut could not prove it may end it by itself. This message waits in the session\'s queue.';
+  }
   if (holder === 'walnut') {
     return `Not delivered yet: another Walnut runs this session right now (${proc}). The task is fine, not broken: `
       + 'this message waits in the session\'s queue, and Retry sends it once that process has ended.';
@@ -249,8 +256,9 @@ export function heldByAnotherProcess(text: unknown): boolean {
   return /already has a running CLI \(pid \d+, started by /.test(t) && !/started by this (?:daemon|Walnut server|host's Walnut server)\)/.test(t);
 }
 
-/** Who the refusal names: a process no Walnut daemon recorded (a terminal) or another Walnut. */
-export function holderKindOf(text: unknown): 'terminal' | 'walnut' {
+/** Who the refusal names: a process no Walnut daemon recorded (a terminal), this session's own leftover, or another Walnut. */
+export function holderKindOf(text: unknown): SessionHolder {
+  if (typeof text === 'string' && /started by an earlier process of this session that has ended/.test(text)) return 'leftover';
   return typeof text === 'string' && /started by a process no Walnut (?:daemon|server) recorded/.test(text) ? 'terminal' : 'walnut';
 }
 
