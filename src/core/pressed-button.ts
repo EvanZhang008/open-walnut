@@ -40,7 +40,7 @@ export interface PressedButton extends Partial<ButtonsSaid> {
   /** He typed these words, and Walnut read them as the button in `picked`: no press. */
   typed?: string;
   /** The page says he pressed it, and his message does not open with it: any other words there may be his own. */
-  beside?: true;
+  ownWords?: true;
   /** Only the pressed button is known where this is told (org/card-note.ts), not the others beside it: the line lists none. */
   onlyPicked?: true;
 }
@@ -113,7 +113,7 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
     const names = picked.map((l) => quoted(l, max)).join(', ');
     if (press.typed !== undefined) return `${Who} typed ${quoted(press.typed, max)}; Walnut read it as the button ${names}.`;
     if (press.was !== undefined) return `${Who} changed their pick on the ${PLACE[press.on]}: it was ${quoted(press.was, max)}, it is now ${names}. Go by the new one.`;
-    if (press.beside) return `${Who} pressed the button${s} ${names} on the ${PLACE[press.on]}; any other words in the message are their own.`;
+    if (press.ownWords) return `${Who} pressed the button${s} ${names} on the ${PLACE[press.on]}; any other words in the message are their own.`;
     if (press.more) return `${Who}'s message opens with the button${s} ${names} of the ${PLACE[press.on]}; the words after ${it} are their own.`;
     return `${Who} pressed ${this_} button${s} on the ${PLACE[press.on]}; they did not type ${it}.`;
   };

@@ -33,7 +33,7 @@ export function cardNoteText(text: string, sent: CardSent | undefined): string {
   const box = boxOfWire(sent), press = pressOfWire(sent);
   if (box && box.re !== WHOLE_THREAD) out += ` It is about ${PLACE[box.re] ?? `message ${box.re}`} there.`;
   if (press?.pick !== undefined) {
-    const said = buttonsIn(parseHinted(text).text, [press.pick]) ?? { picked: [press.pick], beside: true as const };
+    const said = buttonsIn(parseHinted(text).text, [press.pick]) ?? { picked: [press.pick], ownWords: true as const };
     out += ` ${pressedButtonLine({ on: 'decision card', options: [{ label: press.pick }], onlyPicked: true, ...said })}`;
   } else if (press) out += ' It answers the decision on that card.';
   return `${out} If you no longer have that card's question, read the thread before you act on this; while it cannot be read, wait for the server or ask which question it was, never guess.`;
