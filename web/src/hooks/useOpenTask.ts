@@ -5,9 +5,9 @@
  * pill in agent text, a chip in a details popup, a thread, the Brief, a Board card, a letter, a
  * search result, an Org rail row: every one calls the function this hook returns.
  *
- * 2026-11-13, the user: "why I clcik the taskroute to it jump this task detail I want it direct
- * to go task, can we make sure it is coded like this we find so many same issue, We want to clcik
- * go to taht sesison in home that is it". The class of bug was a task-open callback threaded
+ * Seen 2026-11-13: a click on a task reference opened a task detail instead of going to the task's
+ * session in Home, and the same fault had turned up in many places. The class of bug was a
+ * task-open callback threaded
  * through props (`onTaskClick`, `onOpenTask`, `onFocusChild`, ...): each page that hosted a
  * surface picked its own action for it (a second details popup, an Org side panel, a Board
  * column), so the same chip did different things in different places. There is no such prop any

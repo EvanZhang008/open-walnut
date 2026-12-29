@@ -5,9 +5,8 @@
  *
  * A column that opens is whole in its first frame, and one that closes is gone in the next:
  * only a column that stays where it was sized before slides (a lock or unlock reorder), and
- * it slides by transform alone. auto-animate's own defaults did the opposite (2026-11-04, the
- * user: "I click new task the quick action etc show really slow ... it should instantly show,
- * no delay"): a new column was held at opacity 0 for the first half of 480 ms and faded in over
+ * it slides by transform alone. auto-animate's own defaults did the opposite (seen 2026-11-04):
+ * a new column was held at opacity 0 for the first half of 480 ms and faded in over
  * the second, so the New task draft's cards and composer were in the DOM in a frame and on screen
  * half a second later; and every other column animated its WIDTH, which lays the whole page out
  * again on every frame of the slide (90 ms a frame in WebKit with four chat columns open).

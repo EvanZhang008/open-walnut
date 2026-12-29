@@ -1,5 +1,5 @@
-// The minimized mark on the Org page (2026-12-15, the user: "a minized item can pop back to
-// minimized even if it was squeezed by anotehr task"). Home's strip keeps its own marks
+// The minimized mark on the Org page: a session opened from its minimized chip returns to the bar
+// when another task takes its place (decided 2026-12-15). Home's strip keeps its own marks
 // (sessionTaskbar.ts, TaskbarLists.open); this is the same rule for the Org page, whose sessions
 // show as the selected node's chat, its free side panel and its pins.
 //

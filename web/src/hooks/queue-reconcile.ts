@@ -2,9 +2,9 @@
  * The panel's queued bubbles brought in line with the server's queue
  * (`session:get-queue`). Pure; useSessionSend runs it on every queue read.
  *
- * 2026-11-09, the user: "everything shows queued, why does every session freeze
- * without any warning", then "the newer message is delivered but the older one
- * is still queued". The server's queue file lock had jammed for ~40 minutes; rows
+ * On 2026-11-09 every session showed Queued and looked frozen with no warning, and
+ * an older message could stay Queued after a newer one was delivered. The
+ * server's queue file lock had jammed for ~40 minutes; rows
  * were delivered, taken by the CLI, or lost, but the events that move a bubble
  * never came, so each panel kept the Queued badge it drew at send time. The
  * events stay the fast path; a read of the queue is the truth they are checked

@@ -102,8 +102,7 @@ export function isRunMemberBlock(b: StreamingBlock): b is StreamingBlock & { typ
 /** Where a run's members end before `next` (the first visible non-member after
  *  it). Always the whole run: reasoning at its end that led to prose, an Agent,
  *  a plan card or a user message stays inside the run rather than splitting off
- *  as a "Thinking ›" row of its own (2026-10-04: "thinking does not need to be
- *  pulled out on its own"). The persisted twin folds the same way
+ *  as a "Thinking ›" row of its own. The persisted twin folds the same way
  *  (trailingThinkingOnlyStart). Kept as the one place the rule lives, for every
  *  caller (the session stream, the history/stream boundary, subagent lanes). */
 export function trailingThinkingStart(members: readonly StreamingBlock[], _next: StreamingBlock | 'other' | undefined): number {

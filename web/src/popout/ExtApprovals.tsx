@@ -91,7 +91,7 @@ function AskApproval({ a, mine, alike }: { a: Approval; mine: boolean; alike?: s
     <div className={`ext-ask-approval${mine ? ' is-mine' : ''}`} data-testid="ext-ask-approval" data-approval-id={a.id}>
       {/* Whole, on the card's full width: what, on which site, and why it waits (review round 3:
           cut after two lines beside the buttons, it hid the site and the reason). It leads with
-          the summary Walnut wrote, as Home's card does (2026-11-14, the user: "summayr一直都显示"). */}
+          the summary Walnut wrote, always shown, as Home's card does. */}
       <ApprovalLeadText a={a} className="ext-ask-approval" />
       <span className="ext-ask-approval-who">{requesterText(a, host)}<AlikeLine line={alike} /></span>
       <ApprovalButtons a={a} s={s} />

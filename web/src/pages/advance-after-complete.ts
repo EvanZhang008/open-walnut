@@ -1,8 +1,8 @@
 // "Complete and go on" (Settings > Tasks, `ui.next_after_complete`): after a task is completed
 // from its column (or with mod+shift+D), the caret goes on to the next task that needs the
 // person. It NEVER opens a column: the column the person completed is gone and stays gone, and
-// no other task appears in its place (2026-11-24, the user: "I resolve the pannel 2 task and
-// then there is one more task appear??? ... it shoud be gone"). The next task's own column, when
+// no other task appears in its place (a bug seen 2026-11-24: completing the task in one column
+// made another task show up). The next task's own column, when
 // it is already on the strip, takes the caret; otherwise its row in the list does. With the list
 // hidden and no such column there is nowhere on screen to go: no advance, and the caret goes
 // where a completion with no next task puts it (2026-12-14: a hidden task panel stays hidden).

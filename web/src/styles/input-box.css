@@ -1,9 +1,8 @@
 /* One input box (.claude/skills/walnut-ui-requirements/standard.md, "Inputs").
  *
- * 2026-11-21, the user on a Threads card's reply box: "this input box is oval ... why does
- * everything have to be round? Everything should be unified! Can there be one unified input
- * box?" Each composer had its own corner (8, 10, 12, 14 or 20 px), its own mic (24, 28 or a
- * 34 x 28 oval) and its own send (an ink circle, a blue circle, a text button).
+ * All message boxes share one design, rounded but never an oval. Before it (2026-11-21) a Threads
+ * card's reply box was an oval, and each composer had its own corner (8, 10, 12, 14 or 20 px), its
+ * own mic (24, 28 or a 34 x 28 oval) and its own send (an ink circle, a blue circle, a text button).
  *
  * Every box a person types a message in carries `wn-input` (ChatInput, AnswerBox, the side
  * comment card's box), and this file alone gives it its corner, edge, fill, one-line height and
@@ -39,8 +38,8 @@
   --input-fill: color-mix(in srgb, var(--fg) 4%, transparent);
   /* A field drawn on a grey ground (a boxed thread card's one field: thread-card-boxes.css): the card's
      white with the shared edge. The old 4% grey over white came out the ground's own grey (#F5F5F5 on
-     #F5F5F7), so the box did not read as a box (2026-12-21, the user: no input box at all, the same
-     colour as the background). Dark keeps its lighter fill below, over a ground of the card's colour. */
+     #F5F5F7), so the box did not read as a box (seen 2026-12-21). Dark keeps its lighter fill below,
+     over a ground of the card's colour. */
   --input-fill-on-ground: var(--card-bg);
   /* A box's edge when it is not focused: none by default; the shared edge where a box must read as one at
      a glance though empty (a thread card's reply field: thread-card-boxes.css). */
@@ -82,9 +81,9 @@
 .wn-input.is-drag-over { border-color: var(--accent); outline: 2px dashed var(--accent); outline-offset: -3px; }
 /* A session window whose new reply is not read yet (task.unread): one red edge and a faint red
    fill, and its placeholder says so in words (SessionPanel); gone on the first click or key in
-   the window (2026-09-29, the user: "the red dot, some red in the input box, gone when I click
-   it"). One edge only: an extra red ring around it read as an error (2026-11-21 UI audit). Only
-   the panel's own composer: Tree Mode's other pages (.tree-split-input) are pages of the same chat. */
+   the window. One edge only: an extra red ring around it read as an error (2026-11-21 UI audit).
+   Only the panel's own composer: Tree Mode's other pages (.tree-split-input) are pages of the same
+   chat. */
 .session-panel.session-panel-unread .session-panel-input:not(.tree-split-input) .wn-input {
   border-color: var(--input-unread-edge);
   background-image: linear-gradient(var(--input-unread-fill), var(--input-unread-fill));
@@ -236,8 +235,8 @@ input[list]::-webkit-calendar-picker-indicator,
 input[list]::-webkit-list-button { display: none !important; opacity: 0; }
 :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='image']), textarea, select):focus { border-color: var(--input-focus-edge); }
 /* Focus is the field's own edge turning a shade darker (above), nothing more: no ring, no glow,
-   no blue. The user, 2026-11-23, of a 2 px accent ring round the quick bar's box on open: "don't
-   do this ... that highlight after it is selected, so gross!" The caret shows where words go.
+   no blue. A 2 px accent ring round the quick bar's box on open looked ugly (2026-11-23), and the
+   caret already shows where words go.
    Only the engine's own controls (a box to tick, a slider) have no edge to darken, so their
    keyboard focus, and only that, is a ring. */
 :where(input:is([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])):focus-visible {

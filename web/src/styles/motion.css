@@ -1,5 +1,5 @@
-/* Motion: ONE set of durations and curves for everything that moves (2026-11-25, the user: "the
-   transition, I want it very smooth ... learn from Apple"). A new transition takes its timing from
+/* Motion: ONE set of durations and curves for everything that moves, so that every transition is
+   smooth, in the manner of Apple's own apps. A new transition takes its timing from
    here (or, in script, from utils/motion.ts's copy of them), never a duration or curve of its own;
    tests/web/motion.test.ts holds the family to it.
 

@@ -539,8 +539,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const [suppressDetail, setSuppressDetail] = useState(false);
   /**
    * Focus a task a load brings back (the URL's `?task=` at load, the saved layout) WITHOUT
-   * its full-screen detail. 2026-10-31, the user: "every time walnut restarts it
-   * always shows some task in full screen": the URL keeps the focused task, and every reload,
+   * its full-screen detail. Until 2026-10-31 a restart could cover Home with a task
+   * detail: the URL keeps the focused task, and every reload,
    * deploy reload and page-process recycle reopened its detail over Home. The focus (the row,
    * the URL) is restored; opening the detail is the user's own click.
    */
@@ -796,8 +796,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // (home-first-use-card.ts): closing the slot used to take the card away and leave an empty page
   // (2026-11-11 review, F4). Host and Claude Code alerts are never cards on the page: they are
   // notifications (the bell panel's problem rows and a top toast, HostProblemToasts), so no chat,
-  // session or task column carries one (2026-11-16, the user: "this shoudl not show on top of
-  // quick chat pannel", "please unified, shodl as notificaiton in the notificaiton bar").
+  // session or task column carries one. It must not cover the quick chat panel, so it is unified
+  // into the notification bar as a regular notification (decided 2026-11-16).
   // Its × (useFirstUseCard) makes it no card at all, in either place, until the setup step changes.
   const { place: welcomeIn, close: closeWelcome } = useFirstUseCard(needsFirstSetup, chatVisible, todoShown, health, loading || healthLoading);
   const tasksBanner = useMemo(() => (
@@ -858,7 +858,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // placeholders are EXTRA in trimUnlockedToMax — they neither count toward max
   // nor get evicted, so the strip legitimately sits above max while a
   // draft/pending column is open and the REAL columns behave exactly as if it
-  // weren't there ("draft 是单独额外的,不去争抢现有的"). `placeholderCount` in
+  // weren't there (a draft never competes with them for a slot). `placeholderCount` in
   // the deps is what makes the license SELF-EXPIRING: draft→pending keeps the
   // count (still free), while pending→real converts the free column into a
   // budget-counting one — this re-run is the trim that resolves the overflow.
@@ -1558,7 +1558,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     setFocusDraftId(id);
     // BORROW the main chat's spot when it is open: the user is composing NEW
     // work, so the draft takes the chat's place instead of stacking a column
-    // beside it ("如果 main chat 开着,优先 override 它"). The chat comes back
+    // beside it. The chat comes back
     // when this draft leaves (forgetDraft) — or immediately if the user re-opens
     // it by hand, which cancels the borrow (see chatBorrowedByDraftRef). Chat
     // already hidden → nothing to borrow; the draft is a plain extra column.
@@ -1615,8 +1615,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // outlive it); a borrow the user already cancelled (ref cleared on explicit
     // re-open) is left alone. A ✕ gives the main chat its spot back: nothing was
     // made. A launch does not: the new session is what the user asked to see, and
-    // Main coming back beside it read as a panel opening by itself (2026-11-10, the
-    // user: "In New Task ... there was a CEO from the beginning ... weird"). The
+    // Main coming back beside it read as a panel opening by itself (seen 2026-11-10
+    // when starting from New Task). The
     // chat stays closed, also across a reload, until the user opens it.
     if (chatBorrowedByDraftRef.current === draftId) {
       chatBorrowedByDraftRef.current = null;
@@ -1905,10 +1905,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // open took the lock grant). The count FOLLOWS: the setting becomes the new
     // width, so every picker (kebab, view menu, Settings) shows the number of
     // panels on screen, and going back down is the user's own pick (2026-10-02:
-    // a strip of 3 under a picker saying "2" was "very confusing"; "if it already
-    // adjusted then keep it 3, the customer can reduce it themselves"). Say so,
+    // a strip of 3 under a picker showing "2" was confusing). Say so,
     // with the picker one click away: the task panel's view menu beside New task,
-    // right next to the strip it governs (not Settings: "that's too far away").
+    // right next to the strip it governs (Settings is too many steps from it).
     // The one-in-one-out reuse of that slot is not growth and stays quiet.
     const count = triageOpenRef.current ? maxPanelsRef.current - 1 : maxPanelsRef.current;
     if (realAfter > realBefore && realAfter > count) {
@@ -1918,8 +1917,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       if (newCount <= maxPanelsRef.current) return;
       const before = panelModeRef.current === 'auto' ? `Auto (${maxPanelsRef.current})` : String(maxPanelsRef.current);
       setPanelMode(String(newCount) as SessionPanelMode);
-      // Two short lines (2026-10-02: "keep it simple, auto increased the panels from
-      // x to y, and a button to see your setting").
+      // Keep the notice to two short lines: the old and new panel counts, and a
+      // button that opens the setting.
       notify({
         kind: 'hint',
         toastReason: 'out-of-sight', severity: 'info',
@@ -2748,8 +2747,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const [outsideTask, setOutsideTask] = useState<Task | null>(null);
   // Every task on screen in this window right now: a session column (a new-session draft bound
   // to the task too), the chat slot's ask, the full-screen detail (a listed task's or one from
-  // outside the list). The Recent tab greys these out ("grey out the one currently open in the
-  // window"): the list is for finding the others.
+  // outside the list). The Recent tab greys these out: the list is for finding the others.
   const shownTaskIds = [
     focusedTask && !suppressDetail ? focusedTask.id : null,
     chatVisible ? askSlotSelection.taskId : null,
@@ -2783,9 +2781,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   }, []);
   const revealOnHome = useLeanCallback((task: Task, sessionId?: string, openDetail?: boolean, locate?: boolean) => {
     if (sessionId) openTaskSession(task, sessionId);
-    // Whatever details popup was open goes (2026-11-13, the user: a task-ref click is "go to taht
-    // sesison in home that is it"): the focused task's through the locate below, which suppresses
-    // its detail, and one from outside the list here.
+    // Whatever details popup was open goes, since a task-ref click only leads to that session on
+    // Home: the focused task's through the locate below, which suppresses its detail, and one from
+    // outside the list here.
     if (!openDetail) setOutsideTask(null);
     if (locate) handleLocateTaskById(task.id); else followTaskInList(task.id);
     // No session to open and no row on screen (a finished task has none in the panel's views; a
@@ -3984,8 +3982,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       {todoShown && <div className="todo-resize-handle" {...todoResize.handleProps} />}
 
       {/* The day agenda and the scratchpad open right of the task panel, as the
-          first of the columns beside it (user, 2026-09-25: not on the far right,
-          and not left of the tasks). A narrow window overlays it from the same edge. */}
+          first of the columns beside it, neither at the far right nor left of
+          the tasks. A narrow window overlays it from the same edge. */}
       {/* Phone (C49, spec 5.1): the desktop-only panes neither mount nor fetch
           (the panel loads the scratchpad on mount); their saved flags stay as
           the desktop left them. */}

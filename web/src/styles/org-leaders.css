@@ -2,9 +2,9 @@
    its card on the Org chart. */
 .org-leaders { display: flex; flex-direction: column; min-width: 0; }
 /* In the list: the fold line and its Directors step in one level under the VP's row; each Director is the
-   list's own row (DirectorListRow: its 34px avatar slot, its name), so the rows match the VPs' (2026-11-25,
-   the user on dots, wrapped titles, counts and a guide line: "too ugly lol"). */
-/* Snug to the left (2026-11-25, the user: not this much whitespace, closer to the left): a Director's
+   list's own row (DirectorListRow: its 34px avatar slot, its name), so the rows match the VPs', with
+   no dots, wrapped titles, counts or guide line, which cluttered the list. */
+/* Snug to the left, to keep the indent's empty space small: a Director's
    avatar a short step right of the VP's, its title where the VP's name starts. */
 .org-leaders.is-list { margin: -4px 0 2px 6px; }
 .org-leaders.is-list .org-leaders-toggle { margin-left: 4px; color: var(--fg-secondary); font-size: var(--font-size-sm); }

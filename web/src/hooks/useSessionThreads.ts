@@ -635,11 +635,11 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
     let thread: string;
     const metaEntries: SessionThreadMetaPatch[] = [];
     // The question's thread id rides EVERY send filed under it as the `question`
-    // hint (2026-11-03, the user: "each ask from us in that thread also remind
-    // model about this"), which names the question and the tag its answer must
-    // sit in (utils/ask-answer.ts). A new question takes the next id below the
-    // page it was asked from (6, 6.1, 6.1.1: "the thread can be nested") and its
-    // next free number (both stored in its meta); a follow-up reuses its question's.
+    // hint, so the model is reminded of it on each follow-up too. The hint names
+    // the question and the tag its answer must sit in (utils/ask-answer.ts).
+    // Threads nest: a new question takes the next id below the page it was asked
+    // from (6, 6.1, 6.1.1) and its next free number (both stored in its meta); a
+    // follow-up reuses its question's.
     if (pending) {
       // Questions asked before their meta was read back count too (two asks in a row).
       const listNow = withIssued(r.meta.list, issuedRef.current);

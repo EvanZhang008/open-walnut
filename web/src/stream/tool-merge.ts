@@ -5,8 +5,8 @@
  * The two used to keep a list each. A message to another session (a
  * `walnut tools call task_send …` Bash call) folded into the live run and stood
  * as its own card once the saved row took over, so the run's phrase changed and
- * a card appeared at the turn end (2026-11-01, the user: streaming and finished
- * must look exactly the same, "no change of format"). Every exception lives
+ * a card appeared at the turn end (seen 2026-11-01). A streaming turn and the
+ * finished one must render in the same format. Every exception lives
  * here; `tests/web/stream/tool-merge-parity.test.ts` checks both sides read it.
  */
 import { hasOutboundCalls } from '@/components/sessions/session-outbound';

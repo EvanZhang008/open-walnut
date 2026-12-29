@@ -1,6 +1,5 @@
 /**
- * Send waits for the dictation (2026-11-01, the user: "currently send doesn't
- * wait the voice button I think it should wait, and send afterward").
+ * Send waits for the dictation (until 2026-11-01 it did not wait for the mic).
  *
  * Pressing Send (the button or Enter) while the composer's mic is recording, or
  * its words are still being transcribed, stops the recording, waits for the

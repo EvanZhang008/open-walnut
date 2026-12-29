@@ -78,8 +78,8 @@ export function useUsageCosts(view: CostView, time: TimeSelection, engine = 'all
     return () => clearTimeout(timer);
   }, [busy, report, refresh]);
 
-  // The last report this browser kept for exactly this view, period and engine, until the server's comes
-  // (2026-11-04, the user: "cache should cache for long tie until the real data come").
+  // The last report this browser kept for exactly this view, period and engine, until the server's comes,
+  // however long that takes.
   const kept = useMemo(() => readLastGood(usageKeepKey(view, time.preset, wanted, origin), isReport), [view, time.preset, range, wanted, origin]); // eslint-disable-line react-hooks/exhaustive-deps
   const fits = (r: CostReport | null) => !!r && r.view === view && (r.range.start ?? undefined) === range.start
     && (r.range.end ?? undefined) === range.end && (r.engine ?? 'all') === wanted && (r.origin ?? 'all') === origin;

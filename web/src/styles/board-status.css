@@ -101,7 +101,7 @@
 .board-status .bs-on-stuck { color: var(--bs-stuck); }
 .board-status .bs-muted { color: var(--fg-muted); }
 /* Needs you: one line, what to do with it (its word, bold in its colour), then what it asks or
-   has to read, cut to one line (2026-11-03, the user: "in one line"). */
+   has to read, cut so the row never wraps. */
 /* A cap the table cell can read (a nowrap line would otherwise widen its column). */
 .board-status .bs-c-next > .bs-needs-line { display: flex; align-items: baseline; gap: 5px; max-width: 42ch; min-width: 0; overflow: hidden; white-space: nowrap; }
 .board-status .bs-needs-category { flex: none; font-weight: 600; }

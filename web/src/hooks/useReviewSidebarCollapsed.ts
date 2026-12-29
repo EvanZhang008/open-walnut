@@ -1,9 +1,9 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
 /**
- * The fullscreen review sidebar folded to its bar, as ONE user preference
- * (2026-10-31, the user: the Ask here pane "stays there forever ... a big blank
- * space", give it "a vertical bar" to hide it any time). Open is the default.
+ * The fullscreen review sidebar folded to its bar, as ONE user preference.
+ * Without the fold, the Ask here pane always takes up a large blank area; folding
+ * it to a vertical bar hides it at any time. Open is the default.
  * Shared by every session panel and window, like useThreadMapCollapsed: a module
  * store over localStorage, the `storage` event carries a change to other windows,
  * and a storage that refuses writes keeps the choice for this page's life.

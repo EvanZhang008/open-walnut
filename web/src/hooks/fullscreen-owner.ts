@@ -1,8 +1,7 @@
 /**
  * Full screen is ONE state the user sets for the whole tab, not a flag each
- * sheet keeps (2026-11-02, the user, on a plugin's session panel that was still
- * full page: "isn't this global setting?"). Each useFullscreen instance used to
- * hold its own `useState`, so leaving full screen on one page left another
+ * sheet keeps. Until 2026-11-02 each useFullscreen instance
+ * held its own `useState`, so leaving full screen on one page left another
  * panel (a plugin's session view, an Org panel, a hidden home column) full page,
  * and a plugin panel kept it across the plugin's own pages.
  *
@@ -14,9 +13,8 @@
  * The one state is the PLACE that is full screen (a host and a session, plus the
  * page for a host that is not the home page: `useSheetPlace`), kept on disk with
  * the other view choices (utils/view-memory.ts), and the mounted sheet showing
- * that place now (the holder). Later the same day, the user: "it keep lost my
- * state like the open state of the session, like full screen, file ... remember
- * the state". So a sheet that goes away without the user leaving full screen (a
+ * that place now (the holder). The place outlives the sheet, so that view state
+ * is not lost: a sheet that goes away without the user leaving full screen (a
  * plugin reloaded, the page reloaded, another page visited, the app restarted)
  * lets go of the holder only, and the sheet that shows that place next is full
  * screen again. Entering makes a sheet the holder of its place (any other drops),

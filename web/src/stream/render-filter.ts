@@ -237,7 +237,7 @@ function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionH
   // result too, the saved row shows all the live one does. Without this a call
   // last in the stream when a mid-turn message was saved showed twice (its
   // saved run above the message, its live copy below) until the next block
-  // (2026-11-02, the user: streaming and finished must look exactly the same).
+  // (2026-11-02). A streaming turn and its finished rows must render identically.
   if (block.type === 'tool_call') {
     if (block.parentToolUseId || block.status === 'calling' || block.result === undefined || !ev.toolUseIds.has(block.toolUseId)) return false;
     for (let i = messages.length - 1; i >= 0; i--) {

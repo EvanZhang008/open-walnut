@@ -49,8 +49,8 @@ export interface ReviewSidebar {
 }
 
 /**
- * The card column's width, dragged on its bar (2026-11-10, the user: the line
- * between the text and the cards "can be drag"). One width for every session,
+ * The card column's width, dragged on its bar (the line between the text and
+ * the cards). One width for every session,
  * kept with the view memory (mirrored to ui-prefs). It is drawn as the CSS
  * variable `--review-col-w` on the fullscreen sheet and on the history, read by the history's
  * gutter, the cards and the sheet's outward growth (fullscreen-tab.css), and

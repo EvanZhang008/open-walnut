@@ -179,7 +179,7 @@ export function ExtComposerChips({ page, pageOn, onPage, act }: ChipsProps) {
   // The page's web address (a site, never a Walnut host).
   const site = page ? hostOf(page.url) : '';
   const named = page ? (page.title ? `${page.title} (${site})` : site) : '';
-  // The chip says what it is (2026-11-09, the user, of "Commits · EvanZhan…": "what is this"):
+  // The chip says what it is, since a bare page title ("Commits · EvanZhan…") did not (2026-11-09):
   // "Page", the page's name after it; the words over it say Walnut reads it with the next message.
   const tip = pageOn ? `Walnut reads this page with your next message: ${named}. \u00d7 leaves it out.` : `Send this page with your next message: ${named}`;
   return (

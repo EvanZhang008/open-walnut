@@ -4,9 +4,9 @@ import { log } from '@/utils/log';
 
 /**
  * The file paths of a task's link tags the session header leaves out: a file that no longer
- * exists on the session's host (a report in /tmp is often cleaned away; 2026-10-26, the user: "if
- * a file is removed please don't show the tag"), and one not checked yet (`checked` is false until
- * every path has an answer, or for MAX_HOLD_MS at most, and the header draws its pills only then,
+ * exists on the session's host (a report in /tmp is often cleaned away), and one not checked yet
+ * (`checked` is false until every path has an answer, or for MAX_HOLD_MS at most, and the header
+ * draws its pills only then,
  * so a removed file's pill never flashes in and out and the head pill never swaps). One small request per header, answered
  * from a cache for a minute so a list of panels never asks twice. It asks again every minute while
  * the window is visible and when the window comes back, so a file that returns brings its pill

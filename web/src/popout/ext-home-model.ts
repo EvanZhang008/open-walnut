@@ -1,7 +1,6 @@
 /**
- * The extension's first page (ExtHome, design option A of 2026-11-07, the user: "the first page
- * should be create new task, it should also be able to show tasks like in the All, Focus etc, and
- * can search"): a new task composer over Home's task panel, with the browser relay in the header.
+ * The extension's first page (ExtHome, design option A of 2026-11-07): a new task composer over
+ * Home's task panel (its tabs such as All and Focus, and search), with the browser relay in the header.
  * These are its rules, kept apart from React so they are tested on their own.
  *
  *   view → panel page   { walnut: 'ext-panel', type: 'mode', mode }        which page the view shows

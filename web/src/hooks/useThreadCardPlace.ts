@@ -12,7 +12,7 @@
  * Enlarged from a fullscreen review card (`over`), the card lies OVER that
  * review card instead: the same top, the same right edge, wider to the left and
  * as tall as the box allows, so it grows where the reader was looking
- * (2026-10-27, the user: "enlarge instead of open which jump to another place").
+ * and the view does not move to another spot (since 2026-10-27).
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useHeldState } from '@/hooks/held-state';

@@ -97,8 +97,8 @@
 .main-page-session-column:has(> .session-jump-badge) { position: relative; }
 
 /* The current column (useHomeKeyboard's `current`, `is-current`) wears no mark of its own: its
-   header and composer look as every column's do (2026-11-10, the user, of the tinted header with
-   an accent line: "who add this active when i clcik? so ugly"). Only the held modifier's number
+   header and composer look as every column's do (until 2026-11-10 a click gave it a tinted header
+   with an accent line, which looked out of place). Only the held modifier's number
    below says which column the keys act on. tests/web/no-current-column-highlight.test.ts. */
 .session-jump-badge {
   position: absolute;

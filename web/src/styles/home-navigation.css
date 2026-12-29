@@ -47,10 +47,10 @@
    level with the sidebar's header and a session header's first row (7 and 6 px put them half a
    pixel lower). */
 .app-shell-navigation .todo-panel-toolbar { gap: 8px; padding: var(--shell-head-pad) 8px var(--shell-head-pad) 12px; flex-wrap: nowrap; }
-/* One quiet toolbar, no accent colour (the user's call, 2026-09-23): New task is the family's
-   quiet key (.btn-ghost; 2026-10-03: "the frame around New task is not needed, keep the UI
-   consistent"), no fill until hover, the icon a plain glyph. Board and Hide are the family's
-   quiet icon keys (28 px, the height of New task and Display). */
+/* One quiet toolbar, no accent colour: New task is the family's quiet key (.btn-ghost), with no
+   frame, to stay consistent with the rest of the UI, no fill until hover, the icon a plain
+   glyph. Board and Hide are the family's quiet icon keys (28 px, the height of New task and
+   Display). */
 .todo-panel-hide, .todo-panel-board { flex-shrink: 0; }
 .tier-solo-heading { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 8px 0 12px; flex-shrink: 0; font-size: var(--font-size-md); font-weight: 600; color: var(--fg-secondary); }
 .tier-solo-heading > :last-child { margin-left: auto; }
@@ -119,9 +119,8 @@
 /* Three levels, one look each wherever they appear: section (Pinned, Projects) 13px/600 in
    the text colour, tier 12px/600 secondary, project 12px/500 secondary. */
 .navigation-heading.todo-pinned-header { margin: 8px 0 2px; }
-/* Air steps up with the level: projects 12px apart, tiers 24px, sections 36px (the user's
-   calls, 2026-09-23 "a bigger gap between each big section" and 2026-09-24 "more space between
-   each tier or section"). Either section order, since the sections can be moved. */
+/* Air steps up with the level, so tiers and sections read as separate groups: projects 12px
+   apart, tiers 24px, sections 36px. Either section order, since the sections can be moved. */
 .home-navigation-scroll.is-stacked > .todo-pinned-wrapper:has(.todo-pinned-header) ~ .todo-tasks-section > .navigation-heading.todo-tasks-header,
 .home-navigation-scroll.is-stacked > .todo-tasks-section:has(> .todo-tasks-header) ~ .todo-pinned-wrapper .navigation-heading.todo-pinned-header { margin-top: 36px; }
 .navigation-heading.todo-pinned-header .navigation-heading-open { color: var(--fg); font-size: var(--font-size-md); font-weight: 600; }
@@ -362,8 +361,8 @@
 .task-attention-dot { display: none; }
 .home-navigation-scroll .task-attention-dot { display: inline-block; background: transparent; box-shadow: inset 0 0 0 1.5px var(--error); }
 
-/* Project and folder headers: no project folder icon (tried and dropped, the user's call,
-   2026-09-23: "seems too much"), no kind tag or source badge, chevron after the name and count.
+/* Project and folder headers: no project folder icon (tried and dropped 2026-09-23 as too much
+   visual clutter), no kind tag or source badge, chevron after the name and count.
    A tier heading carries its coloured tier icon on the 12px column with the name at 32px; a
    folder sits one step in, its hollow icon on the task-circle column (22px). */
 .home-navigation-scroll .project-kind-tag,
@@ -408,8 +407,8 @@
 
 /* The leftmost Home column, beside the rail (MainPage renders it first). */
 /* The agenda and the scratchpad are two side bars in one row, the scratchpad right of the agenda
-   (HomeCompanionPanel.tsx CompanionColumn, 2026-11-16: "side bar should be independent, new one
-   on the right, instead of top and bottom"). Each is as wide as it was dragged
+   (HomeCompanionPanel.tsx CompanionColumn). Since 2026-11-16 they are independent of each other
+   and no longer stacked one above the other. Each is as wide as it was dragged
    (--side-bar-pane-width) and scrolls on its own; the row is as wide as the side bars it shows. */
 .home-companion, .page-side-bar { flex: 0 0 auto; max-width: 100%; min-height: 0; height: 100%; display: flex; flex-direction: row; background: var(--bg); }
 .home-companion[hidden], .home-companion [hidden] { display: none !important; }
@@ -505,8 +504,8 @@
    wide): round, with the family's hover and open-menu looks. */
 .todo-section-tabs-menu { flex: none; margin-left: 2px; }
 
-/* Sticky headings (the user's call, 2026-09-24: "if in Satellite, keep Satellite, if project,
-   keep the Project"). While the list scrolls, the heading of each level it is inside stays at
+/* Sticky headings (2026-09-24), so the tier and project being scrolled through stay named.
+   While the list scrolls, the heading of each level it is inside stays at
    the top, stacked: the section (Pinned, Recent, Projects) at 0, the tier at 26px, the project
    at 52px. Each one lets go where its own box ends, so the next one takes its place: a tier
    heading sticks inside its subgroup, a list project header inside its group. Project labels in

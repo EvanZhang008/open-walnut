@@ -1723,7 +1723,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     // `move:<id>` echoGuard eats the primary WS event and the sync-echo
     // is filtered by tasksShallowEqual. Do NOT refetch — replacing the
     // whole tasks array unmounts every SortableTaskItem and causes the
-    // post-drag "flash / lost my task" the user has been hitting.
+    // post-drag flash in which the moved task seems to disappear.
     //
     // Unparent still persists the new ordering via reorderTasks so the
     // server doesn't send a stale order on next organic fetch.

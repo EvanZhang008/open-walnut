@@ -324,8 +324,7 @@ export function useTreeSplit(a: UseTreeSplitArgs): TreeSplit {
     } else if (move.kind === 'right') {
       // The page leaves the screen, its level stays on the trail: the path bar
       // shows it greyed after the page that is right now, one click opens it
-      // again (2026-11-16, the user: "it shoud also show if the current is the
-      // parnet ... show bit grey, but show so user cna know").
+      // again. Greyed, not hidden, so the user knows the level is still there.
       goTo(move.target, 'close-right');
     } else {
       setRecord((prev) => withPaneCap(prev, move.panes));

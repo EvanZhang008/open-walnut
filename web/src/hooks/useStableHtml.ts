@@ -21,9 +21,8 @@ import { useRef } from 'react';
  * skips the write". That contract silently died with the React 19 upgrade: a
  * text selection inside a streaming reply was destroyed by the next delta even
  * though the freeze had correctly held the string, and with it went the Copy /
- * Ask pill ("I select text while it is still generating and it gets cancelled",
- * reported 2026-09-08). Measured then: `innerHTML len=159 identical=true` and
- * the selection collapsed in the same frame.
+ * Ask pill (seen 2026-09-08). Measured then: `innerHTML len=159 identical=true`
+ * and the selection collapsed in the same frame.
  *
  * So: every markdown/html body that can re-render under a live selection takes
  * its prop from here. Keep the string memoized upstream too — this hook can only

@@ -1,7 +1,7 @@
 /**
- * Browser control, the side bar's third entry (design C, 2026-11-07; the user: "browser control
- * (some setting for browser control but mainly want to show we can do this)"): what Walnut agents
- * do in this browser, shown first, then its few settings.
+ * Browser control, the side bar's third entry (design C, 2026-11-07). Its main job is to show that
+ * Walnut can do this, with settings second: what Walnut agents do in this browser, shown first,
+ * then its few settings.
  *
  * - The status, big: agents on or off, or an agent using the tab the person is on.
  * - The tabs agents use now, each with who acts there, what it is doing and the pages it went to,

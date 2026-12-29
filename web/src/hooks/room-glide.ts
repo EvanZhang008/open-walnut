@@ -1,7 +1,7 @@
 /**
  * Room the scroll keeper kept at a box's top goes as a glide, never a jump of the whole list
- * (useScrollAnchor's release; 2026-12-05, the brief of a recording: room no one reads at must close,
- * "gliding the rows up, not stay as a hole"). Each child of the box moves from where it was drawn
+ * (useScrollAnchor's release; 2026-12-05: room no one reads at must close, with the rows moving
+ * smoothly into it, so that no empty gap is left). Each child of the box moves from where it was drawn
  * (`shift` px below where it stands now; above for a negative one) back to its place, at the speed
  * and on the curve of a card's close (close-motion.ts), so one list never moves two ways.
  */

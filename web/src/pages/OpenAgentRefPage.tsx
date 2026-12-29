@@ -32,8 +32,8 @@ export function OpenAgentRefPage() {
     return () => clearTimeout(timer);
   }, [expiredFile]);
   // The source document did not answer (closed or reloaded): one press looks the file up on every
-  // machine, instead of waiting on it (2026-11-23, Evan: "Why walnut not auto pic the host"). A press,
-  // never by itself: a link in a page must not open a file the person did not ask for.
+  // machine, so the person neither waits on it nor has to pick the host. A press, never by itself:
+  // a link in a page must not open a file the person did not ask for.
   const openAnywhere = () => {
     if (!parsed || parsed.ref.kind !== 'file') return;
     const { path, line, endLine } = parsed.ref;

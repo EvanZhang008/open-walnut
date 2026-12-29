@@ -429,7 +429,7 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
    * later, and an effect reading the previous render's `false` sent its first message BEFORE the history
    * effect ran — then that fetch resolved and replaced the transcript with the server's copy, which did not
    * have the just-sent turn in it yet. The reader watched Walnut answer a question that was no longer on
-   * screen. Reported as "the preset never shows up" on 2026-09-21.
+   * screen (seen on 2026-09-21).
    *
    * So a conversation whose history has not settled reads as LOADING, whatever the fetch flag says, and that
    * verdict does not depend on which effect React happens to run first.

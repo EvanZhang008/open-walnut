@@ -1,6 +1,6 @@
-// The one taskbar of the app (2026-11-08, the user: "org view shoud also have this minimze
-// button adn bar, this should be global"). Its lists live here, outside any page, so the bar
-// the app shell draws on every page and every session panel's Minimize share them. The rules
+// The one taskbar of the app, shared by every page, the Org page included. Its lists live
+// here, outside any page, so the bar the app shell draws on every page and every session
+// panel's Minimize share them. The rules
 // of what goes where are pages/sessionTaskbar.ts; this file only holds, persists and shares.
 //
 // Writers: Home's strip (applyStripChange, after each change of its columns) and a Minimize
@@ -120,8 +120,8 @@ export function keepRecentMinimized(sessionId: string, toIndex?: number): void {
 }
 
 /** Whether this session, shown on a panel now, keeps its minimized state: Home's mark (a chip
- *  opened back onto the strip) or the Org page's. Such a panel's Minimize key wears the accent
- *  (2026-12-17, the user: "the minimized if marked ... shoudl be high lighted, liek ... blue"). */
+ *  opened back onto the strip) or the Org page's. Such a panel's Minimize key wears the accent,
+ *  so the kept state shows. */
 export function isKeptMinimized(sessionId: string): boolean {
   return current().open.includes(sessionId) || currentOrgMarks().includes(sessionId);
 }

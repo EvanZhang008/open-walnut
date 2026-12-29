@@ -8,7 +8,7 @@
  * person's own toggle) holds EVERY one of them, asks included: what needs the person stays in
  * the bell, the inbox and the page, and nothing pops up outside the window until quiet ends.
  * Then ONE notice says what waited (the one item itself when it is a single one), never one
- * per item (2026-11-17, the user: "why it even send me notification even I am in focus mode").
+ * per item (until 2026-11-17 notices still popped up outside the window during quiet).
  * A state not heard from the server yet (the page just loaded) holds too, until it is known.
  * In-window toasts are notify()'s, gated by quietAllowsToast.
  */

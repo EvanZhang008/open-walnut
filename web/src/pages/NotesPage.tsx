@@ -950,8 +950,8 @@ export function NotesPage() {
   }, []);
 
   /**
-   * New note (2026-11-11, the user: "When we new a file please immediately new the
-   * file"): the file exists at once, `Untitled.md` (`Untitled 1.md`, ... when taken) in
+   * New note: the file is created at once, before anything is typed, as
+   * `Untitled.md` (`Untitled 1.md`, ... when taken) in
    * `folder` ('' = vault root), opened ready to type, and its name then follows the
    * title written into it (useNoteAutoName). Create-only, so a name another writer took
    * since the tree loaded moves on to the next number instead of overwriting that note.

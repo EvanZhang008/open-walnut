@@ -363,7 +363,7 @@ export function OrgPage() {
     };
   }, []);
   // Beside a node, the panels locked on Home that belong to it stay locked here too, in Home's order
-  // (2026-11-04, the user: "the lock should always show for that vp"; homeLocksFor). One taken off
+  // (the lock always shows for the node it belongs to; homeLocksFor). One taken off
   // here (its lock or its ×) leaves this page only, never Home's lock, until Home's lock button is pressed on it
   // again (releaseHomeTakeoff).
   // Never pruned on what a mount reads (2026-11-15: a stale read of Home's strip dropped the user's
@@ -371,7 +371,7 @@ export function OrgPage() {
   const [homeOff, setHomeOff] = usePageView<string[]>('org', HOME_OFF_VIEW, [], isStringArray);
   const rowKeyOf = useMemo(() => taskRowKey(channels.main, channels.rows), [channels.main, channels.rows]);
   // Only where they fit beside the chat: a window that lays side panels over the node never covers its
-  // chat with them unasked (the VP: "don't squeeze the chat away"); they wait as tabs at its edge (docked).
+  // chat with them unasked; they wait as tabs at its edge (docked).
   const overlays = useSyncExternalStore(onOverlayChange, overlaysNow, () => false);
   const homeHere = useMemo(
     () => (phone || topicId ? [] : homeLocksFor(selected.key, homeLocks, tasks, rowKeyOf, new Set(homeOff))),
@@ -421,8 +421,8 @@ export function OrgPage() {
   // Leaving the page shows none of them: each marked one is a chip on the next page.
   useEffect(() => () => applyOrgShown(new Set()), []);
 
-  // A Director's row whose task is open beside this page wears a light tint (2026-11-03, the user: no
-  // frame, "if this page shows it, highlight its background a little ... very elegant").
+  // A Director's row whose task is open beside this page wears a light background tint, with no
+  // frame, to show that the page has it open.
   const openTaskIds = useKeepEqual(useMemo(() => new Set(slotTaskIds(phone ? (openParam ? [{ id: openParam, locked: false }] : []) : strip, shownTasks)), [phone, openParam, strip, shownTasks]));
   // A phone shows one panel from the URL and never touches the desktop's saved strip.
   const [writeStrip] = useState(() => createStripWriter('orgColumns'));
@@ -557,8 +557,8 @@ export function OrgPage() {
     openSide({ kind: 'session', id: sessionId });
   }, []);
   /** A task clicked anywhere on this page (a chat's pill, a thread's chip, a Tasks row, a Board card,
-   *  the Brief, a notice, search): it opens here, never on Home (2026-11-15, the user: "if we click in
-   *  te org seciton the taks need ot open in org that is only difference, all other page go to home").
+   *  the Brief, a notice, search): it opens here, never on Home. Only the Org page does this; a task
+   *  clicked on any other page opens on Home.
    *  Main or a lead is a node of the page and is selected; any other task opens beside the page. */
   const openTaskOnOrg = useLeanCallback((taskId: string, opts?: OpenTaskOptions) => {
     // A full-screen sheet (a node's chat, its side bar) would cover what opens: leave it first.
@@ -669,7 +669,7 @@ export function OrgPage() {
 
   // A right-click on a row: open it on a tab, and move its project the way the chart does
   // (the chart opens on the same question, so a move is confirmed in one place). The menu stays
-  // short (2026-10-26, the user: "too messy"): a list of VPs or projects is one row that opens a
+  // short, so it stays easy to scan: a list of VPs or projects is one row that opens a
   // picker at the cursor, the way a folder menu's Project row does.
   const picker = useCursorFlyout<OrgRowPick>();
   // "Edit name and avatar…" on every row that stands for a task.
@@ -687,8 +687,7 @@ export function OrgPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- picker.open only sets its state
   [cards, select, openChart, leaders.directors, newDirector, avatarEditor.edit]);
 
-  // The two dividers of the page itself (2026-11-02, the user, pointing at the line before an opened
-  // task: "this line need ot move the bar"): the list's right edge and the opened tasks' left edge,
+  // The two dividers of the page itself: the list's right edge and the opened tasks' left edge,
   // each dragged, kept (an `open-walnut-` key, synced) and reset by a double-click. Until the user
   // sets one the page keeps its own CSS width. The node between keeps ORG_DETAIL_MIN_PX; the list
   // stays within 200 to 480px, an opened task at least 340px.

@@ -1,10 +1,9 @@
 /*
  * The one label of the console (standard.md, "Status labels"): `.badge` for a count, a tag or a
  * kind (Worker, Leader, Trigger, Cron, a tag, a source); a state is a dot and a word
- * (NoticeStatus), never a badge. 2026-11-21, the user, of the pill-shaped controls: "什么鬼东西都要是
- * 圆形的呀？所有东西都应该统一啊" (why must everything be round? everything should be consistent).
- * Task rows and search results read as "a list of tags": blue, violet and grey pills, dashed boxes,
- * a violet "12 workers" beside a red "3 need you", each drawn by its own class.
+ * (NoticeStatus), never a badge. Controls and labels share one shape, not a pill for each.
+ * Until 2026-11-21 task rows and search results read as "a list of tags": blue, violet and grey
+ * pills, dashed boxes, a violet "12 workers" beside a red "3 need you", each drawn by its own class.
  *
  * One size, one soft-rectangle corner, four tones from tokens. A member keeps its own class for
  * layout (margin, max-width, order) and its hooks, never for colour, corner, padding or type:

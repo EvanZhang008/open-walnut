@@ -1,7 +1,7 @@
 /**
  * Where the extension's first page starts its next task: the folder, host and project the last
- * task started there took (2026-11-10, the user: "we need to be able to choose which folder"; the
- * composer's launch bar picks them, and the next task starts in the same place until another pick).
+ * task started there took (the composer's launch bar picks them, and the next task starts in the
+ * same place until another pick).
  *
  * Kept in this browser only (one small localStorage key), never the words. A place with no folder
  * is no place: the task then works in its own directory and files in the Inbox, as before.

@@ -2,9 +2,8 @@ import { useCallback, useSyncExternalStore } from 'react';
 
 /**
  * The question map folded to its rail, as ONE user preference. Folded is the
- * default (2026-10-23, the user: the questions panel "shouldn't pop up unless
- * user click"); the map's "Keep open" stores `open`. ONE preference,
- * shared by every session panel and window. A module store over localStorage:
+ * default (since 2026-10-23): the panel opens only when the user clicks it,
+ * never on its own; the map's "Keep open" stores `open`. ONE preference,
  * every open panel re-renders on a change in this tab, the `storage` event
  * carries it to other windows. The value is cached (a snapshot is read on every
  * render); a storage that refuses writes keeps the choice for this page's life.

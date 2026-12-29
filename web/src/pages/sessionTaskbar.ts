@@ -1,17 +1,16 @@
 // Pure rules for Home's taskbar: the sessions the user has open but not shown.
 //
-// The bar has two parts (2026-11-07, the user: "leftmust be eplixt concisou", and a
-// pushed-out session "can be part of recnetly open task on the mos tirght of the botom
-// line"). LEFT, the chips: only sessions the user minimized himself (the Minimize
+// The bar has two parts (since 2026-11-07), so that the chips stay few and deliberate while a
+// pushed-out session is still listed, at the far right of the bar.
+// LEFT, the chips: only sessions the user minimized himself (the Minimize
 // button or its "..." menu item). RIGHT end, Recent: the last few real sessions that
 // left the strip any other way (a close with ×, a sixth open evicting the oldest
 // column, a lower panel count). The strip stays the one place that decides what is
 // shown; the bar only watches it. A session that comes back onto the strip leaves
 // both lists, and no id is ever in both.
 //
-// A minimized session keeps that mark while it is open again (2026-12-15, the user: "if a task
-// is minimized and pop bakc up ... when they squeezed they are still go to minimized, more like
-// minimzied tag unless we explictly close them"). A chip opened back onto the strip is listed in
+// A minimized session keeps that mark while it is open again (since 2026-12-15): the mark works
+// as a tag that only an explicit close removes. A chip opened back onto the strip is listed in
 // `open`; when it leaves the strip again by any way but the user's close (pushed out by another
 // column, a lower panel count, a strip put back by Back or Forward) it goes back to the chips,
 // not Recent; a column whose id changes in place hands the mark to its new id. Only a close (×
@@ -32,19 +31,16 @@ export function isRealSessionColumn(id: string): boolean {
 /** How many sessions Recent keeps; the oldest drops off past it. */
 export const RECENT_MAX = 12;
 
-/** How many of them the bar shows as pills; the rest are in its "N more" menu (2026-11-09,
- *  the user: "max shoudl be 2 and a drop down that has more"). */
+/** How many of them the bar shows as pills; the rest are in its "N more" menu. */
 export const RECENT_SHOWN = 2;
 
-/** Where a session that leaves the strip without a Minimize goes (2026-11-10, the user: "if we
- *  should have "recnet" side also have a setting to contorl, liek before all the redne tor
- *  minized will all go to below, have 2 otpions"): 'recent', the Recent end of the bar (a close,
+/** Where a session that leaves the strip without a Minimize goes, a setting with two values:
+ *  'recent', the Recent end of the bar (a close,
  *  a column pushed out), or 'chips', a chip like a minimized one, as before Recent existed. */
 export type TaskbarLeaving = 'recent' | 'chips';
 
 export interface TaskbarSettings {
-  /** No bar while it would hold only Recent (2026-11-10, the user: "this bar, if only has the
-   *  recent don;t sow", then "add a setting for this"). Default on. */
+  /** No bar while it would hold only Recent. Default on. */
   hideRecentOnly: boolean;
   leaving: TaskbarLeaving;
 }
@@ -139,8 +135,7 @@ export function minimizeOffStrip(lists: TaskbarLists, id: string): TaskbarLists 
 
 /**
  * A Recent session the user keeps on the chips (its "Keep minimized" key, or dragged onto the
- * chips: 2026-12-17, the user: "have a button for the renct to move to minimized bar, and can
- * also drag them"). It leaves Recent and joins the chips at `toIndex` (the end when left out),
+ * chips). It leaves Recent and joins the chips at `toIndex` (the end when left out),
  * as if it had been minimized. Anything not in Recent is left as it is.
  */
 export function recentToChips(lists: TaskbarLists, id: string, toIndex?: number): TaskbarLists {
@@ -206,9 +201,7 @@ export function parseRecent(value: unknown, chips: readonly string[]): string[] 
 }
 
 /** A chip's dot, in the colors every task pill wears: red Needs you, green Working, blue Done, grey
- *  only for a wait or a snooze (2026-11-09, the user: "we neve ruse the grey acutally if itis read
- *  it is read, we use red means it is ready, green is working ... grey might means it is wait liek
- *  wait staus, or snoozed"). */
+ *  only for a wait or a snooze. A session that was merely read is never grey. */
 export type ChipState = 'needs' | 'working' | 'waiting' | 'done';
 
 /** The task's one user status (To read drawn as Needs you), a prompt waiting on the user as Needs

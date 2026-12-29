@@ -1,8 +1,8 @@
 /**
  * A send that failed only because the connection was down goes out again by itself.
  *
- * 2026-11-21 (the user: "isn't there fucking retry?"): a deploy restarted the server,
- * the socket was down about 17 s, and a message he sent then waited its 10 s for the
+ * 2026-11-21: a deploy restarted the server,
+ * the socket was down about 17 s, and a message sent then waited its 10 s for the
  * socket (api/ws.ts PRE_OPEN_RPC_TIMEOUT_MS), failed, and stayed red with a small
  * Retry while the connection came back seconds later. Two red lines said so: the
  * bubble's and the composer's.

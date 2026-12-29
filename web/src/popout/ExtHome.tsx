@@ -7,8 +7,8 @@
  *
  * Send makes a task and its session, as Home's New task draft does, with the page and the tab as
  * Walnut hints beside the words (never in them): the panel then shows its conversation
- * (`onLaunched`). The grown composer has Home's launch bar (Folder/Host, Project, More: 2026-11-10,
- * the user: "we need to be able to choose which folder"); with no folder chosen the task starts in
+ * (`onLaunched`). The grown composer has Home's launch bar (Folder/Host, Project, More), so the
+ * folder a task starts in can be picked; with no folder chosen the task starts in
  * its own directory (`ownTaskDir`), and the place last started in is where the next one starts
  * (`ext-home-place.ts`). In the toolbar popup, which closes as soon as focus leaves it, the text goes
  * to the side panel instead, which sends it (`preset`).

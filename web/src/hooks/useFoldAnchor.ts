@@ -5,8 +5,7 @@ import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from './scroll-anchor';
 
 /**
  * A fold toggle keeps the row that was clicked where it was on screen: only what is
- * below it moves (2026-09-23: "it should stay where it was clicked, the below
- * collapses", then "all thing should be like this").
+ * below it moves (decided 2026-09-23). This holds for every fold, not just one panel.
  *
  * One listener instead of a scroll fix in every handler: the task panel's fold rows
  * belong to half a dozen components, and some folds reach rows other than the one

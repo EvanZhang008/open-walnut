@@ -88,7 +88,7 @@
 }
 
 /* The row and its line: one slot of 82 px (28 + 6 + 48), Quick chat's block in the same box. The line
-   is over the row and the row rests on the composer ("put these 2 down", 2026-11-24); a line that
+   is over the row and the row rests on the composer (since 2026-11-24); a line that
    takes a second line grows upward, into the gap. */
 .draft-v6-row-slot,
 .draft-v6-quick { flex: none; height: 82px; margin-top: 24px; margin-bottom: 0; box-sizing: border-box; }

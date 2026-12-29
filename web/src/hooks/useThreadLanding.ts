@@ -63,8 +63,8 @@ export interface UseThreadLandingArgs {
   /**
    * When a page's reading place was kept (useReadingPlace), if it has one. Such
    * a page goes back exactly where the reader left it, which that hook restores
-   * before this runs; a landing here would move it (2026-11-09, the user: "it
-   * shoudl alwys remmebret the location"). Except a pop in this box to a place
+   * before this runs; a landing here would move it, and the kept place must
+   * hold on every return. Except a pop in this box to a place
    * this box left and nobody moved since: the pop's landing below is that same
    * place, kept at the passage's height on screen (C4), and it flashes.
    */

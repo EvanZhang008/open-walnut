@@ -3,8 +3,7 @@
  * dedupKey) toasts the first time only, until a recovery says it healed. A dismissed toast or
  * card does not arm it again, nor does a reload (the memory is in localStorage); healed and
  * broken again is a new time. The person's own action is not held to it: each failure of a
- * click answers that click (2026-11-17, the user: "if it show once don't show it so many
- * times"). Host problems follow the same rule in host-problem-toasts.ts.
+ * click answers that click. Host problems follow the same rule in host-problem-toasts.ts.
  */
 const KEY = 'walnut.toasted-until-healed.v1';
 const MAX = 300;

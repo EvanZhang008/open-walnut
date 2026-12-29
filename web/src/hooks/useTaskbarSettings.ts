@@ -5,8 +5,8 @@ import type { TaskbarLeaving, TaskbarSettings } from '@/pages/sessionTaskbar';
 import { DEFAULT_TASKBAR_SETTINGS, taskbarSettingsOf } from '@/pages/sessionTaskbar';
 
 /**
- * The taskbar's two switches (2026-11-10, the user: "add a setting for this ... have 2 otpions I
- * want to play around it"), Settings > General: `ui.taskbar_hide_recent_only` (no bar when it
+ * The taskbar's two switches (added 2026-11-10 so both behaviours can be tried),
+ * Settings > General: `ui.taskbar_hide_recent_only` (no bar when it
  * would hold only Recent, default on) and `ui.taskbar_leaving` (where a session that leaves the
  * strip without a Minimize goes: 'recent', or 'chips' as before Recent existed). Kept in the
  * config, so every window and the Mac app read the same; applied at once, no reload. One cached

@@ -1,7 +1,7 @@
 /**
  * What a scroll box shows stays where it stands in the window as a notice comes or goes above the box
- * (threads_keys_below; 2026-12-23, "this page must be static": "This session's process is not running" came
- * over the list and pushed every card 50 px down). The notice takes its room from the box's top, so the box
+ * (threads_keys_below; the cards must not move when a notice appears: on 2026-12-23 "This session's process
+ * is not running" came over the list and pushed every card 50 px down). The notice takes its room from the box's top, so the box
  * scrolls by as much, before the frame is painted. The box's own keeper (useScrollAnchor.ts) does it: it holds a row
  * by its place in the box, so it is told that place moved; with nothing held (the very top) the box scrolls here. Only a top that moved by what the height gave: a pane that moved or
  * was sized as a whole is no notice.

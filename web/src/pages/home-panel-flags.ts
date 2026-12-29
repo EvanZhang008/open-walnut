@@ -101,7 +101,7 @@ export interface FirstDraftInput {
    * The user opened the chat spot themselves (a stored 'true'). The spot's default
    * open state is not a choice: a new browser starts with it open, and counting
    * that kept every new user on the CEO's chat instead of the New task draft
-   * (2026-11-12, the user: "it should show the new task!!! not CEO"). The draft
+   * (seen 2026-11-12). The draft
    * borrows the open spot and gives it back when it closes or starts.
    */
   chatChosen: boolean;
@@ -204,9 +204,9 @@ export function homeTaskPanelShown(todoVisible: boolean, phone: boolean, beside:
 
 
 /**
- * THE TASK PANEL OPENS ONLY WHEN THE PERSON ASKS. 2026-12-14, the user: "if I close the side
- * bar it keep closed until I open it, or click the thing like locate task right, other
- * shouldn't auto open this" (a click on a task link and a completion both opened it). Besides
+ * THE TASK PANEL OPENS ONLY WHEN THE PERSON ASKS. Once closed, it stays closed until the person
+ * opens it or presses a control whose result is shown in it. Until 2026-12-14 a click on a task
+ * link and a completion both opened it. Besides
  * the panel's own toggle (the rail button, its key, the task search key), these are the asks
  * that show it, each a control the person presses to see something that lives in the panel:
  * - `locate`: a session's Locate button, a "Find on Home".

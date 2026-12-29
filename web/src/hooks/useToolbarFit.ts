@@ -3,8 +3,8 @@
  * field readable. When the field would drop under its readable width, the buttons fold to
  * their icons, one step at a time; they spell their labels again once the row has room.
  *
- * The one rule for every such row (2026-11-16, Evan: "the new and display occupy too much,
- * when I type I can't even see the text, if the space is not enough use the icon please"):
+ * The one rule for every such row (since 2026-11-16: labeled buttons took so much of the row
+ * that the text typed in the field could not be seen):
  * - The row gets `data-toolbar-fold="0" | "1" | ...`: how many fold steps are taken.
  *   A button marked `data-fit-button="N"` folds from step N on (styles/toolbar-fit.css
  *   hides its `[data-fit-label]` and squares it); step 1 goes first. A folded button keeps

@@ -214,7 +214,7 @@ function insertLeftmost(id: string, unlocked: SessionSlot[], locked: SessionSlot
  * they can't be evicted; and if they CONSUMED budget, opening a session while a
  * draft was up would evict one more real panel than the same click without it
  * (shipped bug: max=3 + draft, open a session → TWO live panels vanished).
- * "现有的就是现有的逻辑…draft 是单独额外的,不去争抢" — the real strip behaves
+ * The real strip behaves
  * exactly as if the placeholder weren't there. The extra column self-expires:
  * pending→real makes it count (and be evictable), and the next trim resolves
  * the strip; a closed draft just leaves.
@@ -326,7 +326,7 @@ export function addSessionColumn(cols: SessionSlot[], id: string, triageOpen: bo
  * one free slot on top, and the caller writes the grown width into the count, as a
  * pill click does. Before 2026-11-03 this trimmed to the bare count, and with every
  * column pinned the only column it could take was the session the user had just
- * started ("new task created when all panel lock in home page get lost"). The
+ * started, so a new task vanished as soon as it was created. The
  * columns that just became real are never what it drops: past the grant's ceiling
  * (MAX_PANELS pins) the strip keeps the new session as an overflow column rather
  * than closing it. Like any open it evicts at most one column: the floor is the
