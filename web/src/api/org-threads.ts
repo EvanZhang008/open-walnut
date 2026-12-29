@@ -87,6 +87,8 @@ export interface OrgThreadMessage {
   answers?: { ask_id: string; stale?: boolean };
   /** threads_request_response: the title of its Request in the agent's words (none on any message of it: it is no Request), and the messages it asks again (`sameAs`) or builds on (`followsTo`). */
   asks?: string;
+  /** An agent found that it asks for nothing ("ok, thanks"): a line of the Request before it (request-groups.ts). */
+  asksNothing?: true;
   /** With `asks`: one line of what is wanted and why. */
   asksAbout?: string;
   sameAs?: string;

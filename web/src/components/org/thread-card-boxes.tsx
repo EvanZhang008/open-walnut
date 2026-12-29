@@ -107,7 +107,7 @@ import { didIn, boxHoldsUnread, MessagesOver, RequestAsked, type Heads } from '.
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
-import { answersNow, lastWaits, waitsIn } from './waits-on';
+import { answersNow, lastWaits, waitsIn, waitsOn } from './waits-on';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
@@ -622,7 +622,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const status = none ? null : wordOf(b, earlier);
     // A decision he answered stands whole while nobody replied to that, and so does a Request while the last he said in it waits: his Reply
     // reads all that stood there, and the page loaded anew hid what he had just sent behind its name (2026-12-28).
-    const done = inPlace && !(run.some((x) => x.b.inDecision) && run.map((x) => x.b).some(waitsIn(t))) && !lastWaits(t, run.map((x) => x.b)) && run.every((x) => quiet(x.b, x.earlier)) && asks.every(({ b }) => did(b)), rests = done && !asks.length && run.every((x) => drawnQuiet(x.b));
+    const done = inPlace && !(run.some((x) => x.b.inDecision) && run.map((x) => x.b).some(waitsIn(t))) && !lastWaits(t, run.map((x) => x.b)) && run.every((x) => quiet(x.b, x.earlier)) && asks.every(({ b }) => did(b)), rests = done && !asks.length && run.every((x) => drawnQuiet(x.b)) && !lastWaits(t, run.map((x) => x.b), (m) => !!first?.waits?.has(m.id));
     // One card, so grey only when he has done his part on every message in it (greyBox).
     const grey = run.every((x) => greyOf(x.b, x.earlier)) && asks.every(({ b }) => did(b));
     // Its answer stands in another card and is read there: this one greys with that card's press.
@@ -630,8 +630,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     // Done with by no press of his while it stood open: a line once he does not see it (useFoldAway).
     const ended = inPlace && !stay && !rests && !asks.length && run.every((x) => throughWith(x) && !x.b.live) ? run.map((x) => x.b.key).join('\n') : '';
     if (ended) late.push(ended);
+    // Named by what is its own: his words that ask nothing are of another Request once an agent says so, and stay here till the next drawing.
+    const leaves = (b: Box): boolean => b.messages.length > 0 && b.messages.every((m) => m.asksNothing) && runOfBox(heads, b) !== runKey(b), own = run.find((x) => !leaves(x.b))?.b, named = own ?? { key: run[0]!.b.key, messages: [] };
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
-    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, run[0]!.b) ?? looseHead(run[0]!.b)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} {...(ended ? { late: ended } : {})} />;
+    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} run={run} heads={heads!} h={headOfBox(heads, named) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} {...(ended ? { late: ended } : {})} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey)).map((run) => (joins ? asRequest(run, runKey(run[0]!.b)) : run)) : line.map((x) => [x]));
   // Everything but a decision by itself in a place that says what it is of, and the updates put together in one box, is drawn as a Request, in one or not.
@@ -715,6 +717,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useStandsDone(!!placed?.some(isPast));
   const turned = turns.turns.get(HANDLED) ?? false, handledOpen = turned !== (holdsMore.current === false);
   if (handledOpen) turns.open = true;
+  if (first) first.waits ??= new Set(t.messages.filter(waitsOn(t)).map((m) => m.id));
   if (first) first.answers ??= answersNow(t, drawn.some((b) => b.live));
   const stays = (b: Box): boolean => !!first && !first.past.has(b.key);
   const whole = byStatus ? doneLineOf(drawn, before, done, (b) => stays(b) || mates(b).some((x) => stays(x.b))) : null;

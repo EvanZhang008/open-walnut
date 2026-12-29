@@ -243,7 +243,7 @@ const stands = (of = '[data-testid="org-thread-boxes"] > ol:not([data-testid="or
   const said = (e: Element) => minutes(e.textContent ?? '').filter((m, i, all) => m !== all[i - 1]), all = said(own), text = own.textContent ?? ''
   // What he handled on both sides of a decision is one line, over it (RequestCard.tsx handledRuns): opened, what is in it is by time, and so is the rest.
   const lines = [...own.querySelectorAll('.org-request-fold')].map((e) => { const its = said(e); e.remove(); return its })
-  return { request: li.getAttribute('data-request'), said: all, rows: [said(own), ...lines], text }
+  return { request: li.getAttribute('data-request'), n: li.getAttribute('data-n'), said: all, rows: [said(own), ...lines], text }
 })
 /** What breaks the rule on the card as it is drawn; none: []. `times`: every line on it is open, so each says when; `waits`: a decision waits on it. */
 function breaks(times: boolean, waits = false): string[] {
@@ -398,5 +398,47 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer b
     expect(drawsOther(id), 'a new drawing folds it').toBe(true)
     await draw(await read())
     expect(inOpen()[0], 'read, loaded anew').toBe(0)
+  })
+})
+
+// 2026-12-29: his "ok, thanks", marked by an agent as asking nothing, headed a Request of its own, or stood in the one after it.
+const THANKS = 'Ok, thanks, w'
+/** His thanks at minute `min` (`re`: typed in that box), and whether an agent has marked it yet. */
+async function thanks(min: number, re?: string): Promise<void> {
+  go(min)
+  await (await prepareThreadCapture({ task: { id: NODE, threads_on: true } as never, message: `${THANKS}${min}.`, inChat: true, ...(id ? { threadId: id } : {}), key: `qm-${n}-${min}`, ...(re ? { box: { re } } : {}) } as never))!.commit({ told: false } as never)
+  if (!id) id = (await store.readThreads(NODE)).threads[0]!.id
+}
+const mark = () => remade((t) => ({ ...t, messages: t.messages.map((m: any) => (m.text.startsWith(THANKS) ? { ...m, asksNothing: true } : m)) }))
+const post = async () => { await opened(1, { text: 'I walked the garden, w1.', state: 'answered' }) }
+/** The minutes said in each Request, by its number, every line on it open: null where no agent titled it. */
+const SAID: Record<string, { make: () => Promise<void>; is: Array<[string | null, number[]]> }> = {
+  'after an answered Request': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8) }, is: [['1', [1, 5, 8]]] },
+  'between two Requests': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 5, 8]], ['2', [12, 13]]] },
+  'twice': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8); await thanks(9); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 5, 8, 9]], ['2', [12, 13]]] },
+  'first of all': { make: async () => { await thanks(1); await he(5, 'The path'); await says(7) }, is: [['1', [1, 5, 7]]] },
+  'after the first post of an agent': { make: async () => { await post(); await thanks(8); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 8]], ['2', [12, 13]]] },
+  'on the first post, after a Request': { make: async () => { await post(); await he(5, 'The gate'); await says(7); await thanks(8, 'opener') }, is: [['1', [1, 8]], ['2', [5, 7]]] },
+  'after the reply to a decision he answered': { make: async () => { await he(1, 'The path'); await asks(10); await answered('', 'Ask the neighbour first, w20.'); await says(30); await thanks(35); await he(40, 'The shed'); await says(42) }, is: [['1', [1, 10, 20, 30, 35]], ['2', [40, 42]]] },
+  'with an answer under it': { make: async () => { await he(1, 'The path'); await says(5); await thanks(8); await says(9); await he(12, 'The gate'); await says(13) }, is: [['1', [1, 5]], [null, [8, 9]], ['2', [12, 13]]] },
+}
+describe.each(['the card', 'the lighter card'] as const)('%s, his thanks that asks nothing', (look) => {
+  it.each(Object.keys(SAID))('%s', async (name) => {
+    if (look === 'the lighter card') flags.threads_light_card = true
+    await SAID[name]!.make()
+    go(60)
+    await draw(await read())
+    const order = () => stands().map((b) => b.said).join(' | '), was = order()
+    await mark()
+    await draw(await read(), false)
+    expect(order(), 'marked as he looks: nothing moves').toBe(was)
+    const t = await read()
+    await draw(t)
+    const seen = inSight(), shut = [...breaks(false), ...lost(t, false)]
+    await openAll()
+    expect([...new Set([...shut, ...breaks(true), ...lost(t, true), ...hidden(t, seen)])]).toEqual([])
+    // One he is through with is at the card's foot.
+    const rows = [...stands(), ...stands('[data-testid="org-thread-handled-list"] > li')].map((b) => [b.n, [...new Set(b.said)].sort((x, y) => x - y)] as const)
+    expect(rows.sort((a, b) => a[1][0]! - b[1][0]!)).toEqual(SAID[name]!.is)
   })
 })

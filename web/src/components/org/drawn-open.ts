@@ -23,7 +23,7 @@ export interface Held { turns: Map<string, boolean>; read: Map<string, boolean>;
 export const heldNow = (): Held => ({ turns: new Map(), read: new Map() });
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card, and whether each waited for a reply (answeredInFront, waitedAsDrawn). */ answers?: ReadonlyMap<string, boolean>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
+export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The Request each message of his stood in. */ said: ReadonlyMap<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card, and whether each waited for a reply (answeredInFront, waitedAsDrawn). */ answers?: ReadonlyMap<string, boolean>; /** His messages that waited for a reply: one that waits no more folds nothing till the next drawing. */ waits?: ReadonlySet<string>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { /** Its rule folds it now, and it stands open since it was drawn so. */ outlived?: boolean | undefined; /** He opened the card itself from its line. */ shown?: boolean | undefined; /** The release (his Clear all, a clock's) this drawing was made for. */ released?: number | undefined; /** What the next drawing goes on with. */ next?: Held | undefined; cards: number; /** Of those, the cards themselves: an open one counts its boxes too. */ whole: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
@@ -174,7 +174,7 @@ const runBox = (b: Placed): string => (b.kind === 'decision' ? `${b.key}\n${b.at
  * that one (sent-in-place.ts `run`): his own press put it there. One drawn already whose Request the agent says later stays
  * where it stands, and goes into it the next time the card is drawn anew.
  */
-export function firstDrawn<B extends Placed & { ackId?: string; messages?: ReadonlyArray<{ id: string; text: string }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
+export function firstDrawn<B extends Placed & { ackId?: string; messages?: ReadonlyArray<{ id: string; text: string; asksNothing?: true }> }>(id: string, { open, earlier }: { open: readonly B[]; earlier: readonly B[] }, isQuiet: (b: B, earlier: boolean) => boolean, past: () => readonly string[], runOf: (b: B) => string = (b) => b.key): FirstDrawn {
   const d = of(id);
   const boxes = [...open, ...earlier];
   const quiet = new Set([...open.filter((b) => isQuiet(b, false)), ...earlier.filter((b) => isQuiet(b, true))].map((b) => b.key));
@@ -182,13 +182,15 @@ export function firstDrawn<B extends Placed & { ackId?: string; messages?: Reado
   const at = [clearedAt(id), releasedAt([id]), ...boxes.map((b) => (b.ackId ? releasedBoxAt(id, b.ackId) : null))].reduce<number>((x, y) => Math.max(x, y ?? 0), 0);
   if (!d.first || at > (d.released ?? 0)) {
     d.released = at || d.released;
-    d.first = { held: (!d.first && d.next) || heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [runBox(b), runOf(b)])) };
+    d.first = { held: (!d.first && d.next) || heldNow(), lines: quiet, past: new Set(), runs: new Map(boxes.map((b) => [runBox(b), runOf(b)])), said: new Map(boxes.flatMap((b) => (b.messages ?? []).map((m) => [m.id, runOf(b)] as const))) };
     d.next = undefined;
     d.first.past = new Set(past());
   } else {
-    const { runs } = d.first;
+    const { runs, said } = d.first;
     const sentIn = (b: B) => b.messages?.map((m) => sendOf(id, m)?.run).find((run) => run !== undefined);
-    for (const b of boxes) if (!runs.has(runBox(b))) runs.set(runBox(b), sentIn(b) ?? runOf(b));
+    // Cut from words before it that an agent said ask nothing: all that is left of the Request it stood in, so it stands there till the next drawing.
+    const stood = (b: B) => { const was = b.messages?.map((m) => said.get(m.id)).find((run) => run !== undefined); return was !== undefined && boxes.every((x) => runs.get(runBox(x)) !== was || (!!x.messages?.length && x.messages.every((m) => m.asksNothing))) ? was : undefined; };
+    for (const b of boxes) if (!runs.has(runBox(b))) runs.set(runBox(b), sentIn(b) ?? stood(b) ?? runOf(b));
     // One with something for him again is drawn whole, and stays so.
     for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }
     d.first.behind = [...quiet].some((k) => !d.first!.lines.has(k)) || boxes.some((b) => runs.get(runBox(b)) !== runOf(b));

@@ -13,6 +13,9 @@
  *   - his words on a decision are in the Request that asked it, by the question they were filed on (same-question.ts placeOf): a
  *     numbered message by its pointer from then on; a choice, or his "ok, thanks" there (which answers nothing), is numbered in
  *     no request (`reactsTo`) and read here. His thanks typed in a box is in the Request of that box; anywhere else in none.
+ *   - one an agent marked as asking nothing (asksNothing: "ok, thanks" on its own) asks no Request: it is a line of the Request
+ *     its box is in, else of the one before it, the first post's where that is before it, and has no head there (2026-12-29). With none
+ *     before it, it is in the one after it. One with a title, or with words under it, is one as before.
  *
  * `head` is the message the group stands on: its title is stored there, so no line that only leans on it leaves the group
  * because a title came. Pure, browser-safe.
@@ -22,7 +25,7 @@ import { tldrSaid } from './title-said.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { requestKey, requestsOf, validReplies, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 
-type Msg = { id: string; answer?: { text?: string }; re?: string } & Omit<Parameters<typeof placeOf>[1], 'replies'> & RequestFields & { replies?: ThreadReply[] };
+type Msg = { id: string; answer?: { text?: string }; re?: string; asksNothing?: unknown } & Omit<Parameters<typeof placeOf>[1], 'replies'> & RequestFields & { replies?: ThreadReply[] };
 
 export interface RequestGroup {
   /** Its messages in the thread's order. */
@@ -33,21 +36,45 @@ export interface RequestGroup {
   head: string;
 }
 
+/** Words of the node are filed under his message, less an answer an older server filed on `after` too, the ones he said next. Pure. */
+const hasWords = (m: Msg, after: readonly Msg[] = []): boolean => (!!m.answer?.text?.trim() && !after.some((x) => x.answer?.text === m.answer!.text)) || (m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim());
+
+const NO_LINES: ReadonlyMap<string, string | undefined> = new Map();
+/**
+ * His messages that ask nothing (`asksNothing`), each a line where another message stands: the one whose box he typed it in, else the one right
+ * before it that is in a Request; undefined: there is none before it. By itself, whatever number it has: what he asks next takes that of words nobody
+ * answered. Pure.
+ */
+function linesOf(msgs: readonly Msg[]): ReadonlyMap<string, string | undefined> {
+  if (!msgs.some((m) => m.asksNothing)) return NO_LINES;
+  const byId = new Map(msgs.map((m) => [m.id, m])), lines = new Map<string, string | undefined>();
+  let before: string | undefined;
+  for (const m of msgs) {
+    const box = [typedAt(msgs, m).re, m.sameAs].find((id) => id !== undefined && id !== m.id && byId.has(id));
+    if (m.asksNothing && !m.asks?.trim() && !hasWords(m)) lines.set(m.id, box ?? before);
+    if (!m.reactsTo || box || lines.get(m.id)) before = m.id;
+  }
+  return lines;
+}
+
 /** The Requests of `t`, by when each was first asked. `filed`: the thread its stored requests are read from, where some words of his on `t` are only drawn (request-view-model.ts entriesOf). Pure. */
-export function requestGroups(t: RequestThread, filed: RequestThread = t): RequestGroup[] {
+export const requestGroups = (t: RequestThread, filed: RequestThread = t): RequestGroup[] => grouped(t, filed).groups;
+
+/** The same, with those of his messages that are a line of another's Request (linesOf). Pure. */
+function grouped(t: RequestThread, filed: RequestThread): { groups: RequestGroup[]; lines: ReadonlyMap<string, string | undefined> } {
   const msgs = t.messages as unknown as readonly Msg[];
   const heads = headsOf(msgs);
   // A message is in one request: one with no number yet is read beside its neighbours, which may have theirs.
   const stored = new Set<string>();
   const asked = requestsOf(filed).map((r) => r.messageIds.filter((id) => !stored.has(id) && !!stored.add(id))).filter((ids) => ids.length > 0);
   // Words of his on their way are in no stored request yet: each is one of its own.
-  const all = [...asked, ...msgs.filter((m) => !stored.has(m.id) && !m.reactsTo).map((m) => [m.id])];
+  const each = [...asked, ...msgs.filter((m) => !stored.has(m.id) && !m.reactsTo).map((m) => [m.id])];
   const byId = new Map(msgs.map((m) => [m.id, m]));
   const place = new Map(msgs.map((m, i) => [m.id, i]));
+  // A line with nothing before it leans on the one after it, as any words of his no agent titled.
+  const lines = linesOf(msgs), all = each.map((ids) => ids.filter((id) => lines.get(id) === undefined)).filter((ids) => ids.length > 0);
   all.sort((a, b) => place.get(a[0]!)! - place.get(b[0]!)!);
-  // An answer an older server filed on it is its own, unless the one after it holds the same.
-  const its = (m: Msg, after: readonly string[]): boolean => !!m.answer?.text?.trim() && !after.some((id) => byId.get(id)?.answer?.text === m.answer!.text);
-  const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !wroteOnAsk(m) && !m.sameAs && !m.followsTo && !m.apartFrom && !its(m, after) && !(m.replies ?? []).some((r) => r.text.trim() || r.ask?.trim()); });
+  const loose = (ids: readonly string[], after: readonly string[]): boolean => !heads.has(ids[0]!) && ids.every((id) => { const m = byId.get(id)!; return !m.asks && !wroteOnAsk(m) && !m.sameAs && !m.followsTo && !m.apartFrom && !hasWords(m, after.map((a) => byId.get(a)!)); });
   // Never into words he typed in another box, a question's or the first post's or the summary's, or on a question put to him: they are that one's.
   const elsewhere = (ids: readonly string[], after: readonly string[]): boolean => after.some((id) => { const m = byId.get(id)!, re = m.re || m.replyTo ? typedAt(msgs, m).re : undefined; return wroteOnAsk(m) || (!!re && !ids.includes(re)); });
   const into = new Map<string, string>();
@@ -60,10 +87,12 @@ export function requestGroups(t: RequestThread, filed: RequestThread = t): Reque
     if (!own) g.times++;
   }
   for (const m of msgs) {
-    const place = m.reactsTo && (placeOf(msgs, m) ?? m.re);
+    const place = lines.get(m.id) ?? (m.reactsTo && (placeOf(msgs, m) ?? m.re));
     if (place) [...groups.values()].find((g) => g.ids.includes(place))?.ids.push(m.id);
   }
-  return [...groups.values()].map((g) => ({ ...g, ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!);
+  // Its title is stored on words that are its own.
+  const headIn = (g: RequestGroup): string => (lines.get(g.head) === undefined ? g.head : g.ids.find((id) => lines.get(id) === undefined)!);
+  return { groups: [...groups.values()].map((g) => ({ ...g, head: headIn(g), ids: g.ids.sort((a, b) => place.get(a)! - place.get(b)!) })).sort((a, b) => place.get(a.ids[0]!)! - place.get(b.ids[0]!)!), lines };
 }
 
 /**
@@ -134,13 +163,17 @@ export function drawnRequests(t: RequestThread, filed: RequestThread = t, titled
   const byId = new Map(t.messages.map((m) => [m.id, m]));
   const first = post && (its.length || post.text?.trim()) ? [FIRST_POST, ...(post.id ? [post.id] : [])] : undefined;
   const on = first && onPost(t.messages as unknown as readonly Msg[], first, its), typed = on ? t.messages.filter((m) => on(m as unknown as Msg)).map((m) => m.id) : [];
-  const groups = (titledOnly ? t.messages.some((m) => m.asks) : t.messages.length) ? requestGroups(t, filed).map((g) => ({ g, named: namedAs(g, byId) })) : [];
+  const read = (titledOnly ? t.messages.some((m) => m.asks) : t.messages.length) ? grouped(t, filed) : undefined, lines = read?.lines ?? NO_LINES;
+  const groups = (read?.groups ?? []).map((g) => ({ g, named: namedAs(g, byId) }));
   const held = new Set(groups.flatMap(({ g, named }) => (named.title ? g.ids : [])));
-  const own = first ? [...first, ...typed.filter((id) => !held.has(id))] : [], taken = new Set(own);
+  // One that asks nothing is here where he typed it here, or where what is right before it is.
+  const taken = new Set(first ? [...first, ...typed.filter((id) => !held.has(id) || lines.has(id))] : []);
+  if (first) for (const [id, to] of lines) if (to === undefined || taken.has(to)) taken.add(id);
+  const own = first ? [...first, ...t.messages.flatMap((m) => (taken.has(m.id) && !first.includes(m.id) ? [m.id] : []))] : [];
   let n = first ? 1 : 0;
   return [
     ...(first ? [{ ids: own, times: 1, n: 1, first: true as const }] : []),
-    ...groups.flatMap(({ g: { ids, times }, named }) => { const left = typed.length ? ids.filter((id) => !taken.has(id)) : ids; return left.length ? [{ ids: left, times, n: named.title ? ++n : 0, ...named }] : []; }),
+    ...groups.flatMap(({ g: { ids, times }, named }) => { const left = typed.length || lines.size ? ids.filter((id) => !taken.has(id)) : ids; return left.length ? [{ ids: left, times, n: named.title ? ++n : 0, ...named }] : []; }),
   ];
 }
 
