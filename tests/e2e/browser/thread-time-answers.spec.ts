@@ -1,17 +1,17 @@
 /**
  * What the node answered him is never missing in By conversation (web/src/components/org/thread-time-model.ts;
  * 2026-12-25): a question of days ago stands by its newest answer, on top and unread, not at the end by its first
- * one; and what came between the words he typed on a decision and the next decision stands under those words, with
- * its own Acknowledge, beside the question and not in place of it. On the switches of daily use, made-up threads only.
+ * one; and what came between the words he typed on a decision and the next decision stands between the two, with its
+ * own Acknowledge, in the one item their Request is (each decision is drawn in the Request it was asked in, by time). On the switches of daily use, made-up threads only.
  */
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { nodeSays, startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
-import { TIME_FLAGS, TIME_SERVER_ON, at, items, openRest } from './thread-time-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON, at, items } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view']
@@ -63,6 +63,15 @@ async function open(page: Page, width: number): Promise<void> {
   await at(page, 'org-threads-time-conversation').click()
   await framesDrawn(page, 8)
 }
+/** A decision in its Request, by words in it. */
+const decision = (item: Locator, words: string) => item.locator('[data-kind="decision"]').filter({ hasText: words })
+/** What he is done with stands behind the Request's own line of it: he opens each such line. */
+async function openHandled(item: Locator): Promise<void> {
+  const shut = item.locator('[data-testid="org-request-read"]:not([aria-expanded="true"])')
+  for (let i = 0; i < 4 && await shut.count(); i++) await shut.first().click()
+  await expect(shut).toHaveCount(0)
+}
+const tops = (parts: Locator[]) => Promise.all(parts.map(async (l) => (await l.boundingBox())!.y))
 const ofThread = (page: Page, id: string) => items(page).and(page.locator(`[data-thread-id="${id}"]`))
 const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${look!.lead}/threads`)).json()) as { threads: Array<{ id: string; state: string; messages: Array<{ replies?: Array<{ text: string; acted?: unknown }> }> }> }).threads.find((t) => t.id === id)!
 
@@ -75,8 +84,10 @@ for (const width of WIDTHS) {
     expect(await items(page).evaluateAll((els, id) => els.findIndex((el) => (el as HTMLElement).dataset.threadId === id), SHED[width]), 'by its newest answer it is on top').toBeLessThan(2)
     await expect(shed.locator('.thread-time-when')).not.toHaveText(/\dd ago/)
     await expect(shed.getByTestId('thread-time-unread')).toBeVisible()
-    await expect(shed).toContainText('Why is the shed door open?')
     await shed.scrollIntoViewIfNeeded()
+    // What he asked and its first answer, which he has read, are behind the line of what is done with.
+    await openHandled(shed)
+    await expect(shed).toContainText('Why is the shed door open?')
     await expect(shed.getByText(NEW_HINGE)).toBeVisible()
     const ack = shed.getByRole('button', { name: 'Acknowledge', exact: true })
     await expect(ack).toHaveCount(1)
@@ -123,27 +134,28 @@ for (const width of WIDTHS) {
     await order.first().locator('textarea').first().click()
     await page.keyboard.type(typed)
     await page.keyboard.press('Enter')
-    await expect(order.first()).toHaveClass(/is-greyed/)
-    await nodeSays(request, look!.lead, ORDER[width], { reply: said, state: 'answered' })
-    const answer = order.filter({ hasText: said })
-    await expect(answer, 'its answer comes in').toHaveCount(1, { timeout: 30_000 })
     // His words are said once: on the decision he answered, which stands greyed where it was while he looks.
-    const his = order.filter({ hasText: typed })
-    await expect(his).toHaveCount(1)
-    await expect(his).toHaveClass(/is-greyed/)
-    await expect(his).toContainText('Which shop for the soil?')
-    // He reads that answer as the next question comes: it stays the item it is, where it is, and the question is one of its own.
+    const first = decision(order, 'Which shop for the soil?'), asks = decision(order, 'Does the order go today?')
+    await expect(first).toHaveAttribute('data-grey', '')
+    await expect(first).toContainText(typed)
+    await nodeSays(request, look!.lead, ORDER[width], { reply: said, state: 'answered' })
+    const answer = order.getByTestId('org-request-response').filter({ hasText: said })
+    await expect(answer, 'its answer comes in').toHaveCount(1, { timeout: 30_000 })
+    await expect(order, 'one Request is one item').toHaveCount(1)
+    await expect(order.getByText(typed)).toHaveCount(1)
+    // He reads that answer as the next question comes: it stays where it is, and the question stands after it.
     await answer.scrollIntoViewIfNeeded()
     await framesDrawn(page, 10)
-    const item = (await answer.getAttribute('data-group'))!, stood = (await answer.boundingBox())!
+    const stood = (await answer.boundingBox())!
     await nodeSays(request, look!.lead, ORDER[width], { reply: 'Two crates wait at the door. Once you say yes, they go.', state: 'needs', ask: 'Does the order go today?', options: [{ id: 'o1', label: 'It goes today', recommended: true }, { id: 'o2', label: 'It waits' }], user_kind: 'user_own', user_kind_why: 'It is his order.' })
-    const asks = order.filter({ has: page.getByText('Does the order go today?') })
     await expect(asks).toHaveCount(1, { timeout: 30_000 })
     await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `answers-asked-${width}`)
-    await expect(answer, 'the item he reads stays that one').toHaveAttribute('data-group', item)
-    const greyed = (await answer.boundingBox())!
-    expect(Math.abs(greyed.y - stood.y) + Math.abs(greyed.height - stood.height), 'and nothing of it moved').toBeLessThan(2)
+    const now = (await answer.boundingBox())!
+    expect(Math.abs(now.y - stood.y) + Math.abs(now.height - stood.height), 'nothing of what he reads moved').toBeLessThan(2)
+    await expect(order).toHaveCount(1)
+    const inTurn = await tops([first, answer, asks])
+    expect(inTurn, 'the decision he answered, its answer, the next decision').toEqual([...inTurn].sort((a, b) => a - b))
 
     // As he meets it when he comes back, with nothing kept from before.
     await at(page, 'org-threads-view-list').click()
@@ -152,25 +164,25 @@ for (const width of WIDTHS) {
     await setScroll(page, 0)
     await framesDrawn(page, 10)
     await expect(answer, 'said once').toHaveCount(1)
-    await expect(answer).toContainText(typed)
-    await expect(answer.getByTestId('thread-time-unread')).toBeVisible()
-    await expect(answer).not.toContainText('Does the order go today?')
+    await expect(order.getByTestId('thread-time-unread')).toBeVisible()
+    await openHandled(order)
+    await expect(order.getByText(typed)).toHaveCount(1)
+    await expect(first).toContainText(typed)
     await expect(asks).not.toContainText(typed)
     await expect(asks.locator('.org-answer-options .btn').first()).toBeVisible()
     await shot(page, at(page, 'org-threads').first(), `answers-back-${width}`)
     // His Acknowledge reads that answer alone: the decision is still his to make.
     await answer.scrollIntoViewIfNeeded()
     const tall = (await answer.boundingBox())!.height
-
     await answer.getByRole('button', { name: 'Acknowledge', exact: true }).click()
-    await expect(answer).toHaveClass(/is-greyed/)
-    // Read alone, the rest of its thread still his: it is drawn once, as tall as it was, with one Undo.
     await expect.poll(async () => (await stored(request, ORDER[width])).messages.flatMap((m) => m.replies ?? []).filter((r) => r.text === said).every((r) => !!r.acted), { message: 'on the server too' }).toBe(true)
+    // Read alone, the rest of its Request still his: it is drawn once, as tall as it was, with one Undo.
     await framesDrawn(page, 20)
-    await expect(answer.getByText(said)).toHaveCount(1)
+    await expect(order.getByText(said)).toHaveCount(1)
     await expect(answer.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(1)
     expect(Math.abs((await answer.boundingBox())!.height - tall), 'as tall as it was').toBeLessThan(2)
-    await expect(asks).not.toHaveClass(/is-greyed|is-line/)
+    await expect(asks).not.toHaveAttribute('data-grey', '')
+    await expect(order).not.toHaveClass(/is-greyed|is-line/)
     expect((await stored(request, ORDER[width])).state, 'the server has the decision open').toBe('needs')
     await framesDrawn(page, 8)
     await shot(page, at(page, 'org-threads').first(), `answers-acknowledged-${width}`)
@@ -182,24 +194,21 @@ for (const width of WIDTHS) {
     for (const [n, id] of PLANT[width].entries()) {
       const plant = ofThread(page, id)
       await plant.first().scrollIntoViewIfNeeded({ timeout: 20_000 })
-      const asks = plant.filter({ hasText: PLANT_ASK }), his = plant.filter({ hasText: PLANT_TYPED })
-      await expect(asks, 'the question he has to decide is one item').toHaveCount(1)
+      await expect(plant, 'his words, their answer and the question he has to decide are one item').toHaveCount(1)
+      const asks = decision(plant, PLANT_ASK), answer = plant.getByTestId('org-request-response').filter({ hasText: PLANT_SAID })
+      await expect(asks).toHaveCount(1)
       await expect(asks).not.toContainText(PLANT_TYPED)
       if (n) {
-        // Read already, so nothing of it is for him: under the list's last line, "N WIP and Done", once he opens that (time-for-him.ts).
-        await expect(his).toHaveCount(0)
-        await openRest(page)
+        // Read already: behind the line of what is done with, over the question, till he opens it.
+        await expect(plant.getByText(PLANT_SAID)).toHaveCount(0)
+        await openHandled(plant)
       }
-      await expect(his, 'his words are another').toHaveCount(1)
-      if (n) {
-        // One line, and whole once he opens it.
-        await expect(his).toHaveClass(/is-line/)
-        await his.getByTestId('thread-time-line').click()
-      }
-      await expect(his.getByText(PLANT_SAID), 'with the answer they had').toBeVisible()
-      await expect(plant.filter({ hasText: PLANT_SAID }), 'said once').toHaveCount(1)
-      await expect(his.getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(n ? 0 : 1)
-      await expect(his.getByTestId('thread-time-unread')).toHaveCount(n ? 0 : 1)
+      await expect(plant.getByText(PLANT_TYPED), 'said once').toHaveCount(1)
+      await expect(plant.getByText(PLANT_SAID), 'said once').toHaveCount(1)
+      await expect(answer, 'with the answer they had').toBeVisible()
+      await expect(answer.getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(n ? 0 : 1)
+      const inTurn = await tops([plant.getByText(PLANT_TYPED), answer, asks])
+      expect(inTurn, 'his words, their answer, the next question').toEqual([...inTurn].sort((a, b) => a - b))
       await shot(page, at(page, 'org-threads').first(), `answers-stored-${width}-${n}`)
     }
   })
