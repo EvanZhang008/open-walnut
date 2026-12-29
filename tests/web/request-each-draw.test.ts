@@ -256,3 +256,35 @@ describe('each Response of a Request', () => {
     expect(Array.from(host.querySelectorAll('[data-testid="org-thread-words"]')).map(words)).toContain('Gravel /tmp/garden/path.png')
   })
 })
+
+// 2026-12-29: a Request asked again on its third question ("same") was two boxes of one name, the second with that word alone.
+describe.each([['one look', false], ['the lighter card', true]] as const)('a Request with several decisions, asked again on one of them, in %s', (_look, light) => {
+  beforeEach(() => { flags.threads_light_card = light })
+  const ID = light ? 'th-0b1c2d3e5d31' : 'th-0b1c2d3e5d30', FIRST = 'tm-0b1c2d3e5b61', AGAIN = 'tm-0b1c2d3e5b64'
+  const BEDS = ['Tulips', 'Leeks'], ends = (min: number) => ({ acted: { how: 'reply', at: at(min), ended: true } }), read = (min: number) => ({ acted: { how: 'reply', at: at(min) } })
+  const ask = (name: string, min: number, words: string, askId: string, more: Row = {}) => ({ ...reply(min, words, { name, kind: 'ask', ask: words, askId, options: BEDS, placed: true, ...more }) })
+  const third = (more: Row = {}) => ask('G7', 100, 'What goes in the third bed?', 'ask-bed-3', more)
+  const G = [reply(290, 'The first bed is dug.', { name: 'G1', ...read(210) }), reply(280, 'The compost is in.', { name: 'G2', ...read(210) }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1', ends(210)), reply(200, 'The first bed is planted.', { name: 'G4', ...read(150) }), ask('G5', 190, 'What goes in the second bed?', 'ask-bed-2', ends(150)), reply(140, 'The second bed is planted.', { name: 'G6', ...read(90) })]
+  const first = (last: Row) => asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [...G, last] })
+  const onAsk = (id: string, min: number, text: string, name: string, askId: string) => ({ id, at: at(min), text, via: 'follow-up', readsNothing: true, inBox: true, ownAnswer: true, pressedReply: true, re: FIRST, reReplies: [name], replyTo: { thread: ID, id: 'rp-0b1c2d3e5aff' }, took: { ask: 'What goes in it?', askId, options: BEDS.map((label, i) => ({ id: `o${i}`, label })) }, onQuestion: { askId }, reactsTo: { req: 820 } })
+  const two = onAsk('tm-0b1c2d3e5b62', 210, 'red ones along the edge please', 'G3', 'ask-bed-1'), three = onAsk('tm-0b1c2d3e5b63', 150, 'ask the neighbour what she grows', 'G5', 'ask-bed-2')
+  const again = (replies: Row[]) => ({ id: AGAIN, at: at(90), text: 'same', via: 'follow-up', readsNothing: true, ownAnswer: true, req: 857, round: 'L', sameAs: FIRST, onQuestion: { askId: 'ask-bed-3', named: true }, ...(replies.length ? { replies } : {}) })
+  const L1 = reply(80, 'The neighbour grows leeks there.', { name: 'L1', kind: 'update', for: [820] }), l2 = (more: Row = {}) => ask('L2', 70, 'Leeks in the third bed too?', 'ask-bed-4', more)
+  const more = { id: 'tm-0b1c2d3e5b65', at: at(60), text: 'yes, and water them', via: 'follow-up', readsNothing: true, ownAnswer: true, inBox: true, req: 858, round: 'M', re: AGAIN, sameAs: AGAIN }
+  const row = (min: number, messages: unknown[], over: Row = {}): Row => ({ id: ID, title: 'Three beds by the wall', titled: true, state: 'working', by: 'human', createdAt: at(400), updatedAt: at(min), messages, ...over })
+  const needs = (min: number, words: string, askId: string) => ({ state: 'needs', by: undefined, needsAt: at(min), ask: words, askId, options: BEDS.map((label, i) => ({ id: `o${i}`, label })), reply: words, replyAt: at(min), replyIs: 'reply' })
+  const STEPS: Array<[string, Row, string[]]> = [
+    ['the third decision waits', row(100, [first(third()), two, three], needs(100, 'What goes in the third bed?', 'ask-bed-3')), []],
+    ['he asked it again there', row(90, [first(third(ends(90))), two, three, again([])]), ['same']],
+    ['its own decision waits', row(70, [first(third(ends(90))), two, three, again([L1, l2()])], needs(70, 'Leeks in the third bed too?', 'ask-bed-4')), ['same', 'Leeks in the third bed too?']],
+    ['he wrote on', row(60, [first(third(ends(90))), two, three, again([{ ...L1, ...read(60) }, l2(ends(60))]), more]), ['yes, and water them']],
+  ]
+  const one = (when: string, said: string[]) => {
+    const boxes = Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]')).filter((x) => !x.parentElement!.closest('[data-testid="org-thread-entry"]'))
+    expect(boxes.map(words), when).toHaveLength(1)
+    expect(host.querySelectorAll('.org-request-name').length, `${when}: its name once`).toBe(1)
+    for (const w of said) expect(words(boxes[0]!), when).toContain(w)
+  }
+  it.each(STEPS)('is one box, loaded as %s', async (when, t, said) => { await draw(t); one(when, said) })
+  it('is one box all the while he looks', async () => { for (const [i, [when, t, said]] of STEPS.entries()) { await draw(t, i > 0); one(when, said) } })
+})
