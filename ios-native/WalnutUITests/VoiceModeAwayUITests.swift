@@ -199,6 +199,24 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         listen(timeout: 60)
     }
 
+    /// Others talk near him on a street, too softly to be him: the page asks for a moment, in the line that says
+    /// it listens, moves nothing, and does not ask again within the minute.
+    @MainActor
+    func testASoftVoiceIsAskedAboutForAMoment() throws {
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomOthersDB", "-34"])
+        listen()
+        attach(app, "soft-1-before")
+        let mic = element(app, "voiceMode.mic").frame
+        XCTAssertNotNil(waitForLabel(status, containing: ["Heard a soft voice"], timeout: 30), "nothing is asked: \(status.label)")
+        let asked = Date()
+        attach(app, "soft-2-asked")
+        XCTAssertEqual(element(app, "voiceMode.mic").frame.midY, mic.midY, accuracy: 24, "the page moved for it")
+        XCTAssertNotNil(waitForLabel(status, containing: ["Just talk"], timeout: 20), "it stays: \(status.label)")
+        print("SOFT asked for \(String(format: "%.1f", -asked.timeIntervalSinceNow)) s")
+        attach(app, "soft-3-gone")
+        XCTAssertNil(waitForLabel(status, containing: ["Heard a soft voice"], timeout: 25), "it asks again at once")
+    }
+
     /// On the lock screen its card says it listens, follows what it does, and turns it off.
     @MainActor
     func testOnTheLockScreenTheCardSaysItListensAndTurnsItOff() throws {

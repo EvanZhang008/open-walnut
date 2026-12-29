@@ -221,6 +221,65 @@ final class VoiceDuplexTests: XCTestCase {
         }
     }
 
+    /// What an earlier voice mode learned lets the very first reading tell a person from itself; the start of
+    /// the echo canceller, when more comes back for a moment, is not one.
+    func testTheFirstReadingStartsWithWhatAnEarlierVoiceModeLearned() {
+        for talks in [true, false] {
+            var b = BargeIn()
+            b.microphoneStarted()
+            b.outputChanged(knownLeakDB: -38)
+            for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+            let fired = (0..<40).contains { i in
+                let settling: Float = i < 8 ? 12 - Float(i) * 1.5 : 0
+                return b.feed(level: talks && i < 7 ? -22 : -50 + settling, playing: true, own: -12,
+                              at: t0.addingTimeInterval(2 + Double(i) * 0.05), voiced: { true })
+            }
+            XCTAssertEqual(fired, talks)
+            // Stopped, it may have been its own echo: a little more is asked the next time.
+            XCTAssertEqual(b.leakDB ?? 0, talks ? -35 : -38, accuracy: 1, "the settling start taught it")
+        }
+    }
+
+    /// More comes back than was kept, and each stop of itself is taken for a person: it ends by itself.
+    func testAKeptValueThatIsTooLowDoesNotStopEveryVoiceMode() {
+        var kept: Float = -40, stops = 0
+        for _ in 0..<8 {
+            var b = BargeIn()
+            b.microphoneStarted()
+            b.outputChanged(knownLeakDB: kept)
+            for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+            for i in 0..<100 where b.feed(level: i % 8 < 6 ? -30 : -55, playing: true, own: i % 8 < 7 ? -8 : -40,
+                                          at: t0.addingTimeInterval(2 + Double(i) * 0.05), voiced: { true }) {
+                stops += 1
+                break
+            }
+            _ = feed(&b, -62, at: 8, playing: false)
+            kept = b.learnedLeakDB ?? kept
+        }
+        XCTAssertGreaterThan(stops, 0)
+        XCTAssertLessThan(stops, 6)
+    }
+
+    /// Kept for each place the voice comes out of and volume; one from a much louder phone would ask them to shout.
+    func testWhatComesBackIsKeptByOutputAndVolume() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "voice-leaks-\(UUID().uuidString)"))
+        var leaks = VoiceLeaks.kept(in: defaults)
+        XCTAssertNil(leaks.leakDB(output: "Speaker", volume: 50))
+        leaks.learn(-38, output: "Speaker", volume: 50)
+        leaks.learn(-20, output: "Speaker", volume: 100)
+        leaks.learn(nil, output: "Speaker", volume: 60)
+        leaks.keep(in: defaults)
+        leaks = VoiceLeaks.kept(in: defaults)
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -38)
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 44), -38)
+        XCTAssertNil(leaks.leakDB(output: "Speaker", volume: 56), "more comes back at a louder volume")
+        XCTAssertNil(leaks.leakDB(output: "Speaker", volume: 25))
+        XCTAssertNil(leaks.leakDB(output: "Earphones", volume: 50))
+        leaks.forget(output: "Speaker", volume: 50)
+        XCTAssertNil(leaks.leakDB(output: "Speaker", volume: 50))
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 100), -20)
+    }
+
     /// What a reading told holds for the next one, until the volume or the headset changes.
     func testHowMuchComesBackIsKeptForTheNextReading() {
         var b = BargeIn()

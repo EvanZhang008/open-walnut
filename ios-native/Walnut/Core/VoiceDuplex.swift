@@ -13,8 +13,19 @@ protocol DuplexStandIn: AnyObject {
     func close()
     /// Its own clock: a held-up run slows the room, and the talk-over detector with it.
     var now: Date { get }
+    /// Where the voice comes out and how loud the phone is set.
+    var output: VoiceOutput { get }
     /// The voice's sound for `text`, buffer by buffer, an empty one last.
     func synthesize(_ text: String, _ each: @escaping (AVAudioBuffer) -> Void)
+}
+
+/// Where the voice comes out and how loud the phone is set.
+struct VoiceOutput: Equatable {
+    /// That very speaker or pair of earphones, and what kind it is.
+    var port: String
+    var kind: String
+    /// In percent.
+    var volume: Int
 }
 
 /// Voice mode with the microphone open while the answer is read, so the person can talk
@@ -54,7 +65,7 @@ final class VoiceDuplex {
     private var bargeIn = BargeIn()
     private var ticker: Task<Void, Never>?
     /// Where the voice comes out and how loud the phone is set: what comes back of it holds for these.
-    private var output: String?
+    private var output: VoiceOutput?
     private var running = false
     /// Bumped by every stop: a start still switching on when voice mode closed gives up.
     private var generation = 0
@@ -137,6 +148,8 @@ final class VoiceDuplex {
                     continue
                 }
                 self.changingOver = nil
+                self.bargeIn.microphoneStarted()
+                self.noteOutput()
                 AppLog.info("voice-mode", "listening on other hardware", ["tries": String(attempt + 1)])
                 self.speaker.goOn()
                 return true
@@ -330,31 +343,64 @@ final class VoiceDuplex {
     func stoppedItself() {
         selfStops += 1
         bargeIn.forgetLeak(itself: true)
+        guard let output else { return }
+        var leaks = VoiceLeaks.kept()
+        leaks.forget(output: output.port, volume: output.volume)
+        leaks.keep()
     }
     private(set) var selfStops = 0
 
-    /// Off the main thread: the session answers through another process.
     private func noteOutput() {
-        guard standIn == nil else { return }
+        readOutput { $0.comesOut(of: $1) }
+    }
+
+    /// Off the main thread: the session answers through another process.
+    private func readOutput(_ then: @escaping @MainActor (VoiceDuplex, VoiceOutput) -> Void) {
+        if let standIn { return then(self, standIn.output) }
         Task { [weak self] in
             let now = await Task.detached {
-                let session = AVAudioSession.sharedInstance()
-                let port = session.currentRoute.outputs.first?.portType.rawValue ?? "none"
-                return port + " " + String(format: "%.2f", session.outputVolume)
+                let session = AVAudioSession.sharedInstance(), port = session.currentRoute.outputs.first
+                return VoiceOutput(port: port?.uid ?? "none", kind: port?.portType.rawValue ?? "none",
+                                   volume: Int((session.outputVolume * 100).rounded()))
             }.value
-            guard let self, self.running, self.output != now else { return }
-            if self.output != nil { self.bargeIn.forgetLeak() }
-            self.output = now
-            AppLog.info("voice-mode", "the voice comes out of", ["output": now])
+            guard let self, self.running else { return }
+            then(self, now)
+        }
+    }
+
+    private func comesOut(of now: VoiceOutput) {
+        guard output != now else { return }
+        let known = VoiceLeaks.kept().leakDB(output: now.port, volume: now.volume)
+        // The first word of where it comes out changes nothing that was learned.
+        if known != nil || output != nil { bargeIn.outputChanged(knownLeakDB: known) }
+        output = now
+        AppLog.info("voice-mode", "the voice comes out of", [
+            "output": "\(now.kind) \(now.volume)", "leakDB": known.map { String(format: "%.0f", $0) } ?? "none",
+        ])
+    }
+
+    /// What this reading told holds for the first reading of a later voice mode; not where the volume was
+    /// changed on the way.
+    private func keepWhatComesBack() {
+        guard let output, let leakDB = bargeIn.learnedLeakDB else { return }
+        readOutput { _, now in
+            guard now == output else { return }
+            var leaks = VoiceLeaks.kept()
+            leaks.learn(leakDB, output: output.port, volume: output.volume)
+            leaks.keep()
         }
     }
 
     private func startTicker() {
         ticker?.cancel()
+        bargeIn.microphoneStarted()
+        // Known before the first reading sounds.
+        noteOutput()
         ticker = Task { @MainActor [weak self] in
             var wasPlaying = false
             var sounded: String?
             var soundedAt = Date.distantPast
+            var lastLook = self?.now ?? Date()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, !Task.isCancelled else { return }
@@ -373,18 +419,23 @@ final class VoiceDuplex {
                     // The reading before, and what of it is still on its way back, is not them.
                     let heard = min(0.7, self.now.timeIntervalSince(soundedAt) - 0.3)
                     soundedAt = self.now
+                    // It began at any moment since the last look.
+                    let own = max(0.1, self.now.timeIntervalSince(lastLook) + 0.05)
                     if !self.input.writing, let theirDB = self.theirDB,
-                       self.input.hasVoice(over: theirDB - Self.asLoudAsThem, last: heard, but: 0.1) {
+                       self.input.hasVoice(over: theirDB - Self.asLoudAsThem, last: heard, but: own) {
                         AppLog.info("voice-mode", "the person began as the voice did", self.levels)
                         self.onBeganWithTheVoice?()
                     }
                 }
+                lastLook = self.now
+                let readingEnded = wasPlaying && !playing
                 wasPlaying = playing
                 if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds,
                                      own: self.speaker.ownLevel, at: self.now, voiced: { self.input.isVoiced() }) {
                     AppLog.info("voice-mode", "the person talked over the voice", self.levels)
                     self.onBargeIn?()
                 }
+                if readingEnded { self.keepWhatComesBack() }
             }
         }
     }

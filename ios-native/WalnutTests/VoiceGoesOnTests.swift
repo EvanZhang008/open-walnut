@@ -86,6 +86,68 @@ final class VoiceGoesOnTests: XCTestCase {
         }
     }
 
+    /// A short word said over the very start of a voice mode's first reading, once an earlier voice mode has
+    /// heard its own voice from the same speaker.
+    func testAShortWordOverTheFirstReadingOfALaterVoiceModeIsSent() async {
+        let speaker = VoiceOutput(port: UUID().uuidString, kind: "room", volume: 50)
+        for later in [false, true] {
+            let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir.appendingPathComponent(UUID().uuidString, isDirectory: true)))
+            p.hearsHowLong = true
+            p.room.output = speaker
+            p.voice.begin()
+            await waitUntil("listening") { p.voice.phase == .listening }
+            p.room.talk(SilentRoom.words(seconds: 1))
+            await waitUntil("the first words") { p.sent.count == 1 }
+            if later { p.room.talksOver = (0.05, SilentRoom.words(seconds: 0.4)) }
+            p.answer("The lights are on. The heating is set to come on at seven.")
+            if later {
+                await waitUntil("sent too") { p.sent.count == 2 }
+                XCTAssertEqual(seconds(p).last ?? 0, 0.35, accuracy: 0.15, "cut: \(p.sent)")
+            } else {
+                await waitUntil("read") { p.room.voices > 0 && !p.duplex.speaker.isSpeaking }
+                await waitUntil("kept") { VoiceLeaks.kept().leakDB(output: speaker.port, volume: 50) != nil }
+            }
+            p.end()
+        }
+    }
+
+    /// Louder or softer while it was read: what came back is no measure of either volume.
+    func testWhatComesBackIsNotKeptWhereTheVolumeChangedOnTheWay() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk(SilentRoom.words(seconds: 1))
+        await waitUntil("the first words") { p.sent.count == 1 }
+        p.answer("The lights are on. The heating is set to come on at seven.")
+        await waitUntil("sounds") { p.duplex.speaker.sounds }
+        let port = p.room.output.port
+        p.room.output.volume = 80
+        await waitUntil("read") { !p.duplex.speaker.isSpeaking }
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(VoiceLeaks.kept().leakDB(output: port, volume: 50))
+        XCTAssertNil(VoiceLeaks.kept().leakDB(output: port, volume: 80))
+    }
+
+    /// Others who talk on without end are told of once in a while, not all the time.
+    func testASoftVoiceIsToldForAMomentAndNotAgainForAWhile() async {
+        let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))
+        defer { p.end() }
+        p.room.noiseDB = -42
+        p.voice.softVoiceStays = 1
+        p.voice.softVoiceApart = 5
+        p.voice.begin()
+        await waitUntil("listening") { p.voice.phase == .listening }
+        p.room.talk([Float](repeating: 0, count: Int(SilentRoom.rate)) + SilentRoom.words(seconds: 12, db: -34))
+        await waitUntil("told") { p.voice.takeHeardSoftVoice }
+        let told = p.voice.softVoiceToldAt
+        await waitUntil("gone") { !p.voice.takeHeardSoftVoice }
+        XCTAssertLessThan(Date().timeIntervalSince(told), 4)
+        await waitUntil("told again") { p.voice.takeHeardSoftVoice }
+        XCTAssertGreaterThanOrEqual(p.voice.softVoiceToldAt.timeIntervalSince(told), 5)
+        XCTAssertEqual(p.sent, [])
+    }
+
     /// A passer-by, whose sound does not keep a take open, opens none either.
     func testAPasserByOpensNoTake() async {
         let p = SilentPhone(store: VoiceRecordingStore(baseDir: tempDir))

@@ -107,7 +107,7 @@ extension VoiceModeController {
                 // The detector heard nothing, but it only reads loudness: the engine
                 // decides. Words are sent; none, and the tap paused listening.
                 logTakeEnd("tap, nothing heard", seconds: ran)
-                await finishTake(pausesIfEmpty: !detector.heardSoftVoice)
+                await finishTake(pausesIfEmpty: !takeHeardSoftVoice)
             } else if takePreRoll >= Self.bargeInPreRoll {
                 // Opened by talking over the voice: the words are in its pre-roll.
                 logTakeEnd("tap after talking over", seconds: ran)
@@ -338,7 +338,7 @@ extension VoiceModeController {
                 unread = 0
                 let elapsed = Date().timeIntervalSince(since)
                 let decision = self.detector.feed(level: level, at: elapsed) { self.duplex?.isSoftlyVoiced == true }
-                if self.detector.heardSoftVoice != self.takeHeardSoftVoice { self.takeHeardSoftVoice = self.detector.heardSoftVoice }
+                self.noteSoftVoice(at: Date())
                 if self.detector.hasSpeech != self.takeHeardSpeech {
                     self.takeHeardSpeech = self.detector.hasSpeech
                     if self.takeHeardSpeech { self.noteSpokeAfterStop() }
@@ -369,6 +369,18 @@ extension VoiceModeController {
                 return
             }
         }
+    }
+
+    /// Told for a moment and not again for a while: whoever it was, they saw it or were not looking.
+    func noteSoftVoice(at now: Date) {
+        var tells = detector.heardSoftVoice
+        if tells, !takeHeardSoftVoice {
+            tells = now.timeIntervalSince(softVoiceToldAt) >= softVoiceApart
+            if tells { softVoiceToldAt = now }
+        } else if now.timeIntervalSince(softVoiceToldAt) >= NoticeTiming.seconds(softVoiceStays) {
+            tells = false
+        }
+        if tells != takeHeardSoftVoice { takeHeardSoftVoice = tells }
     }
 
     /// A tap stopped the voice and nothing was said: the take is one they did not open from here on, and

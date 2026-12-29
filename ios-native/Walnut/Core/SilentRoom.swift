@@ -28,6 +28,8 @@ final class SilentRoom: DuplexStandIn {
     var echoLate: TimeInterval = 0
     /// How long the voice takes to make its first sound.
     var synthesisDelay: Duration = .milliseconds(120)
+    /// Each room is its own, so nothing one walk learned is known in the next.
+    var output = VoiceOutput(port: UUID().uuidString, kind: "room", volume: 50)
     /// The microphone is not to be had (a call has it).
     var refuses = false
     /// Said over the voice, this long after it began to sound; once.
@@ -245,6 +247,12 @@ final class SilentRoom: DuplexStandIn {
         if left > 0 { room.says(sound, afterLeaving: left) }
         let out = defaults.double(forKey: "walnut.debug.silentRoomEarphonesOut")
         if out > 0 { room.earphonesOut = out }
+        // Somebody near talks on without end, this loud, on a street 8 dB under them.
+        let others = defaults.double(forKey: "walnut.debug.silentRoomOthersDB")
+        if others < 0 {
+            room.noiseDB = Float(others) - 8
+            room.turns = [words(seconds: 90, db: Float(others))]
+        }
         return room
     }
 

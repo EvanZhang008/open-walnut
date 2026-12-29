@@ -42,6 +42,7 @@ const KNOWN: KnownHide[] = [
   k('Views/Org/OrgListVisit.swift', 'since start', 'how long the list made anew may take to find where he left it; it is shown by then whatever it found, and nothing is taken off the screen'),
   k('Views/Org/OrgThreadsView.swift', 'since end', 'whether the list\'s timer ran out while the app was away: decides only that the greyed cards go without a motion half run; their hold is 180 s (LONG), shortened in a UI test by -walnut.debugAckStaySeconds'),
   k('Views/Org/OrgCardStreamLive.swift', 'self.readTask = nil', 'a live card\'s read throttle forgets its own task; nothing on screen goes'),
+  k('Stores/VoiceModeController+HandsFree.swift', 'since softVoiceToldAt', QUIET),
   // Waits whose work takes something away.
   k('Stores/ChatStore.swift', 'self.fileRetryTasks[bubbleID] = nil', 'a retry backoff forgets its own task'),
   k('Stores/ChatStore.swift', 'failed = false', 'a retry backoff sends the failed file again: the failed mark goes because the send starts'),

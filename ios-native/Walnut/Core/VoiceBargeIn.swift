@@ -18,8 +18,8 @@ import Foundation
 /// wrong both ways: its loud syllables pass for the person, and between them the person has to be
 /// as loud. The app knows how loud its voice is at each moment (`own`), so it learns how much of it
 /// comes back (`leakDB`) and asks the person to be louder than that moment's share. That is the
-/// phone's and its volume's, so the next reading starts with it; in the first one the person may be
-/// in the very start, so the start teaches little.
+/// phone's and its volume's, so the next reading starts with it, in a later voice mode too
+/// (`VoiceLeaks`); in the first one ever the person may be in the very start, so the start teaches little.
 struct BargeIn {
     var minDB: Float = -38
     var marginDB: Float = 12
@@ -36,6 +36,15 @@ struct BargeIn {
     var usualCapDB: Float = -32
     /// Louder than what comes back of the voice by this much is not the voice.
     var leakMarginDB: Float = 5
+    /// The echo canceller starts anew with the microphone, and for a moment more comes back than was
+    /// learned: the first reading's start asks for this much instead, and teaches nothing.
+    var settlingMarginDB: Float = 14
+    var settleSeconds: TimeInterval = 0.5
+    private var isSettling = false
+    /// A kept value may be too low now (a hand over the phone), and what is over the bar teaches nothing: the
+    /// first reading that is stopped asks for this much more, once. Too much, a whole reading brings down.
+    var untriedStepDB: Float = 3
+    private var isUntried = false
     /// How fast what comes back is learned: up at its next loud syllable, down slowly.
     var leakRise: Float = 0.2
     var leakFall: Float = 0.03
@@ -86,9 +95,9 @@ struct BargeIn {
 
     var thresholdDB: Float { max(minDB, (usualDB ?? minDB - marginDB) + marginDB) }
     /// Over the voice as it is now; `thresholdDB` where its loudness or the room's is not known.
-    private func thresholdDB(over own: Float?) -> Float {
+    private func thresholdDB(over own: Float?, settling: Bool) -> Float {
         guard let own, roomDB != nil else { return thresholdDB }
-        return max(roomThresholdDB, own + (leakDB ?? -160) + leakMarginDB)
+        return max(roomThresholdDB, own + (leakDB ?? -160) + (settling ? settlingMarginDB : leakMarginDB))
     }
     /// With no voice sounding.
     private var roomThresholdDB: Float { max(minDB, (roomDB ?? minDB - marginDB) + marginDB) }
@@ -119,7 +128,7 @@ struct BargeIn {
         soundingSince = since
         // What comes back is known from a reading before: whoever talks as the voice begins is told from it at
         // once, not taken for its start.
-        if now.timeIntervalSince(since) < calibrateSeconds, !(knowsLeak && own != nil) {
+        if now.timeIntervalSince(since) < calibrateSeconds, !(knowsLeak && own != nil && roomDB != nil) {
             // Talking already when it began: goes on being the person. A single loud reading
             // is not: the voice's own first echo would go on from it.
             if talkingSeconds(at: now) != nil, reading >= roomThresholdDB { return held(reading, over: roomThresholdDB, at: now) }
@@ -129,14 +138,18 @@ struct BargeIn {
             if let own { noteStart(reading, of: own, atMost: cap + (stoppedItself ? startOverAfterSelfDB : startOverDB)) }
             return false
         }
-        let threshold = thresholdDB(over: own)
+        if now.timeIntervalSince(since) >= settleSeconds { isSettling = false }
+        let threshold = thresholdDB(over: own, settling: isSettling)
         lastOwnDB = own
         lastThresholdDB = threshold
         if reading < threshold {
             usualDB = usualDB.map { $0 + (reading - $0) * 0.05 } ?? reading
-            if let own { noteEcho(reading, of: own) }
+            if let own, !isSettling { noteEcho(reading, of: own) }
         }
-        return held(reading, over: threshold, at: now)
+        guard held(reading, over: threshold, at: now) else { return false }
+        if isUntried { leakDB = leakDB.map { $0 + untriedStepDB } }
+        isUntried = false
+        return true
     }
 
     private func isOverRoom(_ reading: Float) -> Bool { reading > (roomDB ?? -160) + 6 }
@@ -154,6 +167,7 @@ struct BargeIn {
     private mutating func endReading() {
         knowsLeak = leakDB != nil && (knowsLeak || echoes.count >= 20)
         if !knowsLeak || leakIsOld { dropLeak() }
+        isUntried = false
         lastOwnDB = nil
         lastThresholdDB = nil
         usualDB = nil
@@ -170,6 +184,25 @@ struct BargeIn {
         stoppedItself = itself
         if soundingSince != nil { leakIsOld = true } else { dropLeak() }
     }
+
+    /// The microphone was switched on, or on again: its echo canceller knows nothing yet.
+    mutating func microphoneStarted() {
+        isSettling = true
+        soundingSince = nil
+    }
+
+    /// The voice comes out of another place, or as loud as it was not: what came back there before (`VoiceLeaks`).
+    mutating func outputChanged(knownLeakDB: Float?) {
+        guard let knownLeakDB else { return forgetLeak() }
+        leakDB = knownLeakDB
+        knowsLeak = true
+        leakIsOld = false
+        stoppedItself = false
+        isUntried = true
+    }
+
+    /// Learned from whole readings, for the next voice mode. Nil: not yet, or it no longer holds.
+    var learnedLeakDB: Float? { knowsLeak && !leakIsOld ? leakDB : nil }
 
     private mutating func dropLeak() {
         leakIsOld = false
@@ -268,6 +301,42 @@ struct BargeIn {
             "thresholdDB": String(format: "%.0f", lastThresholdDB ?? thresholdDB),
             "ownDB": lastOwnDB.map { String(format: "%.0f", $0) } ?? "none",
         ]
+    }
+}
+
+/// How much of the voice came back into the microphone, for each place it came out of and how loud the
+/// phone was set, kept between voice modes. With nothing kept, every voice mode took its first 0.3 s of
+/// reading to learn it, and a word said just then was taken for the voice (the user, 2026-12-28).
+struct VoiceLeaks: Codable, Equatable {
+    /// By output, then by volume in percent.
+    private(set) var learned: [String: [Int: Float]] = [:]
+    static let mostOutputs = 12
+    /// Two presses of the volume key. No more comes back than at a slightly louder volume; one from a much
+    /// louder volume asks the person to shout.
+    static let nearVolume = 13
+
+    /// At that volume, or at a slightly louder one.
+    func leakDB(output: String, volume: Int) -> Float? {
+        learned[output]?.filter { (volume...(volume + Self.nearVolume)).contains($0.key) }.min { $0.key < $1.key }?.value
+    }
+
+    mutating func learn(_ leakDB: Float?, output: String, volume: Int) {
+        guard let leakDB, leakDB.isFinite else { return }
+        if learned[output] == nil, learned.count >= Self.mostOutputs { learned = [:] }
+        learned[output, default: [:]][volume] = leakDB
+    }
+
+    /// The voice stopped itself there: more came back than was learned.
+    mutating func forget(output: String, volume: Int) {
+        learned[output] = learned[output]?.filter { !(volume...(volume + Self.nearVolume)).contains($0.key) }
+    }
+
+    private static let key = "walnut.voiceMode.leaks"
+    static func kept(in defaults: UserDefaults = .standard) -> VoiceLeaks {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(VoiceLeaks.self, from: $0) } ?? VoiceLeaks()
+    }
+    func keep(in defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
 }
 

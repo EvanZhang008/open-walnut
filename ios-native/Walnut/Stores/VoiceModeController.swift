@@ -166,6 +166,10 @@ final class VoiceModeController {
     var takeHeardSpeech = false
     /// Someone talks in it too softly to be sent by a pause: a tap sends it.
     var takeHeardSoftVoice = false
+    /// When the page said so last. With others talking on a street it would say it all the time.
+    @ObservationIgnored var softVoiceToldAt = Date.distantPast
+    @ObservationIgnored var softVoiceStays: TimeInterval = 8
+    @ObservationIgnored var softVoiceApart: TimeInterval = 60
 
     // Hands-free state (VoiceModeController+HandsFree.swift).
     @ObservationIgnored var detector = TalkPauseDetector()
