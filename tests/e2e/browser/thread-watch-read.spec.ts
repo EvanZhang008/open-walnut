@@ -15,12 +15,13 @@ import { nodeSays } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000'
+const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000', LATE = 'th-0f8b00000000'
 const PARA = 'The bed by the wall dries first, so it takes the water before the others. '
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   const watched = { watched: { at: new Date(Date.now() - 9e6).toISOString(), by: 'human' } }
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
   look = await seedLook(request, 'Watch read', STAMP, ({ q, thread }) => [
     { ...thread(LONG, 'Water the beds', Array.from({ length: 6 }, (_, i) => q(90 - i * 10, `Which bed is number ${i + 1}?`, PARA.repeat(9))), 40), ...watched },
     { ...thread(ASKS, 'The old alarm', Array.from({ length: 4 }, (_, i) => q(80 - i * 10, `What did night ${i + 1} say?`, PARA.repeat(9))), 41), ...watched },
@@ -31,6 +32,8 @@ test.beforeAll(async ({ request }) => {
     { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
     { ...thread(CANS, 'Fill the cans', [q(56, 'How many cans?', 'Two of them.')], 48), ...watched },
     { ...thread(TILES, 'Lay the tiles', [q(57, 'Which tiles?', 'The grey ones.')], 49), ...watched },
+    // As a turn's end files its answer: said twelve seconds before it was filed (its marks: core/org/thread-watch-stamp.ts).
+    { ...thread(LATE, 'Dig the pond', [...Array.from({ length: 5 }, (_, i) => q(90 - i * 10, `How deep is end ${i + 1}?`, PARA.repeat(9))), { ...q(3, 'Is it dug?', ''), answer: { text: 'The pond is dug.', at: ago(2), filedAt: ago(1.8), part: true } }], 50), watched: { at: ago(150), by: 'human', newsAt: ago(1.8), newsFrom: ago(2), seenAt: ago(5) } },
     { ...thread(INTO, 'Fix the pump', [q(52, 'Does it run?', 'It hums.')], 44) },
   ])
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, TIME_SERVER_ON)
@@ -259,6 +262,31 @@ test('over a lighter card what waits behind "1 new" keeps the dot, and its key b
   await expect(float.getByText('And it is quiet again.').last()).toBeInViewport()
 })
 
+// Before the folded group's test, which reads every key's dot: this one's comes lit.
+for (const light of [false, true]) test(`an answer filed after it was said is what the card opens at, and a Reply there moves nothing${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
+  // The other look's run had it in sight: its marks are put back by one more message.
+  if (light) await nodeSays(request, look!.lead, LATE, { state: 'answered', reply: 'And it holds water.' })
+  await open(page, 1568, ...(light ? ['threads_light_card'] : []))
+  const float = page.getByTestId('thread-watch-card'), top = () => float.evaluate((el) => el.scrollTop)
+  await expect.poll(() => lit(page, LATE)).toBe(true)
+  await openAt(page, 1568, LATE, 'Dig the pond')
+  const words = float.getByText(light ? 'And it holds water.' : 'The pond is dug.').last()
+  await expect(words).toBeInViewport({ ratio: 0.99 })
+  expect(await whole(words)).toBe(true)
+  await expect.poll(() => lit(page, LATE)).toBe(false)
+  await shot(page, `read-16-late${light ? '-light' : ''}`)
+  const was = await top()
+  expect(was, 'far down a long card').toBeGreaterThan(300)
+  await page.keyboard.press('Tab')
+  await framesDrawn(page, 10)
+  expect(Math.abs(await top() - was), 'a Tab').toBeLessThan(200)
+  await float.getByRole('button', { name: 'Reply', exact: true }).last().click()
+  await framesDrawn(page, 20)
+  await shot(page, `read-17-reply${light ? '-light' : ''}`)
+  expect(await top() - was, 'its field opens where he is, never back at the top').toBeGreaterThan(-200)
+  await expect(words).toBeInViewport()
+})
+
 test('the folded Watching group has the dot when a key in the bar has it, never for what he has not read alone', async ({ page, request }) => {
   await open(page, 2300, 'threads_fold_by_state')
   const group = page.locator(`${RAIL} [data-testid="org-thread-group"][data-group="watching"]`), dot = group.getByTestId('org-thread-group-unread')
@@ -388,4 +416,12 @@ test('more than the card has room for: the dot stays until the newest was in sig
   await expect(newest).toBeInViewport()
   await expect.poll(() => lit(page, TILES)).toBe(false)
   await expect(float, 'it stays open under his eyes').toBeVisible()
+})
+
+test('words that ask nothing of him put the dot out as he opens it', async ({ page, request }) => {
+  await open(page, 1568)
+  await nodeSays(request, look!.lead, CANS, { state: 'working', reply: 'Still at the well.' })
+  await expect.poll(() => lit(page, CANS)).toBe(true)
+  await openAt(page, 1568, CANS, 'Fill the cans')
+  await expect.poll(() => lit(page, CANS)).toBe(false)
 })

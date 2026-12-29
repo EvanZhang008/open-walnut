@@ -17,8 +17,8 @@ export interface WatchedOpen {
   newsAt?: string | undefined;
   /** Its key was pressed again while it was open: something new had come. */
   again?: true;
-  /** The same while it is open (null: nothing new came), and his having it in front of him. */
-  news: () => string | null; seen: () => void;
+  /** The same while it is open (null: nothing new came), whether a message is among it, and his having it in front of him. */
+  news: () => string | null; words: () => boolean; seen: () => void;
 }
 let open: WatchedOpen | null = null;
 const listeners = new Set<() => void>();

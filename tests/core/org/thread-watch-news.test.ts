@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from '../../../src/core/org/threads-model.js'
-import { hasWatchNews, newsSince } from '../../../src/core/org/thread-watch-news.js'
+import { hasWatchNews, newsHasWords, newsSince } from '../../../src/core/org/thread-watch-news.js'
 import { stampWatchNews } from '../../../src/core/org/thread-watch-stamp.js'
 import { watchKeysThatFit } from '../../../web/src/components/org/thread-watch-fit'
 
@@ -97,13 +97,18 @@ describe('the red dot of a watched thread', () => {
     expect(newsSince(thread(write(seen, id, { reply: 'Option 4.' }, NODE, 6.5), id))).toBe(at(6.5))
   })
 
-  it('takes the time its new words say, at most a minute before they were filed; a record from before says it by its marks', () => {
+  it('takes the time its new words say on the card, however long after that they were filed; a record from before says it by its marks', () => {
     const { f, id, msg } = one()
     const g = write(f, id, { watch: true }, 'human', 2)
     const answered = (said: number, filed?: number) => thread(stampWatchNews(g, setAnswers(g, new Map([[msg, { text: 'Option 2.', at: at(said), ...(filed ? { filedAt: at(filed) } : {}) }]])).file, at(9)), id)
     expect(newsSince(answered(8.5))).toBe(at(8.5))
-    expect(newsSince(answered(3))).toBe(at(8))
-    expect(newsSince(answered(3, 9))).toBe(at(9))
+    // As a turn's end files them: a mark by the later time found none of them on the card (2026-12-29 review).
+    expect(newsSince(answered(8.8, 9))).toBe(at(8.8))
+    expect(newsSince(answered(3, 9))).toBe(at(3))
+    expect(newsHasWords(answered(3, 9))).toBe(true)
+    const line = write(g, id, { latest: 'Trying option 3' }, NODE, 9)
+    expect(newsHasWords(thread(line, id)), 'its latest line alone').toBe(false)
+    expect(newsSince(thread(write(line, id, { reply: 'Option 3.' }, NODE, 9.5), id)), 'then a message').toBe(at(9.5))
     expect(newsSince({ watched: { newsAt: at(9), seenAt: at(2) } })).toBe(at(2))
     expect(newsSince({ watched: { newsAt: at(9), seenAt: at(8.5) } })).toBe(at(8))
   })

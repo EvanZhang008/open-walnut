@@ -11,8 +11,7 @@
 import { waitingDecisions } from './thread-decision-waits.js';
 import { answerTo, cardSays, markedAnswer } from './thread-said.js';
 import type { OrgThread, ThreadsFile } from './thread-types.js';
-import { seenFrom } from './thread-view.js';
-import { filedFrom, hasWatchNews, newsSince } from './thread-watch-news.js';
+import { filedFrom, hasWatchNews } from './thread-watch-news.js';
 import { unreadHere } from './unread-here.js';
 
 /** Each thing he reads on the card, as it reads now, and the time it says: one that was not there before is news, one that went is not. */
@@ -24,15 +23,18 @@ const said = (t: OrgThread): Word[] => {
     ...words('latest', t.latest), ...words('reply', card?.text, card?.at), ...words('needs', t.needsAt, t.needsAt),
     // A question its task's report placed here (thread-report-ask.ts) waits on him with no word written on the card itself.
     ...(asks ? words(`asks ${asks.id}`, asks.explainedAt ?? asks.at, asks.explainedAt ?? asks.at) : []),
-    ...t.messages.flatMap((m) => { const a = markedAnswer(m); return [...words(`answer ${m.id}`, answerTo(m)?.text, a && seenFrom(a)), ...(m.replies ?? []).flatMap((r) => words(`under ${m.id} ${r.id ?? r.name}`, r.text, seenFrom(r)))]; }),
+    ...t.messages.flatMap((m) => { const a = markedAnswer(m); return [...words(`answer ${m.id}`, answerTo(m)?.text, a?.at), ...(m.replies ?? []).flatMap((r) => words(`under ${m.id} ${r.id ?? r.name}`, r.text, r.at))]; }),
   ];
 };
-/** The time the first of its new words says, as the card draws it: the write's own for words with none (its latest line), never over a minute before it; null: none is new. */
-function newFrom(was: OrgThread, t: OrgThread, at: string): string | null {
+/**
+ * What of it is new; null: nothing. `from`: the time the first of its new messages says, as the card draws it (`at`, not when it was
+ * filed: a turn's words are filed seconds or minutes after they were said, and a mark by that time found none of them on the card;
+ * 2026-12-29 review); none: only its latest line is new.
+ */
+function newOn(was: OrgThread, t: OrgThread): { from?: string } | null {
   const had = new Set(said(was).map(([text]) => text)), fresh = said(t).filter(([text]) => !had.has(text));
-  if (!fresh.length) return null;
-  const first = fresh.flatMap(([, when]) => (when ? [when] : [])).sort()[0] ?? at, filed = filedFrom(at);
-  return first > at ? at : first < filed ? filed : first;
+  const from = fresh.flatMap(([, when]) => (when ? [when] : [])).sort()[0];
+  return fresh.length ? { ...(from ? { from } : {}) } : null;
 }
 
 /** Something on it waits for him: a message to read, or a decision to make. */
@@ -49,11 +51,14 @@ export function stampWatchNews(before: ThreadsFile, after: ThreadsFile, at: stri
     const was = before.threads.find((x) => x.id === t.id);
     // A thread that came in with its record (a move) brings its own marks.
     if (!was || was === t) return t;
-    const news = !his && !t.closed ? newFrom(was, t, at) : null;
+    const news = !his && !t.closed ? newOn(was, t) : null;
     if (!news && !(hasWatchNews(t) && waitsForHim(was, at) && !waitsForHim(t, at))) return t;
     changed = true;
+    // Lit already: from the first he has not seen.
+    const from = (hasWatchNews(t) && t.watched.newsFrom) || news?.from;
     // Its first news here: what stood on it before that is not new to him, whenever he took it to watch.
-    return { ...t, watched: { ...t.watched, ...(news ? { newsAt: at, newsFrom: newsSince(t) ?? news, seenAt: t.watched.seenAt ?? filedFrom(at) } : { seenAt: at }) } };
+    const { newsFrom: _was, ...marks } = t.watched;
+    return { ...t, watched: news ? { ...marks, newsAt: at, ...(from ? { newsFrom: from } : {}), seenAt: marks.seenAt ?? filedFrom(at) } : { ...t.watched, seenAt: at } };
   });
   return changed ? { ...after, threads } : after;
 }

@@ -7,6 +7,7 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { frameLater } from '@/utils/frame-later';
+import { whenPressServed } from '@/utils/press-served';
 import { pinnedOf } from './keys-below';
 import { FADE_PX, newsIn, newsKey, REQUEST_KEYS } from './land-on-decision';
 import { ThreadFloat } from './ThreadFloat';
@@ -20,6 +21,8 @@ const EDGE_PX = 8;
 const LINE_PX = 20;
 /** The card stands still this long before what it shows counts as seen. */
 const SETTLED_MS = 120;
+/** A new message the card does not draw is still on its way (a task below is read as its card opens); past this it is one the card has folded away. */
+const NOT_DRAWN_MS = 3000;
 const widthIn = (pane: HTMLElement | null) => Math.min(CARD_PX, (pane?.clientWidth || Infinity) - 2 * EDGE_PX, window.innerWidth - 2 * EDGE_PX);
 
 export function WatchedCard() {
@@ -62,12 +65,14 @@ function lineInSight(box: HTMLElement, el: HTMLElement, top: number, end: number
   }
   return false;
 }
-/** What is new on the open card and in front of him now goes with what he has had in sight; whether that is all of it. No message new: the line in its head is. */
-function sawNews(root: HTMLElement | null, id: string, since: string): boolean {
+/** What is new on the open card and in front of him now goes with what he has had in sight; whether that is all of it. No message new: the line in its head is. `awaits`: one is new, so a card with none has not got it yet. */
+function sawNews(root: HTMLElement | null, id: string, since: string, awaits: boolean): boolean {
   const box = root?.closest<HTMLElement>('.top-row-float'), card = box?.querySelector<HTMLElement>('.org-thread');
   if (!box || !card || document.visibilityState !== 'visible') return false;
   const view = box.getBoundingClientRect(), { under, foot } = pinnedOf(card), end = Math.min(view.bottom, foot), had = hadInSight(id);
-  const left = newsIn(card, since).filter((el) => {
+  const news = newsIn(card, since);
+  if (!news.length && awaits) return false;
+  const left = news.filter((el) => {
     if (had.has(newsKey(el))) return false;
     if (!lineInSight(box, el, view.top + under, end)) return true;
     had.add(newsKey(el));
@@ -102,18 +107,20 @@ function Card({ open }: { open: WatchedOpen }) {
     // Its key pressed again while something new waits behind "1 new": that is what he asks for (ThreadFloat.tsx brings it up).
     if (open.again) el?.closest('.top-row-float')?.querySelector<HTMLElement>(NEWS_KEY)?.click();
     const box = el?.closest<HTMLElement>('.top-row-float');
-    let opened = !!open.since;
-    const look = () => { const since = open.news(); if (since && sawNews(el, id, since) && opened) { opened = false; open.seen(); } };
+    let opened = !!open.since, gone = false, late = false;
+    const saw = () => { const since = open.news(); return !!since && sawNews(el, id, since, !late && open.words()); };
+    const look = () => { if (saw() && opened) { opened = false; open.seen(); } };
     // Where he scrolls, at once; what the card still settles into, once it stands.
     const scrolled = frameLater(look);
     let still: ReturnType<typeof setTimeout> | undefined;
-    const settled = () => { clearTimeout(still); still = setTimeout(look, SETTLED_MS); };
+    const settled = () => { clearTimeout(still); still = setTimeout(() => whenPressServed('watched card', open, () => { if (!gone) look(); }), SETTLED_MS); };
+    const drawn = setTimeout(() => { late = true; settled(); }, NOT_DRAWN_MS);
     const sizes = new ResizeObserver(settled);
     if (box) for (const part of [box, ...box.children]) sizes.observe(part);
     settled();
     box?.addEventListener('scroll', scrolled, { passive: true });
-    const stop = onLeaving(() => { const since = open.news(); if (since && sawNews(el, id, since)) open.seen(); });
-    return () => { stop(); sizes.disconnect(); clearTimeout(still); scrolled.cancel(); box?.removeEventListener('scroll', scrolled); };
+    const stop = onLeaving(() => { if (saw()) open.seen(); });
+    return () => { gone = true; stop(); sizes.disconnect(); clearTimeout(still); clearTimeout(drawn); scrolled.cancel(); box?.removeEventListener('scroll', scrolled); };
   }, [open, id]);
   const yields = useLeanCallback(() => openWatched(null), []);
   useYieldsToTaskOpen(yields);

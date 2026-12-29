@@ -72,8 +72,13 @@ export function decisionPastEnd(card: HTMLElement, room: number): { decision: HT
 
 /** Every message for him on a card and every decision to make, the innermost of each, in the order they stand. */
 const FOR_HIM = `[data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"])`;
-/** Those written from `since` on (each says when it was: data-said-at). */
-export const newsIn = (card: HTMLElement, since: string): HTMLElement[] => [...card.querySelectorAll<HTMLElement>(FOR_HIM)].filter((el) => (el.dataset.saidAt ?? '') >= since);
+/** Any message drawn, the innermost of each. */
+const SAID = '[data-said-at]:not(:has([data-said-at]))';
+/** Those written from `since` on (each says when it was: data-said-at); with none of them for him to answer, those that only tell. */
+export function newsIn(card: HTMLElement, since: string): HTMLElement[] {
+  const of = (which: string) => [...card.querySelectorAll<HTMLElement>(which)].filter((el) => (el.dataset.saidAt ?? '') >= since), his = of(FOR_HIM);
+  return his.length ? his : of(SAID);
+}
 /** One of them, over another drawing of the card: when it was said, and which it is. */
 export const newsKey = (el: HTMLElement): string => `${el.dataset.saidAt} ${el.dataset.reply ?? el.dataset.entry ?? ''}`;
 const NONE_HAD: ReadonlySet<string> = new Set();
@@ -96,8 +101,7 @@ const nameOver = (el: Element): number => { const name = el.closest('[data-reque
 
 /** A reply he half typed, open again with the card. */
 const DRAFT = '.org-thread-box-follow';
-/** One stands on the same Request as `el` and ends below `end`: the message goes up to give it the room there is. */
-const draftBelow = (card: HTMLElement, el: Element, end: number): boolean => draftEnd(card, el) > end + 1;
+/** Where one on the same Request as `el` ends: the message goes up to give it the room there is. */
 const draftEnd = (card: HTMLElement, el: Element): number => Math.max(-Infinity, ...[...card.querySelectorAll(DRAFT)].filter((draft) => draft.closest('[data-request]') === el.closest('[data-request]')).map((draft) => draft.getBoundingClientRect().bottom));
 
 /** The first thing on a card of Requests that waits for him: a message to read, the agent's own post too, or a decision to make. */
@@ -165,22 +169,19 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     const gap = asks ? EDGE : 0;
     if (asks) fitWords(decision, end - view.top - head - 2 * EDGE);
     box.style.scrollPaddingTop = `${head + gap}px`;
-    const top = decision.getBoundingClientRect().top;
+    const top = decision.getBoundingClientRect().top, start = box.scrollTop + top - view.top - head - gap;
+    let to: number;
     if (unread.length) {
       // As far down as its last words need to be whole over what is pinned under them, never past the start of its first.
-      const last = unread[unread.length - 1]!, start = box.scrollTop + top - view.top - head - gap;
-      const past = Math.max(endOf(last) + keysUnder(last), draftEnd(card, last)) - end;
-      const to = Math.max(0, Math.min(start, box.scrollTop + past));
-      fillTo(box, card, to);
-      if (Math.abs(to - box.scrollTop) <= 1) return;
-      box.style.scrollPaddingTop = `${head + gap + start - to}px`;
-      jumpTo(decision, { block: 'start' });
-      return;
-    }
-    if (top < view.top + head - 1 || endOf(decision) > end + 1 || draftBelow(card, decision, end) || box.scrollTop > 0) {
-      fillTo(box, card, box.scrollTop + top - view.top - head - gap);
-      jumpTo(decision, { block: 'start' });
-    } else fillTo(box, card, 0);
+      const last = unread[unread.length - 1]!, past = Math.max(endOf(last) + keysUnder(last), draftEnd(card, last)) - end;
+      to = Math.max(0, Math.min(start, box.scrollTop + past));
+    } else to = top < view.top + head - 1 || endOf(decision) > end + 1 || draftEnd(card, decision) > end + 1 || box.scrollTop > 0 ? start : 0;
+    fillTo(box, card, to);
+    if (Math.abs(to - box.scrollTop) <= 1) return;
+    box.style.scrollPaddingTop = `${head + gap + start - to}px`;
+    jumpTo(decision, { block: 'start' });
+    // For this one scroll alone: kept, a field he opens or a Tab scrolled as if all of that were covered (2026-12-29 review: Reply took the card to its top).
+    box.style.scrollPaddingTop = `${head + gap}px`;
   };
   box.style.scrollPaddingTop = `${EDGE}px`;
   if (box.firstElementChild) jumpTo(box.firstElementChild, { block: 'start' });

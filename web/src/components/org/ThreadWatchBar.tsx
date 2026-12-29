@@ -22,7 +22,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { PointerSensor } from '@/utils/dnd-pointer-sensor';
 import { log } from '@/utils/log';
-import { hasWatchNews, newsSince } from '../../../../src/core/org/thread-watch-news';
+import { hasWatchNews, newsHasWords, newsSince } from '../../../../src/core/org/thread-watch-news';
 import { useCardIds } from './card-ids';
 import { watchingReorder } from './OrgThreadsWatching';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -93,13 +93,14 @@ export const ThreadWatchBar = memo(function ThreadWatchBar({ node, threads, upda
     forgetSight(id);
   }, [threads, update]);
   const newsOf = useLeanCallback((id: string) => { const t = threads.find((x) => x.id === id); return t ? newsSince(t) : null; }, [threads]);
+  const wordsOn = useLeanCallback((id: string) => { const t = threads.find((x) => x.id === id); return !!t && newsHasWords(t); }, [threads]);
   const press = useLeanCallback((id: string, at: HTMLElement) => {
     // Written while he had it open: a press brings that up; else a second press closes it, with what he has not scrolled to still new.
     const t = threads.find((x) => x.id === id), again = open?.id === id;
     if (again && !(t && hasWatchNews(t) && t.watched?.newsAt !== open.newsAt)) { openWatched(null); return; }
     log.info('thread-watch', 'watched thread opened from the bar', { threadId: id, node });
-    openWatched({ id, ...(again ? { again } : {}), viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', newsAt: t?.watched?.newsAt, news: () => newsOf(id), seen: () => seen(id) });
-  }, [open, seen, newsOf, node, threads]);
+    openWatched({ id, ...(again ? { again } : {}), viewer: node, node: t?.owner?.task_id ?? node, at, bar: root.current, pane: root.current?.closest<HTMLElement>('.session-threads-pane, [data-testid="org-rail"]') ?? null, since: newsOf(id) ?? '', newsAt: t?.watched?.newsAt, news: () => newsOf(id), words: () => wordsOn(id), seen: () => seen(id) });
+  }, [open, seen, newsOf, wordsOn, node, threads]);
   // The list gone from the page (another node, another page) takes its card with it.
   useEffect(() => { const bar = root.current; return () => closeWatchedOf(bar); }, [node]);
   const sensors = useSensors(useSensor(PointerSensor, DRAG));

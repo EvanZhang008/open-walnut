@@ -58,6 +58,10 @@ export const BACKGROUND_PASSES = {
     files: ['web/src/voice/voice-keys-seen.ts'],
     reads: 'whether a press would land on the composer\'s voice keys, about once a second and after each press, only while a voice conversation is open',
   },
+  'watched card': {
+    files: ['web/src/components/org/WatchedCard.tsx'],
+    reads: 'which of the new words of a watched thread\'s open card are in sight, once the card stands still',
+  },
 } as const;
 export type BackgroundPass = keyof typeof BACKGROUND_PASSES;
 

@@ -33,8 +33,9 @@ const key = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="thre
 const place = (page: Page, sel: string) => page.locator(sel).first().evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) })
 const shot = async (page: Page, name: string) => { if (SHOTS) { await framesDrawn(page, 6); await page.screenshot({ path: `${SHOTS}/${name}.png` }) } }
 /** No key of the bar lies on another or leaves it, and a press at its middle or its ends meets nothing else of the bar. (What stands outside the bar, a pane's edge, is not asked.) */
+/** Once the bar has read how many names fit after a new width. */
 const everyKeyIsClear = async (page: Page, when: string) => {
-  const under = await at(page, 'thread-list-bar').evaluate((bar) => {
+  const under = () => at(page, 'thread-list-bar').evaluate((bar) => {
     const view = bar.getBoundingClientRect()
     const keys = [...bar.querySelectorAll<HTMLElement>('button, label')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => ({ b, r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() }))
     return keys.flatMap(({ b, r, name }, i) => {
@@ -43,7 +44,7 @@ const everyKeyIsClear = async (page: Page, when: string) => {
       return keys.slice(i + 1).filter(({ r: o }) => !(r.right <= o.left + 1 || o.right <= r.left + 1 || r.bottom <= o.top + 1 || o.bottom <= r.top + 1)).map((o) => `${name} lies on ${o.name}`)
     })
   })
-  expect(under, when).toEqual([])
+  await expect.poll(under, { message: when }).toEqual([])
 }
 const open = async (page: Page, width: number, ...more: string[]) => {
   await preparePage(page, { width, height: 950, theme: 'light' }, [...TIME_FLAGS, 'threads_time_view', 'threads_conversation_status', 'threads_request_response', 'threads_watch_bar', ...more])
