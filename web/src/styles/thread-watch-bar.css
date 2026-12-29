@@ -10,20 +10,46 @@
 .thread-list-bar.has-watch > .thread-list-bar-keys { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin-left: 0; }
 @container thread-list-bar (min-width: 340px) {
   .thread-list-bar.has-watch > .thread-watch-bar { grid-column: 2; }
-  .thread-list-bar.has-watch > .thread-list-bar-keys { grid-column: 3; grid-row: 1; justify-self: stretch; }
+  .thread-list-bar.has-watch > .thread-list-bar-keys { grid-column: 3 / -1; grid-row: 1; justify-self: stretch; }
+}
+/* By time a wide row has the switch of the two ways in this line too (thread-time.css): in a column of its own before the keys, never
+   the count's, which is as wide as the count here. */
+.thread-list-bar.has-watch.has-line { grid-template-columns: minmax(0, auto) minmax(28px, 1fr) minmax(0, auto) minmax(0, auto); }
+@container thread-list-bar (min-width: 960px) {
+  .thread-list-bar.has-watch > .thread-list-bar-line { grid-column: 3; }
+  .thread-list-bar.has-watch.has-line > .thread-list-bar-keys { grid-column: 4; margin-left: 0; }
 }
 /* A narrow row over lighter cards keeps only its last line, the counts, as the cards scroll (thread-light-bar.css): one eye for all of
    them stands at that line's end, so a dot is seen there too. (The row is the container asked here, so its own columns cannot change
    with its width: the eye is laid over the line's end instead.) */
 @container thread-list-bar (max-width: 640px) {
-  .thread-list-bar.thread-light-bar.has-watch > .thread-sweep > .thread-light-keys-line { z-index: 0; grid-column: 1 / -1; padding-right: 36px; }
+  .thread-list-bar.thread-light-bar.has-watch > .thread-sweep > .thread-light-keys-line { z-index: 0; grid-column: 1 / -1; }
+  .thread-list-bar.thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line { padding-right: 36px; }
   .thread-list-bar.thread-light-bar.has-watch > .thread-watch-bar { position: absolute; z-index: 1; right: 4px; bottom: 4px; width: 28px; height: 44px; justify-content: flex-end; }
   .thread-list-bar.thread-light-bar.has-watch > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; justify-self: stretch; }
+}
+/* Where he is (ThreadLightWhere.tsx) has a seat of one width beside the counts: as wide as its words it took the watched names' room as he scrolled. */
+@container thread-list-bar (min-width: 640.02px) {
+  .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { contain: inline-size; min-width: 120px; }
+}
+@container thread-list-bar (min-width: 1200px) {
+  .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { min-width: 240px; }
+}
+/* The two counts, "Hide all acknowledged" and the eye need 400 px and more ("12 to decide"): in less, that one is the first row of the
+   Organize menu, as it is beside "1 not sent" (OrganizeClear.tsx asks whether it is drawn here). */
+@container thread-list-bar (max-width: 440px) {
+  .thread-list-bar.thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
+}
+/* The switch of the two ways has its own column here (above): the counts keep no room for it. */
+@container thread-list-bar (min-width: 960px) {
+  .has-watch.has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line { padding-right: 0; }
 }
 .thread-watch-bar { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; align-self: stretch; }
 /* (In a short pane it stays with the count, on whose line it is: thread-list-bar.css.) */
 :is(.thread-watch-bar, .thread-watch-ruler) > .btn { flex: none; }
 .thread-watch-bar > [hidden] { display: none; }
+/* None watched: it takes no press meant for what is under it (a narrow row over lighter cards lays it over the counts' line). */
+.thread-watch-bar:empty { pointer-events: none; }
 .thread-watch-eye { flex: none; display: inline-flex; width: 18px; color: var(--fg-secondary); }
 /* The small quiet key of the family, open look and all; its words are lighter, and in the page's ink while it has news. */
 .thread-watch-name, .thread-watch-more { gap: 6px; }

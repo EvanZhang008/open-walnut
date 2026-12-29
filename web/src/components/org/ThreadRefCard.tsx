@@ -10,7 +10,7 @@
  * Seen from a task that leads the owner, his reply goes the way the leader's own list sends it: filed
  * on the owner's record, kept while the owner is away, and the leader's session told what he said.
  */
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
@@ -84,7 +84,8 @@ function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) 
   const all = listed.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });
-  const from = (viewer !== node || end) && <div className="thread-ref-head">{viewer !== node && <ThreadRefFrom node={node} />}{end && <span className="thread-ref-end">{end}</span>}</div>;
+  const whose = viewer !== node && <ThreadRefFrom node={node} />;
+  const from = end ? <FloatHead name={t?.title ?? ''} whose={whose} end={end} /> : whose && <div className="thread-ref-head">{whose}</div>;
   // Not on screen yet, or not to be had: said, never an empty place.
   if (!t) {
     return <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node} data-away="true">{from}{listed.error || all ? <UnavailableState size="row" title={listed.error ? THREAD_NOT_READ : THREAD_NOT_LISTED} detail={listed.error ?? undefined} /> : <LoadingState size="row" title={THREAD_LOADING} />}</div>;
@@ -101,6 +102,22 @@ function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) 
       </SeenElsewhere.Provider>
     </div>
   );
+}
+
+/**
+ * The one row of a floating card that always stays, its close key in it: once the card's own name has left the top, the name is here,
+ * as in the bar over a list of lighter cards (ThreadLightWhere.tsx). A card that keeps its name pinned under this row never has it twice.
+ */
+function FloatHead({ name, whose, end }: { name: string; whose: ReactNode; end: ReactNode }) {
+  const row = useRef<HTMLDivElement>(null), [left, setLeft] = useState(false);
+  useLayoutEffect(() => {
+    const el = row.current, box = el?.closest('.top-row-float'), title = el?.parentElement?.querySelector('.org-thread-title');
+    if (!el || !box || !title || typeof IntersectionObserver === 'undefined') return undefined;
+    const look = new IntersectionObserver((all) => { const seen = all.at(-1); if (seen) setLeft(!seen.isIntersecting && seen.boundingClientRect.top < (seen.rootBounds?.top ?? 0)); }, { root: box, rootMargin: `-${el.offsetHeight}px 0px 0px` });
+    look.observe(title);
+    return () => look.disconnect();
+  }, [name]);
+  return <div ref={row} className="thread-ref-head">{left && name && <span className="thread-ref-name" aria-hidden="true" data-testid="thread-ref-name">{name}</span>}{whose}<span className="thread-ref-end">{end}</span></div>;
 }
 
 /** Whose thread it is: where his words on the card go, and the way to that task. */

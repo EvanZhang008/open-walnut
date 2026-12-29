@@ -9,6 +9,8 @@
 .top-row-float > .thread-ref-card > .thread-ref-head { position: sticky; top: -6px; z-index: 1; box-sizing: border-box; height: 32px; margin: -6px 0 0; padding: 4px 4px 0; background: var(--bg-elevated); }
 .top-row-float > .thread-ref-card > .thread-ref-head > .thread-ref-from { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .top-row-float > .thread-ref-card > .thread-ref-head ~ .org-thread-list { --head-top: 26px; --list-foot: 6px; isolation: isolate; }
+/* The thread's name there, once the card's own has left the top (ThreadRefCard.tsx FloatHead). */
+.thread-ref-name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--font-size-md); font-weight: 600; color: var(--fg); }
 /* A short last answer opened at stands right under its Request's name, which leaves later here: the end of the message before it showed between them. */
 .top-row-float > .thread-ref-card .org-thread { --name-leaves: 80px; }
 /* Where a clicked thread link stood: the floating card is placed by it (org/ThreadPeek.tsx). */

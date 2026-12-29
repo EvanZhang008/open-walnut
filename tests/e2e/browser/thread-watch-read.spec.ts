@@ -15,7 +15,7 @@ import { nodeSays } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000'
+const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000'
 const PARA = 'The bed by the wall dries first, so it takes the water before the others. '
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -27,6 +27,8 @@ test.beforeAll(async ({ request }) => {
     { ...thread(SHORT, 'Order the bulbs', [q(50, 'How many?', 'Forty of them.')], 42), ...watched },
     { ...thread(GONE, 'Fix the hose', [q(51, 'Is it cut?', 'In one place.')], 43), ...watched },
     { ...thread(BEANS, 'Stake the beans', [q(53, 'How tall?', 'Two metres.')], 45), ...watched },
+    { ...thread(GATE, 'Hang the gate', [q(54, 'How is the gate?', 'It hangs straight, and it shuts by itself now. The post was two fingers off, so I moved it and put a stone under it.')], 46), ...watched },
+    { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
     { ...thread(INTO, 'Fix the pump', [q(52, 'Does it run?', 'It hums.')], 44) },
   ])
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, TIME_SERVER_ON)
@@ -45,6 +47,21 @@ const open = async (page: Page, width: number, ...more: string[]) => {
 /** A point of `words` is what he would press there: nothing pinned lies over it, at its first line's start. */
 const clear = (words: Locator) => words.evaluate((el) => { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + 6, r.top + Math.min(8, r.height / 2)); return !!hit && (el.contains(hit) || hit.contains(el)) })
 
+/** A phone has one key for all of them: his card from its menu. */
+const onPhone = async (page: Page, name: string) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  // Once the bar has found how many names fit: none beside the view keys, one where those have a line of their own.
+  await framesDrawn(page, 12)
+  const own = page.locator(`${RAIL} [data-testid="thread-watch-open"]:visible`).filter({ hasText: name })
+  if (await own.count()) await own.click()
+  else {
+    await at(page, 'thread-watch-more').click()
+    await page.getByTestId('thread-watch-menu').getByRole('menuitem').filter({ hasText: name }).click()
+  }
+  await expect(page.getByTestId('thread-watch-card')).toBeVisible()
+  await framesDrawn(page, 20)
+}
+
 test('a long thread opens at the new words, and its close key stays as he scrolls', async ({ page, request }) => {
   await open(page, 2300)
   await nodeSays(request, look!.lead, LONG, { state: 'answered', reply: 'All six beds are wet now.' })
@@ -62,6 +79,30 @@ test('a long thread opens at the new words, and its close key stays as he scroll
   // Nothing new: at the first he has not read, never past it.
   await key(page, LONG).click()
   await expect(float.getByText('Which bed is number 1?').last()).toBeInViewport()
+})
+
+// 2026-12-29: the room laid under its messages grew by itself for as long as the card was open, 570,000 px of nothing to scroll through.
+for (const light of [false, true]) test(`an open card keeps its height, and ends at its last message${light ? ', lighter cards' : ''}`, async ({ page }) => {
+  await open(page, 1568, ...(light ? ['threads_light_card'] : []))
+  const float = page.getByTestId('thread-watch-card')
+  for (const width of [1568, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    if (width === 1568) await key(page, LONG).click()
+    else await onPhone(page, 'Water the beds')
+    await expect(float.getByText('Which bed is number 1?').last()).toBeInViewport()
+    await framesDrawn(page, 30)
+    const tall = await float.evaluate((el) => el.scrollHeight)
+    await framesDrawn(page, 120)
+    expect(await float.evaluate((el) => el.scrollHeight), `${width} px: it does not grow`).toBe(tall)
+    await float.hover()
+    await page.mouse.wheel(0, 100_000)
+    await framesDrawn(page, 30)
+    expect(await float.evaluate((el) => el.scrollHeight), `${width} px: nor as he scrolls`).toBeLessThanOrEqual(tall)
+    await expect(float.locator('[data-request]').last(), `${width} px: its end is a message`).toBeInViewport()
+    await shot(page, `read-9-end-${light ? 'light-' : ''}${width}`)
+    await float.getByTestId('thread-watch-close').click()
+    await expect(float).toHaveCount(0)
+  }
 })
 
 test('a phone opens a long decision with its question in sight', async ({ page, request }) => {
@@ -95,6 +136,60 @@ test('what he does on the card, and what he sees while it is open, puts the dot 
   await page.keyboard.press('Escape')
   await expect(float).toHaveCount(0)
   await expect(key(page, SHORT), 'it came while he had it open').not.toHaveAttribute('data-news', '')
+})
+
+test('on a phone words under the pinned rows of their Request are not seen, and a half typed reply opens in sight', async ({ page, request }) => {
+  await open(page, 1256)
+  await onPhone(page, 'Hang the gate')
+  const float = page.getByTestId('thread-watch-card'), words = float.getByText('The latch is on too.').last(), all = at(page, 'thread-watch-more'), close = async () => { await float.getByTestId('thread-watch-close').click(); await expect(float).toHaveCount(0) }
+  await nodeSays(request, look!.lead, GATE, { state: 'answered', reply: 'The latch is on too.' })
+  await expect(words).toBeAttached()
+  await framesDrawn(page, 20)
+  await shot(page, 'read-10-covered')
+  expect(await clear(words), 'the row of keys of its Request lies over it').toBe(false)
+  await close()
+  await page.setViewportSize({ width: 2300, height: 950 })
+  await expect(key(page, GATE), 'never seen').toHaveAttribute('data-news', '')
+  // Opened again he sees it.
+  await onPhone(page, 'Hang the gate')
+  expect(await clear(words)).toBe(true)
+  // What comes while it is open and he has in sight is seen, whichever way he goes: here to the next thread, from the same menu.
+  await nodeSays(request, look!.lead, GATE, { state: 'answered', reply: 'The hinge is oiled.' })
+  const oiled = float.getByText('The hinge is oiled.').last()
+  await expect(oiled).toBeAttached()
+  await oiled.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 10)
+  expect(await clear(oiled)).toBe(true)
+  await onPhone(page, 'Order the bulbs')
+  await close()
+  await page.setViewportSize({ width: 2300, height: 950 })
+  await expect(key(page, GATE)).not.toHaveAttribute('data-news', '')
+  // One message and what he began to answer it with: both in sight.
+  await onPhone(page, 'Paint the fence')
+  await float.getByRole('button', { name: 'Reply', exact: true }).first().click()
+  await page.keyboard.type('Oil it')
+  await close()
+  await expect(all).toBeVisible()
+  await onPhone(page, 'Paint the fence')
+  const field = float.getByTestId('org-thread-box-follow').locator('textarea, [contenteditable="true"]').first()
+  await expect(field).toHaveText('Oil it')
+  await shot(page, 'read-11-half-typed')
+  expect(await clear(field), 'his half typed words are not under the card\'s last rows').toBe(true)
+  expect(await clear(float.getByText('One coat is on.').last()), 'nor is what they answer').toBe(true)
+})
+
+test('a lighter card opened at new words says whose they are, once its own name is out of sight', async ({ page, request }) => {
+  await open(page, 1256, 'threads_light_card')
+  await nodeSays(request, look!.lead, LONG, { state: 'answered', reply: 'The third bed is dry again.' })
+  await onPhone(page, 'Water the beds')
+  const float = page.getByTestId('thread-watch-card'), name = float.getByTestId('thread-ref-name')
+  await expect(float.getByText('The third bed is dry again.').last()).toBeInViewport()
+  await expect(name).toHaveText('Water the beds')
+  await expect(name).toBeInViewport({ ratio: 0.9 })
+  await shot(page, 'read-12-name')
+  await float.hover()
+  await page.mouse.wheel(0, -100_000)
+  await expect(name, 'the card says it itself').toHaveCount(0)
 })
 
 test('a choice and a reply of his in the list put the dot out', async ({ page, request }) => {

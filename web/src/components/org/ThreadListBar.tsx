@@ -50,6 +50,8 @@ export interface ThreadListBarProps {
   line?: ReactNode;
   /** The threads he watches, between the count and the keys (threads_watch_bar, ThreadWatchBar.tsx). */
   watch?: ReactNode;
+  /** Some thread is watched: a narrow row over lighter cards gives the eye its room (thread-watch-bar.css). */
+  watching?: boolean;
   /** What stands for that line among the keys of a narrow row over lighter cards. */
   lineKey?: ReactNode;
 }
@@ -83,7 +85,7 @@ function overCounts(bar: HTMLElement): number {
   return counts && keys && counts.offsetTop >= keys.offsetTop + keys.offsetHeight ? counts.offsetTop : 0;
 }
 
-export function ThreadListBar({ sweep, children, three, line, lineKey, watch }: ThreadListBarProps) {
+export function ThreadListBar({ sweep, children, three, line, lineKey, watch, watching }: ThreadListBarProps) {
   const swept = !!sweep && sweepDrawn(sweep);
   const more = Children.toArray(children);
   const row = barRow(swept, more.length);
@@ -149,7 +151,7 @@ export function ThreadListBar({ sweep, children, three, line, lineKey, watch }: 
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}${watch ? ' has-watch' : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
+    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${light ? ' thread-light-bar' : ''}${watch ? ` has-watch${watching ? ' is-watching' : ''}` : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
       {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(under ? { [BAR_LINE]: under } : {}), ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {watch}

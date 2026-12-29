@@ -75,10 +75,15 @@ export const newsIn = (card: HTMLElement, since: string): HTMLElement[] => [...c
 /** What a card he opens to read starts at. `since`: what is new to him is newer; '': nothing is. A latest line alone is new at the card's own top. */
 function unreadStart(card: HTMLElement, since: string): HTMLElement | null {
   if (since) return newsIn(card, since)[0] ?? null;
-  return card.querySelector<HTMLElement>(DECISION) ?? card.querySelector<HTMLElement>(FOR_HIM);
+  return card.querySelector<HTMLElement>(DECISION) ?? card.querySelector<HTMLElement>(FOR_HIM) ?? card.querySelector<HTMLElement>(DRAFT);
 }
 /** How far down what stays pinned over `el` besides the card's name reaches: its Request's. */
 const nameOver = (el: Element): number => { const name = el.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title'); return name && !el.contains(name) ? pinEnd(name) : 0; };
+
+/** A reply he half typed, open again with the card. */
+const DRAFT = '.org-thread-box-follow';
+/** One stands on the same Request as `el` and ends below `end`: the message goes up to give it the room there is. */
+const draftBelow = (card: HTMLElement, el: Element, end: number): boolean => [...card.querySelectorAll(DRAFT)].some((draft) => draft.closest('[data-request]') === el.closest('[data-request]') && draft.getBoundingClientRect().bottom > end + 1);
 
 /** The first thing on a card of Requests that waits for him: a message to read, the agent's own post too, or a decision to make. */
 export const forHimIn = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>(`.is-requests :is([data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"]))`);
@@ -103,11 +108,14 @@ export function forHimPastEnd(card: HTMLElement, room: number): { decision: HTML
  * brought to what he decides starts right there, never with the cut end of the message before it.
  */
 function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
-  const ground = groundOf(card), last = box.lastElementChild;
+  // The last of it that is drawn: what draws nothing measures 0, and the room it "lacks" then grew by itself on every look (2026-12-29:
+  // a hidden mark after a watched thread's card, 570,000 px of nothing under it).
+  const ground = groundOf(card), last = [...box.children].reverse().find((el) => el.getClientRects().length > 0);
   if (!ground || !last) return;
   const had = parseFloat(ground.style.getPropertyValue('--land-room')) || 0;
   const whole = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + EDGE - had;
-  const lacks = Math.max(0, Math.ceil(at + box.clientHeight - whole));
+  // Something of the card stands at `at`, so one box of room is the most it can lack, whatever was measured.
+  const lacks = Math.min(box.clientHeight, Math.max(0, Math.ceil(at + box.clientHeight - whole)));
   // thread-keys-below.css adds it to the ground's own margin.
   if (Math.abs(lacks - had) > 1) ground.style.setProperty('--land-room', `${lacks}px`);
 }
@@ -138,7 +146,7 @@ export function landOnDecision(box: HTMLElement, since?: string): () => void {
     if (asks) fitWords(decision, end - view.top - head - 2 * EDGE);
     box.style.scrollPaddingTop = `${head + gap}px`;
     const top = decision.getBoundingClientRect().top;
-    if (top < view.top + head - 1 || endOf(decision) > end + 1 || box.scrollTop > 0) {
+    if (top < view.top + head - 1 || endOf(decision) > end + 1 || draftBelow(card, decision, end) || box.scrollTop > 0) {
       fillTo(box, card, box.scrollTop + top - view.top - head - gap);
       jumpTo(decision, { block: 'start' });
     } else fillTo(box, card, 0);

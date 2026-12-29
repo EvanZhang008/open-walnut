@@ -26,13 +26,21 @@ export function WatchedCard() {
 
 /** What still waits behind "1 new" on a lighter card (thread-light-news.tsx). */
 const NEWS_KEY = '[data-testid="thread-light-news"]';
-/** What came while the card was open was in front of him as he left it: each new message starts between the card's pinned head and its last rows; no message new, the line in its head is. */
+/** A whole line of `el` is what the float shows there: nothing pinned lies over it, the card's rows, its Request's own or the close key's.
+ * Only the float's own parts are asked: the menu he picks the next thread in has its backdrop over all of it. */
+function lineInSight(box: HTMLElement, el: HTMLElement, top: number, end: number): boolean {
+  const r = el.getBoundingClientRect(), x = r.left + Math.min(8, r.width / 2), line = Math.min(LINE_PX, r.height);
+  const shows = (y: number) => { const hit = document.elementsFromPoint(x, y).find((h) => box.contains(h)); return !!hit && el.contains(hit); };
+  for (let y = Math.max(r.top, top); y + line <= Math.min(r.bottom, end) + 0.5; y += line) if (shows(y + 1) && shows(y + line - 1)) return true;
+  return false;
+}
+/** What came while the card was open was in front of him as he left it: each new message has a line in sight; no message new, the line in its head is. */
 function sawNews(root: HTMLElement | null, since: string): boolean {
   const box = root?.closest<HTMLElement>('.top-row-float'), card = box?.querySelector<HTMLElement>('.org-thread');
   if (!box || !card || document.visibilityState !== 'visible') return false;
   if (box.querySelector(NEWS_KEY)) return false;
-  const view = box.getBoundingClientRect(), { under, foot } = pinnedOf(card), end = Math.min(view.bottom, foot) - LINE_PX;
-  return newsIn(card, since).every((el) => { const r = el.getBoundingClientRect(); return r.top < end && r.bottom > view.top + under + LINE_PX; });
+  const view = box.getBoundingClientRect(), { under, foot } = pinnedOf(card), end = Math.min(view.bottom, foot);
+  return newsIn(card, since).every((el) => lineInSight(box, el, view.top + under, end));
 }
 
 function Card({ open }: { open: WatchedOpen }) {

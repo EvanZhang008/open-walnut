@@ -32,6 +32,19 @@ const card = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="org
 const key = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="thread-watch-open"][data-thread-id="${id}"]`)
 const place = (page: Page, sel: string) => page.locator(sel).first().evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) })
 const shot = async (page: Page, name: string) => { if (SHOTS) { await framesDrawn(page, 6); await page.screenshot({ path: `${SHOTS}/${name}.png` }) } }
+/** No key of the bar lies on another or leaves it, and a press at its middle or its ends meets nothing else of the bar. (What stands outside the bar, a pane's edge, is not asked.) */
+const everyKeyIsClear = async (page: Page, when: string) => {
+  const under = await at(page, 'thread-list-bar').evaluate((bar) => {
+    const view = bar.getBoundingClientRect()
+    const keys = [...bar.querySelectorAll('button')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => ({ b, r: b.getBoundingClientRect(), name: (b.getAttribute('aria-label') ?? b.textContent ?? '').trim() }))
+    return keys.flatMap(({ b, r, name }, i) => {
+      if (r.left < view.left - 1 || r.right > view.right + 1) return [`${name} leaves the bar`]
+      if ([r.left + 6, r.x + r.width / 2, r.right - 6].map((x) => document.elementFromPoint(x, r.y + r.height / 2)).some((hit) => bar.contains(hit) && !b.contains(hit))) return [`${name} is covered`]
+      return keys.slice(i + 1).filter(({ r: o }) => !(r.right <= o.left + 1 || o.right <= r.left + 1 || r.bottom <= o.top + 1 || o.bottom <= r.top + 1)).map((o) => `${name} lies on ${o.name}`)
+    })
+  })
+  expect(under, when).toEqual([])
+}
 const open = async (page: Page, width: number, ...more: string[]) => {
   await preparePage(page, { width, height: 950, theme: 'light' }, [...TIME_FLAGS, 'threads_time_view', 'threads_conversation_status', 'threads_request_response', 'threads_watch_bar', ...more])
   await openLead(page, look!.project, IDS[6]!)
@@ -135,8 +148,7 @@ test('a phone has one eye for all of them, clear of its neighbours, and every ca
   const all = at(page, 'thread-watch-more')
   await expect(all).toBeVisible()
   await framesDrawn(page, 8)
-  const clear = await at(page, 'thread-list-bar').evaluate((bar) => { const all = [...bar.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => b.getBoundingClientRect()); const view = bar.getBoundingClientRect(); return all.every((a, i) => a.left >= view.left - 1 && a.right <= view.right + 1 && all.every((b, k) => i === k || a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)) })
-  expect(clear, 'no key of the bar lies on another or leaves it').toBe(true)
+  await everyKeyIsClear(page, 'phone')
   await shot(page, 'watch-7-phone')
   await page.getByTestId('org-rail').getByRole('button', { name: 'Full screen', exact: true }).click()
   const eye = card(page, IDS[0]!).getByTestId('org-thread-watch')
@@ -165,4 +177,46 @@ test('over the lighter cards a narrow bar keeps the eye beside its counts, and a
   await eye.scrollIntoViewIfNeeded()
   await expect(eye).toBeInViewport({ ratio: 0.9 })
   await shot(page, 'watch-10-light-phone')
+  // With something to hide there is a third key on that line, or in the Organize menu.
+  await card(page, IDS[5]!).getByRole('button', { name: /^Acknowledge/ }).first().click()
+  await expect(at(page, 'thread-light-clear')).toBeAttached()
+  await framesDrawn(page, 8)
+  await everyKeyIsClear(page, 'a phone, lighter cards, something acknowledged')
+  await shot(page, 'watch-12-light-phone-clear')
+  // A wide row: the names keep their places as the name of the card he reads comes into the bar.
+  await page.setViewportSize({ width: 2300, height: 950 })
+  await framesDrawn(page, 8)
+  const names = () => page.locator(`${RAIL} [data-testid="thread-watch-open"]:visible`).evaluateAll((all) => all.map((el) => [el.textContent, Math.round(el.getBoundingClientRect().x)]))
+  const was = await names()
+  expect(was.length, 'more than one name fits').toBeGreaterThan(1)
+  await card(page, IDS[6]!).hover()
+  await page.mouse.wheel(0, 900)
+  await expect(at(page, 'thread-light-where')).toHaveAttribute('data-on', '')
+  await framesDrawn(page, 8)
+  expect(await names()).toEqual(was)
+  await everyKeyIsClear(page, 'a wide row, lighter cards, scrolled')
+  await shot(page, 'watch-13-light-scrolled')
+})
+
+// 2026-12-29: by time a row 960 px wide or more had the switch of the two ways drawn over "N need you", whatever was watched.
+for (const light of [false, true]) test(`in every view, at every width, with none, three or many watched, no key of the bar covers another${light ? ', lighter cards' : ''}`, async ({ page, request }) => {
+  await open(page, 2504, 'threads_sweep', ...(light ? ['threads_light_card'] : []))
+  await page.getByTestId('org-rail').getByRole('button', { name: 'Full screen', exact: true }).click()
+  const watch = async (ids: string[], on: boolean) => { for (const id of ids) expect((await request.patch(`/api/v1/tasks/${look!.lead}/threads/${id}`, { data: { watch: on } })).ok()).toBe(true) }
+  await watch(IDS, true)
+  for (const [n, off] of [[7, []], [3, IDS.slice(3)], [0, IDS.slice(0, 3)]] as const) {
+    await watch([...off], false)
+    for (const id of off) await expect(key(page, id)).toHaveCount(0)
+    for (const view of ['list', 'tree', 'time']) {
+      await page.setViewportSize({ width: 2504, height: 950 })
+      await at(page, `org-threads-view-${view}`).click()
+      for (const width of [2504, 1568, 1256, 1000, 700, 390]) {
+        await page.setViewportSize({ width, height: 950 })
+        await framesDrawn(page, 8)
+        if (!light) await expect(at(page, 'thread-sweep-key')).toBeInViewport({ ratio: 0.9 })
+        await everyKeyIsClear(page, `${n} watched, ${view}, ${width} px`)
+        if (view === 'time' && (width === 1568 || width === 390)) await shot(page, `watch-11-time-${light ? 'light-' : ''}${n}-${width}`)
+      }
+    }
+  }
 })
