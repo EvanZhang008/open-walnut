@@ -18,7 +18,6 @@ import { runWhenVisible } from '@/utils/page-visibility';
 import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
 import { afterPaint } from '@/utils/after-paint';
 import { paintedBeforeWrite } from '@/utils/write-after-paint';
-import { sameJson } from '@/utils/same-json';
 import { keepEqual } from '@/utils/keep-equal';
 import { pageNow, isAfter } from './page-clock';
 import { letGoOf } from './ack-stay-release';
@@ -34,7 +33,7 @@ import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, KEPT_WORDS, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { actedOn, onRefusedLate, refusedLate } from './kept-press';
 import { minuteNow, subscribeMinute } from '@/utils/minute-clock';
-import { inServedOrder, withRecord } from './thread-row-merge';
+import { inServedOrder, sameRows, takeRows, withRecord } from './thread-row-merge';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
 import { marksOnly } from '../../../../src/lib/threads-change';
@@ -88,10 +87,6 @@ interface NodeThreads {
   leftTimers: Map<string, ReturnType<typeof setTimeout>>;
   /** When the read drawn now left the page, and the one on its way, on the page clock (page-clock.ts; null none): live words wait for one sent after they came (card-live-hold.ts). */
   readSeen: number | null; flightSeen: number | null;
-  /** The last answer judged the same JSON as `read` while `read` was this very list: the same
-   *  answer object again (an unchanged poll hands back the one it holds, api/org-threads.ts) is not
-   *  compared again, two stringifies of a list that can be megabytes. */
-  sameRead?: { answer: OrgThread[]; read: OrgThread[] | null };
 }
 /** How long after a write's answer the server's derived status for an EARLIER write may still land. */
 const SETTLE_MS = 3_000;
@@ -284,18 +279,16 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     let dropped = false;
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
     // A list heard while this read was on its way is newer than its `queued`.
-    // A thread that did not change keeps its object (keepEqual), so its card and what is cached by it stay;
+    // A thread that did not change keeps its object (takeRows), so its card and what is cached by it stay;
     // a snooze's end still gets a new list (below), its threads kept. No list read yet (null): the answer as it came.
     const fresh = node.queuedSeq !== queuedAt && node.queuedHeard ? withQueued(next, node.queuedHeard) : next;
-    const kept = node.read ? keepEqual(node.read, fresh) : fresh;
+    const kept = node.read ? takeRows(node.read, fresh) : fresh;
     const read = kept === node.read && whys.has('snooze-ended') ? kept.slice() : kept;
     // A re-read that brought nothing new (every reconnect reads each node again) keeps the drawn
     // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
     // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only
     // when the list object is new (the snooze effect below), whatever the server's answer.
-    const judged = node.sameRead?.answer === read && node.sameRead.read === node.read;
-    if (!dropped && !node.failed && !whys.has('snooze-ended') && (judged || sameJson(node.read, read))) {
-      node.sameRead = { answer: read, read: node.read };
+    if (!dropped && !node.failed && !whys.has('snooze-ended') && sameRows(node.read, read)) {
       // Its start is still stamped: live words held for a read begun after them (card-live-hold.ts) are
       // released by this one too. Only the readers of that stamp draw; the lists keep `drawn`.
       if (node.readSeen !== startedAt) { node.readSeen = startedAt; for (const fn of [...listeners]) fn(); }

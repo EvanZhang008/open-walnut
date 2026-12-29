@@ -11,6 +11,8 @@
  * never drops a latest line of its own accord: it goes when the server's record or read drops it.
  */
 import type { OrgThread } from '@/api/org-threads';
+import { keepEqual } from '@/utils/keep-equal';
+import { sameJson } from '@/utils/same-json';
 import { newestChangeFirst, sortedThreads } from '../../../../src/core/org/thread-order';
 
 /** Fields the server deletes on a write: with a record, each comes from the record or not at all. */
@@ -26,7 +28,6 @@ export function withRecord(row: OrgThread, saved: OrgThread): OrgThread {
   return out;
 }
 
-
 /**
  * `rows` with one of them answered by the server, in the order its next read brings them: the node's own threads
  * (sortedThreads), then those of tasks below, newest change first (newestChangeFirst), and last the results it carries as they were. The very list when nothing moves.
@@ -35,4 +36,32 @@ export function inServedOrder(rows: readonly OrgThread[]): OrgThread[] {
   const own = sortedThreads(rows.filter((t) => !t.owner)), below = rows.filter((t) => !!t.owner);
   const out = [...own, ...newestChangeFirst(below.filter((t) => !t.carries)), ...below.filter((t) => !!t.carries)];
   return out.every((t, i) => t === rows[i]) ? rows as OrgThread[] : out;
+}
+
+/** A row a read brought, by the row the list kept for it: both read only, so what they say of each other holds. */
+const keptFor = new WeakMap<OrgThread, OrgThread>();
+const rowKey = (t: OrgThread): string => `${t.owner?.task_id ?? ''}/${t.id}`;
+
+/**
+ * The rows `next` of a read, each thread that did not change as the object `prev` has of it (keepEqual); `prev`
+ * itself when none did. A row the reader hands back again (api/org-threads.ts brings only what changed) is not
+ * compared again: the list held there and the list drawn are two sets of objects once a whole answer came, and
+ * every read compared all of them, word by word (2026-12-28, a 5 MB list: 20 ms a read).
+ */
+export function takeRows(prev: OrgThread[], next: readonly OrgThread[]): OrgThread[] {
+  const had = new Map<string, OrgThread>();
+  for (const t of prev) { const k = rowKey(t); if (!had.has(k)) had.set(k, t); }
+  const out = next.map((t) => {
+    const was = had.get(rowKey(t));
+    if (!was || was === t || keptFor.get(t) === was) return was ?? t;
+    const kept = keepEqual(was, t);
+    keptFor.set(t, kept);
+    return kept;
+  });
+  return out.length === prev.length && out.every((t, i) => t === prev[i]) ? prev : out;
+}
+
+/** The same JSON (sameJson), read only of the rows that are not one object: never the whole list for one thread that changed. */
+export function sameRows(a: readonly OrgThread[] | null, b: readonly OrgThread[]): boolean {
+  return a === b || (!!a && a.length === b.length && a.every((t, i) => t === b[i] || sameJson(t, b[i])));
 }
