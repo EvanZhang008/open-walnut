@@ -28,6 +28,7 @@ const READERS: Record<string, string> = {
   'src/core/sessions/session-request-notify.ts': 'noticeWordsOf: the words first, ack only when there are none',
   'src/core/org/reply-part.ts': 'a card line\'s part of the reply is the words, the line stripped (stripTurnMarker)',
   'src/lib/card-chat-pieces.ts': 'a part draws a card when words remain as the screen shows them (stripTurnMarker), the store\'s rule',
+  'src/core/sessions/voice-aside.ts': 'reads aloud the words, the line stripped (stripTurnMarker); the line alone is nothing to say',
   'src/core/sessions/session-find.ts': 'searches the text as the screen shows it (stripTurnMarker)',
   'src/providers/history-ready-core.ts': 'a reply counts when words remain after the line is read off',
   'src/core/sessions/ack-on-person.ts': 'isAckOnly: a turn that took his words is held only for the line alone (readTurnMarker)',
