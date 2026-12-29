@@ -365,8 +365,9 @@ struct VoiceLeaks: Codable, Equatable {
         guard measured.leakDB.isFinite else { return }
         // It is at most this: somebody may have talked all through it, and on a street the street does. So down
         // at once, up a little for each reading, and not at all for a loud room.
-        let before = learned[output]?[volume]?.dB ?? measured.leakDB
-        let dB = min(measured.leakDB, before + (measured.inQuiet ? Self.stopStepDB : 0))
+        let before = near(output, volume)?.value.dB
+        guard before != nil || measured.inQuiet else { return }
+        let dB = min(measured.leakDB, (before ?? measured.leakDB) + (measured.inQuiet ? Self.stopStepDB : 0))
         if learned[output] == nil, learned.count >= Self.mostOutputs { learned = [:] }
         learned[output, default: [:]][volume] = Leak(dB: dB)
     }

@@ -402,6 +402,7 @@ final class VoiceDuplex {
 
     private func startTicker() {
         ticker?.cancel()
+        readingWasStopped = false
         bargeIn.microphoneStarted()
         // Known before the first reading sounds.
         noteOutput()
@@ -442,7 +443,7 @@ final class VoiceDuplex {
                 if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds,
                                      own: self.speaker.ownLevel, at: self.now, voiced: { self.input.isVoiced() }) {
                     AppLog.info("voice-mode", "the person talked over the voice", self.levels)
-                    self.readingWasStopped = true
+                    self.readingWasStopped = self.speaker.sounds
                     self.onBargeIn?()
                 }
                 if readingEnded { self.keepWhatComesBack() }

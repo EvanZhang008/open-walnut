@@ -287,6 +287,10 @@ final class VoiceDuplexTests: XCTestCase {
         XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -35, "somebody may have talked all through it")
         leaks.learn(.init(leakDB: -40, inQuiet: true), output: "Speaker", volume: 50)
         XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 50), -40)
+        leaks.learn(.init(leakDB: -25, inQuiet: false), output: "Speaker", volume: 45)
+        XCTAssertEqual(leaks.leakDB(output: "Speaker", volume: 45), -40, "one key press softer, on a street")
+        leaks.learn(.init(leakDB: -25, inQuiet: false), output: "Earphones", volume: 50)
+        XCTAssertNil(leaks.leakDB(output: "Earphones", volume: 50), "a street alone tells nothing")
     }
 
     /// Kept for each place the voice comes out of and volume; one from a much louder phone would ask them to shout.
