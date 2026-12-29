@@ -54,6 +54,7 @@ import { walnutLetterLanguage, type LetterLang } from './walnut-letters/language
 import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialStopsChanged, credentialAskLeft, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import { copyCallerCounter } from '../observability/memory-ledger.js';
+import type { BoxRef } from '../org/box-ref.js';
 import {
   LETTER_INLINE_BODY_MAX_BYTES,
   letterFieldMaxBytes,
@@ -1665,7 +1666,7 @@ export async function settleLettersWhere(
  */
 export async function answerLetter(
   id: string,
-  input: { actionId: string; freeText?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number },
+  input: { actionId: string; freeText?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number; drewTo?: string },
 ): Promise<LetterRecord> {
   requireValidId(id);
   const actionId = str(input?.actionId).trim();
@@ -1698,7 +1699,7 @@ export async function answerLetter(
     // matches every other thread turn).
     const note = boundThreadText(freeText);
     const by = input.by;
-    letter.answered = { actionId: action.id, label: action.label, at, ...(note ? { freeText: note } : {}), ...(by ? { by } : {}) };
+    letter.answered = { actionId: action.id, label: action.label, at, ...(note ? { freeText: note } : {}), ...(by ? { by } : {}), ...(input.drewTo && !by ? { drewTo: input.drewTo } : {}) };
     letter.thread.push({
       from: 'human',
       text: note ? `${action.label}: ${note}` : action.label,
@@ -1891,6 +1892,10 @@ export async function humanReplyTurn(
     whileWaiting?: boolean;
     /** Only the turn already on record under `clientId` (a resend after a lost receipt): never a new one. */
     repeatOnly?: boolean;
+    /** The box of its thread's card he typed them in. */
+    box?: BoxRef;
+    /** Typed in the letter's own field on that card. */
+    drewTo?: string;
   },
 ): Promise<HumanReplyTurn> {
   requireValidId(id);
@@ -1925,6 +1930,8 @@ export async function humanReplyTurn(
       ...(clientId !== undefined ? { clientId } : {}),
       ...(input.by ? { by: input.by } : {}),
       ...(images.length ? { images } : {}),
+      ...(input.box ? { box: input.box } : {}),
+      ...(input.drewTo && !input.by ? { drewTo: input.drewTo } : {}),
       // In the same write as the words: a reader that sees this turn before the
       // attempt ends knows its outcome is still to come (humanReplyAndDeliver
       // replaces it), instead of seeing a turn with no delivery at all.

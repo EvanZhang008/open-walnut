@@ -30,6 +30,7 @@ import { itemPickMoved } from '../org/thread-picked.js';
 import { choiceAsks, choiceHisWords, choiceOutcome, choiceThreadId, choiceWordsKey, holdsChoice, openChoiceThread, type ChoiceOutcome } from '../org/choice-thread-model.js';
 import { heldAside, liveHeld } from '../org/held-thread-model.js';
 import { briefOffOn, briefOffFlag } from '../org/brief-off.js';
+import type { BoxRef } from '../org/box-ref.js';
 import { forgetHeld, heldHolders, heldSeen, noteHeld, noteHolder, oneAtATime, startHeldThreads, writeHeldThread } from '../org/held-threads.js';
 
 /** The ids of choices' threads found or opened here: a change of one of them may change which choices count. */
@@ -165,11 +166,12 @@ async function hisWords(board: string, id: string, answer: BoardChoice): Promise
  * answer again a choice that ended: the prompt tells the Board's task his words are there). The sync files
  * only the words of a choice still waiting, since it cannot tell new ones from old. Never throws.
  */
-export async function fileChoiceWords(board: string, id: string, answer: BoardChoice): Promise<void> {
+export async function fileChoiceWords(board: string, id: string, answer: BoardChoice, on: { box?: BoxRef; drewTo?: string } = {}): Promise<void> {
   try {
     const threadId = await choiceThreadOf(board, id);
     const words = threadId && await hisWords(board, id, answer);
     if (!threadId || !words) return;
+    Object.assign(words, on.box ? { box: on.box } : on.drewTo ? { drewTo: on.drewTo } : {});
     await oneAtATime(`board:${board}`, () => writeHeldThread(board, threadId, (cur) => {
       const r = settleHeldInWords(cur, threadId, 'choice', choiceOutcome(answer), words, new Date().toISOString(), true);
       return r && { file: r.file, changed: 'settled' as const };

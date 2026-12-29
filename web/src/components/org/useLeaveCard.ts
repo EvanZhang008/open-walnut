@@ -44,7 +44,7 @@ export interface CardLeave {
    */
   boxWords: (box: HeardBox, words: string, send: () => Promise<boolean>) => Promise<boolean>;
   /** An answer settled later (a letter's, a Board choice's, the held ask's): it leaves now; settle it with the server's answer. */
-  answer: (said?: string) => AnswerSettle;
+  answer: (said?: string, drewTo?: string) => AnswerSettle;
   /**
    * His answer to the approval `approvalId` drawn on the card (ThreadApprovals.tsx; `others`: another
    * one drawn on it still waits), as he gives it: a list that holds every press greys the card, or that
@@ -117,13 +117,13 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       state.heard(threadId, undefined, words, box);
       return true;
     },
-    answer: (said) => {
+    answer: (said, drewTo) => {
       noteOwnLeave(threadId, motion);
       if (!on) {
-        const held = state.hold?.(threadId, 'answer', said);
+        const held = state.hold?.(threadId, 'answer', said, 0, drewTo);
         return held ? (f) => held(!f) : noSettle;
       }
-      const settle = state.leave!(threadId, 'answer', said ?? '', card);
+      const settle = state.leave!(threadId, 'answer', said ?? '', card, 0, drewTo);
       return (f) => settle(!f, undefined, f?.message);
     },
     approval: (how, approvalId, others) => {

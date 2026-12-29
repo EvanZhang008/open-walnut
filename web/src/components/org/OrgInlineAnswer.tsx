@@ -42,9 +42,11 @@ import { useHoldsPresses } from './useAckStay';
 import { useDecided } from './useDecided';
 import { usePickChange } from './pick-change';
 import { decidesHere } from '@open-walnut/thread-view';
+import { forgetBegun, hadTo, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
+import type { OrgThread } from '@/api/org-threads';
 import '@/styles/inline-answer.css';
 import '@/components/common/option-label.css';
 import { shownOptionLabel } from '@/components/common/option-label';
@@ -110,6 +112,17 @@ export const AnswerPlaceholder = createContext<string | null>(null);
  */
 export const AnswerHoldHeight = createContext(false);
 
+/**
+ * The thread whose card this letter or Board choice is answered on, or none (the inbox, the Board, the Org page): an answer there
+ * says how far the card went, so it reads the rest of its Request that he had before him (core/org/held-thread-model.ts).
+ */
+export const AnswerCard = createContext<OrgThread | null>(null);
+/** How far that card goes: for words of his, as he began those kept under `draft`. */
+const useDrewTo = (): ((draft?: string) => string | undefined) => {
+  const card = useContext(AnswerCard);
+  return (draft) => (card ? hadTo(card, draft) : undefined);
+};
+
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
 function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId }: {
@@ -124,8 +137,9 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   const mayHold = useHoldsPresses();
   const onSend = withOption(useContext(AnswerFieldsContext), sendWords);
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
+  const card = useContext(AnswerCard), past = !!useContext(DecidedPick)?.past;
   useDecisionField(hold ? null : draftKey);
-  return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
+  return <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} />;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */
@@ -143,10 +157,11 @@ interface FormProps {
   /** The answer goes now: the row goes with it (the page answers the click before the server
    *  does); settle it with the server's answer. `said` is what the answer says (a pick's label, the
    *  words), for a card that keeps it in sight once answered (actions/ask-pages.ts). */
-  onSend: (said?: string) => AnswerSettle;
+  onSend: (said?: string, drewTo?: string) => AnswerSettle;
 }
 
 function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords: () => void }) {
+  const drewTo = useDrewTo();
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
   // The letter's recommended option is marked only with threads_one_card on (core/org/one-card.ts).
   const oneCard = useExperimental('threads_one_card');
@@ -171,16 +186,18 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
   // Words written back answer the letter as a pick does (the server's one rule, awaitsUserDecision).
   const replyWords: WordsSend = (text, images) => {
     if (!text.trim()) return kept;
-    return settled((settle) => humanReplyToLetter(letter.id, text, images).then((result) => {
+    const draft = `draft:letter-reply:${letter.id}`, had = drewTo(draft);
+    return settled((settle) => humanReplyToLetter(letter.id, text, images, { drewTo: had }).then((result) => {
+      forgetBegun(draft);
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter-reply', letterId: letter.id, images: images?.length ?? 0 });
       settle();
     }, (err: unknown) => {
       log.warn('org-page', 'org alert reply failed', { taskId: alert.taskId, letterId: letter.id, error: String(err) });
       settle({ message: 'Not sent. Try again.' });
-    }), onSend(text));
+    }), onSend(text, had));
   };
-  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => settled((settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images).then((result) => {
+  const pick = (actionId: string, words: string, images?: ImageAttachment[]) => settled((settle) => { answerLetter(letter.id, actionId, words.trim() || undefined, images, { drewTo: drewTo() }).then((result) => {
       if (result.letter) patchLetter(letter.id, { answered: result.letter.answered, read: true });
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'letter', letterId: letter.id, actionId, delivery: result.delivery });
       settle();
@@ -190,7 +207,7 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
       // Answered somewhere else: nothing is left to answer here, but what he wrote with it went nowhere.
       if (status === 409) settle(words.trim() || images?.length ? { message: 'Already answered elsewhere. Your words are still here.' } : undefined);
       else settle({ message: 'Not sent. Try again.' });
-    }); }, onSend(letter.actions?.find((a) => a.id === actionId)?.label));
+    }); }, onSend(letter.actions?.find((a) => a.id === actionId)?.label, drewTo()));
   return (
     <>
       <AskOptions
@@ -247,6 +264,7 @@ export function ApprovalReply({ sessionId, summary, onSent }: { sessionId: strin
 export interface ChoiceFound { owner: string; id: string; title: string; options: Array<{ value: string; label: string }>; recommended?: string }
 
 function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { onWords: () => void; known?: ChoiceFound }) {
+  const drewTo = useDrewTo();
   const [found, setFound] = useState<ChoiceFound | null | undefined>(known);
   useEffect(() => {
     // A thread that holds the choice (core/org/choice-thread-model.ts) names it: nothing to look up.
@@ -267,8 +285,11 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
   const answer = (body: { option?: string; text?: string }, images?: ImageAttachment[]): Promise<boolean> => {
     // A choice's words are its answer: a picture goes with words, never alone ('' clears the words).
     if (images?.length && !body.option && !body.text) { onSend()({ message: 'Add a few words to go with the picture.' }); return kept; }
+    // Words of his own read what stood before him as he began them, a press what stands now (words-begun.ts).
+    const draft = `draft:choice-reply:${found.owner}:${found.id}`, had = drewTo(body.option ? undefined : draft);
     // Pictures go up over HTTP first; the answer carries their names (api/kept-writes.ts).
-    return settled((settle) => keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body }, judged: true, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:choice-reply:${found.owner}:${found.id}`] }).then(() => {
+    return settled((settle) => keepWrite({ method: 'PUT', path: `/api/v1/tasks/${encodeURIComponent(found.owner)}/board/choices/${encodeURIComponent(found.id)}`, body: { ...body, ...(had ? { threadDrewTo: had } : {}) }, judged: true, ...(images?.length ? { pictures: images } : {}), drafts: [draft] }).then(() => {
+      if (!body.option) forgetBegun(draft);
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape: 'choice', owner: found.owner, choiceId: found.id, option: body.option ?? '' });
       settle();
     }, (err: unknown) => {
@@ -276,7 +297,7 @@ function ChoiceAnswer({ alert, failure, onSend, onWords, known }: FormProps & { 
       // A replica answers 501 to every Board write.
       const message = (err as { status?: number }).status === 501 ? 'Boards are read only here. Answer it from the main Walnut.' : 'Not saved. Try again.';
       settle({ message });
-    }), onSend(found.options.find((o) => o.value === body.option)?.label ?? body.text));
+    }), onSend(found.options.find((o) => o.value === body.option)?.label ?? body.text, had));
   };
   const words = (
     <WordsField placeholder="Reply…" draftKey={`draft:choice-reply:${found.owner}:${found.id}`} onSend={(t, images) => answer({ text: t }, images)} taskId={alert.taskId} />
@@ -375,7 +396,7 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   alert: OrgAlertView;
   task: Task | undefined;
   summary: string;
-  onAnswer: (taskId: string, said?: string) => AnswerSettle;
+  onAnswer: (taskId: string, said?: string, drewTo?: string) => AnswerSettle;
   failure?: AnswerFailure;
   /** The session that asks (an Action needed item's own), else the task's. */
   sessionId?: string;
@@ -390,7 +411,7 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   const fields = useAnswerFields();
   const sessionId = askingSession ?? (task ? resolveTaskSessionId(task) : null);
   const shape = wordsOnly ? 'text' : inlineShape(alert);
-  const send = (said?: string): AnswerSettle => onAnswer(alert.taskId, said);
+  const send = (said?: string, drewTo?: string): AnswerSettle => onAnswer(alert.taskId, said, drewTo);
   // A live prompt answers through its own card, which says when it was taken.
   const promptDone = () => { onAnswer(alert.taskId)(); };
   return (

@@ -31,6 +31,7 @@
  * Called only through org/follow-up-answer.ts, the one judgment every arrival of a Follow up makes.
  */
 import { log } from '../../logging/index.js';
+import { boxWire, type BoxRef, type BoxWire } from './box-ref.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { keepsItem } from './kept-served.js';
 import { holdsLetter } from './letter-thread-model.js';
@@ -72,6 +73,8 @@ export async function answerLetterOnThread(input: {
   confirmOnly?: boolean;
   /** The words reach the session as this message without the letter (above): record, deliver nothing. */
   inSession?: InSession;
+  /** The box of the thread's card he typed them in. */
+  box?: BoxRef;
   /** The companion relayed the words: the reply frame goes as its row. */
   relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }): Promise<LetterFollowUp | null> {
@@ -102,9 +105,9 @@ export async function answerLetterOnThread(input: {
     };
     if (fresh && s?.file && answerBeforeAskNow()) await s.file(waits);
     const delivery = isFollower()
-      ? await viaLeader(t.letter.id, turn, !!input.images?.length)
+      ? await viaLeader(t.letter.id, { ...turn, ...boxWire(input.box) }, !!input.images?.length)
       : (await (await import('../human-inbox/letter-ops.js')).humanReplyAndDeliver(t.letter.id, {
-        ...turn, ...(input.images?.length ? { images: input.images } : {}),
+        ...turn, ...(input.box ? { box: input.box } : {}), ...(input.images?.length ? { images: input.images } : {}),
         // A read or archive flag he set after his words still wins (as a replayed inbox reply's).
         ...(s?.sentAt !== undefined ? { flagsAt: s.sentAt } : {}),
         ...(s ? { delivered: { status: 'queued' as const, sessionId: s.sessionId, messageId: s.messageId } } : {}),
@@ -125,7 +128,7 @@ export async function answerLetterOnThread(input: {
 /** The turn on the leader, where the letter lives (human-inbox/relay.ts human-reply). Null: it stays a follow-up. */
 async function viaLeader(
   letterId: string,
-  turn: { text: string; clientId?: string; whileWaiting?: true; repeatOnly?: true },
+  turn: { text: string; clientId?: string; whileWaiting?: true; repeatOnly?: true } & BoxWire,
   pictures: boolean,
 ): Promise<LetterDelivery | null> {
   // A replica's pictures are on the replica: such a send stays a follow-up, which carries them.

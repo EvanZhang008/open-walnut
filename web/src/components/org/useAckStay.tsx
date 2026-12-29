@@ -16,7 +16,7 @@
  */
 import { createContext, use, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { listedForHim, snoozedNow } from '@open-walnut/thread-view';
-import { heldAskSeen } from '../../../../src/core/org/held-marks';
+import { heldAskSeen, holdsItem } from '../../../../src/core/org/held-marks';
 import { FOR_HIM_GROUPS, threadGroupOf } from '@open-walnut/thread-groups';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -452,8 +452,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // So are words that only say the decision again (saidWithDecision): his answer reads them, so a box of theirs the card
     // draws is no one else's wait, and it greys with the decision (2026-12-25: it went on saying "Needs you" after his pick,
     // the card ungreyed, while the head and the server said it was handled).
-    // And so is every message that stood in the decision's Request (boxesReadWith); a letter's or Board choice's answer reads its own alone so far.
-    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)], withIt = new Set(followUp || how === 'answer' ? [] : boxesReadWith(row, drewTo));
+    // And so is every message that stood in the decision's Request (boxesReadWith), of a letter or a Board choice too. The question of a task's own report is no message of the card.
+    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)], withIt = new Set(followUp || (how === 'answer' && !holdsItem(row)) ? [] : boxesReadWith(row, drewTo));
     const drawnNow = drawnAcks.current.get(threadId);
     const readBy = (d: DrawnAck) => withIt.has(d.id) || reads.some((a) => a.id === d.id && a.at === d.at);
     const acks = drawnNow?.filter((d) => !readBy(d));

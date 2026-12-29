@@ -15,8 +15,11 @@ import { closeWhyOf } from './thread-node-close.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 import type { Picked } from './thread-ask-choices.js';
+import { isOpenerCopy } from './thread-message-fields.js';
+import type { ThreadReply } from './thread-requests.js';
 import { wasAsked } from './thread-requests-replies.js';
-import { itemOver, itemPicked, itemPickMoved, itemTold, type ItemEnd } from './thread-picked.js';
+import { itemOver, itemPicked, itemPickMoved, itemQuestion, itemTold, withReplies, type ItemEnd } from './thread-picked.js';
+import { readWithAnswer, type HisAct } from './request-replied.js';
 import { holdsForHim, unansweredOf, type Status5Thread } from './thread-status5.js';
 import { cardSays } from './thread-said.js';
 
@@ -58,7 +61,7 @@ type BoardAsks = Pick<ItemEnd, 'asks' | 'offers'>;
 /** How the item ended, as its thread says it. */
 export type HeldOutcome =
   /** He answered it himself: nothing new for him, so the thread closes as known, once no other message on it is his to read and no question of his waits. `pick`: the choice he pressed; none when he wrote back. `asks`, `offers`: what its Board asks there now (choice-thread-model.ts choiceAsks). */
-  | { kind: 'his'; words: string; pick?: Picked } & BoardAsks
+  | { kind: 'his'; words: string; pick?: Picked; /** Pressed on the thread's card, which went that far (ThreadMessage.drewTo); none: in the inbox or on the Board. */ drewTo?: string } & BoardAsks
   /** Someone answered it for him (a lead, a VP, Main, another task): news for him, so it stays as answered. */
   | { kind: 'for_him'; words: string } & BoardAsks
   /** Nobody needs to answer it any more (settled, withdrawn, archived, gone): the thread closes as dropped, on the same terms. `why`: the asker's own reason; none when the item is only gone. */
@@ -68,6 +71,12 @@ export type HeldOutcome =
 
 const REPLY_MAX = 2000;
 
+/** `t` with what his answer to its item, given on the card, reads: every other message of the question's Request he had before him (request-replied.ts), as his press on a question of the task's does. */
+function readWithItem(t: OrgThread, kind: HeldKind, by: HisAct): OrgThread {
+  const q = itemQuestion(t, kind), ids = new Set(q?.id ? readWithAnswer(t as never, q.id, by) : []), its = (r: ThreadReply) => r.id ?? (isOpenerCopy(r) ? t.opener?.id : undefined);
+  return withReplies(t, (r) => (ids.has(its(r) ?? '') ? { ...r, acted: { at: by.at, how: 'reply' } } : r));
+}
+
 /**
  * The item no longer waits on him: its thread, while it still waits on him for it (holdsHeld),
  * says how it ended. A thread that left needs (his words on it made it working, its node moved it
@@ -75,7 +84,7 @@ const REPLY_MAX = 2000;
  * again drew the ended item, with no buttons to press (2026-12-24). Null when nothing changed.
  */
 export function settleHeldThread(file: ThreadsFile, threadId: string, kind: HeldKind, outcome: HeldOutcome, at: string): { file: ThreadsFile; thread: OrgThread } | null {
-  const cur = file.threads.find((t) => t.id === threadId);
+  const stood = file.threads.find((t) => t.id === threadId), cur = stood && outcome.kind === 'his' && outcome.drewTo && liveHeld(stood, kind) ? readWithItem(stood, kind, { at, drewTo: outcome.drewTo }) : stood;
   const swap = (thread: OrgThread) => ({ file: { ...file, threads: file.threads.map((t) => (t.id === threadId ? thread : t)) }, thread });
   // Answered again on its own page: the question keeps the choice of his that stands now (none once another task answered over it), and nothing else of an ended item moves.
   if (cur && markOf(cur, kind)?.done && itemPickMoved(cur, kind, outcome)) return swap(itemPicked(cur, kind, outcome, at));

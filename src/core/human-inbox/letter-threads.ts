@@ -69,7 +69,7 @@ const clip = (s: string, max: number) => { const t = credentialFreeText(s).repla
 export function letterHisWords(l: Pick<LetterRecord, 'id' | 'subject' | 'answered' | 'thread'>): HisHeldWords | undefined {
   const last = l.answered ? undefined : [...l.thread].reverse().find((t) => t.from === 'human');
   if (!last || last.by?.sessionId || (!last.text.trim() && !last.images?.length)) return undefined;
-  return { text: last.text, at: new Date(last.at).toISOString(), letter: l.id, about: l.subject, ...(last.images?.length ? { images: last.images.map((n) => path.join(IMAGES_DIR, n)) } : {}) };
+  return { text: last.text, at: new Date(last.at).toISOString(), letter: l.id, about: l.subject, ...(last.images?.length ? { images: last.images.map((n) => path.join(IMAGES_DIR, n)) } : {}), ...(last.box ? { box: last.box } : {}), ...(last.drewTo ? { drewTo: last.drewTo } : {}) };
 }
 
 /** How the letter ended, as its thread says it; null while it still waits on him. Pure. */
@@ -80,14 +80,14 @@ export function letterOutcome(l: LetterRecord, withdrawnId: string): LetterOutco
     const said = `${a.label}${a.freeText?.trim() ? ` (${clip(a.freeText, 300)})` : ''}`;
     return a.by?.sessionId
       ? { kind: 'for_him', words: `Answered for you by ${a.by.name || 'another task'}: ${said}` }
-      : { kind: 'his', words: `You answered: ${said}`, pick: { id: a.actionId, label: a.label } };
+      : { kind: 'his', words: `You answered: ${said}`, pick: { id: a.actionId, label: a.label }, ...(a.drewTo ? { drewTo: a.drewTo } : {}) };
   }
   if (userAnsweredInThread(l)) {
     const last = [...l.thread].reverse().find((t) => t.from === 'human');
     const words = `“${clip(last?.text || 'a picture', 300)}”`;
     return last?.by?.sessionId
       ? { kind: 'for_him', words: `Answered for you by ${last.by.name || 'another task'}: ${words}` }
-      : { kind: 'his', words: `You wrote back: ${words}` };
+      : { kind: 'his', words: `You wrote back: ${words}`, ...(last?.drewTo ? { drewTo: last.drewTo } : {}) };
   }
   if (l.settled) return { kind: 'moot', words: `Settled: ${clip(l.settled.reason, 300)}`, ...(l.settled.reason.trim() ? { why: clip(l.settled.reason, 300) } : {}) };
   if (l.archived) return { kind: 'moot', words: 'Archived in the inbox: nothing to decide here.', byHim: !l.archivedReason };
@@ -156,7 +156,7 @@ async function syncNow(seen: LetterRecord, taskId: string, tasks?: readonly Task
     const detail = body || item.detail;
     const options = (l.actions ?? []).map((a) => ({ id: a.id, label: a.label, ...(a.description ? { description: a.description } : {}), ...(a.recommended ? { recommended: true as const } : {}) }));
     const input = {
-      label: decisionCardLabel(await walnutLetterLanguage().catch(() => 'en' as const), { subject: item.summary, options }, asker.title),
+      label: decisionCardLabel(await walnutLetterLanguage().catch(() => 'en' as const), { options }, asker.title),
       letter: {
         id: l.id, task: taskId, subject: item.summary, ...(detail ? { detail } : {}), preview: detail ?? l.textPreview, createdAt: l.createdAt,
         options,

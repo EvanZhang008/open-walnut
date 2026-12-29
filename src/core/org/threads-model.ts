@@ -1031,7 +1031,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const toOldLetter = input.via === 'letter' && !!named && !(liveHeld(named, 'letter') && (input.letter === undefined || named.letter!.id === input.letter));
   // Typed in one box of its card (threads_box_input): kept or refused below, it never reads more than
   // that box, on this release and the one before (reads-nothing.ts typedInBox; sentLive).
-  const inBox = (input.via === 'follow-up' && input.re !== undefined) || toOldLetter;
+  // His words to its letter from a box of its card keep that box: they reply to the Request it is in (held-his-words.ts).
+  const inBox = ((input.via === 'follow-up' || input.via === 'letter') && input.re !== undefined) || toOldLetter;
   if (inBox) { message.inBox = true; message.notLive = true; message.readsNothing = true; }
   if (inBox && input.fromCard) message.fromCard = input.fromCard;
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.

@@ -323,7 +323,7 @@ export async function setBoardChoice(
   id: string,
   input: { option?: string; text?: string; images?: string[] },
   /** `whileOpen`: only while the choice has no answer, checked under the Board's lock (the same answer again is a repeat). */
-  opts: { writer?: BoardWriterStamp; overrideUser?: boolean; sessionId?: string; whileOpen?: boolean; pressedAt?: string } = {},
+  opts: { writer?: BoardWriterStamp; overrideUser?: boolean; sessionId?: string; whileOpen?: boolean; pressedAt?: string; drewTo?: string } = {},
 ): Promise<ChoiceResult> {
   checkItemId(id, 'choice');
   // New pictures replace the answer's; none given keeps the ones it has (as the words are kept).
@@ -386,7 +386,7 @@ export async function setBoardChoice(
     const pickWriter = pickSame && !(human && option !== undefined) ? writerOf(prev!.by, prev!.by_name) : opts.writer;
     const choice: BoardChoice = pickSame
       ? { option: prev!.option, ...(prev!.label ? { label: prev!.label } : {}), at: prev!.at, ...agentStamp(pickWriter) }
-      : { option: nextOption, ...(picked ? { label: picked.label } : {}), at: made, ...stamp };
+      : { option: nextOption, ...(picked ? { label: picked.label } : {}), at: made, ...stamp, ...(human && opts.drewTo ? { drewTo: opts.drewTo } : {}) };
     const wordsSame = !!prev?.text && nextText === prev.text && !!prev.text_at;
     if (nextText) {
       choice.text = nextText;

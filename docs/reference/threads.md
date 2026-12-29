@@ -770,9 +770,12 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   they name holds that pick; the agent's line names each question that ended). What came after stays his to read, and so does
   another Request. A press on an option, and words that are only the name of one, read the Request the same way but answer
   that one question alone: another decision waiting there stays (2026-12-29: he chose, and the update over it still asked him to read it).
+  So does an option of a letter or a Board choice, and words in its own field, given on the card: the page says so with the answer
+  (`threadDrewTo`, how far the card he pressed on went), and `held-thread-model.ts` `readWithItem` reads the Request. Answered in the inbox
+  or on the Board, where he had not the card before him, the item ends and reads nothing else there.
   An option two questions waiting there offer is the pick of neither (`onQuestion.several`), or, typed in the field of one, of that one alone. "ok, thanks", Acknowledge, and
   words in no box of a Request do what they did. One place says it: `src/core/org/request-replied.ts` (`handledBy`,
-  `stoodAt`; `tests/core/org/request-replied.test.ts`).
+  `hadBefore`; `tests/core/org/request-replied.test.ts`).
 - **"Reply to thread..."** (`thread-light-reply.tsx`) is a key until he presses it, then a field in the foot's own row,
   under the card's one draft key, so words he began are there however the card is drawn again. On a narrow card it takes
   all of the row, its end where the key ended, and the other keys go under it: opened at the very bottom of a phone, his

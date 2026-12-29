@@ -4,6 +4,7 @@
  */
 // @ts-ignore Shared type-only package contract is outside the server emit root.
 import type { InboxLetterItem } from '../../../packages/plugin-api/src/inbox-items.js';
+import type { BoxRef } from '../org/box-ref.js';
 
 /** WHY the letter exists. Drives how the UI treats it (badges, the Action needed chip). */
 export type LetterType = 'completion' | 'action_required' | 'review' | 'info';
@@ -76,6 +77,8 @@ export interface LetterAnswer {
   at: number;
   /** A task's session answered in the user's place; absent when the user answered. */
   by?: LetterAnsweredBy;
+  /** Pressed on its thread's card, which went that far (org/request-replied.ts drawnTo): his answer reads the rest of its Request there (org/held-thread-model.ts). Absent for one given in the inbox. */
+  drewTo?: string;
 }
 
 /**
@@ -133,6 +136,10 @@ export interface ThreadEntry {
    * Absent on a turn with none, and on every turn written before the field existed.
    */
   images?: string[];
+  /** HUMAN turns only: the box of the thread's card he typed the words in, so there they reply to that whole Request (org/request-replied.ts). Absent for words written in the inbox. */
+  box?: BoxRef;
+  /** HUMAN turns only: typed in the letter's own field on its thread's card. */
+  drewTo?: string;
   /**
    * HUMAN turns only: how far this turn got toward the origin session. Written
    * as `pending` in the same write that records the turn, then replaced by the

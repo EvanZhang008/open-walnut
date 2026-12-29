@@ -38,16 +38,16 @@ describe('one thread per letter', () => {
   })
 
   it('carries the line under its title and its description from the start; the line goes once it is answered', () => {
-    const label = decisionCardLabel('en', { subject: input().letter.subject, options: [{ label: '72 cells' }, { label: '128 cells', recommended: true }] }, 'Seedling order')
+    const label = decisionCardLabel('en', { options: [{ label: '72 cells' }, { label: '128 cells', recommended: true }] }, 'Seedling order')
     expect(label.tldr).toBe('Waits for your pick: 128 cells / 72 cells')
     const { file, thread } = openLetterThread(emptyThreads('task-orchard'), { ...input(), label })
-    expect(thread).toMatchObject({ latest: label.tldr, description: expect.stringMatching(/^The task "Seedling order" asks you to decide: Buy the 72-cell[\s\S]+Done when: /) })
+    expect(thread).toMatchObject({ latest: label.tldr, description: expect.stringMatching(/^A decision for the task "Seedling order"[\s\S]+Done when: /) })
     const his = settleLetterThread(file, thread.id, { kind: 'his', words: 'You answered: 72 cells' }, at(5))!.thread
     expect(his.latest).toBeUndefined()
     expect(his.description).toBe(label.description)
     // However long its options, the line fits a card whole.
     const long = Array.from({ length: 6 }, (_, i) => ({ label: `A long option about seedling tray number ${i} for the spring`, ...(i === 2 ? { recommended: true } : {}) }))
-    for (const lang of ['en', 'zh'] as const) for (const options of [[], long]) expect(latestFits(decisionCardLabel(lang, { subject: 'x', options }, 'y').tldr)).toBe(true)
+    for (const lang of ['en', 'zh'] as const) for (const options of [[], long]) expect(latestFits(decisionCardLabel(lang, { options }, 'y').tldr)).toBe(true)
   })
 
   it('run again, it changes nothing; another letter has another thread', () => {
@@ -116,7 +116,7 @@ describe('the thread says how its letter ended', () => {
   })
 
   it('answered in his own words, the line that said it waits for his pick goes; one its node wrote since stays', () => {
-    const label = decisionCardLabel('en', { subject: input().letter.subject, options: input().letter.options }, 'Seedling order')
+    const label = decisionCardLabel('en', { options: input().letter.options }, 'Seedling order')
     const { file, thread } = openLetterThread(emptyThreads('task-orchard'), { ...input(), label })
     const spoken = (patch: Partial<typeof thread>) => settleLetterThread({ ...file, threads: [{ ...thread, state: 'working', ...patch }] }, thread.id, { kind: 'his', words: 'You wrote back' }, at(5))!.thread
     expect(spoken({}).latest).toBeUndefined()

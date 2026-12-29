@@ -100,6 +100,7 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
       ...(input.confirmOnly || aside ? { confirmOnly: true } : {}),
       ...(input.inSession ? { inSession: input.inSession } : {}),
       ...(input.relayed ? { relayed: input.relayed } : {}),
+      ...(input.box ? { box: input.box } : {}),
     };
     const { answerLetterOnThread } = await import('./letter-follow-up.js');
     const letter = await answerLetterOnThread({ ...shared, text: card?.words ?? text, ...(input.clientId ? { clientId: input.clientId } : {}) });

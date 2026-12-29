@@ -350,19 +350,20 @@ export async function answerLetter(
   actionId: string,
   freeText?: string,
   images?: ImageAttachment[],
-  kept?: KeptOpts,
+  /** `drewTo`: pressed on its thread's card, which went that far: it reads the rest of its Request there. */
+  { drewTo, ...kept }: KeptOpts & { drewTo?: string | undefined } = {},
 ): Promise<LetterActionResult> {
   const raw = await keepWrite<unknown>({
     method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/answer`,
-    body: { actionId, ...(freeText ? { freeText } : {}) }, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:letter-reply:${id}`, `draft:letter-note:${id}`],
+    body: { actionId, ...(freeText ? { freeText } : {}), ...(drewTo ? { threadDrewTo: drewTo } : {}) }, ...(images?.length ? { pictures: images } : {}), drafts: [`draft:letter-reply:${id}`, `draft:letter-note:${id}`],
   }, kept);
   return normalizeResult(raw);
 }
 
 /** Free-text reply from the human — threads under the letter and is delivered. */
-export async function humanReplyToLetter(id: string, text: string, images?: ImageAttachment[], kept?: KeptOpts): Promise<LetterActionResult> {
+export async function humanReplyToLetter(id: string, text: string, images?: ImageAttachment[], { drewTo, ...kept }: KeptOpts & { drewTo?: string | undefined } = {}): Promise<LetterActionResult> {
   // Run again after a restart cut it mid-write it would be on the letter twice.
-  const raw = await keepWrite<unknown>({ method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/human-reply`, body: { text }, ...(images?.length ? { pictures: images } : {}), once: true, drafts: [`draft:letter-reply:${id}`] }, kept);
+  const raw = await keepWrite<unknown>({ method: 'POST', path: `${BASE}/${encodeURIComponent(id)}/human-reply`, body: { text, ...(drewTo ? { threadDrewTo: drewTo } : {}) }, ...(images?.length ? { pictures: images } : {}), once: true, drafts: [`draft:letter-reply:${id}`] }, kept);
   return normalizeResult(raw);
 }
 

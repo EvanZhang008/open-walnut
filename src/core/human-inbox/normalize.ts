@@ -24,6 +24,7 @@ import { cleanLegacyPreview } from './preview.js';
 import { normalizeItems, disableDuplicateItems } from './item-schema.js';
 import { cleanPictureNames } from '../answer-pictures.js';
 import { normalizeCredentialAsk } from './credential-ask.js';
+import { boxRefOf, drewToOf, type BoxRef } from '../org/box-ref.js';
 
 /** How many joined op keys a letter keeps (letter-fold.ts): the newest win, an alert's retry is soon after its send. */
 export const JOINED_OPS_MAX = 20;
@@ -95,6 +96,7 @@ function normalizeThread(raw: unknown): ThreadEntry[] {
         ? { clientId: e.clientId } : {}),
       ...(from === 'human' ? normalizeDelivery(e.delivery) : {}),
       ...(from === 'human' ? normalizeBy(e.by) : {}),
+      ...(from === 'human' ? normalizePlace(e) : {}),
       // The pictures sent with it survive a rewrite too (core/answer-pictures.ts).
       ...(from === 'human' && Array.isArray(e.images) && cleanPictureNames(e.images).length ? { images: cleanPictureNames(e.images) } : {}),
       ...(from === 'agent' && e.items !== undefined ? { items: normalizeItems(e.items) } : {}),
@@ -103,6 +105,13 @@ function normalizeThread(raw: unknown): ThreadEntry[] {
     });
   }
   return out;
+}
+
+/** Where on its thread's card he gave it (`drewTo`, `box`): lost in a rewrite, his answer would read nothing there. */
+function normalizePlace(raw: Record<string, unknown>): { drewTo?: string; box?: BoxRef } {
+  const b = raw.box && typeof raw.box === 'object' ? raw.box as Record<string, unknown> : undefined;
+  const box = b && boxRefOf(b.re, b.at, Array.isArray(b.replies) ? b.replies.join(',') : undefined, b.reply, b.drewTo);
+  return { ...drewToOf(raw.drewTo), ...(box ? { box } : {}) };
 }
 
 function hasRecordedSender(raw: unknown): boolean {
@@ -225,6 +234,7 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
           at: typeof answered.at === 'number' ? answered.at : 0,
           ...(typeof answered.freeText === 'string' ? { freeText: answered.freeText } : {}),
           ...normalizeBy(answered.by),
+          ...normalizePlace(answered),
         },
       }
       : {}),

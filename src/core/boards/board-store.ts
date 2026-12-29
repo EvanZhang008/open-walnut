@@ -174,6 +174,8 @@ export interface BoardChoice {
   at: string;
   /** Who picked the option (agentStamp; absent = the user). */
   by?: BoardWriter;
+  /** The user picked it on its thread's card, which went that far (org/request-replied.ts drawnTo), not on the Board: it reads the rest of its Request there (org/held-thread-model.ts). */
+  drewTo?: string;
   by_name?: string;
   /** Words beside a pick or instead of one. */
   text?: string;

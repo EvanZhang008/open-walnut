@@ -37,6 +37,7 @@ import {
 } from './letter-ops.js';
 import type { AgentReplyInput, NewLetter } from './types.js';
 import { withAnswerBy } from '../../lib/answer-by.js';
+import { boxOfWire, drewToOf } from '../org/box-ref.js';
 
 export { LetterError };
 
@@ -186,6 +187,7 @@ export async function handleHumanInboxRelayAction(
       return await answerLetterAndDeliver(requireId(p), {
         actionId: str(p.actionId),
         ...(typeof p.freeText === 'string' ? { freeText: p.freeText } : {}),
+        ...drewToOf(p.threadDrewTo),
         ...(pictures.length ? { images: pictures } : {}),
         ...(by ? { by } : {}),
       }, 'relay', { answerBy: Date.now() + RELAY_DELIVERY_WAIT_MS }) as unknown as Record<string, unknown>;
@@ -213,6 +215,8 @@ export async function handleHumanInboxRelayAction(
         // His words on the letter's thread, sent on a replica (org/letter-follow-up.ts).
         ...(p.whileWaiting === true ? { whileWaiting: true } : {}),
         ...(p.repeatOnly === true ? { repeatOnly: true } : {}),
+        ...((box) => (box ? { box } : {}))(boxOfWire(p)),
+        ...drewToOf(p.threadDrewTo),
       }, { answerBy: Date.now() + RELAY_DELIVERY_WAIT_MS }) as unknown as Record<string, unknown>;
     }
     default:

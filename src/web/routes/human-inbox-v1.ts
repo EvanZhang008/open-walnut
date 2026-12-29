@@ -48,6 +48,7 @@ import { markRuleRefusal } from '../middleware/rule-refusal.js'
 import { isImageAttachError } from './images.js'
 import { callerSidHeader, wordsCallerSid } from './changed-by.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
+import { drewToOf } from '../../core/org/box-ref.js'
 import {
   LETTER_HTML_MAX_BYTES, letterFieldMaxBytes,
   type AgentReplyInput, type NewLetter,
@@ -504,7 +505,7 @@ humanInboxV1Router.post('/human-inbox/:id/redact-credentials', async (req: Reque
 
 // ─── Human answers (delivered to the origin session) ─────────────────────────
 
-// POST /api/v1/human-inbox/:id/answer { actionId, freeText? }
+// POST /api/v1/human-inbox/:id/answer { actionId, freeText?, threadDrewTo? } (`threadDrewTo`: pressed on its thread's card, which went that far)
 // The record is written FIRST and the delivery status is reported, never thrown:
 // a dead origin session must not cost the human their answer. 202 + a pending
 // delivery when the delivery outlasts the route's budget (see DELIVERY_ANSWER_MARGIN_MS).
@@ -528,6 +529,7 @@ humanInboxV1Router.post('/human-inbox/:id/answer', async (req: Request, res: Res
     const result = await answerLetterAndDeliver(id, {
       actionId: typeof b.actionId === 'string' ? b.actionId : '',
       ...(typeof b.freeText === 'string' ? { freeText: b.freeText } : {}),
+      ...drewToOf(b.threadDrewTo),
       ...(images.length ? { images } : {}),
       ...(by ? { by } : {}),
       // A request that presented a device token came from a paired device (the phone); the
@@ -547,7 +549,7 @@ async function withInlinePictures(b: Record<string, unknown>): Promise<Record<st
   return images.length ? { ...rest, images } : rest
 }
 
-// POST /api/v1/human-inbox/:id/human-reply { text, clientId?, imageRefs? | images? }
+// POST /api/v1/human-inbox/:id/human-reply { text, clientId?, threadDrewTo?, imageRefs? | images? }
 // A picture alone is a reply (text may be empty when pictures come).
 // Same contract as answer: 200 with the delivery's outcome, or 202 with the
 // recorded turn and a pending delivery when the delivery outlasts the budget.
@@ -577,6 +579,7 @@ humanInboxV1Router.post('/human-inbox/:id/human-reply', async (req: Request, res
       ...(images.length ? { images } : {}),
       ...(by ? { by } : {}),
       ...(b.clientId !== undefined ? { clientId: typeof b.clientId === 'string' ? b.clientId : '' } : {}),
+      ...drewToOf(b.threadDrewTo),
     }, { answerBy })
     res.status(deliveringStatus(result)).json(result)
   })

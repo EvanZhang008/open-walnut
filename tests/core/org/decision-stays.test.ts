@@ -20,6 +20,8 @@ import { hisRepliesSince } from '../../../src/core/org/card-pointer.js'
 import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { BOARD_CHOICE_REF } from '../../../src/core/org/held-marks.js'
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
+import { settleHeldInWords } from '../../../src/core/org/held-his-words.js'
+import { letterOutcome } from '../../../src/core/human-inbox/letter-threads.js'
 import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
 import { placeTurn } from '../../../src/core/org/thread-chat-first.js'
 import { requestsOf, validReplies } from '../../../src/core/org/thread-requests.js'
@@ -544,9 +546,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const PRESSED = { kind: 'his', words: 'You answered: Oak', pick: { id: 'oak', label: 'Oak' } }, GONE = { kind: 'moot', words: 'It was withdrawn.', why: 'The bed is filled.' }
     const endsItem = (kind: 'letter' | 'choice', end: Raw) => writeThreadsFor(N, (cur) => ({ file: settleHeldThread(cur, ID, kind, end as never, now())!.file, out: null }))
     it.each<[string, (read: boolean) => Promise<unknown>, () => Promise<unknown>]>([
-      ['a letter, he pressed', (read) => opens(LETTER, read), () => endsItem('letter', PRESSED)],
+      ['a letter, he pressed in the inbox', (read) => opens(LETTER, read), () => endsItem('letter', PRESSED)],
       ['a letter, withdrawn', (read) => opens(LETTER, read), () => endsItem('letter', GONE)],
-      ['a Board choice, he pressed', (read) => opens(BOARD, read), () => endsItem('choice', PRESSED)],
+      ['a Board choice, he pressed on the Board', (read) => opens(BOARD, read), () => endsItem('choice', PRESSED)],
       ['a Board choice, settled there', (read) => opens(BOARD, read), () => endsItem('choice', GONE)],
     ])('an answer he has not read outlives the end of the decision beside it: %s', async (_kind, asked, ends) => {
       const says = async () => { const t = await thread(), s = status5Of(t as never, Date.now()); return { head: s.thread, answer: (s.messages as Raw)[rp(1)], decide: (await waits()).decide, closed: !!t.closed } }
@@ -560,6 +562,44 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
       // Read before: nothing on the card is his once the decision is over.
       await asked(true); await ends()
       expect((await waits()).head).not.toMatch(/decide|read/)
+    })
+
+    // 2026-12-29: his press on any option reads the Request its question stands in, a letter's and a Board choice's too, when he had the card before him.
+    it.each<[string, Raw, 'letter' | 'choice']>([['a letter', LETTER, 'letter'], ['a Board choice', BOARD, 'choice']])('his press on the card on %s reads the answer beside it in its Request, and none of another', async (_kind, mark, kind) => {
+      const O = 'tm-0000000000a7', on = (drewTo = now()) => ({ ...PRESSED, drewTo })
+      const says = async () => { const t = await thread(), s = (status5Of(t as never, Date.now()).messages as Raw); return { beside: s[rp(1)], other: s['rp-0000000000a7'], decide: (await waits()).decide } }
+      await opens(mark, false); await endsItem(kind, on())
+      expect(await says()).toEqual({ beside: 'acknowledged', other: undefined, decide: 0 })
+      await opens(mark, false)
+      const later = { id: O, at: ago(10), text: 'Is the soil deep enough?', via: 'follow-up', req: 7, round: 'G', replies: [{ id: 'rp-0000000000a7', name: 'A1', at: ago(9), filedAt: ago(9), kind: 'answer', from: 'answer', text: 'It is two feet deep.' }] }
+      await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, messages: [...t.messages, later] })) } as never, out: null }))
+      await endsItem(kind, on())
+      expect(await says()).toEqual({ beside: 'acknowledged', other: 'read', decide: 0 })
+      // One that came after his card was drawn stays his to read.
+      await opens(mark, false); await endsItem(kind, on(ago(100_000)))
+      expect(await says()).toEqual({ beside: 'read', other: undefined, decide: 0 })
+    })
+
+    // The words of a letter are filed by its own delivery there, so its end says how far the card went as a press does.
+    it('his words in a letter\'s field on a card that goes on working read the answer beside it too', async () => {
+      for (const drewTo of [now(), undefined]) {
+        await opens(LETTER, false)
+        await writeThreadsFor(N, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => ({ ...t, state: 'working' })) } as never, out: null }))
+        const end = letterOutcome({ thread: [{ from: 'human', text: 'The oak, if it lasts', at: Date.now(), ...(drewTo ? { drewTo } : {}) }], replied: true } as never, 'withdrawn')!
+        expect(end).toMatchObject({ kind: 'his', words: 'You wrote back: \u201cThe oak, if it lasts\u201d' })
+        await endsItem('letter', end as never)
+        expect((status5Of(await thread() as never, Date.now()).messages as Raw)[rp(1)], String(!!drewTo)).toBe(drewTo ? 'acknowledged' : 'read')
+      }
+    })
+
+    it.each<[string, Raw, 'letter' | 'choice']>([['a letter', LETTER, 'letter'], ['a Board choice', BOARD, 'choice']])('his words in the field of %s on the card read the answer beside it, and in the inbox do not', async (_kind, mark, kind) => {
+      for (const drewTo of kind === 'letter' ? [now(), undefined] : [now()]) {
+        await opens(mark, false)
+        const sent = now(), words = { text: 'The oak, if it lasts', at: sent, ...(drewTo ? { drewTo } : {}), ...(kind === 'letter' ? { letter: 'lt-0a1d', about: Q } : { key: 'choice:b1/ch-0a1d' }) }
+        await writeThreadsFor(N, (cur) => ({ file: settleHeldInWords(cur, ID, kind, { kind: 'his', words: 'You wrote back: The oak, if it lasts' }, words as never, sent)!.file, out: null }))
+        const t = await thread()
+        expect([(status5Of(t as never, Date.now()).messages as Raw)[rp(1)], (await waits()).decide, t.messages.at(-1).text], String(!!drewTo)).toEqual([drewTo ? 'acknowledged' : 'read', 0, 'The oak, if it lasts'])
+      }
     })
 
     it.each<[string, Raw, 'letter' | 'choice', Raw]>([

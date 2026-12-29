@@ -38,7 +38,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads, threadTaskIds, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { cardSays, closedAsBefore, putUnread } from '../helpers/unread-on-held-card.js'
+import { besideSays, cardSays, closedAsBefore, putBeside, putUnread } from '../helpers/unread-on-held-card.js'
 import { getLetter } from '../../src/core/human-inbox/store.js'
 import { lettersAsThreadsNow, syncAllLetterThreads, syncLetterThread } from '../../src/core/human-inbox/letter-threads.js'
 import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
@@ -69,6 +69,12 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
     method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
+}
+/** How far the card he has before him goes, as the server says on it. */
+async function drawnTo(task: string, id: string): Promise<string> {
+  const to = (await api<{ threads: Array<{ id: string; drawn_to?: string }> }>('GET', `/tasks/${task}/threads`)).json.threads.find((t) => t.id === id)?.drawn_to
+  expect(to).toMatch(/^\d{4}-/)
+  return to!
 }
 
 async function flag(on: boolean): Promise<void> {
@@ -175,7 +181,7 @@ describe('decision letters wait on the thread', () => {
     const listed = (await api<{ threads: OrgThread[] }>('GET', `/tasks/${trees.taskId}/threads`)).json.threads.find((t) => t.id === letterThreadId(fresh))
     expect(listed).toMatchObject({
       state: 'needs', ask: 'Prune in winter or in summer?',
-      latest: 'Waits for your pick: Winter / Summer', description: expect.stringContaining('Prune in winter or in summer?'),
+      latest: 'Waits for your pick: Winter / Summer', description: expect.not.stringContaining('Prune in winter or in summer?'), // its title says it
       opener: { from: 'letter', ref: fresh },
       letter: { id: fresh, task: trees.taskId, options: [{ id: 'one', label: 'Winter' }, { id: 'two', label: 'Summer' }] },
     })
@@ -203,6 +209,16 @@ describe('decision letters wait on the thread', () => {
     // A sync handed the letter as it was before the answer reads it again: nothing opens.
     expect(await syncLetterThread(stale!)).toBeNull()
     expect(await threadOf(fresh)).toMatchObject({ closed: { how: 'acked' }, letter: { done: true } })
+  })
+
+  // 2026-12-29: a press on any option of a card reads the Request it stands in; one in the inbox reads nothing on the card.
+  it.each([[true, 'on its card', 'acknowledged'], [undefined, 'in the inbox', 'read']] as const)('his press %s (%s) leaves the update beside the letter %s, and another Request as it was', async (onIt, where, says) => {
+    const letter = await decide(trees, `Stake the row, asked ${where}?`, ['Stake', 'Leave it']), id = letterThreadId(letter)
+    await vi.waitFor(async () => expect(await threadsOfLetter(letter)).toHaveLength(1), { timeout: 10_000, interval: 200 })
+    await putUnread(trees.taskId, id); await putBeside(trees.taskId, id)
+    expect(await besideSays(trees.taskId, id)).toEqual({ beside: 'read', other: 'read', decide: 1 })
+    expect((await api('POST', `/human-inbox/${letter}/answer`, { actionId: 'one', ...(onIt ? { threadDrewTo: await drawnTo(trees.taskId, id) } : {}) })).status).toBeLessThan(300)
+    await vi.waitFor(async () => expect(await besideSays(trees.taskId, id)).toEqual({ beside: says, other: 'read', decide: 0 }), { timeout: 20_000, interval: 200 })
   })
 
   it('he presses in the letter with an answer on its card unread: the card stays Needs you for that answer', async () => {

@@ -18,7 +18,7 @@
  *                                                delete?, override_user? }
  *                                                → { project | null, delivery? (a human's new status) }
  *   PUT    /tasks/:id/board/checks/:check    { read, hash? }         → { check | null, hash }
- *   PUT    /tasks/:id/board/choices/:choice  { option?, text?, override_user? } → { choice | null, delivery }
+ *   PUT    /tasks/:id/board/choices/:choice  { option?, text?, override_user?, threadDrewTo? } → { choice | null, delivery }
  *   PUT    /tasks/:id/board/reminders/:target { at | null, note?, override_user? } → { reminder | null }
  *   PUT    /tasks/:id/board/seen/:section    { hash }                → { seen | null }
  *   DELETE /tasks/:id/board                  → 204 (the file is kept in boards/.deleted/, newest 5 per task)
@@ -60,6 +60,7 @@ import { log } from '../../logging/index.js'
 import { refNamesId } from '../../lib/id-ref.js'
 import type { Task } from '../../core/types.js'
 import { storedUserState } from '../../core/user-status.js'
+import { drewToOf } from '../../core/org/box-ref.js'
 import {
   BoardError,
   applyBoardEdits,
@@ -523,7 +524,7 @@ boardV1Router.put('/tasks/:id/board/choices/:choice', route(async (req, res) => 
   // Pictures with the answer (`imageRefs` or inline `images`): kept on the choice, named in every delivery of it.
   const images = await saveAnswerPictures(b)
   const { choice, delivery } = await answerBoardChoice(task.id, choiceId,
-    { option: option as string | undefined, text: text as string | undefined, ...(images.length ? { images } : {}) }, caller, { overrideUser, ...(caller.kind === 'human' && pressedAt(b.pressed_ago) ? { pressedAt: pressedAt(b.pressed_ago) } : {}) })
+    { option: option as string | undefined, text: text as string | undefined, ...(images.length ? { images } : {}) }, caller, { overrideUser, ...(caller.kind === 'human' && pressedAt(b.pressed_ago) ? { pressedAt: pressedAt(b.pressed_ago) } : {}), ...drewToOf(b.threadDrewTo) })
   log.web.info('board choice answered', {
     taskId: task.id, choice: choiceId, option: choice?.option ?? '', textChars: choice?.text?.length ?? 0,
     by: writer(caller), delivery: delivery.state, ...(overrideUser ? { overrideUser: true } : {}),

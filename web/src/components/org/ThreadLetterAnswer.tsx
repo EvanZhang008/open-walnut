@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
-import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import { AnswerCard, AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecidedPick } from './card-field-slot';
@@ -76,21 +76,21 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: letter.task, title: t.title, kind: 'needs', source: 'letter', ask, itemId: letter.id };
   return (
     <div className="org-thread-letter" data-testid="org-thread-letter" data-letter-id={letter.id}>
-      <AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
+      <AnswerCard.Provider value={t}><AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}
         summary={ask}
         // Back after a refused answer while it was out of his sight: the reason the card kept.
         failure={failure ?? (leave?.failure?.how === 'answer' ? { message: leave.failure.why } : undefined)}
-        onAnswer={(_task, said) => {
-          const gone = leave?.answer(said);
+        onAnswer={(_task, said, drewTo) => {
+          const gone = leave?.answer(said, drewTo);
           setSent(true);
           setFailure(undefined);
           return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
-      </DecidedPick.Provider></AnswerHoldHeight.Provider>
+      </DecidedPick.Provider></AnswerHoldHeight.Provider></AnswerCard.Provider>
     </div>
   );
 }

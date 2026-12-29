@@ -118,7 +118,12 @@ test('the letter waits on the lead\'s Threads with its buttons; a click answers 
   await shot(page, '1-card')
 
   // 2. He picks one.
+  const served = ((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads: Array<{ id: string; drawn_to?: string }> }).threads.find((t) => t.id === ids.thread)?.drawn_to
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/human-inbox/${ids.letter}/answer`))
   await answer.locator('[data-testid="org-answer-option"][data-value="closed"]').click()
+  // His press says how far the card before him went, so it reads the rest of its Request there.
+  expect((await sent).postDataJSON()).toMatchObject({ actionId: 'closed', threadDrewTo: served })
+  expect(served).toBeTruthy()
   await expect(card(page)).toHaveCount(0, { timeout: 20_000 })
   await expect.poll(async () => ((await (await request.get(`/api/v1/human-inbox/${ids.letter}`)).json()) as { letter?: { answered?: { actionId: string } } }).letter?.answered?.actionId ?? '', { timeout: 15_000 }).toBe('closed')
   await shot(page, '2-answered')

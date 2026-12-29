@@ -570,6 +570,23 @@ describe('human inbox store — words written back reach the status readers', ()
   });
 });
 
+// 2026-12-29: the letter read back had lost it, so a press on the card read nothing of its Request there.
+describe('where on its card he answered survives the read back', () => {
+  const ask = () => sendLetter(letterInput({ type: 'action_required', actions: [{ id: 'a', label: 'Go' }] })), DREW = '2026-12-29T08:01:00.000Z';
+
+  it('a press', async () => {
+    const { id } = await ask();
+    await answerLetter(id, { actionId: 'a', drewTo: DREW });
+    expect((await getLetter(id))?.answered?.drewTo).toBe(DREW);
+  });
+
+  it('his words, with the box he typed them in', async () => {
+    const { id } = await ask(), box = { re: 'opener', at: '2026-12-29T08:00:00.000Z', replies: ['A1', 'A2'], drewTo: DREW };
+    await humanReply(id, { text: 'Wait a week', drewTo: DREW, box });
+    expect((await getLetter(id))?.thread.at(-1)).toMatchObject({ drewTo: DREW, box });
+  });
+});
+
 describe('his press on a letter that was settled', () => {
   const ask = () => sendLetter(letterInput({ type: 'action_required', actions: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }] }));
 

@@ -36,6 +36,7 @@ import { keepsItem } from '../org/kept-served.js';
 import { isBareYes, wordsAnswer } from '../human-inbox/answer-approval.js';
 import type { ThreadChoice } from '../org/choice-thread-model.js';
 import type { InSession } from '../org/letter-follow-up.js';
+import type { BoxRef } from '../org/box-ref.js';
 
 export interface ChoiceFollowUp { board: string; choiceId: string; threadId: string; option?: string }
 
@@ -65,6 +66,8 @@ export async function answerChoiceOnThread(input: {
   images?: string[];
   confirmOnly?: boolean;
   inSession?: InSession;
+  /** The box of the thread's card he typed them in. */
+  box?: BoxRef;
   relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }): Promise<ChoiceFollowUp | null> {
   const replyEnds = answerBeforeAskNow();
@@ -102,7 +105,7 @@ export async function answerChoiceOnThread(input: {
       if (s?.file && replyEnds && !('option' in pick)) await s.file(waits);
       const { answerBoardChoice } = await import('./board-choice-answer.js');
       await answerBoardChoice(t.choice.board, t.choice.id, { ...pick, ...(images ? { images } : {}) }, { kind: 'human' },
-        s ? { inSession: true } : { ...('option' in pick ? { said: input.text } : {}), ...(input.relayed ? { relayed: input.relayed } : {}) });
+        s ? { inSession: true } : { ...('option' in pick ? { said: input.text } : {}), ...(input.relayed ? { relayed: input.relayed } : {}), ...(input.box ? { box: input.box } : {}) });
     }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {

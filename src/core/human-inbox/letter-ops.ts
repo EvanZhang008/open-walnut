@@ -23,6 +23,7 @@ import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import { pressedOnLetter } from '../org/thread-pressed.js';
 import { pressedButtonLine } from '../pressed-button.js';
 import { admitSnoozedLetter } from './snooze-letter.js';
+import type { BoxRef } from '../org/box-ref.js';
 import {
   duplicateLetterMessage, findDuplicateLetter, findOpenAsks, openAskHint, resendReasonOf, senderKey, type OpenAskHint,
 } from './duplicate-letter.js';
@@ -785,7 +786,7 @@ export async function answeredByCaller(sid: string | undefined): Promise<LetterA
 export async function answerLetterAndDeliver(
   id: string,
   input: {
-    actionId: string; freeText?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number;
+    actionId: string; freeText?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number; drewTo?: string;
     /** A replica already handed the answer to the session (offline-merge/apply-inbox-reply.ts): record this outcome, deliver nothing. */
     delivered?: LetterDelivery;
   },
@@ -851,7 +852,7 @@ export async function withdrawLetterAndAnnounce(
 export async function humanReplyAndDeliver(
   id: string,
   input: {
-    text: string; clientId?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number; whileWaiting?: boolean; repeatOnly?: boolean;
+    text: string; clientId?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number; whileWaiting?: boolean; repeatOnly?: boolean; box?: BoxRef; drewTo?: string;
     /** A replica already handed the reply to the session (offline-merge/apply-inbox-reply.ts): record this outcome, deliver nothing. */
     delivered?: LetterDelivery;
     /** The companion relayed his words: the reply goes as that relay's row (sessions/relayed-row.ts). */

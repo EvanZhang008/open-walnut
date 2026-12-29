@@ -18,6 +18,18 @@ export function putUnread(node: string, id: string): Promise<unknown> {
   }] }))
 }
 
+const BESIDE = 'rp-0000000000a2';
+/** An update he has not read in the very Request of the card's item, under its first post. */
+export function putBeside(node: string, id: string): Promise<unknown> {
+  const at = new Date(Date.now() - 50_000).toISOString()
+  return change(node, id, (t) => ({ ...t, opener: { ...t.opener, replies: [...(t.opener.replies ?? []), { name: 'A9', id: BESIDE, at, filedAt: at, kind: 'update', text: 'The stakes are cut.', from: 'answer', placed: true }] } }))
+}
+/** What that update says, and the answer of the other Request (putUnread). */
+export async function besideSays(node: string, id: string): Promise<{ beside: string; other: string; decide: number }> {
+  const t = (await readThreads(node)).threads.find((x) => x.id === id)! as Raw, s = status5Of(t as never, Date.now()).messages as Raw
+  return { beside: s[BESIDE], other: s[ANSWER], decide: waitingOnCard(t as never).length }
+}
+
 /** The close every such card got until 2026-12-28, whatever was unread on it. */
 export const closedAsBefore = (node: string, id: string): Promise<unknown> =>
   change(node, id, (t) => ({ ...t, closed: { how: 'acked', at: t.replyAt, by: 'human', why: t.reply, reacted: true, told: true } }))

@@ -13,6 +13,8 @@
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { hasOtherChoices } from './held-over.js';
 import { holdsHeld, settleHeldThread, type HeldKind, type HeldOutcome } from './held-thread-model.js';
+import type { BoxRef } from './box-ref.js';
+import { itemBox } from './thread-picked.js';
 import { fileMessage, newThreadId, type OrgThread, type ThreadsFile } from './threads-model.js';
 
 /** His words as the item's own record holds them. */
@@ -26,6 +28,10 @@ export interface HisHeldWords {
   /** The letter they answer, and its subject. */
   letter?: string;
   about?: string;
+  /** The box of the card he typed them in: they reply to that whole Request (request-replied.ts). None from the inbox or the Board. */
+  box?: BoxRef;
+  /** Typed in the field of the item's own question on the card, which went that far: that question's box is theirs (thread-picked.ts itemBox). */
+  drewTo?: string;
 }
 
 /**
@@ -38,10 +44,11 @@ export function settleHeldInWords(file: ThreadsFile, threadId: string, kind: Hel
   const cur = file.threads.find((t) => t.id === threadId);
   const files = !!words && outcome.kind === 'his' && answerBeforeAskNow() && !!cur && (fresh || (holdsHeld(cur, kind) && !hasOtherChoices(cur, kind)));
   if (!files) return settleHeldThread(file, threadId, kind, outcome, at);
-  const { text, images, at: sent, key, letter, about } = words;
+  const { text, images, at: sent, key, letter, about } = words, box: BoxRef | undefined = words.box ?? (words.drewTo ? itemBox(cur, kind) : undefined), drewTo = words.box?.drewTo ?? words.drewTo;
   const filed = fileMessage(file, {
     text, ...(images?.length ? { images } : {}), via: kind === 'letter' ? 'letter' : 'follow-up', threadId, at: sent,
-    ...(key ? { key } : {}), ...(letter ? { letter } : {}), ...(about ? { about } : {}), newThreadId: newThreadId(),
+    ...(key ? { key } : {}), ...(letter ? { letter } : {}), ...(about ? { about } : {}), newThreadId: newThreadId(), ...(drewTo ? { drewTo } : {}),
+    ...(box ? { re: box.re, ...(box.replies?.length ? { reReplies: box.replies } : {}), ...(box.reply ? { reReply: { id: box.reply, ...(box.at ? { at: box.at } : {}) } } : {}) } : {}),
   });
   return settleHeldThread(filed.file, threadId, kind, outcome, at) ?? (filed.duplicate ? null : { file: filed.file, thread: filed.thread });
 }

@@ -91,13 +91,13 @@ export function openChoiceThread(file: ThreadsFile, input: ChoiceThreadInput): {
 export type ChoiceOutcome = HeldOutcome;
 
 /** The Board's answer record, in the words its thread says it with. `asks`: what the Board asks there now (choiceAsks). Pure. */
-export function choiceOutcome(answer: { over?: true; option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: ReturnType<typeof choiceAsks>): ChoiceOutcome {
+export function choiceOutcome(answer: { over?: true; drewTo?: string; option: string; label?: string; text?: string; by?: string; by_name?: string; text_by?: string; text_by_name?: string }, asks?: ReturnType<typeof choiceAsks>): ChoiceOutcome {
   if (answer.over) return { kind: 'moot', words: answer.text ?? '', ...(answer.text?.trim() ? { why: clip(answer.text, 300) } : {}) };
   const said = [answer.option ? (answer.label || answer.option) : '', answer.text?.trim() ? `“${clip(answer.text, 300)}”` : ''].filter(Boolean).join(' ');
   const agent = answer.option ? answer.by : answer.text_by;
   const name = answer.option ? answer.by_name : answer.text_by_name;
   if (agent && agent !== 'human') return { kind: 'for_him', words: `Answered for you by ${name || 'another task'}: ${said || 'an answer'}`, ...asks };
-  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...asks };
+  return { kind: 'his', words: `You answered: ${said || 'an answer'}`, ...(answer.option ? { pick: { id: answer.option, label: answer.label || answer.option } } : {}), ...(answer.option && answer.drewTo ? { drewTo: answer.drewTo } : {}), ...asks };
 }
 
 /** The user's own words as the whole answer of a choice (no option picked), or undefined: his message on its thread (held-his-words.ts). Pure. */

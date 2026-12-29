@@ -11,6 +11,7 @@ import { buildChoicePrompt, deliverBoardText, type BoardDelivery } from './board
 import { boardWriterStamp, type BoardCaller } from './board-team.js'
 import { answerBeforeAskNow } from '../org/answer-before-ask-switch.js'
 import { briefOffNow } from '../org/brief-off.js'
+import type { BoxRef } from '../org/box-ref.js'
 
 /** How long an answer waits for its choice's thread to settle (brief_off). */
 export const CHOICE_THREAD_WAIT_MS = 2_000
@@ -27,17 +28,18 @@ export async function answerBoardChoice(
    * `inSession`: his words are in the session already as a message of their own: recorded, never over
    * an answer the Board has by then (whileOpen), and not delivered again. `relayed`: the companion
    * relayed his words; the prompt goes as that relay's row (sessions/relayed-row.ts). `said`: the words
-   * Walnut read the option from, when nobody clicked it; the prompt tells them as typed.
+   * Walnut read the option from, when nobody clicked it; the prompt tells them as typed. `box`: the box of
+   * the thread's card he typed them in.
    */
-  opts: { overrideUser?: boolean; inSession?: boolean; said?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs; /** When he made it, for one his page kept while Walnut was away. */ pressedAt?: string } = {},
+  opts: { overrideUser?: boolean; inSession?: boolean; said?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs; /** When he made it, for one his page kept while Walnut was away. */ pressedAt?: string; box?: BoxRef; /** Pressed on its thread's card. */ drewTo?: string } = {},
 ): Promise<{ choice: Awaited<ReturnType<typeof setBoardChoice>>['choice']; delivery: ChoiceDelivery }> {
   const result = await setBoardChoice(boardTaskId, choiceId, input, {
-    writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}), ...(opts.pressedAt ? { pressedAt: opts.pressedAt } : {}),
+    writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}), ...(opts.pressedAt ? { pressedAt: opts.pressedAt } : {}), ...(opts.drewTo ? { drewTo: opts.drewTo } : {}),
     ...(caller.kind === 'task' || (caller.kind === 'agent' && caller.untracked) ? { sessionId: caller.sessionId } : {}),
   })
   // His words alone, new: on the choice's thread before the prompt that says they are there.
   if (result.choice && result.changed && !opts.inSession && (input.text?.trim() || input.images?.length) && await wordsThread(boardTaskId, choiceId, result.choice)) {
-    await threadSettled(import('./choice-threads.js').then((m) => m.fileChoiceWords(boardTaskId, choiceId, result.choice!)))
+    await threadSettled(import('./choice-threads.js').then((m) => m.fileChoiceWords(boardTaskId, choiceId, result.choice!, opts)))
   }
   let delivery: ChoiceDelivery
   if (!result.choice) delivery = { state: 'skipped', reason: 'cleared' }

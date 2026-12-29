@@ -8,7 +8,7 @@
  */
 import { useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import { AnswerCard, AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { DecidedPick } from './card-field-slot';
@@ -34,7 +34,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: c.task ?? c.board, title: t.title, kind: 'needs', source: 'choice', ask };
   return (
     <div className="org-thread-choice" data-testid="org-thread-choice" data-choice-id={c.id} data-board={c.board}>
-      <AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
+      <AnswerCard.Provider value={t}><AnswerHoldHeight.Provider value={held || greyed || past}><DecidedPick.Provider value={decided}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}
@@ -42,14 +42,14 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
         // Back after a refused answer while it was out of his sight: the reason the card kept.
         failure={failure ?? (leave?.failure?.how === 'answer' ? { message: leave.failure.why } : undefined)}
         choice={{ owner: c.board, id: c.id, title: t.title, options: c.options, ...(c.recommended ? { recommended: c.recommended } : {}) }}
-        onAnswer={(_task, said) => {
-          const gone = leave?.answer(said);
+        onAnswer={(_task, said, drewTo) => {
+          const gone = leave?.answer(said, drewTo);
           setSent(true);
           setFailure(undefined);
           return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
-      </DecidedPick.Provider></AnswerHoldHeight.Provider>
+      </DecidedPick.Provider></AnswerHoldHeight.Provider></AnswerCard.Provider>
     </div>
   );
 }

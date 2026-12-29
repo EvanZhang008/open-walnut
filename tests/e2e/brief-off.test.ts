@@ -37,7 +37,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { cardSays, closedAsBefore, putUnread } from '../helpers/unread-on-held-card.js'
+import { besideSays, cardSays, closedAsBefore, putBeside, putUnread } from '../helpers/unread-on-held-card.js'
 import { syncAllChoiceThreads, syncBoardChoiceThreads } from '../../src/core/boards/choice-threads.js'
 import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
 import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
@@ -67,6 +67,12 @@ async function api<T = Record<string, any>>(method: string, p: string, body?: un
     method, headers: { 'content-type': 'application/json', ...headers }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
+}
+/** How far the card he has before him goes, as the server says on it. */
+async function drawnTo(task: string, id: string): Promise<string> {
+  const to = (await api<{ threads: Array<{ id: string; drawn_to?: string }> }>('GET', `/tasks/${task}/threads`)).json.threads.find((t) => t.id === id)?.drawn_to
+  expect(to).toMatch(/^\d{4}-/)
+  return to!
 }
 
 async function flag(on: boolean): Promise<void> {
@@ -202,6 +208,17 @@ describe('the Brief off', () => {
     const t = (await threadOn('water-how'))!
     expect(t.closed).toBeUndefined()
     expect(t.reply).toMatch(/^Answered for you by .*: Drip$/)
+  }, 60_000)
+
+  it.each([[true, 'his card', 'acknowledged'], [undefined, 'the Board', 'read']] as const)('his press (%s) on %s leaves the update beside the choice %s, and another Request as it was', async (onIt, where, says) => {
+    const key = onIt ? 'row-card' : 'row-board', id = choiceThreadId(leadId, key)
+    const row = `<walnut-choice id="${key}" title="Stake the row, asked on ${where}?" options="stake:Stake,leave:Leave it" task="${bedsId}"></walnut-choice>`
+    await setBoardHtml(leadId, choiceHtml(plantWhen(), waterHow(), row), { by: `task:${leadId}` })
+    await vi.waitFor(async () => expect((await threadOn(key))?.state).toBe('needs'), { timeout: 20_000 })
+    await putUnread(leadId, id); await putBeside(leadId, id)
+    expect(await besideSays(leadId, id)).toEqual({ beside: 'read', other: 'read', decide: 1 })
+    expect((await api('PUT', `/tasks/${leadId}/board/choices/${key}`, { option: 'stake', ...(onIt ? { threadDrewTo: await drawnTo(leadId, id) } : {}) })).status).toBe(200)
+    await vi.waitFor(async () => expect(await besideSays(leadId, id)).toEqual({ beside: says, other: 'read', decide: 0 }), { timeout: 20_000, interval: 200 })
   }, 60_000)
 
   it('he presses on the Board with an answer on the choice\'s card unread: the card stays Needs you for that answer', async () => {

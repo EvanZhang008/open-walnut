@@ -59,6 +59,12 @@ export function itemQuestion(t: OrgThread, kind: HeldKind): ThreadReply | undefi
     ?? (holdsHeld(t, kind) ? asks.filter((r) => askStands(r, t)).pop() : undefined);
 }
 
+/** The box of a card that the question of its letter or Board choice stands in, as his words typed in that question's own field name it. Pure. */
+export function itemBox(t: OrgThread, kind: HeldKind): { re: string; replies: string[] } | undefined {
+  const q = itemQuestion(t, kind), on = q && [t.opener, ...t.messages].find((h) => h?.replies?.includes(q));
+  return on ? { re: on === t.opener ? 'opener' : (on as ThreadMessage).id, replies: [q.name] } : undefined;
+}
+
 /** The live letter or Board choice of `t` that its question `r` asks, whatever state the thread stands in; undefined: `r` is a question of the thread's own. Pure. */
 export const itemAsked = (t: OrgThread, r: ThreadReply): HeldKind | undefined => (['letter', 'choice'] as const).find((kind) => liveHeld(t, kind) && itemQuestion(t, kind) === r);
 
