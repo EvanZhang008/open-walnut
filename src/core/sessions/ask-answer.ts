@@ -32,10 +32,11 @@ import { isLiveSessionStatus } from '../routines/session-target.js';
 import { briefTeam } from '../user-status.js';
 import { decisionSinceOf, settleCheck, usersWordsLine, verifyUsersWords, type UsersWordsCheck, type UserSaid } from './user-spoke.js';
 import { reportDecision } from '../ask-decision.js';
-import { answerHolds, answersOf, answersToDecision, askAnswerLine, askKey, keptAnswers, recordOfAsk, type AskAnswer, type SameAskFold } from '../same-ask.js';
+import { answersOf, answersToDecision, askAnswerLine, askKey, keptAnswers, recordOfAsk, type AskAnswer, type SameAskFold } from '../same-ask.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { holdKind, holdNeedsUsersWords, OWED_KIND_UNKNOWN } from './owed-kind.js';
+import { endHeld, heldAgain, heldItems, sameHeld, type HeldQuestion, type HoldChange } from './hold-items.js';
 
 export class AskAnswerError extends Error {
   constructor(readonly code: 'not_above' | 'no_open_ask' | 'user_words' | 'user_spoke_since' | 'bad_request' | 'human_approval' | 'not_confirmed', message: string, readonly status = 409) {
@@ -257,8 +258,8 @@ export async function prepareAskAnswer(
   // the user decides, or one written before kinds were kept that names none, needs his words since it
   // was put to him (2026-11-19, the Walnut VP).
   const hold = openOwed(target.result_report);
-  const heldKind = hold && answerHolds({ key: askKey(ask), ask, text: '', by: '', byTitle: '', at: new Date().toISOString() }, hold.ask)
-    && holdNeedsUsersWords(hold, askMe) ? holdKind(hold) : undefined;
+  const decision = decisionOfAsk(target, ask);
+  const heldKind = hold && heldItems(hold, questionOf({ ask, ...decision })).length && holdNeedsUsersWords(hold, askMe) ? holdKind(hold) : undefined;
   const reportNeeds = !!kind && needsUsersWords(kind, askMe);
   // His words count only after the later of the ask and the hold (a hold newer than the ask included).
   const askAt = caller && (reportNeeds || opts.withdraw) ? await askPutAt(target, where) : null;
@@ -288,7 +289,7 @@ export async function prepareAskAnswer(
     // Only the resolved caller task's own session is recorded; a person's answer has none.
     ...(caller && callerSessionId?.trim() ? { sessionId: callerSessionId.trim() } : {}),
     // The decision it answers, so the same decision asked again in other words stays answered.
-    ...decisionOfAsk(target, ask),
+    ...decision,
     ...(opts.withdraw ? { withdrawn: true as const } : {}),
   };
   const base = opts.withdraw
@@ -324,31 +325,32 @@ export async function prepareAskAnswer(
 const ANSWERED_NOTE = 'Answered in the user\'s place by ';
 const answeredNote = (answer: Pick<AskAnswer, 'byTitle' | 'text'>): string => `${ANSWERED_NOTE}${answer.byTitle}: ${answer.text}`.slice(0, 500);
 
+/** The question an answer was given to. */
+const questionOf = (answer: Pick<AskAnswer, 'ask' | 'askId'>): HeldQuestion => ({ ask: answer.ask, id: answer.askId });
+const byOf = (answer: Pick<AskAnswer, 'by'>): string => (answer.by === 'human' ? 'human' : `task:${answer.by}`);
+
 /**
- * The close hold (result_report.owed, owed-to-user.ts) an answer settles: the one whose ask it
- * answers, shown on the user's Needs you while the hold is open. Answered in his place by a task
- * above it (or by him), its items are no longer his, so every close (its own, its lead's, a batch)
- * goes through, and his Needs you ends (2026-11-19: a VP answered a task's held ask with answers_ask,
- * and the hold still refused every close for want of the user's own words). Pure.
+ * The close hold (result_report.owed, owed-to-user.ts) once `answer` is given: the item it answers is no longer his, by its
+ * decision id or word for word (hold-items.ts), and the hold ends with its last item, so every close (its own, its lead's, a
+ * batch) goes through (2026-11-19: a VP answered a task's held ask with answers_ask, and the hold still refused every close
+ * for want of the user's own words). Pure.
  */
-export function answeredHold(report: Task['result_report'], answer: AskAnswer): Pick<Task, 'result_report'> | Record<string, never> {
-  const owed = openOwed(report);
-  if (!report || !owed || !answerHolds(answer, owed.ask)) return {};
-  const note = answeredNote(answer);
-  return { result_report: { ...report, owed: { ...owed, settled: { at: answer.at, by: answer.by === 'human' ? 'human' : `task:${answer.by}`, how: 'taken', note } } } };
+export function answeredHold(report: Task['result_report'], answer: AskAnswer): HoldChange {
+  return endHeld(report, questionOf(answer), { at: answer.at, by: byOf(answer), note: answeredNote(answer) });
 }
 
 /**
- * The hold an answer of this answerer settled, open again once that answer is taken back
- * (ask-withdraw.ts): by who answered and the ask, not the time (the same ask answered again leaves
- * the hold settled by the first), or by the note this very answer left on it: before 2026-12-28 an answer
- * to close words settled one too, and that hold is his again as well. Pure.
+ * The item an answer of this answerer ended, his again once that answer is taken back (ask-withdraw.ts): by who answered and
+ * the question, not the time (the same ask answered again leaves the item ended by the first). A hold an older Walnut settled
+ * whole, so with no item's end on it, opens again by the note this very answer left on it, or by the question. Pure.
  */
-export function unansweredHold(report: Task['result_report'], answer: AskAnswer): Pick<Task, 'result_report'> | Record<string, never> {
-  const owed = report?.owed;
-  const by = answer.by === 'human' ? 'human' : `task:${answer.by}`;
-  if (!report || !owed?.settled || owed.settled.by !== by || owed.settled.how !== 'taken' || !owed.settled.note?.startsWith(ANSWERED_NOTE)) return {};
-  if (owed.settled.note !== answeredNote(answer) && askKey(answer.ask) !== askKey(owed.ask)) return {};
+export function unansweredHold(report: Task['result_report'], answer: AskAnswer): HoldChange {
+  const owed = report?.owed, by = byOf(answer), note = answeredNote(answer);
+  const its = (e: { by?: string; note?: string; ask: string; id?: string }): boolean =>
+    e.by === by && !!e.note?.startsWith(ANSWERED_NOTE) && (e.note === note || sameHeld({ ask: e.ask, id: e.id }, questionOf(answer)));
+  if (!report || !owed) return {};
+  if (owed.ended?.length) return heldAgain(report, (e) => its({ ...e, ask: e.item }));
+  if (owed.settled?.how !== 'taken' || !its({ ...owed.settled, ask: owed.ask })) return {};
   const { settled: _answered, ...open } = owed;
   return { result_report: { ...report, owed: open } };
 }

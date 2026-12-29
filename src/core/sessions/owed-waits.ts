@@ -18,6 +18,7 @@ import type { Task } from '../types.js';
 import type { OrgThread } from '../org/threads-model.js';
 import { asksDecision, keptDecisions } from '../org/undecided.js';
 import { waitingDecision } from '../org/kept-served.js';
+import { isDecisionId } from '../ask-decision.js';
 
 const ITEM_MAX = 300;
 
@@ -47,6 +48,8 @@ export function threadNamesTask(
 export function threadItemText(t: Pick<OrgThread, 'state' | 'ask' | 'reply' | 'title'>): string {
   return cut(waitingDecision(t)?.ask ?? `Answer the thread "${t.title}"`);
 }
+/** The id of that decision, for the item his answer on the card ends (hold-items.ts). */
+const itemDecision = (t: OrgThread): { decision?: string } => { const id = waitingDecision(t)?.id; return isDecisionId(id) ? { decision: id } : {}; };
 /** Why the question of a card is over once its task's close settled it. */
 const SETTLED_THERE = 'You settled it when the task it was asked for was closed.';
 
@@ -61,7 +64,8 @@ export async function leadChain(task: Pick<Task, 'id' | 'parent_task_id'>, read:
   return out;
 }
 
-export interface ThreadWait { node: string; id: string; text: string }
+/** `decision`: the id of the decision its card asks, where one is certain. */
+export interface ThreadWait { node: string; id: string; text: string; decision?: string }
 
 /**
  * The threads of every org node that wait on the user for this task, as he reads them: one that reads
@@ -94,7 +98,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       // already asks him, never hides one), and the nodes after it are read as ever.
       const view = await nodeThreadsView(node, { carry: false, reader: 'owed-waits' }).catch(() => null);
       const shown: ReadonlyArray<OrgThread & { askedIn?: unknown }> = view ? view.threads.filter((t) => ids.has(t.id)) : mine;
-      for (const t of shown) if (asksDecision(t) && !t.askedIn) out.push({ node, id: t.id, text: threadItemText(t) });
+      for (const t of shown) if (asksDecision(t) && !t.askedIn) out.push({ node, id: t.id, text: threadItemText(t), ...itemDecision(t) });
     }
   } catch { /* unread: nothing */ }
   return out;

@@ -55,6 +55,11 @@ afterwards whether a card was his to decide, or how it reads (removed 2026-12-27
   would be told, so the lines stay his Needs you. The closer is told to put a line that really is his
   before him through a door that names its kind. A note line beside an ask already in front of him is held as
   before. Test: `tests/e2e/owed-close-note-lines.test.ts`.
+- **Each thing a refused close left is asked once and ends on its own** (`src/core/sessions/hold-items.ts`): an item is
+  known by its decision id (`owed.ids`), else by the same words inside that task. It ends where its question is answered,
+  is said to be over with why, or gives its place to another question; the rest stay, each with its own box, and the hold
+  ends with the last. A question the report or a card asks is not shown by the hold as well. While the hold shows, where
+  the report's question waits is kept on `heldFold`. Test: `tests/e2e/hold-items.test.ts`.
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the
   same, answered in words (2026-12-26). What a button starts is said in the prompt, never scanned for.
 

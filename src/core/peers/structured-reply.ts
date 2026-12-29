@@ -139,8 +139,15 @@ export interface TaskOwed {
    */
   kind?: string;
   kind_why?: string;
+  /** The decision id of each item that is a question with one (its report's, a card's): by it the item is known again (sessions/hold-items.ts). */
+  ids?: Record<string, string>;
+  /** The items that are over while the others stay, and how each ended: no part of `items` any more. */
+  ended?: HeldItemEnd[];
   settled?: { at: string; by?: string; how: 'taken' | 'dropped'; note?: string };
 }
+
+/** One item of a hold that is over (sessions/hold-items.ts): when, by whom and why. */
+export interface HeldItemEnd { item: string; id?: string; at: string; by?: string; note?: string }
 
 /** A result's writer from what a route resolved: a task only when its caller resolved, never the person when a header came. Pure. */
 export function resultWriterOf(actorSid: string | undefined, callerTaskId: string | undefined, callerSessionId?: string): Pick<TaskResultReport, 'by' | 'sessionId' | 'host'> {

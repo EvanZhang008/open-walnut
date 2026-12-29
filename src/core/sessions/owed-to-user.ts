@@ -23,8 +23,8 @@
  *
  * The hold lives on `result_report.owed`: while open, user-status.ts reads the task as Needs you
  * and report-phase.ts keeps a later turn's report from moving it off NEED_ACTION. The not-done
- * settle (POST /tasks/:id/not-done), a person's close, a forced close and an answer to its ask
- * given in the user's place (answers_ask, ask-answer.ts answeredHold) end it.
+ * settle (POST /tasks/:id/not-done), a person's close and a forced close end it whole; each item
+ * that is a question ends where that question is answered, the hold with its last one (hold-items.ts).
  *
  * What counts (OwedSource), all read from records, never from sentences: an open Progress item with
  * the note's fixed "You:" marker, the ask its status makes of the user (its own report, a letter, a
@@ -41,15 +41,17 @@ import type { Task } from '../types.js';
 import { extractProgressLines } from '../task-progress.js';
 import { openOwed, type StructuredReply, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import type { UserStatus } from '../user-status.js';
-import { answeredAbove, answersOf } from '../same-ask.js';
+import { answeredAbove, answersOf, askedInWords } from '../same-ask.js';
 import { userSaidLine } from './user-spoke.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { admitHeldRequests, type HeldRequestRefusal } from './requests-held.js';
 import { STATUS_REPORT_CHANNEL } from '../../lib/internal-lines.js';
+import { cut, heldAskOf } from './hold-items.js';
 
 /** Every kind of thing a close owes the user. tests/e2e/owed-close.test.ts holds a close by each one. */
 export type OwedSource = 'progress' | 'ask' | 'letter' | 'choice' | 'thread' | 'held';
-export interface OwedItem { source: OwedSource; text: string }
+/** `id`: the decision it asks, where one is certain. */
+export interface OwedItem { source: OwedSource; text: string; id?: string }
 
 /**
  * How each kind of Needs you the one status gives (UserStatus.source) is owed at a close.
@@ -69,7 +71,6 @@ export const OWED_STATUS_SOURCES: Record<NonNullable<UserStatus['source']>, { ow
 const OPEN_PROGRESS = new Set(['TODO', 'WIP', 'WAIT', 'BLOCKED']);
 
 const REASON_MIN = 10;
-const ASK_MAX = 300;
 
 /** The marker the note's Progress contract gives an item only the user can do (session-hooks/builtins.ts). */
 const USER_ITEM_RE = /^\s*[*_]{0,2}you[*_]{0,2}\s*:/i;
@@ -112,16 +113,22 @@ export function statusAskItem(s: UserStatus | null | undefined): string | undefi
   return OWED_STATUS_SOURCES[s.source ?? 'session']?.owed === false ? undefined : s.ask;
 }
 
+/** The decision id of the question its stored status or its report asks in these words. */
+function askIdOf(task: Pick<Task, 'user_status' | 'status_report'>, ask: string): string | undefined {
+  const s = task.user_status, r = task.status_report;
+  return (s?.ask === ask ? s.decision?.id : undefined) ?? (r?.state === 'needs' && askedInWords(r.ask, ask) ? r.ask_id : undefined);
+}
+
 /** Everything the task still holds for the user. Each store that cannot be read adds nothing. */
 export async function owedToUser(task: Task): Promise<OwedItem[]> {
   const out: OwedItem[] = [];
   const seen = new Set<string>();
-  const add = (source: OwedSource, text: string | undefined) => {
+  const add = (source: OwedSource, text: string | undefined, id?: string) => {
     const t = (text ?? '').replace(/\s+/g, ' ').trim();
     const key = t.toLowerCase();
     if (!t || seen.has(key)) return;
     seen.add(key);
-    out.push({ source, text: t });
+    out.push({ source, text: t, ...(id ? { id } : {}) });
   };
   for (const t of userProgressItems(task.note)) add('progress', t);
   // Not the ask a hold of its own wrote (its status reads it back): the items it names come below.
@@ -129,7 +136,7 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
   // Nor the ask of a hold already settled (a status not yet rebuilt still shows it), nor an ask a
   // lead answered in his place (answers_ask): it is no longer his (2026-11-19).
   const ask = statusAskItem(task.user_status);
-  if (ask && !holdsOwnAsk(task, ask) && !answeredForUser(task)) add('ask', ask);
+  if (ask && !holdsOwnAsk(task, ask) && !answeredForUser(task)) add('ask', ask, askIdOf(task, ask));
   try {
     const { listLetters } = await import('../human-inbox/store.js');
     const { letters } = await listLetters({ archived: false });
@@ -144,12 +151,12 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
     const facts = await readStatusFacts([task], all.map((t) => t.id));
     for (const c of facts.choices?.get(task.id) ?? []) add('choice', `Answer the Board choice "${c.title}"`);
     const { threadWaitItems } = await import('./owed-waits.js');
-    for (const t of await threadWaitItems(task, all)) add('thread', t.text);
+    for (const t of await threadWaitItems(task, all)) add('thread', t.text, t.decision);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
   // close): what it named counts even after the line that named it changed, however an older Walnut
   // found it (`said`: from the task's own conclusion): it is on his Needs you, so only a settle ends it.
-  for (const t of held?.items ?? []) add('held', t);
+  for (const t of held?.items ?? []) add('held', t, held?.ids?.[t]);
   return out;
 }
 
@@ -245,12 +252,6 @@ function ownNotDone(r: TaskResultReport | undefined): string[] {
   return (r?.not_done ?? []).filter((t) => !owed.has(t));
 }
 
-/** Cut to `max` characters, never inside a surrogate pair. */
-function cut(t: string, max = ASK_MAX): string {
-  const chars = Array.from(t);
-  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : t;
-}
-
 /**
  * Keep it open: its result lists the items (Partial) and holds them on `owed`, which reads Needs you
  * until they are settled, and its phase goes to NEED_ACTION. The closer is recorded as told, so its
@@ -265,9 +266,8 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   // work. That thread asks him too until its node names this task (ask_owner) or the close is settled
   // (owed-waits.ts quietSettledThreads).
   // Only when nothing else is owed: another item of the user stays in the ask (2026-11-16 review).
-  const ask = cut(items.length === 1 && items[0].source !== 'progress' && items[0].source !== 'held'
-      ? items[0].text
-      : `Left for you when this task was closed: ${itemsText(items)}`);
+  const ask = heldAskOf(texts);
+  const ids = Object.fromEntries(items.flatMap((i) => (i.id ? [[i.text, i.id]] : [])));
   const at = new Date().toISOString();
   // Every hold carries its kind, so an answer in the user's place to one only he decides needs his words.
   const { keptHoldKind, newHoldKind } = await import('./owed-kind.js');
@@ -296,7 +296,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         via: 'complete', at, ...head,
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
-        owed: ownedBy(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf },
+        owed: ownedBy(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}), ...(open?.ended ? { ended: open.ended } : {}) },
           byLead && (!same || open!.toCloser === true), fromNote),
       },
     };

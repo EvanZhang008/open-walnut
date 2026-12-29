@@ -44,6 +44,7 @@ import type { StatusReport } from '../user-status.js';
 import { tellCardFollowers } from './card-answered.js';
 import { mayBeTold, quoted } from './card-end.js';
 import { moveOwed, oweAnswer } from './pick-follow.js';
+import { endHeld, heldAgain, type HoldChange } from './hold-items.js';
 
 type Given = AnswersMoved['given'][number];
 
@@ -56,6 +57,7 @@ let line: Promise<unknown> = Promise.resolve();
 /** His answers on the cards of `node` changed (threads-store.ts, after the write): carried to every other place that asks the same. Never throws. */
 export function answersMovedOn(node: string, moved: AnswersMoved): Promise<void> {
   const run = async (): Promise<void> => {
+    await heldMoved(moved).catch(failed('what a task left him at its close was not read', node));
     if (!eachMessageRead() || !(await asksOnceOn())) return;
     if (moved.back.length) await takeBack(node, moved.back);
     if (moved.given.length) await endTwins(node, moved.given);
@@ -63,6 +65,19 @@ export function answersMovedOn(node: string, moved: AnswersMoved): Promise<void>
   const mine = line.then(run).catch(failed('not carried', node));
   line = mine;
   return mine;
+}
+
+/** What a task left him at its refused close (hold-items.ts), by the decision id alone: an item ends with his answer to it on any card, and is his again once he takes that answer back. */
+async function heldMoved({ given, back }: AnswersMoved): Promise<void> {
+  const { taskStoreSnapshot, updateTaskRaw } = await import('../task-manager.js');
+  const change = (cur: Pick<Task, 'result_report'>): HoldChange => [
+    ...back.map((g) => (r: Task['result_report']) => heldAgain(r, (e) => e.by === 'human' && e.at === g.at)),
+    ...given.filter((a) => a.said.certain && a.said.decision).map((a) => (r: Task['result_report']) => endHeld(r, { id: a.said.decision }, { at: a.said.at, by: 'human', note: whyThere(a) })),
+  ].reduce<HoldChange>((h, step) => ({ ...h, ...step(h.result_report ?? cur.result_report) }), {});
+  for (const task of await taskStoreSnapshot()) {
+    if (over(task) || !task.result_report?.owed || !change(task).result_report) continue;
+    await updateTaskRaw(task.id, (cur) => { const next = change(cur); return next.result_report ? next : null; }, { emitEvent: true, source: 'status-report' });
+  }
 }
 
 async function endTwins(node: string, given: readonly Given[]): Promise<void> {

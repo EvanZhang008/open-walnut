@@ -54,6 +54,7 @@ import { saidUnder, sayOnPlace, saysElse } from './report-said.js';
 import { COMPLETE_CLOSE_WHY } from './thread-complete-close.js';
 import { notItsItem } from './held-over.js';
 import { askSinceOf } from '../sessions/user-spoke.js';
+import { endHeld, type HoldChange } from '../sessions/hold-items.js';
 import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
@@ -568,7 +569,10 @@ export async function askTakenBack(taskId: string, was: StatusReport, back: AskT
     const now = cur.status_report;
     // Another report, or this one asking or changed meanwhile: that one stands as it is.
     if (cur.phase === 'COMPLETE' || cur.status === 'done' || !now || now.at !== was.at || !askTakenOf(now) || asksOwnAsk(now) || (back && !stillTaken(now, back))) return null;
-    return { status_report: takenAskedBack(now, back, settled, new Date().toISOString()) };
+    const at = new Date().toISOString(), over = { at, by: 'human', note: ASK_OVER.card };
+    // What he settled there is off what the task left him at its refused close too (sessions/hold-items.ts).
+    const held = settled.reduce<HoldChange>((h, t) => ({ ...h, ...endHeld((h.result_report ?? cur.result_report), { ask: t.ask.ask, id: t.ask.ask_id }, over) }), {});
+    return { status_report: takenAskedBack(now, back, settled, at), ...held };
   }, { emitEvent: true, source: 'status-report' });
   return changed;
 }
