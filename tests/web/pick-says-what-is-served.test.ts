@@ -92,7 +92,7 @@ const PICK = 'The south bed'
 const SOIL = 'The soil was measured this morning: both beds take forty bulbs in four rows.'
 const BEDS = `${SOIL}\n\nThe south bed warms first and drains well.`
 const asks = { state: 'needs', needsAt: at(10), askId: 'ak-1', ask: 'Which bed takes the bulbs?', options: [{ id: 'a', label: PICK }, { id: 'b', label: 'The north bed' }] }
-const post = (text: string, replies?: object[]) => ({ by: 'task:bulbs', opener: { id: POST, text, at: at(60), from: 'node', by: 'task:bulbs', ...(replies ? { req: 1, round: 'A', replies: [{ name: 'A1', at: at(60), filedAt: at(60), kind: 'update', text, from: 'opener' }, ...replies] } : {}) } })
+const post = (text: string, replies?: object[]) => ({ by: 'task:bulbs', opener: { id: POST, text, at: at(60), from: 'node', by: 'task:bulbs', ...(replies ? { req: 1, round: 'A', replies: [{ name: 'A1', id: POST, at: at(60), filedAt: at(60), kind: 'update', text, from: 'opener' }, ...replies] } : {}) } })
 const ask = { name: 'A2', id: 'rp-0000000000bb', at: at(10), filedAt: at(10), kind: 'ask', text: BEDS, from: 'ask', ask: asks.ask, askId: asks.askId, options: asks.options.map((o) => o.label) }
 const HOSE = 'tm-000000000001'
 const hose = { id: HOSE, at: at(50), text: 'is the hose mended', via: 'chat', readsNothing: true, req: 2, replies: [{ name: 'A1', id: 'rp-0000000000cc', at: at(40), filedAt: at(40), kind: 'answer', from: 'answer', text: 'Mended, it holds the pressure.' }], answer: { text: 'Mended, it holds the pressure.', at: at(40), part: true } }
@@ -102,8 +102,8 @@ const said = { reply: BEDS, replyAt: at(10) }
 const CARDS: Array<[string, readonly string[], object]> = [
   ['the first update, said again by the decision', [], { ...post(SOIL), ...said, messages: [] }],
   ['the same, its replies numbered', [], { ...post(SOIL, [ask]), ...said, messages: [] }],
-  ['the same beside an answer he has not read', [HOSE], { ...post(SOIL), ...said, messages: [hose] }],
-  ['a first update that says something else', ['opener'], { ...post('A new hose came.'), ...said, messages: [] }],
+  ['the same beside an answer he has not read in another Request', [HOSE], { ...post(SOIL, [ask]), ...said, messages: [hose] }],
+  ['a first update of the same Request that says something else', [], { ...post('A new hose came.', [ask]), ...said, messages: [] }],
 ]
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null

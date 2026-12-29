@@ -338,8 +338,8 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
  * which as soon as it is sent. Counted as the whole box read, his next press found nothing left and greyed the card whole,
  * "Snoozed" at its head, with a message in it still unread (2026-12-25). Pure.
  */
-export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen' | 'followed'> | undefined): Press[] =>
-  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}) }; }) : [];
+export const greyedOn = (s: Pick<Stay, 'boxes' | 'said' | 'seen' | 'followed' | 'there'> | undefined): Press[] =>
+  s ? [...new Set([...[...s.boxes].filter((id) => !s.followed?.has(id)), ...(s.said ? [DECISION_BOX] : [])])].map((id) => { const at = s.seen?.get(id); return { id, ...(at ? { at } : {}), ...(s.there && id === DECISION_BOX ? { there: true as const } : {}) }; }) : [];
 
 /**
  * Something on the card `id` besides what he presses now (`pressing`) is still his to read or to decide. The one

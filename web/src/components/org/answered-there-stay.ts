@@ -52,7 +52,7 @@ export function stayThere(m: AckStays, cards: readonly AnsweredThere[], now: num
     const s = held.stays.get(row.id), pick = asked.acted?.pick?.label;
     if (beside) return besideThere(held, row, beside, asked, now);
     if (s && (s.whole || s.pending || s.undoOut || s.undoing || (answersDecision(s) && !placeOnly(s)))) return held;
-    const as = heldAsAsked(row), owed = elseWaits(held, row.id, acks(row.id), as, [{ id: DECISION_BOX }]);
+    const as = heldAsAsked(row), owed = elseWaits(held, row.id, acks(row.id), as, [{ id: DECISION_BOX, there: true }]);
     const next = stayChose(held, as, now, pick ? choseWord(pick) : REPLIED_WORD, owed), stay = next.stays.get(row.id)!;
     // His press is the one he made: the list's clock and its Clear all stay with that card (stay-label.tsx).
     const there = { ...next, ...(held.presses.size ? { presses: held.presses, deadline: held.deadline } : {}), stays: new Map(next.stays).set(row.id, { ...stay, there: true as const }) };

@@ -31,7 +31,7 @@ import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
-import { cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
+import { boxesReadWith, cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 import { heldAsAsked } from './kept-question';
 export { pressRecordOf };
 import { asideRefused, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
@@ -452,9 +452,10 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // So are words that only say the decision again (saidWithDecision): his answer reads them, so a box of theirs the card
     // draws is no one else's wait, and it greys with the decision (2026-12-25: it went on saying "Needs you" after his pick,
     // the card ungreyed, while the head and the server said it was handled).
-    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)];
+    // And so is every message that stood in the decision's Request (boxesReadWith); a letter's or Board choice's answer reads its own alone so far.
+    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)], withIt = new Set(followUp || how === 'answer' ? [] : boxesReadWith(row));
     const drawnNow = drawnAcks.current.get(threadId);
-    const readBy = (d: DrawnAck) => reads.some((a) => a.id === d.id && a.at === d.at);
+    const readBy = (d: DrawnAck) => withIt.has(d.id) || reads.some((a) => a.id === d.id && a.at === d.at);
     const acks = drawnNow?.filter((d) => !readBy(d));
     // His Follow up that names no box comes from a card with none that takes his words (closed, or drawn without boxes):
     // the server reads the whole card with it, so it greys whole. The field at the end of a card of boxes names the box it

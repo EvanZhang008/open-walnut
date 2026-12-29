@@ -30,10 +30,11 @@ const ASK = { askId: 'ak-1', ask: 'Now or wait?', options: [{ id: 'a', label: 'N
 const asked = (id: string, min: number, text: string, replies: object[], req: number) => ({ id, at: at(min), text, via: 'chat', readsNothing: true, req, replies })
 const reply = (n: number, min: number, kind: string, text: string, more = {}) => ({ name: `A${n}`, n, id: `rp-00000000000${n}`, at: at(min), filedAt: at(min), kind, from: kind === 'ask' ? 'ask' : 'summary', text, ...more })
 const decision = (n: number) => reply(n, 10, 'ask', 'Now or wait?', { ask: 'Now or wait?', askId: 'ak-1', options: ['Now', 'Later'] })
-/** The unread message beside the decision: a stored update of the node, the thread's summary said by no reply, an answer to another message of his; and none. */
+/** The unread message beside the decision: an update under the same message of his, which his pick reads (request-replied.ts); one under another message of his; the thread's summary said by no reply; and none. */
 const CARDS: Array<[string, 'read' | 'wip', object]> = [
-  ['an update stored under his message', 'read', { reply: 'The hose is mended.', replyAt: at(30), messages: [asked('tm-000000000001', 40, 'Dig?', [reply(1, 30, 'update', 'The hose is mended.'), decision(2)], 1)] }],
-  ['an update stored under his message, the summary since taken off', 'read', { messages: [asked('tm-000000000001', 40, 'Dig?', [reply(1, 30, 'update', 'The hose is mended.'), decision(2)], 1)] }],
+  ['an update stored under his message', 'wip', { reply: 'The hose is mended.', replyAt: at(30), messages: [asked('tm-000000000001', 40, 'Dig?', [reply(1, 30, 'update', 'The hose is mended.'), decision(2)], 1)] }],
+  ['an update stored under his message, the summary since taken off', 'wip', { messages: [asked('tm-000000000001', 40, 'Dig?', [reply(1, 30, 'update', 'The hose is mended.'), decision(2)], 1)] }],
+  ['an update stored under another message of his', 'read', { messages: [asked('tm-000000000002', 45, 'Is the hose mended?', [reply(1, 30, 'update', 'The hose is mended.')], 1), asked('tm-000000000001', 40, 'Dig?', [decision(2)], 2)] }],
   ['the thread\'s summary, said by no reply', 'read', { reply: 'The hose is mended.', replyAt: at(30), messages: [asked('tm-000000000001', 40, 'Dig?', [decision(1)], 1)] }],
   ['nothing else', 'wip', { messages: [asked('tm-000000000001', 40, 'Dig?', [decision(1)], 1)] }],
 ]
