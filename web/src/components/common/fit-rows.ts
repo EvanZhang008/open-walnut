@@ -5,7 +5,7 @@
  * last line in half there).
  */
 import { fitAfterCommit } from '@/components/common/textarea-fit';
-import { tryingSizes } from '@/utils/size-try';
+import { toAuto } from '@/utils/size-try';
 
 export const INPUT_LINE_PX = 20;
 
@@ -22,10 +22,9 @@ function rowsMax(el: HTMLTextAreaElement, maxRows: number): number {
 
 /** Fit the text area's height to its text, at most `maxRows` lines. */
 export function fitRows(el: HTMLTextAreaElement, maxRows: number): void {
-  tryingSizes([el], () => {
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, rowsMax(el, maxRows))}px`;
-  });
+  const read = toAuto(el), tall = Math.min(el.scrollHeight, rowsMax(el, maxRows));
+  read();
+  el.style.height = `${tall}px`;
 }
 
 /** The same, with every box asked in this commit (or these effects) at once: a page of thread cards

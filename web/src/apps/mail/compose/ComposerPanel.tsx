@@ -30,7 +30,7 @@ import {
   type RefObject,
 } from 'react';
 import { BoxMic, MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
-import { tryingSizes } from '@/utils/size-try';
+import { toAuto } from '@/utils/size-try';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { ContextMenu } from '@/components/common/ContextMenu';
@@ -494,10 +494,9 @@ function BodyArea({ boxRef: ref, value, autoFocus, onChange }: {
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    tryingSizes([node], () => {
-      node.style.height = 'auto';
-      node.style.height = `${node.scrollHeight}px`;
-    });
+    const read = toAuto(node), tall = node.scrollHeight;
+    read();
+    node.style.height = `${tall}px`;
   }, [value]);
   // The caret belongs in the body for a reply: the recipients and the subject are already right.
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);

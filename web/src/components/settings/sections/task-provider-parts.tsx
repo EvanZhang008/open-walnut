@@ -13,7 +13,7 @@ import { useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEv
 import { CloseGlyph } from '../settings-glyphs'
 import type { ProviderRules, RulesTest } from '@/api/private-tasks'
 import { frameLater } from '@/utils/frame-later'
-import { tryingSizes } from '@/utils/size-try'
+import { toAuto } from '@/utils/size-try'
 
 /** Lines as the stored list: trimmed, no empty lines, no repeats. */
 export function wordsFromText(text: string): string[] {
@@ -156,10 +156,11 @@ export function GrowingTextarea({ value, boxRef, ...rest }: TextareaHTMLAttribut
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const fit = () => tryingSizes([el], () => {
-      el.style.height = 'auto'
-      el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`
-    })
+    const fit = () => {
+      const read = toAuto(el), tall = el.scrollHeight + (el.offsetHeight - el.clientHeight)
+      read()
+      el.style.height = `${tall}px`
+    }
     fit()
     // A width change refits on the next frame: the box's own height inside its own delivery waits.
     const later = frameLater(fit)
