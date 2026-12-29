@@ -3,8 +3,8 @@
  * it): `WALNUT_HOME/org/card-seen.json`, compact JSON, `{ v: 2, since, marks: StoredMark[] }`, under the
  * file lock updateJsonFile takes (withFileLock), so a reload, another browser and a restart read
  * them. Its own file beside the threads, never in them: a mark changes nothing of the thread
- * (2026-12-14, the user: Acknowledge only marks a card seen; it never closes the thread nor changes
- * its state). Ids and times only, never words. `since`: when the store began (its first write, or the
+ * (Acknowledge records only that the card was seen; the thread stays open or closed as it was, in the
+ * same state). Ids and times only, never words. `since`: when the store began (its first write, or the
  * first read that found none); a card with no box to read drawn before it counts as seen "Earlier"
  * (card-seen.ts SeenFacts.earlier), so the upgrade that brings the store turns no old card white.
  *

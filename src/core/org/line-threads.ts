@@ -1,6 +1,6 @@
 /**
- * A task's lines read as threads in its own Threads (2026-11-19, the user: "let's make all a thread,
- * thread auto open for all task"). Each line of `user_status.lines` (task-lines.ts: what the task
+ * A task's lines read as threads in its own Threads (since 2026-11-19), for every task and with no
+ * step to open them. Each line of `user_status.lines` (task-lines.ts: what the task
  * asks of the user, does and waits on at once) is one thread there, opened by itself and gone when
  * the line is: projected on every read of the task's Threads, never stored, so nothing migrates and
  * an older client reads the same file it always did.

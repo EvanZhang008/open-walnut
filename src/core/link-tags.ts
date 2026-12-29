@@ -318,10 +318,10 @@ function clipLabel(text: string): string {
 
 /** URLs a task remembers having been tagged by Walnut (Task.auto_links), newest kept. */
 export const MAX_AUTO_LINKS = 200
-/** Link tags a task holds before Walnut stops adding more on its own: only the few that matter
- *  (the user, 2026-10-23: "only most important, max 3"; 2026-11-17: "It shoudl just 3 link, anuy
- *  link is fine"). Which three is the session's call each turn (its LINKS field, prompted to put a
- *  code review or ticket first and drop what no longer matters), not a rule here. */
+/** Link tags a task holds before Walnut stops adding more on its own: only the few that matter.
+ *  Any kind of link may fill a slot. Which three is the session's call each turn (its LINKS
+ *  field, prompted to put a code review or ticket first and drop what no longer matters), not a
+ *  rule here. */
 export const MAX_LINK_TAGS = 3
 
 /** The candidates worth adding to a task: a URL the task already holds under any key, or one
@@ -393,8 +393,8 @@ export function genericLinkTags(task: { tags?: readonly string[]; auto_links?: r
 }
 
 // ── Names: what a link pill reads ─────────────────────────────────────────────
-// A pill that reads only its kind ("plan", "plan", "plan") tells three links apart by nothing
-// (the user, 2026-10-25: "it need 1-3 word to describe, descriptive"). Every link tag reads a
+// A pill that reads only its kind ("plan", "plan", "plan") tells three links apart by nothing.
+// Every link tag reads a
 // name of one to three words that says which one it is: the name the session gave it in its
 // LINKS field (Task.link_names), else one made from the target (`FIX-PLAN-r5b.md` reads
 // "Fix plan r5b"), else the kind; a ticket or a pull request reads its id. The pill's icon says

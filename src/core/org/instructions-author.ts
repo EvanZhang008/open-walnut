@@ -1,7 +1,7 @@
 /**
  * Who wrote a node's instructions (Task.org_instructions `by`): the user, an agent's task, or an
- * agent Walnut could not place. 2026-10-27, the user: "all human action can be done by agent also",
- * so the CEO and any agent may write them too; the Org page and the prompt say who did, and when.
+ * agent Walnut could not place. Writing them is not reserved to the user: the CEO and any agent
+ * may write them too; the Org page and the prompt say who did, and when.
  * A row without `by` predates agents writing them: the user wrote it.
  *
  * Pure and shared: the web imports it through `@open-walnut/org-tree`.

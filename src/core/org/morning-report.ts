@@ -1,5 +1,5 @@
 /**
- * The report the user asks Main or a lead for ("give me a report tomorrow morning", 2026-10-31):
+ * The report the user asks Main or a lead for, to be given at a later time such as the next morning:
  * what needs him, with the one-tap way to answer each, what finished and what moved since a time,
  * and the node's own Brief. Built from Walnut's record (user_status, phases, the inbox), so it
  * needs no turn of the node's session and is never stale at the hour it goes out.

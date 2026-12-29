@@ -1,7 +1,7 @@
 /**
  * The one line a leader, a VP or Main gets when the user answered a thread of a task below it
- * (thread-reply.ts; 2026-11-20, the user: "also send a buffer message to the main agent ... so
- * that agent won't constantly bombarded with noisy"). It rides the leader's next message
+ * (thread-reply.ts), buffered so that a run of answers does not keep interrupting that agent.
+ * It rides the leader's next message
  * (status-riding.ts, never a wake), one item per leader however many he answered: the newest
  * ANSWERED_MAX each on a line, the older ones folded into "and N more".
  */

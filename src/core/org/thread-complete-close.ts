@@ -1,8 +1,8 @@
 /**
  * A completed task's answered threads close by themselves, into his Done (experiment
- * threads_complete_task_closes; 2026-12-10, the user, paraphrased: a card whose matter clearly
- * changed status and is no longer valid may be closed directly; and his older rule: an answer he
- * has not acknowledged must not vanish). A task that completed has its session stopped, so nobody
+ * threads_complete_task_closes): the task's new status has made such a card out of date, so it
+ * needs no click to close, but an answer still unacknowledged has to be kept, not lost.
+ * A task that completed has its session stopped, so nobody
  * is left to close its finished cards (thread-node-close.ts): they stood in the results group
  * waiting for his Acknowledge, many for days.
  *

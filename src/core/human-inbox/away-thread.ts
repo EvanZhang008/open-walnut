@@ -1,8 +1,8 @@
 /**
  * One thread per absence: the letters Main or a lead sends while the user is away from its chat.
  *
- * 2026-10-31, the user before going to sleep: important updates go to his inbox while he is not in
- * the chat, and use the inbox's thread rather than many letters. So, from an org node the user is
+ * Important updates must reach the inbox while the user is away from the chat, gathered in one
+ * thread so that an absence does not fill the inbox with letters. So, from an org node the user is
  * away from (org/user-away.ts):
  *  - its first letter of the absence is sent as usual and marked (`awayThread`);
  *  - a later update (info, review, completion) joins that letter's thread as a turn, never a new letter;

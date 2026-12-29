@@ -1,9 +1,8 @@
 /**
  * Which tasks keep Threads (threads-model.ts): the user's own requests to them, one thread per
  * subject. Main and every lead always do. Any other task keeps them once the user turned them on
- * in its ⋮ menu (Task.threads_on; 2026-11-18, the user, about a leader task whose asks piled up in
- * one chat: "we should be able to enable the thread for a leader, default off ... click the more
- * and select to open"). A router never does.
+ * in its ⋮ menu (Task.threads_on; off by default, there for a leader task whose asks pile up in
+ * one chat). A router never does.
  *
  * Every place that files, reads, reminds or answers a node's threads asks this one function, never
  * org_role itself (tests/core/org/keeps-threads-ratchet.test.ts fails on a new raw check).
@@ -14,8 +13,8 @@ import { switchesMoved } from '../switch-epoch.js';
 export type ThreadKeeper = { org_role?: string; threads_on?: boolean; threads_only?: boolean };
 
 /**
- * The experiment task_threads (2026-11-19, the user: "let's make all a thread, thread auto open for
- * all task"): every task keeps Threads unless the user turned them off for it (threads_on false).
+ * The experiment task_threads: every task keeps Threads unless the user turned them off for it
+ * (threads_on false).
  * Set by the status sync from the config on boot and on every config change (user-status-sync.ts).
  */
 let everyTask = false;
@@ -28,9 +27,9 @@ export function threadsForEveryTaskRead(): boolean { return everyTaskRead; }
 export function _resetThreadsForEveryTaskForTesting(): void { if (everyTask) switchesMoved(); everyTask = false; everyTaskRead = false; }
 
 /**
- * The experiment threads_modes (2026-11-30, the user: "thread only mode ... don't track the normal
- * chat any more, talk straight to the thread"): the + menu's Threads row sets Off, On or Threads
- * only (Task.threads_only). Set from the config with the switches above (sessions/prompt-inputs.ts,
+ * The experiment threads_modes: the + menu's Threads row sets Off, On or Threads only
+ * (Task.threads_only: the user writes in the task's threads, and its main chat is no longer
+ * followed). Set from the config with the switches above (sessions/prompt-inputs.ts,
  * user-status-sync.ts); off, a task set to Threads only reads as On everywhere, and a leader's
  * threads_on is never read. A leader turned off keeps its place in the Org's flows (its teams'
  * threads still pop up past it to Main and Needs you, thread-popup.ts): only its own threads stop.
@@ -40,9 +39,9 @@ export function setThreadsModes(on: boolean): void { if (on !== threadsModes) sw
 export function threadsModesOn(): boolean { return threadsModes; }
 
 /**
- * The experiment threads (experimental.ts; 2026-12-16, the user: "the thread thing should be disable
- * for public customer, I think it is not ready"): Threads as a whole. Off, nobody keeps them: a task
- * reads as one with no Threads, and Main and every lead as one whose Threads he turned off (the
+ * The experiment threads (experimental.ts): Threads as a whole, behind a switch because they are
+ * not ready for public users. Off, nobody keeps them: a task reads as one with no Threads, and
+ * Main and every lead as one whose Threads the user turned off (the
  * threads_modes path: its teams' threads go past it, its Brief and its away flow stay). Nothing on
  * disk is touched, so turning it on brings every thread back. Set from the config with the switches
  * above; before the first reading it is on, as every Walnut before the switch was.

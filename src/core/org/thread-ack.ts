@@ -1,8 +1,7 @@
 /**
- * His Acknowledge means he knows, not that it is over (experiment ack_means_known; 2026-11-20, the
- * user: "I acknowledge it, but that does not mean the thread is gone. A human acknowledge means I
- * now know the situation; the thread is truly closed only when the problem is really solved"; then
- * "if I ack and ai should determine if it should go to closed or wait or wip").
+ * His Acknowledge means he knows, not that it is over (experiment ack_means_known): the thread
+ * stays until its problem is solved, and the node determines whether it is closed, waiting or
+ * working.
  *
  * His Acknowledge on an open thread sends it at once to Acknowledged (thread-known.ts): pending,
  * everything on it known to him, `ackedAt` recorded. The node hears it once, riding its next

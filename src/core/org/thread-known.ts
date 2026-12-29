@@ -1,8 +1,8 @@
 /**
  * A thread he acknowledged while it was still open (experiment ack_means_known, thread-ack.ts).
  * His Acknowledge sends the card at once to Acknowledged, a place it only passes through: the
- * node's AI decides where it goes (2026-11-20, the user: "if I ack and ai should determine if it
- * should go to closed or wait or wip", then "put it in Acknowledged ... keep Acknowledged, simpler"):
+ * node's AI decides where it goes next (closed, waiting or working). Acknowledged is kept as the one
+ * place for it until then, which is simpler (2026-11-20):
  *
  *   Acknowledged   pending with `ackedAt` and no `ackPlaced`: Done at once where its result was in (resultOver).
  *   placed         the node's thread_update `place` (closed, waiting with what it waits on, or
@@ -63,8 +63,8 @@ export function inAcknowledged(t: AckShape): boolean {
 export const saidMoreSinceAck = (t: ViewThread): boolean => !!t.ackedAt && !!t.replyAt && summaryReachedAt(t) > t.ackedAt && !lineWordsSinceAck(t);
 
 /**
- * Its result is his and he owes nothing on it: over for him, Done at once (2026-12-23, the user: "if
- * already acked, why still show?"). The node said its result is in (answered) or he acknowledged that
+ * Its result is his and he owes nothing on it: over for him, Done at once (2026-12-23: a thread
+ * already acknowledged was still shown). The node said its result is in (answered) or he acknowledged that
  * result, and the node has not moved it since; it still can (`place`, or its next words). One that
  * still owes him an answer is not over (owesAnswer). Whether every word on it is read is the caller's to ask. Pure.
  */
@@ -123,16 +123,16 @@ export function knownStep(t: ViewThread & { state: string }, open: boolean, now:
 }
 
 /**
- * He acknowledged its result and nothing has reached him on it since (2026-11-23, the user, of
- * cards that came back "New since you acknowledged" after each Acknowledge, every turn's line
- * rewording a summary he had: "what I acknowledged all stays there"). True when:
+ * He acknowledged its result and nothing has reached him on it since, so it stays acknowledged
+ * (2026-11-23: cards came back "New since you acknowledged" after each Acknowledge, every turn's
+ * line rewording a summary he had). True when:
  *  - he acknowledged it standing answered or needs (`ackedResult`; an older ack with no record counts
  *    so) and wrote nothing since;
  *  - nothing but a status line wrote it answered since (the node's own thread_update, an answer
  *    given for him, Walnut's own show: news; a line's words: thread-view.ts lineWordsSinceAck).
  * Wherever it was placed since: the node placing it in Working or Waiting does not make its next
  * line news (2026-11-23, a card the node placed Waiting for a pipeline came back every turn with the
- * line rewording the result he had: "bro ... I already ack, but how it come back"). What finishes
+ * line rewording the result he had already acknowledged). What finishes
  * there and is news for him is the node's own thread_update; a done line closes it.
  * Pure.
  */

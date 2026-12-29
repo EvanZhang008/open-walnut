@@ -3,8 +3,8 @@
  * read by the node at his Acknowledge as Walnut's own reading (thread-ack.ts ackLine), by the
  * fallback that places it when the node has not decided in KNOWN_CLOSE_MS (thread-ack.ts
  * settleKnown), by the read (thread-ack.ts withAwaits: what it waits on) and by the follow pass
- * that settles one Walnut placed. 2026-11-20, the user: "if I ack and ai should determine if it
- * should go to closed or wait or wip", "If U know why not close".
+ * that settles one Walnut placed. An acknowledged thread belongs in closed, waiting or working,
+ * and one with nothing left to wait for or work on is closed.
  *
  *   working  a task the thread lists is still working on this thread's subject
  *   waiting  it waits on someone or something or a time: a task it lists on its subject is

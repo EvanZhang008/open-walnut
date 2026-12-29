@@ -1,6 +1,5 @@
 /**
- * The Org page's Watching (2026-11-02, the user, through his VP: "if it watching then concideras
- * pinnedl rename this to watching ... same wathcing as regular home pannel"). There is one list of
+ * The Org page's Watching (called Pinned until 2026-11-02). There is one list of
  * tasks the user keeps in view: the Watch of the home task panel (`Task.watched_at`). The Org page's
  * Watching tab of a node lists the watched tasks of that node's work, and its eye watches a task or
  * stops watching it, the same write as Home's.

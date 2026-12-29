@@ -1,7 +1,7 @@
 /**
  * Letters Walnut once wrote and writes no more. An open one asks about something Walnut no longer
- * raises with the user, so the sweep (sweep.ts) settles it with the line below (2026-11-02, the org
- * review: "the letters about a problem Walnut no longer raises must take care of themselves").
+ * raises with the user, so the sweep (sweep.ts) settles it with the line below, without the user
+ * having to close it (since 2026-11-02).
  *
  * When a kind stops being sent, move it here: its old subject shape and the line the user reads.
  */

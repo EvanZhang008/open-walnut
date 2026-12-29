@@ -1,6 +1,6 @@
 /**
- * What moved in a lead's teams, told before its next message. 2026-10-26, the user: the VP
- * "should know the status of the task", reliably; workers are told not to send their lead
+ * What moved in a lead's teams, told before its next message, so that a lead reliably has the
+ * current state of its teams' tasks. Workers are told not to send their lead
  * progress reports, so a lead that waits for one never hears. This note is built from
  * Walnut's own data only: each team task's status (src/core/user-status.ts) and its phase.
  *

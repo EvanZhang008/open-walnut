@@ -1,7 +1,7 @@
 /**
- * Walnut Health looks into its own errors (2026-11-17, the user: "some error, need to self
- * resolve, worst case with an agent auto investigate; if no risk just fix, if there is an
- * issue, then show as a potential error notification").
+ * Walnut Health looks into its own errors: they should clear without the person, if need be
+ * through an agent that investigates on its own. The agent applies a fix that carries no risk;
+ * anything else is shown to the person as a notification of a possible problem.
  *
  * The existing health monitor does the work; this file only feeds it. Every minute it counts,
  * per category of Walnut Health's errors (audience.ts), the open ones that keep happening (3

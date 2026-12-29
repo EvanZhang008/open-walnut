@@ -1,15 +1,14 @@
 /**
  * The org's own names, which the user sets on the Org page: what the org is called (the page's
  * title, default "Org") and the user's own role at the top of the org chart (default "Founder").
- * 2026-10-26, the user: "also the org name can be changed", and the chart shows the user above
- * the CEO with a person's icon.
+ * The org name can be changed as well, and the chart shows the user above the CEO with a
+ * person's icon.
  *
  * `enabled`: the switch that turns the whole org off (org-enabled.ts), on unless set to false.
- * There is no setting that refuses Main's or a VP's own commands (2026-11-04, the user: "remove this shodln;'t do this
- * at all"): a `block_own_commands` an older Walnut wrote is ignored, and dropped at the next write of these settings.
+ * There is no setting that refuses Main's or a VP's own commands (removed 2026-11-04):
+ * a `block_own_commands` an older Walnut wrote is ignored, and dropped at the next write of these settings.
  *
- * `directorsLayout` and `directorsShowProjects` (2026-11-20, the user: "in the setting make sure both the P1, and
- * current can be choose ... also another option to hide the project name"): how the Org page and the phone list
+ * `directorsLayout` and `directorsShowProjects`: how the Org page and the phone list
  * the Directors under the VPs, `fold` (one "N directors" fold under each VP) or `sections` (one DIRECTORS
  * section after the VPs), and whether the fold groups them under their project's name. `directorsEnabled`
  * is read-only: whether the Directors experiment (`org_leaders`) is on, for a client that cannot read

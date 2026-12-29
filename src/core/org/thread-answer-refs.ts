@@ -1,7 +1,6 @@
 /**
- * One stored copy of each reply in the Threads database (2026-11-21, the user: "如果说他是回复我了，
- * 那这段回复难道不能用到这个 thread 上面吗 ... To save token, be efficient"). Two messages he sent
- * before the node spoke share that one answer (thread-answers.ts), and the store kept it under each:
+ * One stored copy of each reply in the Threads database, to save tokens. Two messages the user sent
+ * before the node spoke share that one answer (thread-answers.ts), and until 2026-11-21 the store kept it under each:
  * 1.73 copies a reply on the Walnut VP, one reply 7 times. Now a message row whose answer is the same
  * as an earlier message's in its thread stores only `{ same: <that message's id> }`, and the load puts
  * the answer back, so every reader, the routes the web console and the phone read included, sees the

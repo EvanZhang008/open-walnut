@@ -40,8 +40,8 @@
  * unread (normalizeThread), so a file it wrote reads the same. Pure.
  *
  * A record is the exact way back for the minutes a slip is noticed in. An Acknowledge of any age goes
- * back by what it left on the replies themselves (unreadAgain; 2026-12-25, the user: "if I change it from
- * ack back"): each named reply loses his act, so its status is his to read again, and a card that had
+ * back by what it left on the replies themselves (unreadAgain), so an Acknowledge can always be
+ * reversed: each named reply loses his act, so its status is his to read again, and a card that had
  * ended opens. By name ("Mark unread" in a message's menu), or, for a press whose record is gone, every
  * reply that press read (its act has the press's time).
  */

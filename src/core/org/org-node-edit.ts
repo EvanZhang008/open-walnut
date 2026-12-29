@@ -1,8 +1,6 @@
 /**
- * Making and naming the org's nodes from the Org page (2026-10-26, the user: "in org chart should
- * be able to create VP or Project, project has a VP automatically, Create vp means a VP, don't
- * have a project that is fine, I usually will drag, in org chart during regular or creation, I
- * can define VP name, some Instruction").
+ * Making and naming the org's nodes from the Org page: a project (which gets its own VP) or a VP
+ * without a project, each with a name and instructions that can be set at creation or later.
  *
  *  - A new project is a project with its own VP: its lead, shaped as the one a project's first
  *    contact makes (org-store.ts ensureProjectLead).
@@ -12,8 +10,8 @@
  *  - A VP's name is `org_name` (shown as "<name> VP", and an agent may address it by it); the
  *    title stays its session's own, which its turn-end topic may grow. The CEO keeps its name.
  *  - Instructions are the CEO's or a VP's standing instructions (Task.org_instructions), written
- *    by the user or by any agent (2026-10-27, the user: "all human action can be done by agent
- *    also"); each write records who wrote it (`by`, `by_name`), which the Org page shows and the
+ *    by the user or by any agent (an agent can do every action a person can);
+ *    each write records who wrote it (`by`, `by_name`), which the Org page shows and the
  *    prompt names. Its session prompt carries them (session-context.ts orgInstructionsLine), so a new or
  *    resumed session reads them, and a running one is told an edit by the instruction notice.
  *    Once set, they are never removed, only cleared (`text: ''`): a session's stored prompt may

@@ -1,7 +1,7 @@
 /**
- * A node closes its own finished thread without his click (experiment threads_node_closes_finished;
- * 2026-12-10, the user, paraphrased: a card he did not reply to, whose matter clearly changed status
- * and is no longer valid, may be closed directly by the node). Before it, a node could close a
+ * A node closes its own finished thread without the user's click (experiment threads_node_closes_finished;
+ * since 2026-12-10: when the user has not replied to a card and its matter has moved on so that it no
+ * longer applies, the node may close it itself). Before it, a node could close a
  * thread only after he reacted (the rule of 2026-11-01: an answer he had
  * not acknowledged was removed from his list), so finished work stayed as cards asking for his
  * Acknowledge. Both hold together this way: nothing he has not read may VANISH (the card goes to his
@@ -18,8 +18,8 @@
  * without its reason (2026-12-26: a refusal that only taught an agent how to close cost it a call and protected nothing). Refused: a thread that waits on his
  * decision (needs or its options, as the read's Needs you group reads it), one that holds a question of
  * his without its answer (holding words only, or none) or with one he has not read, all by the read's own rule (thread-owed.ts). Any
- * node may close any thread this way, whoever holds it (2026-12-19, the user: "every task can change the
- * thread status"). Such a close claims no reaction of his: what he had not read is handled with it, by the node's
+ * node may close any thread this way, whoever holds it (since 2026-12-19).
+ * Such a close claims no reaction of his: what he had not read is handled with it, by the node's
  * word (2026-12-25, thread-close-handled.ts). An answer to something he asked that he has not read refuses the close
  * (2026-12-26): the words alone that asked a node to leave such a card did not hold.
  */

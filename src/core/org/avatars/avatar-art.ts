@@ -1,5 +1,5 @@
 /**
- * The Org page's avatars (2026-11-20, the user picked "6" of ten round-blob versions): one fat,
+ * The Org page's avatars (chosen 2026-11-20 from ten round-blob versions): one fat,
  * slightly tilted blob with a two-dot face, dressed with two small features of its character
  * (a crown and a cape, a sailor cap and an anchor, an antenna and robot ears ...). Drawn here as
  * SVG text, so the browser, the server's PNG route for the phone and the tests draw the same

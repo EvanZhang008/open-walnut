@@ -1,6 +1,6 @@
 /**
- * One reply of the node filed under two of his messages, read as one (2026-12-19, the user of a card
- * that drew its newest reply twice: "why it is 6 repliy?", "only one"). A reply that answered two of
+ * One reply of the node filed under two of his messages, read as one (2026-12-19: a card drew its
+ * newest reply twice, where it must show once). A reply that answered two of
  * his messages in one turn can be filed whole under one of them (the chat's read, thread-answers.ts)
  * and in part under the other (the line's part, reply-part-answers.ts), or as two parts of the same
  * turn's end (a window's joined words under one, the newest line's under the other: partByMessage).

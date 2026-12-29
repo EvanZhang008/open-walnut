@@ -1,7 +1,7 @@
 /**
- * The main agent's task never parks and never hands itself back (user,
- * 2026-10-25: "your main agent always stays active ... there is no reason to put
- * wait, because that makes you vanish from the task list").
+ * The main agent's task never parks and never hands itself back (decided
+ * 2026-10-25): a parked task drops off the user's task list, and Main must
+ * always stay visible there as active.
  *
  * Main is a standing conversation, not a job with a finish line: a subtask's
  * reply, a Walnut notice and the user's own message all wake it on their own.

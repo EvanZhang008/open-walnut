@@ -20,9 +20,9 @@ export function notOnHeldChat<T extends { id: string }>(threads: ReadonlyArray<{
   return held.size ? items.filter((l) => !held.has(l.id)) : [...items];
 }
 /**
- * How Walnut tells a session to join thread `id` into `into`: the call, as every merge is (2026-12-18, the
- * user: the hidden line only files while chatting, the rest are calls). Every hint and Stop check that
- * names a join says it through this (tests/core/org/explicit-open-no-merge-line-guard.test.ts).
+ * How Walnut tells a session to join thread `id` into `into`: the call, as every merge is (the hidden
+ * line only files a message while chatting; every other thread action is a call). Every hint and Stop
+ * check that names a join says it through this (tests/core/org/explicit-open-no-merge-line-guard.test.ts).
  */
 export const joinWords = (id: string, into = 'th-...', answered = false): string =>
   `thread_update {"id":"${id}","merge_into":"${into}"${answered ? LEFT_OPEN_ARG : ''}}`;

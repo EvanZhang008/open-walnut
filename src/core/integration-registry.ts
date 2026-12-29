@@ -225,8 +225,8 @@ class IntegrationRegistry {
    * The plugin the user set up to own this exact project name (a tracker's configured category,
    * a Jira project), or undefined. A claim that also takes a name nobody could have configured
    * claims every project (the personal list's catch-all) and is not a choice, so it never decides
-   * a new project: a new project is Local unless someone chose its service (2026-11-01, the user:
-   * "all project should be created local by default, unless user or ai explicitly choose").
+   * a new project: a new project is Local unless the user or an agent explicitly picked its
+   * service (decided 2026-11-01).
    */
   async getNamedClaimFor(project: string): Promise<RegisteredPlugin | undefined> {
     // The Inbox is local by definition: no service names it, not even one that claims every name.

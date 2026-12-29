@@ -1,6 +1,6 @@
 /**
- * Directors: the layer between a VP and the work (2026-11-20, the user: "leader default is
- * director ... we can also de-promote or promote any task to director"). A leader is an open task
+ * Directors: the layer between a VP and the work (since 2026-11-20). A leader is a Director by
+ * default, and any task can be promoted to Director or demoted from it. A leader is an open task
  * with an open worker; by default (no Task.director) it is a Director. The user, or an agent, may
  * say yes (a Director with no team yet) or no (a leader that is not one). The Org page, org_get and
  * the tree served to the clients all read this one rule.
@@ -34,7 +34,7 @@ export interface OrgDirector {
   title: string;
   /** How many open tasks report to it directly. */
   leads: number;
-  /** Always empty since 2026-11-24 (the user: only the first layer of leaders, not the second): only the
+  /** Always empty since 2026-11-24, when nested Directors stopped being listed: only the
    * first Director on a path is listed. Kept so a client that reads it still gets an array. */
   subs: OrgDirector[];
 }
@@ -42,8 +42,8 @@ export interface OrgDirector {
 /**
  * The Directors among `teams` (a project's teams, in the tree's order): the first Director on each
  * path down, one level only. A task that is no Director is transparent: the first Directors under it
- * are listed in its place. Everything under a Director is its own team, never listed (2026-11-24, the
- * user: only the first layer of leaders, not the second), and it is marked seen, so a team another
+ * are listed in its place. Everything under a Director is its own team, never listed (since
+ * 2026-11-24), and it is marked seen, so a team another
  * project also lists is not listed there. `seen` keeps one task from being listed twice across several
  * calls (a VP reading several projects).
  */

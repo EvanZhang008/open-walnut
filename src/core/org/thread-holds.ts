@@ -1,8 +1,8 @@
 /**
  * Which of a task's Action needed items one of its threads holds, so one decision is drawn once, as
- * that thread (2026-11-21, the user, on a chat whose top showed the same question twice). The rule
+ * that thread (2026-11-21: the top of a chat showed the same question twice). The rule
  * the web's top above a chat reads (@open-walnut/thread-groups). A task row draws its full card
- * whatever holds it (2026-11-23, the user, on a one-line row: "I want this style for all"). Every kind is named:
+ * whatever holds it, never a one-line row, so all rows share one style (2026-11-23). Every kind is named:
  * a new kind must say whether a thread can hold it (tests/web/top-thread.test.ts holds each).
  *   letter  a thread opened from a decision letter (opener letter, its id the ref) or holding it (letter)
  *   ask     the task's own ask on its thread (thread-report-ask.ts: heldAsk), or the decision id a

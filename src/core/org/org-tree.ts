@@ -140,14 +140,14 @@ export function isOrgNode(task: { org_role?: string }): boolean {
   return task.org_role === 'main' || task.org_role === 'lead' || task.org_role === 'router';
 }
 
-/** What the UI calls the main agent and a project's lead (2026-10-26, the user: "change main agent
- *  as CEO, and change name of Lead to VP"). The ids, the prompts and the code keep "Main" and
+/** What the UI calls the main agent and a project's lead: CEO and VP (since 2026-10-26).
+ *  The ids, the prompts and the code keep "Main" and
  *  "lead"; a VP's task is titled with it (vpTaskTitle). */
 export const CEO_LABEL = 'CEO';
 export const VP_LABEL = 'VP';
 
-/** The title Walnut gives the task of a VP it makes: "<project> VP" (2026-11-02, the user: "after
- *  we rename it from lead to vp, why the task name still walnut lead"). Older builds wrote
+/** The title Walnut gives the task of a VP it makes: "<project> VP", so that it matches the
+ *  label the UI shows. Until 2026-11-02 the task name still said "lead". Older builds wrote
  *  "<project> lead"; vp-title-migration.ts renames the open ones. */
 export function vpTaskTitle(project: string): string {
   return `${project.trim()} ${VP_LABEL}`;

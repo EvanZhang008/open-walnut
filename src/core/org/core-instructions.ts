@@ -1,9 +1,8 @@
 /**
  * Walnut's default core instructions for the CEO (Main) and a VP (a project lead): the one short
  * rule each reads at the top of its role, which the user sees and may rewrite on the Org page and
- * in the session menu (Task.org_instructions). 2026-10-27, the user: "can u make walnut able to
- * inject the core instruction for each agent? such as main, u don't do task yourself, u delegate
- * to other VP or task directly", after Main wrote a script and ran a device test itself.
+ * in the session menu (Task.org_instructions). It tells the role to delegate to a VP or a task
+ * instead of doing the work itself: on 2026-10-27 Main wrote a script and ran a device test itself.
  *
  * The prompt carries the user's own words when they set some, else this default
  * (sessions/session-context.ts orgInstructionsLine). Words saved equal to the default are no words
@@ -29,8 +28,8 @@ function orgHandOn(role: CoreInstructionRole): string {
 
 /**
  * The rule as the `hand-on` message hint says it at a session's start (core/hints/hint-registry.ts); after a compaction
- * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). It no longer comes back every few messages: 2026-12-22,
- * the user: "every turn reminds you, I think that is a waste". Short: it rides a message.
+ * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). Since 2026-12-22 it no longer comes back every few
+ * messages, because the repeats were wasteful. Short: it rides a message.
  */
 // The rule on what is told as fact is the charter's (core/tell-and-ask-rule.ts), said once.
 // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts).
@@ -38,10 +37,9 @@ export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_OR
   + DELEGATE_WORDS_HAND_ON;
 
 /**
- * The rule, the first line of both defaults (also said when the user's own words replace them). 2026-11-03, the
- * user: "U never never nver do it urslef unless it is under 3 command run ... this si the most improt rule, for a
- * VP or CEO". Nothing refuses a command (2026-11-04: "remove this shodln;'t do this at all"; 2026-12-22: "I do not
- * want to programmatically stop this"), and nothing counts them.
+ * The rule, the first line of both defaults (also said when the user's own words replace them). Since 2026-11-03 it is
+ * the top rule for Main and a VP: a lead does work itself only when it takes fewer than 3 commands. It is guidance
+ * only: nothing refuses a command (decided 2026-11-04, confirmed 2026-12-22), and nothing counts them.
  */
 export function orgSelfWorkRule(role: CoreInstructionRole): string {
   return `You orchestrate, your team does the work${role === 'main' ? ', an investigation, script, build, review or test included' : ''}: what lasts or writes code goes to a task (${orgHandOn(role)}), with what you saw so far in the hand-over. `
@@ -50,12 +48,13 @@ export function orgSelfWorkRule(role: CoreInstructionRole): string {
 }
 
 /**
- * Hand work by deliverable, never by component (2026-11-16, the user: a VP's most important job is to understand which
- * task a piece of work belongs to, and to create one when none owns it): a lead gave a new incident's fix to an open task that owned an
+ * Hand work by deliverable, never by component (2026-11-16). A VP's main job is to find the task that owns a piece of
+ * work, and to create one when there is no owner: a lead gave a new incident's fix to an open task that owned an
  * older code review in the same file, and another merged a website launch into a logo redesign's task. The steps (search several ways,
  * read the candidates' deliverable, first request and latest report, decide by meaning) are the task routing contract's, which every
- * session reads; this line makes them the dispatcher's main job. No check matches numbers or formats in a message (2026-11-17, the user:
- * "not generic"); the tools put each candidate's deliverable in front of the sender instead (task-deliverable.ts).
+ * session reads; this line makes them the dispatcher's main job. No check matches numbers or formats in a message
+ * (2026-11-17), since that would only fit particular cases; the tools put each candidate's deliverable in front of the
+ * sender instead (task-deliverable.ts).
  */
 export const DELIVERABLE_CHECK_RULE =
   'Finding the owner is your main job: for every hand-off follow the task routing '

@@ -7,9 +7,9 @@
  *
  * The words are each task's status (src/core/user-status.ts): what it asks the user, else where
  * it stands now, else what it waits on, and when its session wrote them. So the card follows the
- * team's real state by itself and no one has to write a summary for it. 2026-10-26, the user:
- * "the VP should know the status of the task"; a VP card read "1 waiting" while its team's task
- * had passed an identity check and asked the user to sign.
+ * team's real state by itself and no one has to write a summary for it. Until 2026-10-26 it could
+ * fall behind: a VP card read "1 waiting" while its team's task had passed an identity check and
+ * asked the user to sign.
  */
 
 import type { TaskPhase } from '../types.js';

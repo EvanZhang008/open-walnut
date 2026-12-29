@@ -12,9 +12,9 @@
  * prompt input (sessions/prompt-inputs.ts refreshPromptInputs fills it, promptInputsKey names it), so
  * a session whose role changed is told the difference once, by the instruction notice.
  *
- * 2026-12-12, the user: "当它有三个以上的 subtask，那其实它就应该只做一个 pure leader": the same read
- * also keeps the tasks over Auto's line (pure-leader-auto.ts: 3 or more worker subtasks, one open), which a Pure leader left
- * on Auto (pure-leader.ts isPureLeader) leads as one.
+ * Since 2026-12-12 the same read also keeps the tasks over Auto's line (pure-leader-auto.ts: 3 or
+ * more worker subtasks, one open), which a Pure leader left on Auto (pure-leader.ts isPureLeader)
+ * leads as one.
  */
 import { log } from '../../logging/index.js';
 import { pureLeaderNow } from './pure-leader-switch.js';

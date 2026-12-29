@@ -1,6 +1,6 @@
 /**
- * Step `earlier_notes`: the copy of an older reply cut from the end of a newer one (2026-12-25, the user: each message is
- * its own card, so no text twice). Until 2026-12-23 a write kept the result it replaced under its own words, "Earlier on
+ * Step `earlier_notes`: the copy of an older reply cut from the end of a newer one (2026-12-25: every message is drawn
+ * as a separate card, so a text held by two of them shows twice). Until 2026-12-23 a write kept the result it replaced under its own words, "Earlier on
  * this card", and the stored reply held both. Each is a message of its own now, so the older one was drawn twice.
  *
  * Only a copy goes: words that stand whole on the thread as another reply's own, or as its first post (saysNote, the rule

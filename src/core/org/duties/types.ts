@@ -1,8 +1,7 @@
 /**
  * A duty a node of the org (the CEO or a VP) can turn on for itself: one switch per
- * duty in the node's own settings, off until someone turns it on (2026-11-19, the user:
- * "I think each VP, can turn on some duty, We need to make it generic"). Reflection over
- * the sessions a node manages is the first one (reflection.duty.ts).
+ * duty in the node's own settings, off until someone turns it on. Reflection over the
+ * sessions a node manages is the first one (reflection.duty.ts).
  *
  * Every duty is one manifest file `<id>.duty.ts` in this folder, listed in
  * registry.ts: the switch, the route, the op and the settings panel all read the registry, so a

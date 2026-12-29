@@ -4,8 +4,8 @@
  * pure-leader-choice.ts) share, so the row's "Auto · On" says what the server does. Browser-safe:
  * it imports only reviewer-task.ts, which imports nothing.
  *
- * 2026-12-12, the user: "当它有三个以上的 subtask，那其实它就应该只做一个 pure leader". A task on Auto
- * leads once it has PURE_LEADER_AUTO_SUBTASKS or more direct subtasks, one still open: done ones
+ * Decided 2026-12-12: a task on Auto leads, and only leads, once it has
+ * PURE_LEADER_AUTO_SUBTASKS or more direct subtasks, one still open: done ones
  * count, so a leader of three stays one while it wraps up the last two. A reviewer subtask never
  * counts (2026-12-14: a coding task whose every review is a Walnut subtask, twelve finished, became
  * a Pure leader when the 13th opened and handed its last five lines to a subagent): it checks the

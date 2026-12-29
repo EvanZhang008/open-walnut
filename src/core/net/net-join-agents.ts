@@ -2,8 +2,8 @@
  * The invite script's last lines (net-join-script.ts): which coding agents this machine
  * has, so the person who pasted the line knows whether it can run sessions now.
  *
- * Walnut installs none of them. 2026-11-03, the user: "We don't bind to Claude Code, user
- * can choose to install it, but we don't install for them automatically". The one line
+ * Walnut installs none of them: it is not tied to one agent, so whether to install
+ * Claude Code is left to the user and never done automatically. The one line
  * sets up Walnut's own parts; an agent is installed when the user clicks Install on the
  * machine's line in Remote Hosts (host-autofix.ts), or by hand.
  *

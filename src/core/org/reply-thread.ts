@@ -1,7 +1,7 @@
 /**
  * Which thread a chat message belongs to, as the chat shows it under the message (experiment
- * `reply_thread_line`; 2026-11-20, the user, translated: "every time I reply I can't tell which one
- * I replied to ... what the AI sees, I should see too"). Pure, shared by the server's read step
+ * `reply_thread_line`). Without it a reply does not show which message it answered, and the node knows
+ * a thread the chat does not show. Pure, shared by the server's read step
  * (reply-thread-index.ts) and the web chat.
  *
  * The thread of his message is the one Walnut filed it under: the `threads` hint it carried to the
@@ -11,8 +11,8 @@
  * Only a message he sent ON a thread carries the line: a card's box, its choice, a Follow up, a
  * reply on a task's card (the send named the thread, thread-capture.ts followUp). A message he only
  * typed in the chat is filed too, for the node, but it answered nothing, so it shows as a plain
- * message (2026-11-20, the user: "why it show, repy to taht thread always even if I am not, i am
- * just tlaiing in main chat"). One rule, here, for every client: the server serves `thread` only
+ * message (until 2026-11-20 plain chat messages were also shown as replies to a thread).
+ * One rule, here, for every client: the server serves `thread` only
  * then, so the web, the phone and the quick bar read it the same way, old rows included.
  */
 

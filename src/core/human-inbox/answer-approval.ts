@@ -2,9 +2,9 @@
  * A task answering a letter in the user's place quotes the user's own words, and an answer that
  * approves a step that is hard to undo or leaves Walnut needs words that name that step.
  *
- * 2026-10-29: Main answered two letters for the user from one ambiguous voice line ("clear
- * everything"), and its answers approved a rewrite of public git history and an npm unpublish.
- * The user reversed it three minutes later ("no need to rewrite history, no need to withdraw"),
+ * 2026-10-29: Main answered two letters for the user from one ambiguous voice line, and its
+ * answers approved a rewrite of public git history and an npm unpublish.
+ * Both approvals were reversed three minutes later,
  * after one outward edit had already gone out. Answering for the user stays an agent action (AGENTS.md,
  * "Every human action is an agent action too"); what this adds is the team charter's approval rule
  * for outward and irreversible steps: the user's own words are the approval, so they are recorded
@@ -113,8 +113,8 @@ export type GuardOption = Pick<LetterAction, 'label'> & { recommended?: boolean 
  * Are these words enough to answer with, and do they pick this option by themselves?
  * `verified`: Walnut read them as his own message on that letter's card (its thread or its own
  * reply), written after the letter was sent (letter-ops.ts verifiedUserWords), not only as the
- * task quotes them. Only verified words are read loosely (2026-11-20, the user typed "K" on a card
- * recommending a release): a bare yes ("K", "ok") picks the option the letter marked recommended
+ * task quotes them. Only verified words are read loosely (2026-11-20: a card recommending a release
+ * got a one-letter answer): a bare yes ("K", "ok") picks the option the letter marked recommended
  * and no other (none marked: it picks nothing), and short words pick the option they name
  * (namesOption). Words a task only quotes keep the strict rule: at least USER_WORDS_MIN
  * characters, and they never pick by themselves. Pure.

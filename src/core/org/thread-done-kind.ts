@@ -1,7 +1,7 @@
 /**
- * Two kinds of finished thread, by the node's own word (2026-11-30, the user, paraphrased: one still
- * needs him to review or verify the result; the other only tells him it is finished, matters less,
- * belongs in a group folded by default, and is acknowledged by itself after about a day).
+ * Two kinds of finished thread, by the node's own word: a result he still has to check, and a plain
+ * notice of completion, which is less important, so its group starts folded and it is acknowledged
+ * automatically after about a day.
  *
  *   answered  the result is in and he has something to read or verify: in his sight with its answer,
  *             never closed by a clock (only the settled rule, thread-settle.ts, closes it unclicked);

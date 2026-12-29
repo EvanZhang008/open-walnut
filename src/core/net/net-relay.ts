@@ -31,8 +31,8 @@ export function relaysOfChoice(choice: RelayChoice, companionRelays: readonly st
 /**
  * The relay in use. A paired companion always means its relay: the machines that join
  * through it come up on it, so another choice would leave each new one unreachable.
- * Without one, public relays only for someone who picked them (2026-12-26, the user: a
- * service other people run is used only when explicitly turned on), else none.
+ * Without one, public relays only for someone who picked them (they are a service run by
+ * third parties, so using them takes an explicit opt-in), else none.
  *
  * `enabled` with no pick is a network an older Walnut turned on, when public relays were the
  * default: its machines are linked through them now, so it stays there. This version writes a

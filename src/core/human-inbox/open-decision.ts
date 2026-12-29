@@ -4,9 +4,9 @@
  * duplicate-letter check, a lead's settle, the web inbox and the Org page's answer cards).
  *
  * A letter is answered when the user picked one of its options (`answered`) or wrote back in its
- * thread (2026-11-18: the user wrote back "I unblock everything" to a letter asking him to unblock
- * a rollout; nothing set `answered`, so the task read Needs you with that ask after he had
- * answered it). A written answer goes to the task's session, whose
+ * thread (2026-11-18: a letter asking to unblock a rollout got a written reply that did so;
+ * nothing set `answered`, so the task still read Needs you with that ask after it had been
+ * answered). A written answer goes to the task's session, whose
  * own turn-end report says whether it still asks anything. Not for a letter only a pick settles:
  * a plugin's approval of a step outside Walnut, a sign-in ask (it needs the credential itself) and
  * a letter carrying inbox items. A reply whose delivery to the session failed answers nothing: the task never read it.

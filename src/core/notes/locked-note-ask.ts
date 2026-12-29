@@ -1,6 +1,6 @@
 /**
- * An agent's ask for a locked note (docs/reference/locked-notes.md, "Agents"): the user's words of
- * 2026-11-24, "only human can edit it, or ai can also do it with my password". An agent never gets
+ * An agent's ask for a locked note (docs/reference/locked-notes.md, "Agents"): a person can edit a
+ * locked note, and an agent can too once the master password has authorized it. An agent never gets
  * the key or a vault session. It asks to read (or to change) one locked note and says why; the person
  * gets an approval card that always asks, whatever the Approvals switch says, and approving it needs
  * Passwords unlocked in the window that answers (`needsPasswords`), so the master password was typed

@@ -3,10 +3,8 @@
  * leads its work instead of doing it (experiment pure_leader, Task.pure_leader, the + menu's Pure
  * leader row, also offered when a task is made).
  *
- * Why (2026-12-10, the user, of a leader with three subtasks that kept running its own commands: "can
- * we think a bout ti why leader keep doing themself, I think we ened to be abekl to turn a button on,
- * pure leader, so it shoudl only orchedtraer, do task delegation, make decision, plan and for detiala
- * or subtask, acreate the subagtne or usubtask"; the design he agreed, "Yes go, A is good,"): a task
+ * Why: on 2026-12-10 a leader with three subtasks kept running its own commands, where it should only
+ * plan, decide, coordinate and delegate, with a subtask or subagent for the detailed work. A task
  * that is no org node reads the worker's rules ("do the work with your own tools ... however big it
  * is", a task only on the user's signal, ask before splitting), and only Main and a VP had the rule
  * and the reminders that hand the work on. Turned on, the task gets the same two levers they have:
@@ -14,15 +12,14 @@
  *    with its next message and hears it gone when turned off;
  *  - the `hand-on` message hint at its start (hints/hint-registry.ts), and the same order read back after a
  *    compaction (sessions/open-items.ts).
- * 2026-12-12 (the user, in a leader's chat, after it drew two wrong conclusions of its own): Auto,
- * the default, and no command nor conclusion of its own: its workers conclude, and a doubt goes back to
- * them or to a fresh agent, and a piece is verified before he hears it is done.
- * 2026-12-15 (the user, of a leader that had a subagent answer for a subtask's CR: "the quesiton just need to
- * forward to that task right", "if anytask that is bigger require writing code for a task, liek issueing a cr,
- * it shoudl be a new task"): code and CRs are always a new subtask, a question goes to the subtask that did
- * the work, and its subagents only look up what no subtask owns or check a subtask's answer.
- * It never refuses a command (2026-11-04, the user of a switch that refused the 4th:
- * "remove this shodln;'t do this at all"). Unlike a VP, a subagent of any kind is handing on, not doing.
+ * Since 2026-12-12, after a leader drew two wrong conclusions of its own: Auto is the default, and a
+ * leader runs no command and draws no conclusion of its own: its workers conclude, a doubt goes back to
+ * them or to a fresh agent, and a piece is verified before the user is told it is done.
+ * Since 2026-12-15, after a leader had a subagent answer for a subtask's CR: code and CRs are always a
+ * new subtask, a question goes to the subtask that did the work, and its subagents only look up what no
+ * subtask owns or check a subtask's answer.
+ * It never refuses a command (decided 2026-11-04, against a switch that refused the 4th).
+ * Unlike a VP, a subagent of any kind is handing on, not doing.
  */
 import { createHash } from 'node:crypto';
 import { versionedBlock } from '../sessions/instruction-diff.js';
@@ -39,8 +36,8 @@ const isAsk = (t: PureLeaderTask) => !!t.walnut_agent || /^Ask /.test(t.project 
 
 /**
  * The task's setting: On (true), Off (false), or Auto (no value, the default): on while the task has
- * PURE_LEADER_AUTO_SUBTASKS or more subtasks, one still open (2026-12-12, the user: "当它有三个以上的 subtask，那其实它
- * 就应该只做一个 pure leader"). A Walnut older than Auto stored no Off (it cleared the field) and reads
+ * PURE_LEADER_AUTO_SUBTASKS or more subtasks, one still open (since 2026-12-12: a task with that many
+ * subtasks should only lead). A Walnut older than Auto stored no Off (it cleared the field) and reads
  * only true, so an Off it meets reads as not on there too.
  */
 export function pureLeaderSetting(task: Pick<PureLeaderTask, 'pure_leader'> | null | undefined): 'on' | 'off' | 'auto' {
@@ -58,12 +55,10 @@ export function isPureLeader(task: PureLeaderTask | null | undefined, autoLeads?
   return setting === 'on' || (setting === 'auto' && (autoLeads ?? autoLeadsNow(task.id)));
 }
 
-// 2026-12-12 21:29 UTC, the user: "你自己不应该做任何的 action，任何的 conclusion，这都应该是 sub task。你就是
-// 了解、plan、verify ... 如果有问题的话，你要去自己让他去 verify，或者一个新的 agent。你自己就是做一些
-// coordination": no command and no conclusion of its own; workers conclude, and a doubt goes back to
-// them or to a fresh agent.
-// 2026-12-22, the user, of a lead that kept running commands under "run no command of your own": the prompt was not
-// clear. The reason, and an order to follow when it lacks a fact, in place of the ban (source-check.ts).
+// Since 2026-12-12 a leader understands, plans, coordinates and sees work verified, with no command and
+// no conclusion of its own; workers conclude, and a doubt goes back to them or to a fresh agent.
+// Until 2026-12-22 the prompt said "run no command of your own", which was not clear: a lead kept running
+// commands under it. The reason, and an order to follow when it lacks a fact, replace the ban (source-check.ts).
 const RULES = [
   'You lead this task: you plan, split the work, hand it on, coordinate and see it verified; your subtasks (Walnut tasks) do it and draw its conclusions. '
     + `Your tools are subtasks and subagents. ${LEAD_WHY}`,

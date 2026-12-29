@@ -1,7 +1,7 @@
 /**
- * A decision letter held by a thread (experiment `letters_as_threads`; 2026-11-20, the user, on a
- * decision letter he found in his inbox and atop his VP's chat but not in its Threads: "why it exist
- * in both place? is it the same thing"). The thread waits on him (needs) on the Threads of the task
+ * A decision letter held by a thread (experiment `letters_as_threads`). Until 2026-11-20 a decision
+ * letter showed in the user's inbox and atop the VP's chat but not in its Threads, so it was unclear
+ * whether the two places held the same decision. The thread waits on the user (needs) on the Threads of the task
  * that sent the letter, carrying the letter's question, its options and a link to it (`letter`);
  * its card answers through the letter's own answer path, so the letter and the thread are one
  * decision, answered in either place.

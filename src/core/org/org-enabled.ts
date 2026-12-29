@@ -1,7 +1,6 @@
 /**
- * The switch that turns the whole org off (Settings → Org, config.yaml `org.enabled`). 2026-11-03,
- * the user: "people can have setting to disable that that will disable all the communications or
- * the org, but default enable".
+ * The switch that turns the whole org off, with all its communications (Settings → Org,
+ * config.yaml `org.enabled`). On by default.
  *
  * Absent means on, so an install that never set it (and an older Walnut that wrote config.yaml)
  * keeps its org. Off means:

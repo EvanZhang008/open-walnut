@@ -1,7 +1,7 @@
 /**
- * The languages Walnut writes its OWN letters in (2026-11-02, the user's org review: "every letter
- * Walnut writes itself must be in Chinese", e.g. an "SSH sign-in to <host> failed";
- * his lead: in the user's reply language, not hard-coded Chinese, this is a public product).
+ * The languages Walnut writes its OWN letters in, e.g. an "SSH sign-in to <host> failed"
+ * (since 2026-11-02): the user's reply language, never one hard-coded language, because this is a
+ * public product.
  *
  * A letter is for the user, so it follows the language he asked to be answered in: the first language
  * his reply-language rule names (config `session.reply_language`, as replyLanguageText reads it), else

@@ -164,10 +164,9 @@ const open = (t: AvatarTask) => t.phase !== 'COMPLETE';
 const lasting = (t: AvatarTask) => t.org_role === 'main' || t.org_role === 'lead' || t.org_role === 'router' || !!t.self_router;
 
 /**
- * The org's own nodes, the only ones that wear an avatar (2026-11-23, the user: "只有 leader、
- * director、VP 和 CEO 需要 icon，其他的 task 是不需要 icon 的"): the CEO, the VPs, the routers, the
- * leaders (an open task with an open task under it) and a task made a Director by hand. They never
- * share one. Any other task wears none.
+ * The org's own nodes, the only ones that wear an avatar (decided 2026-11-23): the CEO, the VPs,
+ * the routers, the leaders (an open task with an open task under it) and a task made a Director by
+ * hand. They never share one. Any other task wears none.
  */
 export function orgAvatarNodes(tasks: readonly AvatarTask[]): AvatarNode[] {
   const parents = new Set(tasks.filter((t) => open(t) && t.parent_task_id).map((t) => t.parent_task_id!));

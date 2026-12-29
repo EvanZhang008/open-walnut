@@ -3,16 +3,15 @@
  * that tells it to look or check takes (its rule, the hand-on hint, the head of its
  * team's guidance, what it reads after a compaction, the readback hook).
  *
- * Why (2026-12-22, the user, to a lead on Pure leader that ran 16 commands of its own in one turn: "where is
- * this instruction, why u didn't follow it ... I think somehow the prompt not clear"). Its rule only forbade
+ * Why: on 2026-12-22 a lead on Pure leader ran 16 commands of its own in one turn. Its rule only forbade
  * ("run no command of your own"): no reason, and no word on what to do when it lacked a fact. The rest of its
  * context answered that for a worker: "do the work with your own tools", its team's guidance to read a cause at
  * its source yourself, the Agent tool's "Do the work yourself when it is a handful of tool calls", the readback
  * check's "Read it once (git, the build ...)". A reminder every few messages said the same words again and changed
- * nothing. The user: "if there is a subtask, give it to the subtask; if you want to quickly verify ... a very
- * simple thing, a subagent may be better"; "too much context polluted, it will affect your performance"; "every
- * turn reminds you, I think that is a waste ... if it still does not work, our prompt is wrong"; "I do not want to
- * programmatically stop this"; "if the leader really thinks it wants to look for itself, I'm fine with it".
+ * nothing: repeating a rule costs context, and a rule that is not followed needs better wording instead.
+ * Work that belongs to a subtask goes to that subtask, and a small, quick check goes to a subagent, because
+ * output that piles up in the lead's context makes the lead work worse. No code blocks a lead from looking for
+ * itself: it may when it judges that it needs to.
  * So: the reason, an order to follow, a look of its own as the exception, and nothing that stops it.
  *
  * tests/core/org/role-texts-guard.test.ts renders everything Walnut sends each leading role and fails on a

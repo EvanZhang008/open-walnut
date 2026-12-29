@@ -1,7 +1,7 @@
 /**
- * Settle the open letters Walnut wrote itself that nobody needs any more (2026-11-02, the user's org
- * review: "the letters about a problem Walnut no longer raises must take care of themselves"; four
- * "Let ... use the Mac?" letters were closed by hand after tasks on his own hosts stopped needing a
+ * Settle the open letters Walnut wrote itself that nobody needs any more, so the user does not have
+ * to close them (since 2026-11-02; before that, four
+ * "Let ... use the Mac?" letters were closed by hand after tasks on the user's own hosts stopped needing a
  * grant). Each kind says how it knows (registry.ts, `stillNeeded`); this runs the checks and settles
  * (archivedReason 'settled', one plain line) every open, unanswered letter whose kind says so.
  *

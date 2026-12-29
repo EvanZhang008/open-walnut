@@ -3,10 +3,10 @@
  * a session's task (org-rules-store.ts orgRuleNodesFor), at its start, after a compaction, and when
  * they change. A session with none above it hears nothing; one told some hears when the last is gone.
  *
- * Its size: every rule is said whole, broadest layer first (2026-12-23, the user: the ORG rules always
- * arrive complete; a rule named only by its count was taken as told). The memory takes what is left of
- * ORG_RULES_HINT_ROOM (org-rules.ts, so the Org page names it; 2026-12-11, the user: be careful with
- * context), a list past it named by its count and file. An item longer than the write's limit (a hand edit) is cut
+ * Its size: every rule is said whole, broadest layer first (the ORG rules must always arrive complete:
+ * until 2026-12-23 a rule could be named only by its count, and was then taken as told). The memory
+ * takes what is left of ORG_RULES_HINT_ROOM (org-rules.ts, so the Org page names it; limited since
+ * 2026-12-11 to save context), a list past it named by its count and file. An item longer than the write's limit (a hand edit) is cut
  * (org-rules.ts readableItems). The identity a session record keeps is a short digest, never the text.
  */
 import { createHash } from 'node:crypto';

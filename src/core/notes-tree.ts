@@ -13,7 +13,7 @@
  *    once, so a build costs about `depth` event-loop rounds rather than one per
  *    directory. The old sequential walk paid one round trip through a busy event
  *    loop for each of ~300 directories, which turned a 50 ms scan into 4.5 s
- *    when the server was loaded (2026-09-24, "clicking a note takes 10 s").
+ *    when the server was loaded (seen 2026-09-24: a note took 10 s to open).
  *
  * Mutating routes call `invalidateNotesTree()` so their own follow-up read is
  * never served from a snapshot taken before the write; the vault watcher does

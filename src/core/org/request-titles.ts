@@ -1,6 +1,6 @@
 /**
- * The title of a Request (experiment threads_request_response; 2026-12-25, the user: "I want AI when create out a
- * title for the request", and "if the request change a bit u can change the title to make it more fitting"). A Request
+ * The title of a Request (experiment threads_request_response). An agent writes it when it creates the Request, and may
+ * change it when the Request changes, so that the title still fits. A Request
  * exists only once it has one: his words with none are drawn as his words (web request-runs.ts requestHeads).
  *
  * Stored on the message the Request stands on (request-groups.ts RequestGroup.head): `asks`, the title, and `asksAbout`, its

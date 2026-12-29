@@ -3,13 +3,13 @@
  * ago (threads-held.ts), whose list changed through someone else since (a thread a task below opened or
  * ended, his close, a merge Walnut made: threads-held.ts heldChangedSince), and has sent nothing since is
  * woken once with a note, which carries the list
- * (the hint's identity reads it as due: threads-held.ts heldIdentity). 2026-12-18, his design page
- * ("every 10 messages, or 4 hours from the last list ... with open threads, wake the AI to give it once,
- * at a little more cost"): counted from the last list, never from the last word, so a few words now and
+ * (the hint's identity reads it as due: threads-held.ts heldIdentity). Since 2026-12-18 the list is due
+ * after ten messages or HELD_WAKE_MS, and a node with open threads is woken for it, which costs slightly
+ * more: counted from the last list, never from the last word, so a few words now and
  * then never put it off. A node that got no message since its last list already holds that list and is
  * never woken: 2026-12-19, the first day live woke 108 nodes 193 times in six hours, most idle for days
- * (their last list 28 to 442 hours old), each wake a full read of its context, again every 4 hours (his
- * words: "at a little more cost"). A message after the list was not enough either: on the next day a node
+ * (their last list 28 to 442 hours old), each wake a full read of its context, again every 4 hours.
+ * A message after the list was not enough either: on the next day a node
  * woke at 05:02 got an unrelated notice at 05:04 and was woken again at 09:04 to be told the same list, 13
  * such wakes in 80 minutes; what the node does not know yet is a change someone else made, so only that
  * wakes it. Run by the re-check pass (thread-recheck.ts runThreadRecheck), so it shares its

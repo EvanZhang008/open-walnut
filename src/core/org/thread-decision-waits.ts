@@ -1,8 +1,8 @@
 /**
  * Which of the node's messages on a thread is a decision that waits on him, for a write that reads ONE message of the
  * node there (an agent's seen="yes", thread-goes-on.ts; its `known`, threads-model.ts updateThread). Needs you is two
- * kinds of message, one he acknowledges and one he decides (2026-12-26, the user: each message has its own status, and
- * what he does on one touches that one alone). Until then such a write asked the thread, by a rule of its own: with a
+ * kinds of message, one he acknowledges and one he decides. Status is kept per message, so an act on one leaves the
+ * others unchanged. Until 2026-12-26 such a write asked the thread, by a rule of its own: with a
  * question of the task's report on the card, the answer beside it could be read by nothing the agent said.
  *
  * What is a decision is said by the status rule alone (thread-status5.ts statusItemsOf). The thread is stored as it was

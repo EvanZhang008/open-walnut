@@ -1,7 +1,6 @@
 /**
- * The Threads benchmark (experiment threads_benchmark; 2026-12-16, the user: "Have to build a bench
- * mark system run at backend periodically", after asking whether every chat message of his becoming
- * a thread makes a mess). Every BENCH_EVERY_MS each node that keeps Threads is counted once, one
+ * The Threads benchmark (experiment threads_benchmark; 2026-12-16): a periodic backend count that
+ * shows whether making every chat message a thread leaves a mess. Every BENCH_EVERY_MS each node that keeps Threads is counted once, one
  * node at a time: what his messages of today and of yesterday opened and what became of those
  * threads (thread-benchmark-rules.ts: merged away and by whom, kept, split, closed and by whom).
  * Beside them the row keeps his complaints the reflection kept from that node's chat (pains.ts). A

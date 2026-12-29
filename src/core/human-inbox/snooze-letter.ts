@@ -1,6 +1,6 @@
 /**
- * A letter about a snoozed task goes out only with a stated reason (2026-10-30, the user: "don't
- * remind me again, unless you have a particular reason"; core/snooze.ts).
+ * A letter about a snoozed task goes out only with a stated reason (since 2026-10-30): a snooze
+ * holds back reminders unless something specific justifies one (core/snooze.ts).
  *
  * The letter's own task (the sender's) and every task it names (`task_refs`) count. When one of them
  * is snoozed, the letter needs `snooze_reason` (SNOOZE_REASON_MIN characters or more): what makes it
