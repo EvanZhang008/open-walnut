@@ -46,7 +46,7 @@ import { sameDecisionExactly } from './ask-alike.js';
 import { endedMoot } from './held-marks.js';
 import { endedInHisWords } from './his-ended-words.js';
 import type { OrgThread } from './threads-model.js';
-import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
+import { descriptionOf, earlierNoteOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, ownWordsOf, splitEarlier } from './thread-reply-view.js';
 import { CUT_MARK, fillsRoom } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
 import { answerMayAttach } from './thread-answer-off.js';
@@ -63,7 +63,7 @@ import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
 import { plainLabels, unmarked } from '../../lib/card-question.js';
 import { CUT_MIN, norm, sameQuestionText, says, standsIn, withoutAsk } from './thread-text-stands.js';
-import { markedAnswer } from './thread-said.js';
+import { lastMessageOf, markedAnswer } from './thread-said.js';
 import { hisTimes, sameQuestion } from './thread-said-twice.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
@@ -272,7 +272,10 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       fileCarried(e.head(latest)!, e.round(latest, FIRST_ROUND), { ...summaryAsReply(before, own, 'update'), filedAt: at, placed: true });
     }
     // What this write takes off the card, whatever it puts there: other words, none, or a question asked now over his own words, which never shows what stood under them.
-    if (before && !carried && (words !== prev || (own && asksNow))) notes.set(latest, [...(notes.get(latest) ?? []), ...replacedWords(before, (words === prev && own ? own : words) ?? '')]);
+    if (before && !carried && (words !== prev || (own && asksNow))) {
+      const stored = words !== prev && lastSaysAll(e, before, at);
+      notes.set(latest, [...(notes.get(latest) ?? []), ...replacedWords(before, (words === prev && own ? own : words) ?? '', stored)]);
+    }
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     // The words it wrote before: the line names now which they answer, or says them again for one of his that waits.
     const named = !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, spoke && !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
@@ -762,9 +765,27 @@ function withoutNote(whole: Filing): { ev: Filing; older: string[] } {
  * a decision that waits are its question, put otherwise now: that reply says it, so only a note under them is told.
  * A note under them stands nowhere else, so it is kept read too, with the read mark it had (2026-12-28).
  */
-function replacedWords(before: OrgThread, now: string): string[] {
+function replacedWords(before: OrgThread, now: string, stored = false): string[] {
   const unread = summaryUnread(before as unknown as ViewThread), { head } = summaryParts(before);
-  return summaryWordsOf(before).filter((w) => (unread || w !== head) && !standsIn(w, now));
+  return summaryWordsOf(before).filter((w) => ((unread && !stored) || w !== head) && !standsIn(w, now));
+}
+
+/**
+ * The card's own words, about to be replaced, are the message it names (thread-said.ts lastMessageOf), so no other is filed for them. The two can
+ * differ: the turn's end puts its shorter words into the message the line had filed. Then that message takes the card's words whole, where he has
+ * not acted on it, or answered it as a decision with these words before him. Such a decision that says other words keeps the card's behind Earlier,
+ * read. False: they are filed as any others. A report's part under them is no word of the card's own.
+ */
+function lastSaysAll(e: Edit, before: OrgThread, at: string): boolean {
+  const id = lastMessageOf(before as never)?.id, own = id ? splitEarlier(ownWordsOf(before)).head : '', head = own ? e.keys().map((k) => e.head(k)!).find((h) => h.replies().some((r) => r.id === id)) : undefined;
+  if (!head) return false;
+  if (standsOn(e, own)) return true;
+  const r = head.replies().find((x) => x.id === id)!, part = norm(r.text).replace(/\u2026$/, '').trimEnd(), answered = r.kind === 'ask' && hisOwnAct(r.acted?.how);
+  if (r.acted && !answered) return false;
+  if (part && norm(own).includes(part)) { head.set({ replies: head.replies().map((x) => (x.id === id ? { ...x, text: own } : x)) }); return true; }
+  if (!answered) return false;
+  fileCarried(head, e.round(head.key, FIRST_ROUND), { ...summaryAsReply(before, own, 'update'), noAnswer: true, filedAt: at, placed: true, acted: { at, how: 'legacy' }, stoodUnder: r.askId ?? before.id });
+  return true;
 }
 
 /**
@@ -862,6 +883,13 @@ function lastWordsStand(note: string, parts: readonly string[], texts: readonly 
   return texts.some((t) => { const lines = t.split('\n').map(norm).filter(Boolean); return lines.some((_l, i) => lines.slice(i).join(' ').startsWith(words)); });
 }
 
+/** A message of the card says these words, or several say them together: a note an older thread carried is read so. */
+function standsOn(e: Edit, note: string): boolean {
+  const stand = [...(e.opener ? [e.opener.text] : []), ...e.keys().flatMap((k) => e.head(k)!.replies().map((r) => r.text))];
+  const parts = paragraphsOf(note), stands = (p: string) => stand.some((w) => saysNote(w, p));
+  return stands(note) || (parts.slice(0, -1).every(stands) && (stands(parts.at(-1)!) || lastWordsStand(note, parts, stand)));
+}
+
 /**
  * The older words a note carried are on the thread once: nothing when a stored reply or the first post
  * says them, else a reply of their own before the new one, with the time and his read mark they had
@@ -869,10 +897,7 @@ function lastWordsStand(note: string, parts: readonly string[], texts: readonly 
  * node's own, typed under the label: new to him. A note the card's room cut keeps its mark, so it is known again.
  */
 function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string, were: ReadonlyMap<string, OrgThread>, more: Pick<ThreadReply, 'carried'> = {}): void {
-  // Its paragraphs may stand in several: a note an older thread carried is read so.
-  const stand = [...(e.opener ? [e.opener.text] : []), ...e.keys().flatMap((k) => e.head(k)!.replies().map((r) => r.text))];
-  const parts = paragraphsOf(note), stands = (p: string) => stand.some((w) => saysNote(w, p));
-  if (stands(note) || (parts.slice(0, -1).every(stands) && (stands(parts.at(-1)!) || lastWordsStand(note, parts, stand)))) return;
+  if (standsOn(e, note)) return;
   let found: Omit<ThreadReply, 'name' | 'filedAt'> | null = null;
   // This thread first, then another a merge took them from.
   const own = were.get(e.t.id);

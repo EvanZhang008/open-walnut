@@ -66,3 +66,17 @@ export const besideReply = (t: Described): boolean => !!t.replyKey && t.replyKey
 export function descriptionOf(t: Described): string | undefined {
   return t.replyWhole !== undefined && besideReply(t) ? t.replyWhole : t.reply;
 }
+
+/**
+ * The message the card's words are (OrgThread.last), found by its id, where it is on the card still. So whether those words are stored is
+ * known by which message they are: the two texts can differ (a turn's end says its block without the question under it), and compared,
+ * the words of a decision he had answered came back as a new unread message (2026-12-29). Pure.
+ */
+export function lastMessageOf<R extends { id?: string }>(t: { last?: string; messages: ReadonlyArray<{ replies?: unknown }>; opener?: unknown }): R | undefined {
+  if (!t.last) return undefined;
+  for (const h of [t.opener as { replies?: unknown } | undefined, ...t.messages]) {
+    const its = Array.isArray(h?.replies) ? (h.replies as R[]).find((r) => r?.id === t.last) : undefined;
+    if (its) return its;
+  }
+  return undefined;
+}

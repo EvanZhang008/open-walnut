@@ -83,7 +83,7 @@ export function messageStatus(item: StatusItem, now: number): MessageStatus5 {
 }
 
 /** A thread as this rule reads it. */
-export type Status5Thread = RequestThread & { state: string } & Pick<ChoicesThread, 'letter' | 'choice'>;
+export type Status5Thread = RequestThread & { state: string; /** OrgThread.last. */ last?: string } & Pick<ChoicesThread, 'letter' | 'choice'>;
 
 /** A message's status keyed by its id (his tm-, the node's rp-, the first post's own id, DECISION_KEY), with the thread's. */
 export interface Status5 {
@@ -441,7 +441,9 @@ function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requests
  * nothing of what the summary answered. Pure.
  */
 export function summaryUnsaid(t: Status5Thread, requests: readonly RequestView[] = requestsOf(t), asAnswer = false): boolean {
-  const said = requests.flatMap((v) => v.replies.filter((r) => !asAnswer || !r.noAnswer).map((r) => r.text));
+  const its = requests.flatMap((v) => v.replies.filter((r) => !asAnswer || !r.noAnswer)), said = its.map((r) => r.text);
+  // The decision the card names for its words (OrgThread.last), answered by him: they are that one, whatever its message says of them (2026-12-29: it came back as news).
+  if (t.last && its.some((r) => r.id === t.last && r.kind === 'ask' && hisOwnAct(r.acted?.how))) return false;
   // The newest first: the summary is most often the last answer word for word, and an older one is far dearer to tell from it. Every
   // list, group and card asks this of every thread (2026-12-26: 40 of the 170 ms a click took to open 40 cards of long answers).
   const words = summaryWords(t);
