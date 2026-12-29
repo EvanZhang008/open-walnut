@@ -15,6 +15,7 @@
 import { cutQuote } from './user-words-readback.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
+import { foldOf } from '../same-ask.js';
 
 /** One message the user wrote in the task. */
 export interface SpokenWord { at: string; text: string }
@@ -239,7 +240,7 @@ type Spoken = Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'status_report' | '
  */
 export async function userSaidIn(task: Spoken, everything: readonly Spoken[] = []): Promise<UserSaid> {
   const own = userSaidOf(await userWordsIn(task), askSinceOf(task.status_report));
-  const folded = everything.filter((t) => t.id !== task.id && t.user_status?.sameAsk?.id === task.id);
+  const folded = everything.filter((t) => t.id !== task.id && foldOf(t.user_status)?.id === task.id);
   const since: SpokenWord[] = own.spokeSince ? [...own.words] : [];
   for (const t of folded) {
     const theirs = userSaidOf(await userWordsIn(t), askSinceOf(t.status_report));
@@ -284,7 +285,7 @@ async function wordsAfterQuoteIn(
   target: Spoken, callerTaskId: string, userWords: string | undefined, everything: readonly Spoken[],
 ): Promise<{ quotedAt: string | null; after: SpokenWord[] } | null> {
   if (!plain(userWords ?? '')) return null;
-  const folded = everything.filter((t) => t.id !== target.id && t.user_status?.sameAsk?.id === target.id);
+  const folded = everything.filter((t) => t.id !== target.id && foldOf(t.user_status)?.id === target.id);
   const inTask: SpokenWord[] = [];
   for (const t of [target, ...folded]) inTask.push(...await userWordsIn(t));
   const caller = everything.find((t) => t.id === callerTaskId);
@@ -363,7 +364,7 @@ export function quotesHisSentence(w: SpokenWord, userWords: string): boolean {
 async function hisWordsAbout(
   target: Spoken & Pick<Task, 'title'>, callerTaskId: string, everything: ReadonlyArray<Spoken & Pick<Task, 'title'>>,
 ): Promise<Array<{ label: string; words: SpokenWord[] }>> {
-  const folded = everything.filter((t) => t.id !== target.id && t.user_status?.sameAsk?.id === target.id);
+  const folded = everything.filter((t) => t.id !== target.id && foldOf(t.user_status)?.id === target.id);
   const caller = everything.find((t) => t.id === callerTaskId);
   const nodes = everything.filter(isOrgNode);
   const [inTasks, callerChat, threads] = await Promise.all([

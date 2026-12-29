@@ -14,6 +14,7 @@
 import type { Task } from './types.js';
 import { matterIndex, type MatterIndex } from './ask-matter.js';
 import { relativeAsksTeammates } from './same-ask-tree.js';
+import { foldOf } from './same-ask.js';
 import { isFrozenList } from '../lib/frozen-list.js';
 import { tasksByIdOf } from './task-tree-index.js';
 
@@ -48,7 +49,7 @@ const closed = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'don
  */
 export function waitsBehind(t: Task): string | undefined {
   if (closed(t)) return undefined;
-  return t.user_status?.sameAsk?.id ?? (t.status_report?.state === 'needs' ? t.status_report.decision_owner?.taskId : undefined);
+  return foldOf(t.user_status)?.id ?? (t.status_report?.state === 'needs' ? t.status_report.decision_owner?.taskId : undefined);
 }
 
 /** The board's facts worked out from `everything`, `orgOn`: the org is enabled (org/org-enabled.ts). */

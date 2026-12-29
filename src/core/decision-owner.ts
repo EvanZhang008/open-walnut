@@ -7,7 +7,7 @@
  */
 import type { Task } from './types.js';
 import type { StatusReport, UserStatus } from './user-status.js';
-import { askKey, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold } from './same-ask.js';
+import { askKey, foldOf, FOLDABLE_SOURCES, withdrawnAtOf, type SameAskFold } from './same-ask.js';
 import { leadsOver, tasksByIdOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision } from './ask-decision.js';
@@ -165,8 +165,10 @@ export function toldAnswered(report: StatusReport | null | undefined, byId: Read
 }
 
 /** The fold of the question a task's report left elsewhere, also while its status shows what a close left for him (UserStatus.heldFold), which keeps none of its words: `ask`, the report's own, stands in. Pure. */
-export const foldKept = (s: UserStatus | undefined, ask: string | undefined): SameAskFold | undefined =>
-  s?.sameAsk ?? (s?.heldFold && ask ? { ...s.heldFold, ask } : undefined);
+export const foldKept = (s: UserStatus | undefined, ask: string | undefined): SameAskFold | undefined => {
+  const fold = foldOf(s);
+  return fold && (fold.ask ?? ask) ? { ...fold, ask: fold.ask ?? ask! } : undefined;
+};
 
 /** He answered the question `report` asks at the place it left it to: as the status holds it, or as that place reads now. A place where he only wrote is none. */
 export async function answeredWhereLeft(task: Task, report: StatusReport | null | undefined): Promise<boolean> {

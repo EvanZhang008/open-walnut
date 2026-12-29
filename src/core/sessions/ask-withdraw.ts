@@ -28,6 +28,7 @@ import {
 } from '../same-ask.js';
 import { takesMessages } from './switch-flight.js';
 import { answerContextOf } from '../ask-decision.js';
+import { foldKept } from '../decision-owner.js';
 import { liveDelivery, liveSendGuard, notDeliveredLive, standsAbove, unansweredHold } from './ask-answer.js';
 
 export class AskWithdrawError extends Error {
@@ -173,7 +174,7 @@ export async function withdrawAskAnswer(
   // Teammates whose same ask was folded under it and read answered there (same-ask.ts).
   const teammates: AskWithdrawResult['teammates'] = [];
   for (const t of everything) {
-    const fold = t.user_status?.sameAsk;
+    const fold = foldKept(t.user_status, t.status_report?.ask);
     if (t.id === target.id || fold?.id !== target.id || !fold.answered || t.phase === 'COMPLETE') continue;
     const theirs = reportStillAsks(t, { key: fold.key, ask: fold.ask, at: answer.at }) || t.status_report?.state === 'needs';
     const p = await toldPlan(t, theirs);

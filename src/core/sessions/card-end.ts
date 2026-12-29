@@ -19,6 +19,7 @@ import { repliesToDecision } from '../org/thread-picked.js';
 import { closedByHim } from '../org/thread-closed-by.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { sameTaskArea } from '../router/same-area.js';
+import { foldOf } from '../same-ask.js';
 import { tasksByIdOf } from '../tasks-by-id.js';
 import type { Task } from '../types.js';
 import { followedPlace } from './standing-follow.js';
@@ -226,7 +227,7 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
   if (task && ref?.letter && !ref.told_at) return (await import('./letter-answered.js')).letterEndLine(task, ref, await (await import('../task-manager.js')).taskStoreSnapshot());
   if (!task || !ref || ref.told_at) return '';
   // Folded under another task's ask: nothing of its own is before him.
-  const fold = task.user_status?.sameAsk ?? task.user_status?.heldFold;
+  const fold = foldOf(task.user_status);
   if (fold && !fold.answered) return '';
   if (!ref.standing && (!ref.thread || ref.apart)) {
     if (task.user_status?.state !== 'needs') return '';

@@ -536,6 +536,9 @@ function reportSource(s: Pick<UserStatus, 'reportBy' | 'reportSessionId'>): Pick
   return { ...(s.reportBy ? { reportBy: s.reportBy } : {}), ...(s.reportSessionId ? { reportSessionId: s.reportSessionId } : {}) };
 }
 
+/** Where the question of a task's report waits, or was answered: the fold its status keeps, also while it shows what a close left for him (heldFold, with none of the words). THE one reader of it. Pure. */
+export const foldOf = (s: Pick<UserStatus, 'sameAsk' | 'heldFold'> | null | undefined): (Omit<SameAskFold, 'ask'> & { ask?: string }) | undefined => s?.sameAsk ?? s?.heldFold;
+
 /** An answer for the user that was taken back (sessions/ask-withdraw.ts), kept on the task as a record. */
 export interface AskAnswerWithdrawal {
   key: string;
