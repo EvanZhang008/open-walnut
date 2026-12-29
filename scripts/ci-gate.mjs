@@ -23,7 +23,8 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
-import { MAIN_RUN_EVENTS, mainRunsOf } from './lib/main-runs.mjs'
+import { MAIN_RUN_EVENTS, isMainRun } from './lib/main-runs.mjs'
+import { RELEASE_FILES, releaseBranchVersion } from './lib/release-branch.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
@@ -34,11 +35,8 @@ export const FILES_WORKFLOW = 'binary-matrix.yml'
 export const MATRIX_JOB = 'Binary matrix'
 /** GitHub names each job of a called workflow "<the calling job's name> / <its own name>". */
 export const isMatrixRow = (job) => String(job?.name ?? '').startsWith(`${MATRIX_JOB} / `)
-/**
- * What `bun run release` changes; a commit touching only these carries its parent's CI result.
- * bun.lock holds no version of its own, so a release never touches it.
- */
-export const RELEASE_FILES = ['package.json', 'CHANGELOG.md']
+/** What `bun run release` changes; a commit touching only these carries its parent's CI result. */
+export { RELEASE_FILES }
 
 /**
  * The verdict for one commit from its CI runs (newest first or not; sorted here)
@@ -151,8 +149,10 @@ export function combinedVerdict(ci, files) {
   return { ...matrix, verdict: matrix.verdict, workflow: FILES_WORKFLOW }
 }
 
-export { MAIN_RUN_EVENTS, mainRunsOf }
-const runsOf = (workflow, sha) => mainRunsOf(gh(`repos/{owner}/{repo}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=30`).workflow_runs)
+export { MAIN_RUN_EVENTS }
+/** The runs that judge a commit: main's, and those started on a release branch (the same workflow, whole). */
+export const gateRunsOf = (runs) => (runs ?? []).filter((r) => isMainRun(r) || (r?.event === 'workflow_dispatch' && releaseBranchVersion(r.head_branch) !== null))
+const runsOf = (workflow, sha) => gateRunsOf(gh(`repos/{owner}/{repo}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=30`).workflow_runs)
 
 /** Ask GitHub about one commit. Throws when `gh` is missing, signed out or the API fails. */
 export function commitVerdict(sha) {

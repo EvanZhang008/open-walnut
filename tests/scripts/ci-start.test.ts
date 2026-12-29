@@ -15,7 +15,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { GOING, IOS_BUILD_JOB, decide, firstParentChain, iosRetryPlan, startedRun } from '../../scripts/ci-start.mjs'
-import { MAIN_RUN_EVENTS, mainRunsOf } from '../../scripts/ci-gate.mjs'
+import { MAIN_RUN_EVENTS, gateRunsOf } from '../../scripts/ci-gate.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const workflow = (file: string) => parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')) as {
@@ -122,7 +122,15 @@ describe('the release gate reads the runs ci-start makes', () => {
   it('counts dispatched and push runs of a commit, never a pull request run', () => {
     expect(MAIN_RUN_EVENTS.sort()).toEqual(['push', 'workflow_dispatch'])
     const runs = [run(1, HEAD, 'completed'), run(2, HEAD, 'completed', { event: 'push' }), run(3, HEAD, 'completed', { event: 'pull_request' })]
-    expect(mainRunsOf(runs).map((r: Run) => r.id)).toEqual([1, 2])
+    expect(gateRunsOf(runs).map((r: Run) => r.id)).toEqual([1, 2])
+  })
+})
+
+describe('the release gate and a release branch', () => {
+  it('counts the run started on release/<x.y.z>, and none of another branch', () => {
+    const on = (id: number, head_branch: string, event = 'workflow_dispatch') => run(id, HEAD, 'completed', { head_branch, event })
+    const runs = [on(1, 'release/0.6.54'), on(2, 'release/0.6.54', 'pull_request'), on(3, 'release/next'), on(4, 'x/release/0.6.54'), on(5, 'wt/abc'), on(6, 'main')]
+    expect(gateRunsOf(runs).map((r: Run) => r.id)).toEqual([1, 6])
   })
 })
 

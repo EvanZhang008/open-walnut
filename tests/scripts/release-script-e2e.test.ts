@@ -7,7 +7,7 @@
  * uncommitted and staged work present, commit ONLY the three release files, and
  * leave that other work exactly as it was. Also: CI red / still running stops it,
  * an unanswerable CI question does not, edits to a release file stop it, and a
- * dry run changes nothing.
+ * dry run changes nothing. A `release/<x.y.z>` branch releases too, when all it holds is main's.
  */
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { withLocalImports } from '../helpers/script-imports.js'
+import { carriesRelease } from '../../scripts/stable-promote.mjs'
 
 const REPO = path.resolve(__dirname, '../..')
 
@@ -205,5 +206,78 @@ describe('npm run release in a shared, dirty worktree', { timeout: 120_000 }, ()
     const r = await release('green', 'patch')
     expect(r.code).toBe(1)
     expect(r.out).toContain('main is not at origin/main')
+  })
+})
+
+describe('a stable from a release branch', { timeout: 120_000 }, () => {
+  const commit = (file: string, text: string, message: string) => {
+    fs.writeFileSync(path.join(work, file), text)
+    git('add', file)
+    git('commit', '-q', '-m', message, '--', file)
+    return git('rev-parse', 'HEAD')
+  }
+  const run = (args: string[]) => git(...args)
+  let fix: string
+  let base: string
+
+  beforeEach(() => {
+    git('reset', '-q', '--hard')
+    base = git('rev-parse', 'HEAD')
+    commit('feature.txt', 'new and red\n', 'feat: not ready')
+    fix = commit('fix.txt', 'fixed\n', 'fix: a fault')
+    git('push', '-q', 'origin', 'main')
+    git('checkout', '-q', '-b', 'release/0.5.2', base)
+    git('cherry-pick', '-x', fix)
+    git('push', '-q', 'origin', 'release/0.5.2')
+  })
+
+  it('releases the commit of main it left at plus fixes main has, and main itself stays where it was', async () => {
+    const r = await release('green', '0.5.2')
+    expect(r.code, r.out).toBe(0)
+    const remote = execFileSync('git', ['ls-remote', origin], { env: cleanEnv(), encoding: 'utf8' })
+    expect(remote).toContain(`${git('rev-parse', 'HEAD')}\trefs/heads/release/0.5.2`)
+    expect(remote).toContain(`${fix}\trefs/heads/main`)
+    const shipped = git('ls-tree', '--name-only', 'v0.5.2').split('\n')
+    expect(shipped).toContain('fix.txt')
+    expect(shipped).not.toContain('feature.txt')
+
+    // What main ships next goes on after it only once it holds the branch's start and its fixes.
+    expect(carriesRelease(run, 'v0.5.2', fix)).toBe(true)
+    expect(carriesRelease(run, 'v0.5.2', `${fix}^`)).toBe(false)
+    expect(carriesRelease(run, 'v0.5.2', base)).toBe(false)
+  })
+
+  it('refuses a commit main does not have, a pick that was changed, a red run and another version', async () => {
+    const good = git('rev-parse', 'HEAD')
+    const only = commit('only.txt', 'never on main\n', 'fix: only here')
+    git('push', '-q', 'origin', 'release/0.5.2')
+    const extra = await release('green', '0.5.2')
+    expect(extra.code).toBe(1)
+    expect(extra.out).toContain(`${git('rev-parse', '--short', only)} fix: only here`)
+    expect(extra.out).not.toContain('fix: a fault')
+
+    git('reset', '-q', '--hard', base)
+    commit('fix.txt', 'fixed another way\n', `fix: a fault\n\n(cherry picked from commit ${fix})`)
+    git('push', '-q', '-f', 'origin', 'release/0.5.2')
+    expect((await release('green', '0.5.2')).out).toContain('holds what main does not')
+
+    git('reset', '-q', '--hard', good)
+    git('push', '-q', '-f', 'origin', 'release/0.5.2')
+    expect((await release('red', '0.5.2')).out).toContain('CI did not pass')
+    expect((await release('green', '0.5.3')).out).toContain('is for 0.5.2, not 0.5.3')
+    expect(git('tag', '--list')).toBe('')
+  })
+
+  it('takes its notes from --notes when nobody wrote an Unreleased section', async () => {
+    git('checkout', '-q', 'main')
+    commit('CHANGELOG.md', CHANGELOG.replace('### Added\n\n- A thing.\n\n', ''), 'docs: nothing written')
+    git('push', '-q', 'origin', 'main')
+    git('checkout', '-q', '-B', 'release/0.5.2')
+    git('push', '-q', '-f', 'origin', 'release/0.5.2')
+    expect((await release('green', '0.5.2')).out).toContain('is empty')
+    fs.writeFileSync(path.join(tmp, 'notes.md'), '### Fixed\n\n- A fault.\n')
+    const r = await release('green', '--notes', path.join(tmp, 'notes.md'), '0.5.2')
+    expect(r.code, r.out).toBe(0)
+    expect(git('show', 'v0.5.2:CHANGELOG.md')).toMatch(/## \[0\.5\.2\] - \d{4}-\d{2}-\d{2}\n\n### Fixed\n\n- A fault\.\n\n## \[0\.5\.1\]/)
   })
 })

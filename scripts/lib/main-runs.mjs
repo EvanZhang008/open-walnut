@@ -7,5 +7,3 @@ export const MAIN_RUN_EVENTS = ['workflow_dispatch', 'push']
 
 export const isMainRun = (r, branch = 'main') =>
   !!r && MAIN_RUN_EVENTS.includes(r.event) && (r.head_branch ?? branch) === branch
-
-export const mainRunsOf = (runs) => (runs ?? []).filter((r) => isMainRun(r))

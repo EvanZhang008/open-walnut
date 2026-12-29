@@ -414,6 +414,28 @@ and installs a newer release with the archive's own Node and npm into the archiv
 never with whatever `npm` is first on PATH. A version whose updater predates the archive (up to
 0.6.2) gets none.
 
+## A stable from a release branch
+
+When main has no commit CI passed for days (2026-12-29: 430 to 840 commits a day, a CI run of
+over three hours, and most of each run's failures new), a stable is cut beside it. Main goes on
+as it is, and nothing about "all green before it ships" changes:
+
+1. **Cut** `release/<x.y.z>` at a commit of main whose CI run had few failures and that the
+   maintainer's own install has run for half a day (the soak a nightly gets):
+   `gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/release/<x.y.z> -f sha=<commit>`.
+2. **Fix on main, then pick.** `git cherry-pick -x <main's commit>`, unchanged. A pick that
+   conflicts needs what it builds on picked first, or a newer cut. Not green after two days: cut
+   again from a newer commit, under the same rule.
+3. **Test** with the whole of CI: `gh workflow run ci.yml --ref release/<x.y.z>`. A job GitHub
+   gave no machine is run again; one that ran and failed is fixed.
+4. **Release** from a clean checkout of the branch: `bun run release -- <x.y.z> [--notes <file>]`
+   (below). It refuses a branch that holds anything main does not
+   (`scripts/lib/release-branch.mjs`), and the workflow asks CI again.
+5. **Roll main** once npm serves it, as a normal change to main:
+   `bun scripts/stable-promote.mjs roll --version <x.y.z> --notes <file>`.
+
+The next automatic stable from main goes on after it once a nightly holds everything it shipped.
+
 ## Cutting a stable release by hand
 
 For a release that should not wait for the schedule, or an exact version:
@@ -423,10 +445,10 @@ bun run release -- patch          # or minor, major, or an exact 0.6.0
 bun run release -- patch --dry-run
 ```
 
-`scripts/release.mjs` refuses to start when the branch is not `main`, `main` is not at
-`origin/main`, CI did not pass on that commit (or is still running), the tag exists,
+`scripts/release.mjs` refuses to start when the branch is neither `main` nor a
+`release/<x.y.z>` holding only what main has, the branch is not at its origin, CI did not pass on that commit (or is still running), the tag exists,
 `package.json` or `CHANGELOG.md` has uncommitted edits, or
-`CHANGELOG.md` has an empty `## [Unreleased]` section. Other uncommitted work in the tree
+`CHANGELOG.md` has an empty `## [Unreleased]` section and no `--notes <file>` gives it. Other uncommitted work in the tree
 is fine and stays as it is: the release commit is HEAD plus those two files, built
 through a private index, so nothing else that is staged or edited can slip into it.
 
