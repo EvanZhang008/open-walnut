@@ -201,7 +201,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-earlier-boxes': card('the boxes behind Earlier, opened by his click: the box he acknowledged joins them there, in his answer\'s card, held'),
     ConversationWordKept: card('the same word in a box\'s last row, with the keys below: what his acknowledge greys keeps it, or its room once it has none (`kept`), so nothing beside it moves'),
     ConversationWord: card('a box\'s conversation status word in its head row (threads_conversation_status, ConversationStatus.tsx): drawn with the switch on and request data stored, by the box, never by an acknowledge; his Acknowledge of its answer can change its word (For your information to Done) in place, inside the box his press greys, in his answer\'s card, held'),
-    LinesProvider: card('no row of its own: what the lines of a card tell its Expand all (request-folds.tsx)'),
+    'CardAside.Provider': card('no row of its own: the whole card, told whether he put it aside till a time (message-keys.ts)'),
     FoldLate: card('draws nothing: it folds what was done with elsewhere once it is out of his sight (request-folds.tsx), never by his press'),
     'org-thread-said-before': card('what he was answered before a decision, a row of its own over it (threads_request_response): there from the first drawing, each answer with its own Acknowledge'),
     RunLine: card('Requests and updates he is done with, one line where they stand (threads_request_response): folded only out of his sight, never by his press'),
