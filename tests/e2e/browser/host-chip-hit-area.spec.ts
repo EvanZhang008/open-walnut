@@ -2,8 +2,8 @@
  * Folder picker host chips: every chip takes a click over its whole area, every
  * time, while hosts load, once they are connected, and with a host offline.
  *
- * Reported 2026-10-29 from the Mac app (WebKit): "I could not click a host ...
- * sometimes it works, sometimes it doesn't, or I need to aim a bit lower".
+ * Bug of 2026-10-29 in the Mac app (WebKit): a click on a host chip worked only
+ * some of the time, or only when aimed a bit below the chip's middle.
  *
  * Each chip is hit-tested (elementFromPoint) and then really clicked at its
  * middle, its edges and the ends of its straight edges. Host statuses are routed client-side

@@ -6,8 +6,7 @@
  * columns, and it used to leave only on Escape, backdrop click, its own buttons,
  * or a pathname change. Several home-page actions reveal a column WITHOUT
  * changing the pathname, so the sheet stayed and covered what the click had
- * opened (reported 2026-09-15: "I click Open session and the full screen keeps
- * here; same with fork"):
+ * opened (seen 2026-09-15 with both "Open session" and "Fork"):
  *
  *  - "Open session ↗" on a permission toast (the toaster is z-index 9999, so it
  *    is clickable ON TOP of the fullscreen sheet) → openSessionOnHome adds the

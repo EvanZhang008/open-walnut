@@ -1,7 +1,7 @@
 /**
  * Ask Walnut launch memory on the draft column.
  *
- * "Ask Walnut always starts on Opus / medium" was the report: Auto + medium
+ * Ask Walnut used to start on Opus / medium every time. Auto + medium
  * are the Personal AI's FIRST-RUN defaults, but a pick the user makes for an
  * Ask Walnut session (the draft's pill at launch, or the running session's
  * picker) is what the next Ask Walnut should start on. The server owns that

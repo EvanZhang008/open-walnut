@@ -495,8 +495,8 @@ test.describe('Drawing real plugin acceptance', () => {
   })
 
   /**
-   * 2026-11-16, the user: "for each diagram use one task session, and even for make diagram route
-   * to there, so it is more visualized". In the App page Make a diagram and Text to diagram are
+   * Since 2026-11-16 each drawing has one task session, and diagram requests go to it too, so
+   * the work on a drawing is visible in one place. In the App page Make a diagram and Text to diagram are
    * messages into the drawing's own assistant session (named "Drawing: <title>"), never the
    * editor's one-call diagram; the one-call path stays for the composer's sketch
    * (drawing-composer.spec.ts).
@@ -592,8 +592,8 @@ test.describe('Drawing real plugin acceptance', () => {
   })
 
   /**
-   * 2026-11-16, the user: "can we add the ai assistant on the side panel, that we can talk to the
-   * assistant to make changes". The App's Assistant button opens a chat beside the canvas; its first
+   * The App has an assistant in a side panel that can change the drawing through chat (decided
+   * 2026-11-16). The App's Assistant button opens a chat beside the canvas; its first
    * question asks Walnut's own agent about THIS drawing (its path in the context), off the board.
    */
   test('the assistant opens beside the canvas and asks Walnut about this drawing, off the board', async ({ page }) => {

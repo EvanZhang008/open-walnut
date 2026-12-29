@@ -1,8 +1,8 @@
 /**
  * A page in an agent's tab asks for a passkey, with the real extension in Chromium and a real site
- * that checks every answer itself (passkey-rp-site.ts). 2026-12-03, the user, after a task told him
- * to press Touch ID while the sign-in page sat in the agent's window behind his: "I didn't get any
- * prompt to do touch id". The browser puts a passkey prompt on the tab that asked, behind his window.
+ * that checks every answer itself (passkey-rp-site.ts). On 2026-12-03 a task told the person to
+ * press Touch ID while the sign-in page sat in the agent's window behind theirs, and they saw no
+ * prompt: the browser puts a passkey prompt on the tab that asked, behind the person's window.
  *
  * A real task session (the mock CLI) opens the site in the agent window and clicks "Sign in with a
  * passkey", as its agent would. Then, with no further step of the agent's:

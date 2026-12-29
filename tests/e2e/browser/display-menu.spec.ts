@@ -406,7 +406,7 @@ test('with the tab bar off, the filter row names the view and opens Display', as
   await openDisplayMenu(page)
   await option(page, 'quick-views').click()
   await expect(page.locator('.todo-section-tabs')).toHaveCount(0)
-  // A switch (2026-10-04: "don't make the menu disappear, it is a toggle"): the menu stays
+ // A switch, so using it does not close the menu: the menu stays
   // open both ways, so the bar is seen going and coming back, and no toast is needed.
   await expect(displayMenu(page)).toBeVisible()
   await expect(option(page, 'quick-views').getByRole('switch')).toHaveAttribute('aria-checked', 'false')

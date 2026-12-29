@@ -20,7 +20,7 @@
  *      eager throttle AND the trailing debounce would each have fired);
  *   2. MOUNTING with text nobody just typed (the old comment claimed "text can only
  *      appear by typing"; the composer RESTORES a persisted draft, so a panel
- *      re-opening on left-over text fired it with zero keystrokes — "I didn't type");
+ *      re-opening on left-over text fired it with zero keystrokes);
  *   3. the picker, which is what the starvation actually broke: it must open and
  *      populate on its own, not behind ten-second POSTs;
  *   4. an EMPTY composer, which must cost nothing at all — not even the gate's own
@@ -217,7 +217,7 @@ test('a draft panel that re-mounts on restored text fires zero quick-parse reque
   // The case the old code got wrong. Its comment argued the effect was safe because
   // "text can only appear by typing" — but ChatInput reads its persisted draft in a
   // useState initializer, so a panel MOUNTING on left-over text ran the effect with
-  // no keystroke at all. That is the "I didn't type and it was still calling" report.
+  // no keystroke at all.
   //
   // The product's one genuine remount-with-text path is the "Save as task"
   // failure recovery (MainPage: the optimistic close is undone by re-writing

@@ -269,8 +269,7 @@ test('the side panel opens on Chat: the side bar, the list filling the page, New
   await expect(v.getByTestId('ext-panel-include')).toBeChecked()
   await expect(v.getByTestId('ext-home-act')).not.toBeChecked()
   await expect(composer.locator('.draft-later-btn')).toBeVisible()
-  // The chip says what it is, and the task's mode and model are picked here as in every composer
-  // (2026-11-09: "why can't i choose model, and mode etc", "also what is this").
+  // The chip says what it is, and the task's mode and model are picked here as in every composer.
   await expect(v.getByTestId('ext-panel-include')).toContainText(/^Page/)
   await expect(composer.locator('.is-plain-chat-pickers .draft-mode-pill')).toBeVisible()
   await expect(composer.locator('.is-plain-chat-pickers .draft-model-select')).toBeVisible()
@@ -436,7 +435,7 @@ test('typing and Send start a task that knows the page; it opens here, and Back 
 })
 
 test('the grown composer picks the folder and the project; the task files there, and the next one starts in the same place', async () => {
-  // 2026-11-10, the user: "we need to be able to choose which folder".
+  // The user must be able to choose which folder is used.
   test.setTimeout(200_000)
   const v = askView(panel)
   const composer = v.getByTestId('ext-home-composer')

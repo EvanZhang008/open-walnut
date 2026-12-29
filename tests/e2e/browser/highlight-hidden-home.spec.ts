@@ -1,6 +1,6 @@
 /**
- * Marks of a Home chat never paint on another page (2026-11-03, the user: "why u
- * like to have highlight and underline for so many headers even this plugin").
+ * Marks of a Home chat never paint on another page (seen 2026-11-03: highlights and
+ * underlines on many headers of other pages, a plugin's page included).
  *
  * Home stays mounted off its route under `visibility: hidden`, and WebKit paints a
  * Highlight whose words are hidden that way onto the next words it renders: the

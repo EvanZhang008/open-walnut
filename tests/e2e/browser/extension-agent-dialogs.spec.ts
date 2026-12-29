@@ -1,9 +1,9 @@
 /**
  * Page dialogs and leaving a page, with the real extension in Chromium (packages/browser-extension/
  * src/agent-dialog.ts, agent-dialog-act.ts, agent-leave.ts, page-unsaved.ts, tab-close.ts; server
- * routes/browser-v1.ts). 2026-11-17, the user, about an agent posting on a forum whose close hung on
- * Chrome's "Leave site?": "does it know it is in this state, can the walnut browser get out of
- * this". One test page opens, in turn, an alert, a confirm, a prompt and a "Leave site?"
+ * routes/browser-v1.ts). On 2026-11-17 an agent posting on a forum hung on Chrome's "Leave site?"
+ * when it closed the page: an agent must be told that a dialog is open and be able to get out of
+ * it. One test page opens, in turn, an alert, a confirm, a prompt and a "Leave site?"
  * (beforeunload): the agent gets each in the answer of the step that opened it, answers it with one
  * dialog call, and the page never stays stuck. Then the leave rules: work typed and not sent stops a
  * close (unsaved_work) until discard; a page that would ask "Leave site?" is asked first, so Chrome

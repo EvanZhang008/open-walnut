@@ -1,9 +1,9 @@
 /**
  * The HTML preview keeps the reader's place and the page's state when the file is written again.
  *
- * 2026-11-17, the user, on an agent's step-by-step page in the session's Files preview (a list of
- * changes on the left, the one picked on the right, tabs on top) when the agent wrote the file
- * again: "all the progress i have in that page is lost ... like I am in 3rd tab". The preview
+ * Seen on 2026-11-17 with an agent's step-by-step page in the session's Files preview (a list of
+ * changes on the left, the one picked on the right, tabs on top): when the agent wrote the file
+ * again, the page lost the reader's place, including which tab was selected. The preview
  * loads the file again on every write, and the new document started on its first tab, nothing
  * picked, at its top. src/web/preview-state-script.ts now carries the page's state across.
  *

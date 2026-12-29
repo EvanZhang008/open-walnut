@@ -1,8 +1,8 @@
 /**
- * Playwright browser tests for the Files panel's navigation memory — the
- * 2026-08-09 report: "if I open a file by clicking a link in a session, when I
- * click Files it should remember the last open file and go there automatically,
- * and we can have a left and right so it remembers, like a browser".
+ * Playwright browser tests for the Files panel's navigation memory (bug of
+ * 2026-08-09): the Files chip reopens the last file viewed in the session,
+ * including one opened from a chat link, and back / forward buttons step
+ * through the files visited.
  *
  * ROOT CAUSE the first test pins: the "last file I was reading" memory was keyed
  * by the explorer's TREE ROOT, and the two ways into the Files panel resolve to

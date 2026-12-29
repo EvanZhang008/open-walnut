@@ -134,8 +134,8 @@ test('"Each computer runs its own sessions" is on with nothing stored; a stored 
 });
 
 test('"Hidden parts shown in session chats" follows "Every experiment on", and its row picks everything or only Walnut\'s', async ({ page, request }) => {
-  // 2026-12-05, the user, translated: a setting that picks everything or only Walnut's, everything
-  // by default; on for him with every experiment on, off for everyone else.
+  // The row picks between every hidden part and Walnut's own, with every part as the default. The
+  // experiment is on when "Every experiment on" is, and off otherwise.
   const partsId = '#experimental-chat_hidden_parts';
   const everyId = '#experimental-every_experiment';
   const engineRow = page.getByTestId('experimental-hidden-parts-engine');
@@ -187,8 +187,8 @@ test('"Hidden parts shown in session chats" follows "Every experiment on", and i
     await page.keyboard.press('Space');
     await expect(engine).toHaveAttribute('aria-checked', 'true');
     await expect.poll(async () => (await config()).ui?.hidden_parts_engine).toBe(true);
-    // 2026-12-21, the user: "a sub option to turn the modelnot see one hideen". On as shipped, right under the engine's
-    // row, one key written when it is switched, kept by a reload.
+    // The lines the model does not see have their own switch under the engine's row. On as shipped, right under
+    // that row, one key written when it is switched, kept by a reload.
     await expect(unseenRow).toBeVisible();
     await expect(unseenRow).toContainText('Lines the model does not see too');
     await expect(unseen).toHaveAttribute('aria-checked', 'true');

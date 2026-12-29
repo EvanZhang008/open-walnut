@@ -3,8 +3,8 @@
  * now that the column shows none of it.
  *
  * On 2026-09-15 the draft column lost its task-meta row (the Focus / Satellite /
- * Wait segmented control and its More menu: the user found it
- * "complicated for people"). Every new task lands in Focus; a tier "+" seed still
+ * Wait segmented control and its More menu) because it made the column too
+ * complex. Every new task lands in Focus; a tier "+" seed still
  * lands in its own tier; the background parse may fill dates but never the tier.
  * None of that is readable off the column any more, so the assertions moved to
  * the OUTCOME: commit the draft, then read the created task's tier from the same

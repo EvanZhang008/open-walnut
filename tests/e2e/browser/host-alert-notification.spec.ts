@@ -1,7 +1,6 @@
 /**
- * A host that cannot connect is a notification, never a card on the page
- * (2026-11-16, the user: "this shoudl not show on top of quick chat pannel",
- * then "please unified, shodl as notificaiton in the notificaiton bar").
+ * A host that cannot connect is a notification in the notification panel, never a
+ * card on the page: on 2026-11-16 it still showed on top of the quick chat panel.
  *
  * Two hosts fail to connect (routed client-side, host-problems-helpers.ts), on
  * Home with the Ask Walnut slot open:

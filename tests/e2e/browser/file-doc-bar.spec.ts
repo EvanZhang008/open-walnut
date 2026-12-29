@@ -1,9 +1,8 @@
 /**
  * The file page, "Document first" (2026-11-06).
  *
- * The user's words: "redesign file page, 10 design this looks so ugly, have a
- * really really good design", then picked design 2 (no toolbar, the page reads
- * like a document) with saving always live: no Save button, no Live switch.
+ * Design 2 of the 10 drawn for this page: no toolbar, the page reads like a
+ * document, and saving is always live: no Save button, no Live switch.
  *
  * What these pin, each a way the redesign could ship and still be wrong:
  *   - the file has ONE quiet line, every control in it one height, nothing
@@ -404,10 +403,10 @@ test('an overlapping change stops saving and offers keep mine or the disk versio
   expect(await onDisk(page, abs)).toBe('AGAIN one\nline two\nline three\n')
 })
 
-// Evan, 2026-11-09: fewer header buttons, the rest in the dropdown, and the tools
-// stay out while there is room. Wherever the file's name is cut, the bar folds its
-// tools into ⋯ one at a time, rarest first (History, then ‹ ›, then Find, then
-// Preview / Source), and they come back once the bar has room again.
+// The header shows its tools only while there is room for them and the file's whole
+// name. Wherever the name is cut, the bar folds its tools into ⋯ one at a time,
+// rarest first (History, then ‹ ›, then Find, then Preview / Source), and they come
+// back once the bar has room again.
 test('the file name comes first: tools fold into ⋯ one at a time while it is cut, and come back with room', async ({ page }) => {
   const long = `Walnut stability ledger with a long name ${Date.now()}.md`
   const short = `ab${Date.now() % 1000}.md`

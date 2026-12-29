@@ -3,8 +3,8 @@
  *
  * WHY IT EXISTS: the draft column's background parse fills the launch pills while
  * you type — the one part of a launch nobody audits, because a wrong guess is only
- * visible if you happen to look before committing. "The auto-suggestion feels
- * inaccurate" was therefore unfalsifiable in both directions. So every commit now
+ * visible if you happen to look before committing. Whether the suggestions were
+ * accurate was therefore unfalsifiable in both directions. So every commit now
  * records what the parse proposed against what the launch actually carried, and
  * Settings → Diagnostics → Suggestion Accuracy shows the per-field tally.
  *

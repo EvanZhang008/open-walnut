@@ -1,12 +1,11 @@
 /**
- * Full screen is full screen of the TAB, not the whole app (2026-10-27, the user:
- * "during full screen I can still go from home to org for example"). A session
+ * Full screen is full screen of the TAB, not the whole app (since 2026-10-27), so
+ * moving between pages, such as Home to Org, keeps working. A session
  * panel in full screen fills the page area beside the sidebar; the sidebar stays
  * clickable, another page works as usual, and coming back the panel is still full
  * screen. The column-open yield still drops it (fullscreen-yields-to-column-open).
  * A second click on the open view's tab closes that view and stays full screen
- * (2026-10-27, the user: "it should make this file panel disappear but not exit
- * the full screen").
+ * (since 2026-10-27).
  * Run both engines: PW_WEBKIT=1 ... for the Mac app.
  */
 import { devices, test, expect } from '@playwright/test'
@@ -22,7 +21,7 @@ test('the sidebar stays usable in full screen, and the tab is still full screen 
 
   // The sheet sits in the page area, not over the sidebar, centred, each side
   // keeping about a tenth of the area (never past a 960px sheet, never under the
-  // 12px gutter; 2026-10-31, the user: leave about 10% on the left and right).
+  // 12px gutter; since 2026-10-31 the left and right margins must each be about 10%).
   const org = page.getByTestId('sidebar-org')
   // Polled: the strip's 320ms slide-in (a transform on the column) holds the
   // sheet inside the column until it settles.

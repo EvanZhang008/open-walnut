@@ -80,7 +80,7 @@ for (const sample of [
   })
 }
 
-// 2026-11-01, the user: "after I deselect, the highlight stays". A click on blank
+// Seen 2026-11-01: the matches stayed painted once the selection was gone. A click on blank
 // space beside the doc takes focus from its editor and leaves the selection in the
 // page, unpainted (WebKit and Chromium both); its matches must go with it.
 test('a click on blank space beside the editor clears the matches the editor left behind', async ({ page }, testInfo) => {

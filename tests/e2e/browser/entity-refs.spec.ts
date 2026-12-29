@@ -112,8 +112,8 @@ test.describe('entity references in chat', () => {
 })
 
 test.describe('a task reference opened from chat keeps the task panel on its tab', () => {
-  // 2026-11-04, the user: "we don't auto go to all". A tab that does not show the task stays,
-  // and a note says where it is; only its button changes the tab.
+  // Opening a reference never switches the panel to the All tab by itself. A tab that does not show
+  // the task stays, and a note says where it is; only its button changes the tab.
   test('the note names the tab, and its button shows the task', async ({ page }) => {
     const stamp = Date.now()
     const made = await page.request.post('/api/focus/tiers', { data: { label: `Quiet ${stamp}` } })

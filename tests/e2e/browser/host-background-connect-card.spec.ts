@@ -1,8 +1,8 @@
 /**
  * The card a host's first connect shows in the corner while it runs in the background
- * (web/src/components/hosts/HostConnectCard.tsx). 2026-11-13, the user: "why isn't there some
- * progress bar? ... make it clear, close & run background that make it clear that it will still
- * running ... make it maybe collapse into an always on notification like this" (the approval card).
+ * (web/src/components/hosts/HostConnectCard.tsx). The connect needs visible progress, and closing
+ * the dialog must make clear that it keeps running, so the dialog collapses into a notification
+ * that stays on screen, like the approval card.
  *
  *  - first run: Add a host, the dialog's way out reads Run in background; it closes the dialog and
  *    the card shows the connect: the step, the bytes, the bar, and that it keeps going;

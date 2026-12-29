@@ -17,7 +17,7 @@ test.setTimeout(150_000)
 
 test.describe('board entry points', () => {
   test('a new user\'s board names every tier that holds pins, from the first pin on (C51)', async ({ page, baseURL }) => {
-    // 2026-11-12, the user after a demo: "All it si in Pinned, there is no focus satellight".
+    // Seen 2026-11-12: every pin sat under Pinned, with no Focus or Satellite heading.
     // Tier headings no longer wait for the user to pick a tier.
     const stamp = runStamp()
     const home = `Home ${stamp}`
@@ -226,9 +226,9 @@ test.describe('the "Hidden by" line says only what is true, quietly (2026-11-25)
     })
   }
 
-  // 2026-11-29, the user on the Focus tab with a Project chip: "No tasks match these filters" stood
-  // over a "Needs you (1)" row of the task he had open: "why does it say no tasks, and there is one
-  // below?". Beside a row past the chips the state is one line that says why the row is there.
+  // Seen 2026-11-29 on the Focus tab with a Project chip: "No tasks match these filters" stood
+  // over a "Needs you (1)" row of the open task, so the message contradicted the row below it.
+  // Beside a row past the chips the state is one line that says why the row is there.
   for (const design of ['project', 'status'] as const) {
     test(`${design}: beside a row past the chips, the empty state is one line saying why the row is there`, async ({ page, baseURL }) => {
       const stamp = runStamp()

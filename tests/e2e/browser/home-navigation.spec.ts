@@ -121,7 +121,7 @@ test('rail, toolbar, menu-only filters, trailing chevrons and responsive layouts
   // input of 112 px used to hold 84 px of words and 28 px of room for the mic over it.
   expect((await homeToolbar(page).locator('.todo-search-input').boundingBox())!.width).toBeGreaterThanOrEqual(112 - 28);
   // One quiet toolbar, no accent colour: New task is a bare word like Display, no frame
-  // (2026-10-03: "keep the button, drop the box around it"), and the Display icon is the
+  // (since 2026-10-03), and the Display icon is the
   // same grey glyph as the hide button.
   const look = (selector: string) => homeToolbar(page).locator(selector).first().evaluate(el => {
     const s = getComputedStyle(el);
@@ -1099,7 +1099,7 @@ test('Locate from a session panel never changes the tab: a tab without the task 
     await page.reload();
     await expect(navigation(page).locator('[data-task-id="locate-focus"]')).toBeVisible({ timeout: 30_000 });
   };
-  // The panel never changes the tab by itself (2026-11-04, the user: "we don't auto go to all"):
+  // The panel never changes the tab by itself (since 2026-11-04):
   // a tab that does not draw the task stays, and a note says where it is; its button goes there.
   const note = navigation(page).getByTestId('todo-offview-note');
   const askedThenShown = async (here: string, there: string) => {

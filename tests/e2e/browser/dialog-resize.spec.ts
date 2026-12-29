@@ -1,6 +1,6 @@
 /**
- * Every dialog can be resized by its edges (web/src/components/common/DialogResizeEdges.tsx; the
- * user, 2026-11-25: "I think every pop-up window can be resized"). Proven on the keyboard shortcuts
+ * Every dialog can be resized by its edges (web/src/components/common/DialogResizeEdges.tsx).
+ * Proven on the keyboard shortcuts
  * dialog, a plain `wn-dialog` that knows nothing of the edges: a drag on its right edge widens it on
  * both sides (it stays centred), the bottom-right corner sets both sizes, the size is kept for the
  * next time it opens, a double click forgets it, and a press on an edge never closes the dialog.

@@ -317,10 +317,10 @@ test('a long connecting sentence wraps beside a long address, never crushing it 
 });
 
 test('Add all adds every waiting host in one click, and a slow first connect says it keeps going if closed', async ({ page }) => {
-  // 2026-11-12, the user: "pelase have a connect to all button", then "make it clear that this will
-  // working in the background, feel free to close".
+  // One button connects every waiting host, and the page must say that connecting continues in the
+  // background, so closing it is safe.
   const fake = await serve(page, { pending: ['hosts'] });
-  // Its upload carries numbers: the row draws them as a bar ("please have some kind of progress bar").
+  // Its upload carries numbers: the row draws them as a progress bar.
   fake.onYes['lab-mac'] = (host) => statusOf(host, {
     phase: 'upload', phaseLabel: `Uploading the session daemon to ${host}`, phaseElapsedMs: 30_000, connectElapsedMs: 40_000,
     steps: [

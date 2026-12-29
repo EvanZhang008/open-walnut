@@ -1,8 +1,8 @@
 /**
  * Playwright browser tests for UNSAVED-EDIT SURVIVAL in the session Files panel.
  *
- * The reported bug: "I had unsaved edits, left the Files panel, came back, and
- * they were gone. Even unsaved, Walnut should keep a temporary copy." The buffer
+ * The bug: leaving the Files panel with unsaved edits and coming back lost them.
+ * Walnut must keep a temporary copy of edits that are not saved yet. The buffer
  * lived only in `FileContentView`'s React state, so unmounting the pane dropped
  * it silently — the worst kind of data loss, because nothing ever told the user.
  *

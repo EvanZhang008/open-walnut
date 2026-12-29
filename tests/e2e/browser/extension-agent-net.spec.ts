@@ -1,6 +1,6 @@
 /**
- * What lets the old private relay retire (2026-11-07, the user: "we actually now fully migrate
- * to this new extension"), with the real extension in Chromium: an agent records its own tab's
+ * What lets the old private relay retire in favor of this extension (decided 2026-11-07), with
+ * the real extension in Chromium: an agent records its own tab's
  * requests and console (packages/browser-extension/src/agent-net.ts) and reads a response's and a
  * request's body, which a script reading a site's own data needs; uploads into a file field the
  * page hides (upload {selector}); sizes Walnut's agent window (resize), which stays unfocused and

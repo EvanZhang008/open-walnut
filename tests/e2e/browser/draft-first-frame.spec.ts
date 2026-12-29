@@ -1,7 +1,6 @@
 /**
- * New task draws its whole draft in the first frame after the click (2026-11-04, the user: "I click
- * new taks the qikc aciton etc show really slow ... it shoud isntancely show ... no delay ... the
- * data is cache not surewhy there is delay").
+ * New task draws its whole draft, quick actions included, in the first frame after the click
+ * (2026-11-04): its data is already cached, so nothing should delay it.
  *
  * The open path never asked the network (draft-session-column.spec.ts pins that), yet the draft
  * reached the screen half a second late: the column animator held a new column at opacity 0 for

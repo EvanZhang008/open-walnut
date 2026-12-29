@@ -1,8 +1,8 @@
 /**
  * Where the first line of a header row's title stands against the keys beside it.
  *
- * 2026-11-23, the user, of a header whose name, counts and tools stood at three heights: "why this
- * 3 part not aligned". 2026-12-20, measured on every row marked `data-fit-header`: seven more
+ * On 2026-11-23 a header's name, counts and tools stood at three different heights; they must
+ * line up. 2026-12-20, measured on every row marked `data-fit-header`: seven more
  * stood 2 to 3 px off, a title's 22 px line at the top of a 28 px key, or words on a baseline
  * beside a key that starts with an icon. The rule that places them is in
  * web/src/styles/header-fit.css; tests/web/header-line-guard.test.ts keeps a row from taking an

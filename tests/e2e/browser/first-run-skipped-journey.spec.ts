@@ -2,8 +2,8 @@
  * One person's way through, start to end: a fresh install asks about the host found in
  * ~/.ssh/config, the person says Not now, and later the new task panel still offers that host with
  * one Connect, after which a folder on it is picked and the first message typed. Nothing on the way
- * sends the person to Settings (2026-11-12, the user: "如果他 missed setup, but it's still okay ...
- * 不用去进设置 ... 它就点一下 OK ... 打开的时候就没有任何的 confusion").
+ * sends the person to Settings: skipping setup must stay harmless, with the host one click away and
+ * nothing confusing when the panel opens.
  *
  * The question, the found host, its folders and the two host actions are laid over the fixture
  * server; nothing reaches its config or dials a host, and nothing is sent. `PW_VIDEO=1` records it.

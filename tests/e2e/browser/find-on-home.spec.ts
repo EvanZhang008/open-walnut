@@ -1,6 +1,6 @@
 /**
- * "Find on Home" from a session panel that lives OFF Home (2026-09-25: "all the sessions we start not
- * in home page, can have find me, and then directly navigate to home page that task").
+ * "Find on Home" from a session panel that lives OFF Home. A session started outside the Home page
+ * needs the same Locate action, and it must lead straight to that task on Home.
  *
  * A session panel mounted by a page that gives it no Locate handler (Notes' Claude Code tab here; an
  * ask drawer and a plugin's SessionView are the same case) used to draw a Locate button that did

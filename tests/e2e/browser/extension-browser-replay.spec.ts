@@ -1,8 +1,8 @@
 /**
  * The Browser replay, end to end with the real extension in Chromium (packages/browser-extension/
  * src/agent-replay.ts; server core/browser-control/replay-store.ts and routes/browser-view-v1.ts;
- * web components/sessions/SessionBrowserReplay.tsx). 2026-11-14, the user: "can we make sure the
- * browser action screenshot or video is saved for 7 days (configurable), and can be played back".
+ * web components/sessions/SessionBrowserReplay.tsx). Each browser action's picture is kept for a
+ * configurable number of days (7 by default) and can be played back.
  *
  * A real task session's agent opens the bank's sign-in page, types an email, clicks Continue and
  * goes to the statement, through the `browser` act route, as its agent would. Each step's picture
@@ -84,8 +84,8 @@ async function startSession(page: Page, message: string, task: string): Promise<
   }, { message, task })
 }
 
-// The view lives in the header pill's popover (2026-11-09, the user: "we only show as a small pill
-// tehere people can click and see detail"); nothing of it is in the chat.
+// The view lives in the header pill's popover: the chat page shows only the small pill, and a click
+// opens the detail. Nothing of it is in the chat.
 const chip = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"] [data-testid="session-browser-chip"]`)
 const popover = (page: Page) => page.getByTestId('session-browser-popover')
 const card = (page: Page) => popover(page).getByTestId('session-browser-card')

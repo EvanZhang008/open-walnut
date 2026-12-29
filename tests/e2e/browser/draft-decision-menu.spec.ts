@@ -86,7 +86,7 @@ const activeTag = (page: Page) => page.evaluate(() => {
 test('a fresh draft shows no chip for its Focus default; a landed parse orders legend, chips, then the bar', async ({ page }) => {
   const mock = await boot(page, D1)
   const panel = await openDraft(page)
-  // The default tier nobody decided is not a decision (user: "if it is default, don't show").
+  // The default tier nobody decided is not a decision, so it gets no chip.
   await expect(panel.locator('.draft-composer-bar')).toBeVisible()
   await expect(draftDecisionChips(panel)).toHaveCount(0)
   await expect(panel.locator('.draft-decisions-key')).toHaveCount(0)

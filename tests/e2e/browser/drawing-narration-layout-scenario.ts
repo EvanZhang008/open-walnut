@@ -1,7 +1,7 @@
 /**
  * The walkthrough control keeps its place (the drawing_narration experiment, Drawing plugin's
- * src/narration/NarrationControl.tsx). 2026-11-20, Evan, on the first version: "why the fucking
- * button is moving". The Stop button sat left of the newest sentence in the top bar, so each
+ * src/narration/NarrationControl.tsx). In the first version (2026-11-20) the Stop button sat left
+ * of the newest sentence in the top bar, so each
  * sentence heard moved it, and "Walkthrough saved" took its place when it ended. Now the bar holds
  * one pill of one size in every state, and the words show in a strip over the canvas; this spec
  * fails when the pill, or any button of the bar, moves by a pixel while a take is recorded, saved

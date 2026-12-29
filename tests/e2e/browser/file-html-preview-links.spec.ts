@@ -5,7 +5,7 @@
  * produced as `href="/tmp/…/video.webm"`. Clicking it navigated the preview
  * IFRAME to a URL the site could not serve (`Cannot GET /tmp/…`), and even when a
  * target did load, the panel's tree, ‹ › history and viewer knew nothing about
- * it: "I can't go back; I have to click another file and then come back".
+ * it, so the only way back was to open another file and then this one again.
  *
  * Now a link to another file on this host opens that file in the panel exactly
  * like a tree click (its own viewer, tree reveal, a history stop, so ‹ returns),

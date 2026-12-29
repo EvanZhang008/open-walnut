@@ -172,8 +172,8 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   expect(errors).toEqual([]);
 });
 
-// 2026-11-29, the user: "default go to last used page for this proejct, if not found, go to last
-// created one for this page, if no, open new", then "alos I mean the same location of the drawing".
+// A session opens the drawing last used in its project; with none found, the project's newest;
+// with no drawing at all, a new one. It reopens at the same place in the drawing.
 test('a session opens its project\'s last used drawing, else its newest, where it was left', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

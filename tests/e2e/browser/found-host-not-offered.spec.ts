@@ -1,8 +1,7 @@
 /**
  * A found host Walnut cannot add is never a "Your other computers" block on Home: its one entry is
- * in Notifications (src/core/hosts/found-host-alert.ts, found-host-offer.ts). 2026-11-13, the user,
- * of a Mac from his ~/.ssh/config that read "Could not connect" on Home after every reload: "I
- * don't want it keep showing ... Just show it inside notification is fine".
+ * in Notifications (src/core/hosts/found-host-alert.ts, found-host-offer.ts). Until 2026-11-13 a
+ * Mac listed in ~/.ssh/config came back on Home as "Could not connect" after every reload.
  *
  *   mac    the ssh config holds a Mac alias (studio-mac, merged as a found host waiting for the
  *          yes). Connect is answered the way the server answers it: the SSH probe says Darwin

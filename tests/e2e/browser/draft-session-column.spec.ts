@@ -135,8 +135,8 @@ test('"+" opens a focused draft column with no network in the open path', async 
   await expectV4Stack(panel)
 
   // The launch bar carries NO inline task-meta controls: no pin-tier group, no
-  // model pill, no provider rail (2026-09-15: the tier row went, "too complicated
-  // for people"; the task fields sit behind the draft's More menu and its chips,
+  // model pill, no provider rail (the tier row was removed on 2026-09-15 because it
+  // made the bar hard to understand; the task fields sit behind the draft's More menu and its chips,
   // the model and the provider in the composer's model picker, see expectV4Stack).
   const bar = draftLaunchBar(panel)
   await expect(bar.locator('.pin-tier-options, .task-kebab-tier-btn')).toHaveCount(0)

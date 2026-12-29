@@ -1,8 +1,7 @@
 /**
  * A page in the Files preview keeps its storage as a browser keeps a site's.
  *
- * 2026-11-18, the user: "how about regular browser storage like cache etc, these should be same as
- * well right". The page runs in an opaque origin (it must never read Walnut's sign-in), where every
+ * The page runs in an opaque origin (it must never read Walnut's sign-in), where every
  * storage API throws; src/web/preview-state-script.ts gives it each one, kept on disk per file
  * (localStorage, persistent cookies, IndexedDB, the Cache API) or with this Walnut window
  * (sessionStorage, session cookies), as a browser keeps them for a site and for a tab.

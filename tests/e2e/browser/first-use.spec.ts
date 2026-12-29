@@ -358,9 +358,9 @@ test('with the connect card and a notice in the stack, the next found host answe
   await expect(stack.getByTestId('host-connect-card')).toBeVisible();
 });
 
-// 2026-11-13, the user, of a host that read "Could not connect" here after every reload: "I don't
-// want it keep showing ... Just show it inside notification is fine". A connect in progress is the
-// background connect card's and a failure is one Notifications entry (the server raises it).
+// Until 2026-11-13 a host that failed to connect read "Could not connect" here after every reload.
+// The failure must not persist on Home: a connect in progress is the background connect card's and a
+// failure is one Notifications entry (the server raises it).
 test('a found host that fails to connect is no row on Home, before or after a reload, and is not asked again', async ({ page, baseURL }) => {
   const fixture = await mockFoundHosts(page, { answerPhase: 'failed' });
   await openFresh(page, baseURL!);

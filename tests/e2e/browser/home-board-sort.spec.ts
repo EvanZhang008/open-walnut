@@ -4,8 +4,8 @@ import { expectNotShown } from './home-navigation-helpers';
 import { discoverBrowserFixture } from './codex-test-audit';
 import { kanbanApi, startSession } from './board-kanban-fixture';
 
-// The board's Sort mode and its Move menu's snooze and done rows (2026-11-07, the user: "so many
-// task ... not easy to quick sort"): every decision is one tap, writes the task, and can be undone.
+// The board's Sort mode and its Move menu's snooze and done rows (2026-11-07: a board with many
+// tasks was slow to sort): every decision is one tap, writes the task, and can be undone.
 const project = `Sort acceptance ${Date.now().toString(36)}`;
 const other = `${project} beta`;
 const made: string[] = [];

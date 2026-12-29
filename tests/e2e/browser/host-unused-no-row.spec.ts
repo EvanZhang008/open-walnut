@@ -1,8 +1,8 @@
 /**
  * A host nothing uses for sessions takes no problem row for its Claude Code in the
- * notification panel (2026-11-05, the user: "fix all the errors in errors fix the root
- * cause"; the first problem listed was a fleet Mac with no Claude Code that no project or
- * task ran on). The row is back the moment something uses the host, and goes again by
+ * notification panel (2026-11-05: the first problem listed there was a fleet Mac with no
+ * Claude Code that no project or task ran on). The row is back the moment something uses
+ * the host, and goes again by
  * itself when nothing does;
  * Settings keeps the line and its Install for whoever wants sessions there.
  *

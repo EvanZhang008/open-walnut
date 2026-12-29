@@ -342,8 +342,8 @@ test.describe('a session on a reconnecting host', () => {
 })
 
 /**
- * One click from the session panel, never a trip to Settings (2026-11-12, the user: someone who
- * missed setup "点一下 OK，那重新去 connect"): a re-dial has Reconnect now, and a host added but
+ * One click from the session panel, never a trip to Settings, so someone who missed setup can
+ * still connect from here: a re-dial has Reconnect now, and a host added but
  * not connected (nothing dialling, nothing failed) says so with Connect.
  */
 test.describe('a session reconnects its host in one click', () => {

@@ -2,9 +2,9 @@
  * Playwright browser test: a reader can scroll UP while a freshly opened
  * session is still loading its full history.
  *
- * Reported bug (2026-09-03, remote session whose history fetch took 17s):
- * "for a newly opened session I can't scroll up, it flickers, flashes and
- * stays at the bottom; once everything has loaded I can scroll up."
+ * Bug (2026-09-03, remote session whose history fetch took 17s): scrolling up
+ * in a newly opened session flickered and snapped back to the bottom until the
+ * full history had loaded; only then did scrolling up work.
  *
  * Cause: the load-window bottom pin re-pins scrollTop to the bottom every
  * animation frame until Phase 2 settles (up to 15s). A wheel-up flips

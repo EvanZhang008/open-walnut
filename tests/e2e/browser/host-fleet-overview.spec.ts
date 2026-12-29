@@ -238,7 +238,7 @@ async function expectNoOverflow(page: Page) {
   })).toEqual([])
 }
 
-/** Every number slot with no number says why beside it, in words (2026-11-04: "why sesison is ?"). */
+/** Every number slot with no number says why beside it, in words: a bare "?" (seen on the session count, 2026-11-04) explains nothing. */
 async function expectEveryUnknownSaysWhy(page: Page) {
   expect(await page.locator('#remote-hosts').evaluate((root) => {
     const bad: string[] = []

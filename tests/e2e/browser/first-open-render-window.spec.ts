@@ -3,8 +3,8 @@
  * just because Phase 1 and Phase 2 hold DIFFERENT-length windows of the same
  * conversation.
  *
- * Reported bug (2026-08-27): "when I first open a session and scroll up it
- * flickers, then recovers soon; happens to many sessions."
+ * Bug (2026-08-27): scrolling up right after first opening a session made the
+ * view flicker for a moment before it settled, in many sessions.
  *
  * Phase 1 reads the local streams file, Phase 2 the archive, and the two do not
  * always cover the same range (measured live: 161 rows vs the archive's 400-row

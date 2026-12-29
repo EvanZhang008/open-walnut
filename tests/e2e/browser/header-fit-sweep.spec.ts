@@ -1,7 +1,7 @@
 /**
- * The header rule, swept on the page (components/common/HeaderFit.tsx). 2026-11-21, the user on
- * the Org list at about 220 px: "ui is shit now what the fuck?" ("New router", "Org chart" and
- * the gear squeezed the title "Org" to one clipped letter).
+ * The header rule, swept on the page (components/common/HeaderFit.tsx). On 2026-11-21, with the
+ * Org list at about 220 px, "New router", "Org chart" and the gear squeezed the title "Org" to
+ * one clipped letter.
  *
  * Every header row on each page (header-fit-check.ts finds them on the live page, so a header
  * added later is checked too) at 1512, 1280, 1024 and 390 px, and the Org list at its narrowest
@@ -145,8 +145,8 @@ test('the Org list header: the Org chart icon and the gear; the title always rea
     await page.locator('.org-list').evaluate((el, w) => { (el as HTMLElement).style.width = `${w}px` }, px)
     await frames(page)
   }
-  // 2026-11-21, the user: "org chart need to be an icon with hover over" and "no new
-  // router,put it sin the router section".
+  // Since 2026-11-21 Org chart is an icon with its name on hover, and New router sits in the
+  // Routers section, not in this header.
   await expect(head.getByTestId('org-new-router')).toHaveCount(0)
   await expect(page.getByTestId('org-routers-head').getByTestId('org-new-router')).toBeVisible()
   // 200 px is the narrowest the divider allows.

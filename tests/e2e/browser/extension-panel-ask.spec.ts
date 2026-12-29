@@ -77,8 +77,8 @@ test('Ask is a plain chat about the page, before and after the first question', 
   await expect(v.getByText('Hello! I processed your message', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
   // None of a coding session's controls are on screen.
   for (const word of ['Changed', 'Files', 'Terminal']) await expect(v.locator('.session-header-tool', { hasText: word })).toBeHidden()
-  // Its mode and model are picked here as in every composer (2026-11-09, the user: "why can't i choose
-  // model, and mode etc"), and nothing else of a session's controls row (reply style, side thread, note).
+  // Its mode and model are picked here as in every composer, and nothing else of a session's
+  // controls row (reply style, side thread, note).
   await expect(v.locator('.is-plain-chat-pickers .mode-toggle-pill')).toHaveCount(1)
   await expect(v.locator('.is-plain-chat-pickers .composer-model-pill')).toHaveCount(1)
   await expect(v.locator('.mode-toggle-pill:not(.is-plain-chat-pickers *)')).toHaveCount(0)

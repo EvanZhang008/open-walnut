@@ -1,8 +1,7 @@
 /**
  * Every status section of the home task panel draws exactly one heading with its count,
- * on every tab (All and each tier), Needs you included. 2026-10-31, the user: Needs you
- * had no heading, so its rows ran on under Watching's and read as Watching's ("make them
- * clear watching vs waiting now the need action and watching kind of mixed"). Watching
+ * on every tab (All and each tier), Needs you included. Until 2026-10-31 Needs you had
+ * no heading, so its rows ran on under Watching's and read as Watching's. Watching
  * and Waiting also carry their own marks (an eye, an hourglass) so they never read alike.
  *
  * The check is the invariant, not a list of cases: for each section key, a section with

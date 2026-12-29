@@ -1,7 +1,7 @@
 /**
- * Every input box keeps what was typed and not sent (2026-10-27, the user: a reply
- * typed into the Ask here card was gone after they went to chat elsewhere and came
- * back; "all the input boxes must save permanently").
+ * Every input box keeps what was typed and not sent. Until 2026-10-27 a reply
+ * typed into the Ask here card was lost when the user opened another chat and
+ * came back.
  *
  * Covers, through the real UI: the Ask here card's follow-up reply survives
  * closing the card, a reload, and a fresh browser (the server's copy, how the Mac

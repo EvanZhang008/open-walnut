@@ -410,7 +410,7 @@ export async function expectV4Stack(panel: Locator): Promise<void> {
   //    TOP row — that row's CONTENT churns (top-4 by use + 4 most recent), so it
   //    must not sit where the user aims for the fixed controls; the pills stay
   //    glued to the composer. There is NO tier row between them any more
-  //    (removed 2026-09-15, "complicated for people"; the tier lives in the
+  //    (removed 2026-09-15 because it made the bar too complex; the tier lives in the
   //    draft's More menu); the count assertion below keeps the shared tier
   //    picker from growing back into the bar.
   const [hintY, chipsY, pillsY, composerY] = await Promise.all([
@@ -445,8 +445,8 @@ export async function expectV4Stack(panel: Locator): Promise<void> {
   }
 
   // 4b. ONE LEFT EDGE for the whole stack — the caption, the first chip and the
-  //     cwd pill all start at the same x (user feedback: "I want them beautifully
-  //     aligned"). The inline "Quick" key is what this rules out: it indented only
+  //     cwd pill all start at the same x, so the stack reads as aligned.
+  //     The inline "Quick" key is what this rules out: it indented only
   //     the FIRST chip line, leaving wrapped rows on a different edge from the row
   //     above them. Compared as first-CHILD edges, not container edges, because a
   //     container can be full-width regardless of where its content starts.
@@ -787,8 +787,8 @@ const OPEN_PATH_FORBIDDEN = /\/api\/sessions\/quick-start|\/api\/tasks$|working-
  * click and assert `toEqual([])` right after the resulting UI appears.
  */
 /**
- * What the first frame after a click on New task drew (2026-11-04, the user: "it should instantly
- * show, no delay"). Armed before the click; the reader waits for the page to settle and returns that
+ * What the first frame after a click on New task drew: the draft must be complete in that frame,
+ * with no delay. Armed before the click; the reader waits for the page to settle and returns that
  * first frame: frames drawn before the draft was in the page, whether its cards and composer were
  * there, the caret in its composer, its opacity through every ancestor, its width and the other
  * columns' widths beside the settled ones, and every running animation that moves or fades anything

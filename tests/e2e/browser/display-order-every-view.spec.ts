@@ -4,8 +4,7 @@
  *
  * Why this exists (2026-10-04): a tier view drew Sort and Group as dead rows
  * ("Only in All and Projects") with a separate Tier layout row under them that
- * did what Group does. The user: "group, tier layout, that is the same thing ...
- * should be unified ... and sort, why can't it?". Now each tier keeps its own
+ * did what Group does. The two are one control now, and Sort works in a tier too: each tier keeps its own
  * sort and its Group is the old view mode, and All and Pinned set every list they
  * draw (Recent has one order, newest opened first, and its rows say so). On the Status page the three open
  * statuses sit under one Open row, and every page tags its default.
@@ -269,7 +268,7 @@ test('All: the Pinned heading menu sets every tier\'s Group and Sort, the tier h
 })
 
 test('Recent has one order, newest opened first: its Sort and Group rows say so', async ({ page, baseURL }) => {
-  // Recent lists what the person opened (2026-11-06, "very simple flat list for recent"):
+  // Recent is a flat list of what the person opened (since 2026-11-06):
   // recent-opened-tab.spec.ts covers the list; here, the Display rows do not offer dead controls.
   await openHome(page, baseURL!)
   await chooseViewOption(page, 'recent')

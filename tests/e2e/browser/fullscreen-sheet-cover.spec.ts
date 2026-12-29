@@ -1,7 +1,7 @@
 /**
  * Every full-screen sheet covers its window (styles/fullscreen-tab.css): the pop-up sheet sits
  * over the whole page area with its margin on every side, above the dim, and nothing of the page
- * cuts it. 2026-11-10, the user: "btw, funciton full screen is broken please fix". In the Mac app
+ * cuts it. Bug of 2026-11-10: in the Mac app
  * (WebKit) the Side threads sheet of Home's second column showed only from that column's left
  * edge on: the composer row held the sheet in a stacking context of its own (raised to z 9001
  * over the dim), inside the column that clips at its edges, and WebKit cut the sheet there.

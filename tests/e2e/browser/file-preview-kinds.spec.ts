@@ -355,7 +355,7 @@ test('"Open in Notes" (⋯ menu) navigates to the note on /notes', async ({ page
   await expect.poll(() => page.url()).toContain('/notes')
   expect(decodeURIComponent(page.url())).toContain('vault-note.md')
 
-  // REGRESSION (2026-08-09, "click Open in Notes, everything is blur"): the Files
+  // REGRESSION (2026-08-09, Open in Notes left the whole page blurred): the Files
   // split view is FULLSCREEN, and its backdrop is a portal onto document.body —
   // outside the subtree App.tsx hides on navigation. MainPage never unmounts, so
   // the blurring sheet survived the route change and covered the Notes page with

@@ -1,6 +1,6 @@
 /**
- * One unlock in this browser, with no second prompt (the person's report: "why it keep ask password
- * for everywhere"): after an unlock in the extension popup, the first visit to Walnut's Passwords
+ * One unlock in this browser, with no second password prompt on another Walnut surface:
+ * after an unlock in the extension popup, the first visit to Walnut's Passwords
  * page in that same browser is unlocked with no typing, because the extension hands the page its
  * browser key (packages/browser-extension/src/hand-browser-key.ts, page-browser-key.ts;
  * POST /vault/browser-key; web/src/api/vault-live.ts). A Lock in either then locks the other, and a

@@ -1,10 +1,10 @@
 /**
  * A full screen sheet covers the task panel and the side bars by default; a click on a side bar's
  * rail icon while the sheet shows brings that side bar out beside it, at the page's left edge, and
- * another click puts it back (2026-12-17, the user, of a full screen chat with Home's task list
- * and Scratchpad beside it: "the full screen need to not show the task... default don't show
- * anything, but if user click one more time for the side bar icon of that, show it"). It replaced
- * the 12-14 rule that kept every open side bar beside the sheet.
+ * another click puts it back. Decided 2026-12-17, after a full screen chat kept Home's task list
+ * and Scratchpad beside it: the sheet starts with no side bar showing, and each one appears only
+ * when its icon is clicked. It replaced the 12-14 rule that kept every open side bar beside the
+ * sheet.
  *
  * One check for every sheet and every side bar column, read in one frame: which panes take a press
  * (the ones out beside the sheet, no other), that each lies left of the sheet, and that the sheet

@@ -1,9 +1,10 @@
 /**
  * A task's Browser view, with the real extension in Chromium (packages/browser-extension/src/
  * agent-view.ts, agent-window.ts; server routes/browser-view-v1.ts; web
- * components/sessions/SessionBrowserCard.tsx). 2026-11-07, the user: a session drove his browser
- * in a window he never saw and signed in to his bank again; "if this task is using browser ... we
- * also show a browser screen in the task, it can be a bit slow it is fine, but at least we know".
+ * components/sessions/SessionBrowserCard.tsx). On 2026-11-07 a session was reported to have driven
+ * the person's browser in a window they never saw and signed in to their bank again. A task that
+ * uses the browser therefore also shows the browser's screen in the task. The picture may lag a
+ * bit; what matters is that the person knows the browser is in use.
  *
  * A real task session (the mock CLI) opens a page in the person's browser through the `browser`
  * act route, as its agent would. Its session panel's header on Home then shows a Browser pill by
@@ -85,8 +86,8 @@ async function startSession(page: Page, message: string, task: string): Promise<
   }, { message, task })
 }
 
-// The view lives in the header pill's popover (2026-11-09, the user: "we only show as a small pill
-// tehere people can click and see detail"); nothing of it is in the chat.
+// The view lives in the header pill's popover: the chat page shows only the small pill, and a click
+// opens the detail. Nothing of it is in the chat.
 const chip = (page: Page) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"] [data-testid="session-browser-chip"]`)
 const popover = (page: Page) => page.getByTestId('session-browser-popover')
 const card = (page: Page) => popover(page).getByTestId('session-browser-card')
@@ -260,8 +261,8 @@ test('the Browser view shows itself when the task\'s session opens a page, follo
   await expect(card(page).getByTestId('session-browser-foot')).toContainText('Live', { timeout: 20_000 })
   await expect.poll(() => frames.length, { timeout: 20_000, message: `frame answers: ${answers.join(', ')}` }).toBeGreaterThan(asked)
 
-  // The stream (2026-11-08, the user: "very laggy like it doesn't show in real time"): pictures keep
-  // coming while the view is on screen, each at the screen's own pixels, never on a 1.2 s timer.
+  // The stream (on 2026-11-08 the view lagged behind the page instead of following it live): pictures
+  // keep coming while the view is on screen, each at the screen's own pixels, never on a 1.2 s timer.
   const shown0 = answers.filter((a) => a.includes('shown')).length
   await page.waitForTimeout(4000)
   const perSecond = (answers.filter((a) => a.includes('shown')).length - shown0) / 4
@@ -398,7 +399,7 @@ async function pillButton(p: Page, words: string): Promise<{ x: number; y: numbe
 }
 
 test('the pill\'s Walnut goes back to the task: a new Walnut tab first, then that same tab, never reloaded', async ({ page }) => {
-  // 2026-12-04, the user, on the take-over pill: "i want this aalos able to jump back to walnut".
+  // The take-over pill must also offer a way back to the task in Walnut.
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1280, height: 860 })
   await page.goto('/')

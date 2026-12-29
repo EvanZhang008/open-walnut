@@ -309,7 +309,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
     expect(doc.scene.elements.map((e) => e.type).sort()).toEqual(['ellipse', 'rectangle']);
     await shot(page, 'recovered-after-reload');
   });
-  // 2026-11-17, the user: "the drawing should be wider by default, like a regular session window".
+  // The drawing opens wider by default, at the width of a regular session window.
   test('the Draw dialog opens as wide and tall as a session window in full screen, and fits a phone', async ({ page }) => {
     const panel = await openSession(page);
     const dialog = await openDraw(page, panel);
@@ -421,8 +421,8 @@ test.describe('Draw in the composer (drawing_app)', () => {
     await expect(ws(again)).toHaveAttribute('data-drawing-path', doc.path);
   });
 
-  // 2026-11-20, the user: "each session has its own drawing open by default please not always open
-  // this one", then "I click this new but doesn't work" (over a "Changed elsewhere" bar).
+  // Until 2026-11-20 every session opened the same drawing, and New drawing did nothing while the
+  // "Changed elsewhere" bar was showing.
   test("each task's session opens its own drawing; New drawing works over a conflict, which comes back with its edits", async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -453,8 +453,8 @@ test.describe('Draw in the composer (drawing_app)', () => {
     await inA.getByRole('button', { name: 'Close drawing' }).click();
     await expect(inA).toHaveCount(0);
 
-    // B's Draw, in the same project, opens the project's last used drawing (2026-11-29, the user:
-    // "default go to last used page for this proejct"), while B's own list stays B's.
+    // B's Draw, in the same project, opens the project's last used drawing (the rule since
+    // 2026-11-29), while B's own list stays B's.
     const inB = await openDraw(page, panelB);
     await expect(ws(inB)).toHaveAttribute('data-drawing-path', fileA, { timeout: 30_000 });
     await showList(inB);
@@ -575,8 +575,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
     expect(errors).toEqual([]);
   });
 
-  // 2026-11-20, the user: "I want the draw actually open an like file tab kind of thing ... because
-  // sometime I want to be able to chat while I draw".
+  // A drawing can open as a tab, like a file, so that the chat stays usable while drawing.
   test('Drawing opens as a tab beside the chat: draw, chat, its tab brings the same drawing back; the + dialog moves there too', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));

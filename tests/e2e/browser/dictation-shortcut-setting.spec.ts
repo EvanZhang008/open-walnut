@@ -1,6 +1,5 @@
 /**
- * Settings > Voice > Dictate in any app: the Mac app's dictation key can be changed there
- * (2026-12-04, the user: "this should have in voice recognition for me to set the shortcut").
+ * Settings > Voice > Dictate in any app: the Mac app's dictation key can be changed there.
  * The app owns the key (desktop/DictationBridge.swift); here a stand-in answers the page's
  * `walnutDictation` requests with the app's own answers, so the test sees what the page asks
  * for and what it shows for each answer. The app's rules themselves are tested natively
