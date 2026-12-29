@@ -203,7 +203,8 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     /// it listens, moves nothing, and does not ask again within the minute.
     @MainActor
     func testASoftVoiceIsAskedAboutForAMoment() throws {
-        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomOthersDB", "-34"])
+        // Bare, a value that starts with a dash is read as the next key.
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomOthersDB", "<real>-34</real>"])
         listen()
         attach(app, "soft-1-before")
         let mic = element(app, "voiceMode.mic").frame
