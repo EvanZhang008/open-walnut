@@ -4,7 +4,7 @@ name: Push gate
 # `git config walnut.pushGate` is true). The hook pushes the commit to `refs/gate/<sha>`, a ref
 # GitHub shows nowhere, and dispatches this on main with the commit's sha (an older hook pushed a
 # `gate/<sha>` branch instead, which put a "Compare & pull request" banner on the repository's
-# page for each run: 2026-11-07, the user: "why has so many of this"). This runs CI's quick and
+# page for each run, a row of them by 2026-11-07). This runs CI's quick and
 # frontend tiers on that commit, and the browser specs it touches, on the same runners and with
 # the same commands as ci.yml, and writes the verdict as commit statuses on it: one per tier, and
 # `walnut/push-gate` for the whole. The hook pushes main only when that reads success, then
@@ -16,7 +16,7 @@ name: Push gate
 # (scripts/push-gate-plan.mjs). The whole tier still runs on every push of main.
 #
 # Why: every team pushed to main without CI's checks, so one team's red test turned every later
-# run red and mailed "Run failed" each hour (2026-11-04, the user: "this happens every day").
+# run red and mailed "Run failed" each hour, day after day (2026-11-04).
 # Run on a shared dev host instead, the same tiers took 41 minutes and reported 15 failures, all
 # but one from the host's load and toolchain; these runners are CI's own.
 #

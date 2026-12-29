@@ -166,7 +166,7 @@ jobs:
           command -v walnut > "$OUT/old-walnut.path"
           walnut --version | grep -F "$OLD_WALNUT" || { walnut --version; echo "::error::the older Walnut is not $OLD_WALNUT (it updated itself)"; exit 1; }
           shasum -a 256 "$(realpath "$(cat "$OUT/old-walnut.real")")" | tee "$OUT/old-walnut-before.sha"
-          # One of its sessions runs through its daemon, as on a Mac in use (chen-mac had one for 25 days).
+          # One of its sessions runs through its daemon, as on a Mac in use, where one can stay open for weeks.
           OLDW=$(cat "$OUT/old-walnut.real")
           export OPEN_WALNUT_API_URL=http://127.0.0.1:39456
           "$OLDW" tools call task_create "{\"title\":\"Older Walnut session\",\"message\":\"hello before the join\",\"cwd\":\"$HOME\"}" > "$OUT/old-task.json" 2>&1 || { cat "$OUT/old-task.json"; exit 1; }
