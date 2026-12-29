@@ -10,6 +10,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
@@ -83,24 +84,32 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
-/** Each frame from now on: where the decision stands and what stands over it, until `stop`. */
-async function watch(page: Page, card: string): Promise<{ stop: () => Promise<{ tops: number[]; heights: number[]; over: number[] }> }> {
+interface Seen { of: '' | 'options' | 'top'; tops: number[]; heights: number[]; over: number[] }
+/** Each frame from now on: where what he reads of the decision stands (the line at the middle of the list is held while he does nothing: its options when
+ *  they reach to there, else its top; to half a pixel, for a list scrolls by whole ones) and what stands over it, until `stop`. */
+async function watch(page: Page, card: string): Promise<{ stop: () => Promise<Seen> }> {
   await page.evaluate((id) => {
-    const w = window as unknown as { __seen: { tops: number[]; heights: number[]; over: number[] }; __on: boolean }
-    w.__seen = { tops: [], heights: [], over: [] }; w.__on = true
+    const w = window as unknown as { __seen: Seen; __on: boolean }
+    w.__seen = { of: '', tops: [], heights: [], over: [] }; w.__on = true
     const look = () => {
       const box = [...document.querySelectorAll(`[data-thread-id="${id}"] [data-decision-box]`)].find((e) => e.getClientRects().length)
       const root = box?.closest(`[data-thread-id="${id}"]`)
       if (box && root) {
-        const r = box.getBoundingClientRect()
-        w.__seen.tops.push(Math.round(r.top * 10) / 10); w.__seen.heights.push(Math.round(r.height * 10) / 10)
+        const r = box.getBoundingClientRect(), option = box.querySelector('[data-testid="org-answer-option"]')!.getBoundingClientRect().top
+        if (!w.__seen.of) {
+          let list = box.parentElement!
+          while (list.parentElement && !(list.scrollHeight > list.clientHeight && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement
+          const l = list.getBoundingClientRect()
+          w.__seen.of = option <= (l.top + l.bottom) / 2 ? 'options' : 'top'
+        }
+        w.__seen.tops.push(Math.round((w.__seen.of === 'options' ? option : r.top) * 10) / 10); w.__seen.heights.push(Math.round(r.height * 10) / 10)
         w.__seen.over.push([...root.querySelectorAll('[data-testid="org-thread-entry"], [data-testid="org-request-read"]')].filter((e) => e !== box && !box.contains(e) && e.getClientRects().length).length)
       }
       if (w.__on) requestAnimationFrame(look)
     }
     look()
   }, card)
-  return { stop: () => page.evaluate(() => { const w = window as unknown as { __seen: { tops: number[]; heights: number[]; over: number[] }; __on: boolean }; w.__on = false; return w.__seen }) }
+  return { stop: () => page.evaluate(() => { const w = window as unknown as { __seen: Seen; __on: boolean }; w.__on = false; return w.__seen }) }
 }
 const times = async (card: Locator, words: string): Promise<number> => (await card.innerText()).replace(/\s+/g, ' ').split(words).length - 1
 const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
@@ -143,14 +152,14 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
     await expect(box.getByText(partsOf(now)[1]).first(), 'the new words are drawn').toBeVisible({ timeout: 30_000 }).catch(() => check(false, `${view}: the new words never came to the decision`))
     // eslint-disable-next-line playwright/no-wait-for-timeout -- what comes late moves the card too
     await page.waitForTimeout(1_500)
-    const { tops, over, heights } = await eye.stop()
+    const { of, tops, over, heights } = await eye.stop()
     await shot(page, `${w}-${how}-${view}-1-after`)
     const text = (await box.innerText()).replace(/\s+/g, ' ')
     check(text.includes(partsOf(now)[1]), `${view}: the decision says the new words; it says: ${text.slice(0, 200)}`)
     for (const x of partsOf(now)) check((await times(card, x)) === 1, `${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
     // The agent's own words on its card stay, with its report's after them; a report's own make room for the next one's.
     for (const x of partsOf(was)) check((await times(card, x)) === (stays ? 1 : 0), `${view}: the words before, "${x.slice(0, 40)}", stand ${await times(card, x)} times`)
-    check(new Set(tops).size === 1, `${view}: the decision moved: tops ${[...new Set(tops)].join(', ')} (heights ${[...new Set(heights)].join(', ')})`)
+    check(Math.max(...tops) - Math.min(...tops) < 0.6, `${view}: the decision's ${of} moved: tops ${[...new Set(tops)].join(', ')} (heights ${[...new Set(heights)].join(', ')})`)
     check(new Set(over).size === 1, `${view}: boxes beside the decision went ${[...new Set(over)].join(' to ')}`)
     check((await unread()) === read, `${view}: unread went ${read} to ${await unread()}`)
     check((await field.inputValue()) === HALF, `${view}: his half typed words are "${await field.inputValue()}"`)
@@ -169,9 +178,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
       const text = (await box.innerText()).replace(/\s+/g, ' ')
       check(text.includes(partsOf(SAID[2]!)[1]), `anew ${view}: the decision says the last words; it says: ${text.slice(0, 200)}`)
       for (const x of partsOf(SAID[2]!)) check((await times(card, x)) === 1, `anew ${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
-      // The replaced words are behind the one line of what he is through with, and it holds each of them. By conversation, the question stands with no such line.
+      // The replaced words are behind the one line of what he is through with, and it holds each of them, in every view.
       const fold = card.getByTestId('org-request-fold'), says = await fold.allInnerTexts(), holds = await fold.evaluateAll((all) => all.reduce((n, el) => n + Number(el.getAttribute('data-holds')), 0))
-      check(view === 'conversation' ? !says.length : says.length === 1 && says[0]!.trim() === 'Acknowledged' && holds === (how === 'report' ? 3 : 2), `anew ${view}: the line of replaced words says "${says.join(' | ')}" and holds ${holds}`)
+      check(says.length === 1 && says[0]!.trim() === 'Acknowledged' && holds === (how === 'report' ? 3 : 2), `anew ${view}: the line of replaced words says "${says.join(' | ')}" and holds ${holds}`)
       for (const old of [...(how === 'report' ? [FIRST] : []), SAID[0]!, SAID[1]!].flatMap(partsOf)) check((await times(card, old)) === 0, `anew ${view}: the old "${old.slice(0, 40)}" in sight`)
     }
     const kept = (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []))
@@ -232,10 +241,11 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of ANSWERED) test(`he 
     for (const x of partsOf(FIRST)) check((await times(card, x)) <= 1, `${view}: what he decided on, "${x.slice(0, 40)}", stands ${await times(card, x)} times`)
     check((await decision.getByTestId('org-answer-option').allInnerTexts()).join() === 'Larch,Oak', `${view}: its options`)
   }
-  // What he decided on opens behind Earlier, with his answer.
+  // What he decided on is behind the line of its Request, which says his answer; opened, line by line, it is there.
   await go('list')
-  const lines = asks('list').getByTestId('org-request-read')
-  for (let i = 0; i < await lines.count(); i++) { const b = lines.nth(i).locator('button').first(); await ((await b.count()) ? b : lines.nth(i)).click() }
+  const card = asks('list'), shut = card.locator('[data-testid="org-thread-box-line"][aria-expanded="false"], [data-testid="org-request-read"][aria-expanded="false"]').filter({ visible: true })
+  await expect(shut.first(), 'its line says his answer').toContainText('Chose Oak')
+  for (let i = 0; i < 4 && await shut.count() && !(await card.getByText(partsOf(FIRST)[1]).count()); i++) { await shut.first().click(); await framesDrawn(page, 10) }
   await expect(asks('list').getByText(partsOf(FIRST)[1]).first(), 'what he decided on is reached on the card').toBeVisible({ timeout: 15_000 }).catch(() => check(false, 'what he decided on is not reached on the card'))
   await shot(page, `${w}-${how}-list-2-earlier`)
   check(JSON.stringify(await answered()) === JSON.stringify([[FIRST, 'Oak']]), `his answer and what he decided on: ${JSON.stringify(await answered())}`)
