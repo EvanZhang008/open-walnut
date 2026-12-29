@@ -25,6 +25,7 @@ import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
 import { TOP_HIDDEN_VIEW, awakeAt, stripItems } from '@/components/org/top-thread-model';
+import { tryingSizes } from '@/utils/size-try';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
@@ -226,7 +227,9 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     const body = el?.parentElement;
     if (!el || !body) return;
     const header = body.closest('.session-panel')?.querySelector(':scope > .session-panel-header') ?? null;
-    const fit = () => {
+    // Each room is tried on the page: the chat under it stands where it stood.
+    const fit = () => tryingSizes([el], fitTop);
+    const fitTop = () => {
       // Where he was in the decision's words: the fit measures them whole, which starts them again at the top.
       const read = el.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`)?.scrollTop ?? 0;
       freeHeld(el);

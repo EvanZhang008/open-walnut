@@ -199,3 +199,23 @@ test('what must move still moves: his wheel, and the newest message once he is b
   await expect(hist).toContainText(`RS t${n}.5`)
   await expect.poll(fromEnd, { timeout: 20_000 }).toBeLessThan(3)
 })
+
+// 2026-12-29: each letter taken back in a long draft set the composer to one line for its measure, and the chat stood 75 px off its end after it.
+test('he stands at the end and takes back a long draft, letter by letter: the newest line stays at the end', async ({ page }) => {
+  const { hist, fromEnd } = await reading(page)
+  await expect.poll(async () => { await page.mouse.wheel(0, 1500); return fromEnd() }, { timeout: 30_000 }).toBeLessThan(3)
+  const field = page.locator('.main-page-session-column .chat-input-textarea').last()
+  await field.click()
+  // Four lines or so with no break of his: each letter less may take one away, so the box is measured again.
+  await page.keyboard.insertText('the seedlings are up and the netting holds against the birds, '.repeat(6))
+  await expect.poll(fromEnd).toBeLessThan(3)
+  await hist.evaluate((b) => {
+    const w = window as unknown as { __off: number }
+    w.__off = 0
+    const look = () => { w.__off = Math.max(w.__off, b.scrollHeight - b.scrollTop - b.clientHeight); requestAnimationFrame(look) }
+    requestAnimationFrame(look)
+  })
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Backspace', { delay: 30 })
+  await frames(page)
+  expect(await page.evaluate(() => (window as unknown as { __off: number }).__off), 'the farthest the chat stood from its end (px)').toBeLessThanOrEqual(3)
+})

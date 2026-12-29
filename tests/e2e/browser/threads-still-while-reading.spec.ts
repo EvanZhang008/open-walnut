@@ -425,3 +425,32 @@ for (const view of ['Time', 'List'] as const) {
     }
   })
 }
+
+// 2026-12-29: the card above a chat tries the rooms it may take on the page, at every change of it: the chat was 75 px off its end after each.
+test('he stands at the end of the chat as the card above it changes: the newest line stays at the end', async ({ page, request }) => {
+  await open(page)
+  const chip = page.locator(panel()).getByTestId('session-threads-chip'), top = page.locator(`${panel()} .session-top .org-thread`).first()
+  await chip.click()
+  await expect(top).toBeVisible({ timeout: 30_000 })
+  const id = (await top.getAttribute('data-thread-id'))!
+  // A chat longer than its box, whatever this session has said, and its end in view.
+  await page.evaluate((p) => {
+    const b = document.querySelector<HTMLElement>(`${p} .session-history`)!, tall = document.createElement('div')
+    tall.style.cssText = 'height:3000px;flex:none'
+    b.prepend(tall)
+    b.dispatchEvent(new Event('walnut:reader-scroll'))
+    b.scrollTop = b.scrollHeight
+    const w = window as unknown as { __end: { far: number; frames: number } }
+    w.__end = { far: 0, frames: 0 }
+    const look = () => { w.__end.far = Math.max(w.__end.far, b.scrollHeight - b.scrollTop - b.clientHeight); w.__end.frames++; requestAnimationFrame(look) }
+    requestAnimationFrame(look)
+  }, panel())
+  const frames = () => page.evaluate(() => (window as unknown as { __end: { frames: number } }).__end.frames)
+  for (const latest of ['The far bed is watered', 'The far bed is watered and its path is swept, and both of the taps by the wall run clear again']) {
+    await agent(request, id, { latest })
+    await top.evaluate((e) => { const s = document.createElement('span'); s.hidden = true; e.append(s) }) // a change that needs no room at all
+    const from = await frames()
+    await expect.poll(frames, { timeout: 30_000 }).toBeGreaterThan(from + 60)
+  }
+  expect(await page.evaluate(() => (window as unknown as { __end: { far: number } }).__end.far), 'the farthest the chat stood from its end (px)').toBeLessThanOrEqual(3)
+})

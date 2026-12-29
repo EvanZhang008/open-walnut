@@ -39,6 +39,7 @@ const WRITERS: Record<string, { role: Role; why: string; n?: number }> = {
   'web/src/components/actions/SessionActionStrip.tsx: if (words) words.scrollTop = read;': { role: 'own box', why: 'the words of a decision in the row above the chat, measured whole and put back where he was in them' },
   'web/src/components/actions/SessionActionStrip.tsx: box.scrollTop += moved;': { role: 'cause', why: 'the row above the chat came, went or changed height: the first row in sight is put back in that same call' },
   'web/src/components/actions/SessionActionStrip.tsx: box.scrollTop = at - px;': { role: 'cause', why: 'the room that row left above the first row goes once he scrolled past it, by the px it had' },
+  'web/src/utils/size-try.ts: for (const [box, top] of stood) if (box.scrollTop !== top) box.scrollTop = top;': { role: 'cause', why: 'a size tried beside the chat only to be read (the composer at one line, the card above at each room) had the browser bring the chat up: put back in that same call' },
   'web/src/components/sessions/ChatEarlierBlock.tsx: if (dist !== null && scroller) scroller.scrollTop = scroller.scrollHeight - dist;': { role: 'his input', why: '"Show earlier" inside a folded block, pressed: its rows open above and the box keeps its distance from the end; the hold reads the place after (another writer moved the box)' },
   'web/src/components/sessions/DiffComparePicker.tsx: listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: \'nearest\' });': { role: 'own box', why: 'the compare picker\'s list' },
   'web/src/components/sessions/DraftTaskMenu.tsx: if (over > 0) menu.scrollTop += Math.min(over, row.offsetHeight - 2);': { role: 'own box', why: 'the draft\'s task menu' },
@@ -132,6 +133,7 @@ const OLDER_HOLDS: Record<string, number> = {
 }
 /** The holds of another cause, by file: closed as well. A hold of what grows late is never one of these. */
 const CAUSES: Record<string, number> = {
+  'web/src/utils/size-try.ts': 1,
   'web/src/components/actions/SessionActionStrip.tsx': 2,
   [CHAT]: 1,
   'web/src/components/sessions/line-anchor.ts': 1,

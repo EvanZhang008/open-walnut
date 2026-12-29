@@ -12,6 +12,8 @@
  * writes, and the page was laid out again for that (2026-12-28). What a key asks: chat/key-fit.ts.
  */
 
+import { tryingSizes } from '@/utils/size-try';
+
 /** A full fit (auto, then its height), or only ever taller (a box that got narrower: its lines can only wrap more). */
 export type FitMode = 'fit' | 'grow';
 type ModeOf = FitMode | (() => FitMode);
@@ -54,8 +56,10 @@ function setHeight(el: HTMLTextAreaElement, scrollHeight: number, max: number): 
  *  scrollbar between a width change and the re-fit (a column narrowing as a draft opens beside it
  *  re-wraps the placeholder) showed for a frame. */
 export function fitTextarea(el: HTMLTextAreaElement): void {
-  el.style.height = 'auto';
-  setHeight(el, el.scrollHeight, maxHeightOf(el));
+  tryingSizes([el], () => {
+    el.style.height = 'auto';
+    setHeight(el, el.scrollHeight, maxHeightOf(el));
+  });
 }
 
 /**
@@ -151,13 +155,17 @@ export function fitDue(due: Queue = afterCommit): void {
   const then = due === afterCommit ? afterFits : [];
   if (due === afterCommit) afterFits = [];
   const modes = jobs.map(([, a]) => modeOf(a));
-  jobs.forEach(([el], i) => { if (modes[i] === 'fit') el.style.height = 'auto'; });
-  const sizes = jobs.map(([el, a]) => ({ scroll: el.scrollHeight, client: el.clientHeight, max: a.rules.max(el) }));
-  jobs.forEach(([el, a], i) => {
-    const s = sizes[i]!;
-    if (modes[i] === 'grow' && s.scroll <= s.client) return;
-    if (a.rules.overflow) setHeight(el, s.scroll, s.max);
-    else el.style.height = Math.min(s.scroll, s.max) + 'px';
+  // One set to auto that stood taller than that gives its room to the chat beside it for the read. A box not fitted yet has no height to lose.
+  const shrinks = jobs.filter(([el], i) => modes[i] === 'fit' && el.style.height && el.style.height !== 'auto').map(([el]) => el);
+  tryingSizes(shrinks, () => {
+    jobs.forEach(([el], i) => { if (modes[i] === 'fit') el.style.height = 'auto'; });
+    const sizes = jobs.map(([el, a]) => ({ scroll: el.scrollHeight, client: el.clientHeight, max: a.rules.max(el) }));
+    jobs.forEach(([el, a], i) => {
+      const s = sizes[i]!;
+      if (modes[i] === 'grow' && s.scroll <= s.client) return;
+      if (a.rules.overflow) setHeight(el, s.scroll, s.max);
+      else el.style.height = Math.min(s.scroll, s.max) + 'px';
+    });
   });
   const writes = then.map((measure) => measure());
   for (const write of writes) write?.();
