@@ -23021,10 +23021,10 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
    sibling: the split and the history must NOT pad for the header a second time.
    Doing so left a blank band the height of the header under every error banner
    (2026-09-11). */
-.session-panel:not(.pending-session-panel):not(.draft-session-panel):has(> .session-error-banner, > .session-action-panel) .session-panel-split.is-changed-open {
+.session-panel:not(.pending-session-panel):not(.draft-session-panel) > :is(.session-error-banner, .session-action-panel) ~ .session-panel-split.is-changed-open {
   padding-top: 0;
 }
-.session-panel:not(.pending-session-panel):not(.draft-session-panel):has(> .session-error-banner, > .session-action-panel) .session-panel-body .session-history {
+.session-panel:not(.pending-session-panel):not(.draft-session-panel) > :where(.session-error-banner, .session-action-panel) ~ .session-panel-split .session-panel-body .session-history {
   padding-top: calc(12px + var(--sp-top-h, 0px));
 }
 /* Set on the panel and read by the first flow child's rule above: a `:has()` followed by that

@@ -106,7 +106,7 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
    threads-only.css and threads-view-search.css, which fall back to the header
    unset (the rows take none of it: globals.css, `.session-history > *`). ── */
 .session-panel.is-glass-chat .session-panel-split.is-changed-open .session-panel-body,
-.session-panel.is-glass-chat:has(> .session-error-banner, > .session-action-panel) .session-panel-body {
+.session-panel.is-glass-chat > :where(.session-error-banner, .session-action-panel) ~ .session-panel-split .session-panel-body {
   --sp-cover: 0px;
 }
 .session-panel.is-glass-chat .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor]))) .session-history,
@@ -115,6 +115,9 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
 }
 
 /* ── The header and Tree Mode's path bar: one pane of glass ── */
+/* A banner above the split is asked for beside it, never by a `:has()` on the panel: from there Chrome styled
+   some 1,700 elements again for each part of a card in it that came or went (2026-12-29;
+   tests/web/css-has-invalidation-ratchet.test.ts, shape 5). */
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) and (background: color-mix(in srgb, red 50%, transparent)) {
   /* :root: globals.css's G4 rule of the same weight comes later in the bundle. */
   :root .session-panel.is-glass-chat:not(.pending-session-panel):not(.draft-session-panel) > .session-panel-header::before {
@@ -122,12 +125,12 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
     -webkit-backdrop-filter: var(--sp-glass-blur);
     backdrop-filter: var(--sp-glass-blur);
   }
-  :root .session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) > .session-panel-header {
+  :root .session-panel.is-glass-chat.has-glass-bar > .session-panel-header:not(:has(~ :is(.session-error-banner, .session-action-panel))) {
     border-bottom-color: transparent;
   }
   /* With the bar under it, the bar's layer is the glass of both (below): two blurs meeting at a
      seam each clamp at their edge, and the rows crossing it showed as a sharp line of glyphs. */
-  :root .session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) > .session-panel-header::before {
+  :root .session-panel.is-glass-chat.has-glass-bar > .session-panel-header:not(:has(~ :is(.session-error-banner, .session-action-panel)))::before {
     background: transparent;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -136,11 +139,11 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
      app's own web view (2026-11-23), a hairline under a blurred header still read as the hard
      dividing line the user asked away, the row crossing it cut sharp at the line. The edge
      reaches below the header (or the bar), over the rows' top padding at rest. */
-  :root .session-panel.is-glass-chat:not(.pending-session-panel):not(.draft-session-panel):not(:has(> .session-error-banner, > .session-action-panel)) > .session-panel-header {
+  :root .session-panel.is-glass-chat:not(.pending-session-panel):not(.draft-session-panel) > .session-panel-header:not(:has(~ :is(.session-error-banner, .session-action-panel))) {
     border-bottom-color: transparent;
   }
-  :root .session-panel.is-glass-chat:not(.pending-session-panel):not(.draft-session-panel):not(.has-glass-bar):not(:has(> .session-error-banner, > .session-action-panel)) > .session-panel-header::before,
-  :root .session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) .session-panel-chat-col.has-tree-bar > .tree-path-bar::before {
+  :root .session-panel.is-glass-chat:not(.pending-session-panel):not(.draft-session-panel):not(.has-glass-bar) > .session-panel-header:not(:has(~ :is(.session-error-banner, .session-action-panel)))::before,
+  :root .session-panel.is-glass-chat.has-glass-bar > .session-panel-split:where(:not(:is(.session-error-banner, .session-action-panel) ~ .session-panel-split)) .session-panel-chat-col.has-tree-bar > .tree-path-bar::before {
     bottom: calc(-1 * var(--sp-glass-edge));
     /* Two layers, added: all of it down to the edge, and the edge's fade everywhere but the
        scrollbar's column, whose thumb starts right under the chrome and stays drawn whole. */
@@ -153,16 +156,16 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
     -webkit-mask-position: 0 0;
     mask-position: 0 0;
   }
-  :root .session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) .session-panel-chat-col.has-tree-bar > .tree-path-bar {
+  :root .session-panel.is-glass-chat.has-glass-bar > .session-panel-split:where(:not(:is(.session-error-banner, .session-action-panel) ~ .session-panel-split)) .session-panel-chat-col.has-tree-bar > .tree-path-bar {
     border-bottom-color: transparent;
   }
   /* The composer's card under the switch: web/src/styles/input-box.css (the input box's one home). */
 }
 :root { --sp-glass-edge: 14px; --sp-scrollbar-w: 6px; }
-.session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) .session-panel-chat-col.has-tree-bar {
+.session-panel.is-glass-chat.has-glass-bar > .session-panel-split:where(:not(:is(.session-error-banner, .session-action-panel) ~ .session-panel-split)) .session-panel-chat-col.has-tree-bar {
   --sp-bar-cover: calc(var(--sp-header-h, 76px) + 44px);
 }
-.session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) .session-panel-chat-col.has-tree-bar > .tree-path-bar {
+.session-panel.is-glass-chat.has-glass-bar > .session-panel-split:where(:not(:is(.session-error-banner, .session-action-panel) ~ .session-panel-split)) .session-panel-chat-col.has-tree-bar > .tree-path-bar {
   position: absolute;
   top: var(--sp-header-h, 76px);
   left: 0;
@@ -172,7 +175,7 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
   border-bottom: 0.5px solid var(--border);
   background: transparent;
 }
-.session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) .session-panel-chat-col.has-tree-bar > .tree-path-bar::before {
+.session-panel.is-glass-chat.has-glass-bar > .session-panel-split:where(:not(:is(.session-error-banner, .session-action-panel) ~ .session-panel-split)) .session-panel-chat-col.has-tree-bar > .tree-path-bar::before {
   content: '';
   position: absolute;
   /* Up through the header too: one pane of glass from the panel's top to the bar's bottom. */
@@ -184,7 +187,7 @@ html[data-glass="solid"] { --sp-glass-bg: var(--bg); --sp-glass-blur: none; --sp
   backdrop-filter: var(--sp-glass-blur);
 }
 /* The page below starts at the panel's top again: the header and the bar are what covers it. */
-.session-panel.is-glass-chat.has-glass-bar:not(:has(> .session-error-banner, > .session-action-panel)) .session-panel-chat-col.has-tree-bar > .session-panel-body {
+.session-panel.is-glass-chat.has-glass-bar > .session-panel-split:where(:not(:is(.session-error-banner, .session-action-panel) ~ .session-panel-split)) .session-panel-chat-col.has-tree-bar > .session-panel-body {
   --sp-header-h: var(--sp-bar-cover);
   --sp-first-flow-top: initial;
 }

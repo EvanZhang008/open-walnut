@@ -73,14 +73,17 @@
  *    in css-has-walk-ratchet.counts.json: [selectors that walk the document, selectors with a
  *    negated `:has()` reaching descendants on the styled element]. The counts only fall.
  *
- * 5. A `:has()` on a box around the Threads cards, looking through them for another element's style
- *    (`.split:has(> .col > .pane .row) > .col`). Chrome marks every element under such a box, so any
- *    part of a card that comes or goes walks up to the box and styles again all in it that any
- *    `:has()` rule of the page could reach. Two such rules for the EMPTY Threads pane, never true with a
- *    card in it, styled about 1,720 elements two or three times at each press of his (45 to 65 ms each,
- *    42 long cards, 2026-12-29). The list marks the boxes itself now (threads-empty-mark.ts).
- *    The check goes by the names of the boxes (AROUND_CARDS); a new `:has()` on any other one, or through a
- *    sibling, is still counted by HAS_LOOKS (css-crowd-tag-subjects.test.ts).
+ * 5. A `:has()` on a box around the Threads cards, for another element's style: one that looks through
+ *    the cards (`.split:has(> .col > .pane .row) > .col`), or any at all on the session panel, its split or
+ *    its side column, a question about a child too (`.session-panel:has(> .banner) .body`). From there Chrome
+ *    styles again all in the box that any `:has()` rule of the page could reach, for each part of a card
+ *    that comes or goes. 17 rules on the panel ("is there a notice under my header") did it, 16 of them for
+ *    another element, and two on the split for the EMPTY Threads pane: about 1,720 elements two times at
+ *    each press of his, 115 to 293 in all without them (42 long cards, 2026-12-29; the panel's plain rules
+ *    alone or its negated ones alone were enough). Ask a sibling (`.banner ~ .split .body`; session-scroll-glass.css), or let
+ *    the element that knows mark the box (web/src/components/org/threads-empty-mark.ts).
+ *    The check goes by the names of the boxes (AROUND_CARDS, PANEL); a new `:has()` that looks through any
+ *    other one is still counted by HAS_LOOKS (css-crowd-tag-subjects.test.ts).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -520,18 +523,20 @@ describe('no new :has() that WebKit answers by walking the document, or by styli
 
 /** The boxes a Threads list stands in, from its own body up to the app's page. */
 const AROUND_CARDS = /(?:^|[\s>+~(])(?:body|html)(?![\w-])|#root(?![\w-])|\[data-testid=["']?(?:session-threads|org-threads?-?groups?|org-threads)[\w-]*["']?\]|\.(is-changed-open|main-page-[\w-]+|org-thread-groups?|session-panel(-split|-diff-col|-chat-col|-body)?|session-threads-(pane|body)|org-rail-body|threads-only-view|threads-search-(host|layer)|org-threads|org-thread-list|app-[\w-]+)(?![\w-])/;
+/** The boxes on which any `:has()` for another element was measured to do it (shape 5). */
+const PANEL = /\.session-panel(-split|-diff-col)?(?![\w-])/;
 /** Rules that stand though they have the shape, each with why it costs him nothing. */
 const AROUND_KNOWN: Record<string, string> = {
   ".app-shell-navigation .session-panel:has([data-session-gone='true']) .session-panel-input": 'a phone\'s sheet only (its @media): no desktop page holds the rule',
 };
 
-/** Does the selector look through a box around the cards to style something else? */
+/** Does the selector ask a box around the cards something the shape forbids, to style something else? */
 function looksThroughCards(selector: string): boolean {
   const parts = compoundsWithCombinators(selector);
   return parts.slice(0, -1).some(({ compound }, i) => {
     const own = compound.replace(/:has\(.*$/s, '');
     // This box's own `:has()` alone: the rest of the selector after it only says where the styled element is.
-    return compound.includes(':has(') && AROUND_CARDS.test(own) && hasUses(parts.slice(i).map((p, k) => (k ? (p.before === ' ' ? ' ' : ` ${p.before} `) : '') + p.compound).join('')).some((u) => u.place !== 'styled' && u.reach === 'descendant');
+    return compound.includes(':has(') && AROUND_CARDS.test(own) && hasUses(parts.slice(i).map((p, k) => (k ? (p.before === ' ' ? ' ' : ` ${p.before} `) : '') + p.compound).join('')).some((u) => u.place !== 'styled' && (u.reach === 'descendant' || PANEL.test(own)));
   });
 }
 
@@ -544,9 +549,14 @@ describe('no :has() that looks through the Threads cards to style a box around t
     expect(looksThroughCards('body:has(.org-thread) .x')).toBe(true);
     expect(looksThroughCards('[data-testid="session-threads-pane"]:has(.org-thread) .x')).toBe(true);
     expect(looksThroughCards('.is-changed-open:has(.org-thread) > .x')).toBe(true);
+    // On the panel, a child or its absence too.
+    expect(looksThroughCards('.session-panel:has(> .session-error-banner) .session-panel-body')).toBe(true);
+    expect(looksThroughCards('.session-panel.is-glass-chat:not(:has(> .session-error-banner)) > .session-panel-header')).toBe(true);
     // On the styled element, children alone, a box inside a card.
     expect(looksThroughCards('.session-threads-pane:has(.org-thread)')).toBe(false);
-    expect(looksThroughCards('.session-panel:has(> .session-error-banner) .session-panel-body')).toBe(false);
+    expect(looksThroughCards('.session-panel:has(> .session-error-banner)')).toBe(false);
+    expect(looksThroughCards('.session-panel > .session-error-banner ~ .session-panel-split .session-panel-body')).toBe(false);
+    expect(looksThroughCards('.session-panel > .session-panel-header:not(:has(~ .session-error-banner))')).toBe(false);
     expect(looksThroughCards('.session-panel-body:has(> .a:first-child + .b) .session-history')).toBe(false);
     expect(looksThroughCards('.org-thread .ask-card-answer:has(.org-thread-ack-all) > .org-answer-words')).toBe(false);
   });
@@ -557,7 +567,7 @@ describe('no :has() that looks through the Threads cards to style a box around t
       const one = selector.replace(/\s+/g, ' ').trim();
       if (selector.includes(':has(') && looksThroughCards(one)) found.set(one, `${path.relative(STYLES_ROOT, file)}:${line}  ${one}`);
     }
-    expect([...found].filter(([one]) => !(one in AROUND_KNOWN)).map(([, where]) => where), 'let the element that knows mark the box (web/src/components/org/threads-empty-mark.ts), see this file\'s header, shape 5').toEqual([]);
+    expect([...found].filter(([one]) => !(one in AROUND_KNOWN)).map(([, where]) => where), 'ask a sibling, or let the element that knows mark the box: see this file\'s header, shape 5').toEqual([]);
     expect(Object.keys(AROUND_KNOWN).filter((one) => !found.has(one)), 'a known one is gone: drop it here').toEqual([]);
   });
 });
