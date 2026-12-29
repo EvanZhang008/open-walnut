@@ -31,6 +31,15 @@ const card = (extra: Partial<OrgThread> = {}): OrgThread => ({
   ...extra,
 } as unknown as OrgThread)
 
+describe('what else a close left him', () => {
+  // The line the task's status ends the question's detail with (src/core/action-needed.ts withLeftToo); the card holds that detail as `more`.
+  const LINE = 'Also left for you when this task was closed: order the netting; oil the hinge'
+  it.each([['under words of its own', MORE], ['alone under the question', undefined]])('%s: no word of the decision, so a card that keeps the question once he answered it does not say those things again', (_where, own) => {
+    const held = { id: 'as-1', ask: REWORDED, more: own ? `${own}\n\n${LINE}` : LINE, was: 'pending' }
+    expect(heldDecisionOf(card({ reply: `${REWORDED}\n\n${held.more}`, heldAsk: held } as never), REWORDED).detail).toBe(own)
+  })
+})
+
 describe('the question, once', () => {
   it('a title that is the question, or the question the task first asked, says it', () => {
     expect(questionSaidByTitle(REWORDED, REWORDED)).toBe(true)

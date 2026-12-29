@@ -28,7 +28,7 @@
  * description, on every kind (P8, repeatsTitle). Every kind but `held` has its tools in the card's own foot (NeedsAnswer).
  */
 import { useMemo, type ReactNode } from 'react';
-import { withoutLeftToo, type ActionItem } from '@open-walnut/user-status';
+import type { ActionItem } from '@open-walnut/user-status';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { AgentText } from '@/components/common/AgentText';
@@ -98,8 +98,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const source = threadSummarySource(t);
   const words = (text: string) => <AgentText compact inline {...source} text={text} shortLinks testId="org-thread-decision-ask" />;
   // The held decision's description (the node's reply, whole), once: drawn as a box's answer is.
-  // What else a close left him has a line of its own (ActionNeeded.tsx LeftToo).
-  const heldDesc = withoutLeftToo(heldWords?.detail, heldItem?.also)?.trim() ? withoutLeftToo(heldWords?.detail, heldItem?.also) : undefined;
+  const heldDesc = heldWords?.detail?.trim() ? heldWords.detail : undefined;
   // The decision box never says nothing of what it decides (C4): with no question and no words, the summary.
   // What the card already says: its title and the decision's question (P8).
   const said = { title: t.title, question: t.heldAsk?.ask ?? (keptQuestionOf(t)?.unasked ? undefined : t.ask) };

@@ -160,11 +160,18 @@ export function detailOf(words: string | null | undefined, summary: string, max 
 
 /** What a thing a close left for him begins with, read by itself. */
 export const LEFT_FOR_YOU = 'Left for you when this task was closed: ';
+const LEFT_TOO = 'Also left for you when this task was closed: ';
 /** What else a close left for him, as one line. Pure. */
-export const leftTooLine = (also: readonly string[]): string => `Also left for you when this task was closed: ${also.join('; ')}`;
-/** `words` (an item's detail, or what a card says for it) without the line of what else was left, for a place that draws that line itself. Pure. */
-export const withoutLeftToo = (words: string | undefined, also: readonly string[] | undefined): string | undefined =>
-  (words && also?.length ? words.replace(leftTooLine(also), '').trim() || undefined : words);
+export const leftTooLine = (also: readonly string[]): string => `${LEFT_TOO}${also.join('; ')}`;
+/**
+ * `words` (an item's detail, or what a card says for it) without the line of what else was left, which ends them (withLeftToo):
+ * for a place that draws that line itself, while the question waits. A card he answered keeps the words it had, and each of those
+ * things is an ask of its own by then, so the line is known by how it begins and not by a list the card has no more. Pure.
+ */
+export const withoutLeftToo = (words: string | undefined): string | undefined => {
+  const at = words?.search(new RegExp(`(?:^|\\n)${LEFT_TOO}`)) ?? -1;
+  return at < 0 ? words : words!.slice(0, at).trim() || undefined;
+};
 /**
  * A status whose own question waits, with what else a close left for him to read beside it, and no box for those: his words from
  * a box that names nothing (the phone, an older page) are a line in the chat, which ends none of them (sessions/hold-items.ts). Pure.

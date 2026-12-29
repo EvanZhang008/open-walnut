@@ -3,7 +3,7 @@
  * it, and a snooze of one item.
  */
 import { describe, expect, it } from 'vitest'
-import { applyActions, itemSnoozeEndedMs, markSnoozes, ownItemOf, ownLineIsItem, writeSnooze, type ActionItem } from '../../src/core/action-needed.js'
+import { applyActions, itemSnoozeEndedMs, leftTooLine, markSnoozes, ownItemOf, ownLineIsItem, withLeftToo, withoutLeftToo, writeSnooze, type ActionItem } from '../../src/core/action-needed.js'
 import { askFormFrom } from '../../src/core/user-status.js'
 import { approvalItemsByTask, letterItem, promptItem } from '../../src/core/action-needed-facts.js'
 import type { UserStatus } from '../../src/core/user-status.js'
@@ -166,6 +166,16 @@ describe('the items, from their facts', () => {
     expect([...by.keys()]).toEqual(['t1'])
     expect(by.get('t1')!.map((i) => i.id)).toEqual(['apr-a', 'apr-e'])
     for (const i of by.get('t1')!) expect(i).not.toHaveProperty('proof')
+  })
+})
+
+describe('what else a close left, read under the question that waits', () => {
+  const also = ['order the netting', 'oil the hinge']
+  it.each([['with words of its own under it', 'Both beds are dug.'], ['with none', undefined]])('a question %s: the line comes off by how it begins, so a card that kept its words says it no more', (_how, own) => {
+    const asked = withLeftToo({ state: 'needs', source: 'session', ask: 'Which bed?', actions: [{ kind: 'ask', id: 'ask-bed001', summary: 'Which bed?', ...(own ? { detail: own } : {}) }] }, also).actions![0]!
+    expect(asked.detail).toContain(leftTooLine(also))
+    expect(withoutLeftToo(asked.detail)).toBe(own)
+    expect(withoutLeftToo(own)).toBe(own)
   })
 })
 

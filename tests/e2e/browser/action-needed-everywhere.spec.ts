@@ -328,6 +328,7 @@ test('what a refused close left him: read beside the open question with no box o
 
   // The question is over: the two steps are two cards, each with its own box.
   await expect.poll(actionsOf, { timeout: 90_000 }).toMatchObject([{ hold: expect.stringMatching(/^hold-/) }, { hold: expect.stringMatching(/^hold-/) }])
+  await expect(page.getByText('Also left for you when this task was closed')).toHaveCount(0)
   const netting = strip.locator('[data-testid="action-item"]', { hasText: 'order the netting by Friday' })
   await pageToAsk(strip, netting)
   await expect(netting.getByTestId('action-summary')).toHaveText('Left for you when this task was closed: order the netting by Friday', { timeout: 60_000 })

@@ -19,6 +19,7 @@
  *    So does one another message says, or written since the task asked: it is no question's words (anothersWords).
  */
 import { exchangesOf } from '@open-walnut/thread-view';
+import { withoutLeftToo } from '@open-walnut/user-status';
 import { anothersWords, questionMessage } from '../../../../src/core/org/choice-reads';
 import { heldReplyHost } from '../../../../src/core/org/thread-reply-view';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
@@ -93,7 +94,8 @@ export function heldDecisionOf(t: OrgThread, question: string, shared: ReadonlyS
   // Another message's words, or ones written since it was asked, are never what he is asked (core/org/choice-reads.ts anothersWords).
   const inBox = !!reply && !setNeeds && (older || host || anothersWords(t, reply, held.ask, askedAt));
   const summaryHere = !!reply && !inBox;
-  const more = held.more?.trim() ? held.more : undefined;
+  // What else a close left him is no word of this decision: the ask draws that line itself while it waits (ActionNeeded.tsx LeftToo).
+  const said = withoutLeftToo(held.more), more = said?.trim() ? said : undefined;
   // A summary that stays in its box never takes the decision's words with it (2026-12-08, B2): the
   // decision keeps its own, the reply that set needs (above) or else the ask's detail.
   const detail = summaryHere ? reply : more;

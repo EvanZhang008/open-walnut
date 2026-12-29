@@ -202,7 +202,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const label = ACTION_KIND_LABELS[item.kind];
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
-    : { question: item.summary, detail: withoutLeftToo(background === undefined ? item.detail : background ?? undefined, item.also) };
+    : { question: item.summary, detail: withoutLeftToo(background === undefined ? item.detail : background ?? undefined) };
   const write = (next: string | null) => {
     setSnoozing({ until: next, from: server });
     setNote('');
