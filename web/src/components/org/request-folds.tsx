@@ -208,6 +208,13 @@ function heldRows(card: Element, view: DOMRect, folding: readonly Element[] = []
 type Fold = (rows: readonly Element[], how?: () => () => void, must?: boolean) => void;
 
 /**
+ * Whether what he is done with folds by itself, out of his sight or as he comes back to the page. Off since 2026-12-29: a fold that did
+ * not hold the line he read opened the card again and kept the scroll it had written, and took him 3,913 px down (three times in two
+ * minutes). It still folds as the card is drawn first (a reload), at his Clear all and by his own key.
+ */
+export const FOLDS_BY_ITSELF: boolean = false;
+
+/**
  * Folds the card of `ground` again once he does not see it. With nothing to fold (`ends`) nothing is read, written or drawn: it is
  * asked of every card he scrolls past. The words in front of him are held (the list's keeper, or the scroll by their drift);
  * where they cannot be, the card stays as it was.
@@ -240,7 +247,7 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
   useEffect(() => (on ? onClearAll(() => { if (drawn.current.ends() && !speaks(ground.current?.closest(CARDS))) fold([]); }) : undefined), [on, fold]);
   useEffect(() => {
     const card = ground.current?.closest<HTMLElement>(CARDS);
-    if (!on || !card || typeof IntersectionObserver === 'undefined') return undefined;
+    if (!FOLDS_BY_ITSELF || !on || !card || typeof IntersectionObserver === 'undefined') return undefined;
     const box = scrollerOf(card);
     let seen = false, away = false, late = false;
     // He is back from elsewhere in Walnut: what he sees first stays where it is.
@@ -306,7 +313,7 @@ export function useFoldAway(id: string, ground: RefObject<HTMLElement | null>, o
 export function FoldLate({ id, ground, late, fold }: { id: string; ground: RefObject<HTMLElement | null>; late: string; fold: Fold }) {
   useEffect(() => {
     const card = ground.current?.closest<HTMLElement>('.org-thread');
-    if (!late || !card || typeof IntersectionObserver === 'undefined') return undefined;
+    if (!FOLDS_BY_ITSELF || !late || !card || typeof IntersectionObserver === 'undefined') return undefined;
     const box = scrollerOf(card);
     const look = new IntersectionObserver((entries) => {
       const out = entries.filter((e) => !e.isIntersecting && e.target.isConnected).map((e) => e.target as HTMLElement);

@@ -81,7 +81,7 @@ async function clearAll(page: Page, light: boolean, narrow: boolean): Promise<vo
 
 for (const [run, [w, light]] of RUNS.entries()) {
   const narrow = w < 500, look = `${w}${light ? ' lighter' : ''}`
-  test(`${look}: what he is done with folds at Hide all, out of his sight and after a reload, and closes by a key that says so`, async ({ page }) => {
+  test(`${look}: what he is done with folds at Hide all and after a reload, never by itself while he reads, and closes by a key that says so`, async ({ page }) => {
     const flags = [...FLAGS, ...(light ? ['threads_light_card'] : [])]
     await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, flags)
     await openLead(page, project(run), ID(run, 0))
@@ -110,12 +110,13 @@ for (const [run, [w, light]] of RUNS.entries()) {
     expect(await moved(page, [fourth], async () => { await ack.click(); await expect(fourth).toContainText('Acknowledged') }), 'his press moves nothing').toEqual([0])
     expect(await jobs(page, run)).toEqual(UNREAD)
     await expandAll(page, run, light)
-    // Out of his sight: lines, and the card he reads by then stands still.
+    // Out of his sight: open as he left it, and the card he reads by then stands still (2026-12-29: it folded and opened again, and took him 3,913 px down).
+    const open = (await jobs(page, run)).sort()
     const next = card(page, run, 2)
     await next.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     const top = () => next.evaluate((el) => el.getBoundingClientRect().top), stood = await top()
-    await expect.poll(() => jobs(page, run), { message: 'out of his sight' }).toEqual(['5'])
-    await framesDrawn(page, 20)
+    await framesDrawn(page, 40)
+    expect((await jobs(page, run)).sort(), 'out of his sight').toEqual(open)
     expect(Math.abs(await top() - stood), 'what he reads').toBeLessThanOrEqual(1)
 
     // 3. Words he did not send: that box alone.

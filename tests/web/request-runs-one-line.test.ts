@@ -209,7 +209,7 @@ it('words he types in a Request inside the open line keep their field, and close
   expect(card(2).querySelector('textarea') === field, 'shut, the line lets go of the words he did not send').toBe(true)
 })
 
-it('one he reads stays open as another beside it, done with elsewhere, leaves his sight', async () => {
+it('one he reads stays open, and so does another beside it, done with elsewhere, out of his sight', async () => {
   const { seen, end } = watched()
   await draw(row(2))
   await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
@@ -217,7 +217,7 @@ it('one he reads stays open as another beside it, done with elsewhere, leaves hi
   expect(host.textContent).toContain('Bed 1 is planted.')
   for (const s of seen) await s(true)
   expect(host.textContent, 'the one he reads').toContain('Bed 1 is planted.')
-  expect(host.textContent, 'the other').not.toContain('Bed 2 is planted.')
+  expect(host.textContent, 'the other').toContain('Bed 2 is planted.')
   end()
 })
 
@@ -349,7 +349,7 @@ for (const [name, n, open, from] of [['its title the first in view', 1, [1], 0],
   })
 }
 
-it('the finished Request he reads stays where it is as another finished one over it folds', async () => {
+it('the finished Request he reads stays where it is, and another finished one over it, out of his sight, stays open', async () => {
   scroll = 0; away = false
   const { obs, end } = layout()
   await draw(some(3, [2, 3]))
@@ -357,7 +357,7 @@ it('the finished Request he reads stays where it is as another finished one over
   scroll = 580
   const top = card(3).getBoundingClientRect().top, out = card(2)
   await said(obs.filter((x) => x.els.includes(out)).pop(), out, false)
-  expect(card(2)?.matches('.is-line') ?? true, 'it folded').toBe(true)
+  expect(card(2)?.matches('.is-line') ?? true, 'it folded').toBe(false)
   expect(card(3).getBoundingClientRect().top).toBe(top)
   end()
 })
