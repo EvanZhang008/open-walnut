@@ -49,6 +49,7 @@
  * - `question_words` is named alone too: a question that waits for his choice gets the words its card shows over it (thread-question-words.ts).
  * - `in_request` is named alone too: a card gets its Requests as records, and each message the id of the one it is in (request-records-step.ts).
  * - `last_word_id` is named alone too: a card gets the id of the message its words are (thread-last-id.ts); its dry run also counts the cards whose id and words no longer agree.
+ * - `answered_copies` is named alone too: a second, unread copy of a decision he had answered is marked read (thread-answered-copies.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -87,6 +88,7 @@ import type { AskLeft, AskPut } from './thread-ask-said.js';
 import { pairsReportOf, type PairsReport } from './thread-decision-pairs.js';
 import { questionWordsReportOf, type QuestionWordsReport } from './thread-question-words.js';
 import { recordsReportOf, type RecordsReport } from './request-records-step.js';
+import { copiesReportOf, type CopiesReport } from './thread-answered-copies.js';
 import { lastReportOf, type LastReport } from './thread-last-id.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { IdsGiven } from './thread-message-ids.js';
@@ -241,6 +243,7 @@ export interface ShapeReport {
   older_wordings?: WordingsReport;
   question_words?: QuestionWordsReport;
   in_request?: RecordsReport;
+  answered_copies?: CopiesReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -622,6 +625,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);
   if (asked.includes('in_request')) out.in_request = recordsReportOf(threads);
+  if (asked.includes('answered_copies')) out.answered_copies = copiesReportOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;

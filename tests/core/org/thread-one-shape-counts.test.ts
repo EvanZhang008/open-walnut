@@ -113,8 +113,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   it('changes the tasks named alone, as its dry run said, and says how many', async () => {
     const was = await everything(), { dry, wrote } = await both(), is = await everything()
     expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 62, unreadable: 0 } })
-    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
-    const { by_words: _now, requests_untitled: _bare, ...told } = dry.body
+    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'last_word_id']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
+    const { by_words: _now, requests_untitled: _bare, answered_copies: copies, ...told } = dry.body
+    // Told by the dry run alone.
+    expect(copies).toEqual({ copies: 0, left: 0, not_adding_up: 0 })
     expect(wrote.body).toEqual({ ...told, dry_run: false, at: expect.any(String), written_on: 0 })
     expect([is[OTHER], is[A] === was[A]]).toEqual([was[OTHER], false])
     expect(is[A]).not.toEqual(was[A])
@@ -131,7 +133,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await mode(`${HERE}/${A}.json.gz`)).toBe(await mode(`org/threads/${A}.json`))
     expect([backupTakes(`${HERE}/${A}.json.gz`), classifyHomePath(`${HERE}/${A}.json.gz`)?.class]).toEqual([null, 'machine'])
     // Once more, there is nothing left to change; and all of it can be taken back.
-    expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, message_ids: { made: 0 } })
+    expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, message_ids: { made: 0 }, last_word_id: { made: 0 } })
     expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })
     expect(await everything()).toEqual(was)
     onlyCounts()
@@ -211,7 +213,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const dry = await counts({ dry_run: true })
     let is: Raw | undefined
     _atNodeWriteForTesting(async (side, node) => { if (side === 'before' && node === B) { await act(); is = (await stored(A)).find((t) => t.id === th(n)) } })
-    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ ...dry.body, by_words: undefined, requests_untitled: undefined, dry_run: false, at: expect.any(String), written_on: 1 })
+    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ ...dry.body, by_words: undefined, requests_untitled: undefined, answered_copies: undefined, dry_run: false, at: expect.any(String), written_on: 1 })
     expect((await stored(A)).find((t) => t.id === th(n))).toEqual(is)
     onlyCounts()
   })

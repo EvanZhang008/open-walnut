@@ -114,7 +114,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(replies(t).filter((r) => r.text.includes(gate)).length).toBe(1)
   })
 
-  it.each([['ended with its first words', HEAD], ['ended with all its words', `${HEAD}\n\n${NEWER}`]] as const)('the turn before %s, and one that asks anew while he writes in the chat: the end leaves one message, the question, with nothing unread beside it', async (_what, end) => {
+  it.each([['ended with its first words', HEAD], ['ended with all its words', `${HEAD}\n\n${NEWER}`]] as const)('the turn before %s, and one that asks anew while he writes in the chat: the end leaves one message, the question, and the earlier one\'s words his to read once, whole', async (_what, end) => {
     const RAIN = 'It rains until Friday.', DRY = 'The posts need a dry week.'
     await start()
     await store.fileThreadMessage(node, { text: 'And the fence?', via: 'follow-up', threadId: id, at: now(), sid: SID } as Any); later()
@@ -126,7 +126,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await store.setThreadAnswers(node, new Map(under.map((m) => [m, { text: RAIN, at: now(), sid: SID, part: true, msgId: row }])) as Any, { asked: { sid: SID, began, since: began, replies: new Map([[id, { ask: true, text: RAIN, under }]]) } } as Any)
     const t = await read(), its = replies(t).filter((r) => r.text.includes(RAIN))
     expect(its.map((r) => [r.kind, r.acted, r.text])).toEqual([['ask', undefined, `${RAIN}\n\n${DRY}`]])
-    expect(unread(t)).toEqual([])
+    // The question it took the place of was never read: its words stay his to read, as the card showed them, and no copy stands beside them.
+    expect(unread(t)).toEqual([`${HEAD}\n\n${NEWER}`])
   })
 
   // He writes something else on the card, so the question stays open. In an older card its message says less than the card.

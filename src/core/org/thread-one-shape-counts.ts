@@ -30,7 +30,7 @@ import { untitledCounts, untitledOn, type Untitled, type UntitledCounts } from '
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
 export const HERE = COUNTED_DIR;
-const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'older_wordings'] as const;
+const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'last_word_id', 'older_wordings'] as const;
 /**
  * `his_words`: his messages, in their order, to the letter. `words`: the lines of all else a card says, each once, as a step may keep a text in
  * a second place. `unread`: those he is given of what he has not read, each once too, but for those a decision that waits says: one text counted
@@ -93,15 +93,22 @@ export interface Counts {
   message_ids: { made: number; left: number; /** Messages still without an id: the next ordinary write of their card gives them one. */ unnamed: number };
   /** What questions said before (thread-older-wordings.ts): `made`, with those he had not read (`unread`) and that still asked him (`asks`) among them; `left`, by why. */
   older_wordings: { made: number; threads: number; characters: number; unread: number; asks: number; left: Record<string, number> };
+  /** `made`: cards that get the id of the message their words are, on open and closed ones; `named`: those that had it; `left`: those no one message says, `his` those on the user's own words. */
+  last_word_id: { made: number; named: number; left: number; his: number };
 }
 /** One of SAME; `counts`: not what the dry run said; `refused`: a card or task the steps would not take; `run`: it stopped on the way; `cut_short`: the run before this one did; `way_back`. */
 type Failed = (typeof SAME)[number] | 'counts' | 'refused' | 'run' | 'cut_short' | 'way_back';
 export type CountsAnswer = { counts_only: true } & (
-  | { ok: true; dry_run: boolean; at: string; counts: Counts; /** Of a dry run: his messages, as the cards stand now, that only their plain words keep from waiting for an answer (thread-answered-list.ts settledByWords). No step touches them. */ by_words?: ByWordsCount; /** Of a dry run: the Requests on open cards with no title, and the AI's messages of the last 24 hours in none. */ requests_untitled?: UntitledCounts; /** Cards somebody wrote on while it ran: they keep that. */ written_on?: number }
+  | { ok: true; dry_run: boolean; at: string; counts: Counts; /** Of a dry run: his messages, as the cards stand now, that only their plain words keep from waiting for an answer (thread-answered-list.ts settledByWords). No step touches them. */ by_words?: ByWordsCount; /** Of a dry run: the Requests on open cards with no title, and the AI's messages of the last 24 hours in none. */ requests_untitled?: UntitledCounts; answered_copies?: CopyCounts; /** Cards somebody wrote on while it ran: they keep that. */ written_on?: number }
   | { ok: true; restored: true } | { ok: false; failed: Failed; /** None when nothing had been written. */ taken_back?: boolean; written_on?: number });
 const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, ok: false, failed, ...(back ? { taken_back: back.whole, written_on: back.written_on } : {}) });
 
 const wordingsOf = ({ moved, stays }: NonNullable<ShapeReport['older_wordings']>): Counts['older_wordings'] => ({ made: moved.messages, threads: moved.threads, characters: moved.characters, unread: moved.unread, asks: moved.asks, left: stays.why });
+const lastOf = ({ put, stay }: NonNullable<ShapeReport['last_word_id']>): Counts['last_word_id'] => {
+  const n = (x: { open: number; closed: number }): number => x.open + x.closed;
+  return { made: n(put.same) + n(put.other_time) + n(put.holds), named: n(stay.named), left: n(stay.none) + n(stay.other_words), his: n(stay.his) };
+};
+
 const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   tasks, cards: r.before.threads, unreadable: r.no_reader.count,
   old_texts: { made: r.texts!.put.count, numbered: r.texts!.numbered, decisions: r.texts!.decisions, left: r.texts!.left.count },
@@ -110,7 +117,14 @@ const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   merges_said: { made: r.merges!.written.count, characters: r.merges!.characters, marked: r.merges!.marked.count, left: r.merges!.left.count },
   message_ids: { made: r.ids!.copies, left: r.ids!.left.count, unnamed: r.ids!.unnamed },
   older_wordings: wordingsOf(r.older_wordings!),
+  last_word_id: lastOf(r.last_word_id!),
 });
+/** Second, unread copies of decisions he had answered (step `answered_copies`), those of other words, which stay, and the cards anything else would change on. Counted alone too. */
+interface CopyCounts { copies: number; left: number; not_adding_up: number }
+async function copiesOf(its: Its, nodes: readonly string[]): Promise<CopyCounts> {
+  const r = await its.run({ steps: ['answered_copies'], nodes: [...nodes], dryRun: true }), c = r.answered_copies!;
+  return { copies: c.put.length, left: c.left.length, not_adding_up: r.not_adding_up.count };
+}
 interface ByWordsCount { count: number; /** Those of them on open cards. */ open: number }
 /** What no step touches, on the cards of `nodes` as they stand at `now`: how many of his messages only their words settle, and the Requests with no title. */
 async function onlyCounted(nodes: readonly string[], now: number): Promise<{ by_words: ByWordsCount; requests_untitled: UntitledCounts }> {
@@ -222,10 +236,12 @@ export const countsOnly = (o: { tasks?: readonly string[]; dryRunAt?: string; re
       if (!dry || dry.at !== o.dryRunAt || Date.now() - Date.parse(dry.at) > DRY_RUN_MS || !same(dry.nodes, nodes)) throw new ShapeRefused(409, 'dry_run_first', 'Read the numbers first: the same tasks with dry_run true, then its `at` as dry_run_at within 30 minutes.');
       return await write(its, nodes, dry);
     }
+    // Counted first: a run keeps its last dry run as the one a write follows, and that must be the run of STEPS.
+    const copies = await copiesOf(its, nodes);
     const r = await its.run({ steps: STEPS, nodes, dryRun: true, holds }), failed = refusedBy(r);
     if (failed) return no(failed);
     dryRun = { at: r.at, nodes, counts: countsOf(r, nodes.length) };
-    return { counts_only: true, ok: true, dry_run: true, at: r.at, counts: dryRun.counts, ...await onlyCounted(nodes, Date.parse(r.at)) };
+    return { counts_only: true, ok: true, dry_run: true, at: r.at, counts: dryRun.counts, ...await onlyCounted(nodes, Date.parse(r.at)), answered_copies: copies };
   } catch (err) {
     // Another's words may hold an id or a piece of a card.
     if (err instanceof ShapeRefused && ['unknown_task', 'dry_run_first', 'stopping'].includes(err.code)) throw err;
