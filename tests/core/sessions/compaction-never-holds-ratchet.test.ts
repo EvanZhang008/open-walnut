@@ -31,6 +31,7 @@ const SRC = sourceFiles('src').map((f) => ({ file: f, text: fs.readFileSync(path
 /** Where the CLI's `status: compacting` line may be read, and what for: shown, never waited on. */
 const COMPACTING_STATUS_READERS: Record<string, string> = {
   'src/providers/claude-code-session.ts': 'sets the working line the panels show; nothing reads it back to wait',
+  'src/web/ws/bridge-registry.ts': 'tells the phone that the session is compacting, so voice mode can say so; it is sent on and not kept',
 }
 
 /**
