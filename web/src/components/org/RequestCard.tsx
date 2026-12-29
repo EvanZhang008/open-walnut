@@ -195,6 +195,10 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const titleRef = useRef<HTMLDivElement>(null);
   const light = useLightCard();
   usePinnedTitle(titleRef, !light);
+  // A message in it unread again takes the Collapse key from beside its name, which wraps anew: it keeps the height it had, or all under it comes up (2026-12-29: 20 px at 390).
+  const keyed = useRef(false), tall = useRef<number | undefined>(undefined), isKey = !!fold && !!opened;
+  if (isKey) tall.current = undefined; else if (keyed.current) tall.current = titleRef.current?.offsetHeight || undefined;
+  keyed.current = isKey;
   useTitledItem(titleRef, !!h.title);
   const last = run[run.length - 1]!.b;
   // What its one Acknowledge reads: every Response he has not read, as each is drawn.
@@ -332,7 +336,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   return (
     <li className={`org-thread-box is-request is-${last.kind}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={(lead ?? last).key} data-at={last.asked ?? last.at ?? undefined} data-ack-id={lead?.ackId} data-late={late} data-opened={opened ? '' : undefined} {...doneOpen(!!doneHere)} data-done-in={doneIn ? '' : undefined} data-merged-from={fromThreads(run.map((x) => x.b))} {...(grey && !light ? { 'data-grey': '' } : {})} {...(open || (last !== lead && last.kind === 'holding' && last.waits !== false) ? { 'data-waits': '' } : {})} {...(open || asking || left.length || light ? {} : { ...stay.attrs })}>
       <AtPressRoot scope={ENTRY_ROWS}>
-        <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined}>
+        <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined} style={tall.current ? { minHeight: tall.current } : undefined}>
           {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again (2026-12-27: at 390 one word a row). */}
           {light ? <LightTitle h={h} name={<Name h={h} his={hisOwn} />} earlier={earlier.key} fold={fold && <FoldName open opened={opened} turn={fold} h={h} his={hisOwn} says={null} />} />
             : fold

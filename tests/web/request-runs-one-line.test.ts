@@ -588,3 +588,21 @@ it.each([['to read', undefined], ['read', ACK(3)]] as Array<[string, object | un
   const waits = byConversation([drawn as never], new Set(), NOW, FACTS).filter((c) => c.b?.messages.some((m) => m.id === 'tm-0a1b2c3d4f03' || m.id === 'tm-0a1b2c3d4f04'))
   expect(waits.map((c) => c.read)).toEqual([false, false])
 })
+
+// 2026-12-29: he opened all of them and marked a message unread: the Collapse key beside its Request's name went, the name took two lines for three, and all under it came up 20 px (390 px wide).
+it('a Request he opened and then marked unread keeps the height of its name, whatever goes from beside it', async () => {
+  await draw(row(2, { last: ACK(1) }))
+  await click(host.querySelector('[data-testid="org-request-all"]')!)
+  const name = () => card(2).querySelector('.org-request-title') as HTMLElement
+  expect(name().textContent, host.textContent!).toContain('Collapse')
+  expect(name().getAttribute('style') ?? '').toBe('')
+  Object.defineProperty(name(), 'offsetHeight', { value: 76, configurable: true })
+  await draw(row(2))
+  expect(name().textContent).toContain('Needs you')
+  expect(name().textContent).not.toContain('Collapse')
+  expect(name().getAttribute('style')).toMatch(/min-height:\s*76px/)
+  // Read again and folded by its own key, it is a line like any other, of its own height.
+  await draw(row(2, { last: ACK(1) }))
+  await click(name().querySelector('button')!)
+  expect(name()?.getAttribute('style') ?? '').toBe('')
+})
