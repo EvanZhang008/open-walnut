@@ -8,7 +8,8 @@
  *     the line's count is whole beside its times.
  *  3. Greyed, a Request's name has a ground of its own while his words scroll under it, light and dark, the card greyed or that
  *     Request alone, or opened from its line.
- *  4. An option picked, then the news over it acknowledged, at once or once he comes back: no Acknowledge is left beside "Acknowledged".
+ *  4. An option picked reads the news over it in its Request too: it says "Acknowledged", or "Replied" once he comes back, with no Acknowledge beside it and nothing that says it needs
+ *     him, at once and once he comes back, where the Request is one line that says what he chose.
  *  5. What he is through with is a line the moment a card opens (1568 and 390 wide), whatever else keeps its Request whole: a decision in a box
  *     of its own, a question nobody answered beside words that only tell how the work goes, news after a first post with no record.
  *  6. The short card above a chat (1568 and 390 wide): the newest answer acknowledged greys where it stands, and with the card drawn
@@ -21,6 +22,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { pinPageFlags } from './page-flags'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
@@ -62,7 +64,7 @@ const benches = (s: Size, n: number) => ({
     asked(s, n * 10 + 2, n * 10 + 2, 45, 'who carries them', 'Who carries them?', [[40, long('Two of us.'), false], [30, long('The cart is back.'), false]]),
   ],
 })
-/** The decision's card: the news read in the visit he picks in, after he comes back, and after that in Time. */
+/** The decision's card: looked at in the visit he picks in, after he comes back, and after that in Time. */
 const VENTS = { 'in the same visit': 4, 'once he comes back': 5, 'once he comes back, in Time': 6 } as const
 /** A decision with news he has not read over it, its own on each card (one question on two cards is one decision: his choice on either ends both, 2026-12-27). */
 const vent = (s: Size, n: number) => {
@@ -250,32 +252,47 @@ for (const s of SIZES) {
     await still(page, '3-line-open', s)
   })
 
-  for (const [when, n] of Object.entries(VENTS)) test(`an option picked, then the news acknowledged ${when}: no key beside "Acknowledged" (${s.w})`, async ({ page }) => {
+  for (const [when, n] of Object.entries(VENTS)) test(`an option picked reads the news over it, seen ${when}: it says so once, with no key beside it (${s.w})`, async ({ page }) => {
+    const news = 'The first order is written.', id = threadId(s, n)
     let card = await openCard(page, s, n)
+    await expect(card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), 'the news is his to read').toHaveCount(1)
     await card.getByTestId('org-thread-options').getByRole('button', { name: 'Wait until Monday' }).click()
     await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
-    const row = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; status5?: { messages: Record<string, string> } }> }).threads.find((t) => t.id === threadId(s, n)))
-    await expect.poll(async () => (await row())?.state).not.toBe('needs')
+    const row = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; status5?: { messages: Record<string, string> } }> }).threads.find((t) => t.id === id))
+    await expect.poll(async () => (await row())?.status5?.messages[`rp-0000002e${s.tag}9${n}2`]).toBe('acknowledged')
     if (n > 4) card = await openCard(page, s, n)
     if (n === 6) {
       const view = page.locator(`.session-panel[data-session-id="${lead.sid}"]`).filter({ visible: true })
       await view.getByTestId('org-threads-view-time').click()
       await view.getByTestId('org-threads-time-conversation').click()
-      card = view.locator(`[data-testid="thread-time-item"][data-thread-id="${threadId(s, n)}"]`).filter({ hasText: 'The first order is written.' })
-      await card.first().scrollIntoViewIfNeeded()
+      card = view.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`)
+      // Nothing in it asks for him, so it is behind the list's last line, which comes as its end is in sight.
+      const rest = view.getByTestId('thread-time-rest'), end = view.getByTestId('thread-time-end')
+      await expect.poll(async () => { if (await end.isVisible()) await end.scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => undefined); return rest.isVisible() }, { timeout: 30_000 }).toBe(true)
+      await expect(card).toHaveCount(0)
+      await rest.click()
+      await expect(card).toHaveCount(1)
+      await card.scrollIntoViewIfNeeded()
     }
     await still(page, `4-picked-${n}`, s)
-    await card.getByRole('button', { name: 'Acknowledge', exact: true }).first().click()
-    await expect(card.first()).toContainText('Acknowledged')
-    await expect.poll(async () => (await row())?.status5?.messages[`rp-0000002e${s.tag}9${n}2`]).toBe('acknowledged')
-    await still(page, `4-news-read-${n}`, s)
+    if (n > 4) {
+      // What he is through with is one line, which says in the List what he chose too; opened, line by line, all of it is there.
+      await expect(card).toContainText('Which vent for the roof?')
+      if (n === 5) await expect(card).toContainText('Replied (Chose Wait until Monday)')
+      await expect(card.getByText(news)).toHaveCount(0)
+      const shut = card.locator('[aria-expanded="false"]:not(.org-thread-head *, .org-thread-head)').filter({ hasText: /Acknowledged|Replied|Request|vent/ }).filter({ visible: true })
+      for (let i = 0; i < 4 && !(await card.getByText(news).count()); i++) { await shut.first().click(); await framesDrawn(page, 10) }
+      await expect(card.getByText(news)).toBeVisible()
+      await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
+      await still(page, `4-opened-${n}`, s)
+    } else await expect(card.locator('.org-thread-head')).not.toContainText('Needs you')
+    await expect(card.locator('.org-request-title').first()).not.toContainText('Needs you')
     await expect(card.getByRole('button', { name: /^Acknowledge(?!d)/ }).filter({ visible: true })).toHaveCount(0)
-    await expect(undos(card)).toHaveCount(1)
-    expect((await card.getByTestId('org-request-response').filter({ hasText: 'The first order is written.' }).innerText()).split('Acknowledged').length - 1, 'says so once').toBe(1)
-    const word = card.locator('.thread-ack-stay-label:not(.is-slot)').filter({ hasText: 'Acknowledged' }).filter({ visible: true }).first()
-    expect(await word.evaluate((el) => getComputedStyle(el).backgroundColor), 'a word, no third key').toBe('rgba(0, 0, 0, 0)')
-    const [line, time] = await card.getByTestId('org-request-read').first().evaluate((el) => [el, el.querySelector('.org-request-when')!].map((x) => x.getBoundingClientRect().right))
-    expect(Math.abs(line! - time!), 'the fold\'s time stands at the row\'s end').toBeLessThan(20)
+    const said = card.getByTestId('org-request-response').filter({ hasText: news })
+    await expect(said).not.toContainText('Needs you')
+    // Under his eyes it is acknowledged; come back to, his choice is his reply to the whole Request (request-replied.ts).
+    const word = n > 4 ? 'Replied' : 'Acknowledged'
+    expect((await said.innerText()).match(/Acknowledged|Replied/g), 'says so once').toEqual([word])
   })
 }
 
