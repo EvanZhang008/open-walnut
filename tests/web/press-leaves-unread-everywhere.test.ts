@@ -57,7 +57,7 @@ const filed = (t: object, name: string): OrgThread => {
 const ASKS = ['read', 'decide']
 /** Every place that says a card is through, or takes it away. */
 const PLACES: Record<string, (t: OrgThread, press: Press) => boolean> = {
-  'the head, on the List, the Tree and in the chat': (t, p) => { const s = headLeft(t, [`${p.id}@${p.at ?? ''}`]); return s === null || ASKS.includes(s) },
+  'the head, on the List, the Tree and in the chat': (t, p) => { const s = headLeft(t, [p]); return s === null || ASKS.includes(s) },
   'the number at the top': (t, p) => ASKS.includes(statusAfter(t as never, [p], T0)!),
   'whether the card greys whole': (t, p) => leftOnPress(t, [p], T0).his,
   'Time, what goes under its last line': (t) => splitForHim([t], (x) => x.id, (x) => leftOnPress(x, [], T0).his, { top: new Set(), rest: new Set() }).top.length === 1,

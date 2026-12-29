@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import { DECISION_BOX, NO_STAYS, answersDecision, elseWaits, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { doneOn } from '../../web/src/components/org/ConversationStatus'
+import { headLeft, pressesIn } from '../../web/src/components/org/stay-head-part'
 import { askedAs, gaveHere, heldAsAsked } from '../../web/src/components/org/kept-question'
 import { withQuestionAtHome } from '../../web/src/components/org/request-decided'
 import { eachOf } from '../../web/src/components/org/request-each'
@@ -41,6 +43,13 @@ describe('a decision he answered on another card', () => {
     const m = settled(stayThere(NO_STAYS, cards, T0), now), s = m.stays.get(was.id)!, his = stayChose(NO_STAYS, was, T0, 'Chose South bed', false).stays.get(was.id)!
     expect(answersDecision(s)).toBe(true)
     expect(s).toMatchObject({ row: was, whole: true, word: his.word, sent: { text: 'South bed', pick: true } })
+  })
+
+  it('goes on asking at its head for a message over the question he has not read, which a press on this card would have read', () => {
+    const was = asking(true), now = ended(was), m = stayThere(NO_STAYS, answeredThereBetween([was], [now]), T0)
+    expect(pressesIn(doneOn(m, was.id))).toMatchObject([{ id: DECISION_BOX, there: true }])
+    expect(headLeft(was, pressesIn(doneOn(m, was.id)))).toBe('read')
+    expect(headLeft(was, [{ id: DECISION_BOX }]), 'his own press here').toBe('wip')
   })
 
   it('says the pick that stands once he changes it on the card he picked on, and offers no change of its own', () => {

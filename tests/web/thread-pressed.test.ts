@@ -87,12 +87,12 @@ describe('what his presses leave on a card', () => {
   it('a box id is passed as the card gives it, never taken apart: one the status list does not draw marks nothing', () => {
     expect(leftOnPress(STORED, [{ id: 'rp-0a0000000001' }], T0)).toEqual({ status: 'decide', his: true })
     expect(leftOnPress(STORED, [{ id: 'approval:ap-1' }, { id: DECISION }], T0)).toEqual({ status: 'read', his: true })
-    expect(headLeft(STORED, ['description@', `${DECISION}@`]), 'the decision he answered is settled all the same').toBe('read')
+    expect(headLeft(STORED, [{ id: 'description' }, { id: DECISION }]), 'the decision he answered is settled all the same').toBe('read')
   })
 
   it('the thin call says the same: the head\'s word', () => {
-    expect(headLeft(STORED, [`${DECISION}@`])).toBe('read')
-    expect(headLeft(STORED, [`${DECISION}@`, `${PRUNED}@${iso(-35)}`, `${WATERED}@${iso(-15)}`])).toBe('wip')
+    expect(headLeft(STORED, [{ id: DECISION }])).toBe('read')
+    expect(headLeft(STORED, [{ id: DECISION }, { id: PRUNED, at: iso(-35) }, { id: WATERED, at: iso(-15) }])).toBe('wip')
     expect(headLeft(STORED, 'card')).toBe('wip')
     expect(headLeft(STORED, null)).toBeNull()
   })

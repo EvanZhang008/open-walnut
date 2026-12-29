@@ -13,8 +13,8 @@ import { REPLIED_WORD } from './stay-words';
 import { useLostMarked } from './undelivered-answers';
 import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, heldHeadStatus, STATUS_LOOK, withGaveSaid, withSnoozesOf, withWhatCame, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
-import { headLeft } from './stay-head-part';
-import { DECISION_BOX, type AckStays } from './ack-stay';
+import { headLeft, pressesIn } from './stay-head-part';
+import { DECISION_BOX, greyedOn, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
 import { bodyWithoutHead, headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
@@ -73,14 +73,14 @@ const OUT = 'out ';
 /**
  * What his presses in this visit did on card `id`, for its head, as one string, so another card's press or
  * another field of the stay draws no card anew: nothing (a card held for its place alone is drawn live: what it
- * asks, it asks), the card greyed whole (WHOLE), or the boxes greyed with the time each showed, his press on the last still out or not (OUT). Pure.
+ * asks, it asks), the card greyed whole (WHOLE), or the presses that greyed its boxes, one a line (stay-head-part.ts pressesIn), his press on the last still out or not (OUT). Pure.
  */
-function doneOn(m: AckStays, id: string): string {
+export function doneOn(m: AckStays, id: string): string {
   const s = id ? m.stays.get(id) : undefined;
   if (!s || placeOnly(s)) return '';
   if (s.whole) return s.said && (s.pressWords?.length || s.there) ? WHOLE.card : s.word || s.snoozed || s.folded || s.gone ? WHOLE.other : WHOLE.acks;
   // Not one he only wrote from: his Reply read what the list says it read (ack-stay.ts greyedOn).
-  return (s.pending ? OUT : '') + [...s.boxes].filter((b) => !s.followed?.has(b)).map((b) => `${b}@${s.seen?.get(b) ?? ''}`).join('\n');
+  return (s.pending ? OUT : '') + greyedOn(s).filter((p) => s.boxes.has(p.id)).map((p) => JSON.stringify(p)).join('\n');
 }
 
 /**
@@ -88,7 +88,7 @@ function doneOn(m: AckStays, id: string): string {
  * its head says what is left on it on either design (threads_keys_below or not). 2026-12-24: the agent asked a decision on
  * a card with one greyed message; its box said Need you to decide and the head went on saying Need you to read. Pure.
  */
-export const readsOnly = (done: string): boolean => !!done && !isWhole(done) && !done.split('\n').some((b) => b.startsWith(`${DECISION_BOX}@`));
+export const readsOnly = (done: string): boolean => !!done && !isWhole(done) && !pressesIn(done).some((p) => p.id === DECISION_BOX);
 
 /** The thread's conversations as they are now (useConversations holds them through his stay). */
 function useConversationsNow(t: OrgThread | undefined): ThreadConversations | null {
@@ -116,7 +116,7 @@ export function useHeadStatus(t: OrgThread | undefined): { status: HeadStatus; w
   const id = t?.id ?? '';
   const done = useAckStaysOf((m) => doneOn(m, id));
   const whole = isWhole(done), out = done.startsWith(OUT);
-  const pressed = useMemo(() => (done && !whole ? done.slice(out ? OUT.length : 0).split('\n') : null), [done, whole, out]);
+  const pressed = useMemo(() => (done && !whole ? pressesIn(done) : null), [done, whole]);
   // What his presses leave on it, from the one status list (stay-head-part.ts): the head says it from his press on, his
   // Acknowledge of the last message or of the whole card too, before the server has answered.
   const left = useMemo(() => (t && c?.of && (below || readsOnly(done)) ? headLeft(t, done === WHOLE.card ? 'card' : done === WHOLE.acks ? 'acks' : pressed) : null), [t, c, below, done, pressed]);

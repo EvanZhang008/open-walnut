@@ -3,20 +3,23 @@
  * useHeadStatus, through conversation-status.ts heldHeadStatus): a thin call of the one reading,
  * thread-pressed.ts leftOnPress, the thread as it will be once his presses are written, read from the one
  * status list (src/core/org/thread-status5.ts). Nothing is judged here.
- * A stay's boxes are passed on as the card gave them, each with the time it showed; none is taken apart.
+ * A stay's presses are passed on as the card gave them; none is taken apart.
  */
 import type { OrgThread } from '@/api/org-threads';
 import { needsHim5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import type { HeadStatus, ServedStatus5 } from './conversation-status';
 import { leftOnPress, type Press, type Pressed } from './thread-pressed';
 
-/** The boxes his presses greyed on a card, as its head is told them (ConversationStatus.tsx doneOn: `<box id>@<time shown>`), as presses. Pure. */
-const pressedOf = (boxes: readonly string[]): Pressed => boxes.map((b) => { const i = b.lastIndexOf('@'); const at = b.slice(i + 1); return { id: b.slice(0, i), ...(at ? { at } : {}) }; });
+/**
+ * The presses in `done`, as ConversationStatus.tsx doneOn names what they greyed: one a line, whole (ack-stay.ts greyedOn). An answer
+ * given on another card (`there`) ends the decision of this one and reads nothing beside it, so a head told of the box alone
+ * said WIP over a message still to be read. Pure.
+ */
+export const pressesIn = (done: string): Press[] => done.split('\n').flatMap((line) => { const i = line.indexOf('{'); return i < 0 ? [] : [JSON.parse(line.slice(i)) as Press]; });
 
-/** The status the head of card `t` says for what his presses left on it: `boxes` as doneOn names them, `card` for the whole card by his words, `acks` by its own Acknowledge; null with none, or not known. Pure but for the clock. */
-export function headLeft(t: OrgThread, boxes: readonly string[] | 'card' | 'acks' | null): HeadStatus | null {
-  if (!boxes) return null;
-  return leftOnPress(t, typeof boxes === 'string' ? boxes : pressedOf(boxes)).status;
+/** The status the head of card `t` says for what his presses left on it: `pressed`: his presses on its boxes, `card` for the whole card by his words, `acks` by its own Acknowledge; null with none, or not known. Pure but for the clock. */
+export function headLeft(t: OrgThread, pressed: Pressed | null): HeadStatus | null {
+  return pressed && leftOnPress(t, pressed).status;
 }
 
 /**
