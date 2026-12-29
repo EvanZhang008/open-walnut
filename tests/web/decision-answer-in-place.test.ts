@@ -1,8 +1,8 @@
 /**
- * His answer to a decision stands in that decision, under its greyed options, with the page drawn anew (2026-12-26: the
- * question was a line, "Replied", and his own answer a "Message" beside it): whoever asked it, in his own words or an option
- * with words, while he waits for the reply; once there is one, read or not, it is one line that says the question and what he
- * answered, and a press shows it whole (his lead: the reply repeats what he asked). The store's own writes make the threads, real React draws the
+ * A decision he answered is one line that says the question and what he answered, with the page drawn anew, and a press shows it
+ * whole, his answer under its greyed options (his lead, 2026-12-26: the reply repeats what he asked): whoever asked it, in his own
+ * words or an option with words. While nobody has replied his answer stands by itself after that line and says so (2026-12-29:
+ * the whole question stood there with it, its options grey, though nothing in it waited). The store's own writes make the threads, real React draws the
  * cards, and a few made at random are counted: each of his answers is drawn once. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -138,18 +138,26 @@ function together(ask: string, said: string): Element {
   expect(Array.from(host.querySelectorAll('[data-testid="org-request-asked"]')).filter((el) => !el.textContent!.trim()).length, text).toBe(0)
   return box
 }
+/** The question `ask` is a line that ends in `end`, no option of it in sight, and his answer `said` stands after it, once, in no line, and says nobody replied. */
+function waitsAlone(ask: string, end: string, said: string): void {
+  expect(answered().filter(([q]) => q === ask), host.textContent!).toEqual([[ask, end]])
+  expect(host.querySelectorAll('[data-testid="org-thread-decided-options"]').length, host.textContent!).toBe(0)
+  expect([count(said), count('No reply yet')], host.textContent!).toEqual([1, 1])
+  const his = Array.from(host.querySelectorAll('.org-request-said')).find((el) => count(said, el) > 0)!
+  expect([count('No reply yet', his), !!his.closest('[data-testid="org-request-fold"]')], host.textContent!).toEqual([1, false])
+  expect(host.textContent!.indexOf(said), host.textContent!).toBeGreaterThan(host.textContent!.indexOf(ask))
+}
 const items = (x: Thread) => itemsOfThread(x.page, new Set(), NOW, { decision: (t: Loose) => ({ stored: t, decides: false }), everyAck: true, once: true, status: true } as never)
 
 describe.each([['the agent opened the thread with', true], ['asked under words of his', false]])('a decision %s', (_name, post) => {
   describe.each([['in his own words', OWN, OWN, undefined], ['with an option and words', `${DAYS[0]}\n\n${WITH}`, WITH, DAYS[0]]])('answered %s', (_how, sent, said, pick) => {
-    it.each([['now', false], ['by an older release', true]])('stands whole with his answer while the agent has not replied, stored %s', async (_when, old) => {
+    it.each([['now', false], ['by an older release', true]])('is one line while the agent has not replied, his answer after it by itself, stored %s', async (_when, old) => {
       const x = new Thread(post).answers(sent, 30)
       await draw(old ? x.old() : x)
-      const box = together(ASK, said)
-      expect(count('No reply yet'), host.textContent!).toBe(1)
-      expect(count('No reply yet', box)).toBe(1)
       // An older release kept no pick: his whole message says it.
-      if (pick && !old) expect(box.textContent).toContain(`Chose ${pick}`)
+      waitsAlone(ASK, pick && !old ? `Chose ${pick}` : 'Replied', said)
+      await openLines()
+      expect([count(said), count('No reply yet'), host.querySelectorAll('[data-testid="org-thread-decided-options"]').length], host.textContent!).toEqual([1, 1, 1])
     })
 
     it('is one line over the reply he has not read, which stands whole; pressed, it is whole again with the reply right after his answer', async () => {
@@ -215,7 +223,7 @@ async function openLines(): Promise<void> {
 }
 
 // 2026-12-26: one unread reply opened every decision he had ever answered in its Request, on 38 of 399 cards.
-describe('of several he answered, only the one he waits on stands whole, the others are in one line with none of his words', () => {
+describe('of several he answered all are in one line with none of his words, and only the answer he waits on stands beside it', () => {
   const LAST = 'the third is for the shop'
   const three = () => {
     const x = new Thread(false).answers('mine to the first', 48).replies('Noted the first.', 46).ask(44, 'Who opens the gate?', 'The gate is locked.')
@@ -244,13 +252,13 @@ describe('of several he answered, only the one he waits on stands whole, the oth
     await draw(x)
     x.replies(NEWS, 30)
     await draw(x)
-    expect([wholes(), count(NEWS), ends().length], host.textContent!).toEqual([[LAST], 1, 1])
+    expect([wholes(), count(LAST), count(NEWS), ends().length], host.textContent!).toEqual([[], 1, 1, 1])
     // The reply takes the card to another group of the list: drawn as another card in the same moment, it is as it was.
     await draw(x, x.page, 'another group')
-    expect([wholes(), count(NEWS), ends().length], host.textContent!).toEqual([[LAST], 1, 1])
+    expect([wholes(), count(LAST), count(NEWS), ends().length], host.textContent!).toEqual([[], 1, 1, 1])
     noteCleared([x.id], [], [])
     await draw(x)
-    expect([wholes(), count(NEWS), ends().length], 'his Hide all: ' + host.textContent!).toEqual([[], 1, 1])
+    expect([wholes(), count(LAST), count(NEWS), ends().length], 'his Hide all: ' + host.textContent!).toEqual([[], 0, 1, 1])
   })
   // Which answer a reply is for is what the store kept, never only when it came.
   const FIRST = 'mine to the first', SECOND = 'mine to the second'
@@ -318,16 +326,14 @@ it('a few made at random: each of his answers is on the card once, in one box wi
 describe('he waits, and it is said in sight', () => {
   const SECOND = 'Who opens the gate?', PORTER = 'the porter does it'
   const waits = () => expect(count('No reply yet'), host.textContent!).toBe(1)
-  it('two decisions answered one after the other, the agent said nothing on the newest: it stands whole with his answer and says he waits, the older is a line with his answer', async () => {
+  it('two decisions answered one after the other, the agent said nothing on the newest: both are in one line, and his answer to the newest stands after it and says he waits', async () => {
     await draw(new Thread(true).answers(OWN, 40).ask(30, SECOND, 'The gate is locked at six.').answers(PORTER, 20))
     waits()
-    expect(answered(), host.textContent!).toEqual([[ASK, `Replied: ${OWN}`]])
-    const newer = together(SECOND, PORTER)
-    expect(newer.querySelector('[data-testid="org-request-state"]')?.textContent, newer.textContent!).toBe('')
-    expect(newer.querySelector('[data-testid="org-request-answered"] .org-request-when')?.textContent, newer.textContent!).toContain('No reply yet')
-    // Opened, the older has his answer in it and waits for nothing.
+    expect([count(ASK), count(SECOND), count(OWN), count(PORTER)], host.textContent!).toEqual([0, 0, 0, 1])
+    expect(host.querySelector('[data-request] [data-testid="org-request-state"]')?.textContent, 'said beside his words, not again by the name').toBe('')
+    // Opened, each question is there, the older with his answer in it, which waits for nothing.
     await openLines()
-    expect(together(ASK, OWN).textContent!.split('No reply yet')[0]).toContain(PORTER)
+    expect([count(ASK), count(SECOND), count(OWN), count(PORTER)], host.textContent!).toEqual([1, 1, 1, 1])
     waits()
   })
   it.each([['the agent opened the thread with', true], ['asked under words of his', false]])('his Hide all folds no decision he waits on: one %s', async (_name, post) => {

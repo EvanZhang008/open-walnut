@@ -65,6 +65,8 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { failureOfPatch } = await import('../../web/src/components/org/thread-write-failure')
 const { eachOf, eachWord } = await import('../../web/src/components/org/request-each')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { drawsOther } = await import('../../web/src/components/org/drawn-open')
+const { foldAll } = await import('../../web/src/components/org/ack-stay-release')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
 
 type Row = Record<string, unknown>
@@ -285,6 +287,41 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     expect(host.querySelectorAll('.org-request-name').length, `${when}: its name once`).toBe(1)
     for (const w of said) expect(words(boxes[0]!), when).toContain(w)
   }
-  it.each(STEPS)('is one box, loaded as %s', async (when, t, said) => { await draw(t); one(when, said) })
-  it('is one box all the while he looks', async () => { for (const [i, [when, t, said]] of STEPS.entries()) { await draw(t, i > 0); one(when, said) } })
+  // The page forgets how a card was drawn one turn after it left.
+  const load = async (t: Row) => { await clear(); await new Promise((r) => { setTimeout(r, 5) }); await draw(t) }
+  it.each(STEPS)('is one box, loaded as %s', async (when, t, said) => { await load(t); one(when, when === 'its own decision waits' ? said.slice(1) : said) })
+  it('is one box all the while he looks', async () => { await load(STEPS[0]![1]); for (const [i, [when, t, said]] of STEPS.entries()) { await draw(t, i > 0); one(when, said) } })
+  // 2026-12-29: a decision he had answered in words stood whole, its options grey, for as long as nobody replied, over what he had read all of.
+  const options = () => host.querySelectorAll('[data-testid="org-thread-decided-options"]').length, times = (text: string) => words(host).split(text).length - 1, WAITS = light ? 'no reply yet' : 'No reply yet'
+  it('a decision he answered in words is in the line with the rest though they wait; they stand by themselves, once, and say so', async () => {
+    await load(STEPS[1]![1])
+    expect([options(), times('What goes in the third bed?')], words(host)).toEqual([0, 0])
+    expect(Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')), words(host)).toEqual([expect.stringContaining(WAITS)])
+    expect(times(WAITS)).toBe(1)
+    await press(host.querySelector(light ? '[data-testid="org-request-earlier"]' : '[data-testid="org-request-read"]')!)
+    expect([times('What goes in the third bed?'), Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length], 'opened: the question, and his words still once').toEqual([1, 1])
+  })
+  // 2026-12-29: an answer sent while a decision waited stood over that decision, for it ran on from the answer before.
+  it('a decision that waits stands between the answer before it and the one after', async () => {
+    const waits = asked(820, 300, 'plant the three beds by the wall', { id: FIRST, round: 'G', asks: 'Plant the three beds', replies: [reply(290, 'The first bed is dug.', { name: 'G1' }), ask('G3', 270, 'What goes in the first bed?', 'ask-bed-1'), reply(200, 'The compost is in.', { name: 'G4' })] })
+    await load(row(200, [waits], { ...needs(270, 'What goes in the first bed?', 'ask-bed-1'), reply: 'The compost is in.', replyAt: at(200) }))
+    const said = ['The first bed is dug.', 'What goes in the first bed?', 'The compost is in.']
+    expect(said.map(times), words(host)).toEqual([1, 1, 1])
+    expect([...said].sort((a, b) => words(host).indexOf(a) - words(host).indexOf(b)), words(host)).toEqual(said)
+  })
+  it('it folds as the card is next drawn, never under his eyes, and neither do his words once somebody replies', async () => {
+    const mine = () => Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length
+    await load(STEPS[0]![1])
+    await draw(STEPS[1]![1], true)
+    expect([options(), mine()], 'as he looks').toEqual([1, 1])
+    expect(drawsOther(ID), 'Hide all has it to fold').toBe(true)
+    await act(async () => { foldAll() })
+    expect([options(), mine()], 'after Hide all').toEqual([0, 1])
+    await draw(STEPS[2]![1], true)
+    expect([options(), mine(), times(WAITS)], 'replied to as he looks').toEqual([0, 1, 0])
+    expect(drawsOther(ID)).toBe(true)
+    await act(async () => { foldAll() })
+    expect([options(), mine()], 'and hidden').toEqual([0, 0])
+    expect(words(host), 'what waits for him never is').toContain('Leeks in the third bed too?')
+  })
 })

@@ -23,7 +23,7 @@ export interface Held { turns: Map<string, boolean>; read: Map<string, boolean>;
 export const heldNow = (): Held => ({ turns: new Map(), read: new Map() });
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card that nothing was awaited on (answeredInFront). */ answers?: ReadonlySet<string>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
+export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** His answers to decisions of the card, and whether each waited for a reply (answeredInFront, waitedAsDrawn). */ answers?: ReadonlyMap<string, boolean>; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { /** Its rule folds it now, and it stands open since it was drawn so. */ outlived?: boolean | undefined; /** He opened the card itself from its line. */ shown?: boolean | undefined; /** The release (his Clear all, a clock's) this drawing was made for. */ released?: number | undefined; /** What the next drawing goes on with. */ next?: Held | undefined; cards: number; /** Of those, the cards themselves: an open one counts its boxes too. */ whole: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null; /** Requests in his view as those were asked to be made anew: each stays by itself. */ apart?: ReadonlySet<string> | undefined }
 
@@ -155,8 +155,10 @@ export function foldsOf(id: string, runs: readonly { key: string; rests: boolean
   return next;
 }
 
-/** His answer `m` to a decision of card `id` came since the card was drawn, or its reply did: that decision stays whole in front of him, wherever on the page the card is drawn now (a reply takes it to another group). */
+/** His answer `m` to a decision of card `id` came since the card was drawn: that decision stays whole in front of him, wherever on the page the card is drawn now (a reply takes it to another group). */
 export const answeredInFront = (id: string, m: string): boolean => { const was = drawn.get(id)?.first?.answers; return !!was && !was.has(m); };
+/** It waited for a reply as the card was drawn, whatever came since. */
+export const waitedAsDrawn = (id: string, m: string): boolean => !!drawn.get(id)?.first?.answers?.get(m);
 
 /** The Request box `key` of card `id` stands in as it is drawn; none before the card was drawn. */
 export const drawnRun = (id: string, b: Placed): string | undefined => drawn.get(id)?.first?.runs.get(runBox(b));

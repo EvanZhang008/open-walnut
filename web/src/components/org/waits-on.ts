@@ -50,8 +50,8 @@ export function lastWaits(t: OrgThread, boxes: readonly Parameters<typeof saidWi
   return !!last && waitsOn(t)(last);
 }
 
-/** His answers to the decisions of `t` that wait for nothing: none that nobody replied to, nor the last of them while a reply is being written (`live`). Pure. */
-export function answersOver(t: OrgThread, live: boolean): ReadonlySet<string> {
+/** His answers to the decisions of `t`, and whether each waits: nobody replied to it, or it is the last of them while a reply is being written (`live`). Pure. */
+export function answersNow(t: OrgThread, live: boolean): ReadonlyMap<string, boolean> {
   const all = [...answersIn(t).values()].flat().sort((a, b) => a.at.localeCompare(b.at)), waits = waitsOn(t);
-  return new Set((live ? all.slice(0, -1) : all).filter((m) => !waits(m)).map((m) => m.id));
+  return new Map(all.map((m, i) => [m.id, waits(m) || (live && i === all.length - 1)]));
 }

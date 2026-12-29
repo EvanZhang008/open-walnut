@@ -107,7 +107,7 @@ import { didIn, boxHoldsUnread, MessagesOver, RequestAsked, type Heads } from '.
 import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
-import { answersOver, lastWaits, waitsIn } from './waits-on';
+import { answersNow, lastWaits, waitsIn } from './waits-on';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
@@ -705,7 +705,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useStandsDone(!!placed?.some(isPast));
   const turned = turns.turns.get(HANDLED) ?? false, handledOpen = turned !== (holdsMore.current === false);
   if (handledOpen) turns.open = true;
-  if (first) first.answers ??= answersOver(t, drawn.some((b) => b.live));
+  if (first) first.answers ??= answersNow(t, drawn.some((b) => b.live));
   const stays = (b: Box): boolean => !!first && !first.past.has(b.key);
   const whole = byStatus ? doneLineOf(drawn, before, done, (b) => stays(b) || mates(b).some((x) => stays(x.b))) : null;
   const { hidden, shown } = whole ?? (formal ? timeLineOf(drawn, before) : { hidden: before, shown: drawn.map((b) => ({ b, earlier: false })) });
