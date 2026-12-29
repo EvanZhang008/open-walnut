@@ -169,9 +169,9 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
       const text = (await box.innerText()).replace(/\s+/g, ' ')
       check(text.includes(partsOf(SAID[2]!)[1]), `anew ${view}: the decision says the last words; it says: ${text.slice(0, 200)}`)
       for (const x of partsOf(SAID[2]!)) check((await times(card, x)) === 1, `anew ${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
-      // The one line of replaced words says what they are, never that he acknowledged them: he pressed nothing. By conversation, the question stands with no such line.
-      const line = (await card.getByTestId('org-request-read').allInnerTexts()).join(' | ')
-      check((view === 'conversation' || /\d updates?/.test(line)) && !/Acknowledged/.test(line), `anew ${view}: the line of replaced words says "${line}"`)
+      // The replaced words are behind the one line of what he is through with, and it holds each of them. By conversation, the question stands with no such line.
+      const fold = card.getByTestId('org-request-fold'), says = await fold.allInnerTexts(), holds = await fold.evaluateAll((all) => all.reduce((n, el) => n + Number(el.getAttribute('data-holds')), 0))
+      check(view === 'conversation' ? !says.length : says.length === 1 && says[0]!.trim() === 'Acknowledged' && holds === (how === 'report' ? 3 : 2), `anew ${view}: the line of replaced words says "${says.join(' | ')}" and holds ${holds}`)
       for (const old of [...(how === 'report' ? [FIRST] : []), SAID[0]!, SAID[1]!].flatMap(partsOf)) check((await times(card, old)) === 0, `anew ${view}: the old "${old.slice(0, 40)}" in sight`)
     }
     const kept = (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []))
