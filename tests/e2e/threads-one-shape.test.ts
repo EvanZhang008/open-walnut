@@ -160,7 +160,8 @@ it('counts, writes only what was counted, and takes it back', async () => {
     const r = await call('PATCH', `/api/v1/tasks/${task}/threads/${id}`, { request: { in: (await thread(id)).messages.find((x: any) => x.id === m).req, title } })
     expect(r.status, r.text).toBe(200)
   }
-  const drawn = async () => ((await thread(id)).requests ?? []).map((r: any) => [r.ids, r.title])
+  // The two of his; the thread's first post is a Request too (request-groups.ts FIRST_POST), and no step here touches it.
+  const drawn = async () => ((await thread(id)).requests ?? []).filter((r: any) => !r.ids.includes('opener')).map((r: any) => [r.ids, r.title])
   const apartNow = await drawn()
   expect(apartNow).toEqual([[[a], 'The fig'], [[b], 'The hedge']])
   const pairOf = await call('POST', SHAPE, { dry_run: true, step: 'one_request', join: [two, { thread: id, keep: a, join: b }] })
