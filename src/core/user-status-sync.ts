@@ -18,6 +18,7 @@
  * The Mac derives (boot-policy row 'user-status'); a replica reads the rows it copies, so
  * while the Mac is away the stored statuses stay as it left them until it is back.
  */
+import { aheadOfNow } from './cron/future-marks.js';
 import { eventLoopP99Ms } from './event-loop-monitor.js';
 import { switchesMoved } from './switch-epoch.js';
 import { experimentalEnabled } from './experimental.js';
@@ -521,8 +522,9 @@ const CHECK_STAMP_MS = 10 * 60_000;
 /** When a trigger last fired (ms): its newest fire in the audit trail, else its last check's. */
 function lastFireAtMs(job: import('./cron/types.js').CronJob): number | undefined {
   // The history's newest row can be lost (it is written later than the state: cron/store.ts), so
-  // the fire's time is state too: the later of the two.
-  const times = [job.state?.fireLog?.find((e) => e.outcome === 'fired')?.atMs, job.state?.lastFiredAtMs]
+  // the fire's time is state too: the later of the two. A row dated ahead of now is no such time.
+  const nowMs = Date.now();
+  const times = [job.state?.fireLog?.find((e) => e.outcome === 'fired' && !aheadOfNow(e.atMs, nowMs))?.atMs, job.state?.lastFiredAtMs]
     .filter((t): t is number => typeof t === 'number');
   if (times.length > 0) return Math.max(...times);
   const check = job.state?.lastCheck;

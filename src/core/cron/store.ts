@@ -33,6 +33,7 @@ import { NeedsLeaderError } from '../replication/needs-leader.js';
 import { CronStepsUnreadableError, STEPS_MAX_AGE_MS, cronStepsPath, wholeSteps, type CronSteps } from './definition-steps-file.js';
 import { appendCronStep, foldCronSteps, readCronStore, replaceCronWhole, type CronChange } from './definition-steps.js';
 import { recomputeNextRuns } from './jobs.js';
+import { aheadOfNow, clampFutureMarks } from './future-marks.js';
 import { syncExecutorFields } from './executor-compat.js';
 import { createTriggerLabel } from '../routines/trigger-label.js';
 import { promptOf } from '../routines/trigger-push.js';
@@ -375,6 +376,11 @@ export async function ensureLoaded(
       if (job.state[f] !== undefined) historyMoves ||= !isHostReplicaProgram();
       else if (kept?.[f] !== undefined) job.state[f] = kept[f];
     }
+    // A time of the past that lies ahead of now would freeze what compares with it (future-marks.ts).
+    if (!isHostReplicaProgram() && clampFutureMarks(job.state, state.deps.nowMs())) {
+      state.deps.log.warn('cron: a job held times later than now; corrected', { jobId: job.id });
+      dirty = true;
+    }
     // Migrate legacy action payload → initProcessor
     const p = job.payload as Record<string, unknown>;
     if (p && p.kind === 'action' && typeof p.actionId === 'string') {
@@ -502,7 +508,8 @@ export async function persist(state: CronServiceState): Promise<void> {
     relabelTrigger(job);
     // A trigger's last fire is state (user-status-sync.ts reads it to tell a spent trigger): kept
     // beside the history's row of it, which is written later and can be lost.
-    const firedAt = job.state?.fireLog?.find((e) => e.outcome === 'fired')?.atMs;
+    // A row dated ahead of now (future-marks.ts) is no such fire: copied back, it undid the load's correction on every write.
+    const firedAt = job.state?.fireLog?.find((e) => e.outcome === 'fired' && !aheadOfNow(e.atMs, state.deps.nowMs()))?.atMs;
     if (typeof firedAt === 'number' && firedAt > (job.state.lastFiredAtMs ?? -Infinity)) job.state.lastFiredAtMs = firedAt;
   }
   const { defs, jobs, stateText } = storeTexts(state.store);
