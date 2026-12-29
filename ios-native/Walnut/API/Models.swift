@@ -219,6 +219,10 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     /// carrying its own `clientMessageId` whatever the row's text looks like
     /// (`SessionConversationStore.bubblesAbsorbed`). nil on an older server.
     var walnutMessageId: String? = nil
+    /// Session transcript `aside` rows only (additive 2026-12-29): the message whose answer beside the step
+    /// this is, and the ones it answers too, whose own words were never said (`SaidBeside`).
+    var saidFor: String? = nil
+    var saidInstead: [String]? = nil
     /// Session transcript user rows only: what Walnut added to the row besides its
     /// notes in front (additive 2026-10-29, server `src/lib/walnut-added.ts`): the
     /// context blocks it put first (its message hints too until 2026-11-01; a current
@@ -301,7 +305,7 @@ struct ChatMessage: Codable, Identifiable, Equatable {
         case id, role, text, createdAt, kind, source, detail, resultPreview, agent
         case thinkingText, inputPreview, detailRef, inFlight, answeredBy, isError
         case messageId, sentBy, added, textWithoutContext, injectedAfter, injectedBefore, sentTo
-        case about, aboutTagged, walnutMessageId, opensTurn, thread, hidden
+        case about, aboutTagged, walnutMessageId, saidFor, saidInstead, opensTurn, thread, hidden
     }
 
     init(id: String, role: String, text: String, createdAt: String, kind: Kind?, source: String? = nil,
@@ -1380,6 +1384,8 @@ struct SessionTranscript: Codable {
         /// User rows only: the queued message's id the row was delivered from (additive
         /// 2026-11-06). See `ChatMessage.walnutMessageId`.
         var walnutMessageId: String? = nil
+        var saidFor: String? = nil
+        var saidInstead: [String]? = nil
         /// User rows only: what Walnut added besides its notes in front (additive
         /// 2026-10-29). See `ChatMessage.added`.
         var added: [WalnutAddedItem]? = nil

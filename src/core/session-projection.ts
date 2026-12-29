@@ -563,6 +563,9 @@ export interface ProjectedTranscriptMessage {
    *  Walnut bound it (echo-claims.ts), the same id a client posted the message under, so its waiting
    *  bubble or queue card is replaced by this row by id rather than by text. */
   walnutMessageId?: string
+  /** `aside` rows only (additive, 2026-12-29): said-aloud-row.ts. */
+  saidFor?: string
+  saidInstead?: string[]
   /** User text rows only (additive, 2026-10-29): what Walnut added to the row besides
    *  its notes in front (which a client splits from `text` itself): the context blocks
    *  Walnut put first. A client shows them on every message (`ui.show_walnut_additions`,

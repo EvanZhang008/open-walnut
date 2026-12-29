@@ -312,6 +312,35 @@ final class VoiceBesideTests: XCTestCase {
         XCTAssertEqual(SaidBeside.notIn([line], said), [])
     }
 
+    /// He talked on before the first was read, so the second answers both: shown once, whether its row is there
+    /// yet, both went in as one line, or the first had begun to be read.
+    func testWordsThatWereNeverSaidAreShownOnceByTheAnswerThatSaysThem() {
+        var first = row("s1", "aside"), both = row("s2", "aside")
+        first.saidFor = "qm-1"
+        both.saidFor = "qm-2"
+        both.saidInstead = ["qm-1"]
+        let his = [row("u1", "user", "qm-1"), row("u2", "user", "qm-2")]
+        let said = [
+            SaidBeside(words: "one", bubbleID: "u1", messageID: "qm-1", createdAt: "2026-12-28T10:00:01Z"),
+            SaidBeside(words: "both", bubbleID: "u2", messageID: "qm-2", instead: "qm-1", createdAt: "2026-12-28T10:00:02Z"),
+        ]
+        let ids = { (said: [SaidBeside], rows: [ChatMessage]) in SaidBeside.placed(said, in: rows).map(\.id) }
+        XCTAssertEqual(ids([], [his[0], first, his[1]]), ["u1", "s1", "u2"])
+        XCTAssertEqual(ids([], [his[0], first, his[1], both]), ["u1", "u2", "s2"])
+        XCTAssertEqual(ids(said, his), ["u1", "u2", "beside-qm-2"])
+        XCTAssertEqual(ids(said, his + [first, both]), ["u1", "u2", "s2"])
+        XCTAssertEqual(SaidBeside.notIn(his + [first, both], said), [])
+        func note(_ id: String, _ more: String = "", _ words: String) -> String {
+            "<walnut-message kind=\"notification\" from=\"Walnut\" outcome=\"said-aloud\" note=\"n\" answers=\"\(id)\"\(more)>\n\(words)\n</walnut-message>"
+        }
+        var line = row("u1", "user", "qm-1")
+        line.text = "How long\n\n\(note("qm-1", "", "one"))\n\nAnd then\n\n\(note("qm-2", " instead=\"qm-1\"", "both"))"
+        let shown = SaidBeside.placed([], in: [line])
+        XCTAssertEqual(shown.map(\.role), ["user", "aside"])
+        XCTAssertEqual(shown.last?.text, "both")
+        XCTAssertFalse(shown[0].text.contains("walnut-message"), shown[0].text)
+    }
+
     /// The bar says so while the session makes room in its context, and no longer than that.
     func testCompactingIsSaidUntilItEndsOrWordsCome() async {
         let store = SessionConversationStore(session: ScriptedSSE.session(id: "compacting"), transport: MockSessionSendTransport())

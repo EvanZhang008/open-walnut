@@ -65,6 +65,29 @@ it.each(['between two calls', 'as a line of its own'])('both readers give the wo
   if (midTurn) expect(tail.find((r) => r.text === WORDS)?.walnutMessageId).toBe('qm-q2');
 });
 
+it('a row says which message its words answer, and whose words they stand for', async () => {
+  const sid = 'said-aloud-instead';
+  const lines = [
+    ...own('q1', 'how long?', 1), ...own('q2', saidAloudNote('Two minutes.', 'how long?', 'qm-q1'), 2),
+    ...own('q3', 'and then?', 3), ...own('q4', saidAloudNote('Two minutes, then the tests.', 'and then?', 'qm-q3', 'qm-q1'), 4),
+    ...own('q5', `${saidAloudNote('One.', 'a', 'qm-a')}\n\n${saidAloudNote('Both.', 'b', 'qm-b', 'qm-a')}`, 5),
+  ].map((l) => JSON.stringify(l)).join('\n');
+  const dir = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(CWD));
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.writeFile(path.join(dir, `${sid}.jsonl`), lines);
+  const expected = [
+    { text: 'Two minutes.', saidFor: 'qm-q1' },
+    { text: 'Two minutes, then the tests.', saidFor: 'qm-q3', saidInstead: ['qm-q1'] },
+    { text: 'Both.', saidFor: 'qm-b', saidInstead: ['qm-a'] },
+  ];
+  for (const rows of [(await buildSessionTranscript(sid, { rich: true })).messages, (await buildSessionTranscript(sid)).messages, transcriptRowsFromJsonl(lines)]) {
+    const asides = rows.filter((r) => r.role === 'aside');
+    expect(asides).toHaveLength(3);
+    asides.forEach((r, i) => expect(r).toMatchObject(expected[i]));
+    expect(asides[0]).not.toHaveProperty('saidInstead');
+  }
+});
+
 // Apps already installed know no such role: what makes them draw it right must stay true of the source they were built from.
 it('the phone draws any row that is not the user\'s as the session\'s, and only `assistant` ones are matched to the stream', async () => {
   const app = async (file: string) => (await fsp.readFile(new URL(`../../../ios-native/Walnut/${file}`, import.meta.url), 'utf8')).replace(/\s+/g, ' ');

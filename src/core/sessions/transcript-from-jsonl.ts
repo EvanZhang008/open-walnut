@@ -76,6 +76,8 @@ export type TranscriptRow = InjectedCarrier & {
   cliError?: true
   /** The queue row id (`qm-…`) a walnut-injected line delivered (the primary's projection says the same). */
   walnutMessageId?: string
+  /** An `aside` row's: said-aloud-row.ts. */
+  saidFor?: string; saidInstead?: string[]
   /** The first row of a turn the CLI began on a hidden line (the primary's projection says the same). */
   opensTurn?: true
   /** With `opensTurn`: a Stop hook's note sent the turn on past the reply above (session-projection.ts). */

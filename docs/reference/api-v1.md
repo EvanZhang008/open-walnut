@@ -3525,7 +3525,10 @@ directory on that host.
   queued message delivered carries `walnutMessageId` (additive, 2026-11-06): that queue row's id (`qm-…`,
   the id a client posted it under), on the primary when Walnut bound the line (echo claims) and on the
   companion from the daemon's delivery marker, so a client replaces that message's queue card or
-  waiting bubble by id. The guards are
+  waiting bubble by id. An `aside` row (what the session said aloud beside its running step) carries `saidFor`
+  (additive, 2026-12-29), the id of the message it answers, and `saidInstead`, the ids of the messages whose own
+  such words were never said, for this row answers them too: a client leaves out the `aside` rows whose `saidFor`
+  another row's `saidInstead` names. The guards are
   `tests/core/sessions/send-sender-guard.test.ts` and `tests/core/sessions/sent-by-peer-origin.test.ts`. `sentTo`
   (additive, 2026-10-30) rides a send's tool row (`task_send` by MCP or the CLI):
   `[ { ref, taskId?, title? } ]`, its targets in order, `ref` as the call or its answer

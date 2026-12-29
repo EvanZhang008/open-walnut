@@ -1642,6 +1642,8 @@ final class SessionConversationStore {
                                   inputPreview: m.inputPreview, detailRef: m.detailRef, isError: m.isError)
             row.sentBy = m.sentBy
             row.walnutMessageId = m.walnutMessageId
+            row.saidFor = m.saidFor
+            row.saidInstead = m.saidInstead
             row.added = m.added
             row.textWithoutContext = m.textWithoutContext
             row.injectedAfter = m.injectedAfter
@@ -1801,6 +1803,8 @@ final class SessionConversationStore {
         )
         row.sentBy = m.sentBy
         row.walnutMessageId = m.walnutMessageId
+        row.saidFor = m.saidFor
+        row.saidInstead = m.saidInstead
         row.added = m.added
         row.textWithoutContext = m.textWithoutContext
         row.injectedAfter = m.injectedAfter
@@ -1882,7 +1886,7 @@ final class SessionConversationStore {
             guard let words = try await api.voiceAnswerBeside(id: sessionId, text: text, messageId: id, unsaid: unsaid) else { return nil }
             return VoiceBeside.Answer(words: words, messageID: id) { [weak self] in
                 self?.saidBeside.append(SaidBeside(
-                    words: words, bubbleID: sent.bubbleID, messageID: id,
+                    words: words, bubbleID: sent.bubbleID, messageID: id, instead: unsaid,
                     createdAt: ISO8601DateFormatter().string(from: AppClock.now())))
             }
         } catch {
