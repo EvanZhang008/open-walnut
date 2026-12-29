@@ -634,11 +634,8 @@ test('his view shows only threads with something for him; his reply sends one ou
     await expect(own.getByTestId('org-thread-reply')).toHaveText([/^Found who pushed it: the tracker sync\./, summary])
     await expect(own.first().getByTestId('org-thread-entry-ack')).toBeVisible()
   }
-  // The whole conversation has it too.
-  const both = card(page, 'th-0000000000a4')
-  await both.getByTestId('org-thread-history').click()
-  await expect(both.getByTestId('org-thread-answer')).toContainText('Found who pushed it')
-  await both.getByTestId('org-thread-history').click()
+  // Nothing of that card is left out, so it has no key to the rest of its conversation.
+  await expect(card(page, 'th-0000000000a4').getByTestId('org-thread-history')).toHaveCount(0)
   await shot(page, 'quiet')
 
   // The line opens the ones in progress, as the closed ones open.
