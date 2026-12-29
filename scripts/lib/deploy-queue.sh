@@ -854,6 +854,21 @@ dq_reload() {
 }
 
 # ── The runner ───────────────────────────────────────────────────────────────
+# The rest of a wait that only time, a new request or the user leaving ends: at most `$2` s and at most
+# WALNUT_DEPLOY_REST_SECS (60), over at once when a request came. A full look of the runner starts about a hundred
+# processes, and one every 10 s was the busiest starter on a Mac whose user worked at it: the hour's wait
+# is exactly then. DQ_RESTED: how long it was.
+dq_rest() {
+  local q="$1" most="${WALNUT_DEPLOY_REST_SECS:-60}" from=$SECONDS left was f
+  [[ "$most" =~ ^[0-9]+$ ]] && (( 10#$most > 0 )) && most=$(( 10#$most )) || most=60
+  (( $2 >= most )) || most=$2
+  was=" "; for f in "$q"/requests/*; do was="$was$f "; done
+  while left=$(( most - (SECONDS - from) )); (( left > 0 )); do
+    sleep $(( left < 10 ? left : 10 ))
+    for f in "$q"/requests/*; do [[ "$was" == *" $f "* ]] || break 2; done
+  done
+  DQ_RESTED=$(( SECONDS - from ))
+}
 dq_runner() {
   local q; q="$(dq_dir)"
   mkdir -p "$q/requests" "$q/results" "$q/logs"
@@ -929,10 +944,10 @@ dq_runner() {
     (( at + DQ_ATTEMPT_GAP - now > wait )) && wait=$(( at + DQ_ATTEMPT_GAP - now ))
     if [[ "$nogap" != "1" ]] && (( wait > 0 )); then
       dq_put "$q/next-at" "$(( now + wait ))"
+      dq_rest "$q" "$wait"
       # The longer gap of a user who left before it ends past the memory's hold (DQ_MEM_GAP): held_at gives that its window.
-      (( away != 2 )) || held_at=$(( now + (wait < 10 ? wait : 10) ))
+      (( away != 2 )) || held_at=$(( now + DQ_RESTED ))
       # no held_at: with anyone else this wait ends inside the busy stretch (DQ_BUSY_GAP), counted from the same restart
-      sleep $(( wait < 10 ? wait : 10 ))
       continue
     fi
     # Someone uses Walnut (dq_in_use): the restart waits for the in-use gap, unless nobody has used it
@@ -971,9 +986,8 @@ dq_runner() {
         use_said=$DQ_USE_GAP
         # Where, not how long ago: a caller is told again only when its line changes.
         dq_put "$q/next-at" "$use_end"; dq_put "$q/in-use" "${use%%,*}"
-        wait=$(( use_end - early - now )); (( wait < 10 )) || wait=10
-        held_at=$(( now + wait ))
-        sleep "$wait"
+        dq_rest "$q" $(( use_end - early - now ))
+        held_at=$(( now + DQ_RESTED ))
         continue
       fi
       [[ -z "$use" || "$web" == 1 ]] || { inuse=1; away=0; dq_gap_pick 0; }

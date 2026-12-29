@@ -96,7 +96,7 @@ function call(f: Fixture, env: Record<string, string> = {}, args: string[] = [])
       ...gitChildEnv(), TMPDIR: f.tmp, WALNUT_DEPLOY_QUEUE_DIR: f.queue, WALNUT_DEPLOY_CONFIG_URL: `file://${f.config}`,
       // The machine's own load never stretches a test's gap (WALNUT_DEPLOY_BUSY_GAP_SECS).
       // The build starts only once the gap is over unless a test says otherwise (WALNUT_DEPLOY_PREBUILD_SECS).
-      WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_WAKE_TEST: '0', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
+      WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_REST_SECS: '10', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_WAKE_TEST: '0', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
       // The running moves that hold a deploy: the test's own folder, never production's.
       WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(f.root, 'home', 'local', 'running-switches'),
       // Its dependency copies too: cases run at once, and the user's own cache is never touched.

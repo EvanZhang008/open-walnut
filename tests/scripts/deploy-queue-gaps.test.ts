@@ -67,6 +67,24 @@ describe('deploy queue gaps', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
+  it('a rest of the runner lasts what is left of the wait, a minute at most, and ends at once with a new request', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-rest-'))
+    const LIB = path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')
+    // sleep stands in: it moves the clock, and the second one files a request when `during` says so.
+    const rest = (secs: number, during = ':', env: Record<string, string> = {}) => {
+      const r = spawnSync('bash', ['-c', `source "${LIB}"; set -euo pipefail; q="$HOME"; n=0; sleep() { n=$((n + 1)); SECONDS=$((SECONDS + $1)); [[ $n != 2 ]] || { ${during}; }; }; dq_rest "$q" ${secs}; echo "$DQ_RESTED in $n"`], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, WALNUT_DEPLOY_QUEUE_DIR: dir, ...env } })
+      expect(r.stderr).toBe('')
+      return r.stdout.trim()
+    }
+    try {
+      fs.mkdirSync(path.join(dir, 'requests')); fs.writeFileSync(path.join(dir, 'requests', '1-a'), 'x\n')
+      expect(rest(3000)).toBe('60 in 6')
+      expect(rest(14)).toBe('14 in 2')
+      expect(rest(3000, ':', { WALNUT_DEPLOY_REST_SECS: '20' })).toBe('20 in 2')
+      expect(rest(3000, 'echo y > "$q/requests/2-b"')).toBe('20 in 2')
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('every hold of the runner that can outlast the busy stretch gives a busy Mac its window after it (2026-12-18: load 311)', () => {
     // 2026-12-18 the build waited for Walnut to be out of use until 19:01Z, its busy bound had run out at
     // 18:48Z meanwhile, and it built at a load of 100 on 14 cores; the load went to 311. Each sleep in
@@ -77,11 +95,11 @@ describe('deploy queue gaps', () => {
     const lines = body!.split('\n')
     // A comment starts at a # after a space or at the line's start (never ${x#y} or ${#x}).
     const code = (l: string) => l.replace(/(^|\s)#.*$/, '')
-    const sleeps = lines.map((l, i) => [l, i] as const).filter(([l]) => /(^|[;\s(])sleep\s/.test(code(l)))
+    const sleeps = lines.map((l, i) => [l, i] as const).filter(([l]) => /(^|[;\s(])(sleep|dq_rest)\s/.test(code(l)))
     expect(sleeps.length).toBeGreaterThanOrEqual(8)
-    // Its own marker, in the two lines before it or on its line: held_at set to its end, or why none
-    // (a reason of a few words).
-    const marked = (i: number) => lines.slice(Math.max(0, i - 2), i + 1).some((l) => /^\s*held_at=\$\(\(|# no held_at: \S+ \S+ \S+/.test(l))
+    // Its own marker, in the two lines before it or on its line (a rest says how long it was, so its marker
+    // follows it): held_at set to its end, or why none (a reason of a few words).
+    const marked = (i: number) => lines.slice(Math.max(0, i - 2), i + (lines[i].includes('dq_rest') ? 4 : 1)).some((l) => /^\s*held_at=\$\(\(|# no held_at: \S+ \S+ \S+/.test(l))
     const bare = sleeps.filter(([, i]) => !marked(i))
     expect(bare.map(([l]) => l.trim()), 'a hold in dq_runner that neither sets held_at nor says "# no held_at: <why>"').toEqual([])
     // A build thrown away because Walnut came into use is a hold too: the next one waits for a busy Mac.
