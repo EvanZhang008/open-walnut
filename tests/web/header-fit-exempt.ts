@@ -30,5 +30,6 @@ export const HEADER_FIT_EXEMPT: Record<string, string> = {
   'components/org/OrgChartVp.tsx oc-vp-head': 'The row holds one child, the card\'s clickable body (oc-card-btn, a div the scan reads as a button); the name wraps inside it and the actions are below.',
   'components/sessions/SessionWebView.tsx session-code-header': 'The Web view\'s bar is an address form: its name "Web" is three fixed letters that never shrink (flex-shrink 0), the address field beside it gives way first (down to 80 px), and in a Web view narrower than 480 px the name is hidden (session-servers.css).',
   'components/sessions/ThreadPathBar.tsx tree-path-bar': 'A breadcrumb: every part is a button, there is no title for them to crush.',
+  'components/org/ThreadWatchBar.tsx thread-watch-bar': 'A line of keys with no title: only as many as fit are drawn whole (thread-watch-fit.ts), the rest stand under "+3".',
   'components/common/MonthGrid.tsx dp-month-head': 'The month name sits between two arrow buttons in a box at least 210 px wide, which holds the longest name ("September 2026") whole.',
 };

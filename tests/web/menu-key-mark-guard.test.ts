@@ -44,6 +44,8 @@ const rel = (f: string) => relative(ROOT, f)
 const CARET_OUTSIDE_KEY: Record<string, string> = {
   'web/src/components/sessions/DraftWhereRow.tsx':
     "the draft's Project field draws its caret in its value line; the field's own key (FieldOpen, a button laid under the field's parts) carries aria-haspopup",
+  'web/src/components/org/ThreadWatchBar.tsx':
+    'the hidden ruler that measures how wide "+3" is: a copy nobody can see or press; the key itself carries aria-haspopup',
 }
 
 /**

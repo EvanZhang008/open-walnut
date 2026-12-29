@@ -88,6 +88,8 @@
   height: var(--bar-head); margin-bottom: calc(-1 * var(--bar-head)); background: var(--bg); box-shadow: 0 -12px 0 var(--bg);
 }
 .thread-list-bar[data-tucks] > .thread-sweep > .thread-sweep-top { position: sticky; top: var(--bar-pad); z-index: 1; }
+/* The threads he watches (thread-watch-bar.css) stay with the count, on whose line they are. */
+.thread-list-bar[data-tucks]:not(.thread-light-bar) > .thread-watch-bar { position: sticky; top: var(--bar-pad); z-index: 1; }
 .thread-list-bar[data-tucks] > .thread-list-bar-keys { position: sticky; top: var(--bar-keys); z-index: 1; }
 .thread-list-bar[data-tucks]:not([data-tucks-line]) > .thread-list-bar-line { position: sticky; top: calc(var(--bar-pad) + var(--bar-head) + var(--bar-gap)); z-index: 1; background: var(--bg); box-shadow: 0 calc(-1 * var(--bar-gap)) 0 var(--bg); }
 /* Nothing of the list paints over it: each list of cards keeps the layers its cards raise to itself

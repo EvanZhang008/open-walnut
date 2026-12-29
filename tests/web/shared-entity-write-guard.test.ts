@@ -68,6 +68,7 @@ const ALLOWED: Record<string, string> = {
   [`${RAW} components/board/kanban/useKanbanWrites.ts`]: 'a card\'s phase and complete go through the task store\'s setPhase / complete when it holds the row (pinned below); the plain call is the fallback for a card whose task the list does not carry',
   // ── org threads ──
   '@/api/org-threads components/org/useOrgThreads.ts': 'it IS the node threads store',
+  '@/api/org-threads components/org/useWatchedThreads.ts': 'a watched thread of a task below that the node\'s list does not hold: drawn at once in the bar, then read again; one the list holds goes through the store',
   // ── letters ──
   '@/api/human-inbox components/inbox/SessionInboxPane.tsx': 'passed to the letter store\'s applyLetterChange as the write it runs after the optimistic patch',
   '@/api/human-inbox components/common/useNotificationLetters.ts': 'passed to the letter store\'s applyLetterChange as the write it runs after the optimistic patch',

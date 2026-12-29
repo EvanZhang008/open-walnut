@@ -252,6 +252,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/styles/plugin-updates.css :: .plugin-update-slot': SLOT,
   'web/src/styles/board-kanban-controls.css :: .kanban-lane-strip-measure': SLOT,
   'web/src/styles/session-servers.css :: .session-servers-strip-chips.session-servers-measure': SLOT,
+  'web/src/styles/thread-watch-bar.css :: .thread-watch-ruler': SLOT,
   // The strip Stop's other label ("Stop :port" or "Stopping…"), kept to hold the button's width.
   'web/src/styles/session-servers.css :: .session-servers-strip-stop-off': CONTROL,
   'web/src/styles/tasks-page.css :: .tp-group-kebab-wrap': CONTROL,

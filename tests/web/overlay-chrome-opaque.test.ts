@@ -31,6 +31,7 @@ const PAINTS_NOTHING: Record<string, string> = {
   'ask-walnut-bare-header': 'a lone menu button in the empty slot\'s corner: nothing scrolls under it',
   'thread-drawer': 'its .thread-drawer-body paints the drawer (var(--bg-elevated)); the drawer box is only its frame',
   'editor-mic-dock': 'a zero-height sticky anchor; the mic inside it paints its own background',
+  'thread-watch-bar': 'keys on the one line of the Threads list\'s bar, which paints it (.thread-list-bar, and its ::before while it is tucked)',
   'thread-review-bar': 'a 12px rail in the gap between the text and the review cards: nothing lies under it',
 };
 

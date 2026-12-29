@@ -45,7 +45,7 @@ export function WatchKey({ t, state }: { t: OrgThread; state: Pick<OrgThreadsSta
   const bar = useContext(WatchesContext), on = bar ? bar.ids.has(t.id) : !!t.watched;
   const label = on ? 'Stop watching' : 'Watch: keep it in the bar on top';
   return (
-    <button type="button" className={`btn btn-ghost btn-icon btn-sm org-thread-watch-btn thread-watch-key${on ? ' is-watched' : ''}`} data-testid="org-thread-watch" aria-pressed={on} aria-label={`${on ? 'Stop watching' : 'Watch'} "${t.title}"`} title={label}
+    <button type="button" className="btn btn-ghost btn-icon btn-sm thread-watch-key" data-testid="org-thread-watch" aria-pressed={on} aria-label={`${on ? 'Stop watching' : 'Watch'} "${t.title}"`} title={label}
       onClick={(e) => { e.stopPropagation(); log.info('thread-watch', 'watch pressed', { threadId: t.id, on: !on }); if (bar) bar.update(t.id, { watch: !on }, t.owner?.task_id); else void state.update(t.id, { watch: !on }); }}>{on ? ICON_EYE_FILLED : ICON_EYE}</button>
   );
 }
@@ -113,7 +113,7 @@ export const ThreadWatchBar = memo(function ThreadWatchBar({ node, threads, upda
     <div ref={root} className="thread-watch-bar" role="group" aria-label="Watching" data-testid="thread-watch-bar">
       <div ref={ruler} className="thread-watch-ruler" aria-hidden="true">
         <span className="thread-watch-eye">{ICON_EYE_FILLED}</span>
-        <span className="btn btn-sm btn-ghost thread-watch-more"><Dot on={false} />+{threads.length}<MenuCaret /></span>
+        <span className="btn btn-sm btn-ghost thread-watch-more"><Dot on={false} /><span className="thread-watch-words">+{threads.length}</span><MenuCaret /></span>
         {names.map((name, i) => <span key={ids[i]} className="btn btn-sm btn-ghost thread-watch-name"><Dot on={false} /><span className="thread-watch-words">{name}</span></span>)}
       </div>
       {n > 0 && <span className="thread-watch-eye" title="Watching" aria-hidden="true">{ICON_EYE_FILLED}</span>}
@@ -135,8 +135,8 @@ function MoreKey({ rest, all, names, onPick }: { rest: readonly BarThread[]; all
   const news = rest.some(hasWatchNews), says = all ? `${rest.length} watched` : `${rest.length} more watched`;
   const items = rest.map<ContextMenuItem>((t, i) => ({ key: t.id, label: names[i]!, icon: <Dot on={hasWatchNews(t)} />, title: names[i]!, onSelect: () => { if (key.current) onPick(t.id, key.current); } }));
   return (<>
-    <button ref={key} type="button" className={`btn btn-ghost btn-sm ${all ? 'btn-icon thread-watch-all' : 'thread-watch-more'}${news ? ' has-news' : ''}`} data-testid="thread-watch-more" data-news={news ? '' : undefined} aria-label={news ? `${says}, new` : says} title={says} {...buttonProps}>
-      {all ? <>{ICON_EYE_FILLED}<Dot on={news} /></> : <><Dot on={news} />{`+${rest.length}`}<MenuCaret /></>}
+    <button ref={key} type="button" className={`btn btn-ghost btn-sm ${all ? 'btn-icon thread-watch-all' : 'thread-watch-more'}${news ? ' has-news' : ''}`} data-testid="thread-watch-more" data-news={news ? '' : undefined} aria-label={news ? `${says}, new` : says} title={says} {...buttonProps} aria-haspopup="menu" aria-expanded={!!menu}>
+      {all ? <>{ICON_EYE_FILLED}<Dot on={news} /></> : <><Dot on={news} /><span className="thread-watch-words">{`+${rest.length}`}</span><MenuCaret /></>}
     </button>
     {menu && <ContextMenu point={menu} anchorRef={key} ariaLabel={says} testId="thread-watch-menu" returnFocus={button()} highlightFirst={menu.keys} onClose={close} items={items} />}
   </>);

@@ -45,7 +45,8 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
 }
 /** The path itself and the store under it. */
 // useAckStay.tsx wraps the list's own update: it passes each patch on to the store, unchanged.
-const OWNERS = new Set(['web/src/components/org/useLeaveCard.ts', 'web/src/components/org/useOrgThreads.ts', 'web/src/components/org/useAckStay.tsx'])
+// useWatchedThreads.ts writes his watch marks alone: its patch type (WatchPatch) holds no close and no snooze.
+const OWNERS = new Set(['web/src/components/org/useLeaveCard.ts', 'web/src/components/org/useOrgThreads.ts', 'web/src/components/org/useAckStay.tsx', 'web/src/components/org/useWatchedThreads.ts'])
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

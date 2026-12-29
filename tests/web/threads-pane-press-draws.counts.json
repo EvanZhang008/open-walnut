@@ -52,6 +52,7 @@
         "ThreadUndoLine": 2,
         "ToDecide": 2,
         "TopicThreadBadge": 2,
+        "WatchKey": 2,
         "Words": 2,
         "WordsAtEnd": 2
       },
@@ -136,6 +137,7 @@
         "ThreadUndoLine": 2,
         "ToDecide": 2,
         "TopicThreadBadge": 2,
+        "WatchKey": 2,
         "Words": 2,
         "WordsAtEnd": 2
       },
@@ -224,6 +226,7 @@
         "ThreadUndoLine": 1,
         "ToDecide": 1,
         "TopicThreadBadge": 1,
+        "WatchKey": 1,
         "WordsAtEnd": 1
       },
       "others": {},
@@ -314,6 +317,7 @@
         "ThreadUndoLine": 1,
         "ToDecide": 1,
         "TopicThreadBadge": 1,
+        "WatchKey": 1,
         "Words": 1,
         "WordsAtEnd": 1
       },
@@ -2438,6 +2442,30 @@
       "from": 0,
       "to": 1,
       "why": "the place of \"1 new\" in the lighter card's head (threads_light_card): drawn with that head, as often as LightHead and no more, on the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box > card > WatchKey",
+      "from": 0,
+      "to": 2,
+      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > WatchKey",
+      "from": 0,
+      "to": 2,
+      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
+    },
+    {
+      "at": "acknowledge all of a card > card > WatchKey",
+      "from": 0,
+      "to": 1,
+      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > WatchKey",
+      "from": 0,
+      "to": 1,
+      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
     }
   ]
 }

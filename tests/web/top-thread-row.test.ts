@@ -69,7 +69,7 @@ describe('the row and its floating card (source guard)', () => {
     expect(float).toMatch(/createPortal\(/)
     expect(float).toMatch(/useMenuPlacement\(/)
     expect(float).toMatch(/onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/)
-    expect(float).toMatch(/useOverlayLayer\(\{[\s\S]*?refs: \[floatRef, anchorRef\]/)
+    expect(float).toMatch(/useOverlayLayer\(\{[\s\S]*?refs: \[floatRef, anchorRef, \.\.\.\(insideRef \? \[insideRef\] : \[\]\)\]/)
     // A field of the card (its reply box and its @ list) takes Escape first (2026-12-15 review: the
     // card's layer took it, so Escape in the @ list closed the whole card).
     expect(float).toMatch(/closeOnEscape: \(\) => \(fieldIn\(floatRef\.current\) \? 'if-unclaimed' : true\)/)

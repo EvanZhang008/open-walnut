@@ -39,6 +39,7 @@ const EXPECTED: Record<string, { by: 'copy' | 'mac'; why: string }> = {
   '/tasks/:id/memory-files/:name': { by: 'mac', why: 'a node\'s memory folder, kept only on the primary' },
   '/tasks/:id/sessions': { by: 'mac', why: 'the session records' },
   '/tasks/:id/threads': { by: 'mac', why: 'an Org node\'s Threads, kept only on the primary' },
+  '/tasks/:id/threads-watched': { by: 'mac', why: 'the watched threads of the tasks below a node, kept only on the primary' },
   '/tasks/:id/card-seen': { by: 'mac', why: 'the seen marks of a node\'s thread cards (org/card-seen.json), kept only on the primary beside its Threads' },
   '/tasks/:id/threads/:thread': { by: 'mac', why: 'an Org node\'s Threads, kept only on the primary' },
   '/tasks/:id/transfer-options': { by: 'mac', why: 'the hosts and their profiles' },

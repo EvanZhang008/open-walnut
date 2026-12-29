@@ -59,6 +59,7 @@ vi.mock('@/api/org-threads', () => ({
   },
   replyOnOrgThread: async (_n: string, id: string) => ({ thread: JSON.parse(JSON.stringify((api.list as Array<{ id: string }>).find((x) => x.id === id))) }),
   splitOrgThread: async () => undefined,
+  fetchWatchedBelow: async () => [],
 }))
 const bus = vi.hoisted(() => new Map<string, Set<(d: unknown) => void>>())
 vi.mock('@/hooks/useWebSocket', () => ({

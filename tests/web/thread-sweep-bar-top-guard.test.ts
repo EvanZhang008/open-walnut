@@ -66,6 +66,7 @@ describe('the bar of a Threads list under a covered top', () => {
       `thread-list-bar.css: ${TUCKED} { top: calc(-1 * var(--bar-tucks)) }`,
       `thread-list-bar.css: ${TUCKED}::before { top: var(--bar-pad) }`,
       `thread-list-bar.css: ${TUCKED} > .thread-sweep > .thread-sweep-top { top: var(--bar-pad) }`,
+      `thread-list-bar.css: ${TUCKED}:not(.thread-light-bar) > .thread-watch-bar { top: var(--bar-pad) }`,
       `thread-list-bar.css: ${TUCKED} > .thread-list-bar-keys { top: var(--bar-keys) }`,
       `thread-list-bar.css: ${TUCKED}:not([data-tucks-line]) > .thread-list-bar-line { top: calc(var(--bar-pad) + var(--bar-head) + var(--bar-gap)) }`,
     ])

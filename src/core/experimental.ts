@@ -986,7 +986,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_watch_bar',
     name: 'Watched threads in the bar',
-    description: 'An eye beside the name of each thread\'s card watches that thread, and the bar over the Threads list then keeps a key for every thread you watch, in List, Tree and Time. A key gets a red dot when something is written on its thread for you; a press opens the thread\'s whole card under it and the dot goes. The keys stay in your order (drag one to move it), and those with no room stand under "+3" at the end. The Watching group in the list stays as it is. Off: the eye is at the foot of the card, and nothing stands in the bar.',
+    description: 'An eye beside the name of each thread\'s card watches that thread, and the bar over the Threads list then keeps a key for every thread you watch, in List, Tree and Time. A key gets a red dot when something is written on its thread for you; a press opens the thread\'s whole card under it and the dot goes. The keys stay in your order (drag one to move it), and those with no room stand under "+3" at the end. The Watching group in the list stays as it is. It keeps its own switch, so "Every experiment on" does not turn it on. Off: the eye is at the foot of the card, and nothing stands in the bar.',
     summary: 'The threads you watch stay in the bar over the list, each with a red dot when it has something new.',
     default: false,
     inThreadsSet: false,

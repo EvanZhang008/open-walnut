@@ -59,6 +59,7 @@ const API_CALLERS: Record<string, string> = {
   'web/src/components/org/useThreadCompact.ts': 'the Compact rows of a card\'s menu (threads_compact): a call that did not go is kept per drawn card and said on that card\'s own line (OrgThreads.tsx and PoppedThreadCard.tsx read useCompactFailure into CardWriteFailure; thread-compact-menu-guard.test.ts)',
   'web/src/components/org/useThreadOrganize.ts': 'a press of Organize (threads_organize), which changes no card: a message that did not go is said in its panel with Retry (ThreadOrganizeRun.tsx)',
   'web/src/components/org/useThreadOrganizeMerges.ts': 'his Undo of a merge (threads_organize): a call that did not go is kept on that merge and said on its row, which stays (ThreadOrganizeMerges.tsx thread-organize-pair-refused)',
+  'web/src/components/org/useWatchedThreads.ts': 'his watch marks on a thread of a task below that this list does not name (threads_watch_bar): no card of it is drawn here to say a failure on, so the bar is read again and its key goes back to where the server has it',
   'web/src/components/org/ThreadOrganizePrompt.tsx': 'his own version of an Organize prompt, saved or reset: a refusal is said under the field in the server\'s sentence (thread-organize-prompt-failed), his words kept in the field',
 }
 
@@ -89,6 +90,9 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/ThreadTaskChips.tsx': 'web/src/components/org/ThreadTaskChips.tsx',
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',
+  // The eye beside a card's name, and the bar's marks on a thread the list names (threads_watch_bar): the store's write, on that card's line.
+  'web/src/components/org/ThreadWatchBar.tsx': 'web/src/components/org/OrgThreads.tsx',
+  'web/src/components/org/useWatchedThreads.ts': 'web/src/components/org/OrgThreads.tsx',
   // A thread's card in a task's chat (threads_chat_cards): its Acknowledge and Undo; a refused or skipped one is said beside the key.
   'web/src/components/sessions/chat-thread-card.tsx': 'web/src/components/sessions/chat-thread-card.tsx',
 }

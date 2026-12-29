@@ -6,14 +6,16 @@
  * News is what he would read: its latest line, its words, a decision put to him, an answer or a reply. What he does himself, a
  * read mark, a new place or state alone is none, nor are words a merge or a split only moved. An older version keeps both fields unread.
  */
+import { answerTo, cardSays } from './thread-said.js';
 import type { OrgThread, ThreadsFile } from './thread-types.js';
 
 /** Each thing he reads on the card, as it reads now: one that was not there before is news, one that went is not. */
+const words = (tag: string, text: string | undefined): string[] => (text ? [`${tag} ${text}`] : []);
 const said = (t: OrgThread): string[] => [
-  ...(t.latest ? [`latest ${t.latest}`] : []), ...(t.reply ? [`reply ${t.reply}`] : []), ...(t.needsAt ? [`needs ${t.needsAt}`] : []),
+  ...words('latest', t.latest), ...words('reply', cardSays(t)?.text), ...words('needs', t.needsAt),
   // A question its task's report placed here (thread-report-ask.ts) waits on him with no word written on the card itself.
   ...(t.reportAsk ? [`asks ${t.reportAsk.id} ${t.reportAsk.explainedAt ?? t.reportAsk.at}`] : []),
-  ...t.messages.flatMap((m) => [...(m.answer?.text ? [`answer ${m.id} ${m.answer.text}`] : []), ...(m.replies ?? []).map((r) => `under ${m.id} ${r.id ?? r.name} ${r.text}`)]),
+  ...t.messages.flatMap((m) => [...words(`answer ${m.id}`, answerTo(m)?.text), ...(m.replies ?? []).map((r) => `under ${m.id} ${r.id ?? r.name} ${r.text}`)]),
 ];
 const saysMore = (was: OrgThread, t: OrgThread): boolean => { const had = new Set(said(was)); return said(t).some((x) => !had.has(x)); };
 
