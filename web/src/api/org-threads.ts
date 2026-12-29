@@ -333,7 +333,8 @@ export function forgetHeldThreads(taskId?: string): void {
 export async function fetchOrgThread(taskId: string, threadId: string): Promise<OrgThread | null> {
   try {
     const res = await apiGet<{ thread?: OrgThread }>(`${base(taskId)}/${encodeURIComponent(threadId)}`, undefined, { quietStatuses: [404, 409, 501], timeoutMs: 15_000 });
-    return res.thread ? listedRow(res.thread) : null;
+    // In as the list's own rows are (listedRow): what only the list says of it is no change of the card.
+    return res.thread ?  listedRow(res.thread) as OrgThread : null;
   } catch { return null; }
 }
 

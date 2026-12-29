@@ -8,8 +8,9 @@
  * Acknowledge of an answer above it was judged on no row and greyed nothing).
  *
  * Each such row is read on its own, as the node lists it (GET /api/v1/tasks/:id/threads/:thread), when
- * it goes missing and again at every change of the node's Threads (a change of a task below is one:
- * core/org/thread-reply.ts noteOwnerChanged), and joins the list's rows for the stay alone: news on it
+ * it goes missing and again at a change of the node's Threads that may be of it (mayTouch; a change of a
+ * task below is one: core/org/thread-reply.ts noteOwnerChanged), one read of a card at a time, and joins
+ * the list's rows for the stay alone: news on it
  * ends the grey, his presses are judged on it, and it leaves with the stay at the timer. A read
  * answered with another thread (merged) or none drops what was read of it and names it `away`: a card
  * held only for its place then leaves (ack-stay-draw.ts placeLost).
@@ -18,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOrgThread, type OrgThread } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { keepEqual } from '@/utils/keep-equal';
 import { marksOnly } from '../../../../src/lib/threads-change';
 import { rowOf, type AckStays } from './ack-stay';
 
@@ -47,39 +49,80 @@ export interface StayReads { readonly rows: ReadonlyMap<string, OrgThread>; read
  * `was` with the reads `got` folded in, later reads winning: a read that answers its own thread is its
  * row; one answered with another thread (a merged id: org-threads-v1.ts threadNowOf) or none drops the
  * row read of it before and names it away (2026-12-12 review 2 finding 1: a stale row kept a merged
- * card drawn with live keys beside the thread it went into). Pure.
+ * card drawn with live keys beside the thread it went into). A row that did not change keeps its object,
+ * and reads that bring nothing new give `was` itself: nothing draws for them. Pure.
  */
 export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, OrgThread | null]>): StayReads {
   const rows = new Map(was.rows);
   const away = new Set(was.away);
+  let news = false;
   for (const [id, t] of got) {
-    if (t?.id === id) { rows.set(id, t); away.delete(id); } else { rows.delete(id); away.add(id); }
+    if (t?.id === id) {
+      const had = rows.get(id);
+      const row = had ? keepEqual(had, t) : t;
+      if (row !== had) { rows.set(id, row); news = true; }
+      if (away.delete(id)) news = true;
+    } else {
+      if (rows.delete(id)) news = true;
+      if (!away.has(id)) { away.add(id); news = true; }
+    }
   }
-  return { rows, away };
+  return news ? { rows, away } : was;
+}
+
+/**
+ * Whether a change of the node's Threads (`org-threads:changed`) may be of a held card of a task below, `owner`
+ * the task its last read found it on (undefined: not read yet, or read away: any change may be of it).
+ * A change below names the one task it is on, a move telling both; a turn's count of written lines
+ * (`cards-read`) and a turn's marks change no card; any other may (what the node carries of it, a merge).
+ * 2026-12-28, his page: 124 of these reads in 85 minutes, each held card at each change of any task below. Pure.
+ */
+export function mayTouch(change: unknown, owner: string | undefined): boolean {
+  const d = change as { kind?: string; owner?: string } | null;
+  if (marksOnly(d) || d?.kind === 'cards-read') return false;
+  return d?.kind !== 'below' || !d.owner || !owner || d.owner === owner;
 }
 
 /** The list's rows with its held cards' rows read on their own (above), and the held cards read away; `node`: the node the list shows. */
 export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays): { rows: OrgThread[] | null; away: ReadonlySet<string> } {
   const [read, setRead] = useState<{ node: string; reads: StayReads }>({ node, reads: NO_READS });
+  /** `read` as last set, ahead of its draw. */
+  const last = useRef(read);
   const missing = missingStays(m, live);
   const want = missing.join('\n');
-  const seq = useRef(0);
+  // The cards whose read is out, by the node they are read for: `true` once one is asked for again meanwhile.
+  const out = useRef<{ node: string; asked: Map<string, boolean> }>({ node, asked: new Map() });
   const readNow = useLeanCallback((ids: readonly string[]): void => {
-    if (!ids.length) return;
-    const mine = ++seq.current;
-    void Promise.all(ids.map(async (id) => [id, await fetchOrgThread(node, id)] as const)).then((got) => {
-      // A later read wins (foldReads).
-      if (mine !== seq.current) return;
-      setRead((r) => ({ node, reads: foldReads(r.node === node ? r.reads : NO_READS, got) }));
+    if (out.current.node !== node) out.current = { node, asked: new Map() };
+    const { asked } = out.current;
+    // Every ask while a card's read is out is one read after it, which sees them all.
+    const now = ids.filter((id) => { const free = !asked.has(id); asked.set(id, !free); return free; });
+    if (!now.length) return;
+    void Promise.all(now.map(async (id) => [id, await fetchOrgThread(node, id)] as const)).then((got) => {
+      // Another node is read for since.
+      if (out.current.asked !== asked) return;
+      const again = now.filter((id) => asked.get(id));
+      for (const id of now) asked.delete(id);
+      const was = last.current.node === node ? last.current.reads : NO_READS;
+      const reads = foldReads(was, got);
+      // Judged before the set: React runs the component once even for a set that gives the same state back.
+      if (reads !== was) setRead(last.current = { node, reads });
+      if (again.length) readNow(again);
     });
   }, [node]);
-  // Read once when a held card's row goes missing.
-  useEffect(() => { if (want) readNow(want.split('\n')); }, [want, readNow]);
-  useEvent('org-threads:changed', (data) => {
-    if (!want || (data as { taskId?: string } | null)?.taskId !== node || marksOnly(data)) return;
-    readNow(want.split('\n'));
-  });
+  // Read once when a held card's row goes missing: that card alone, the others missing before it were read.
+  const had = useRef<{ node: string; ids: readonly string[] }>({ node, ids: [] });
+  useEffect(() => {
+    const ids = want ? want.split('\n') : [];
+    const before = had.current.node === node ? had.current.ids : [];
+    had.current = { node, ids };
+    readNow(ids.filter((id) => !before.includes(id)));
+  }, [want, node, readNow]);
   const reads = read.node === node ? read.reads : NO_READS;
+  useEvent('org-threads:changed', (data) => {
+    if (!want || (data as { taskId?: string } | null)?.taskId !== node) return;
+    readNow(want.split('\n').filter((id) => mayTouch(data, reads.rows.get(id)?.owner?.task_id)));
+  });
   const rows = useMemo(() => withHeldRows(live, reads.rows, m), [live, reads, m]);
   return useMemo(() => ({ rows, away: reads.away }), [rows, reads]);
 }
