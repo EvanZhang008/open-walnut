@@ -173,8 +173,27 @@ final class FocusSpacesStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(script.fetches, 0, "no request to the focus routes")
         XCTAssertFalse(store.isAvailable)
+        XCTAssertTrue(store.isKnown, "there are none")
         XCTAssertNil(store.active)
         XCTAssertNil(tasks.focusSpaceScope)
+    }
+
+    /// What a screen keeps per space must not take "not heard yet" for Main (the Calendar saved a
+    /// space's view over Main's after a start with no network).
+    func testAFailedFirstReadLeavesTheFocusUnknown() async {
+        let script = Script()
+        script.listing = listing(walnutFocus())
+        script.fetchError = URLError(.notConnectedToInternet)
+        let store = makeStore(script)
+        await store.refresh()
+        XCTAssertFalse(store.isKnown)
+        script.fetchError = nil
+        await store.refresh()
+        XCTAssertTrue(store.isKnown)
+        XCTAssertEqual(store.active?.name, "Deep work")
+        script.fetchError = URLError(.notConnectedToInternet)
+        await store.refresh()
+        XCTAssertTrue(store.isKnown, "a later failure keeps what is known")
     }
 
     func testAReadHandsTheScopeToTheLists() async {

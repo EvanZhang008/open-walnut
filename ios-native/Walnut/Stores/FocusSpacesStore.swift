@@ -26,6 +26,9 @@ final class FocusSpacesStore {
     private(set) var active: ActiveFocusSpace?
     /// The server answered with the experiment on: the Focus menu shows.
     private(set) var isAvailable = false
+    /// The server has said which focus the person is in, or that there are none. Before that (a
+    /// start with no network) `active` nil means not known, not Main.
+    private(set) var isKnown = false
     /// An enter is on its way to the server (the Focus menu's symbol shows it).
     private(set) var entering = false
 
@@ -106,6 +109,7 @@ final class FocusSpacesStore {
             let listing = try await fetch()
             guard isActive, seq == writeSeq else { return }
             isAvailable = true
+            isKnown = true
             if spaces != listing.spaces { spaces = listing.spaces }
             setActive(listing.active)
         } catch let error as APIError where error.meansFocusSpacesOff {
@@ -119,6 +123,7 @@ final class FocusSpacesStore {
     /// The experiment is off: nothing held, nothing narrowed, no menu.
     private func adoptOff() {
         guard isActive else { return }
+        if !isKnown { isKnown = true }
         if isAvailable { isAvailable = false }
         if !spaces.isEmpty { spaces = [] }
         setActive(nil)
@@ -135,6 +140,7 @@ final class FocusSpacesStore {
         do {
             let entered = try await enterCall(spaceId, until)
             guard isActive else { return }
+            isKnown = true
             setActive(entered)
         } catch {
             report(error, what: "enter")
@@ -205,6 +211,7 @@ final class FocusSpacesStore {
         expiry?.cancel()
         expiry = nil
         isAvailable = false
+        isKnown = false
         spaces = []
         active = nil
         pushScope()

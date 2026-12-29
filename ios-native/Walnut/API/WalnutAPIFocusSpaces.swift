@@ -109,8 +109,8 @@ struct FocusSpaceScope: Codable, Equatable, Sendable {
     }
 }
 
-/// A saved focus space (server `FocusSpace`). Only what the phone shows: its per-app modes are
-/// the web's business and are not read.
+/// A saved focus space (server `FocusSpace`): what the phone shows of it. How its apps work comes
+/// with the active focus (`ActiveFocusSpace.apps`).
 struct FocusSpace: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -155,9 +155,12 @@ struct ActiveFocusSpace: Decodable, Equatable, Sendable {
     var by: String = "person"
     /// Who entered it when that is not the person (a plugin): only it ends it.
     var owner: String? = nil
+    /// What the person chose for an app in this space (`inherit` | `isolated` | `off`), by its id;
+    /// an app not named here works as it declares.
+    var apps: [String: String] = [:]
 
     init(spaceId: String? = nil, name: String, scope: FocusSpaceScope, since: Double,
-         until: Double? = nil, by: String = "person", owner: String? = nil) {
+         until: Double? = nil, by: String = "person", owner: String? = nil, apps: [String: String] = [:]) {
         self.spaceId = spaceId
         self.name = name
         self.scope = scope
@@ -165,6 +168,7 @@ struct ActiveFocusSpace: Decodable, Equatable, Sendable {
         self.until = until
         self.by = by
         self.owner = owner
+        self.apps = apps
     }
 
     init(from decoder: Decoder) throws {
@@ -176,9 +180,21 @@ struct ActiveFocusSpace: Decodable, Equatable, Sendable {
         until = (try? c.decodeIfPresent(Double.self, forKey: .until)) ?? nil
         by = ((try? c.decodeIfPresent(String.self, forKey: .by)) ?? nil) ?? "person"
         owner = (try? c.decodeIfPresent(String.self, forKey: .owner)) ?? nil
+        apps = ((try? c.decodeIfPresent([String: String].self, forKey: .apps)) ?? nil) ?? [:]
     }
 
-    private enum CodingKeys: String, CodingKey { case spaceId, name, scope, since, until, by, owner }
+    private enum CodingKeys: String, CodingKey { case spaceId, name, scope, since, until, by, owner, apps }
+
+    /// What the Calendar's kept choices are named under here: the space's own, so it starts fresh
+    /// in each space, or '' (Main's own) where the person chose Same as Main. Hidden there, a page
+    /// still open keeps to the space, so it never writes Main's. Kept on this phone only.
+    var calendarKeyPrefix: String {
+        guard let spaceId, apps["calendar"] != "inherit" else { return "" }
+        return "ws.\(spaceId)."
+    }
+
+    /// The person hid the Calendar in this space.
+    var hidesCalendar: Bool { apps["calendar"] == "off" }
 
     var untilDate: Date? { until.map { Date(timeIntervalSince1970: $0 / 1000) } }
 

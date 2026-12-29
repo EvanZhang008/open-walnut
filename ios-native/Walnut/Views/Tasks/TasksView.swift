@@ -264,16 +264,18 @@ struct TasksView: View {
                 }
                 // The calendar opens as a page of its own over the session: its day and
                 // week pagers swipe sideways edge to edge, which inside the drawer would
-                // fight the drawer's close swipe.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        guard drawer?.suppressTaps != true else { return }
-                        onOpenCalendar()
-                    } label: {
-                        Image(systemName: "calendar")
+                // fight the drawer's close swipe. A focus space can hide it (Settings, Focus).
+                if focusSpaces.active?.hidesCalendar != true {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            guard drawer?.suppressTaps != true else { return }
+                            onOpenCalendar()
+                        } label: {
+                            Image(systemName: "calendar")
+                        }
+                        .accessibilityLabel("Calendar")
+                        .accessibilityIdentifier("tasks.calendar")
                     }
-                    .accessibilityLabel("Calendar")
-                    .accessibilityIdentifier("tasks.calendar")
                 }
                 // The ONE way to make work (the user: one plus is enough): the draft page, where the
                 // project is picked and the text can be saved as a todo instead of starting

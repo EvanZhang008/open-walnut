@@ -385,6 +385,40 @@ final class CalendarTimelineTests: XCTestCase {
         }
     }
 
+    /// In a focus space the Calendar starts new, so what is picked there never changes Main's.
+    func testAFocusSpaceKeepsItsOwnViewAndFilterAndMainKeepsIts() throws {
+        let defaults = throwawayDefaults()
+        let space = try JSONDecoder().decode(ActiveFocusSpace.self, from: Data(#"{"spaceId":"fs-1","name":"Prep"}"#.utf8))
+        let prefix = space.calendarKeyPrefix
+        XCTAssertEqual(prefix, "ws.fs-1.")
+        var mainFilter = CalendarFilter()
+        mainFilter.showsEvents = false
+        CalendarViewPreference(defaults: defaults).save(.month)
+        CalendarFilterPreference(defaults: defaults).save(mainFilter)
+
+        XCTAssertEqual(CalendarViewPreference(defaults: defaults, prefix: prefix).load(), .day, "fresh")
+        XCTAssertEqual(CalendarFilterPreference(defaults: defaults, prefix: prefix).load(), .unrestricted, "fresh")
+        CalendarViewPreference(defaults: defaults, prefix: prefix).save(.list)
+
+        XCTAssertEqual(CalendarViewPreference(defaults: defaults).load(), .month)
+        XCTAssertEqual(CalendarFilterPreference(defaults: defaults).load(), mainFilter)
+        XCTAssertEqual(CalendarViewPreference(defaults: defaults, prefix: prefix).load(), .list)
+    }
+
+    func testTheCalendarIsMainsOwnWhereThePersonChoseSo() throws {
+        func space(_ json: String) throws -> ActiveFocusSpace {
+            try JSONDecoder().decode(ActiveFocusSpace.self, from: Data(json.utf8))
+        }
+        let same = try space(#"{"spaceId":"fs-1","name":"Prep","apps":{"calendar":"inherit"}}"#)
+        XCTAssertEqual(same.calendarKeyPrefix, "")
+        XCTAssertFalse(same.hidesCalendar)
+        let hidden = try space(#"{"spaceId":"fs-1","name":"Prep","apps":{"calendar":"off"}}"#)
+        XCTAssertTrue(hidden.hidesCalendar)
+        XCTAssertEqual(hidden.calendarKeyPrefix, "ws.fs-1.", "a page still open never writes Main's")
+        XCTAssertEqual(try space(#"{"name":"One task"}"#).calendarKeyPrefix, "", "a focus with no saved space")
+        XCTAssertEqual(try space(#"{"spaceId":"fs-1","name":"Prep","apps":7}"#).calendarKeyPrefix, "ws.fs-1.", "an odd list reads as none")
+    }
+
     func testUnknownStoredValueFallsBackToDayInsteadOfCrashing() {
         let defaults = throwawayDefaults()
         defaults.set("gantt", forKey: CalendarViewPreference.key)

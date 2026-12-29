@@ -8,7 +8,8 @@ import SwiftUI
 ///     and the EventKit store; each view is a dumb renderer over what it's
 ///     handed. That's why switching views never loses your place in time.
 ///   - The chosen view is remembered in UserDefaults (CalendarViewPreference),
-///     so reopening lands where you left off.
+///     so reopening lands where you left off. In a focus space the view, the
+///     filter and the day are the space's own; Main's come back on leaving.
 ///   - Day / Multi-Day carry the top week strip; all four carry the floating
 ///     "Today" button at the bottom-left (Apple's position).
 ///
@@ -59,8 +60,33 @@ struct CalendarTabView: View {
     /// The tapped slot awaiting a title — non-nil presents the create sheet.
     @State private var createDraft: CalendarCreate.Draft?
 
-    private let preference = CalendarViewPreference()
-    private let filterPreference = CalendarFilterPreference()
+    /// The focus space the view and the filter on screen are kept for, '' in Main; nil until the
+    /// server said which (a start with no network): Main's are shown then, and nothing is saved.
+    @State private var keyPrefix: String?
+    /// The day each of the others was left on, while this screen lives.
+    @State private var daysElsewhere: [String: Date] = [:]
+
+    private var currentKeyPrefix: String? {
+        let focus = FocusSpacesStore.shared
+        return focus.isKnown ? focus.active?.calendarKeyPrefix ?? "" : nil
+    }
+
+    /// Entered or left a focus space: what was chosen there comes back, today and the first view
+    /// the first time. Main it turned out to be: what was picked while waiting to know is Main's.
+    private func move(to prefix: String?) {
+        guard restored, let prefix, prefix != keyPrefix else { return }
+        let left = keyPrefix
+        keyPrefix = prefix
+        if left == nil, prefix.isEmpty {
+            CalendarViewPreference().save(mode)
+            CalendarFilterPreference().save(filter)
+            return
+        }
+        daysElsewhere[left ?? ""] = selectedDay
+        mode = CalendarViewPreference(prefix: prefix).load()
+        filter = CalendarFilterPreference(prefix: prefix).load()
+        selectedDay = daysElsewhere[prefix] ?? AppClock.startOfToday()
+    }
 
     private func openTask(_ task: WalnutTask) {
         if let onOpenTask { onOpenTask(task) } else { selectedTask = task }
@@ -125,8 +151,9 @@ struct CalendarTabView: View {
         // Restore the remembered view + filter, lazy permission ask on open.
         .task {
             if !restored {
-                mode = forcedMode ?? preference.load()
-                filter = filterPreference.load()
+                keyPrefix = currentKeyPrefix
+                mode = forcedMode ?? CalendarViewPreference(prefix: keyPrefix ?? "").load()
+                filter = CalendarFilterPreference(prefix: keyPrefix ?? "").load()
                 if let forcedDay { selectedDay = calendar.startOfDay(for: forcedDay) }
                 restored = true
             }
@@ -136,13 +163,14 @@ struct CalendarTabView: View {
             }
             await deviceCalendar.loadMonth(containing: selectedDay)
         }
+        .onChange(of: currentKeyPrefix) { _, prefix in move(to: prefix) }
         .onChange(of: mode) { _, newMode in
-            guard restored else { return }
-            preference.save(newMode)
+            guard restored, let keyPrefix else { return }
+            CalendarViewPreference(prefix: keyPrefix).save(newMode)
         }
         .onChange(of: filter) { _, newFilter in
-            guard restored else { return }
-            filterPreference.save(newFilter)
+            guard restored, let keyPrefix else { return }
+            CalendarFilterPreference(prefix: keyPrefix).save(newFilter)
         }
     }
 

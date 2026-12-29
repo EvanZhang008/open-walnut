@@ -61,25 +61,28 @@ enum CalendarViewMode: String, CaseIterable, Identifiable {
 struct CalendarViewPreference {
     static let key = "walnut.calendar.viewMode"
 
+    private let storedKey: String
     private let storedDefaults: UserDefaults
     /// The app's own follow the demo scope (`AppPrefs`).
     private var defaults: UserDefaults { AppPrefs.resolve(storedDefaults) }
 
-    init(defaults: UserDefaults = .standard) {
+    /// `prefix`: the focus space it is kept for (`ActiveFocusSpace.calendarKeyPrefix`), '' in Main.
+    init(defaults: UserDefaults = .standard, prefix: String = "") {
         self.storedDefaults = defaults
+        self.storedKey = prefix + Self.key
     }
 
     /// Restore the last view, defaulting to Day (Apple's default and the one
     /// that answers "what am I doing now?").
     func load() -> CalendarViewMode {
-        guard let raw = defaults.string(forKey: Self.key),
+        guard let raw = defaults.string(forKey: storedKey),
               let mode = CalendarViewMode(rawValue: raw)
         else { return .day }
         return mode
     }
 
     func save(_ mode: CalendarViewMode) {
-        defaults.set(mode.rawValue, forKey: Self.key)
+        defaults.set(mode.rawValue, forKey: storedKey)
     }
 }
 

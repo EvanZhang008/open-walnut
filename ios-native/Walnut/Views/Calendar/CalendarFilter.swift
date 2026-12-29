@@ -102,18 +102,21 @@ struct CalendarFilter: Equatable, Codable {
 struct CalendarFilterPreference {
     static let key = "walnut.calendar.filter"
 
+    private let storedKey: String
     private let storedDefaults: UserDefaults
     /// The app's own follow the demo scope (`AppPrefs`).
     private var defaults: UserDefaults { AppPrefs.resolve(storedDefaults) }
 
-    init(defaults: UserDefaults = .standard) {
+    /// `prefix`: the focus space it is kept for (`ActiveFocusSpace.calendarKeyPrefix`), '' in Main.
+    init(defaults: UserDefaults = .standard, prefix: String = "") {
         self.storedDefaults = defaults
+        self.storedKey = prefix + Self.key
     }
 
     /// A corrupt/absent blob degrades to unrestricted — never to a filter that
     /// hides everything.
     func load() -> CalendarFilter {
-        guard let data = defaults.data(forKey: Self.key),
+        guard let data = defaults.data(forKey: storedKey),
               let filter = try? JSONDecoder().decode(CalendarFilter.self, from: data)
         else { return .unrestricted }
         return filter
@@ -123,11 +126,11 @@ struct CalendarFilterPreference {
         // An unrestricted filter is stored as "no key" so a future default
         // change isn't overridden by a stale all-defaults blob.
         guard filter.isActive else {
-            defaults.removeObject(forKey: Self.key)
+            defaults.removeObject(forKey: storedKey)
             return
         }
         if let data = try? JSONEncoder().encode(filter) {
-            defaults.set(data, forKey: Self.key)
+            defaults.set(data, forKey: storedKey)
         }
     }
 }

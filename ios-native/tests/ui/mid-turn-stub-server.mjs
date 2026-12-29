@@ -282,6 +282,11 @@
 //                                 settled  the transcript of it, whose next row carries `opensTurn`
 //   GET  /__stub/midturn        → {on, step, posts, transcript, attaches,
 //                               openStreams, completedRule, snapshot}.
+//   POST /__stub/focus?space=X|  → focus spaces are on (`focus_workspace` in GET /api/v1/config,
+//                               GET /api/v1/focus-spaces with one saved space `fs-stub`) and the
+//                               person is in space X, or in none when it is empty. Set it once
+//                               before the app launches: it reads the config at pairing. The app
+//                               reads the focus again on each return to the foreground.
 //   POST /__stub/saved?on=1|0   → Save for later (SavedMessagesUITests): the saved store of
 //                               the lane session (sess-stub-lane) and GET /api/v1/config.
 //                               `on=1` answers the config with experimental
@@ -2183,6 +2188,7 @@ let savedMinted = 0
 const SAVED_CLAIM_TTL_MS = 2 * 60_000
 
 function resetSaved() {
+  focusSpace = null
   savedFlag = null
   savedItems = []
   savedRemoved = new Map()
@@ -2202,12 +2208,23 @@ function savedRefusal(res, code, message, item) {
   return json(res, code === 'invalid' ? 400 : 409, { error: { code, message }, ...(item ? { item: savedView(item) } : {}) })
 }
 
-/** The saved-message routes and the flag's config, or false when the path is not one. */
+/** null = focus spaces are off (404, as before); '' = on and in none; else the space the person is in. */
+let focusSpace = null
+
+/** The saved-message routes and the flags' config, or false when the path is not one. */
 function answerSaved(p, req, res, raw) {
-  if (p === '/api/v1/config' && req.method === 'GET' && savedFlag !== null) {
+  if (p === '/api/v1/focus-spaces' && req.method === 'GET' && focusSpace !== null) {
+    // The real shape (src/web/routes/focus-spaces-v1.ts), reduced to what the app reads.
+    const spaces = [{ id: 'fs-stub', name: 'Prep', projects: [], tasks: ['task-stub-work'], apps: {} }]
+    const active = focusSpace
+      ? { spaceId: focusSpace, name: 'Prep', scope: { projects: [], tasks: ['task-stub-work'] }, since: Date.now(), by: 'person' }
+      : null
+    return json(res, 200, { spaces, active }), true
+  }
+  if (p === '/api/v1/config' && req.method === 'GET' && (savedFlag !== null || focusSpace !== null)) {
     // The real shape (src/web/routes/console-v1.ts), reduced to what the app reads.
     return json(res, 200, {
-      config: { user: {}, experimental: { chat_save_for_later: savedFlag } },
+      config: { user: {}, experimental: { chat_save_for_later: savedFlag ?? false, focus_workspace: focusSpace !== null } },
       cloud: false, processNice: 0, memory: { rssMb: 0, heapUsedMb: 0, uptimeSec: 0 },
     }), true
   }
@@ -2564,6 +2581,11 @@ const server = http.createServer(async (req, res) => {
       }
       console.log(`[stub] work session ${workSession ? 'on' : 'off'}`)
       return json(res, 200, { ok: true, on: workSession })
+    }
+    if (p === '/__stub/focus' && req.method === 'POST') {
+      focusSpace = url.searchParams.get('space') ?? ''
+      console.log(`[stub] focus space → ${focusSpace || 'none'}`)
+      return json(res, 200, { ok: true, space: focusSpace })
     }
     if (p === '/__stub/saved') {
       if (req.method === 'POST') {
