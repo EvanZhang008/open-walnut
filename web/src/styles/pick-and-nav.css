@@ -7,7 +7,7 @@
 /* ── Picked row: the current value in a menu or a list of options ─────────────────────────────
    The pick is the row's name in --accent-text at weight 500, the same in every menu, for a one-of
    pick (menuitemradio, option, radio) and an on/off row of a menu (menuitemcheckbox) alike; no check mark
-   (the user, 2026-11-14: "just show the name, and colour the selected one"), never orange, never a
+    (the row shows only its name, and colour marks the selected one), never orange, never a
    fill. A fill on a row is only the pointer or the keyboard highlight. In a browse list
    (data-pick="browse": the model picker's Provider column) aria-selected is the row being browsed,
    drawn with the highlight fill, and the row holding the current value is aria-current. */

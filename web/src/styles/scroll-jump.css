@@ -1,6 +1,6 @@
-/* The one button that takes a scrolled view back to its end (2026-11-22, the user, of the grey
-   ellipse at the lower right of a session: "this button so ugly, need to be round and in middle,
-   and glass"). Every place that offers it renders common/ScrollToBottomButton.tsx; no other file
+/* The one button that takes a scrolled view back to its end: a round glass button, centred in the
+   view. Until 2026-11-22 it was a grey ellipse at the lower right of a session.
+   Every place that offers it renders common/ScrollToBottomButton.tsx; no other file
    styles `.scroll-to-bottom-btn` (tests/web/scroll-jump-button-guard.test.ts).
 
    A 36 px circle (44 px on a phone, a finger's size) with the arrow centred, horizontally centred

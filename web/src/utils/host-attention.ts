@@ -3,8 +3,8 @@
  * problem is a notification: a row at the top of the notification panel's All
  * and Errors views (NotificationProblems), a toast at the top when it arrives
  * (HostProblemToasts), a dot on the bell, and a warn dot on the rail's Settings
- * entry (2026-11-16, the user: "this shoudl not show on top of quick chat
- * pannel", "please unified, shodl as notificaiton in the notificaiton bar").
+ * entry. Host problems share the one notification surface and never sit on top
+ * of the quick chat panel.
  * tests/web/app-alert-placement-guard.test.ts fails on an alert mounted in a
  * chat, session or task column.
  *

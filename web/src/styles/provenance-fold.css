@@ -107,8 +107,8 @@
 
 /* The title and the summary say their words in full here (standard.md "Text that does not
    fit"). In the session timeline, step-rows.css draws them as the row's one or two lines
-   (2026-11-11, the user: "if 1 line just 1 line, if 2 line just have the title in one and
-   detail or summary in next"), and the opened card holds every word. */
+   (a one-line row holds everything on that line; a two-line row has the title on the first
+   and the detail or summary on the second), and the opened card holds every word. */
 .op-card-summary {
   display: block;
   font-size: var(--font-size-md);

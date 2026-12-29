@@ -1,13 +1,13 @@
 /**
- * Tree Mode's sibling box (2026-11-04, the user: "if there is sibling ... show
- * 2, the up and down, up 1/3 down 2/3, up one light weight box"; then "only show
- * the max 2, if there are 10 still show the current one and previous"; design 8
- * of ten, a swap knob on a draggable divider; 2026-11-16: "3 veirficle pannel,
- * each pannel cna have 2 current and previous"). Every page on screen whose
- * question has a sibling (another question asked on the same page) shows one of
- * them above it in its column, a regular page with its own timeline and composer
- * (2026-11-05, the user: "just regular session panel ... with a lightweight
- * input box"); a swap trades the two. Pure rules; unit-tested in
+ * Tree Mode's sibling box (2026-11-04; design 8 of ten, a swap knob on a
+ * draggable divider): a page with a sibling shares its column with it, the
+ * sibling in a lighter box in the upper 1/3 and the page in the lower 2/3. A
+ * column shows two at most, the current question and the previous one, however
+ * many siblings there are; since 2026-11-16 this holds in each of the three
+ * vertical panels. Every page on screen whose question has a sibling (another
+ * question asked on the same page) shows one of them above it in its column, a
+ * regular page with its own timeline and a lightweight composer (2026-11-05);
+ * a swap trades the two. Pure rules; unit-tested in
  * tests/web/tree-sibling.test.ts.
  */
 import { ROOT_THREAD_KEY, type ThreadTree } from '@/utils/thread-tree';

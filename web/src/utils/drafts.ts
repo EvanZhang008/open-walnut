@@ -1,9 +1,9 @@
 /**
  * Unsent drafts, the one store every input box keeps its words in.
  *
- * 2026-10-27, the user: "all the input boxes must save permanently". A reply
- * typed into the Ask here card was gone after they went to chat somewhere else
- * and came back; that box kept its words in React state only.
+ * No input box may lose unsent text. Until 2026-10-27 a reply typed into the
+ * Ask here card was gone after the person went to chat somewhere else and came
+ * back; that box kept its words in React state only.
  *
  * The rule: a box keeps what was typed and not sent under a `draft:` key named
  * after the thing it belongs to (`draftKey('question', sessionId, threadKey)`),

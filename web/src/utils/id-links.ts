@@ -3,8 +3,8 @@
  * (`lt-mvx2abcd-9f3k`, opened in the notification center's reader) and, with the
  * experiment thread_id_links on, a thread's (`th-3fa9c01b7e22`, opened in the Threads
  * view of the task that holds it). Agents refer to both by id ("the video is in letter
- * lt-...", "on its card (thread th-...)"); before this, the user read the id and had to
- * go find it himself (2026-11-02: "u can give me a link to the letter").
+ * lt-...", "on its card (thread th-...)"); before this (2026-11-02), the user read the id
+ * and had to go find the item by hand.
  *
  * ONE maker for every kind: the bare-id pass (`linkAgentIds`, run on marked's OUTPUT
  * like linkBareTaskIds), the `[words](letter:lt-…)` / `[words](thread:th-…)` destination

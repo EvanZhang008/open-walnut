@@ -3,8 +3,8 @@
  * click or key that moved the app to another page (Home, Org, Notes, Settings, ...) to the first
  * frame that shows the new page, drawn.
  *
- * Why (2026-12-09, the user: "click new page take long time like from home to org itake liek 5s";
- * 2026-12-10: "I want instant ... 0.3 second below", "every page just go there first"): the page
+ * Why: on 2026-12-09 opening a new page was slow, about 5 s from Home to Org. The target set on
+ * 2026-12-10 is under 0.3 s for every page: the page
  * must show at once and fill in after. A switch over the budget writes one line with where its
  * time went (client-budgets.ts UntilStages): from and to, the commit (the click to the commit that
  * put the new page in), present (its root in the document), paint (that frame drawn), and filled

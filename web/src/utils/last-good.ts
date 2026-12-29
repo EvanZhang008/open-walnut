@@ -1,7 +1,7 @@
 /**
  * The last good answer of a slow or remote read, kept in this browser, so a reopened page (a
  * reload, the Mac app started again) paints it at once and keeps it until a newer one comes
- * (2026-11-04, the user: "cache should cache for long tie until the real data come"). A failed
+ * (since 2026-11-04). A failed
  * or degraded read never replaces it; the page says the failure beside it.
  *
  * Callers keep only answers they would show: never an error reply, never an empty answer that

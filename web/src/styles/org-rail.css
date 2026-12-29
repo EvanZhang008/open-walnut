@@ -1,5 +1,5 @@
 /* The Org node's Task rail (OrgTaskRail.tsx): beside the chat on a wide page, above it on a narrow one.
-   Dense on purpose (2026-10-31, the user: "make the space more effective used"): 12px rows, no
+   Dense on purpose, so that little of the pane's room is wasted (2026-10-31): 12px rows, no
    card chrome, the answer in the row. */
 .org-detail-split { flex: 1; min-height: 0; display: flex; }
 /* A narrow node: the rail above the chat, still in the same parent. */
@@ -20,9 +20,9 @@
 .org-detail-split.resizing { user-select: none; }
 .org-detail-split.resizing iframe { pointer-events: none; }
 /* Above the chat: about half the node, the rest of it the chat's. A fixed share, never its content's
-   height: as its cards load, fold or change, the chat under it stays where it is (2026-11-22, the
-   user: on opening, "it goes up, down, up, down"; the pane grew from its loading line to its cards
-   and pushed the chat down by about 390px).
+   height: as its cards load, fold or change, the chat under it stays where it is (until 2026-11-22
+   the chat jumped on opening: the pane grew from its loading line to its cards and pushed the chat
+   down by about 390px).
    On a short node 45% is a strip: under the list's bar row (the sweep's count, its note and the older
    cards' line: about 120px at 390 wide) some 150px were left for the cards (2026-12-18, a walk at
    390 x 844). There the pane takes up to --org-rail-top-room while the chat keeps --org-rail-chat-room

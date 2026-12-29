@@ -1,10 +1,9 @@
 import { withoutCredentials } from '../../../src/core/credential-text';
 /**
- * The fullscreen review sidebar (2026-10-27, the user: "when in full screen it
- * default become the word like have a side bar on right like review show the
- * comments there"). Pure parts: when it shows, how its cards stack beside
+ * The fullscreen review sidebar (2026-10-27): in full screen the comments
+ * show by default in a column on the right, as in a word processor's review
+ * view. Pure parts: when it shows, how its cards stack beside
  * their passages, and the short text a card shows.
- */
 
 /** The narrowest history box that keeps the text readable beside the cards:
  *  a 300px column plus its gaps leaves at least ~520px of text (beside the
@@ -23,8 +22,8 @@ export const REVIEW_TYPING_BODY = 160;
 /** A card's conversation at most (with 55vh, the `.thread-review-body` cap in thread-review.css). */
 export const REVIEW_BODY_MAX = 420;
 
-/** The card column's width as the reader drags its bar (2026-11-10, the user:
- *  the line between the text and the cards "can be drag"): at least this... */
+/** The card column's width as the reader drags its bar, the line between the
+ *  text and the cards (draggable since 2026-11-10): at least this... */
 export const REVIEW_W_MIN = 240;
 /** ...and never so wide that the conversation keeps less than this. */
 export const REVIEW_TEXT_MIN = 520;
@@ -186,9 +185,9 @@ export function plainExcerpt(text: string, max: number): string {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-/** A person's own message as a review card shows it (2026-11-10, the user, of
- *  the blue bubbles in the side cards: "too much, put it inside the input
- *  bar"): one plain line after "You:", its attachments counted. The card's CSS
+/** A person's own message as a review card shows it (since 2026-11-10; blue
+ *  bubbles were too heavy in the side cards):
+ *  one plain line after "You:", its attachments counted. The card's CSS
  *  clamps it to two lines; the whole of it is the line's tooltip. */
 export function askedLine(text: string, attachments = 0, max = 2000): string {
   const words = plainExcerpt(text, max);

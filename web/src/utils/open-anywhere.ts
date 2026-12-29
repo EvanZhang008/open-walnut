@@ -6,8 +6,7 @@
  * that runs the shared renderer: chat, Thread cards and their answers, the
  * Brief, letters, cards, drawers. Only the surfaces that wired a file opener
  * of their own used to open them; everywhere else the link was drawn and a
- * click did nothing (2026-11-02, the user on a Thread card: "I can't seem to
- * click the mp4 why?").
+ * click did nothing (seen 2026-11-02 with an mp4 path on a Thread card).
  *
  * So the opener is the app's, not the surface's: `openFileAnywhere` shows the
  * one FileViewer overlay `AnywhereFileViewer` keeps at the app root (a video

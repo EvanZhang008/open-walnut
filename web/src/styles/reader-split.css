@@ -76,8 +76,7 @@
 }
 .session-reader-body .session-history { flex: 1; overflow-y: auto; }
 
-/* The divider: a grip band (2026-11-16, the user picked design 1 of ten: "recommend
-   is good, go", after "make this line of split bit more obvious"). The old 1px
+/* The divider: a grip band (2026-11-16), so the split is easy to see. The old 1px
    hairline at 12% between two white panes did not read as a split at all. An 8px
    band in the secondary surface, a strong hairline on each edge and a short grip
    bar in its middle; one step darker on hover, accent while dragging. Its grab

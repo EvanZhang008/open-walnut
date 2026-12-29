@@ -369,8 +369,8 @@ export interface MarkSpec {
   resolved: boolean;
   title: string;
   /** Painted like Conversation Mode: by the question's state, never a branch
-   *  hue (2026-11-10, the user: "every line color is different not necessary,
-   *  keep it simple, few standard colors like conversation mode"). */
+   *  hue (since 2026-11-10): a different color per line adds nothing, so marks
+   *  keep to a few standard colors. */
   neutral: true;
 }
 

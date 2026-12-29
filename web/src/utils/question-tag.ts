@@ -142,8 +142,8 @@ export function questionPaths(tree: ThreadTree, index: ThreadMetaIndex, numbers 
 }
 
 /**
- * What every surface shows as a question's number (2026-11-03, the user: the
- * ids "must match"): its thread id, the one its tag names (`6.1`), else its
+ * What every surface shows as a question's number, so that one question has the
+ * same id everywhere (2026-11-03): its thread id, the one its tag names (`6.1`), else its
  * number for a question from before ids. The badges, map rows, review cards,
  * turn labels and the composer pill read this, never `questionNumbers` (which
  * the old `[Qn]` tag is read by). Guarded by tests/web/question-label-guard.test.ts.
@@ -165,8 +165,8 @@ export function withIssued(list: readonly SessionThreadMeta[] | undefined, issue
 }
 
 /**
- * The thread id a new question gets (2026-11-03, the user: "the thread can be
- * nested"): asked on the main conversation (or a file), the next top-level
+ * The thread id a new question gets; ids show which question it sits under
+ * (2026-11-03): asked on the main conversation (or a file), the next top-level
  * number, above every id's first part; asked inside a question (on its page, or
  * about a passage of its answer), that question's id plus the next free child
  * number: 6.1, 6.2, then 6.1.1 under 6.1. Ids are never reused.

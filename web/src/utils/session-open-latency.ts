@@ -529,8 +529,8 @@ export interface OpenCurrentRecorder {
 
 /**
  * The open's history is current (its full read answered and drawn): one more row, `current <sid>
- * open <n>`, with click-to-current time beside the first-content time (2026-11-17, the user: after
- * a click "it spends many seconds to refresh"), and the chatCurrent (or chatCurrentMount) sample.
+ * open <n>`, with click-to-current time beside the first-content time (2026-11-17: history was seen
+ * to become current only many seconds after a click), and the chatCurrent (or chatCurrentMount) sample.
  * Made when the read is SENT (a read held until Home shows is sent later than its effect began,
  * for the open of that moment), it speaks for the open waiting then, before or after its first
  * content, never a reopen or another surface's open; except that an open begun on a panel already

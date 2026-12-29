@@ -47,8 +47,8 @@
 
 /* The live turn's working line (StreamingBlockView WorkingIndicator; the background-only and
    after-turn lines are single buttons and keep their own look). A narrow column breaks it between
-   its parts, never inside one (2026-11-23, the user, of the line squeezed into three wrapped blocks:
-   "optimize for narrow view, multiple line please"). Each part's leading dot sits in the gap before
+   its parts, never inside one (until 2026-11-23 a narrow view squeezed the line into three wrapped
+   blocks). Each part's leading dot sits in the gap before
    it, outside the part, so the dot of a part that starts a line falls past the clipped left edge and
    no line starts with a dot. The 4px of padding inside the clip (taken back by the margin) keeps a
    focused note's outline whole while still hiding that dot. */

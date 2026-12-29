@@ -3,7 +3,7 @@
  * testable. A host toasts once when its problem first appears, and not again
  * until it heals: a new cause on a host still broken (a connect failure, then a
  * timeout, then a daemon that did not start) is the same thing and toasts
- * nothing (2026-11-17, the user: "if it show once don't show it so many times").
+ * nothing, so one broken host does not raise a run of toasts.
  * A reload does not toast it again (the memory is in localStorage), so a host
  * that is down for days toasts once, not on every page load. A dismissed row
  * ("I know") never reaches this list (the model leaves it out).

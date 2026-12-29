@@ -33,8 +33,8 @@ export function taskOfSession(tasks: Iterable<Task>, sessionId: string): Task | 
 
 /** "Human action needed" — the task-level red treatment (whole row/card tint).
  *
- *  PHASE-driven, deliberately NOT the `unread` marker (2026-08-14 user report:
- *  "任务是 Agent Complete 为什么没有提醒" — the red tint had been switched to the
+ *  PHASE-driven, deliberately NOT the `unread` marker (2026-08-14 bug: a task
+ *  in Agent Complete showed no red, because the tint had been switched to the
  *  unread marker, which clears the moment the task is OPENED, so a task that
  *  still needed action went quiet after one glance). Two distinct semantics,
  *  two distinct affordances:
@@ -73,8 +73,8 @@ export function taskUserState(task: Pick<Task, 'phase' | 'status' | 'user_status
 
 /** Color class for the task circle (the clickable open ↔ Completed toggle).
  *
- *  THREE colors, deliberately (2026-08-14 user request — the short-lived
- *  5-state version with red/green circles was "过于复杂"):
+ *  THREE colors, deliberately (since 2026-08-14; the short-lived 5-state
+ *  version with red/green circles had more states than the circle needs):
  *    grey        = plain task, no session attached
  *    blue        = session attached, not actively working
  *    blue, pulse = session actively running a turn
@@ -162,9 +162,9 @@ function notStarted(task: Pick<Task, 'phase' | 'user_status'> & Partial<Pick<Tas
 
 /**
  * The status option a status control shows as the task's (its icon, its picked option): the one
- * its label names (taskStatusLabel), never the bare phase. 2026-11-23, the user, on a task parked
- * on its four workers that read "Status: Working" beside a lit Waiting option: "Waiting 就是
- * waiting，working 就是 working。有 sub agent，它也就是 working 啊". Picking an option still
+ * its label names (taskStatusLabel), never the bare phase. On 2026-11-23 a task parked on its four
+ * workers read "Status: Working" beside a lit Waiting option: label and option must name the same
+ * state, and a task with sub-agents at work counts as Working. Picking an option still
  * writes that phase.
  */
 export function taskStatusPhase(task: Pick<Task, 'phase' | 'status' | 'user_status'> & Partial<Pick<Task, 'session_id'>>, snoozed = false): TaskPhase {
@@ -199,7 +199,7 @@ export const PROCESS_COLORS: Record<ProcessStatus, string> = {
  *  (permission prompt / AskUserQuestion) means the CLI is BLOCKED on a human
  *  click — that is the single most actionable state a session can be in, so it
  *  must be unmissable. Was amber (--warning), which read as "background hum"
- *  next to idle's identical amber; user feedback 2026-08-13: "ask 的时候应该变红".
+ *  next to idle's identical amber.
  *  Keep a dedicated constant so all surfaces stay in sync if it diverges. */
 export const WAITING_COLOR = 'var(--error, #ef4444)';
 

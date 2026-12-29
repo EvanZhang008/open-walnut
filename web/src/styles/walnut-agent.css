@@ -35,8 +35,8 @@
 }
 
 /* ── Draft entry fork: two big intent cards (Start Task | Ask Walnut) ── */
-/* The approved mockup's Design-2 card grammar (user round 8: "两个大的圆的",
-   not a tab strip): rounded cards with icon + title + one-line description,
+/* The approved mockup's Design-2 card grammar (two large cards, not a tab
+   strip): rounded cards with icon + title + one-line description,
    centered in the empty body. This is the entry fork, decided before the first
    keystroke — it deserves the space. The cards are the shared Option card
    (.wn-option-card, styles/pick-and-nav.css): the same border on both, one picked look

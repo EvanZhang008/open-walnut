@@ -1,9 +1,8 @@
 /**
  * Whether his own send takes a conversation to its end (experiment chat_send_keeps_place).
  *
- * 2026-12-15, the user: "walnut shouldn't auto go to bottom if user is reply not at bottom, most of
- * the time I want to discuss at a point, and then I send message it directly go to bottom". He reads
- * a point earlier in a conversation, writes about it, and the send threw him to the newest message.
+ * Until 2026-12-15 a send always scrolled to the newest message. A user who was reading a point
+ * earlier in a conversation and wrote about it lost that place on sending.
  *
  * One rule for every conversation with a box to write in (tests/web/send-keeps-place-guard.test.ts
  * lists them): a send goes to the end only when he is there already. "There" is following the end,

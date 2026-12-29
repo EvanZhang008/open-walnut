@@ -4,8 +4,7 @@
 
    2026-11-26, the UI audit: page titles came in five sizes (28, 26, 24, 22 and 20 px), pane titles
    in four sizes and two weights, and the New key three ways ("+ New Agent" with a typed plus, "New
-   routine" under the title, Mail's own blue key). The user: "why the ui still not consistent ...
-   why they are not even consistent come on".
+   routine" under the title, Mail's own blue key). The same part must look the same on every page.
 
    Layout lives with each view (a margin, a padding, the row it sits in); the type lives only here. */
 

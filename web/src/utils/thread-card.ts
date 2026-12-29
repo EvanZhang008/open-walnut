@@ -46,8 +46,7 @@ export interface CardTurn<M extends CardRowLike = CardRowLike> {
  * The question's turns in transcript order: each head row of `node.turnIds`
  * with the final text row of the reply that follows it. The words a turn says
  * between its tool calls ("Let me check the file") are steps, not the answer:
- * the card shows the answer, the timeline keeps the steps (2026-10-06, the
- * user: "the run commands we don't need, just the final message").
+ * the card shows the answer, the timeline keeps the steps (since 2026-10-06).
  */
 export function cardTurnsOf<M extends CardRowLike>(messages: readonly M[], node: ThreadNode | undefined): CardTurn<M>[] {
   if (!node || node.turnIds.length === 0) return [];

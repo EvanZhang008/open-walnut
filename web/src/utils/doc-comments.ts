@@ -1,7 +1,7 @@
 /**
- * Comments on a document live in a sidecar Markdown file beside it (2026-11-01,
- * the user: "a separate Markdown or text file ... the AI can resolve in it ... like
- * a Google Doc"). `design.md` keeps its comments in `design.md.comments.md`, a file
+ * Comments on a document live in a sidecar Markdown file beside it (since
+ * 2026-11-01), so that an agent can resolve them by editing that file.
+ * `design.md` keeps its comments in `design.md.comments.md`, a file
  * a person reads as it is and an agent edits with its own tools:
  *
  *     <!-- walnut-comments v1 ... -->

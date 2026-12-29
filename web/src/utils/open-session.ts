@@ -59,8 +59,8 @@ export function openSessionOnHome(
  *
  * The default of a session panel's Locate button wherever the panel lives off Home (the Mail and Slack
  * ask drawers, Notes, a plugin's session view). There its button used to do nothing at all, because no
- * page handed it a handler (2026-09-25: "every session we start off the home page should be able to find
- * itself and take me to that task"). Same window-event bridge as `openSessionOnHome`: MainPage stays
+ * page handed it a handler (fixed 2026-09-25: a session started off the home page must also be able to
+ * locate its task on Home). Same window-event bridge as `openSessionOnHome`: MainPage stays
  * mounted behind every route, so the listener is live before the navigation.
  */
 export function locateTaskOnHome(
@@ -117,13 +117,13 @@ export function onOpenTaskOnPage(handler: (taskId: string, opts?: OpenTaskOption
  * in its own columns), and on HOME from every other page: its session in a column (the one named,
  * else its own), the task selected in the task panel, every details popup closed. A task with no
  * session is only selected, as a click on its row does. A hidden task panel stays hidden
- * (2026-12-14, the user: "if I close the side bar it keep closed until I open it"): the selection
+ * until the user opens it again (decided 2026-12-14): the selection
  * follows unseen, and a task with no session opens its details popup instead.
  *
- * 2026-10-26, the user: "Inbox directly jumping to the home page is better"; 2026-11-02, everywhere,
- * and the separate task page is gone; 2026-11-13, "We want to clcik go to taht sesison in home that
- * is it"; 2026-11-15, "if we click in te org seciton the taks need ot open in org that is only
- * difference, all other page go to home". Components reach it through `useOpenTask`
+ * Since 2026-10-26 a task clicked in the Inbox goes straight to Home; since 2026-11-02 this holds
+ * everywhere, and the separate task page is gone; 2026-11-13, the click lands on the task's session
+ * in Home and does nothing more; since 2026-11-15 the Org page is the one exception, opening the
+ * task in place. Components reach it through `useOpenTask`
  * (hooks/useOpenTask.ts), never through a callback prop. In a pop-out tab there is no Home: the
  * app's own window opens it (openTaskInApp).
  */

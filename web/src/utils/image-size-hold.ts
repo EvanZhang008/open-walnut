@@ -2,8 +2,8 @@
  * A chat image drawn again looks the same from its first frame.
  *
  * A reply's DOM is built twice: as stream blocks while it arrives, then as its
- * persisted row, which replaces them (2026-11-01, the user: streaming and
- * finished must look exactly the same, "no flash"). Chat images are
+ * persisted row, which replaces them. The swap must not be visible: the
+ * streamed and the persisted copy have to render identically. Chat images are
  * `loading="lazy"`, and a lazy image waits for layout before it asks for its
  * pixels, so the redrawn one was an empty 0x0 box for a frame or two, and
  * everything around it moved, then moved back. Two answers, both before the

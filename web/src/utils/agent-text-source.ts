@@ -9,8 +9,7 @@
  * cache of our own); a surface with no source opens as before. Words whose writer is
  * unknown (not recorded, a session gone or unreadable) are looked up on every machine
  * (`anywhere`, files-locate.ts), the task they belong to first, and open from the one
- * that has the file: the person is never asked to pick a machine (2026-11-23, Evan:
- * "Why walnut not auto pic the host it need me to pick").
+ * that has the file: the person is never asked to pick a machine.
  */
 import type { Task } from '@open-walnut/core';
 import type { OpenFileRequest } from './open-anywhere';

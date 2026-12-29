@@ -1,10 +1,10 @@
 /**
  * The layout record: what Home and Org show, kept on disk by the server.
  *
- * 2026-10-31, the user: "every time the Mac app restarts everything is gone ... these states
- * should be permanent, on disk". The session columns (which are open, which are locked, their
- * order), the focused task and the chat slot's ask lived in sessionStorage, and the Mac app's
- * web view drops sessionStorage on every relaunch and page-process recycle.
+ * This state must survive a restart, so it is stored on disk. Until 2026-10-31 a restart of the
+ * Mac app lost it: the session columns (which are open, which are locked, their order), the
+ * focused task and the chat slot's ask lived in sessionStorage, and the Mac app's web view drops
+ * sessionStorage on every relaunch and page-process recycle.
  *
  * Every field is one localStorage key under `open-walnut-layout:`, so ui-prefs-sync mirrors it
  * to WALNUT_HOME/config/share/ui-prefs.json and merges it back BEFORE the first render (the
@@ -23,8 +23,8 @@
  *             column widths and new-session drafts with words (their own mirrored keys), the
  *             panel count (server config), the Org page's place (this device, org-place.ts).
  *   never:    every passing overlay: the full-screen task detail (a load focuses the task
- *             without it; 2026-10-31, "every time walnut restarts it always shows some task in
- *             full screen"), a fullscreen session panel, the session finder, the chat slot's
+ *             without it; on 2026-10-31 restarts were seen to open a task in full screen),
+ *             a fullscreen session panel, the session finder, the chat slot's
  *             drawer, menus and popups. These start closed on every load.
  * tests/web/layout-state-on-disk-guard.test.ts holds both lists to the source.
  */
@@ -36,8 +36,8 @@ export interface LayoutSlot {
   id: string;
   locked: boolean;
   /**
-   * The Org node (`ChannelRow.key`) a panel beside the Org page was locked under: it shows only
-   * there (2026-11-16, the user: "I locked it under this VP, it should only show under this VP").
+   * The Org node (`ChannelRow.key`) a panel beside the Org page was locked under: the panel is
+   * scoped to that node and shows only there (decided 2026-11-16).
    * Home's columns never carry one; an Org pin saved before has none (org-side-columns adoptLegacyPins).
    */
   node?: string;

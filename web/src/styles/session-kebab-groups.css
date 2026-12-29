@@ -31,8 +31,8 @@
 .task-kebab-group-sep { height: 1px; background: var(--border); margin: 4px 8px; }
 /* A disabled row's reason, after its label (Board "Not written yet"). */
 .task-kebab-row-why { margin-left: auto; font-size: var(--font-size-xs); color: var(--fg-muted); }
-/* First-level pin choices (PinShortcutChoices.tsx, 2026-11-11, the user: "make them smoothly
-   not super super lot of line"): ONE row, the label, the shortcut chips, then More. The chips
+/* First-level pin choices (PinShortcutChoices.tsx, 2026-11-11), kept compact instead of spread
+   over many lines: ONE row, the label, the shortcut chips, then More. The chips
    never wrap, whatever the custom tiers: they scroll sideways between the label and More, so
    the menu's height never depends on how many shortcuts there are. Its own class names, so
    the phone stylesheet's wrapping rules for the legacy .task-kebab-tier row never reach it.

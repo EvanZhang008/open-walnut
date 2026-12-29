@@ -2,16 +2,15 @@
  * The two things Walnut offers on one piece of content anywhere in the app (an email in Mail or
  * in an Inbox letter, a message in a plugin's App): Talk to CEO and New task. One definition,
  * used by Walnut's own surfaces and handed to plugins as `walnut.content`
- * (plugins/host-api.ts), so no surface makes a task out of content on its own (2026-11-02, the
- * user: a mail reminder became a task titled with the subject and the raw mail pasted in, in the
- * Inbox; "talk to ceo, and create a new task ... I can put init prompt").
+ * (plugins/host-api.ts), so no surface makes a task out of content on its own. Until 2026-11-02
+ * a mail reminder in the Inbox became a task titled with the subject, with the raw mail pasted
+ * in and no chance to write a prompt first.
  *
  *   - Talk to CEO: a box opens where it was clicked (CeoComposer); the person writes what they
  *     want to tell the CEO, the item rides along as attached context, and nothing is sent until
- *     they press Send (2026-11-03, the user: "I definitely have something to say ... at least
- *     give me an input box"). The box's To row picks who reads it: the CEO (the default), a router
- *     or any VP (2026-11-16, the user: "talk to router, talk to COE ... or talk to any VP by
- *     selection"). Send posts both, with any pictures the person added
+ *     they press Send, because the item alone does not say what they want done with it.
+ *     The box's To row picks who reads it: the CEO (the default), a router
+ *     or any VP (since 2026-11-16). Send posts both, with any pictures the person added
  *     (`POST /api/v1/content/ceo { item, note, images?, to? }`); the
  *     server puts their words, then the framed item, into that node's chat as their message;
  *     a toast says so and opens that chat.

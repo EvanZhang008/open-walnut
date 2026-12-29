@@ -21,7 +21,7 @@ export type ThreadMapShape = 'panel' | 'rail';
  *  (at 640 the text column keeps about 410px), so the map becomes the rail. */
 export const MAP_PANEL_MIN_BOX = 640;
 export const MAP_PANEL_MIN_W = 176;
-/** 2026-11-03, the user: "can be wider so show more please" (260 cut most titles). */
+/** Raised from 260 on 2026-11-03: 260 cut most titles. */
 export const MAP_PANEL_MAX_W = 320;
 /** The text column the panel always leaves beside it, once the box is wide enough. */
 export const MAP_PANEL_TEXT_KEEP = 600;

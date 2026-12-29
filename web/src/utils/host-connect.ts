@@ -207,8 +207,8 @@ export interface TransferProgress {
 
 /**
  * The progress of the daemon file going onto the host: on the active step while a first
- * connect sends it (2026-11-12, the user: "this uploading to old dev please have some kind
- * of progress bar"). Null when the server sends none (an older one, or any other step).
+ * connect sends it, so a long upload shows how far it has got. Null when the server sends
+ * none (an older one, or any other step).
  */
 export function transferProgress(status: Pick<HostStatus, 'steps'> | undefined): TransferProgress | null {
   const p = status?.steps?.find((s) => s.status === 'active' && s.progress)?.progress;
@@ -237,8 +237,7 @@ export interface ConnectProgress {
 
 /**
  * The connect's bar, the same on every surface that draws one: the daemon file's bytes while it
- * goes onto the host, else the steps done of all (2026-11-12, the user: "this uploading to old
- * dev please have some kind of progress bar").
+ * goes onto the host, else the steps done of all.
  */
 export function connectProgress(status: HostStatus | undefined, fallbackPhase?: string): ConnectProgress {
   const transfer = transferProgress(status);

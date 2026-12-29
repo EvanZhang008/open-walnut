@@ -1,9 +1,9 @@
 /**
  * Interaction timer: how long a click took to show up on screen.
  *
- * The gap this fills: on 2026-09-02 the user reported "I open the Files tab and
- * click outside to get out, and it takes like 3 seconds" and asked for the log.
- * There was none. The main-thread tracer sees the block but not what the user
+ * The gap this fills: on 2026-09-02, closing the Files tab by clicking outside
+ * it took about 3 seconds, and no log existed to explain the delay.
+ * The main-thread tracer sees the block but not what the user
  * asked for, the input-latency monitor only covers keystrokes, and a discrete
  * click (open a panel, close fullscreen) left no trace at all — so every report
  * of "this one action is slow" started from zero.

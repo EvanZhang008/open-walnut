@@ -1,8 +1,8 @@
 /**
  * Message hints a surface asks for on a session's NEXT send, whoever's composer sends it (the
  * browser side panel's "Let Walnut act in this tab" turned on mid-conversation: the tab rides the
- * person's next message as the `object-context` hint, never as words in it; 2026-11-04, the user:
- * the instruction to Walnut is "some automatic thing", not his). useSessionSend takes them.
+ * person's next message as the `object-context` hint, never as words in it, because the app adds
+ * the instruction to Walnut and the person did not write it). useSessionSend takes them.
  */
 export type RequestedHints = Record<string, { arg?: string }>;
 

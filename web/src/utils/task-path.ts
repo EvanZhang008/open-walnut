@@ -1,9 +1,8 @@
 /**
  * The one way to name a task as a URL: `/tasks/<id>`.
  *
- * There is no task page behind it any more (2026-11-02, the user: "why I click task
- * it open this page ... it should always, anywhere, go to home page ... don't have
- * this stupid page, for ever"). The route is a redirect shim (App.tsx `TaskRedirect`)
+ * There is no task page behind it any more (removed 2026-11-02): opening a task,
+ * from anywhere, goes to Home. The route is a redirect shim (App.tsx `TaskRedirect`)
  * that opens the task on Home: selected and scrolled to in the task panel, its
  * session open, as a click on its row does. The URL stays so an old link, a
  * notification, the phone or an outside deep link still lands on the task.

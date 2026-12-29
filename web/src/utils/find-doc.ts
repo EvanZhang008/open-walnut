@@ -2,11 +2,10 @@
  * find-doc — the page find (components/common/PageFind.tsx) over a DOCUMENT: a
  * note's editor, rendered or raw, wherever it is hosted.
  *
- * 2026-11-04, the user in the Mac app: "the search should search in the notes
- * not the whole page here it doesn't even find it". The find walked the whole
- * page and skipped every contenteditable, so a note's own words were never
- * found, and a Notes search hit opened with the bar counting the sidebar's
- * copies of the word ("?/5") while the note showed nothing.
+ * The find searches the note, not the whole page around it. Until 2026-11-04 it
+ * walked the whole page and skipped every contenteditable, so a note's own
+ * words were never found, and a Notes search hit opened with the bar counting
+ * the sidebar's copies of the word ("?/5") while the note showed nothing.
  *
  * A surface marks its document with `data-find-doc` (FIND_DOC_ATTR); the value
  * "primary" makes it the page's document, searched even when the reader last

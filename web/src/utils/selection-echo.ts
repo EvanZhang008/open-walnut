@@ -3,9 +3,9 @@
  * Two surfaces echo, the page (PageFind, `walnut-page-selmatch`, any page,
  * plugin pages included) and the doc and diff views (useSelectionMatches,
  * `walnut-selmatch`), and both paint ONLY through `paintEcho` here, which owns the
- * one rule for when the echo may show (2026-11-01, the user, twice: "after I
- * deselect, the highlight stays", then on a plugin's problem page "it never
- * removes the highlight"). Each surface had its own painter and its own idea of
+ * one rule for when the echo may show. As seen on 2026-11-01, the highlight
+ * stayed after a deselect, and on a plugin's problem page it was never
+ * removed. Each surface had its own painter and its own idea of
  * "deselected", so fixing one left the other tinting around a selection the user
  * no longer saw. tests/web/selection-match-ratchet.test.ts fails on a painter
  * that does not come through here.

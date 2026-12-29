@@ -1,8 +1,8 @@
 /**
- * Where a comment's box opens: in place, right under the words it is about
- * (2026-11-02, the user, on a doc preview whose comment box sat in a column on
- * the right: "comment, need in place not in side bar, waste space", then "this is
- * the doc, but anywhere is same"). Every surface that opens a comment box on a
+ * Where a comment's box opens: in place, right under the words it is about.
+ * Until 2026-11-02 a doc preview put its comment box in a column on the right,
+ * which took width from the page for little use. The rule is not specific to
+ * docs: every surface that opens a comment box on a
  * selection places it here, or anchors a menu placement on the selection, which
  * ends up in the same spot; tests/web/comment-in-place-guard.test.ts lists them.
  *

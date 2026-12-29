@@ -6,7 +6,7 @@
  *   clickSettled  the click's own time to the end of the work it started: the frame after the
  *                 last long frame, once QUIET_MS pass with none
  *
- * Why (2026-12-10, the user: "every click almost need like 1s ... all switch need to be <0.3"):
+ * Why (2026-12-10): clicks were slow, up to about 1 s, where a switch should take under 0.3 s, and
  * only a handful of clicks had a measure (the `[perf] interaction` names, interaction-timer.ts),
  * so the log could not say which clicks were slow. This measures all of them, in one capture
  * listener, and names each by what was clicked (describeClickTarget: the control's tag, role and

@@ -1,9 +1,7 @@
 /**
  * Conversation Mode folds a question's turns in the main timeline down to their
- * label line (2026-10-15, the user: "it should auto collapse in the main chat
- * if it is about a question"). Since 2026-10-23 a question folds even while it
- * is being answered, is the composer's target or has its card open (the user:
- * "the response thread should be automatically collapsed"): the card is where
+ * label line (since 2026-10-15). Since 2026-10-23 a question folds even while it
+ * is being answered, is the composer's target or has its card open: the card is where
  * its turns are read. What stays open is the question that HOLDS the passage of
  * one of those (a follow-up's passage is in its parent's answer, and its card
  * and its live marks sit on that passage). A question folds with its follow-ups,

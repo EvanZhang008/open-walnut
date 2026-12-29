@@ -1,6 +1,6 @@
 /**
- * A click on a thread opens it in the place he clicked, never in the task that owns it (experiment
- * threads_ref_cards; 2026-12-22, the user: "if I want to go to child I will do it myself"). One
+ * A click on a thread opens it in the place that was clicked, never in the task that owns it
+ * (experiment threads_ref_cards, 2026-12-22): going to the owning task is a separate, explicit move. One
  * opener per window (org/ThreadPeek.tsx) takes every click no closer surface took: a chat row opens
  * it under its message (sessions/ChatThreadRefs.tsx), a Threads list goes to a card it has
  * (org/thread-link-in-list.ts). None set (the switch off): the caller opens it as before.

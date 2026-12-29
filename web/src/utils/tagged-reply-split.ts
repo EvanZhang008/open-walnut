@@ -17,8 +17,8 @@
  * question) was filed under the LAST question sent: question 1 read New with no
  * answer, the main conversation lost its own reply (2026-10-29 real-CLI run).
  * Without any tag it was worse: the turn went on with its own work after taking
- * the question, and its whole reply read as the question's answer (2026-11-03,
- * the user: "this is not answer question of this thread").
+ * the question, and its whole reply read as the question's answer (seen
+ * 2026-11-03).
  *
  * This lays the rows out the way the turns were meant: the turn's own rows
  * first, then each question with the part of the reply under its tag, and

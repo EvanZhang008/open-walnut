@@ -1,7 +1,7 @@
 /**
- * Locate a doc comment's words in the OTHER view of the doc (2026-11-01, the
- * user's lead: "Every comment must show in both views, anchored to the same
- * words"). A comment picked in the rendered view quotes `bold text`; the source
+ * Locate a doc comment's words in the OTHER view of the doc, so that each comment
+ * is shown in the rendered view and in the source, on the same passage
+ * (2026-11-01). A comment picked in the rendered view quotes `bold text`; the source
  * holds `**bold** text`. A comment picked in the source quotes
  * `see [the guide](./guide.md) for`; the rendered view reads `see the guide for`.
  * No exact or whitespace-loose match finds either, so after `locateQuote` fails

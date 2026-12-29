@@ -1,6 +1,6 @@
 /**
- * Where the chat's composer writes in Conversation Mode (2026-10-27, the user:
- * "not quote automatically ... unless user explicit"). Opening, expanding or
+ * Where the chat's composer writes in Conversation Mode (since 2026-10-27).
+ * A question is quoted only by an explicit action. Opening, expanding or
  * selecting a question's card never moves it: the composer stays on the main
  * conversation until the reader quotes a question into it (the card's "Quote in
  * chat", the mark's right-click row, a review card) and lets go with the chip's

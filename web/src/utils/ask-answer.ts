@@ -1,8 +1,7 @@
 /**
  * The strict Ask here protocol: a question's answer is exactly the text inside
- * its `<walnut-ask-answer>` tag (2026-11-03, the user: "we must make it strict
- * ... the thread-id and thread name in a html tag format ... otherwise we keep
- * getting this no answered").
+ * its `<walnut-ask-answer>` tag, which carries the thread id and name. Without
+ * a strict format, questions kept showing as not answered (2026-11-03).
  *
  * A question's send carries the `question` message hint, whose text names it
  * `<walnut-ask thread="6.1" name="NAME">` and asks the model to put its answer

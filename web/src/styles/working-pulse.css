@@ -1,4 +1,4 @@
-/* A Working task's status glyph breathes (2026-11-21, the user: a working task should blink), and
+/* A Working task's status glyph breathes, and
    only that glyph: the row's phase circle while its session runs a turn, the Ask Walnut list's dot,
    an Org avatar's corner dot, the session taskbar's dot, a task pill's dot and a thread's task chip.
    Opacity only, so it composites; still under reduced motion. Guard:

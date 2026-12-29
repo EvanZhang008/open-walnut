@@ -1,6 +1,6 @@
 /**
- * Where an Ask on a passage lands (2026-11-03, the user: "in ask here people can
- * select inline mode or tree mode for this one"): `inline` is a card beside the
+ * Where an Ask on a passage lands, which the reader can choose for each Ask:
+ * `inline` is a card beside the
  * passage in Conversation Mode, `tree` a new page one level below the page the
  * passage is on, in Tree Mode. An Ask asks in the view the reader is in unless
  * the pill's choice names the other.

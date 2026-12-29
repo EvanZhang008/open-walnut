@@ -3,8 +3,8 @@
    (at least 12px), so it never covers the chat's scrollbar inside the sheet. They live in the
    page body, not in the sheet, and are placed from the sheet's measured box (inline left, top
    and height): a fixed-position element inside the sheet made the Mac app's WebKit drop the
-   sheet's rounded clip, and its corners showed square (2026-11-30, the user: "why the corner is
-   square"; tests/e2e/browser/sheet-width-edges.spec.ts, "nothing inside a full-screen sheet is fixed"). Above the backdrop (9000) and the
+   sheet's rounded clip, and its corners showed square (2026-11-30;
+   tests/e2e/browser/sheet-width-edges.spec.ts, "nothing inside a full-screen sheet is fixed"). Above the backdrop (9000) and the
    session sheet (9001), under a sheet opened over it (9290), dialogs and menus. The pointer turns
    into a sideways arrow on it, and a thin line along the sheet's edge shows it while pointed at,
    focused or dragged. */
@@ -40,13 +40,13 @@ html body .open-walnut-fullscreen.session-panel[data-sheet-width] {
   --fullscreen-side: var(--sheet-drag-side);
 }
 /* An App open beside the chat (Drawing: data-sheet-wide) takes the whole page area by default,
-   less the backdrop's gutter, which still leaves full screen on a click (the user: "the drawing
-   default 100% or 99% so drawing really need a lot of sc pae"); a drag gives it a width of its own. */
+   less the backdrop's gutter, which still leaves full screen on a click, because drawing needs
+   a lot of room; a drag gives it a width of its own. */
 html body .open-walnut-fullscreen.session-panel[data-sheet-wide]:not([data-sheet-width]) {
   --fullscreen-side: var(--fullscreen-gutter);
 }
-/* The chat's margin at a dragged width is the one it had at the default width (the user:
-   "this margin stays the same"), read when the drag began (--sheet-chat-margin); a history
+/* The chat's margin at a dragged width is the one it had at the default width,
+   read when the drag began (--sheet-chat-margin); a history
    that names more room on its left (--history-left) keeps it. At the default width nothing
    here applies, so the sheet is exactly as before. Only while the chat alone fills the sheet
    (data-sheet-margin): a split and Tree Mode's panes keep their own margins. */

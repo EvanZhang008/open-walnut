@@ -9,12 +9,11 @@
  * (Cmd+[ or a segment click), so moving back right (Cmd+]) needs no search.
  * Split, the pages left of it are the levels right above it on the path (its
  * parent, `Main` for a question on the main conversation): up to three pages,
- * the last levels of the path (2026-11-04, the user: three vertical panels; on
- * 11-16 again, "please have 3 veirficle pannel, each pannel cna have 2 current
- * and previous": the previous and the current are the two questions INSIDE a
- * column, tree-sibling.ts, not two pages). The pages are equal by default, each
- * divider between them drags (2026-11-11: "parent and child are equal ... also
- * can adjustable"); single, the page alone.
+ * the last levels of the path, in three vertical panels (2026-11-04, confirmed
+ * 2026-11-16). Each panel can hold two questions, the previous and the current:
+ * those are the two questions INSIDE a column, tree-sibling.ts, not two pages.
+ * The pages are equal by default, parent and child alike, and each divider
+ * between them drags (2026-11-11); single, the page alone.
  *
  *   Main conversation  >  6 title  >  [L] 6.1 title  >  [R] 6.1.2 title
  *
@@ -130,8 +129,8 @@ export function paneColumns(panes: number, bounds: readonly number[] = defaultBo
  * default (three). This build writes `panes` equal to `pages`: an older build
  * clamps it to its own most. A record from before `panes` existed reads as the
  * default too: its `split: false` was the old default, not the reader's choice
- * (2026-11-04, the user: a single page "is something the user turns on
- * explicitly, never a side effect").
+ * (since 2026-11-04 a single page comes only from the reader's explicit choice,
+ * never as a side effect of something else).
  */
 export interface TreeSplitRecord {
   split: boolean;
@@ -319,9 +318,9 @@ export function levelPickMoves(trail: readonly string[], j: number, key: string)
  * Navigations that end a level on purpose: they go where they say, and the split
  * follows. Everything else that lands on a level of the trail (a row of the
  * question map or the drawer, a path bar chip, a crumb, an Asked-from card, a
- * list pick) is a move along the trail and keeps the pages on screen (2026-11-04,
- * the user: "after click here it go to single panel mode, what? tree mode is
- * already multi panel"). tests/web/tree-nav-keeps-panes.test.ts reads every via
+ * list pick) is a move along the trail and keeps the pages on screen (until
+ * 2026-11-04 such a click dropped Tree Mode to a single panel, though the mode is
+ * multi-panel). tests/web/tree-nav-keeps-panes.test.ts reads every via
  * the code navigates with and fails on one this list and that test do not place.
  */
 export const CUTTING_VIAS: ReadonlySet<string> = new Set([
@@ -390,10 +389,9 @@ export function closePaneMove(side: 'L' | 'R', shownIndex: number, panes: number
 
 /**
  * The x on page `key` (one of `paneKeys`, left to right): what closes, never
- * more than that page (2026-11-16, the user: "only close the one I cloed, not
- * all"). The right page with a sibling box above it (`above`, its question)
- * closes alone: the sibling takes the column at full height and becomes the
- * page there, every other column stays, and the box above it stays shut (the
+ * more than that page. The right page with a sibling box above it (`above`, its
+ * question) closes alone: the sibling takes the column at full height and becomes
+ * the page there, every other column stays, and the box above it stays shut (the
  * closed page would come back into it). Without a box the right page closes its
  * level. The leftmost page shows one page fewer (closePaneMove): the pages right
  * of it hang under it, so its sibling cannot take its place without closing them;

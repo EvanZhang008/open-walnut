@@ -102,7 +102,7 @@ html:root {
 }
 
 /* --- Legible glass: the one see-through material, for overlays named below ----
-   2026-11-17, the user: "calendar should be glass view please". Everything above
+   The calendar takes this material (2026-11-17). Everything above
    stays solid. This material is glass that still reads: a raised surface at 84%
    over a strong blur, so the page behind shows as colour and light, never as
    words, with a hairline highlight on its top edge and a soft lifted shadow. It
@@ -141,14 +141,14 @@ html .wn-glass {
   box-shadow: inset 0 1px 0 var(--glass-legible-highlight), var(--glass-legible-shadow);
 }
 
-/* --- Frosted glass: the quick bar and the notices (2026-11-20, the user: "can it be glass,
-   frosted glass like that?"). More see-through than the legible glass: the page shows through as
+/* --- Frosted glass: the quick bar and the notices (2026-11-20).
+   More see-through than the legible glass: the page shows through as
    colour and shapes, never as words, under a heavier blur. The same rules hold: portalled to
    <body> only, listed in GLASS_OVERLAYS, solid without blur support, with Reduce transparency
    and on a low-end device. One set of values for every surface that takes it (`wn-glass-frost`). */
 html:root {
-  /* Glass that reads as glass on Walnut's white pages (2026-11-20, the user, of a near-white
-     card: "not glass, I want glass"): a grey tint, as a macOS notification has, and a blur light
+  /* Glass that reads as glass on Walnut's white pages (2026-11-20: a near-white card did
+     not): a grey tint, as a macOS notification has, and a blur light
      enough that the page's lines and blocks show through soft while its words never read. A
      white tint under a heavy blur over a white page looked like a solid white card. */
   --glass-frost-bg: color-mix(in srgb, var(--bg-tertiary) 60%, transparent);

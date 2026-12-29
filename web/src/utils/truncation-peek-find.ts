@@ -91,8 +91,8 @@ export function findCutText(target: EventTarget | null): HTMLElement | null {
  * Where cut-off text widens on hover: only inside a narrow side list of tasks, marked
  * `data-peek-zone` (Home's task panel, which the session columns sit beside). Everywhere else it
  * stays as it is and shows its full text as a native tooltip (truncation-peek.ts), and a click
- * opens what holds it (2026-11-23, the user: "就是那种非常非常 narrow 的地方，然后可能我们放大可以，
- * 但所有东西都放大真的是不太舒服"; first on the Org page head: "这个 title 不要，就是放上去之后还要放大").
+ * opens what holds it. Only a very narrow place needs the widening; applied to everything, page
+ * titles included (the Org page head was the first case), it is uncomfortable to use.
  * A new zone is a new entry in tests/web/truncation-peek-zones.test.ts.
  */
 export const PEEK_ZONE_SELECTOR = '[data-peek-zone]';
@@ -122,9 +122,8 @@ export const PEEK_TASK_ROW_SELECTOR = '[data-peek-row][data-task-id], [data-peek
 
 /**
  * Whether cut-off text at `el` may widen on hover: a task's title row inside a zone, never its
- * header, and nothing else there (2026-11-24, the user: "please dont enlarge this automtaiclLY,
- * ANYTHING can easily show all by cusotmer shoudln't auto enarge it is so bad, the task titide in
- * sesion page in task pannel is fine, other debateable"): a project or folder head, an ask card
+ * header, and nothing else there. Text that can easily be shown in full another way must not
+ * widen by itself: a project or folder head, an ask card
  * (which opened downward, truncation-peek-row.ts growsDown) and any other cut text in the zone keep
  * their place and show a native tooltip, as they do outside it.
  */

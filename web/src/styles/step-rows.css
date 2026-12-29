@@ -5,7 +5,7 @@
    what it touched in muted grey, and a chevron that shows on hover. 26px tall, no
    box, no fill, no coloured bar. Opened, a row's detail sits under it in one grey
    block. A finished turn folds behind one line, "Worked for 2m 16s · …", with no
-   rule under it (the user, 2026-11-11: "no line needed"). */
+   rule under it. */
 
 :root .step-icon { width: 16px; height: 16px; flex: 0 0 16px; color: var(--fg-muted); }
 
@@ -187,9 +187,9 @@
 :root .session-history .tool-run-chevron--lead,
 :root .session-history .tool-run-chevron--lead > svg { width: 14px; height: 14px; }
 
-/* ── One line, or two: every row of the timeline (2026-11-11, the user: "if 1 line just 1
-   line, if 2 line just have the title in one and detail or summary in next", "same for all
-   the tools box"). Line one: icon, name or who, title, chevron, cut with an ellipsis. Line
+/* ── One line, or two: every row of the timeline, tool boxes included (2026-11-11). A row with
+   only a title takes one line; a row with a detail or summary puts that on a second line.
+   Line one: icon, name or who, title, chevron, cut with an ellipsis. Line
    two, when the row has one: its summary or answer alone, under the text after the icon,
    cut the same way. Nothing wraps in a column beside the title, open or closed; the whole
    words are in the opened detail. tests/e2e/browser/step-row-lines.spec.ts measures every

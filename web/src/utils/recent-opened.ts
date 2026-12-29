@@ -1,8 +1,8 @@
 /**
  * The tasks the person opened lately: what the Home panel's Recent tab lists, newest first.
  *
- * 2026-11-06, the user: "add all the recent opened not recently updated ... so user can find,
- * like this open this this this, and then they can find it". Recent used to rank every task by
+ * The order is by when a task was opened, not when it was updated, so a task just looked at is
+ * easy to find again. Until 2026-11-06 Recent ranked every task by
  * its last update, so tasks other agents touched buried the one just looked at. An open is the
  * person's own act: a click on a task row (its detail, its session), a session column opened, an
  * ask picked in the chat slot, an Org node selected. A load restoring what was on screen is not

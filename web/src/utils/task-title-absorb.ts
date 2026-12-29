@@ -4,8 +4,7 @@
  * became "Home task panel: Flat layout(Home task panel: Flat layout and status
  * sections)". This pass runs on the markdown SOURCE, before rendering, and drops
  * the written title when it names the same task, so the pill alone carries it
- * (2026-10-31, the user's lead: "the pill should absorb the written title so it
- * shows once").
+ * (since 2026-10-31).
  *
  * One rule for every renderer that makes task pills from text; each finds its
  * mentions its own way and hands them here, or mirrors this file:

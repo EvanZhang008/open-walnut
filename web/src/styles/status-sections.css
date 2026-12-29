@@ -1,18 +1,18 @@
 /* Status sections of the home task panel (StatusSections.tsx): Watching, Needs you,
    Working, Waiting, Not started (Flat), Completed. A heading is a thin divider row, "Waiting (13) ---- >",
-   grey, the open one tinted (2026-10-30, the user picked this look from ten: "so clean
-   so simple"). Every section has one, Needs you included, with the section's own mark
+   grey, the open one tinted (chosen 2026-10-30 from ten looks, for its plainness).
+   Every section has one, Needs you included, with the section's own mark
    before its name (2026-10-31: headless Needs you rows read as Watching's).
    Each row is two lines: a small line with the project, its tags and the time, then
-   the title alone (the user: the tags "on another line", never beside the title), and a
+   the title alone (the tags stay on the small line, never beside the title), and a
    Waiting row's sentence of what it waits on a third line under it. */
 .status-section { display: block; }
 .status-section-heading-icon { display: inline-flex; flex: none; margin-right: -2px; }
 .status-section-heading-icon svg { width: 12px; height: 12px; display: block; }
 .status-section-needs .status-section-heading-icon { color: var(--error); }
 /* The divider heading (NavigationHeading `divider`): a status section's, and a tier's
-   in By project (the user, 2026-10-31: the regular Focus too, "the same pattern with a
-   line"). Past home-navigation.css's .navigation-heading.todo-pinned-header and
+   in By project (since 2026-10-31 the regular Focus tier too, so all tiers share the
+   divider look). Past home-navigation.css's .navigation-heading.todo-pinned-header and
    .home-navigation-scroll .todo-pinned-sublabel. */
 .home-navigation-scroll .navigation-heading.navigation-heading-divider { margin: 0; }
 /* A tier's stays 26 px: the stuck headings below it are offset by that (home-navigation.css). */
@@ -58,7 +58,7 @@
 /* A floor, so a wake time beside it never squeezes the reason to nothing. */
 .status-card-reason { flex: 0 4 auto; min-width: min(8ch, 30%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
 /* Flat: the wait sentence is its own third line under the title, with the whole width
-   (2026-11-02, the user: on the top line it was cut, and it pushed the wake time off). */
+   (until 2026-11-02 it sat on the top line, where it was cut and pushed the wake time off). */
 .status-card-body > .status-card-reason.status-card-wait-line { min-width: 0; font-size: var(--font-size-sm); line-height: 15px; }
 .status-section-card:not(.status-card-two-line) > .status-card-reason { flex: 0 2 auto; max-width: 45%; font-size: var(--font-size-xs); margin-left: 6px; min-width: 0; }
 /* A project's fold in a narrow panel: the title keeps a floor, the wait sentence gives way first. */
@@ -118,8 +118,8 @@
 .home-navigation-scroll .todo-focus-drop-zone-empty:has(.project-status-folds) { display: block; padding-left: 0; }
 
 /* Needs you: one line under the title, what to do with it (its category word) and then what it
-   asks or has to read, cut to one line (2026-11-03, the user: "thridline cna show what need u",
-   "in one line"). A row with only something to read keeps a calm mark, never the red. */
+   asks or has to read, cut to one line. A row with only something to read keeps a calm mark,
+   never the red. */
 .status-card-reason.status-card-needs-line { display: flex; align-items: center; gap: 6px; text-overflow: clip; }
 .status-card-needs-line .needs-category { flex: none; font-weight: 600; }
 .status-card-needs-line .needs-line-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -133,7 +133,7 @@
 .status-card-needs-line .needs-close-btn { flex: none; margin-left: auto; }
 .status-section-card .pinned-phase-picker[data-row-mark="needs-read"] { color: var(--accent); }
 /* Waiting / snoozed: the row's wait or snooze mark, muted, and an unread dot that does not
-   read as an ask (2026-11-02, the user: "looks kike they are waiting for my input"). */
+   read as an ask: such a row must not seem to need an answer from the user. */
 .status-section-card .pinned-phase-picker[data-row-mark="waiting"],
 .status-section-card .pinned-phase-picker[data-row-mark="snoozed"],
 .status-section-card .pinned-phase-picker[data-row-mark="not-started"] { color: var(--fg-muted); }
