@@ -72,7 +72,7 @@ export interface KeptWrite {
   over?: string;
   /** Not safe to run again when a restart cut it mid-write: said as not sent. */
   once?: true;
-  /** His words are the draft of a key that starts with one of these: gone once they went, back when they did not. */
+  /** His words are the draft of one of these keys, or of a part of it (`<key>:...`): gone once they went, back when they did not. */
   drafts?: string[];
   /** What the server must say it takes (utils/server-sends.ts), asked before each try: another build may be back. */
   needs?: string;
@@ -103,20 +103,34 @@ export class KeptTooLate extends Error {}
 // ── The store: one key per write, so two windows never write over each other's ──
 
 function store(w: KeptWrite): boolean {
-  try { localStorage.setItem(KEPT_PREFIX + w.id, JSON.stringify(w)); return true; } catch { return false; }
+  try { localStorage.setItem(KEPT_PREFIX + w.id, JSON.stringify(w)); changed(); return true; } catch { return false; }
 }
-const forget = (id: string): void => { try { localStorage.removeItem(KEPT_PREFIX + id); } catch { /* storage off */ } };
+const forget = (id: string): void => { try { localStorage.removeItem(KEPT_PREFIX + id); changed(); } catch { /* storage off */ } };
+const watchers = new Set<() => void>();
+const changed = (): void => { for (const fn of [...watchers]) fn(); };
 function read(key: string): KeptWrite | null {
   try {
     const w = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<KeptWrite> | null;
     return w && typeof w.id === 'string' && typeof w.opId === 'string' && typeof w.at === 'string' && typeof w.method === 'string' && typeof w.path === 'string' ? w as KeptWrite : null;
   } catch { return null; }
 }
+function onDisk(): KeptWrite[] {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((k) => k.startsWith(KEPT_PREFIX));
+    return keys.flatMap((k) => { const w = read(k); return w ? [w] : []; });
+  } catch { return []; }
+}
+/** Whether something he did in this browser still waits for Walnut: the page's own offline line says it is saved (layout/ConnectionLine.tsx). */
+export const keptWaiting = (): boolean => onDisk().some((w) => !!w.waited && !w.refused);
+/** Told when what is kept changes, in this window or another. */
+export function onKeptChange(fn: () => void): () => void {
+  watchers.add(fn);
+  if (typeof window !== 'undefined') window.addEventListener?.('storage', fn);
+  return () => { watchers.delete(fn); if (typeof window !== 'undefined') window.removeEventListener?.('storage', fn); };
+}
 /** Every write this browser keeps, the oldest first; a refusal nobody needs any more goes. */
 export function keptWrites(now = Date.now()): KeptWrite[] {
-  let keys: string[] = [];
-  try { keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((k) => k.startsWith(KEPT_PREFIX)); } catch { return []; }
-  const all = keys.flatMap((k) => { const w = read(k); return w ? [w] : []; });
+  const all = onDisk();
   const old = all.filter((w) => w.refused && now - Date.parse(w.refused.at) > REFUSED_MS);
   for (const w of old) forget(w.id);
   return all.filter((w) => !old.includes(w)).sort(byPress);

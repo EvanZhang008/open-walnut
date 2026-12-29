@@ -321,10 +321,12 @@ describe('a box send on a card waiting on his decision', () => {
       ['src/core/org/delivered-send-filing.ts', /answerFollowUp\(\{[\s\S]{0,200}input\.box \? \{ box: input\.box \}/],
       ['src/providers/daemon-connection.ts', /await this\.answerRelayedFollowUp\([^\n]*threadId, box\)/],
     ] as const) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(re)
-    // Every caller of answerFollowUp is one of these four (a new one fails until it passes the box on).
+    // Every caller of answerFollowUp is one of these (a new one fails until it passes the box on). held-send.ts names no box:
+    // it is asked only of a send without one, and only finds an answer on record.
+    expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/session-chat.ts'), 'utf8')).toMatch(/if \(!namedBox && [^\n]*lateSendAnswersAnother/)
     const callers: string[] = []
     const walk = (d: string) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (/\.ts$/.test(e.name) && /answerFollowUp\(\{/.test(fs.readFileSync(path.join(ROOT, p), 'utf8'))) callers.push(p) } }
     walk('src')
-    expect(callers.sort()).toEqual(['src/core/org/delivered-send-filing.ts', 'src/providers/daemon-connection.ts', 'src/web/routes/session-chat.ts', 'src/web/routes/session-send-v1.ts'])
+    expect(callers.sort()).toEqual(['src/core/org/delivered-send-filing.ts', 'src/core/org/held-send.ts', 'src/providers/daemon-connection.ts', 'src/web/routes/session-chat.ts', 'src/web/routes/session-send-v1.ts'])
   })
 })

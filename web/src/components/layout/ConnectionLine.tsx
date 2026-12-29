@@ -6,7 +6,10 @@
  * same outage stays quiet, the next one shows again. D13: the Walnut Demo server was stopped and the page
  * went on as if nothing had happened; after `walnut demo` brought it back, Files still said
  * "Load failed".
+ * While something he pressed or wrote waits for the server (api/kept-writes.ts), it says that too: a
+ * card shows a pick or a reply as done at his press, and this one line says it is not there yet.
  */
+import { useKeptWaiting } from '@/hooks/useKeptWaiting';
 import { useResyncState, runPhoneResync } from '@/hooks/usePhoneResync';
 import { isDemoOrigin } from '@/utils/demo-generation';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -14,17 +17,18 @@ import { useNoticeDismiss } from '@/utils/notice-dismiss';
 import '@/styles/away-line.css';
 
 export const OFFLINE_LINE = 'Walnut is not answering. This page reconnects on its own when it is back.';
+export const OFFLINE_KEPT_LINE = 'Walnut is not answering. What you did is saved here and goes through when it is back.';
 export const DEMO_OFFLINE_LINE = 'Walnut Demo is not running. To start it again, run walnut demo in a terminal; this page reconnects on its own.';
 
 /** Which sentence the line shows (pure, unit tested). A host server answering alone is AwayLine's to say. */
-export function connectionLineText(state: { offline: boolean; macAway: boolean }, demo: boolean): string | null {
+export function connectionLineText(state: { offline: boolean; macAway: boolean }, demo: boolean, kept = false): string | null {
   if (state.macAway || !state.offline) return null;
-  return demo ? DEMO_OFFLINE_LINE : OFFLINE_LINE;
+  return demo ? DEMO_OFFLINE_LINE : kept ? OFFLINE_KEPT_LINE : OFFLINE_LINE;
 }
 
 export function ConnectionLine() {
   const state = useResyncState();
-  const text = connectionLineText(state, isDemoOrigin());
+  const text = connectionLineText(state, isDemoOrigin(), useKeptWaiting());
   // Null once the server answers: the close is forgotten, so the next outage shows the line again.
   const { hidden, dismiss } = useNoticeDismiss('connection-line', text);
   if (!text || hidden) return null;

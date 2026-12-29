@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_FIELDS } from '../../web/src/utils/layout-record';
-import { connectionLineText, DEMO_OFFLINE_LINE, OFFLINE_LINE } from '../../web/src/components/layout/ConnectionLine';
+import { connectionLineText, DEMO_OFFLINE_LINE, OFFLINE_KEPT_LINE, OFFLINE_LINE } from '../../web/src/components/layout/ConnectionLine';
 
 const WEB = join(__dirname, '../../web/src');
 const read = (rel: string) => readFileSync(join(WEB, rel), 'utf8');
@@ -91,6 +91,11 @@ describe('the desktop line when Walnut is not answering', () => {
     expect(connectionLineText({ offline: true, macAway: false }, false)).toBe(OFFLINE_LINE);
     expect(connectionLineText({ offline: true, macAway: false }, true)).toBe(DEMO_OFFLINE_LINE);
     expect(DEMO_OFFLINE_LINE).toMatch(/walnut demo/);
+  });
+
+  it('says that what he did meanwhile is saved, while it waits', () => {
+    expect(connectionLineText({ offline: true, macAway: false }, false, true)).toBe(OFFLINE_KEPT_LINE);
+    expect(connectionLineText({ offline: false, macAway: false }, false, true)).toBeNull();
   });
 
   it('is mounted on every desktop page, with the connection watched on every layout', () => {

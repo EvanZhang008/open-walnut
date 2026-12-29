@@ -23,8 +23,8 @@ import { withRecentHumanInput, recordTaskOpened } from '@/utils/recent-opened';
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
-import { ApiError, apiDelete, apiPost, apiPut } from '@/api/client';
-import { buildImageRefsPayload } from '@/api/image-upload';
+import { ApiError, apiDelete, apiPut } from '@/api/client';
+import { keepWrite } from '@/api/kept-writes';
 import type { ImageAttachment } from '@/api/chat';
 import { ICON_REFRESH } from '@/components/common/Icons';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
@@ -46,7 +46,7 @@ import {
   type BoardFileSource, type BoardSeen, type FrameTask, type StoreTaskLike,
 } from './board-model';
 import { boardBarTitle, boardOwnerId, projectTaskIds, taskLineage } from './board-items-model';
-import { BoardReplyDock, type BoardDockAnchor, type BoardReplyTarget } from './BoardReplyDock';
+import { BoardReplyDock, boardReplyDraftKey, type BoardDockAnchor, type BoardReplyTarget } from './BoardReplyDock';
 import { boardView, keepBoardView } from './board-view-memory';
 import { BoardKanban } from './kanban/BoardKanban';
 import type { KanbanRenderSession } from './kanban/KanbanCardDetail';
@@ -315,11 +315,11 @@ export function TaskBoardPane({ taskId, barRightSlot, onSendToSession, renderSes
     log.info('board', 'thread message sending', { taskId: boardTask, thread, key, chars: text.length, images: images?.length ?? 0 });
     toFrame({ t: 'wn-board:sending', thread, key, text, rendered: renderMarkdownWithRefs(text, undefined, undefined, { inlineImages: false, boardText: true }), pictures: images?.length ?? 0 });
     try {
-      // Pictures go up over HTTP first; the message carries their names (api/image-upload.ts).
-      const pictures = await buildImageRefsPayload(images);
-      const res = await apiPost<{ message: BoardMessage; delivery?: { state: string; reason?: string; sessionId?: string } }>(
-        `${boardPath(boardTask)}/threads/${encodeURIComponent(thread)}`, { text, ...pictures },
-      );
+      // Kept while Walnut is away (api/kept-writes.ts); his pictures go up with the try that sends it. The frame draws it as on its way.
+      const path = `${boardPath(boardTask)}/threads/${encodeURIComponent(thread)}`;
+      const res = await keepWrite<{ message: BoardMessage; delivery?: { state: string; reason?: string; sessionId?: string } }>({
+        method: 'POST', path, body: { text }, once: true, order: path, drafts: [boardReplyDraftKey(boardTask, thread)], ...(images?.length ? { pictures: images } : {}),
+      });
       log.info('board', 'thread message stored', {
         taskId: boardTask, thread, key, messageId: res.message.id,
         delivery: res.delivery?.state ?? '', deliveryReason: res.delivery?.reason ?? '', deliverySessionId: res.delivery?.sessionId ?? '',

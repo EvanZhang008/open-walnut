@@ -75,6 +75,8 @@
     var timer = setTimeout(function () { finish({ ok: false, error: 'Walnut did not answer. Try again.' }); }, ACK_TIMEOUT_MS);
     function finish(ack) {
       if (done) return;
+      // Kept in the browser while Walnut is away: the caller says so, and its end still comes.
+      if (ack.kept) { clearTimeout(timer); cb(ack); return; }
       done = true;
       clearTimeout(timer);
       delete acks[reqId];

@@ -34,7 +34,7 @@ function hideWords(w: KeptWrite): void {
   const said = wordsOf(w);
   if (hidden.has(w.id) || !said || !w.drafts) return;
   // The draft is his words alone; the message may hold the option he pressed, or his files, in front of them.
-  const keys = w.drafts.flatMap((prefix) => draftKeysWith(prefix)).filter((key) => { const text = readDraft(key).trim(); return !!text && said.endsWith(text); });
+  const keys = w.drafts.flatMap((of) => draftKeysWith(of).filter((k) => k === of || k.startsWith(`${of}:`))).filter((key) => { const text = readDraft(key).trim(); return !!text && said.endsWith(text); });
   hidden.set(w.id, keys.map((key) => { const text = readDraft(key), files = w.pictures || w.body?.imageRefs ? takeFiles(key) : undefined; return { key, text, mark: markDraftSent(key, text), ...(files ? { files } : {}) }; }));
 }
 

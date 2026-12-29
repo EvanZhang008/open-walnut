@@ -359,6 +359,8 @@ export async function setBoardChoice(
       throw new BoardError('bad_option', 400, { choice: id, option, options: spec.options.map((o) => o.value) });
     }
     const now = new Date().toISOString();
+    // His own later one, kept in the same outage, must not read as older than this.
+    const made = opts.pressedAt ?? now;
     const nextOption = option ?? prev?.option ?? '';
     const nextText = text ?? prev?.text ?? '';
     if (opts.whileOpen && prev && (prev.option || prev.text) && (nextOption !== (prev.option ?? '') || nextText !== (prev.text ?? ''))) {
@@ -384,11 +386,11 @@ export async function setBoardChoice(
     const pickWriter = pickSame && !(human && option !== undefined) ? writerOf(prev!.by, prev!.by_name) : opts.writer;
     const choice: BoardChoice = pickSame
       ? { option: prev!.option, ...(prev!.label ? { label: prev!.label } : {}), at: prev!.at, ...agentStamp(pickWriter) }
-      : { option: nextOption, ...(picked ? { label: picked.label } : {}), at: now, ...stamp };
+      : { option: nextOption, ...(picked ? { label: picked.label } : {}), at: made, ...stamp };
     const wordsSame = !!prev?.text && nextText === prev.text && !!prev.text_at;
     if (nextText) {
       choice.text = nextText;
-      choice.text_at = wordsSame ? prev!.text_at : now;
+      choice.text_at = wordsSame ? prev!.text_at : made;
       const words = agentStamp(wordsSame && !(human && text !== undefined) ? writerOf(prev!.text_by, prev!.text_by_name) : opts.writer);
       if (words.by) choice.text_by = words.by;
       if (words.by_name) choice.text_by_name = words.by_name;

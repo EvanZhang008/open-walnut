@@ -21,7 +21,7 @@ vi.mock('@/utils/unsaved-work', () => ({ holdUnsavedWork: () => () => {} }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 const { ApiError } = await import('../../web/src/api/api-error')
-const { KEPT_PREFIX, KeptTooLate, endKeptPageForTest, forgetRefusals, keepRefusal, keepWrite, keptWrites, resumeKeptWrites, setKeptSender } = await import('../../web/src/api/kept-writes')
+const { KEPT_PREFIX, KeptTooLate, endKeptPageForTest, forgetRefusals, keepRefusal, keepWrite, keptWaiting, keptWrites, onKeptChange, resumeKeptWrites, setKeptSender } = await import('../../web/src/api/kept-writes')
 
 const down = () => { throw new TypeError('Failed to fetch') }
 const back = () => { for (const fn of net.connected) fn('connected') }
@@ -53,11 +53,16 @@ describe('a write kept till the server took it', () => {
     net.answer = down
     const waiting = vi.fn()
     let got: unknown
+    const heard = vi.fn()
+    const stop = onKeptChange(heard)
     void keepWrite(ack(), { onWaiting: waiting }).then((r) => { got = r })
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(got).toBeUndefined()
     expect(waiting).toHaveBeenCalledTimes(1)
     expect(keptWrites()).toHaveLength(1)
+    // The page's offline line says it is saved here (layout/ConnectionLine.tsx).
+    expect(keptWaiting()).toBe(true)
+    expect(heard).toHaveBeenCalled()
     net.answer = () => ({ ok: 1 })
     back()
     await settle()
@@ -65,6 +70,8 @@ describe('a write kept till the server took it', () => {
     expect(new Set(net.calls.map((c) => c.opId)).size).toBe(1)
     expect(net.calls.at(-1)!.body).toEqual({ close: 'acked', pressed_ago: 10 * 60_000 })
     expect(keptWrites()).toEqual([])
+    expect(keptWaiting()).toBe(false)
+    stop()
   })
 
   it('a restart that is over in a second says nothing', async () => {

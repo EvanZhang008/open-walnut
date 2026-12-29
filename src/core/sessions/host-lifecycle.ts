@@ -70,9 +70,10 @@ export async function bindSession(sid: string, binding?: unknown): Promise<unkno
 }
 
 /** Did the line already run in this host's CLI of `sid` (resend-already-ran.ts)? */
-export async function lineAlreadyRan(sid: string, lineUuid?: string, messageIds?: string[]): Promise<boolean> {
-  const { resendAlreadyRan } = await import('./resend-already-ran.js')
-  return resendAlreadyRan({ sessionId: sid, host: null, ...(typeof lineUuid === 'string' ? { lineUuid } : {}), messageIds: Array.isArray(messageIds) ? messageIds.map(String) : [] })
+export async function lineAlreadyRan(sid: string, lineUuid?: string, messageIds?: string[], orWaiting?: boolean): Promise<boolean> {
+  const { lineTakenByHost, resendAlreadyRan } = await import('./resend-already-ran.js')
+  const ask = { sessionId: sid, host: null, ...(typeof lineUuid === 'string' ? { lineUuid } : {}), messageIds: Array.isArray(messageIds) ? messageIds.map(String) : [] }
+  return orWaiting === true ? (await lineTakenByHost(ask)) === 'taken' : resendAlreadyRan(ask)
 }
 
 /** Cancel an unconfirmed start of `sid` on this host's daemon (cancel-pending-start.ts); `runtimeId` when the start named one. */

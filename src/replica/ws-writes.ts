@@ -29,6 +29,8 @@ import { ambientTestRun } from '../core/test-run.js'
 const TRIES = 3
 const TIMEOUT_MS = 5_000
 const RELINK_POLL_MS = 50
+/** Refusals after which nobody here knows whether the host took a send. */
+const UNSURE = new Set(['leader_unsure', 'journal_unwritable'])
 const OP_ID_RE = /^[A-Za-z0-9_-]{6,80}$/
 
 export interface LinkWriteDeps {
@@ -95,6 +97,8 @@ export interface WsWritesDeps extends LinkWriteDeps {
 
 /** The replica's `setRpcAnswer` (src/web/ws/handler.ts): the journaling rows of the RPC table. */
 export function wsWrites(deps: WsWritesDeps): (method: string, payload: unknown, opId: string | undefined) => Promise<unknown> | null {
+  /** The answers of the thread sends this replica took, by session and message id: a page whose answer was lost asks again. */
+  const taken = new Map<string, unknown>()
   return (method, payload, opId) => {
     if (rpcAway(method).away !== 'host-write') return null
     const p = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>
@@ -107,11 +111,24 @@ export function wsWrites(deps: WsWritesDeps): (method: string, payload: unknown,
         const text = typeof p.message === 'string' ? p.message : typeof p.text === 'string' ? p.text : ''
         const w = linkWrite(deps, opId)
         const threadId = followUpThreadOf(p.threadId)
-        // Words his page kept (core/org/held-press.ts): only the leader knows the card he answers, and whether an earlier try got there.
-        if (threadId && p.pressed_ago !== undefined) throw new Error('needs_leader: needs_mac')
+        const messageId = typeof p.messageId === 'string' ? p.messageId : undefined
+        const key = threadId && messageId ? `${sid}\n${messageId}` : ''
+        // Words his page kept (core/org/held-press.ts): taken here already, its answer lost; else only the leader knows the card he answers.
+        if (threadId && p.pressed_ago !== undefined) {
+          if (key && taken.has(key)) return taken.get(key)
+          throw new Error('needs_leader: needs_mac')
+        }
         // The person's own socket, no browser under automation (send-sent-by.ts): only then kept as his words.
         const person = socketIsPerson()
-        return rpcResult(await deps.port.send(w, sid, text, typeof p.messageId === 'string' ? p.messageId : undefined, { ...(threadId ? { threadId, ...threadBoxOf(p) } : {}), ...(person ? { person } : {}) }))
+        const sent = await deps.port.send(w, sid, text, messageId, { ...(threadId ? { threadId, ...threadBoxOf(p) } : {}), ...(person ? { person } : {}) })
+        // It may have gone in, or the leader is back this second: the page asks the leader again, which knows the same send.
+        if (key && !sent.answered && UNSURE.has(String((sent.body.error as { code?: unknown } | undefined)?.code))) throw new Error('needs_leader: needs_mac')
+        const answer = rpcResult(sent)
+        if (key) {
+          taken.set(key, answer)
+          if (taken.size > 200) taken.delete(taken.keys().next().value!)
+        }
+        return answer
       })()
     }
     return null

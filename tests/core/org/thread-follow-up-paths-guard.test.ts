@@ -351,17 +351,18 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // The daemon keeps his words and the thread on both records a person's message writes, and the
     // follower's entry hands it the thread; the leader files both kinds when it drains.
     const core = read('src/providers/offline-host-core.ts')
-    const human = core.slice(core.indexOf('async function deliverHuman('))
-    expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
-    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
+    const from = core.indexOf('async function deliverHuman(')
+    const human = core.slice(from, core.indexOf('\n  }\n', from))
+    expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
+    expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
     // The sender's facts, each named: a start's hand-off (handOff, handOffFrom) rides beside them and is never his words.
     expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person, threadRe: cmd\.threadRe, threadReAt: cmd\.threadReAt, threadReplies: cmd\.threadReplies, threadReply: cmd\.threadReply, threadAsk: cmd\.threadAsk, threadPick: cmd\.threadPick, handOff: cmd\.handOff, handOffFrom: cmd\.handOffFrom \}\)/)
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ person: true as const, words: body/)
     // After his words only the start's hand-off, which keeps no words of his (handOffFields: the send's own, bounded apart).
-    expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
-    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
     expect(core).toMatch(/function handOffFields\(h: PeerHandOff \| undefined\): \{ handOff\?: RecordHandOff; handOffText\?: string \} \{\n\s*if \(!h\) return \{\}\n\s*const \{ text, \.\.\.handOff \} = h\n\s*return \{ handOff, \.\.\.\(text \? \{ handOffText: text \} : \{\}\) \}\n\s*\}/)
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/case 'delivery': \{\s*await applyDelivery\(record, offset\)/)

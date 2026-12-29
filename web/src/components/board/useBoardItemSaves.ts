@@ -17,11 +17,13 @@
  */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { ApiError, apiPut } from '@/api/client';
-import { buildImageRefsPayload } from '@/api/image-upload';
+import { KEPT_WORDS, keepWrite } from '@/api/kept-writes';
 import type { ImageAttachment } from '@/api/chat';
+import { draftSaveMark, draftSentBack, shownDraft, writeDraft } from '@/utils/drafts';
 import { log } from '@/utils/log';
 import type { BoardCheck, BoardChoice, BoardMark, BoardProject, BoardReminder } from './board-model';
 import { changedCheckHash, checkFromRoute } from './board-items-model';
+import { boardChoiceDraftKey } from './BoardReplyDock';
 import { boardErrorMessage, boardPath, type TaskBoardData } from './useTaskBoard';
 
 /** The words the frame shows for a check whose point changed under the click (409 check_changed). */
@@ -171,12 +173,12 @@ export function useBoardItemSaves(
   }, [ownerRef, toFrame, mergeCheck, fail]);
 
   /** The user's answer to a choice: stored, and delivered to the board's session like a thread message. */
-  const putChoice = useCallback(async (choiceId: string, option: string, from: string) => {
+  const putChoice = useCallback(async (choiceId: string, option: string, from: string, onWaiting?: () => void) => {
     const boardTask = ownerRef.current;
     log.info('board', 'choice saving', { taskId: boardTask, choiceId, option, from });
-    const res = await apiPut<{ choice: BoardChoice | null; delivery?: Delivery }>(
-      `${boardPath(boardTask)}/choices/${encodeURIComponent(choiceId)}`, { option },
-    );
+    // Kept while Walnut is away, and sent when it is back (api/kept-writes.ts), as his pick on a thread card is.
+    const path = `${boardPath(boardTask)}/choices/${encodeURIComponent(choiceId)}`;
+    const res = await keepWrite<{ choice: BoardChoice | null; delivery?: Delivery }>({ method: 'PUT', path, body: { option }, judged: true, order: path }, { onWaiting });
     log.info('board', 'choice saved', {
       taskId: boardTask, choiceId, option: res.choice?.option ?? '', from,
       delivery: res.delivery?.state ?? '', deliveryReason: res.delivery?.reason ?? '', deliverySessionId: res.delivery?.sessionId ?? '',
@@ -189,7 +191,9 @@ export function useBoardItemSaves(
   /** The page's pick: the frame hears how it went. */
   const saveChoice = useCallback((reqId: string, choiceId: string, option: string) => {
     const boardTask = ownerRef.current;
-    putChoice(choiceId, option, 'page').then(({ res, current }) => {
+    putChoice(choiceId, option, 'page', () => {
+      if (ownerRef.current === boardTask) toFrame({ t: 'wn-board:ack', reqId, kept: true, words: KEPT_WORDS });
+    }).then(({ res, current }) => {
       if (current) toFrame({ t: 'wn-board:ack', reqId, ok: true, choice: res.choice ?? null, delivery: res.delivery ?? null });
     }).catch((err: unknown) => fail(boardTask, reqId, 'choice save', { choiceId }, err));
   }, [ownerRef, putChoice, toFrame, fail]);
@@ -207,14 +211,14 @@ export function useBoardItemSaves(
   }, [ownerRef, putChoice]);
 
   /** The user's own words on a choice: saved beside the pick, delivered with it in one message. */
-  const putChoiceWords = useCallback(async (choiceId: string, text: string, from: string, images?: ImageAttachment[]) => {
+  const putChoiceWords = useCallback(async (choiceId: string, text: string, from: string, images?: ImageAttachment[], onWaiting?: () => void) => {
     const boardTask = ownerRef.current;
     log.info('board', 'choice words saving', { taskId: boardTask, choiceId, chars: text.length, images: images?.length ?? 0, from });
-    // Pictures go up over HTTP first; the answer carries their names (api/image-upload.ts).
-    const pictures = await buildImageRefsPayload(images);
-    const res = await apiPut<{ choice: BoardChoice | null; delivery?: Delivery }>(
-      `${boardPath(boardTask)}/choices/${encodeURIComponent(choiceId)}`, { text, ...pictures },
-    );
+    // Kept as a pick is; his pictures go up with the try that sends it.
+    const path = `${boardPath(boardTask)}/choices/${encodeURIComponent(choiceId)}`;
+    const res = await keepWrite<{ choice: BoardChoice | null; delivery?: Delivery }>({
+      method: 'PUT', path, body: { text }, judged: true, order: path, drafts: [boardChoiceDraftKey(boardTask, choiceId)], ...(images?.length ? { pictures: images } : {}),
+    }, { onWaiting });
     log.info('board', 'choice words saved', {
       taskId: boardTask, choiceId, option: res.choice?.option ?? '', chars: res.choice?.text?.length ?? 0, from,
       delivery: res.delivery?.state ?? '', deliveryReason: res.delivery?.reason ?? '', deliverySessionId: res.delivery?.sessionId ?? '',
@@ -230,16 +234,24 @@ export function useBoardItemSaves(
    * The docked composer's Send on a choice. Resolves to null when saved, else the
    * reason (the composer keeps the text). The frame hears how far it went.
    */
-  const saveChoiceText = useCallback(async (choiceId: string, text: string, images?: ImageAttachment[]): Promise<string | null> => {
-    try {
-      await putChoiceWords(choiceId, text, 'page', images);
-      return null;
-    } catch (err) {
+  const saveChoiceText = useCallback((choiceId: string, text: string, images?: ImageAttachment[]): Promise<string | null> => new Promise((resolve) => {
+    const boardTask = ownerRef.current;
+    let waited = false;
+    const say = (words: string, failed: boolean) => { if (ownerRef.current === boardTask) toFrame({ t: 'wn-board:choice-words', id: choiceId, words, failed }); };
+    // Kept while Walnut is away: the box is done with it, and the choice says so.
+    putChoiceWords(choiceId, text, 'page', images, () => { waited = true; say(KEPT_WORDS, false); resolve(null); }).then(() => resolve(null), (err: unknown) => {
       const message = boardErrorMessage(err);
-      log.error('board', 'choice words save failed', { taskId: ownerRef.current, choiceId, error: message });
-      return message;
-    }
-  }, [ownerRef, putChoiceWords]);
+      log.error('board', 'choice words save failed', { taskId: boardTask, choiceId, error: message, waited });
+      if (waited) {
+        const key = boardChoiceDraftKey(boardTask, choiceId);
+        // In front of what the box holds since, never over it and never dropped.
+        const typed = shownDraft(key);
+        if (typed.trim()) draftSentBack(key, text, draftSaveMark(), undefined, typed); else writeDraft(key, text);
+        say(message, true);
+      }
+      resolve(message);
+    });
+  }), [ownerRef, putChoiceWords, toFrame]);
 
   /** An Overview card's words on a choice: saved, and whether the leader was told now. */
   const answerChoiceWords = useCallback(async (choiceId: string, text: string, images?: ImageAttachment[]): Promise<ChoiceSave> => {

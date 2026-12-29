@@ -184,7 +184,9 @@ export async function sendSessionMessage<T extends SendAck = SendAck>(
   const body = userUuid && !payload.userUuid ? { ...payload, userUuid } : payload;
   if (userUuid && typeof payload.threadId === 'string' && !payload.retryOf && !payload.switchEngine) {
     return keepWrite<T>({
-      method: 'words', path: payload.sessionId, body, thread: payload.threadId,
+      // `messageId`: a host that takes it while the leader is away writes the line under this uuid (daemon-standalone.ts
+      // fireLineUuid), so the leader, asked again after a lost answer, knows it for the same send.
+      method: 'words', path: payload.sessionId, body: { ...body, messageId: `qm-u-${userUuid}` }, thread: payload.threadId,
       how: typeof payload.threadPick === 'string' ? 'choice' : 'reply', ...(typeof payload.threadRe === 'string' ? { needs: THREAD_BOX_CAP } : {}), ...(opts?.pictures?.length ? { pictures: opts.pictures } : {}),
       drafts: [draftKey('thread-follow', payload.threadId), draftKey('ask-reply', payload.sessionId)],
     });

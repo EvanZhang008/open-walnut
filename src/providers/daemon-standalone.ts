@@ -2990,18 +2990,22 @@ const OFFLINE_JOURNAL_MAX = !KEEPS_SESSIONS && /^[1-9][0-9]{0,6}$/.test(daemonEn
  * lineUuidOf).
  */
 function fireLineUuid(messageId: string): string {
+  // A person's send named after its own uuid (web/src/api/session-send.ts): the line is that send, here and at the server.
+  const own = /^qm-u-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(messageId)
+  if (own) return own[1]
   return lineUuidOf(crypto.createHash('sha256').update('walnut-line:' + messageId).digest('hex'))
 }
 
 // A host delivery is a send outside the command drain: a Demo admits it (quiesce waits for it) and refuses it once fenced, also after it queued at the gate.
-function deliverFromOfflineHost(sid: string, text: string, messageId: string, o: { resend?: boolean } = {}): Promise<{ ok: true; noticeLeftOut?: true } | { ok: false; reason: string }> {
+function deliverFromOfflineHost(sid: string, text: string, messageId: string, o: { resend?: boolean; named?: boolean } = {}): Promise<{ ok: true; noticeLeftOut?: true } | { ok: false; reason: string }> {
   if (demoQuiesce.fenced) return Promise.resolve({ ok: false as const, reason: 'demo_stopping' })
   const work = () => sessionStartGate.run(sid, async () => {
     if (demoQuiesce.fenced) return { ok: false as const, reason: 'demo_stopping' }
     cancelTurnRetry(sid, 'superseded-by-send')
     // A resend (a trigger fire again) writes nothing when the line record says it went (send-dedupe-v1),
-    // and goes under the fire's own uuid, the one a host resume gives it too (trigger-resume-once).
-    const uuid = o.resend === true ? fireLineUuid(messageId) : undefined
+    // and goes under the fire's own uuid, the one a host resume gives it too (trigger-resume-once). A
+    // person's line (`named`) goes under the uuid its id gives as well, and is written as any other.
+    const uuid = o.resend === true || o.named === true ? fireLineUuid(messageId) : undefined
     const r = await core.handleSendCommand(sid, text, uuid, [{ message: text, messageId }], { fromHost: true, dedupe: o.resend === true })
     if ('ok' in r && r.ok) return r.noticeLeftOut ? { ok: true as const, noticeLeftOut: true as const } : { ok: true as const }
     return { ok: false as const, reason: 'reason' in r ? String(r.reason) : String((r as { error?: string }).error) }

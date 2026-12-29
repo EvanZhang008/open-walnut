@@ -289,6 +289,9 @@ export function registerSessionChatRpc(): void {
     const namedThread = followUpThreadOf(data.threadId)
     const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply) : undefined
     const namedPress = namedThread ? pressOfWire(data) : undefined
+    // One id for a thread send, made of its line's uuid, the same every time it is asked: a host that took it while this server
+    // was away files his words, and answers the question, under it too (org/delivered-send-filing.ts), so they stand once.
+    const ownId = namedThread && person && userUuid ? `qm-u-${userUuid}` : undefined
     // Kept by the page while this server was away (web/src/api/kept-writes.ts): the send it is may have
     // gone through (its answer was lost), and the question it answers may wait no more (core/org/held-send.ts).
     const late = namedThread && person && userUuid ? pressedAt(data.pressed_ago) : undefined
@@ -296,14 +299,18 @@ export function registerSessionChatRpc(): void {
       const same = await sameSendSettled({ sessionId: data.sessionId, host: record?.host, taskId: record?.taskId, userUuid, message: data.message as string, source: resendSource(person), autoResend: true })
       if (same.state === 'queued') return { messageId: same.messageId, ...(same.enqueuedAt ? { enqueuedAt: same.enqueuedAt } : {}) }
       if (same.state === 'ran') return { messageId: `ran-${userUuid}`, alreadyDelivered: true }
-      if (!namedBox && record?.taskId && await (await import('../../core/org/held-send.js')).lateSendAnswersAnother({
-        taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: userUuid!, at: late, press: namedPress,
+      const held = await import('../../core/org/held-send.js')
+      const atHost = record?.taskId ? await held.lateAnswerAtHost({ taskId: record.taskId, threadId: namedThread!, sessionId: data.sessionId, host: record.host, lineUuid: userUuid!, messageId: ownId! }) : 'no'
+      if (atHost === 'there') return { messageId: ownId, alreadyDelivered: true }
+      if (atHost === 'ask-again') throw new Error('needs_leader: needs_mac')
+      if (!namedBox && record?.taskId && await held.lateSendAnswersAnother({
+        taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress,
       })) throw new Error(QUESTION_CHANGED)
     }
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
         taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
-        ...(savedPaths.length ? { images: savedPaths } : {}), ...(userUuid ? { clientId: userUuid } : {}),
+        ...(savedPaths.length ? { images: savedPaths } : {}), ...(ownId ?? userUuid ? { clientId: ownId ?? userUuid } : {}),
         ...(data.confirmLetterAnswer === true ? { confirmOnly: true } : {}),
       })
       : null
@@ -430,6 +437,7 @@ export function registerSessionChatRpc(): void {
       // the box of its card it was typed in (threads_box_input: additive, an unknown one is ignored).
       ...(namedThread ? { threadId: namedThread } : {}),
       ...(namedBox ? { threadBox: namedBox } : {}), ...(namedPress ? { threadPress: namedPress } : {}),
+      ...(ownId ? { threadKey: ownId } : {}),
       // His late words are filed as said when he said them: what came since is still his to read.
       ...(late ? { threadAt: late } : {}),
       // A Retry that falls through to a fresh enqueue: its words were filed when first sent.
@@ -461,7 +469,7 @@ export function registerSessionChatRpc(): void {
       // Under the id his message was filed under (hint-send.ts rowId): the row is that message. A
       // Retry that falls through gets a fresh id (the client's retryOf may be its own temp id), so its
       // row is placed on his message by words (org/reply-queued.ts: only when exactly one can be it).
-      ...(outputMode.rowId ? { messageId: outputMode.rowId } : {}),
+      ...(ownId && !data.retryOf ? { messageId: ownId } : outputMode.rowId ? { messageId: outputMode.rowId } : {}),
     })
 
     clock.mark('enqueue')

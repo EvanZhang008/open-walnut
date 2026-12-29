@@ -38,7 +38,7 @@ describe('walnut-trigger', () => {
     // A live resend of a fire carries the same uuid.
     expect(standaloneSrc).toMatch(/function fireLineUuid\(messageId(: string)?\)/)
     expect(standaloneSrc).toContain("update('walnut-line:' + messageId)")
-    expect(standaloneSrc).toContain("o.resend === true ? fireLineUuid(messageId) : undefined")
+    expect(standaloneSrc).toContain("o.resend === true || o.named === true ? fireLineUuid(messageId) : undefined")
   })
 
   it('daemon: reload the armed set at boot and dispatch the four triggers.* commands', () => {

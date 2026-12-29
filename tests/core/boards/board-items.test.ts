@@ -401,6 +401,15 @@ describe('choices', () => {
     expect((await getBoard(T))!.choices?.when).toMatchObject({ option: 'now' })
   })
 
+  it('two of his answers kept through one outage land in the order he made them; one older than an answer given since is refused', async () => {
+    await setBoardHtml(T, PAGE, { by: 'human' })
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+    expect(await setBoardChoice(T, 'when', { option: 'now' }, { pressedAt: at(10) })).toMatchObject({ changed: true })
+    expect(await setBoardChoice(T, 'when', { text: 'After lunch' }, { pressedAt: at(9) })).toMatchObject({ choice: { option: 'now', text: 'After lunch' } })
+    expect(await setBoardChoice(T, 'when', { option: 'wait' }, { pressedAt: at(8) })).toMatchObject({ choice: { option: 'wait' } })
+    expect(await boardError(() => setBoardChoice(T, 'when', { option: 'now' }, { pressedAt: at(9) }))).toMatchObject({ code: 'choice_answered' })
+  })
+
   it('an option not on the element is 400 bad_option; a choice not on the page is 404', async () => {
     expect(await boardError(() => setBoardChoice(T, 'when', { option: 'later' })))
       .toMatchObject({ code: 'bad_option', statusCode: 400, details: { options: ['wait', 'now'] } })

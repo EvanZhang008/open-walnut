@@ -22,38 +22,55 @@
  */
 import { log } from '../../logging/index.js';
 
-export async function resendAlreadyRan(input: {
+interface LineAsk {
   sessionId: string;
   host?: string | null;
   /** The uuid the line went out under (the send's userUuid, or the row's settled line uuid). */
   lineUuid?: string;
   /** Queue ids the line carried, when known (a phone's qm- id). */
   messageIds?: string[];
-}): Promise<boolean> {
-  if (!input.lineUuid) return false;
+}
+
+export async function resendAlreadyRan(input: LineAsk): Promise<boolean> {
+  return (await askHost(input, false)) === 'taken';
+}
+
+/**
+ * Whether the session's host has this line, run or still waiting there (its CLI holds it, or its queue does).
+ * `unasked`: the host could not be asked, as in the first moments after this server started, before its link is up.
+ */
+export async function lineTakenByHost(input: LineAsk): Promise<'taken' | 'no' | 'unasked'> {
+  return askHost(input, true);
+}
+
+async function askHost(input: LineAsk, orWaiting: boolean): Promise<'taken' | 'no' | 'unasked'> {
+  if (!input.lineUuid) return 'no';
+  const ids = input.messageIds ?? [];
   try {
     // A session its host runs and judges: its host asks its own daemon (host-lifecycle.ts), never this server.
     const { sessionCommandTarget } = await import('./session-command-gate.js');
     if (sessionCommandTarget(input.sessionId).to === 'host') {
       const { onJudgingHost } = await import('./host-judged-controls.js');
-      const ran = await onJudgingHost(input.sessionId, 'lineAlreadyRan', [input.lineUuid, input.messageIds ?? []]) === true;
-      if (ran) log.session.info('resend of a line that already ran on its host: nothing enqueued', { sessionId: input.sessionId, uuid: input.lineUuid });
-      return ran;
+      // A host from before `orWaiting` does not read it: a line that waits there is "no", as it was.
+      const taken = await onJudgingHost(input.sessionId, 'lineAlreadyRan', orWaiting ? [input.lineUuid, ids, true] : [input.lineUuid, ids]) === true;
+      if (taken) log.session.info('resend of a line its host has already: nothing enqueued', { sessionId: input.sessionId, uuid: input.lineUuid });
+      return taken ? 'taken' : 'no';
     }
     const { getConnectedDaemonConnection, readDaemonLineFate } = await import('../../providers/daemon-connection.js');
     const conn = getConnectedDaemonConnection(input.host ?? '__local__');
-    const fate = await readDaemonLineFate(conn, input.sessionId, input.lineUuid, input.messageIds ?? []);
-    if (fate?.fate !== 'ran') return false;
-    log.session.info('resend of a line that already ran: nothing enqueued, no process started', {
-      sessionId: input.sessionId, uuid: input.lineUuid, state: fate.state, answer: fate.answer,
+    const fate = await readDaemonLineFate(conn, input.sessionId, input.lineUuid, ids);
+    if (!fate) return conn?.connected && !conn.hasCapability('line-fate-read-v1') ? 'no' : 'unasked';
+    if (fate.fate !== 'ran' && !(orWaiting && fate.fate === 'waiting')) return 'no';
+    log.session.info('resend of a line its host has already: nothing enqueued, no process started', {
+      sessionId: input.sessionId, uuid: input.lineUuid, fate: fate.fate, state: fate.state, answer: fate.answer,
     });
-    return true;
+    return 'taken';
   } catch (err) {
     // A host on a Walnut from before the check is not asked (host-judged-controls.ts): send as before.
-    if ((err as { code?: unknown } | null)?.code === 'host_needs_update') return false;
-    log.session.warn('resend fate check failed: sending it as before', {
+    if ((err as { code?: unknown } | null)?.code === 'host_needs_update') return 'no';
+    log.session.warn('resend fate check failed', {
       sessionId: input.sessionId, uuid: input.lineUuid, error: err instanceof Error ? err.message : String(err),
     });
-    return false;
+    return 'unasked';
   }
 }

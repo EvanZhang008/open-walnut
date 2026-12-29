@@ -26,7 +26,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
   }),
 }))
 
-import { resendAlreadyRan } from '../../../src/core/sessions/resend-already-ran.js'
+import { lineTakenByHost, resendAlreadyRan } from '../../../src/core/sessions/resend-already-ran.js'
 
 const SID = 'aaaaaaaa-1111-4222-8333-444444444444'
 const UUID = 'bbbbbbbb-1111-4222-8333-444444444444'
@@ -63,6 +63,24 @@ describe('resendAlreadyRan', () => {
   it('a failing read sends it as before', async () => {
     fate.throws = true
     expect(await resendAlreadyRan({ sessionId: SID, lineUuid: UUID })).toBe(false)
+  })
+})
+
+describe('lineTakenByHost', () => {
+  it.each([
+    ['ran', { fate: 'ran', state: 'completed' }, 'taken'],
+    ['waits in the live process', { fate: 'waiting' }, 'taken'],
+    ['dropped', { fate: 'dropped', state: 'discarded' }, 'no'],
+  ])('a line that %s', async (_name, value, said) => {
+    fate.value = value
+    expect(await lineTakenByHost({ sessionId: SID, host: 'devbox', lineUuid: UUID, messageIds: ['qm-u-1'] })).toBe(said)
+  })
+
+  it('no link yet is no answer, and a host that cannot say is a no', async () => {
+    conn.value = null
+    expect(await lineTakenByHost({ sessionId: SID, host: 'devbox', lineUuid: UUID })).toBe('unasked')
+    conn.value = { connected: true, hasCapability: () => false }
+    expect(await lineTakenByHost({ sessionId: SID, host: 'devbox', lineUuid: UUID })).toBe('no')
   })
 })
 

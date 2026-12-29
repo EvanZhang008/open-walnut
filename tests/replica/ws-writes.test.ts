@@ -57,7 +57,9 @@ function rig(opts: { lose?: (n: number) => boolean } = {}) {
   const dir = journalTmpDir()
   const clock = { now: T0 }
   const delivered: Array<{ sid: string; body: string }> = []
-  const { host } = journalHost(dir, clock, { deliver: async (sid, body) => { delivered.push({ sid, body }); return { ok: true } } })
+  /** Each write's own word that it goes under the uuid its message id gives. */
+  const named: boolean[] = []
+  const { host } = journalHost(dir, clock, { deliver: async (sid, body, _id, o) => { delivered.push({ sid, body }); named.push(o?.named === true); return { ok: true } } })
   host.configure(jslice())
   const calls: Array<{ cmd: string; params: Record<string, unknown> }> = []
   let n = 0
@@ -81,7 +83,7 @@ function rig(opts: { lose?: (n: number) => boolean } = {}) {
   // SID_A runs on this host; SID_B is taken for a Mac session here.
   setRpcAnswer(wsWrites({ port: port_, sessionHere: async (sid) => sid === SID_A, linked: () => true, request, log: () => {} }))
   const deliveries = () => journalLines(dir).map((l) => JSON.parse(l)).filter((r) => r.kind === 'delivery')
-  return { delivered, calls, deliveries }
+  return { delivered, named, calls, deliveries }
 }
 
 function connect(): Promise<WebSocket> {
@@ -135,6 +137,27 @@ describe('a /ws session:send while the Mac is away', () => {
     expect(late).toMatchObject({ ok: false, error: 'needs_leader: needs_mac' })
     expect(r.calls).toEqual([])
   })
+
+  it('words on a thread this replica took, whose answer the page never got, are answered again and written once', async () => {
+    const r = rig()
+    const ws = await connect()
+    const send = { sessionId: SID_A, message: 'Oak', threadId: 'th-0000000b7e01', messageId: 'qm-u-2d0e9f8a-3b4c-4d5e-9f0a-1b2c3d4e5f60' }
+    const first = await rpc(ws, 'session:send', send, 'op-ws-send-once01')
+    expect(first).toMatchObject({ ok: true, payload: { messageId: send.messageId } })
+    const again = await rpc(ws, 'session:send', { ...send, pressed_ago: 900 }, 'op-ws-send-once02')
+    expect(again).toMatchObject({ ok: true, payload: { messageId: send.messageId } })
+    expect(r.delivered.map((d) => d.body)).toEqual(['Oak'])
+    // The host writes it under the uuid its id gives, which is the send's own at the leader too.
+    expect(r.named).toEqual([true])
+  })
+
+  it('words on a thread that may have gone in (their answer lost on this host) are never handed back to be sent anew: the page asks the Mac', async () => {
+    const r = rig({ lose: () => true })
+    const ws = await connect()
+    const answer = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Oak', threadId: 'th-0000000b7e01', messageId: 'qm-u-2d0e9f8a-3b4c-4d5e-9f0a-1b2c3d4e5f60' }, 'op-ws-send-unsure1')
+    expect(answer).toMatchObject({ ok: false, error: 'needs_leader: needs_mac' })
+    expect(r.delivered.map((d) => d.body)).toEqual(['Oak'])
+  }, 30_000)
 
   it('a test window\'s send is refused and reaches nothing; the same window without a label sends as the person', async () => {
     // A throwaway server marks no test runs unless told to (core/test-run.ts).

@@ -242,6 +242,9 @@
    (the row itself is, thread-ack-stay.css), and a :has() before a last compound that names no element
    makes one inserted element restyle the page (tests/web/css-has-invalidation-ratchet.test.ts). */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label) { visibility: hidden; }
+/* "Saved here ..." comes a moment after his press: hidden too, and with no room of its own, or it would push his field and the
+   stay's own word aside. The page's line and the Threads bar say it (hooks/useKeptWaiting.ts). */
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .org-thread-write-failed[data-said] { display: none; }
 /* Where his words go (thread-card-answer.tsx GoesTo) is words, no key: drawn greyed in its place, never a blank line. */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-goes-to, .org-thread-field-line) { visibility: visible; }
 /* The line under the one field of a card of a task below (thread-card-answer.tsx FieldLine): what he sent lies over where his

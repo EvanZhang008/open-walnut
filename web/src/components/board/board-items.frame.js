@@ -600,6 +600,7 @@
       this.wnFailed = false;
       this.wnRender();
       kit.request({ t: 'wn-board:choice', id: id, option: value }, function (ack) {
+        if (ack.kept) { self.wnStatus = ack.words; self.wnRender(); return; }
         self.wnSending = '';
         if (ack.ok) {
           state.choices[id] = ack.choice || { option: value, at: new Date().toISOString() };
@@ -720,8 +721,9 @@
     var delivered = d.delivery && (d.delivery.state === 'queued' || d.delivery.state === 'deferred');
     var all = id ? document.querySelectorAll('walnut-choice[id="' + cssId(id) + '"]') : [];
     for (var i = 0; i < all.length; i++) {
-      all[i].wnStatus = delivered ? 'Sent to the leader' : 'Saved. The leader sees it on the board.';
-      all[i].wnFailed = false;
+      // `words`: kept in the browser while Walnut is away, or refused after that.
+      all[i].wnStatus = d.words || (delivered ? 'Sent to the leader' : 'Saved. The leader sees it on the board.');
+      all[i].wnFailed = !!d.failed;
       all[i].wnKeepOpen = true;
     }
     kit.renderAll();

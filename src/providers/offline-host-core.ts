@@ -498,7 +498,7 @@ export interface OfflineHostDeps {
   streamOffset: (sid: string) => number | undefined
   /** Write one user message into the session's FIFO, with a turn-opening marker (send-markers-v1). */
   /** `resend`: the same message may have gone before (a trigger fire): the daemon writes nothing when its line record says it did. */
-  deliver: (sid: string, text: string, messageId: string, o?: { resend?: boolean }) => Promise<DeliverResult>
+  deliver: (sid: string, text: string, messageId: string, o?: { resend?: boolean; named?: boolean }) => Promise<DeliverResult>
   /**
    * Start a stopped session of this Walnut again (`--resume`, its last spawn's
    * command) with `text` as its first message. Refuses what this host cannot
@@ -1758,7 +1758,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const held = heldForPerson(home, sid, o?.person)
     if (held) return held
     const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text), false, o?.person)
-    const delivered = o?.resend ? await deps.deliver(sid, routed.text, messageId, { resend: true }) : await deps.deliver(sid, routed.text, messageId)
+    // `named`: a person's line goes under the uuid its message id gives. A page whose answer was lost sends it
+    // to the server again under that uuid: found there, or skipped by the CLI that holds it.
+    const how = o?.resend ? { resend: true } : o?.person ? { named: true } : undefined
+    const delivered = how ? await deps.deliver(sid, routed.text, messageId, how) : await deps.deliver(sid, routed.text, messageId)
     // A notice the daemon left out (the server's path gave it) is the server's to record.
     if (delivered.ok && routed.due && !delivered.noticeLeftOut) markRouted(sid, messageId, routed.due)
     return delivered
