@@ -7,8 +7,9 @@
  *   { digest, base, order: [every thread's id], threads: [the changed ones, whole], ...the other fields }
  *
  * `base` is the digest the client sent. The server keeps, for the last BASES_MAX answers, each thread's
- * own digest (never its words). A client whose answer is not among them (this server just started), an
- * id listed twice, or a thread with no id: the whole answer, as without `delta`.
+ * own digest (never its words). A client whose answer is not among them (this server just started) and
+ * whose threads are not the ones listed now, an id listed twice, or a thread with no id: the whole
+ * answer, as without `delta`.
  *
  * `&each=1` beside it: a fact of the node that its own stored threads all carry (`cards_read`, the count of
  * its written turn ends) is sent once, as `each: { cards_read: ... }`, and changing it sends no thread
@@ -16,7 +17,9 @@
  * minute). The page puts it on each thread that has the field. A page that does not ask for `each`
  * reads the threads whole, as before.
  *
- * The digest here is over the threads' digests, in order, and the other fields, so it is no digest of
+ * The digest here has two parts, the threads' digests in order and the other fields, so the same threads
+ * are told from the client's own digest, with nothing kept (2026-12-28: a restart moved the count alone,
+ * and each node's list, 4.9 MB, went whole for it). It is no digest of
  * the bytes sent (threads-known-digest.ts); one client reads one form, and a digest of the other form
  * is only one this server does not know: a whole answer, never a wrong one.
  */
@@ -70,8 +73,9 @@ export function deltaAnswer(body: Readonly<Record<string, unknown>>, known: stri
     if (typeof t?.id !== 'string' || rows.has(t.id)) return null
     rows.set(t.id, answerDigest(ownText(t)))
   }
-  const digest = `d${answerDigest(JSON.stringify(shared.length ? [rest, [...rows], each] : [rest, [...rows]]))}`
-  const base = bases.get(known)
+  const same = `d${answerDigest(JSON.stringify([...rows]))}~`
+  const digest = `${same}${answerDigest(JSON.stringify(shared.length ? [rest, each] : [rest]))}`
+  const base = bases.get(known) ?? (known.startsWith(same) ? rows : undefined)
   bases.delete(digest)
   bases.set(digest, rows)
   if (digest === known) return { unchanged: true, digest }

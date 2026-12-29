@@ -7,6 +7,8 @@
  * thread nothing, so its stored card stands (review round 2, L2). Each count is announced
  * (org-threads:changed, kind cards-read), so a page reads the threads again even when no thread
  * changed. A restart starts every count again; a page that reads a changed count drops the words.
+ * The threads have the field from the first read on, empty till a turn ends: a field that comes later is a
+ * change of every thread, and the whole list went out again at the first turn end after each restart.
  */
 import { bus, EventNames } from '../event-bus.js';
 
@@ -25,9 +27,8 @@ export function noteTurnCardsRead(taskId: string, sid: string): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, { taskId, kind: 'cards-read' }, ['web-ui'], { source: 'org-threads' });
 }
 
-/** The counts of node `taskId`, by session; undefined when none of its turn ends wrote lines yet. */
-export function turnCardsRead(taskId: string): Record<string, number> | undefined {
-  const counts = read.get(taskId);
-  return counts?.size ? Object.fromEntries(counts) : undefined;
+/** The counts of node `taskId`, by session; empty when none of its turn ends wrote lines yet. */
+export function turnCardsRead(taskId: string): Record<string, number> {
+  return Object.fromEntries(read.get(taskId) ?? []);
 }
 

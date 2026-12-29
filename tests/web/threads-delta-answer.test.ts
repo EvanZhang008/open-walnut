@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import express from 'express'
 import type { AddressInfo } from 'node:net'
 import { BASES_MAX, _resetThreadsDeltaForTesting, answerDeltaWhenAsked, deltaAnswer } from '../../src/web/routes/threads-delta-answer.js'
+import { noteTurnCardsRead, turnCardsRead } from '../../src/core/org/turn-cards-read.js'
 import { answerUnchangedWhenKnown } from '../../src/web/routes/threads-known-digest.js'
 
 type Row = { id: string; title: string; n: number; words?: string; cards_read?: Record<string, number> }
@@ -79,6 +80,20 @@ describe('what the server answers', () => {
     // A page from before `each` reads every thread whole.
     const old = said(list(1), '')
     expect(said(list(2), old.digest).threads).toHaveLength(3)
+  })
+
+  it('after a restart the same threads are not sent again, and the first turn end sends none', () => {
+    const list = (cards_read: Record<string, number>, n = 0) => body([0, 1, 2].map((i) => ({ ...row(i, i ? 0 : n), cards_read })))
+    const ask = (b: Body, known: string) => deltaAnswer(b as unknown as Record<string, unknown>, known, { each: true }) as ReturnType<typeof said> & { each?: unknown }
+    const held = ask(list({ 'sid-garden': 7 }), '')
+    _resetThreadsDeltaForTesting()
+    const back = ask(list(turnCardsRead('n1')), held.digest)
+    expect(back).toMatchObject({ base: held.digest, threads: [], each: { cards_read: {} } })
+    noteTurnCardsRead('n1', 'sid-garden')
+    expect(ask(list(turnCardsRead('n1')), back.digest)).toMatchObject({ base: back.digest, threads: [], each: { cards_read: { 'sid-garden': 1 } } })
+    // One thread changed while it was down: this server does not know which, so all of them.
+    _resetThreadsDeltaForTesting()
+    expect(ask(list({}, 5), held.digest).threads).toHaveLength(3)
   })
 
   it('a page that reads 40 changed lists again after a reconnect gets none of them whole', () => {

@@ -2185,7 +2185,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   `src/core/org/thread-groups.ts` threadsForHim). `below=all` (2026-12-08, experiment `threads_below`,
   removed 2026-12-18) is ignored: `below_threads` and `below_more` are never sent. With experiment `threads_card_stream` in force each also carries
   `cards_read` (additive, 2026-12-05): `{ <session id>: n }`, how many turn ends of the node's
-  sessions had their card lines written since the server started (`src/core/org/turn-cards-read.ts`):
+  sessions had their card lines written since the server started, `{}` before the first (`src/core/org/turn-cards-read.ts`):
   the web's live card keeps a thread's words after a turn until its stored answer changes or this
   count moves. A client that does not stream ignores it. A thread with a message of his still
   waiting in a session's queue also carries `queued` (additive, 2026-12-06): `{ <session id>:
