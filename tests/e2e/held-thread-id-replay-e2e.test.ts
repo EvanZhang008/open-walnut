@@ -23,6 +23,7 @@ import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
 import { JHOME, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 const SID = 'cafebabe-7777-4777-8777-777777777781'
+const ASK_SID = 'cafebabe-7777-4777-8777-777777777782'
 const HOST = 'devbox'
 
 let server: HttpServer | null = null
@@ -31,14 +32,14 @@ let leadId = ''
 let cwd = ''
 let n = 0
 
-/** One host's journal, with session SID's held calls in it (its real holdWrite). */
-function hostWith(calls: Array<[string, (id: string) => Record<string, unknown>]>): { records: OfflineRecord[]; threadId: string } {
+/** One host's journal, with the held calls of a session in it (its real holdWrite). */
+function hostWith(calls: Array<[string, (id: string) => Record<string, unknown>]>, who = { sid: SID, taskId: leadId, title: 'Docs lead' }): { records: OfflineRecord[]; threadId: string } {
   const h = journalHost(journalTmpDir(), { now: Date.now() }, { drains: [...MAC_DRAINS] })
-  h.host.configure(jslice({ host: HOST, sessions: [{ sid: SID, taskId: leadId, title: 'Docs lead' }], tasks: [{ id: leadId, title: 'Docs lead', phase: 'IN_PROGRESS', project: 'Acme' }] } as never))
+  h.host.configure(jslice({ host: HOST, sessions: [who], tasks: [{ id: who.taskId, title: who.title, phase: 'IN_PROGRESS', project: 'Acme' }] } as never))
   let threadId = ''
   for (const [name, args] of calls) {
     const callId = `oc-heldid${String(++n).padStart(4, '0')}_e2e1`
-    const held = h.host.holdWrite(JHOME, SID, 'tools.call', { name, args: args(threadId), callId }, undefined, holdOptionsOf('nobody_leads')) as { result?: { threadId?: string } } | null
+    const held = h.host.holdWrite(JHOME, who.sid, 'tools.call', { name, args: args(threadId), callId }, undefined, holdOptionsOf('nobody_leads')) as { result?: { threadId?: string } } | null
     expect(held, name).toMatchObject({ ok: true, result: { held: true, op: name } })
     if (held?.result?.threadId) threadId = held.result.threadId
   }
@@ -116,4 +117,23 @@ it('no live caller can name the id of a thread it opens', async () => {
   })
   expect(r.status).toBe(201)
   expect((await stored()).some((t) => t.id === asked)).toBe(false)
+}, 60_000)
+
+it('a decision a task with Threads off opened away keeps its id too: its session reads it by that id, and a second drain opens no other', async () => {
+  const { getConfig, saveConfig } = await import('../../src/core/config-manager.js')
+  const config = await getConfig()
+  await saveConfig({ ...config, experimental: { ...config.experimental, ask_threads: true } } as never)
+  const askId = (await addTask({ title: 'Docs host', project: 'Acme', source: 'local' } as never)).task.id
+  await createSessionRecord(ASK_SID, askId, 'Acme', cwd, { host: HOST, title: 'Docs host', initialProcessStatus: 'idle' })
+  const { records, threadId } = hostWith([
+    ['thread_create', () => ({ title: 'Move the docs to the new host?', text: 'The old one ends in May.', from: 'node', state: 'needs', user_kind: 'user_own', user_kind_why: 'It is his own site.', options: [{ label: 'Move' }, { label: 'Stay' }] })],
+  ], { sid: ASK_SID, taskId: askId, title: 'Docs host' })
+  expect(await drain(records)).toBe(1)
+  const now = (await readThreads(askId)).threads
+  expect(now.map((t) => t.id)).toEqual([threadId])
+  const read = await fetch(`${api}/api/v1/tasks/${askId}/threads/${threadId}`, { headers: { 'x-walnut-caller-sid': ASK_SID } })
+  expect(read.status).toBe(200)
+  expect((await read.json() as { thread: unknown }).thread).toMatchObject({ id: threadId, title: 'Move the docs to the new host?' })
+  await drain(records)
+  expect((await readThreads(askId)).threads).toEqual(now)
 }, 60_000)

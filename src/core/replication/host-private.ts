@@ -19,7 +19,7 @@
  * where it is filtered), so a follower of any build, an older one included, never receives
  * such a row; a row it already holds goes at the next round by the protocol's own removal (the
  * manifest no longer names it). One kind asks the opposite, what lives on the host and under it
- * (`livesHereOnly`, tasksLivingOn: the Threads, kinds/threads.ts). The host learns only the ids it lacks (kinds/local-tasks.ts),
+ * (`livesHereOnly`, livingPlaces: the Threads, kinds/threads.ts). The host learns only the ids it lacks (kinds/local-tasks.ts),
  * so its own answers can say why instead of "not found".
  *
  * Each copy kind names whose its rows are (`owners`): refs `task:<id>`, `session:<sid>`, or
@@ -66,7 +66,7 @@ export interface OwnedKind<Row> {
   derivedFrom?: string
   /** The list of what a host lacks (kinds/local-tasks.ts, keyed by task id): it takes only the rows of the tasks kept off it. */
   keptOnly?: true
-  /** The opposite question (kinds/threads.ts): a host takes only the rows of the tasks that live on it (tasksLivingOn). */
+  /** The opposite question (kinds/threads.ts): a host takes only the rows of the tasks that live on it (livingPlaces). */
   livesHereOnly?: true
 }
 
@@ -261,28 +261,72 @@ export async function privacyForTarget(p: HostPrivacy, target: { id: string }): 
   return privacyOnHost(p, await namesOfTarget(target))
 }
 
-/**
- * The tasks that live on the host reached by `names`: each task one of whose own sessions runs there
- * (placesTask), and every task under one, but none `off` keeps off that host (a held subtask that runs
- * elsewhere, and what is under it). The question a `livesHereOnly` kind asks, where every other kind
- * asks what a host must not hold.
- */
-export function tasksLivingOn(
-  tasks: ReadonlyArray<PrivacyTask>, sessions: ReadonlyArray<PrivacySession>, names: readonly string[], off: Pick<HostPrivacy, 'tasks'>,
-): ReadonlySet<string> {
-  const here = new Set(names.map(normalizeHostKey))
-  const live = new Set<string>()
-  for (const s of sessions) if (placesTask(s) && here.has(normalizeHostKey(s.host))) live.add(s.taskId)
-  if (live.size === 0) return live
-  const out = keptTasksOf(tasks, parentReader(tasks), (t) => (live.has(t.id) ? true : null))
-  for (const id of off.tasks) out.delete(id)
-  return out
+/** Where every task lives, read once from both stores and asked for each host of a round (livingPlaces). */
+export interface LivingPlaces {
+  /** Every machine a task's own session runs on, by its normalized name. */
+  readonly hosts: ReadonlySet<string>
+  /**
+   * The tasks that live on the host reached by `names`: each task one of whose own sessions runs there
+   * (placesTask), and every task under one, but none `off` keeps off that host (a held subtask that runs
+   * elsewhere, and what is under it). The question a `livesHereOnly` kind asks, where every other kind
+   * asks what a host must not hold.
+   */
+  on(names: readonly string[], off: Pick<HostPrivacy, 'tasks'>): ReadonlySet<string>
 }
 
-/** `p` (one host's: privacyForTarget) with the tasks that live on that target, read from the leader's stores now. */
-export async function withTasksHere(p: HostPrivacy, target: { id: string }): Promise<HostPrivacy> {
-  const [tm, st, names] = await Promise.all([import('../task-manager.js'), import('../session-tracker.js'), namesOfTarget(target)])
-  const here = tasksLivingOn((await tm.taskStoreForReplica()).tasks, await st.sessionRowsForReplica(), names, p)
+/** Tasks or sessions looked at before the event loop runs again: about 13 ms for 8,600 and 6,000 in one step. */
+const PLACES_SLICE = 2_000
+
+/** One pass over each store, whatever the number of hosts: a host's own answer then walks only down from its tasks. */
+export async function livingPlaces(taskRows: ReadonlyArray<PrivacyTask>, sessionRows: ReadonlyArray<PrivacySession>): Promise<LivingPlaces> {
+  // The stores' own lists change in place while this waits.
+  const tasks = [...taskRows], sessions = [...sessionRows]
+  const nextTurn = (): Promise<void> => new Promise((r) => setImmediate(r))
+  await nextTurn()
+  const parentOf = parentReader(tasks)
+  const under = new Map<string, string[]>()
+  for (const [i, t] of tasks.entries()) {
+    if (i % PLACES_SLICE === PLACES_SLICE - 1) await nextTurn()
+    const parent = parentOf(t)?.id
+    const beside = under.get(parent ?? '')
+    if (beside) beside.push(t.id)
+    else under.set(parent ?? '', [t.id])
+  }
+  const known = new Set(tasks.map((t) => t.id))
+  const own = new Map<string, Set<string>>()
+  for (const [i, s] of sessions.entries()) {
+    if (i % PLACES_SLICE === PLACES_SLICE - 1) await nextTurn()
+    if (!placesTask(s)) continue
+    const host = normalizeHostKey(s.host)
+    const there = own.get(host)
+    if (there) there.add(s.taskId)
+    else own.set(host, new Set([s.taskId]))
+  }
+  return {
+    hosts: new Set(own.keys()),
+    on: (names, off) => {
+      const out = new Set<string>()
+      const next = [...new Set(names.map(normalizeHostKey))].flatMap((h) => [...(own.get(h) ?? [])]).filter((id) => known.has(id))
+      for (let id = next.pop(); id !== undefined; id = next.pop()) {
+        if (out.has(id)) continue
+        out.add(id)
+        for (const kid of under.get(id) ?? []) next.push(kid)
+      }
+      for (const id of off.tasks) out.delete(id)
+      return out
+    },
+  }
+}
+
+/** Both stores read now (kinds/threads.ts, and once per round for the hosts it serves: copy-kind.ts). */
+export async function livingPlacesNow(): Promise<LivingPlaces> {
+  const [tm, st] = await Promise.all([import('../task-manager.js'), import('../session-tracker.js')])
+  return livingPlaces((await tm.taskStoreForReplica()).tasks, await st.sessionRowsForReplica())
+}
+
+/** `p` (one host's: privacyForTarget) with the tasks that live on that target. */
+export async function withTasksHere(p: HostPrivacy, target: { id: string }, places: LivingPlaces): Promise<HostPrivacy> {
+  const here = places.on(await namesOfTarget(target), p)
   // The set is part of what a derived manifest is kept by (hostManifest).
   return { ...p, here, derived: new Map(), sig: `${p.sig}|${sigOf(here, [])}` }
 }

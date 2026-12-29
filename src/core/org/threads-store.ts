@@ -26,6 +26,7 @@ import { log } from '../../logging/index.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
 import { isFollower } from '../server-role.js';
+import { idToOpenUnder } from './held-thread-open.js';
 import { threadsCopyNow } from './threads-copy-scope.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { noteSnoozes } from './thread-snooze-times.js';
@@ -1851,7 +1852,7 @@ export function askThreadsPlaced(taskId: string, file: ThreadsFile, ask: TaskAsk
  * and holding its place. Walnut's own open: none of a node's open checks run (the ask passed its own door).
  */
 function openAskThreadIn(file: ThreadsFile, ask: TaskAsk, taskId: string, at: string): ThreadsFile {
-  const r = openThread(file, { title: ask.ask, text: ask.more?.trim() || ask.ask, from: 'task', state: 'pending', quiet_summary: ask.ask }, `task:${taskId}`, at);
+  const r = openThread(file, { title: ask.ask, text: ask.more?.trim() || ask.ask, from: 'task', state: 'pending', quiet_summary: ask.ask, id: idToOpenUnder() }, `task:${taskId}`, at);
   const { reply: _r, replyAt: _a, reply_by: _b, reply_sid: _s, reply_host: _h, ...opened } = r.thread;
   const thread: OrgThread = { ...opened, askThread: { id: ask.id, at }, reportAsk: askPlaceOf(ask, at) };
   return { ...r.file, threads: r.file.threads.map((t) => (t.id === r.thread.id ? thread : t)) };

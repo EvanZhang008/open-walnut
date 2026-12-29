@@ -20,7 +20,9 @@
  *            Mac's Date.now(), so the ack's time here is moved by `leaderOffsetMs`
  *            (the Mac's clock minus this host's, as the daemon measured it at the
  *            Mac's last ack; an old Mac sends no clock and this host's time
- *            stands). The Mac's copy round follows its drain only after its 3 s
+ *            stands). This side hears of the ack only at its next ask, maybe after
+ *            the copy round that brought the write: the time of the ack itself, on
+ *            the Mac's clock (`leaderAckAt`), counts where the daemon says it. The Mac's copy round follows its drain only after its 3 s
  *            debounce, and the Mac may sleep again in between (R4b).
  *
  * Kinds and keys: task-fields, task-create, task-move and the v1 gateway `op`
@@ -28,7 +30,8 @@
  * (`boards`); device-revoke keys the device (`devices`); a request's `row` and
  * `settle` records key the request (`requests`); a thread op held whole for the Mac keys the task
  * it is for (`thread-writes`): no copy's row is held for it, and it waits for the first whole round
- * of the `threads` copy after its ack (threadWrites; threads-overlay.ts shows it). Awaiting entries are
+ * of the `threads` copy after its ack, however long the leader sleeps before it sends one: its age never
+ * ends it (threadWrites; threads-overlay.ts shows it). Awaiting entries are
  * kept in `cache/replica-overlay.json` (0600), so a restart keeps the marks.
  */
 
@@ -52,12 +55,15 @@ export const SLOW_WATCH_MS = 20_000
  * A request's records (`requests`: row, settle) are read only while the Mac is away
  * (away-wiring.ts installAwayRequests), and an acked one leaves only by its copy round or its
  * time, never by a read: so they are watched only while pending and the Mac is away, slowly.
+ * A thread write the Mac took waits for its copy with no time limit: alone, it is watched slowly
+ * (a read settles it at once whenever it comes).
  */
 export function watchMaxAgeMs(entries: ReadonlyArray<Pick<OverlayEntry, 'state'> & { record?: Record<string, unknown> }>, macAnswers: boolean): number | null {
   const watched = entries.filter((e) => !e.record || keyOfRecord(e.record)?.kind !== 'requests' || (!macAnswers && e.state === 'pending'))
   if (!watched.length) return null
-  const fast = watched.some((e) => e.state === 'awaiting' && (!e.record || keyOfRecord(e.record)?.kind !== 'requests'))
-  return (macAnswers || fast) ? 0 : SLOW_WATCH_MS
+  const fast = watched.some((e) => e.state === 'awaiting' && (!e.record || !['requests', 'thread-writes'].includes(keyOfRecord(e.record)?.kind ?? '')))
+  const soon = watched.some((e) => e.state === 'pending' || !e.record || keyOfRecord(e.record)?.kind !== 'thread-writes')
+  return (macAnswers && soon) || fast ? 0 : SLOW_WATCH_MS
 }
 
 export type SyncMark = 'pending' | 'awaiting'
@@ -79,7 +85,7 @@ export interface OverlayEntry {
   fromJournal?: boolean
 }
 
-export interface PendingReply { records?: unknown; liveSeqs?: unknown; nextSeq?: unknown; leaderOffsetMs?: unknown }
+export interface PendingReply { records?: unknown; liveSeqs?: unknown; nextSeq?: unknown; leaderOffsetMs?: unknown; leaderAckAt?: unknown }
 
 export interface OverlayDeps {
   /** `follower.pending {sinceSeq: 0}`; rejects when the daemon cannot be asked. */
@@ -95,8 +101,11 @@ export interface OverlayDeps {
    * (ask-launch.ts rows: session-tracker.ts awaySessionsOfTask). Absent: none (tests).
    */
   awayStarts?(taskId: string): AwayStart[]
-  /** The leader's clock at this host's last whole round of its threads copy, or null: it keeps none. Absent: none (tests). */
-  threadsAsOf?(): number | null
+  /**
+   * The leader's clock at this host's last whole round of its threads copy (threads-follower.ts
+   * threadsCopyClock); null: it holds none; undefined: not known yet (a start). Absent: none (tests).
+   */
+  threadsAsOf?(): number | null | undefined
 }
 
 /** The kind and key a record overlays, or null (a record no reader shows: settle, delivery, ...). */
@@ -207,7 +216,7 @@ export function createOverlay(deps: OverlayDeps): Overlay {
       const raw = JSON.parse(fs.readFileSync(deps.file, 'utf8')) as { entries?: OverlayEntry[] }
       for (const e of raw.entries ?? []) {
         if (!e || typeof e.opId !== 'string' || e.state !== 'awaiting' || typeof e.ackAt !== 'number') continue
-        if (now() - e.ackAt > AWAIT_COPY_MS) continue
+        if (now() - e.ackAt > AWAIT_COPY_MS && !awaitsThreadsCopy(e)) continue
         byOp.set(byOp.has(e.opId) ? asideKey(e) : e.opId, e)
       }
     } catch { /* none yet, or unreadable: nothing awaits */ }
@@ -242,11 +251,16 @@ export function createOverlay(deps: OverlayDeps): Overlay {
     return keyOfRecord({ ...e.record, kind: e.kind })
   }
 
+  /** One only settleThreadWrites ends: gone by its age, a read would show the thread as it was before a write the Mac has. */
+  function awaitsThreadsCopy(e: OverlayEntry): boolean {
+    return keyed(e)?.kind === 'thread-writes'
+  }
+
   /** Expired awaiting entries go; returns the keys they held. */
   function expire(): Array<{ kind: OverlayKind; id: string }> {
     const gone: Array<{ kind: OverlayKind; id: string }> = []
     for (const [op, e] of byOp) {
-      if (e.state === 'awaiting' && e.ackAt !== undefined && now() - e.ackAt > AWAIT_COPY_MS) {
+      if (e.state === 'awaiting' && e.ackAt !== undefined && now() - e.ackAt > AWAIT_COPY_MS && !awaitsThreadsCopy(e)) {
         byOp.delete(op)
         const k = keyed(e)
         if (k) gone.push(k)
@@ -256,11 +270,12 @@ export function createOverlay(deps: OverlayDeps): Overlay {
     return gone
   }
 
-  /** Thread writes the Mac took and the threads copy holds now go; a host that keeps no such copy waits for none. */
+  /** Thread writes the Mac took and the threads copy holds now go; a host that holds no such copy waits for none, one that does not know yet decides nothing. */
   function settleThreadWrites(): void {
-    const asOf = deps.threadsAsOf?.() ?? null
+    const asOf = deps.threadsAsOf ? deps.threadsAsOf() : null
+    if (asOf === undefined) return
     for (const [op, e] of [...byOp]) {
-      if (e.state !== 'awaiting' || keyed(e)?.kind !== 'thread-writes') continue
+      if (e.state !== 'awaiting' || !awaitsThreadsCopy(e)) continue
       if (asOf === null || asOf > (e.ackLeaderAt ?? e.ackAt ?? 0)) release(op, asOf === null ? 'no copy' : 'copy')
     }
   }
@@ -289,6 +304,7 @@ export function createOverlay(deps: OverlayDeps): Overlay {
     const changed: Array<{ kind: OverlayKind; id: string }> = []
     const t = now()
     const offset = typeof reply.leaderOffsetMs === 'number' && Number.isFinite(reply.leaderOffsetMs) ? reply.leaderOffsetMs : undefined
+    const ackedAt = typeof reply.leaderAckAt === 'number' && Number.isFinite(reply.leaderAckAt) ? reply.leaderAckAt : undefined
     for (const [op, r] of live) {
       let e = byOp.get(op)
       const rev = typeof r.rev === 'number' ? r.rev : 1
@@ -310,7 +326,11 @@ export function createOverlay(deps: OverlayDeps): Overlay {
       if (e.seq >= nextSeqAsked) continue
       e.state = 'awaiting'
       e.ackAt = t
-      if (offset !== undefined) e.ackLeaderAt = t + offset
+      if (offset !== undefined) {
+        e.ackLeaderAt = t + offset
+        // The last ack is this write's or a later one, unless it is from before the write (its record left with no ack).
+        if (ackedAt !== undefined && ackedAt > e.at + offset) e.ackLeaderAt = Math.min(e.ackLeaderAt, ackedAt)
+      }
       const k = keyed(e)
       if (k) changed.push(k)
       log('info', 'replica overlay: a write was taken by the Mac, waiting for its copy', { opId: op, seq: e.seq, kind: e.kind, key: k?.id })

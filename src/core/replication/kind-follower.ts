@@ -317,6 +317,8 @@ export function createRowSetFollower<Row>(spec: RowSetSpec<Row>): RowSetFollower
    * restart the first manifest round names them again.
    */
   let unnamed = new Set<string>()
+  /** A row of the round running now was refused: its last batch, whole in itself, does not make the manifest whole. */
+  let refusedInRound = false
   const NONE_KEPT: ReadonlySet<string> = new Set()
   // Only rows this side still keeps as its own: one it no longer keeps counts again, so a row the
   // leader dropped meanwhile reads as a mismatch and the manifest round removes it.
@@ -393,6 +395,7 @@ export function createRowSetFollower<Row>(spec: RowSetSpec<Row>): RowSetFollower
     }
     for (const id of removeIds) delete s.hashes[id]
     unnamed = keptHere
+    refusedInRound = false
     s.order = order
     s.asOf = Number(body.asOf) || Date.now()
     s.at = Date.now()
@@ -434,6 +437,7 @@ export function createRowSetFollower<Row>(spec: RowSetSpec<Row>): RowSetFollower
     if (rows.length > 0 || order) {
       const { skipped } = await spec.apply({ rows, ...(order ? { order } : {}) })
       const refusedRows = new Set(skipped)
+      if (refusedRows.size > 0) refusedInRound = true
       for (const r of rows) {
         const k = spec.key(r)
         if (refusedRows.has(k)) continue // not stored: asked for again next round
@@ -448,7 +452,7 @@ export function createRowSetFollower<Row>(spec: RowSetSpec<Row>): RowSetFollower
     }
     // A manifest round's last batch, every row of it stored: the manifest is whole
     // here. A delta's put (it names a digest) is proven by its digest instead.
-    if (body.last === true && typeof body.digest !== 'string' && stored === sentRows.length) noteRoundComplete(spec.kind, s.asOf)
+    if (body.last === true && typeof body.digest !== 'string' && stored === sentRows.length && !refusedInRound) noteRoundComplete(spec.kind, s.asOf)
     // A refused row counts as held: the leader sends the manifest again.
     const answer: ReplicaStepResult = { ok: true, stored, held: sentRows.length - stored }
     // A put sent without a manifest (the leader's delta) asks whether this side now matches.

@@ -2,7 +2,7 @@
  * The `threads` copy kind: the Threads of the tasks that live on a host, on that host (2026-12-29: in
  * one absence of 51 minutes 69 reads of a session's own Threads were refused on its host, and what it
  * wrote there could not be read back). A task lives on a host when one of its own sessions runs there,
- * and so does every task under it but a held one that runs elsewhere: host-private.ts tasksLivingOn,
+ * and so does every task under it but a held one that runs elsewhere: host-private.ts livingPlaces,
  * the one kind that asks what a host may hold instead of what it must not (`livesHereOnly`).
  *
  * Hosts only. The companion keeps no Threads (gate.ts COMPANION_COPY_KINDS): it is never sent the kind,
@@ -10,49 +10,77 @@
  * the leader's keeps none of their Threads.
  *
  * Rows: threads-wire.ts. A round reads a node again only when its version moved (threads-store.ts
- * threadsVersion), a turn of the event loop between threads, and only a node of a task that lives on
- * some host. An open task there with no threads yet has an empty node row, so its host can say "none"
+ * threadsVersion), a turn of the event loop after each part (threadParts), and only a node of a task that
+ * lives on some host. The parts stay as split for the round's puts, for every host of it. An open task there with no threads yet has an empty node row, so its host can say "none"
  * and show the first one made while the leader is away. A node that could not be read rides in `keep`.
  *
- * `window` names how many nodes the leader holds in all: a host's rows go at once when their task moved
- * away or the leader names it no more, and the half rule holds only for a leader that has fewer nodes
- * than the host has copies of (it lost its store).
+ * `window` names how many nodes the leader holds in all (`nodes`), and of how many its task list names the
+ * task (`known`): a host's rows go at once when their task moved away or the leader names it no more, and
+ * the half rule holds only for a leader that lost its store or its tasks (threads-follower.ts pruned).
  */
 import { bus, EventNames } from '../../event-bus.js'
 import { log } from '../../../logging/index.js'
-import { sha12 } from '../kind.js'
-import { normalizeHostKey } from '../../host-key.js'
-import { tasksLivingOn } from '../host-private.js'
+import { PUT_TIMEOUT_MS, sha12 } from '../kind.js'
+import { livingPlaces } from '../host-private.js'
 import type { CopyKind } from './copy-kind.js'
 import {
-  COPIED_TASK_ID_RE, THREADS_KIND_NAME, THREADS_SCHEMA_VERSION, isPartRow, threadParts, threadsRowKey, type ThreadNodeRow, type ThreadPartRow, type ThreadsRow,
+  COPIED_TASK_ID_RE, THREADS_KIND_NAME, THREADS_SCHEMA_VERSION, isPartRow, threadParts, threadsRowKey, type ThreadNodeRow, type ThreadPart, type ThreadPartRow, type ThreadsRow,
 } from './threads-wire.js'
 
-/** Part rows kept from the read that made them, for the round's puts; past it a put reads its node again. */
+/**
+ * It goes after every other kind of a host (wire-turns.ts): a put is one part of a long thread, about 10 s
+ * on the slowest link, and its rounds end after two minutes, so a thread changed meanwhile, and another
+ * host, wait no longer than that.
+ */
+const GOES_LAST = { putBytes: 64 * 1024, roundMs: 120_000 }
+/** Part rows kept as split, for the round's puts; past it a put splits its node again, once for all that fits. */
 const KEPT_PART_BYTES = 32 * 1024 * 1024
+/** They go this long after the last one was used: the round is over (a put waits PUT_TIMEOUT_MS at most). */
+const KEPT_PART_MS = 2 * PUT_TIMEOUT_MS
 
 /** A node as last read: its rows as the manifest names them (a part without its words), and their hashes. */
-interface CachedNode { version: string | null; rows: ThreadsRow[] }
+interface CachedNode { version: string | null; rows: ThreadsRow[]; changedAt: string }
 const cache = new Map<string, CachedNode>()
 const hashOf = new WeakMap<object, string>()
-/** The parts read in the last round, by key: what its puts most likely carry. */
-let fresh = new Map<string, ThreadPartRow>()
+/** The parts split since the last manifest was made, by key: what its puts carry. */
+const fresh = new Map<string, ThreadPart>()
 let freshBytes = 0
+let freshTimer: ReturnType<typeof setTimeout> | null = null
+function dropParts(): void {
+  fresh.clear()
+  freshBytes = 0
+  if (freshTimer) clearTimeout(freshTimer)
+  freshTimer = null
+}
+/** Keep `parts` while there is room; false at the first one there is none for. */
+function keepParts(parts: readonly ThreadPart[]): boolean {
+  if (freshTimer) clearTimeout(freshTimer)
+  freshTimer = setTimeout(dropParts, KEPT_PART_MS)
+  freshTimer.unref?.()
+  for (const p of parts) {
+    const key = threadsRowKey(p.row)
+    if (fresh.has(key)) continue
+    if (freshBytes + p.bytes > KEPT_PART_BYTES) return false
+    fresh.set(key, p)
+    freshBytes += p.bytes
+  }
+  return true
+}
 const unreadOf = new WeakMap<object, string[]>()
 const warned = new Set<string>()
 let reads = 0
 
 const nextTurn = (): Promise<void> => new Promise((r) => setImmediate(r))
 
-/** A node's rows, read from the store now. A turn of the loop between threads: one may take a few ms. */
-async function readNode(taskId: string): Promise<ThreadsRow[]> {
+/** A node's rows, read from the store now, and when one of its threads changed last. */
+async function readNode(taskId: string): Promise<Omit<CachedNode, 'version'>> {
   const { threadsForCopy } = await import('../../org/threads-store.js')
   reads++
   const file = await threadsForCopy(taskId)
   const rows: ThreadsRow[] = []
   const node: ThreadNodeRow = { t: taskId, threads: [] }
   for (const thread of file.threads) {
-    const parts = threadParts(taskId, thread)
+    const parts = await threadParts(taskId, thread)
     if (!parts) (node.absent ??= []).push(thread.id)
     else {
       node.threads.push([thread.id, parts.map((p) => p.hash)])
@@ -60,10 +88,9 @@ async function readNode(taskId: string): Promise<ThreadsRow[]> {
         const stub: ThreadPartRow = { t: taskId, th: thread.id, i: p.row.i, messages: [] }
         hashOf.set(stub, p.hash)
         rows.push(stub)
-        if (freshBytes + p.bytes <= KEPT_PART_BYTES) { fresh.set(threadsRowKey(p.row), p.row); hashOf.set(p.row, p.hash); freshBytes += p.bytes }
       }
+      keepParts(parts)
     }
-    await nextTurn()
   }
   hashOf.set(node, sha12(JSON.stringify(node)))
   rows.push(node)
@@ -71,25 +98,26 @@ async function readNode(taskId: string): Promise<ThreadsRow[]> {
     warned.add(taskId)
     log.session.warn('threads copy: a thread is too large to copy, its host reads it from the leader', { taskId, threadIds: node.absent })
   }
-  return rows
+  return { rows, changedAt: file.threads.reduce((last, t) => (t.updatedAt > last ? t.updatedAt : last), '') }
 }
 
-/** The tasks that live on any host (host-private.ts says which of them each host gets), the open ones among them, and a mark that moves with either. */
-async function tasksOnHosts(): Promise<{ all: ReadonlySet<string>; open: string[]; sig: string }> {
+/** The tasks that live on any host (host-private.ts says which of them each host gets), the open ones among them, every task the leader names, and a mark that moves with either. */
+async function tasksOnHosts(): Promise<{ all: ReadonlySet<string>; open: string[]; named: ReadonlySet<string>; sig: string }> {
   const [tm, st] = await Promise.all([import('../../task-manager.js'), import('../../session-tracker.js')])
   const tasks = (await tm.taskStoreForReplica()).tasks
   const sessions = await st.sessionRowsForReplica()
-  const hosts = [...new Set(sessions.map((s) => normalizeHostKey(s.host)))].filter((h) => h !== '__local__')
+  const places = await livingPlaces(tasks, sessions)
   const all = new Set<string>()
   const parts: string[] = []
-  for (const h of hosts.sort()) {
-    const here = [...tasksLivingOn(tasks, sessions, [h], { tasks: new Set() })]
+  for (const h of [...places.hosts].filter((h) => h !== '__local__').sort()) {
+    const here = [...places.on([h], { tasks: new Set() })]
     for (const id of here) all.add(id)
     parts.push(h, ...here.sort())
     await nextTurn()
   }
   const open = tasks.filter((t) => all.has(t.id) && t.phase !== 'COMPLETE').map((t) => t.id)
-  return { all, open, sig: sha12([...parts, '--', ...open].join('\n')) }
+  // With no session at all the list says where nothing lives, a store that is lost as much as an empty one.
+  return { all, open, named: new Set(sessions.length ? tasks.map((t) => t.id) : []), sig: sha12([...parts, '--', ...open].join('\n')) }
 }
 
 /** A session that moved, started or was archived, and a task made, completed or put under another, are read this long after (a burst is one read). */
@@ -121,10 +149,9 @@ function watchPlaces(soon: () => void): () => void {
 async function leaderRows(): Promise<ThreadsRow[]> {
   const { threadTaskIds, threadsVersion } = await import('../../org/threads-store.js')
   const nodes = (await threadTaskIds()).filter((id) => COPIED_TASK_ID_RE.test(id))
-  const { all, open } = await tasksOnHosts()
-  fresh = new Map()
-  freshBytes = 0
-  const out: ThreadsRow[] = []
+  const { all, open, named } = await tasksOnHosts()
+  dropParts()
+  const read: CachedNode[] = []
   const unread: string[] = []
   const has = new Set(nodes)
   for (const id of nodes) {
@@ -133,14 +160,16 @@ async function leaderRows(): Promise<ThreadsRow[]> {
     let c = cache.get(id)
     // A version that cannot be told (the file changed a moment ago) is read, and read again next round.
     if (!c || version === null || c.version !== version) {
-      try { cache.set(id, c = { version, rows: await readNode(id) }) } catch (err) {
+      try { cache.set(id, c = { version, ...await readNode(id) }) } catch (err) {
         unread.push(id)
         log.session.warn('threads copy: a node could not be read, its host keeps its copy of it', { taskId: id, error: err instanceof Error ? err.message : String(err) })
         continue
       }
     }
-    for (const r of c.rows) out.push(r)
+    read.push(c)
   }
+  // The newest first: a round that is cut, or ends before all is sent, brought what a session most likely reads.
+  const out = read.sort((a, b) => (a.changedAt < b.changedAt ? 1 : a.changedAt > b.changedAt ? -1 : 0)).flatMap((c) => c.rows)
   for (const id of open) {
     if (has.has(id) || !COPIED_TASK_ID_RE.test(id)) continue
     const node: ThreadNodeRow = { t: id, threads: [] }
@@ -149,23 +178,37 @@ async function leaderRows(): Promise<ThreadsRow[]> {
   }
   for (const id of [...cache.keys()]) if (!has.has(id) || !all.has(id)) cache.delete(id)
   if (unread.length) unreadOf.set(out, unread)
-  nodesHeld = nodes.length
+  nodesHeld = { nodes: nodes.length, known: nodes.filter((id) => named.has(id)).length }
   return out
 }
 
-/** How many nodes the leader held in all at the last round. */
-let nodesHeld = 0
+/** How many nodes the leader held in all at the last round, and of how many it named the task. */
+let nodesHeld = { nodes: 0, known: 0 }
 
-/** The row a put sends: a node row as it is, a part as the round read it, or read again. Undefined: it changed since, the next round has it. */
+/** The row a put sends: a node row as it is, a part as it was split. Undefined: it changed since, the next round has it. */
 async function loadRow(row: ThreadsRow): Promise<ThreadsRow | undefined> {
   if (!isPartRow(row)) return row
-  const want = hashOf.get(row)
-  const kept = fresh.get(threadsRowKey(row))
-  if (kept && hashOf.get(kept) === want) return kept
+  const key = threadsRowKey(row)
+  if (!fresh.has(key)) await splitFrom(row)
+  const kept = fresh.get(key)
+  if (kept) keepParts([kept])
+  // Split since the manifest was made: one that differs now changed since, and is not split again to see it.
+  return kept?.hash === hashOf.get(row) ? kept?.row : undefined
+}
+
+/** The parts of a node from `row` on, split and kept in one go: a host that is new asks for all of them, in this order. */
+async function splitFrom(row: ThreadPartRow): Promise<void> {
   const { threadsForCopy } = await import('../../org/threads-store.js')
-  const thread = (await threadsForCopy(row.t).catch(() => null))?.threads.find((t) => t.id === row.th)
-  const part = thread && threadParts(row.t, thread)?.[row.i]
-  return part && part.hash === want ? part.row : undefined
+  const threads = (await threadsForCopy(row.t).catch(() => null))?.threads ?? []
+  const first = threads.findIndex((t) => t.id === row.th)
+  if (first < 0) return
+  for (const [n, thread] of threads.slice(first).entries()) {
+    const parts = (await threadParts(row.t, thread))?.slice(n === 0 ? row.i : 0)
+    if (!parts || keepParts(parts)) continue
+    // No room beside the parts of nodes before this one, which this round has sent: they go. A later thread waits for its own turn.
+    if (n === 0) { dropParts(); keepParts(parts) }
+    return
+  }
 }
 
 export const THREADS_KIND: CopyKind<ThreadsRow> = {
@@ -174,6 +217,7 @@ export const THREADS_KIND: CopyKind<ThreadsRow> = {
   key: threadsRowKey,
   hash: (r) => hashOf.get(r) ?? sha12(JSON.stringify(r)),
   loadRow,
+  goesLast: GOES_LAST,
   ordered: false,
   digest: true,
   choice: 'sessions',
@@ -181,7 +225,7 @@ export const THREADS_KIND: CopyKind<ThreadsRow> = {
   livesHereOnly: true,
   rows: leaderRows,
   keep: (rows) => unreadOf.get(rows) ?? [],
-  window: () => ({ nodes: nodesHeld }),
+  window: () => ({ ...nodesHeld }),
   // Every write of the store, one that changes no card included (threads-written.ts), and the changes the bus names.
   watch: (soon) => {
     const name = `threads-copy-${Math.random().toString(36).slice(2, 10)}`
@@ -200,8 +244,7 @@ export function _threadsCopyReadsForTesting(): number { return reads }
 /** Tests only. */
 export function _resetThreadsKindForTesting(): void {
   cache.clear()
-  fresh = new Map()
-  freshBytes = 0
+  dropParts()
   warned.clear()
   reads = 0
 }

@@ -25,7 +25,7 @@ import { log } from '../logging/index.js'
 import type { FollowerLink } from '../core/link/follower-link.js'
 import type { DeviceCopy } from '../host-server/device-copy.js'
 import { ANSWERED_VIA_HEADER } from './dispatch.js'
-import { copyRoundAsOf } from '../core/replication/kind-follower.js'
+import { threadsCopyClock } from '../core/replication/kinds/threads-follower.js'
 import { installHeldThreadWrites } from './threads-overlay.js'
 import { createOverlay, watchMaxAgeMs, type Overlay, type OverlayKind } from './overlay.js'
 import { createWritePort, type BoardBase, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
@@ -113,7 +113,7 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
       return r
     },
     file: path.join(WALNUT_HOME, 'cache', 'replica-overlay.json'),
-    threadsAsOf: () => copyRoundAsOf('threads'),
+    threadsAsOf: threadsCopyClock,
     changed: (keys) => { void tell(keys) },
     log: (level, msg, data) => log.web[level](msg, data),
   })

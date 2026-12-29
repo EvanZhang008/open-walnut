@@ -18,6 +18,7 @@ import {
 } from './kind.js'
 import { kindState, takenBy, type KindState } from './replica-status.js'
 import type { RowOwners } from './host-private.js'
+import { wireTurns, type GoesLast } from './wire-turns.js'
 
 export interface LeaderKind<Row> {
   kind: string
@@ -29,6 +30,8 @@ export interface LeaderKind<Row> {
   encodePut?(rows: readonly Row[], last: boolean): Record<string, unknown>
   /** One document (the registry): a put only when the target names its key, never batched. */
   single?: boolean
+  /** A kind of many MB: its puts give way to every other kind of the target, and its round ends after a while (wire-turns.ts). */
+  goesLast?: GoesLast
   /**
    * The row as a put carries it, read only when a put needs it (WP4 inbox
    * bodies: a manifest row holds the hash, not the text). Undefined: the row
@@ -98,6 +101,8 @@ export interface KindRoundResult {
   held?: number
   removed?: number
   error?: string
+  /** The round of a kind that goes last ended before all of it was sent: the next one sends the rest. */
+  more?: true
 }
 
 export class StepFailed extends Error {
@@ -171,20 +176,22 @@ export async function runKindRound<Row>(
   const need = Array.isArray(reply.need) ? (reply.need as unknown[]).filter((k): k is string => typeof k === 'string') : []
   let held = Number(reply.held) || 0
   let sent = 0
+  let more = false
   try {
-    sent = kind.single ? await putSingle(kind, manifest, need, target) : await putBatches(kind, manifest, need, target, (h) => { held += h })
+    if (kind.single) sent = await putSingle(kind, manifest, need, target)
+    else ({ sent, more } = await putBatches(kind, manifest, need, target, (h) => { held += h }))
   } catch (err) {
     throw noteFailure(st, kind.kind, target.id, manifest, err, now(), opts)
   }
   // A held row comes back once the follower's own write reaches the leader.
-  st.manifest = held === 0 ? takenBy(st, asOf, manifest.hash) : null
+  st.manifest = held === 0 && !more ? takenBy(st, asOf, manifest.hash) : null
   const removed = Number(reply.removed) || 0
   Object.assign(st, { action: 'synced', entries: manifest.entries.length, held, sent, removed, asOf, syncedAt: now(), error: undefined })
   // Section 13 observability: a round that sent a manifest (an unchanged one is not a round).
   opts.log?.info('replica copy round', { kind: kind.kind, target: target.id, need: need.length, held, removed, sent, entries: manifest.entries.length, ms: now() - startedAt })
   return kind.single
     ? { kind: kind.kind, action: 'synced', sent }
-    : { kind: kind.kind, action: 'synced', entries: manifest.entries.length, sent, held, removed }
+    : { kind: kind.kind, action: 'synced', entries: manifest.entries.length, sent, held, removed, ...(more ? { more } : {}) }
 }
 
 function dropConfirm(st: KindState): void {
@@ -246,13 +253,15 @@ async function putSingle<Row>(kind: LeaderKind<Row>, manifest: KindManifest<Row>
 }
 
 async function putBatches<Row>(
-  kind: LeaderKind<Row>, manifest: KindManifest<Row>, need: string[], target: Pick<ReplicaTarget, 'post'>, addHeld: (n: number) => void,
-): Promise<number> {
+  kind: LeaderKind<Row>, manifest: KindManifest<Row>, need: string[], target: Pick<ReplicaTarget, 'id' | 'post'>, addHeld: (n: number) => void,
+): Promise<{ sent: number; more: boolean }> {
+  const wire = wireTurns(kind.goesLast, target.id, PUT_BATCH_BYTES)
   let sent = 0
   let batch: Row[] = []
   let bytes = 0
   const flush = async (last = false): Promise<void> => {
     if (batch.length === 0) return
+    await wire.turn()
     const r = await step(target, { op: 'put', kind: kind.kind, schemaVersion: kind.schemaVersion, ...encode(kind, batch, last) }, PUT_TIMEOUT_MS)
     const stored = Number(r.stored) || 0
     const held = Number(r.held) || 0
@@ -267,12 +276,15 @@ async function putBatches<Row>(
     const row = await putRow(kind, manifest, k)
     if (row === undefined) continue
     const size = Buffer.byteLength(JSON.stringify(row))
-    if (batch.length > 0 && bytes + size > PUT_BATCH_BYTES) await flush()
+    if (batch.length > 0 && bytes + size > wire.bytes) {
+      await flush()
+      if (wire.over()) return { sent, more: true }
+    }
     batch.push(row)
     bytes += size
   }
   await flush(true)
-  return sent
+  return { sent, more: false }
 }
 
 function encode<Row>(kind: LeaderKind<Row>, rows: readonly Row[], last: boolean): Record<string, unknown> {

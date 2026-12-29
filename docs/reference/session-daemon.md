@@ -584,13 +584,17 @@ journal and the leader's drain: `tests/replica/kept-own-trigger-away.test.ts`.
 absence a host's sessions were refused 69 reads of their own Threads). The copy kind `threads`
 (`src/core/replication/kinds/threads.ts` the leader's side, `threads-follower.ts` the host's,
 `threads-wire.ts` the rows) sends a host the Threads of the tasks whose own session runs there and of
-the tasks under them, a held task that runs elsewhere left out (`host-private.ts` tasksLivingOn, the one
+the tasks under them, a held task that runs elsewhere left out (`host-private.ts` livingPlaces, the one
 place that says it), and nothing else. The companion never gets the kind and refuses it. The kind goes
 with the host's choice of the sessions copy. A thread crosses in parts of about 96 KB and a node's row
-names its parts by hash, so one new message sends one part, and a round cut half way leaves the version
-before it whole; a thread with a part over 512 KB is not copied and is named (`absent`). The copy lies in
-the replica cache, never in `org/threads/`: a removal (a task that moved away, or that the leader names
-no more) runs only on a follower and only inside that folder. While the leader is away `thread_list` and
+names its parts by hash, so one new message sends one part, and a round cut half way, or a node row whose
+parts are not all here, leaves the version before it whole; a thread with a part over 512 KB is not copied
+and is named (`absent`). The kind goes last on a host's slow link (`wire-turns.ts`): rounds of its own,
+newest changed node first, small puts that wait while any other kind's round runs, two minutes a round.
+The copy lies in the replica cache, never in `org/threads/`: every write, rename and removal of the kind
+goes through one door (`threads-follower.ts` copyFolder), which runs only on a follower and refuses a
+folder that, links followed, is the leader's. A leader whose task or session list came back empty or half
+read clears no host: its `window` says of how many of its nodes it names the task, and the half rule holds. While the leader is away `thread_list` and
 `thread_get` run the leader's own routes over the copy (`src/web/routes/threads-copy-read.ts`), for this
 host's own `walnut` calls only, and the answer says so (`copy: {as_of, absent?}`); a node with no copy
 here, and a thread no copied node holds, answer `needs_leader` with `threads_need_leader` as before,
@@ -602,13 +606,16 @@ the leader; a read on the host shows it at once. `src/replica/threads-overlay.ts
 the copied node with the store's own pure functions (`threads-model.ts` openThread, updateThread), never
 through the write route: a title, words, one line, description, state, question, options and tasks show on
 their thread, marked `pending: true`, and everything else (a close, a snooze, a merge, a split, a move, a
-filing) is listed in `copy.pending_writes` with its op, time and words. A thread opened away has an id its
+filing, and the words of an earlier write under a later one, as a card shows one summary) is listed in
+`copy.pending_writes` with its op, time and words; `copy.on_top` counts both. A thread opened away has an id its
 session uses at once: the host puts it on the held record beside the call (`newThread`; the call's
 arguments never carry it), and the drain hands it to the open route through its replay mark
 (`held-replay-mark.ts` heldThreadIdOf), so no other caller can name one; an id another thread has is not
 used twice. The Mac must drain `held-thread-id` for a host to give one. A task with Threads off opens its
-ask through the report, under an id of the leader's own. A held write stays over the copy until the first
-whole round of the `threads` copy after the leader took it (`overlay.ts` threadWrites). Tests:
+ask through the report, under that id too (`held-thread-open.ts` openingUnder; it reads the thread by it, and a thread_update of it is refused as in a live call, the task keeping no Threads). A held write stays over the
+copy until the first whole round of the `threads` copy after the leader took it, whatever its age
+(`overlay.ts` threadWrites): the leader's own time of its ack (`leaderAckAt`) is what the round is compared
+with, as this host may hear of the ack after the round that brought the write. Tests:
 `tests/replica/threads-overlay.test.ts`, `tests/web/routes/threads-copy-read.test.ts`,
 `tests/e2e/held-thread-id-replay-e2e.test.ts`, and with real processes
 `tests/e2e/replica-cluster-threads-e2e.test.ts`.

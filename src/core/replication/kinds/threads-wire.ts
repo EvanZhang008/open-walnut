@@ -62,28 +62,53 @@ export function isThreadsRow(v: unknown): v is ThreadsRow {
     && (v.absent === undefined || (Array.isArray(v.absent) && v.absent.every((x) => typeof x === 'string' && COPIED_THREAD_ID_RE.test(x))))
 }
 
-/** One thread as its part rows, each with its hash and size. Null: a part is too large to cross. */
-export function threadParts(task: string, thread: { id: string; messages: readonly unknown[] }): Array<{ row: ThreadPartRow; hash: string; bytes: number }> | null {
+/** A part with its hash and size. */
+export interface ThreadPart { row: ThreadPartRow; hash: string; bytes: number }
+
+const nextTurn = (): Promise<void> => new Promise((r) => setImmediate(r))
+
+/** Whether the strings of `v` alone are longer than `max`: told with no copy of them, before a message is made JSON whole. */
+function longerThan(v: unknown, max: number): boolean {
+  let left = max
+  const walk = (x: unknown): boolean => {
+    if (typeof x === 'string') return (left -= x.length) < 0
+    if (!x || typeof x !== 'object') return false
+    for (const k in x) if (walk((x as Obj)[k])) return true
+    return false
+  }
+  return walk(v)
+}
+
+/**
+ * One thread as its part rows, a turn of the event loop after each: a thread of many MB never holds it
+ * for longer than one part takes. Null: a part is too large to cross.
+ */
+export async function threadParts(task: string, thread: { id: string; messages: readonly unknown[] }): Promise<ThreadPart[] | null> {
   const { messages, ...head } = thread
-  const rows: ThreadPartRow[] = [{ t: task, th: thread.id, i: 0, head, messages: [] }]
-  let bytes = 0
-  for (const m of messages) {
-    const size = JSON.stringify(m).length
-    if (bytes > 0 && bytes + size > THREAD_PART_BYTES) {
-      rows.push({ t: task, th: thread.id, i: rows.length, messages: [] })
-      bytes = 0
-    }
-    rows[rows.length - 1]!.messages.push(m)
-    bytes += size
-  }
-  const out: Array<{ row: ThreadPartRow; hash: string; bytes: number }> = []
-  for (const row of rows) {
+  if (longerThan(head, THREAD_PART_MAX_BYTES)) return null
+  const out: ThreadPart[] = []
+  let row: ThreadPartRow = { t: task, th: thread.id, i: 0, head, messages: [] }
+  let size = 0
+  const cut = async (): Promise<boolean> => {
     const json = JSON.stringify(row)
-    const size = Buffer.byteLength(json)
-    if (size > THREAD_PART_MAX_BYTES) return null
-    out.push({ row, hash: sha12(json), bytes: size })
+    const bytes = Buffer.byteLength(json)
+    if (bytes > THREAD_PART_MAX_BYTES) return false
+    out.push({ row, hash: sha12(json), bytes })
+    await nextTurn()
+    return true
   }
-  return out
+  for (const m of messages) {
+    if (longerThan(m, THREAD_PART_MAX_BYTES)) return null
+    const more = JSON.stringify(m).length
+    if (size > 0 && size + more > THREAD_PART_BYTES) {
+      if (!(await cut())) return null
+      row = { t: task, th: thread.id, i: out.length, messages: [] }
+      size = 0
+    }
+    row.messages.push(m)
+    size += more
+  }
+  return (await cut()) ? out : null
 }
 
 /** The thread its parts make, in order. */

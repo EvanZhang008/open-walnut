@@ -4,7 +4,28 @@
  * words (replica/threads-overlay.ts), never by a second reading of them. Pure.
  */
 import { olderState } from '../lib/card-line-words.js'
+import { dropRetiredInput, type OwnNames } from './arg-renames.js'
 import { OwnRefusalError } from './own-refusal.js'
+
+/**
+ * Both ops' other name for the card's summary (2026-11-23: thread_create takes it as thread_update does),
+ * and the words of a design review, asked for until 2026-12-23: read by nothing now.
+ */
+export const THREAD_WRITE_NAMES = {
+  renamedInput: [{ from: 'summary', to: 'reply' }],
+  retiredInput: ['design_review'],
+} satisfies OwnNames
+
+/** A thread op's arguments as a session gave them, under the names the op reads them by (executor.ts, arg-hints.ts SUBJECT_NAMES). */
+export function threadArgsRead(args: Record<string, unknown>): Record<string, unknown> {
+  const { input } = dropRetiredInput(THREAD_WRITE_NAMES, args)
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(input)) {
+    const own = ['thread', 'threadid'].includes(k.toLowerCase().replace(/[_-]/g, '')) && input.id === undefined
+    out[own ? 'id' : k] = v
+  }
+  return out
+}
 
 /** The two facts as the one state the store takes, in the one mapping a card line has. */
 function olderStateIn(patch: Record<string, unknown>): void {

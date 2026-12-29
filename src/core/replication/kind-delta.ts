@@ -23,6 +23,7 @@
  * UNSUPPORTED_REST_MS, so it pays one extra put, not one per round.
  */
 
+import { wireTurns } from './wire-turns.js'
 import { HASH_SLICE, PUT_BATCH_BYTES, PUT_TIMEOUT_MS, UNSUPPORTED_REST_MS, sha12 } from './kind.js'
 import { putRow, type KindManifest, type KindRoundResult, type LeaderKind } from './kind-leader.js'
 import { DigestMap, entryHash48 } from './search-digest.js'
@@ -222,12 +223,14 @@ export async function runDeltaRound<Row>(
     noteTaken(st, manifest, asOf, now(), 'unchanged', 0)
     return { kind: kind.kind, action: 'unchanged', entries: manifest.entries.length }
   }
+  const wire = wireTurns(kind.goesLast, target.id, PUT_BATCH_BYTES)
   let batch: Row[] = []
   let bytes = 0
   let sent = 0
   let held = 0
   let lastReply: Record<string, unknown> | null = null
   const flush = async (last: boolean): Promise<boolean> => {
+    await wire.turn()
     const encoded = kind.encodePut ? kind.encodePut(batch, last) : { rows: batch, ...(last ? { last: true } : {}) }
     const a = await deltaStep(target, { op: 'put', ...base, ...encoded, ...(last ? { digest, asOf } : {}) }, PUT_TIMEOUT_MS)
     if (!('reply' in a)) return false
@@ -244,7 +247,8 @@ export async function runDeltaRound<Row>(
     const row = await putRow(kind, manifest, k)
     if (row === undefined) return null // went away since the manifest: the round decides
     const size = Buffer.byteLength(JSON.stringify(row))
-    if (batch.length > 0 && bytes + size > PUT_BATCH_BYTES && !(await flush(false))) return null
+    // The time of a kind that goes last is over: the round asks for what is left, newest first.
+    if (batch.length > 0 && bytes + size > wire.bytes && (!(await flush(false)) || wire.over())) return null
     batch.push(row)
     bytes += size
   }

@@ -27,6 +27,7 @@
  * gets nothing new and keeps importing the projection.
  */
 
+import { onWire } from './wire-turns.js'
 import { log } from '../../logging/index.js'
 import type { CloudReplicaReply } from '../cloud-ingest.js'
 import { isFollower } from '../server-role.js'
@@ -205,9 +206,9 @@ async function serveTarget(
   for (const kind of KINDS) {
     const startedAt = Date.now()
     try {
-      const r = kind === 'tasks'
-        ? await tasksRound(manifests.tasks, target, asOf)
-        : await runKindRound(REGISTRY_KIND, manifests.registry, target, { asOf, log: log.task })
+      const r = await onWire(s.target.id, async () => (kind === 'tasks'
+        ? tasksRound(manifests.tasks, target, asOf)
+        : runKindRound(REGISTRY_KIND, manifests.registry, target, { asOf, log: log.task })))
       results.push(named(s, r as Omit<TaskReplicaRoundResult, 'target'>))
       // `unchanged` here is always a manifest the target holds (the memo, or equal digests).
       if (r.action === 'synced' || r.action === 'unchanged') noteRefusalEnded(log.task, 'task replica', s.target.id, kind)

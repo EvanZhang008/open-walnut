@@ -11,7 +11,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-private', { CLOUD_MODE: false }))
 
 import {
-  hostManifest, hostPrivacyOf, keptFromHosts, keptVaultFolders, nothingKept, onHostPrivacyChange, refKept, searchKeyKeptFromHosts, taskFree, tasksLivingOn, type HostPrivacy,
+  hostManifest, hostPrivacyOf, keptFromHosts, keptVaultFolders, nothingKept, onHostPrivacyChange, refKept, searchKeyKeptFromHosts, taskFree, livingPlaces, type HostPrivacy,
 } from '../../../src/core/replication/host-private.js'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -464,7 +464,7 @@ describe('what lives on a host (the kinds a host takes only for its own tasks)',
   const owned = { kind: 'acme-threads', key: (r: Row) => r.id, hash: (r: Row) => sha12(JSON.stringify(r)), schemaVersion: 1, owners: (r: Row) => [`task:${r.task}`], livesHereOnly: true as const }
   const on = (sid: string, taskId: string, host: string, more: object = {}) => ({ claudeSessionId: sid, taskId, host, ...more })
 
-  it('a task whose own session runs there and every task under it, but none kept off it', () => {
+  it('a task whose own session runs there and every task under it, but none kept off it', async () => {
     const tasks = [
       { id: 'lead' }, { id: 'kid', parent_task_id: 'lead' }, { id: 'grandkid', parent_task_id: 'kid' },
       { id: 'held-away', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'under-held', parent_task_id: 'held-away' },
@@ -472,18 +472,25 @@ describe('what lives on a host (the kinds a host takes only for its own tasks)',
     ]
     const sessions = [on('s1', 'lead', 'devbox'), on('s2', 'held-away', 'otherbox'), on('s3', 'held-here', 'devbox'), on('s4', 'elsewhere', 'otherbox')]
     const off = hostPrivacyOf(tasks, sessions).forHost!(['devbox'])
-    expect([...tasksLivingOn(tasks, sessions, ['devbox'], off)].sort()).toEqual(['grandkid', 'held-here', 'kid', 'lead'])
-    expect([...tasksLivingOn(tasks, sessions, ['otherbox'], hostPrivacyOf(tasks, sessions).forHost!(['otherbox']))].sort()).toEqual(['elsewhere', 'held-away', 'under-held'])
+    expect([...(await livingPlaces(tasks, sessions)).on(['devbox'], off)].sort()).toEqual(['grandkid', 'held-here', 'kid', 'lead'])
+    expect([...(await livingPlaces(tasks, sessions)).on(['otherbox'], hostPrivacyOf(tasks, sessions).forHost!(['otherbox']))].sort()).toEqual(['elsewhere', 'held-away', 'under-held'])
     // By any of the names the leader reaches the machine by.
-    expect(tasksLivingOn(tasks, sessions, ['the-box', 'devbox'], off).has('lead')).toBe(true)
+    expect((await livingPlaces(tasks, sessions)).on(['the-box', 'devbox'], off).has('lead')).toBe(true)
   })
 
-  it('a session put away, or one that is no CLI\'s, places no task; one that moved takes its task with it', () => {
+  it('a session put away, or one that is no CLI\'s, places no task; one that moved takes its task with it', async () => {
     const tasks = [{ id: 't' }]
     const none = { tasks: new Set<string>() }
-    expect(tasksLivingOn(tasks, [on('s', 't', 'devbox', { archived: true })], ['devbox'], none).size).toBe(0)
-    expect(tasksLivingOn(tasks, [on('s', 't', 'devbox', { provider: 'embedded' })], ['devbox'], none).size).toBe(0)
-    expect(tasksLivingOn(tasks, [on('s', 't', 'otherbox')], ['devbox'], none).size).toBe(0)
+    expect((await livingPlaces(tasks, [on('s', 't', 'devbox', { archived: true })])).on(['devbox'], none).size).toBe(0)
+    expect((await livingPlaces(tasks, [on('s', 't', 'devbox', { provider: 'embedded' })])).on(['devbox'], none).size).toBe(0)
+    expect((await livingPlaces(tasks, [on('s', 't', 'otherbox')])).on(['devbox'], none).size).toBe(0)
+  })
+
+  it('a loop in the parent chain: it ends there, with a task of it that runs here and without', async () => {
+    const loop = [{ id: 'a', parent_task_id: 'b' }, { id: 'b', parent_task_id: 'a' }, { id: 'c', parent_task_id: 'b' }]
+    const none = { tasks: new Set<string>() }
+    expect([...(await livingPlaces(loop, [{ claudeSessionId: 's', taskId: 'a', host: 'devbox' }] as never)).on(['devbox'], none)].sort()).toEqual(['a', 'b', 'c'])
+    expect((await livingPlaces(loop, [{ claudeSessionId: 's', taskId: 'x', host: 'devbox' }] as never)).on(['devbox'], none).size).toBe(0)
   })
 
   it('a host takes those rows alone, with no other host\'s keys named; never the whole kind when they are not known', async () => {

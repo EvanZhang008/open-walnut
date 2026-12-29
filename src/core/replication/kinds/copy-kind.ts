@@ -33,7 +33,8 @@ import { forgetTaken, noteManifestTaken, runDeltaRound } from '../kind-delta.js'
 import { confirmWaiting, forgetKindManifests, kindState, peekKindState, type KindState } from '../replica-status.js'
 import type { ReplicaTarget } from '../replica-targets.js'
 import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS } from './gate.js'
-import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, privacyForTarget, withTasksHere, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
+import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, livingPlacesNow, privacyForTarget, withTasksHere, type HostPrivacy, type LivingPlaces, type ParentKind, type RowOwners } from '../host-private.js'
+import { onWire } from '../wire-turns.js'
 import { meteredStep, meteredWork } from '../../observability/work-memory.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
@@ -146,7 +147,9 @@ export async function runCopyRound<Row>(
   const quick = await runDeltaRound(kind, manifest, target, st, { asOf: opts.asOf, now, log: log.session })
   if (quick) return quick
   const r = await runKindRound(kind, manifest, target, { asOf: opts.asOf, now, log: log.session })
-  if (r.action === 'synced') noteManifestTaken(st, manifest)
+  // Ended half way: a delta against the manifest taken before it would send again what just went.
+  if (r.more) forgetTaken(st)
+  else if (r.action === 'synced') noteManifestTaken(st, manifest)
   return r
 }
 
@@ -217,6 +220,8 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
   // Read once per round, and only for a host target; each host leaves out its own part (host-private.ts keptOn).
   let privacy: Promise<HostPrivacy> | null = null
   const privacyNow = (): Promise<HostPrivacy> => (privacy ??= (deps.privacy ?? (() => hostPrivacyNow()))())
+  // Where tasks live, once per round too (a pass over both stores), asked for each host.
+  let places: Promise<LivingPlaces> | null = null
   const resolve = async (name: string): Promise<ParentKind | undefined> => (
     kinds.find((k) => k.kind === name) ?? (await import('./index.js')).copyKinds().find((k) => k.kind === name)
   )
@@ -252,7 +257,7 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
         // Only a kind of owned rows reads the privacy (a task-free kind is the same for every target).
         if (kind.livesHereOnly && !leavesOutPrivate(target)) continue
         taken = leavesOutPrivate(target) && readsPrivacy(kind)
-          ? await hostManifest(kind, manifest, kind.livesHereOnly ? await withTasksHere(await privacyHere(), target) : await privacyHere(), resolve) : manifest
+          ? await hostManifest(kind, manifest, kind.livesHereOnly ? await withTasksHere(await privacyHere(), target, await (places ??= livingPlacesNow())) : await privacyHere(), resolve) : manifest
       } catch (err) {
         // Never the whole manifest instead: a host that cannot be told what to leave out gets nothing this round.
         const error = err instanceof Error ? err.message : String(err)
@@ -267,8 +272,9 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
         continue
       }
       const startedAt = now()
+      const go = (): Promise<KindRoundResult> => runCopyRound(kind, taken, target, { asOf, now })
       try {
-        const r = await meteredStep(`copies ${kind.kind}`, () => runCopyRound(kind, taken, target, { asOf, now }))
+        const r = await meteredStep(`copies ${kind.kind}`, () => (kind.goesLast ? go() : onWire(target.id, go)))
         push({ target: target.id, ...r })
         // `unchanged` here is always a manifest the target holds (the memo, or equal digests).
         if (r.action === 'synced' || r.action === 'unchanged') noteRefusalEnded(log.session, 'copies', target.id, kind.kind)
@@ -432,6 +438,7 @@ export function startCopyKindsSync(kinds: readonly CopyKind<any>[], deps: CopyKi
           iteration = null
           for (const l of [...it.listeners]) l(null)
         }
+        for (const r of results) if (r.more) dirty.add(r.kind)
         for (const r of results) if ((r.held ?? 0) > 0) pendingHeld.add(r.kind)
         if (pendingHeld.size > 0 && !retry && !stopped) {
           retry = setTimeout(() => {

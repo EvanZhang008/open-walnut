@@ -7,10 +7,12 @@
  * never "no thread".
  *
  * Additive on an answer made here:
- *   `copy` { as_of, absent?, pending_writes? }
+ *   `copy` { as_of, absent?, on_top?, pending_writes? }
  *                               when the copy was last whole on the leader's clock, the threads of this
- *                               node too large to be in it, and what this host's sessions wrote since
- *                               that the threads shown cannot say exactly (replica/threads-overlay.ts)
+ *                               node too large to be in it, how many writes of this host's sessions are
+ *                               shown or listed on top of it, and what of them
+ *                               that the threads shown cannot say exactly (replica/threads-overlay.ts),
+ *                               on a list each with its first words (one thread's read has them whole)
  *   `pending: true` on a thread a held write shows on: the leader has not taken it yet
  */
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
@@ -18,17 +20,23 @@ import { isFollower } from '../../core/server-role.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../../core/replication/needs-leader.js'
 import { withThreadsCopy, type ThreadsCopySource } from '../../core/org/threads-copy-scope.js'
 import { isSelfCall } from '../../replica/write-actor.js'
-import { heldThreadWrites, withHeldThreadWrites, writesSig, type HeldThreadWrite, type PendingThreadWrite } from '../../replica/threads-overlay.js'
+import { heldThreadWrites, threadOf, withHeldThreadWrites, writesSig, type HeldThreadWrite, type PendingThreadWrite, type ThreadsOverlayResult } from '../../replica/threads-overlay.js'
 
 const WHY = 'threads_need_leader'
 const NOT_HERE = 'This host keeps a copy of the Threads of the tasks that run on it, and this is not among them; your Mac holds the rest and is not answering right now.'
 
-/** The copy as the threads store reads it, with the writes this host still holds over it. */
-async function copySource(writes: readonly HeldThreadWrite[]): Promise<ThreadsCopySource> {
+/** The copy as the threads store reads it, with the writes this host still holds over it; `read` gets each node an answer was made from. */
+async function copySource(writes: readonly HeldThreadWrite[], read: Map<string, ThreadsOverlayResult>): Promise<ThreadsCopySource> {
   const copy = await import('../../core/replication/kinds/threads-follower.js')
   return {
     ids: copy.copiedThreadNodes,
-    file: async (id) => { const n = await copy.readCopiedNode(id); return n && withHeldThreadWrites(n.file, writes).file },
+    file: async (id) => {
+      const n = await copy.readCopiedNode(id)
+      if (!n) return null
+      const over = withHeldThreadWrites(n.file, writes)
+      read.set(id, over)
+      return over.file
+    },
     version: async (id) => { const v = await copy.copiedThreadsVersion(id); return v && `copy:${v}:${writesSig(writes)}` },
   }
 }
@@ -39,15 +47,50 @@ function needsLeader(res: Response, unshown: number): void {
   res.status(503).set(NEEDS_LEADER_HEADERS).json(needsLeaderBody(WHY, NOT_HERE + held))
 }
 
-/** `body` with the mark on each thread a held write shows on. */
+/**
+ * `body` with the mark on each thread a held write shows on. Its new words are filed as a reply only by the
+ * leader, so its `unread` would name them "description", a part the leader's answer never has: left out.
+ */
 function marked(body: Record<string, unknown>, pending: ReadonlySet<string>): Record<string, unknown> {
-  const mark = (t: unknown): unknown => (t && typeof t === 'object' && pending.has(String((t as { id?: unknown }).id)) ? { ...t, pending: true } : t)
+  const mark = (t: unknown): unknown => (t && typeof t === 'object' && pending.has(String((t as { id?: unknown }).id)) ? { ...withoutFirstPost(t as { unread?: unknown }), pending: true } : t)
   return { ...body, ...(Array.isArray(body.threads) ? { threads: body.threads.map(mark) } : {}), ...(body.thread ? { thread: mark(body.thread) } : {}) }
 }
 
-/** What of the list this read says: everything on a list, on one thread what names it or no thread at all. */
-const saidOf = (unshown: readonly PendingThreadWrite[], thread: string | undefined): PendingThreadWrite[] =>
-  unshown.filter((w) => !thread || !w.thread || w.thread === thread)
+function withoutFirstPost<T extends { unread?: unknown }>(t: T): T {
+  return Array.isArray(t.unread) && t.unread.includes('description') ? { ...t, unread: t.unread.filter((x) => x !== 'description') } : t
+}
+
+/** A listed write's words on a list, at most: many held writes must not crowd the threads out of the answer. */
+const LIST_WORDS_MAX = 200
+
+/**
+ * What the threads of an answer cannot say, over every node it was made from (a lead's read carries its
+ * subtasks' threads): the asked node's own list, and of another node what is about a thread the answer
+ * shows. A write on a thread the answer shows is told by the node that thread is on, never as missing by
+ * its writer's; one on a thread it does not show stays in the asked node's list.
+ */
+function unshownOf(asked: ThreadsOverlayResult, read: ReadonlyMap<string, ThreadsOverlayResult>, shows: (thread: string) => boolean, thread: string | undefined): { list: PendingThreadWrite[]; onTop: number } {
+  const all = [asked, ...[...read.values()].filter((r) => r !== asked)]
+  const placed = new Set(all.flatMap((r) => [...r.placed.keys()]))
+  const said = new Map<string, PendingThreadWrite>()
+  for (const r of all) {
+    for (const [write, item] of r.listed) {
+      const here = !!item.thread && shows(item.thread)
+      if (here ? placed.has(write) && !r.placed.has(write) : r !== asked) continue
+      said.set(write, item)
+    }
+  }
+  // Everything on a list, on one thread what names it or no thread at all.
+  if (thread) for (const [write, w] of said) if (w.thread && w.thread !== thread) said.delete(write)
+  const list = [...said.values()].map((w) => (!thread && w.words && w.words.length > LIST_WORDS_MAX ? { ...w, words: `${w.words.slice(0, LIST_WORDS_MAX)}…` } : w))
+  const onThreads = all.flatMap((r) => [...r.placed].flatMap(([write, on]) => (on && shows(on) ? [write] : [])))
+  return { list, onTop: new Set([...onThreads, ...said.keys()]).size }
+}
+
+/** The threads an answer shows: a list's, or its one. */
+function threadIdsOf(body: Record<string, unknown>): Set<string> {
+  return new Set([...(Array.isArray(body.threads) ? body.threads : []), body.thread].flatMap((t) => { const id = (t as { id?: unknown } | null | undefined)?.id; return typeof id === 'string' ? [id] : [] }))
+}
 
 /** The task the URL names, by the task copy; null: this host does not know it. */
 async function taskIdOf(req: Request): Promise<string | null> {
@@ -75,24 +118,27 @@ export function fromCopyOr(otherwise: RequestHandler): RequestHandler {
       const node = id ? await copy.readCopiedNode(id) : null
       const writes = await writesByTask()
       const thread = req.params.thread === undefined ? undefined : String(req.params.thread)
-      if (!node) { needsLeader(res, writes.filter((w) => (id && w.forTask === id) || (thread && w.args.id === thread)).length); return }
+      if (!node) { needsLeader(res, writes.filter((w) => (id && w.forTask === id) || (thread && threadOf(w) === thread)).length); return }
       const over = withHeldThreadWrites(node.file, writes)
-      const unshown = saidOf(over.unshown, thread)
+      const read = new Map([[node.file.taskId, over]])
       // Which tasks keep Threads and how they are shown: the leader's status sync sets these, and none runs here.
       await (await import('../../core/sessions/prompt-inputs.js')).readSwitches()
       const asOf = copy.threadsCopyAsOf()
-      const said = { copy: { ...(asOf ? { as_of: new Date(asOf).toISOString() } : {}), ...(node.absent.length ? { absent: node.absent } : {}), ...(unshown.length ? { pending_writes: unshown } : {}) } }
+      const said = ({ list: unshown, onTop }: ReturnType<typeof unshownOf>) => ({ copy: { ...(asOf ? { as_of: new Date(asOf).toISOString() } : {}), ...(node.absent.length ? { absent: node.absent } : {}), ...(onTop ? { on_top: onTop } : {}), ...(unshown.length ? { pending_writes: unshown } : {}) } })
       const sent = res.json.bind(res)
       res.json = (body: unknown) => {
         // A thread this copy does not hold may well be on the leader: another task's, or one opened since.
         if (res.statusCode === 404 && (body as { error?: { code?: unknown } } | null)?.error?.code === 'no_thread') {
           res.json = sent
-          needsLeader(res, unshown.filter((w) => w.thread === thread).length)
+          needsLeader(res, writes.filter((w) => threadOf(w) === thread).length)
           return res
         }
-        return sent(res.statusCode < 400 && body && typeof body === 'object' ? { ...marked(body as Record<string, unknown>, over.pending), ...said } : body)
+        if (res.statusCode >= 400 || !body || typeof body !== 'object') return sent(body)
+        const answer = body as Record<string, unknown>
+        const shown = threadIdsOf(answer)
+        return sent({ ...marked(answer, new Set([...read.values()].flatMap((r) => [...r.pending]))), ...said(unshownOf(read.get(node.file.taskId) ?? over, read, (id) => shown.has(id), thread)) })
       }
-      withThreadsCopy(await copySource(writes), () => next())
+      withThreadsCopy(await copySource(writes, read), () => next())
     })().catch(next)
   }
 }

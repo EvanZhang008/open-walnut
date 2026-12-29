@@ -27,7 +27,7 @@ import { OwnRefusalError, badInput } from './own-refusal.js'
 import { CLOSE_WHY_FIELD, closeWhyOf } from '../core/org/thread-node-close.js'
 import { DESCRIPTION_FIELD } from '../core/org/thread-label-check.js'
 import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
-import { openOfCreate, patchOfUpdate } from './thread-write-args.js'
+import { THREAD_WRITE_NAMES, openOfCreate, patchOfUpdate } from './thread-write-args.js'
 
 /**
  * What a thread op says about Threads. The rules for keeping them (what a card holds, when an
@@ -382,9 +382,7 @@ defineOp({
     + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones
   // (thread_id is read as id by every thread op: arg-hints.ts).
-  renamedInput: [{ from: 'summary', to: 'reply' }],
-  // The words of a design review, asked for until 2026-12-23: read by nothing now.
-  retiredInput: ['design_review'],
+  ...THREAD_WRITE_NAMES,
   input: UPDATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)
@@ -482,10 +480,7 @@ defineOp({
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state done when it only tells him a result. `
     + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his still held this turn, or the ones messages names. '
     + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
-  // 2026-11-23: the card's summary is reply, as thread_update reads it.
-  renamedInput: [{ from: 'summary', to: 'reply' }],
-  // The words of a design review, asked for until 2026-12-23: read by nothing now.
-  retiredInput: ['design_review'],
+  ...THREAD_WRITE_NAMES,
   input: CREATE_INPUT,
   handler: async (args, call) => {
     const id = await ownTask(args, call)

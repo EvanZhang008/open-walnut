@@ -79,7 +79,12 @@ export function registerCopyFollowerKinds(): () => void {
   return () => { for (const u of off) u() }
 }
 
-/** Leader only (a follower starts nothing): the copy kinds' rounds to every target that keeps them. */
+/**
+ * Leader only (a follower starts nothing): the copy kinds' rounds to every target that keeps them. A kind
+ * that goes last (wire-turns.ts) has rounds of its own: no other kind waits for one of them to end.
+ */
 export function startCopyKinds(deps?: CopyKindsDeps): { stop: () => void } {
-  return startCopyKindsSync(copyKinds(), deps)
+  const all = copyKinds()
+  const runs = [all.filter((k) => !k.goesLast), all.filter((k) => k.goesLast)].map((kinds) => startCopyKindsSync(kinds, deps))
+  return { stop: () => { for (const r of runs) r.stop() } }
 }

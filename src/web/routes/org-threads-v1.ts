@@ -863,11 +863,11 @@ orgThreadsV1Router.put('/tasks/:id/threads/:thread/follow-ups/:messageId', leade
 orgThreadsV1Router.post('/tasks/:id/threads/open', leaderOnly, route(async (req, res) => {
   const { task, askOnly } = await nodeOrAskTask(req)
   const b = body(req)
-  if (askOnly) { await openAskOnly(req, res, task, b); return }
   const { by, source } = await callerOf(req)
   // The replay of an open made on a host while this server was away: under the id its session has used since.
   const awayOpen = await (await import('../../core/org/held-thread-open.js')).awayOpenOf(task.id, req.headers['x-walnut-op-id'], source?.sid)
   if (awayOpen.made) { res.status(201).json({ task_id: task.id, thread: await projected(task.id, awayOpen.made) }); return }
+  if (askOnly) { await openAskOnly(req, res, task, b, awayOpen.id); return }
   // A thread for his chat, opened by one call with its title, latest line and description (core/org/thread-explicit-open.ts).
   if (b.from === 'chat') {
     if (by === 'human') throw new RouteError(400, 'bad_request', 'from "chat" opens a thread for his chat only for a session: name where it came from (mail, task, letter, trigger, node).')
@@ -962,8 +962,9 @@ async function openForHisChat(res: Response, taskId: string, b: Record<string, u
  * A task that keeps no Threads of its own opens one only for a decision the user must make: stored as
  * its report ask through the report door, whose thread Walnut opens (org/ask-thread-open.ts).
  */
-async function openAskOnly(req: Request, res: Response, task: Task, b: Record<string, unknown>): Promise<void> {
+async function openAskOnly(req: Request, res: Response, task: Task, b: Record<string, unknown>, underId?: string): Promise<void> {
   const { ASK_THREAD_ONLY, AskThreadOpenError, openAskThreadAsReport } = await import('../../core/org/ask-thread-open.js')
+  const { openingUnder } = await import('../../core/org/held-thread-open.js')
   // Only an explicit needs is his question; any other state, none included, is a thread this task does not keep.
   if (str(b, 'state') !== 'needs') throw new RouteError(409, 'threads_off', ASK_THREAD_ONLY)
   const keys = ['reply', 'ask', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'same_ask_reason'] as const
@@ -972,7 +973,7 @@ async function openAskOnly(req: Request, res: Response, task: Task, b: Record<st
   try {
     const caller = await callerOf(req)
     // reply_turn_threads: the decision thread it opens is linked to the calling session's turn (core/org/turn-wrote.ts).
-    const out = await writtenByTurn(opTurn(caller.source, 'thread_create', req.headers['x-walnut-op-id']), () => openAskThreadAsReport(task, input, caller))
+    const out = await writtenByTurn(opTurn(caller.source, 'thread_create', req.headers['x-walnut-op-id']), () => openingUnder(underId, () => openAskThreadAsReport(task, input, caller)))
     log.task.info('org thread opened for a task\'s question', { taskId: task.id, threadId: out.thread?.id })
     if (!out.thread) { res.json({ task_id: task.id, opened: false, why: 'Stored as the task\'s report, but it asks the user nothing of its own (another task holds that decision): no thread was opened.' }); return }
     res.status(201).json({ task_id: task.id, thread: await projected(task.id, out.thread), report: { state: out.task.status_report?.state, ask: out.task.status_report?.ask } })

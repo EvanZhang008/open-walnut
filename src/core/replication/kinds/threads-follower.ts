@@ -5,12 +5,14 @@
  *   cache/replica/threads/<task>/node.json         the node row: its threads and the hash of each part
  *   cache/replica/threads/<task>/<thread>.<n>.<hash>.json   one part, under its own hash
  *
- * Never the folder the leader keeps the originals in (org/threads-store.ts): a removal here (removeCopiedNode) can only
- * ever take a copy. It runs on a follower alone, and only on a folder that is truly inside this one.
+ * Never the folder the leader keeps the originals in (org/threads-store.ts): every write, rename and
+ * removal of this kind goes through one door (copyFolder), a follower's alone, that follows every link
+ * to where the folder really is and refuses the leader's own.
  *
  * A node is read by its node row: a part that came for the next version sits beside the ones in use
- * until that version's node row lands, which then drops the files nobody names. So a round cut half way
- * (the leader fell asleep) leaves the version before it whole.
+ * until that version's node row lands with every part it names here, which then drops the files nobody
+ * names. So a round cut half way (the leader fell asleep), or one that lacks a part (it changed since the
+ * manifest), leaves the version before it whole; such a node row is not stored, and is asked for again.
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -36,6 +38,9 @@ const nodeDir = (taskId: string): string => path.join(root(), taskId)
 const partFile = (thread: string, i: number | string, hash: string): string => `${thread}.${i}.${hash}.json`
 
 let rounds: RowSetState | null = null
+let loading: Promise<RowSetState> | null = null
+/** The leader's clock at the last round proven whole, as the state file keeps it (0: none). */
+let wholeAt = 0
 let serial = serialChain()
 let follower: RowSetFollower | null = null
 
@@ -50,11 +55,20 @@ function fileOfKey(key: string, hash: string): string {
 }
 
 async function load(): Promise<RowSetState> {
-  if (rounds) return rounds
+  // One reading, whoever asks first: a second one would put the state before a round over the round's.
+  return rounds ?? (loading ??= readState().finally(() => { loading = null }))
+}
+
+async function readState(): Promise<RowSetState> {
   let s: RowSetState = { asOf: 0, at: 0, order: [], hashes: {} }
+  let whole = 0
   try {
-    const raw = JSON.parse(await fsp.readFile(copyStateFile(THREADS_KIND_NAME), 'utf8')) as Partial<RowSetState> & { v?: number }
-    if (raw?.v === 1 && raw.hashes && typeof raw.hashes === 'object') s = { asOf: Number(raw.asOf) || 0, at: Number(raw.at) || 0, order: [], hashes: raw.hashes }
+    const raw = JSON.parse(await fsp.readFile(copyStateFile(THREADS_KIND_NAME), 'utf8')) as Partial<RowSetState> & { v?: number; whole?: number }
+    if (raw?.v === 1 && raw.hashes && typeof raw.hashes === 'object') {
+      whole = Number(raw.whole) || 0
+      // The last whole round's clock, not the last manifest's: one cut half way before this start holds no more than that.
+      s = { asOf: whole, at: Number(raw.at) || 0, order: [], hashes: raw.hashes }
+    }
   } catch { /* none yet */ }
   // Only what is on disk is held: a row whose file went is asked for again.
   const files = new Map<string, Set<string>>()
@@ -63,28 +77,51 @@ async function load(): Promise<RowSetState> {
     if (!files.has(task)) files.set(task, new Set(COPIED_TASK_ID_RE.test(task) ? await fsp.readdir(nodeDir(task)).catch(() => []) : []))
     if (!files.get(task)!.has(fileOfKey(key, s.hashes[key]!))) delete s.hashes[key]
   }
+  wholeAt = whole
   rounds = s
   return s
 }
 
 async function save(): Promise<void> {
-  if (rounds) await writeCopyFile(copyStateFile(THREADS_KIND_NAME), { v: 1, asOf: rounds.asOf, at: rounds.at, hashes: rounds.hashes })
+  if (!rounds) return
+  await copyFolder()
+  wholeAt = threadsCopyAsOf() ?? 0
+  await writeCopyFile(copyStateFile(THREADS_KIND_NAME), { v: 1, asOf: rounds.asOf, whole: wholeAt, at: rounds.at, hashes: rounds.hashes })
 }
 
+/** Where `p` really is, every link followed; the part of it that is not there yet as its name says. */
+async function realOf(p: string): Promise<string> {
+  try { return await fsp.realpath(p) } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || path.dirname(p) === p) throw err
+    return path.join(await realOf(path.dirname(p)), path.basename(p))
+  }
+}
+const isIn = (p: string, dir: string): boolean => p === dir || p.startsWith(dir + path.sep)
+
 /**
- * Remove this host's copy of one node. Refused anywhere but on a follower, for a name that is no task
- * id, and for a folder that is not really inside the copy's own (a link that leads out of it): the
- * leader's own file of the task is out of its reach whatever it is given.
+ * The one door to a write, a rename or a removal of this kind: the copy's folder, or a node's in it, as
+ * the path it really is. Refused anywhere but on a follower, for a name that is no task id, for a copy
+ * folder that is (or holds, or is inside) the folder a leader keeps its Threads in, this home's or
+ * another's, and for a node's folder that a link leads out of the copy. The copy folder itself may stand
+ * on another disk (`cache` a link to it). A leader's file is out of reach whatever this kind is given.
  */
+async function copyFolder(taskId?: string): Promise<string> {
+  if (!isFollower()) throw new Error('threads copy: only a follower writes or removes a copy')
+  if (taskId !== undefined && !COPIED_TASK_ID_RE.test(taskId)) throw new Error(`threads copy: not a task id: ${taskId}`)
+  const [home, originals] = await Promise.all([realOf(root()), realOf(path.join(WALNUT_HOME, 'org', 'threads'))])
+  if (isIn(home, originals) || isIn(originals, home) || `${home}${path.sep}`.includes(path.join(path.sep, 'org', 'threads', path.sep))) {
+    throw new Error(`threads copy: ${root()} leads to the leader's own Threads (${home})`)
+  }
+  if (taskId === undefined) return home
+  const dir = path.join(home, taskId)
+  if (await realOf(dir) !== dir) throw new Error(`threads copy: ${nodeDir(taskId)} is not a folder of the copy`)
+  return dir
+}
+
+/** Remove this host's copy of one node, and never anything else (copyFolder). */
 export async function removeCopiedNode(taskId: string): Promise<void> {
-  if (!isFollower()) throw new Error('threads copy: only a follower removes a copy')
-  if (!COPIED_TASK_ID_RE.test(taskId)) throw new Error(`threads copy: not a task id: ${taskId}`)
-  const dir = nodeDir(taskId)
-  const home = await fsp.realpath(WALNUT_HOME)
-  const real = await fsp.realpath(dir).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return null; throw err })
+  const dir = await copyFolder(taskId)
   parsed.delete(taskId)
-  if (real === null) return
-  if (real !== path.join(home, 'cache', 'replica', 'threads', taskId)) throw new Error(`threads copy: ${dir} is not a folder of the copy`)
   await removeTree(dir)
 }
 
@@ -95,38 +132,50 @@ async function readNodeRow(taskId: string): Promise<ThreadNodeRow | null> {
   } catch { return null }
 }
 
-/** The files of a node's folder that its node row does not name go. */
-async function sweepParts(row: ThreadNodeRow): Promise<void> {
-  const named = new Set(['node.json', ...row.threads.flatMap(([th, parts]) => parts.map((h, i) => partFile(th, i, h)))])
-  for (const f of await fsp.readdir(nodeDir(row.t)).catch(() => [] as string[])) {
-    if (!named.has(f)) await fsp.rm(path.join(nodeDir(row.t), f), { force: true })
+/**
+ * Store a node row, once every part it names is here, and drop the files of the node it does not name.
+ * False, and nothing touched, while one is missing: the version before it stays the one that is read.
+ */
+async function storeNodeRow(dir: string, row: ThreadNodeRow): Promise<boolean> {
+  const named = new Set(row.threads.flatMap(([th, parts]) => parts.map((h, i) => partFile(th, i, h))))
+  const here = await fsp.readdir(dir).catch(() => [] as string[])
+  const missing = named.size - here.filter((f) => named.has(f)).length
+  if (missing > 0) {
+    log.session.info('threads copy: a node came without all its parts, the version before it stays', { taskId: row.t, missing })
+    return false
   }
+  await writeCopyFile(path.join(dir, 'node.json'), row)
+  for (const f of here) if (f !== 'node.json' && !named.has(f)) await fsp.rm(path.join(dir, f), { force: true })
+  return true
 }
 
 async function apply({ rows, removeIds }: { rows?: readonly ThreadsRow[]; removeIds?: readonly string[] }): Promise<{ skipped: readonly string[] }> {
-  // A node's own key takes its folder; a part's file goes with the next node row (sweepParts).
+  // A node's own key takes its folder; a part's file goes with the next node row (storeNodeRow).
   for (const key of removeIds ?? []) if (!key.includes('/')) await removeCopiedNode(key)
+  const skipped: string[] = []
   for (const r of rows ?? []) {
-    if (isPartRow(r)) { await writeCopyFile(path.join(nodeDir(r.t), partFile(r.th, r.i, sha12(JSON.stringify(r)))), r); continue }
-    await writeCopyFile(path.join(nodeDir(r.t), 'node.json'), r)
-    await sweepParts(r)
+    const dir = await copyFolder(r.t)
+    if (isPartRow(r)) await writeCopyFile(path.join(dir, partFile(r.th, r.i, sha12(JSON.stringify(r)))), r)
+    else if (!(await storeNodeRow(dir, r))) skipped.push(threadsRowKey(r))
   }
-  return { skipped: [] }
+  return { skipped }
 }
 
 /**
  * Rows that go because their task moved away or is no longer named: no loss of the leader's, so none
- * waits on the half rule, unless the leader holds fewer nodes in all than this host has copies of
- * threads (kinds/threads.ts `window`): that is a leader that lost its store.
+ * waits on the half rule, unless the leader does not know its own (kinds/threads.ts `window`): it holds
+ * fewer nodes in all than this host has copies of threads (its Threads are lost), or its task list names
+ * the task of fewer than half of them (the list is lost or half read, and "no longer named" says nothing).
  */
 async function pruned(removeIds: readonly string[], at: { window: unknown }): Promise<ReadonlySet<string>> {
-  const nodes = Number((at.window as { nodes?: unknown } | null | undefined)?.nodes)
+  const w = at.window as { nodes?: unknown; known?: unknown } | null | undefined
+  const nodes = Number(w?.nodes), known = Number(w?.known)
   const here = new Set(Object.keys((await load()).hashes).filter((k) => k.includes('/')).map(taskOfKey)).size
-  return Number.isInteger(nodes) && nodes > 0 && nodes >= here ? new Set(removeIds) : new Set()
+  return Number.isInteger(nodes) && nodes > 0 && nodes >= here && known * 2 >= nodes ? new Set(removeIds) : new Set()
 }
 
 export function threadsFollower(): RowSetFollower {
-  follower ??= createRowSetFollower<ThreadsRow>({
+  follower ??= keepingClock(createRowSetFollower<ThreadsRow>({
     kind: THREADS_KIND_NAME,
     schemaVersion: THREADS_SCHEMA_VERSION,
     label: 'threads copy',
@@ -152,13 +201,25 @@ export function threadsFollower(): RowSetFollower {
     purge: async () => {
       const names = (await fsp.readdir(root()).catch(() => [] as string[])).filter((n) => COPIED_TASK_ID_RE.test(n))
       for (const n of names) await removeCopiedNode(n)
+      await copyFolder()
       await markCopyOff(THREADS_KIND_NAME)
       rounds = null
+      wholeAt = 0
       parsed.clear()
       return { removed: names.length }
     },
-  })
+  }))
   return follower
+}
+
+/** A round is proven whole after its state was saved: saved once more, so the clock a restart reads is that round's and no later one's. */
+function keepingClock(f: RowSetFollower): RowSetFollower {
+  const kept = async (step: ReturnType<RowSetFollower['step']>): Promise<Awaited<typeof step>> => {
+    const r = await step
+    if ((copyRoundAsOf(THREADS_KIND_NAME) ?? 0) > wholeAt) await serial(save)
+    return r
+  }
+  return { ...f, sync: (b) => kept(f.sync(b)), put: (b) => kept(f.put(b)), step: (op, b) => kept(f.step(op, b)) }
 }
 
 // --- Reading the copy ---
@@ -171,7 +232,17 @@ export async function copiedThreadNodes(): Promise<string[]> {
 
 /** When the copy was last whole (the leader's clock), or null: never. */
 export function threadsCopyAsOf(): number | null {
-  return copyRoundAsOf(THREADS_KIND_NAME)
+  return copyRoundAsOf(THREADS_KIND_NAME) ?? (wholeAt || null)
+}
+
+/**
+ * The same for the writes that wait for this copy (replica/overlay.ts threadsAsOf): null only when this
+ * host is known to hold none, undefined until its state was read, 0 for a copy whose first round was cut.
+ */
+export function threadsCopyClock(): number | null | undefined {
+  if (!keepsCopies(THREADS_KIND_NAME)) return null
+  if (!rounds) { void load().catch(() => {}); return undefined }
+  return threadsCopyAsOf() ?? (Object.keys(rounds.hashes).length ? 0 : null)
 }
 
 /** A node's version here with no read of its threads, or null: no copy of it. */
@@ -217,6 +288,8 @@ async function assemble(taskId: string): Promise<CopiedNode | null> {
 /** Tests only. */
 export function _resetThreadsCopyForTesting(): void {
   rounds = null
+  loading = null
+  wholeAt = 0
   follower = null
   serial = serialChain()
   parsed.clear()

@@ -77,6 +77,7 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   hostStarted: { fold: 'sessions started here: merged into to\'s, to\'s row kept' },
   fill: { fold: 'how full the journal came: peak is the larger, refusals add up' },
   leaderOffsets: { fold: 'the leader\'s clock offset: to\'s own kept, else from\'s' },
+  leaderAckAt: { fold: 'the leader\'s clock at its last ack: to\'s own kept, from\'s dropped (without it the offset is used)' },
   noteAwait: { fold: 'notes acked and waiting for a copy round: merged, to\'s kept' },
   noteViews: { fold: 'a cache of the note overlay: both dropped, built again from to\'s records' },
   onlineClaims: { fold: 'keyed <Walnut\'s home>\\n<message id> (walnutOf): one made before the alias, under from, is moved under to, where every later lookup by either name finds it' },
@@ -1323,6 +1324,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const offset = leaderOffsets.get(from)
     if (offset !== undefined && !leaderOffsets.has(to)) leaderOffsets.set(to, offset)
     leaderOffsets.delete(from)
+    leaderAckAt.delete(from)
     const waits = noteAwait.get(from)
     if (waits) {
       const m = noteAwait.get(to) ?? new Map<string, number>()
@@ -1564,12 +1566,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * delay, which only moves the replica's estimate later than the Mac's ack: never early.
    */
   const leaderOffsets = new Map<string, number>()
+  /** That clock itself at the last ack: what a replica that hears of the ack later compares a copy round with (overlay.ts). */
+  const leaderAckAt = new Map<string, number>()
   function ack(home: string, req: number | { seqs?: unknown; upTo?: unknown; leaderNow?: unknown }): { remaining: number; ignored?: number[]; error?: string } {
     const asked = typeof req === 'number' ? { upTo: req } : (req ?? {})
     if (typeof asked.upTo !== 'number' && !Array.isArray(asked.seqs)) return { remaining: recordsOf(home).length }
     const leaderNow = (asked as { leaderNow?: unknown }).leaderNow
     if (typeof leaderNow === 'number' && Number.isFinite(leaderNow)) {
       leaderOffsets.set(home, Math.round(leaderNow - deps.now()))
+      leaderAckAt.set(home, leaderNow)
       openedRequests?.heardAt(home, leaderNow)
     }
     const r = journal.ack(home, { ...(Array.isArray(asked.seqs) ? { seqs: asked.seqs } : {}), ...(typeof asked.upTo === 'number' ? { upTo: asked.upTo } : {}) })
@@ -5379,11 +5384,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** The replica's overlay (`follower.pending`): pending records past `sinceSeq` and their blobs. */
   function pendingFor(home: string, sinceSeq: unknown) {
     const out = journal.pending(home, typeof sinceSeq === 'number' && sinceSeq > 0 ? sinceSeq : 0)
-    const offset = leaderOffsets.get(home)
+    const offset = leaderOffsets.get(home), ackAt = leaderAckAt.get(home)
     // What its sessions opened at the leader and no list has named yet: the follower looks a request up
     // here after its own copy (away-replies.ts requestLookup). An older one reads the records alone.
     const opened = openedRequests?.list(home) ?? []
-    return { ...out, ...(offset === undefined ? {} : { leaderOffsetMs: offset }), ...(opened.length ? { opened } : {}) }
+    return { ...out, ...(offset === undefined ? {} : { leaderOffsetMs: offset }), ...(ackAt === undefined ? {} : { leaderAckAt: ackAt }), ...(opened.length ? { opened } : {}) }
   }
 
   /** The journal line of `follower.status` (the away line and observability). */

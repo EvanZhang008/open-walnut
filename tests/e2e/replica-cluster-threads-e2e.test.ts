@@ -94,7 +94,9 @@ describe.each(TWINS)('a host\'s sessions keep reading and writing their Threads 
     expect(JSON.stringify(two.thread)).toContain('5 for vans')
     const all = okOf(await call('thread_list', {}))
     expect(all.threads.map((t: Row) => t.id).sort()).toEqual([first, closing, made].sort())
-    expect(all.copy.pending_writes).toMatchObject([{ op: 'thread_update', thread: closing, words: 'The new list replaced it' }])
+    // The first words on the new thread are under the later ones: said, as the close is.
+    expect(all.copy.pending_writes).toMatchObject([{ op: 'thread_update', thread: made, words: 'The lot has 40 places.', fields: ['reply'] }, { op: 'thread_update', thread: closing, words: 'The new list replaced it' }])
+    expect(all.copy.on_top).toBe(5)
 
     const other = await call('thread_list', { task: elsewhere })
     // A route's own why stops at the op's executor (local-calls.ts finalAway): its code and words come through.

@@ -4,8 +4,12 @@
  * journal until the copy's first whole round after the leader took it, with no read in between that
  * goes back to the state before it.
  */
-import { describe, expect, it } from 'vitest'
-import { createOverlay, type PendingReply } from '../../src/replica/overlay.js'
+import { describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { SLOW_WATCH_MS, createOverlay, watchMaxAgeMs, type PendingReply } from '../../src/replica/overlay.js'
 import { foldHeldThreadWrites, withHeldThreadWrites, type HeldThreadWrite } from '../../src/replica/threads-overlay.js'
 import { emptyThreads, openThread } from '../../src/core/org/threads-model.js'
 import type { ThreadsFile } from '../../src/core/org/thread-types.js'
@@ -53,10 +57,10 @@ describe('the held writes over the copy', () => {
   it.each([
     ['a close', 'thread_update', { id: ONE, close: 'dropped', close_why: 'No longer wanted' }, { thread: ONE, words: 'No longer wanted', fields: ['close', 'close_why'] }],
     ['a snooze', 'thread_update', { id: ONE, snooze: '2026-12-30T08:00:00.000Z' }, { thread: ONE, fields: ['snooze'] }],
-    ['a merge', 'thread_update', { id: ONE, merge_into: TWO }, { thread: ONE, fields: ['merge_into'] }],
+    ['a merge', 'thread_update', { id: ONE, merge_into: TWO }, { thread: ONE, to: TWO, fields: ['merge_into'] }],
     ['a split', 'thread_split', { id: ONE, title: 'The deposit' }, { thread: ONE, words: 'The deposit' }],
     ['a filing', 'thread_file', { text: 'Please book it' }, { words: 'Please book it' }],
-    ['a move', 'thread_move', { id: ONE, to: 'task-acme-2' }, { thread: ONE }],
+    ['a move', 'thread_move', { id: ONE, to: 'task-acme-2' }, { thread: ONE, to: 'task-acme-2' }],
     ['a thread the host gave no id', 'thread_create', { title: 'Parking', text: 'Where they park', from: 'node' }, { words: 'Where they park' }],
     ['an update of a thread this copy does not hold', 'thread_update', { id: 'th-999999999999', reply: 'Done there' }, { thread: 'th-999999999999', words: 'Done there' }],
     ['a write the store would refuse', 'thread_create', { title: 'Parking', text: 'Which lot?', from: 'node', state: 'needs' }, { thread: MADE, words: 'Which lot?' }, { newThread: MADE }],
@@ -75,16 +79,64 @@ describe('the held writes over the copy', () => {
     expect(r.unshown).toMatchObject([{ op: 'thread_update', thread: ONE, fields: ['user_words'] }])
   })
 
-  it('a copy that holds the writes already is left as it is, whoever hears first', () => {
+  it('a copy that holds the writes the leader took is left as it is', () => {
+    const took = { state: 'awaiting' as const }
     const writes = [
-      write('thread_create', { title: 'Parking', text: 'Where the guests park', from: 'node', state: 'wip' }, { newThread: MADE }),
-      write('thread_update', { id: MADE, reply: 'First word.' }), write('thread_update', { id: MADE, reply: 'The lot has 40 places.', state: 'done' }),
+      write('thread_create', { title: 'Parking', text: 'Where the guests park', from: 'node', state: 'wip' }, { newThread: MADE, ...took }),
+      write('thread_update', { id: MADE, reply: 'First word.' }, took), write('thread_update', { id: MADE, reply: 'The lot has 40 places.', state: 'done' }, took),
     ]
     const taken = foldHeldThreadWrites(copy(), writes).file
     const again = foldHeldThreadWrites(taken, writes)
     expect(again.file).toBe(taken)
     expect(again.pending.size).toBe(0)
     expect(again.unshown).toEqual([])
+  })
+
+  it('a state the copy had before hides no result written before it: every held write is in view', () => {
+    // The copy reads working: the last write says no more than it did, the one before it is news.
+    const wip = foldHeldThreadWrites(copy(), [write('thread_update', { id: ONE, reply: 'The result.', state: 'done' }), write('thread_update', { id: ONE, state: 'wip', needs: 'nothing' })])
+    expect(thread(wip.file, ONE)).toMatchObject({ reply: 'The result.', state: 'working' })
+    expect([...wip.pending]).toEqual([ONE])
+    // A close with its words, then the title it has already.
+    const closed = foldHeldThreadWrites(copy(), [write('thread_update', { id: ONE, reply: 'The result.', close: 'dropped' }), write('thread_update', { id: ONE, title: 'Which hall' })])
+    expect(thread(closed.file, ONE)!.reply).toBe('The result.')
+    expect(closed.unshown).toMatchObject([{ op: 'thread_update', thread: ONE, fields: ['close'] }])
+    // The leader took both, and the copy is from before them: the same.
+    const taken = foldHeldThreadWrites(copy(), [write('thread_update', { id: ONE, reply: 'The result.', state: 'done' }, { state: 'awaiting' }), write('thread_update', { id: ONE, state: 'wip', needs: 'nothing' }, { state: 'awaiting' })])
+    expect(thread(taken.file, ONE)!.reply).toBe('The result.')
+  })
+
+  it('of the writes the leader took, those the copy holds go, one by one; one still in the journal stays marked', () => {
+    const first = write('thread_update', { id: ONE, reply: 'First.' }, { state: 'awaiting' }), second = write('thread_update', { id: ONE, reply: 'Second.' }, { state: 'awaiting' })
+    const between = foldHeldThreadWrites(copy(), [first]).file
+    const r = foldHeldThreadWrites(between, [first, second])
+    expect(thread(r.file, ONE)!.reply).toBe('Second.')
+    expect(r.unshown).toEqual([])
+    const both = foldHeldThreadWrites(r.file, [first, second])
+    expect(both.file).toBe(r.file)
+    expect(both.pending.size).toBe(0)
+    expect([...foldHeldThreadWrites(r.file, [first, { ...second, state: 'pending' }]).pending]).toEqual([ONE])
+  })
+
+  it('the words of an earlier held write under a later one are listed, whoever wrote them', () => {
+    const one = write('thread_update', { id: ONE, reply: 'The lot has 40 places.' }), two = write('thread_update', { id: ONE, reply: 'Five are for vans.', state: 'done' }, { forTask: 'task-acme-2', callerSid: 's-2' })
+    const r = foldHeldThreadWrites(copy(), [one, two])
+    expect(thread(r.file, ONE)!.reply).toBe('Five are for vans.')
+    expect(r.unshown).toEqual([{ op: 'thread_update', at: new Date(one.at).toISOString(), thread: ONE, words: 'The lot has 40 places.', fields: ['reply'] }])
+    // The same for a thread opened here with a summary; a write with no words hides none.
+    const opened = foldHeldThreadWrites(copy(), [write('thread_create', { title: 'Parking', from: 'node', state: 'wip', reply: 'Looking.' }, { newThread: MADE }), write('thread_update', { id: MADE, tldr: 'Soon' })])
+    expect(opened.unshown).toEqual([])
+    expect(thread(opened.file, MADE)).toMatchObject({ reply: 'Looking.', latest: 'Soon' })
+  })
+
+  it('a call\'s other names are read as the op reads them', () => {
+    const r = foldHeldThreadWrites(copy(), [
+      write('thread_create', { title: 'Parking', from: 'node', state: 'wip', summary: 'Found it' }, { newThread: MADE }),
+      write('thread_update', { thread_id: ONE, summary: 'The north hall is free.' }),
+    ])
+    expect(thread(r.file, MADE)!.reply).toBe('Found it')
+    expect(thread(r.file, ONE)!.reply).toBe('The north hall is free.')
+    expect(r.unshown).toEqual([])
   })
 
   it('a write of another task whose id starts the same is not this one\'s; one whose task no record says is listed', () => {
@@ -110,9 +162,9 @@ describe('how long a held write stands', () => {
   const record = (n: number, op: string, args: Record<string, unknown>, more: Record<string, unknown> = {}) =>
     ({ seq: n, at: T0 + n * 1_000, kind: 'op', op, args, callerSid: 's-1', opId: `held-${n}`, held: true, forTask: TASK, ...more })
 
-  function make() {
-    const s = { now: T0 + 100_000, reply: { records: [], nextSeq: 1 } as PendingReply, asOf: T0 as number | null }
-    const o = createOverlay({ fetchPending: async () => s.reply, now: () => s.now, threadsAsOf: () => s.asOf })
+  function make(file?: string) {
+    const s = { now: T0 + 100_000, reply: { records: [], nextSeq: 1 } as PendingReply, asOf: T0 as number | null | undefined }
+    const o = createOverlay({ fetchPending: async () => s.reply, now: () => s.now, threadsAsOf: () => s.asOf, ...(file ? { file } : {}) })
     return { s, o, ops: () => o.threadWrites().map((w) => `${w.op}:${w.state}`) }
   }
 
@@ -132,6 +184,65 @@ describe('how long a held write stands', () => {
     expect(ops()).toEqual([])
     await o.refresh()
     expect(ops()).toEqual([])
+  })
+
+  it('a round that began after the leader took it ends it, though this host heard of the ack only later', async () => {
+    const { s, o, ops } = make()
+    s.reply = { records: [record(1, 'thread_update', { id: ONE, close: 'acked' }), record(2, 'thread_move', { id: TWO, to: 'task-acme-2' })], nextSeq: 3 }
+    await o.refresh()
+    // Taken (one refused, one run) at 5 s, copied by a round of 6 s; this host asks at 20 s. The leader's clock is 1 s ahead.
+    const at = s.now
+    s.asOf = at + 1_000 + 6_000
+    s.now = at + 20_000
+    s.reply = { records: [], nextSeq: 3, leaderOffsetMs: 1_000, leaderAckAt: at + 1_000 + 5_000 }
+    await o.refresh()
+    expect(ops()).toEqual([])
+  })
+
+  it('a round from before the ack never ends it, nor does an ack from before the write', async () => {
+    for (const [asOf, ackAt] of [[4_000, 5_000], [6_000, -200_000]]) {
+      const { s, o, ops } = make()
+      s.reply = { records: [record(1, 'thread_update', { id: ONE, reply: 'x' })], nextSeq: 2 }
+      await o.refresh()
+      const at = s.now
+      s.asOf = at + asOf!
+      s.now = at + 20_000
+      s.reply = { records: [], nextSeq: 2, leaderOffsetMs: 0, leaderAckAt: at + ackAt! }
+      await o.refresh()
+      expect(ops(), String(ackAt)).toEqual(['thread_update:awaiting'])
+    }
+  })
+
+  it('it waits as long as the leader sleeps, over a start of this host too', async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'threads-overlay-'))
+    try {
+      const { s, o, ops } = make(path.join(dir, 'overlay.json'))
+      s.reply = { records: [record(1, 'thread_update', { id: ONE, reply: 'x' })], nextSeq: 2 }
+      await o.refresh()
+      s.reply = { records: [], nextSeq: 2 }
+      await o.refresh()
+      s.now += 9 * 60 * 60_000
+      await o.refresh()
+      expect(ops()).toEqual(['thread_update:awaiting'])
+      await vi.waitFor(() => expect(fs.existsSync(path.join(dir, 'overlay.json'))).toBe(true))
+      // The start: what the copy is, is not known yet, and ends nothing.
+      const again = make(path.join(dir, 'overlay.json'))
+      again.s.now = s.now + 60_000
+      again.s.asOf = undefined
+      again.s.reply = { records: [], nextSeq: 2 }
+      await again.o.refresh()
+      expect(again.ops()).toEqual(['thread_update:awaiting'])
+      again.s.asOf = again.s.now
+      expect(again.ops()).toEqual([])
+      o.close(); again.o.close()
+    } finally { await fsp.rm(dir, { recursive: true, force: true }) }
+  })
+
+  it('alone, one that waits for its copy is looked at slowly', () => {
+    const w = { state: 'awaiting' as const, record: { kind: 'op', op: 'thread_update', held: true, forTask: TASK } }
+    expect(watchMaxAgeMs([w], true)).toBe(SLOW_WATCH_MS)
+    expect(watchMaxAgeMs([w], false)).toBe(SLOW_WATCH_MS)
+    expect(watchMaxAgeMs([w, { ...w, state: 'pending' }], true)).toBe(0)
   })
 
   it('a read right after a write shows it: it asks again, and joins no ask that began before', async () => {
