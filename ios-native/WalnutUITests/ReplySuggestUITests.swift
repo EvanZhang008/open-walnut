@@ -1,8 +1,8 @@
 import XCTest
 
 /// The `@` and `/` lists in the two reply boxes outside the chat, driven by a finger
-/// (2026-11-20, the user: "all the inbox like this should like input box ... the at works like
-/// the slash works"): a letter's reply and an ask card's words box under a task's row. Each
+/// (2026-11-20: every reply box offers both lists, and `@` behaves as `/` does):
+/// a letter's reply and an ask card's words box under a task's row. Each
 /// test types `/` at the start of the box (a session runs a command only there), sees the asking
 /// session's commands, picks one, types `@`, sees its tasks (never the box's own task), picks one
 /// and sends; the stub's record says the session got a message that starts with the command and

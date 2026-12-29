@@ -1,8 +1,8 @@
 import XCTest
 
-/// An Org node's Tasks on the phone (2026-11-23, the user: "就显示一个名字", "working 是 automatically
-/// collapsed ... 只有那个 needs you 是 default 是 show", "remve the time also"): Working starts
-/// folded, and a row is its status circle and its name, with no line of what it does and no time.
+/// An Org node's Tasks on the phone (2026-11-23): Working starts folded and only Needs you is
+/// open by default, and a row is its status circle and its name, with no line of what it does
+/// and no time.
 final class OrgTasksRowsUITests: ThreadPushUITestCase {
 
     override var shotPrefix: String { "R" }

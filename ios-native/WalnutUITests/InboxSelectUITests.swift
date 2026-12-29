@@ -1,8 +1,8 @@
 import XCTest
 
 /// Marking letters without opening them, the way Mail does, driven like a finger
-/// drives it (2026-10-08 report: "the red dot never goes away", with no way to
-/// mark several letters read at once):
+/// drives it. The bug (2026-10-08): the red dot stayed on, and there was no way to
+/// mark several letters read at once. What is covered:
 ///
 ///  - swiping a row right marks it read, and again unread;
 ///  - Select (the button, or two fingers dragged down the rows) picks letters, and

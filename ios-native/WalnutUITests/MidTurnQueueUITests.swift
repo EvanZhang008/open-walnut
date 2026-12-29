@@ -6,7 +6,7 @@ import XCTest
 /// The reported bug was not a wrong value anywhere — it was a missing control. The
 /// composer's trailing seat turned into a red STOP the moment a turn began, so a
 /// user who had just dictated a paragraph while the agent was talking had nowhere
-/// to send it ("he is talking and I have no way to send"). The fix is two halves
+/// to send it. The fix is two halves
 /// that have to hold at the same time: the seat keeps a SEND whenever there is
 /// something to send, and `ChatStore` BANKS that send behind the running turn —
 /// the bubble appears at once with a `Queued` badge and a `Withdraw` button, and

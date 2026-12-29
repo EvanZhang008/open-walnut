@@ -2,10 +2,10 @@ import XCTest
 
 /// TALK TO WALNUT WHILE THE MAC IS AWAY, on the real app.
 ///
-/// 2026-11-25, the user: "when mac is unavilable, the action button send to COE thing jsut fail
-/// and the request won't be save I can't retyr etc it jsut lost". The companion now keeps such a
-/// send (202 `queued`, core/send-queue.ts) and gives it to the Mac when it is back. This walks the
-/// way he uses it: Walnut closed, the Action Button's shortcut pressed, words, pressed again. The
+/// Seen 2026-11-25: a send from the Action Button while the Mac was unavailable failed and was
+/// lost, neither saved nor open to a retry. The companion now keeps such a send (202 `queued`,
+/// core/send-queue.ts) and gives it to the Mac when it is back. This walks the whole path:
+/// Walnut closed, the Action Button's shortcut pressed, words, pressed again. The
 /// Lock Screen card must say the CEO gets it when the Mac is back (it said "Sent to your CEO"
 /// until 2026-12-02), the CEO's chat must not have it while the Mac is away, and once the Mac is
 /// back the CEO gets it once and answers, shown once in Walnut's CEO chat.

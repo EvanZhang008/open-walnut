@@ -1,8 +1,8 @@
 import XCTest
 
 /// A thread acted on moves every count of its node on the tap, before the server answers
-/// (2026-11-19, the user: the red dot outside took about twenty seconds to go; "it should be
-/// instant"). The fixture holds the thread write's answer back, so whatever moves while it is held
+/// (the red dot outside must clear at once; on 2026-11-19 it took about twenty seconds to go).
+/// The fixture holds the thread write's answer back, so whatever moves while it is held
 /// moved on the phone alone: the card, the page's Threads count, the bar under the VP's chat and
 /// the VP's row in the drawer's Org list.
 ///

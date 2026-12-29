@@ -396,10 +396,10 @@ final class ModelPillHealUITests: XCTestCase {
         try await stub.screenshot(app, "model-pill-13-mode-picked")
     }
 
-    // MARK: - Scenario 6c: the chat's mode pill keeps its seat (user, 2026-10-04)
+    // MARK: - Scenario 6c: the chat's mode pill keeps its seat
 
-    /// The user: "the main chat sometimes has Bypass and sometimes doesn't". The
-    /// pill came and went with every gap in the composer's session: none until the
+    /// The mode pill must stay in the main chat's composer at all times. It once
+    /// came and went with every gap in the composer's session: none until the
     /// mode had loaded, none from the first send until the new conversation had
     /// its id, none while the Mac was away. It keeps its seat through all of them:
     /// "Mode" until the first answer, the mode through the first send, the last

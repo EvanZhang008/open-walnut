@@ -12,7 +12,7 @@ import XCTest
 ///  - `WALNUT_UITEST_REAL_SERVER=1`: the opt-in.
 ///
 /// Without them it is skipped. Screenshots are kept every half second, so the run reads as a
-/// clip. 2026-12-06, the user: "the plugin, it can be used on the phone too".
+/// clip. A plugin's app must work on the phone as well.
 final class PluginAppsRealServerUITests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var frame = 0

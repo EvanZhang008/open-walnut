@@ -250,8 +250,7 @@ final class TalkRealServerUITests: XCTestCase {
     }
 
     /// Dictate, the Action Button's other shortcut: the press opens Walnut listening, Done
-    /// ends the take, and its words open on one page with Send and Copy (the user,
-    /// 2026-11-11: "just one page that can send and can copy"). Copy puts them on the
+    /// ends the take, and its words open on one page with Send and Copy. Copy puts them on the
     /// clipboard and sends nothing; a second dictation's Send reaches the CEO chat.
     @MainActor
     func testDictateShowsOnePageThatCopiesOrSends() throws {

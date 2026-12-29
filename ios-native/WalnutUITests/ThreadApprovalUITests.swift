@@ -1,9 +1,9 @@
 import XCTest
 
 /// An approval its work waits on shows on the thread's card on the phone: its line opens the whole
-/// request in the approval sheet, and Approve on the card answers it (2026-11-29, the user: "在这个
-/// thread 里面直接 hyperlink 这个 approval ... 我也可以在这里面 approve，那也可以在正常的 approval
-/// 里面 approve，都可以"). The fixture's first thread is handed to its worker, and the fixture serves
+/// request in the approval sheet, and Approve on the card answers it. The same approval can be
+/// answered from the thread or from the usual approvals place.
+/// The fixture's first thread is handed to its worker, and the fixture serves
 /// one approval that worker asked, open until answered (no clock: "Waits for you").
 ///
 /// Paired to `ChatPlaceFixtureServer` with `OrgThreadsFixture` (a loopback server this runner hosts:

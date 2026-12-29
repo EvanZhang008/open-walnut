@@ -68,8 +68,8 @@ final class SendOnceUITests: XCTestCase {
 
     // MARK: - Session: words kept across the app's end
 
-    /// 2026-11-25, the user: "when mac is unavilable, the action button send to COE thing jsut
-    /// fail and the request won't be save I can't retyr etc it jsut lost". Every attempt is
+    /// 2026-11-25: with the Mac unavailable, a message sent to the CEO's chat with the action
+    /// button failed and was not saved, so it was lost with no way to retry it. Every attempt is
     /// refused the way the companion refused the CEO's chat while the Mac slept (503
     /// bridge_offline), and the app is ended while the message waits for its retry. A send
     /// that lived only in memory was gone with it; now it is on disk: the page opened again

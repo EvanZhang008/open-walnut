@@ -199,8 +199,8 @@ final class SessionMidTurnOrderUITests: XCTestCase {
         waitUntil(timeout: timeout) { !self.matches(app, needle).isEmpty }
     }
 
-    /// An answer he could read stays when the turn goes on past it: what follows comes below it, live
-    /// and once saved. 2026-12-23, the user: "it quickly show the conversation ... and then gone".
+    /// An answer already on screen stays when the turn goes on past it: what follows comes below it, live
+    /// and once saved. Seen 2026-12-23: the conversation showed briefly, then disappeared.
     @MainActor
     func testAnAnswerTheTurnWentOnPastStays() async throws {
         try await answerStays("held", said: "The page is built.", then: "I also read the log")

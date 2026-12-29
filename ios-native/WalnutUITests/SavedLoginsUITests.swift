@@ -1,8 +1,8 @@
 import XCTest
 
 /// Disconnect keeps the login: the pairing screen lists it and one tap signs in again, no QR
-/// code (2026-11-18, "if I disconnect, I have to scan the qr code again, can it remember all
-/// login"). Forget Login deletes it; a server that removed the phone is said so, once per tap.
+/// code (until 2026-11-18 a disconnected phone had to scan the code again to sign in).
+/// Forget Login deletes it; a server that removed the phone is said so, once per tap.
 /// Paired to a loopback fixture the runner hosts (`ChatPlaceFixtureServer`), through the setup
 /// form, as a person pairs.
 final class SavedLoginsUITests: XCTestCase {

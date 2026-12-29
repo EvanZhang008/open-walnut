@@ -67,7 +67,7 @@ final class SessionLongScrollUITests: XCTestCase {
 
     /// At the start stands the message that started the session, in its own words whoever sent it:
     /// a dozen lines of them, and "Show more" opens the rest in place. One received later folds
-    /// with its work. 2026-12-22, the user: "why the initial message is not here?"
+    /// with its work. Seen 2026-12-22: the message that started the session was missing.
     @MainActor
     func testTheMessageThatStartedTheSessionShowsItsWords() async throws {
         let stub = try await stubUnderTest()

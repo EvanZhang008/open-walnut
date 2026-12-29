@@ -105,12 +105,12 @@ final class SessionLeaderAwayUITests: XCTestCase {
 
     /// A MESSAGE SENT TO A BUSY SESSION WHILE THE LEADER IS AWAY STAYS ON SCREEN.
     ///
-    /// Field report (2026-12-11, the owner's phone, a large session on a remote host while the
-    /// Mac was off): "I sent a message, it shows for a second, then it is gone, and I do not
-    /// know where it went"; it was back, with the reply, once the turn ended and the Mac
+    /// Seen 2026-12-11 (on a phone, a large session on a remote host while the Mac was off):
+    /// a sent message showed for a second, then disappeared with no sign of where it
+    /// went; it was back, with the reply, once the turn ended and the Mac
     /// answered again. The replica read the session from its host's stream file, whose newest
     /// 512 KB held a dozen rows of a turn nobody on the page had begun: no user row at all.
-    /// The row of his own message was the first user row the page got.
+    /// The row of the sent message was the first user row the page got.
     ///
     /// The box is the stub's short-tail mode (`POST /__stub/session-short-tail`). The page is
     /// watched from the send to past the turn's end: each message he sent is on screen in
