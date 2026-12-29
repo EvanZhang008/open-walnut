@@ -82,7 +82,7 @@ export function saidBefore(b: Box): Box | null {
 
 /**
  * A card's `line` with what each decision that stands in a Request there leaves to it: his words with the answers its box holds, and
- * the messages it was asked under where no box has them. By the message, never by "a box of that Request is drawn": his follow-up
+ * the messages of that Request it was asked under where no box has them. By the message, never by "a box of that Request is drawn": his follow-up
  * and its unread answer stood nowhere beside a decision whose Request had another box (2026-12-28). Each once, before the first of
  * its Request said after it. `asked`: the thread as it asked that decision.
  */
@@ -99,7 +99,9 @@ export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) =>
       for (const m of [...said.messages, ...saidWith(said)]) drawn.add(m.id);
     };
     put(without(saidBefore(b), drawn, home));
-    for (const id of [home, askedUnder(asked(b), b)]) { const his = drawn.has(id!) ? undefined : t.messages.find((m) => m.id === id); put(his ? messageAlone(his) : null); }
+    // Of its own Request alone: the box names his newest words where nothing says what it was asked under, and those may be of another, which
+    // draws them (2026-12-29: an item of By conversation had the next Request in it too, his first words and none of the rest).
+    for (const id of [home, askedUnder(asked(b), b)]) { const his = drawn.has(id!) || heads!.get(id!)?.id !== home ? undefined : t.messages.find((m) => m.id === id); put(his ? messageAlone(his) : null); }
   }
   return out;
 }
