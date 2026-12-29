@@ -66,7 +66,7 @@ function silentL16(ms: number): Buffer {
   return Buffer.alloc(Math.round(24 * ms) * 2)
 }
 
-interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: number; cuts: { path: string; heard: unknown; sendsBefore: number }[] }
+interface Captured { sends: { message: string; hints?: unknown }[]; speaks: string[]; streamAsked: boolean[]; acks: number; cuts: { path: string; heard: unknown; unheard?: unknown; sendsBefore: number }[] }
 
 export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boolean; pcm?: boolean; hearsSpeaker?: boolean; noVoice?: boolean; stopWord?: boolean; beside?: boolean }): Promise<Captured> {
   const captured: Captured = { sends: [], speaks: [], streamAsked: [], acks: 0, cuts: [] }
@@ -125,7 +125,7 @@ export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?
   // The reading cut short: what the person heard of it goes to the server (the session is told with its next message).
   await page.route('**/api/v1/sessions/*/voice/cut', async (route) => {
     // How many messages had gone out when the cut came: the one the cut belongs with must not be among them.
-    captured.cuts.push({ path: new URL(route.request().url()).pathname, heard: JSON.parse(route.request().postData() ?? '{}').heard, sendsBefore: (await sends(page)).length })
+    captured.cuts.push({ path: new URL(route.request().url()).pathname, ...(JSON.parse(route.request().postData() ?? '{}') as { heard: unknown; unheard?: unknown }), sendsBefore: (await sends(page)).length })
     await route.fulfill({ json: { ok: true } })
   })
   await mockSession(page, [], 'idle')
@@ -1161,7 +1161,7 @@ export function registerVoiceConversationScenarios(): void {
   test('words beside a running step that come under a noise are read once it gives way; ones they talk past are let go, and the next answer covers that message too', async ({ page }) => {
     const captured = await setup(page, { serverVoice: true, beside: true })
     const asked: Array<{ userUuid: string; unsaid?: string }> = []
-    const cuts: string[] = []
+    const cuts: Array<{ heard: string; unheard?: string }> = []
     let answerNow = (_words: string) => {}
     await page.route('**/voice/aside', async (route) => {
       asked.push(route.request().postDataJSON())
@@ -1169,7 +1169,7 @@ export function registerVoiceConversationScenarios(): void {
       // (A newer message ends the wait for the one before it: that request is gone by then.)
       await route.fulfill({ json: { words } }).catch(() => {})
     })
-    await page.route('**/voice/cut', (route) => { cuts.push((route.request().postDataJSON() as { heard: string }).heard); return route.fulfill({ json: { ok: true } }) })
+    await page.route('**/voice/cut', (route) => { cuts.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }) })
     const bar = page.getByTestId('voice-bar')
     await openVoice(page)
     await talkAndPause(page)
@@ -1202,7 +1202,8 @@ export function registerVoiceConversationScenarios(): void {
     await micGain(page, QUIET)
     await expect.poll(() => asked.length, { timeout: 20_000 }).toBe(3)
     expect(asked[2]!.unsaid).toBe(asked[1]!.userUuid)
-    expect(cuts).toEqual([''])
+    // (Not "your last spoken answer": the session may have said something else since.)
+    expect(cuts).toEqual([{ heard: '', unheard: 'About one more minute.' }])
     answerNow('One more minute, and then the review.')
     await expect.poll(() => captured.speaks, { timeout: 15_000 }).toEqual([first, 'One more minute, and then the review.'])
   })
@@ -1227,8 +1228,10 @@ export function registerVoiceConversationScenarios(): void {
     await micGain(page, QUIET)
     await expect.poll(async () => (await sends(page)).length, { timeout: 20_000 }).toBe(2)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
-    // Nothing was read while they talked, and what they said replaced it.
+    // Nothing was read while they talked, and what they said replaced it. The session learns that before that
+    // message: until 2026-12-29 it took its answer for heard, and their first question stayed unanswered.
     expect(captured.speaks).toEqual([])
+    expect(captured.cuts).toMatchObject([{ heard: '', unheard: 'Here is the first part.', sendsBefore: 1 }])
   })
 
   // Review of 2026-12-21: a noise that opened a take while the session worked left the streamed answer unread.
@@ -1269,7 +1272,10 @@ export function registerVoiceConversationScenarios(): void {
     await micGain(page, QUIET)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     expect(await sends(page)).toHaveLength(2)
-    await expect.poll(() => captured.cuts.length).toBe(1)
+    // The cut, then what waited behind it: told in its place, before the message.
+    await expect.poll(() => captured.cuts.length).toBe(2)
+    expect(captured.cuts[1]).toMatchObject({ unheard: 'Later words.', sendsBefore: 1 })
+    expect(captured.cuts[1]!.heard).toBe(captured.cuts[0]!.heard)
     // Nothing of that turn is read now: the next thing asked of the voice is the new turn's answer.
     await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'A fresh reply now. ', msgId: 'msg-voice-d', taskId: '' })
     await expect.poll(() => captured.speaks.at(-1), { timeout: 20_000 }).toBe('A fresh reply now.')

@@ -219,7 +219,10 @@ can cut the reading short by talking over it or by a tap. The client then says w
 the cut (`POST /api/v1/sessions/:id/voice/cut { heard }`, `src/web/routes/voice-v1.ts`), the server
 keeps the newest cut of each session in memory for 10 minutes (`src/core/sessions/voice-cut.ts`),
 and the session's next message carries one line after its words: that its last spoken answer was
-cut, and the last 300 characters the person heard of it (or that they heard none of it). The send
+cut, and the last 300 characters the person heard of it (or that they heard none of it). An
+answer that was not begun when they went on talking is named by its words (`unheard`, 2026-12-29: told
+only "your last spoken answer", a session took what it had said since for it, and a question of theirs
+was never answered aloud). The send
 does not ask for it: the pipeline looks the cut up itself (`hint-send.ts` `voiceCutOf`), so a
 phone's send relayed by the companion, which asks for nothing, carries it too, as does a message
 nobody typed. Once for a cut: its identity is the cut's id, its triggers are `session_start` (a

@@ -96,6 +96,10 @@ describe('POST /api/v1/sessions/:id/voice/cut', () => {
     expect(cutHints(again).map((h) => h.text)).toEqual(['the user cut your last spoken answer short before hearing any of it.'])
     expect(parseHinted(again).hints.map((h) => h.kind)).toContain('voice-reply')
     expect(cutHints(await sendAndRead(sid, 'and then?', { voice: true }))).toEqual([])
+
+    // An answer that was not begun when they went on talking: its words are named.
+    expect((await cut(sid, { heard: '', unheard: 'The keys are in the blue box.' })).status).toBe(200)
+    expect(cutHints(await sendAndRead(sid, 'and who is new?')).map((h) => h.text)).toEqual(['the user did not hear these words of yours: "The keys are in the blue box.". If they answer a question the user still has, say them again, briefly.'])
   })
 
   it('a cut of one session says nothing to another', async () => {

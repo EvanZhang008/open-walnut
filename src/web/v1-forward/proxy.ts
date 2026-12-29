@@ -218,9 +218,9 @@ export function createV1Forward(deps: ForwardDeps) {
    */
   function noteVoiceCutHere(method: string, req: Request): void {
     const cut = voiceCutCallOf(method, req.path)
-    const body = req.body as { heard?: unknown; id?: unknown } | null | undefined
+    const body = req.body as { heard?: unknown; id?: unknown; unheard?: unknown } | null | undefined
     if (!cut || !body || typeof body !== 'object' || typeof body.heard !== 'string' || body.heard.length > VOICE_CUT_HEARD_MAX) return
-    body.id = noteVoiceCut(cut.sessionId, body.heard, deps.now(), typeof body.id === 'string' ? body.id : undefined).id
+    body.id = noteVoiceCut(cut.sessionId, body.heard, deps.now(), typeof body.id === 'string' ? body.id : undefined, body.unheard).id
   }
 
   async function keptReadOff(method: string, rel: string): Promise<boolean> {

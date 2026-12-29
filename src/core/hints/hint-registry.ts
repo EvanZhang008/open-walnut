@@ -95,7 +95,7 @@ export interface HintContentInput {
   /** His words in the task, when a compaction's readback of them is still due (hint-send.ts userWordsDue). */
   userWords?: string | null;
   /** The reading of this session's last spoken answer was cut, and it was not told yet (sessions/voice-cut.ts). */
-  voiceCut?: Pick<VoiceCut, 'id' | 'heard'> | null;
+  voiceCut?: Pick<VoiceCut, 'id' | 'heard' | 'unheard'> | null;
 }
 
 /** `part`: this text is only what changed; the whole statement keeps its place in the schedule (hint-schedule.ts). */

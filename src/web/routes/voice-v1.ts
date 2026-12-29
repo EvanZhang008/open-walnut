@@ -14,7 +14,7 @@
  *                                     with stream: true the local voice answers audio/L16 as it is made.
  *                                     Headers: X-Walnut-Tts-Engine (`<engine>/<model>`), X-Walnut-Tts-Voice, X-Walnut-Tts-Cached,
  *                                     X-Walnut-Tts-Speed (the speed it is heard at: `tts.speed`, read at every piece)
- *   POST /sessions/:id/voice/cut { heard }
+ *   POST /sessions/:id/voice/cut { heard, unheard? }
  *                                   → { ok: true }: the person cut the reading of this session's answer short
  *   POST /sessions/:id/voice/aside { text, messageId | userUuid, unsaid? }
  *                                   → { words } | { words: null, why }: what the session says now to a voice message it cannot
@@ -295,7 +295,7 @@ voiceV1Router.post('/sessions/:id/voice/cut', async (req: Request, res: Response
       sendError(res, 400, 'bad_request', 'Invalid session id')
       return
     }
-    const { heard, id } = (req.body ?? {}) as { heard?: unknown; id?: unknown }
+    const { heard, id, unheard } = (req.body ?? {}) as { heard?: unknown; id?: unknown; unheard?: unknown }
     if (typeof heard !== 'string') {
       sendError(res, 400, 'bad_request', 'heard (string, may be empty) is required')
       return
@@ -313,7 +313,7 @@ voiceV1Router.post('/sessions/:id/voice/cut', async (req: Request, res: Response
       return
     }
     // `id`: the id the companion noted this cut under before it carried the call here (v1-forward/proxy.ts).
-    noteVoiceCut(record?.claudeSessionId ?? sessionId, heard, Date.now(), typeof id === 'string' ? id : undefined)
+    noteVoiceCut(record?.claudeSessionId ?? sessionId, heard, Date.now(), typeof id === 'string' ? id : undefined, unheard)
     res.json({ ok: true })
   } catch (err) { next(err) }
 })

@@ -280,7 +280,7 @@ export async function answerBeside(sessionId: string, message: { id: string; wor
     mine.unsaid = true;
     // The page went while the note was stored: the session must know nobody heard it. Not when they said
     // more meanwhile: that message is on its way, and the cut would ride the one after it.
-    if (![...sent.values()].some((s) => s.sessionId === sessionId && s.at > line.at)) noteVoiceCut(sessionId, '');
+    if (![...sent.values()].some((s) => s.sessionId === sessionId && s.at > line.at)) noteVoiceCut(sessionId, '', Date.now(), undefined, said);
   })();
   await talk.asking;
   const why = mine.said ? null : gone.aborted ? 'gone' : await waits() ? 'nothing' : 'read';

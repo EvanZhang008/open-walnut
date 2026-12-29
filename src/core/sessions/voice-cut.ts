@@ -16,6 +16,8 @@ export interface VoiceCut {
   id: string
   /** The end of what was heard before the cut; empty when nothing was. */
   heard: string
+  /** How the words that were not begun start, when the client names any. */
+  unheard?: string
   at: number
 }
 
@@ -23,6 +25,8 @@ export interface VoiceCut {
 export const VOICE_CUT_HEARD_MAX = 4000
 /** How much of its end the session is told. */
 export const VOICE_CUT_TAIL = 300
+/** How much of the start of words that were not begun. */
+export const VOICE_UNHEARD_START = 150
 /** A cut older than this is no news: the person's next message was about something else by then. */
 export const VOICE_CUT_KEEP_MS = 10 * 60_000
 const KEEP_MAX = 500
@@ -61,15 +65,23 @@ export function heardTail(heard: string): string {
   return `... ${tail.join('').trim()}`
 }
 
+/** How words nobody heard are quoted: enough of their start to know them by, one line with no double quote. */
+function unheardStart(words: string): string {
+  const flat = [...words.slice(0, 2000).replace(/\s+/g, ' ').trim().replace(/"/g, "'")]
+  return flat.length <= VOICE_UNHEARD_START ? flat.join('') : `${flat.slice(0, VOICE_UNHEARD_START).join('').trim()} ...`
+}
+
 /**
  * The reading of this session's answer was cut, and `heard` is what was read before that. A newer
  * cut replaces the older one. `id`: the id another server already holds this cut under (the
  * companion notes a cut it also carries to the Mac, web/v1-forward/proxy.ts), so both tell it as one.
+ * `unheard`: an answer that was not begun when they went on talking, as the client names it.
  */
-export function noteVoiceCut(sessionId: string, heard: string, now = Date.now(), id?: string): VoiceCut {
+export function noteVoiceCut(sessionId: string, heard: string, now = Date.now(), id?: string, unheard?: unknown): VoiceCut {
   const cut: VoiceCut = {
     id: id && VOICE_CUT_ID.test(id) ? id : `vc-${crypto.randomBytes(8).toString('hex')}`,
     heard: heardTail(heard),
+    ...(typeof unheard === 'string' && unheard.trim() ? { unheard: unheardStart(unheard) } : {}),
     at: now,
   }
   // Deleted first, so the newest cut is the last one the bound drops.
@@ -93,11 +105,17 @@ export function settleVoiceCut(sessionId: string, id: string): void {
 }
 
 /**
- * The hint's words. `heard` came from a client: it is one line with no double quote (heardTail),
+ * The hint's words. `heard` and `unheard` came from a client: each is one line with no double quote,
  * and the block that carries it escapes every hint tag in its body (hint-format.ts renderHintBlock),
  * so it can neither end the quotation nor close or forge a Walnut block.
  */
-export function voiceCutText(cut: Pick<VoiceCut, 'heard'>): string {
+export function voiceCutText(cut: Pick<VoiceCut, 'heard' | 'unheard'>): string {
+  // The words themselves, not "your last spoken answer": on 2026-12-29 a session had said something else since, took
+  // that for it, and their question was never answered aloud.
+  if (cut.unheard) {
+    const upTo = cut.heard ? `heard your spoken words only up to: "${cut.heard}", and ` : ''
+    return `the user ${upTo}did not hear these words of yours: "${cut.unheard}". If they answer a question the user still has, say them again, briefly.`
+  }
   if (!cut.heard) return 'the user cut your last spoken answer short before hearing any of it.'
   return `the user cut your last spoken answer short. Of that answer (your own words, as they were read aloud) they heard only up to: "${cut.heard}". They did not hear what came after it, so do not assume they know it.`
 }

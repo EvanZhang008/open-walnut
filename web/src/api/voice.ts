@@ -78,10 +78,10 @@ function readByOf(headers: Headers): ReadBy | null {
 /**
  * The person cut the reading of this session's answer short (talked over it, or a tap);
  * `heard` is what was said before that. The session is told with its next message, so it
- * knows what they did not hear. Best effort: an older server has no such route.
+ * knows what they did not hear. `unheard`: words of its that were not begun. Best effort: an older server has no such route.
  */
-export function voiceCut(sessionId: string, heard: string): Promise<{ ok: boolean }> {
-  return apiPost<{ ok: boolean }>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/voice/cut`, { heard: heard.slice(-4000) }, { timeoutMs: 8000 });
+export function voiceCut(sessionId: string, heard: string, unheard?: string | null): Promise<{ ok: boolean }> {
+  return apiPost<{ ok: boolean }>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/voice/cut`, { heard: heard.slice(-4000), ...(unheard ? { unheard: unheard.slice(0, 400) } : {}) }, { timeoutMs: 8000 });
 }
 
 /**

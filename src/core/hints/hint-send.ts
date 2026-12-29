@@ -156,7 +156,7 @@ export function planHints(input: {
   /** His words in the task, when a compaction's readback of them is still due (userWordsDue). */
   userWords?: string | null;
   /** The cut of this session's last spoken answer it was not told yet (sessions/voice-cut.ts). */
-  voiceCut?: Pick<VoiceCut, 'id' | 'heard'> | null;
+  voiceCut?: Pick<VoiceCut, 'id' | 'heard' | 'unheard'> | null;
 }): HintPlan {
   const state = seededState(input.record);
   const send = state.sends + 1;
