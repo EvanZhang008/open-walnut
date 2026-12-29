@@ -148,11 +148,11 @@ export function requestsName(numbers: readonly number[]): string {
 }
 
 /** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */
-export function RunLine({ id, holds, says, from }: { id: string; /** How many stand behind it. */ holds: number; /** What he chose in them, else which they are. */ says: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
+export function RunLine({ id, holds, says, from, within }: { id: string; /** The Requests in it, by what each is known by in the card: a list drawn again finds one he read here (view-place-parts.ts). */ within?: readonly string[] | undefined; /** How many stand behind it. */ holds: number; /** What he chose in them, else which they are. */ says: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
   const [open, setOpen] = useLine(id, true);
   useStandsDone(open);
   return (
-    <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-holds={holds} data-open={open ? '' : undefined} {...doneOpen(open)}>
+    <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-holds={holds} data-within={open ? undefined : within?.join('\n')} data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : says && <span className="org-request-state">{says}</span>}>
         {DONE_WORD}
       </DisclosureButton>
@@ -160,15 +160,18 @@ export function RunLine({ id, holds, says, from }: { id: string; /** How many st
   );
 }
 
+/** `data-within` of a line that answers are put away in: each as a list drawn again looks for it (view-place-parts.ts partKey). */
+export const repliesWithin = (ids: readonly (string | undefined)[] | undefined): string | undefined => ids?.flatMap((x) => (x ? [`reply:${x}`] : [])).join('\n') || undefined;
+
 /** Messages he handled, side by side: one line, open in place. `answered`: it is one decision, its question and what he answered, that at the line's end till it is open. */
-export function RunFold({ id, holds, answered, says, onTurn, children }: { /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answered?: { asked: string; gave: string } | undefined; id: string; /** How many stand behind it. */ holds: number; children: ReactNode }) {
+export function RunFold({ id, holds, answered, says, onTurn, replies, children }: { /** The answers in it, by their messages. */ replies?: readonly (string | undefined)[] | undefined; /** What he chose among them, readable though folded. */ says?: string | undefined; /** Told as it opens or shuts, where what stands in it depends on that. */ onTurn?: (() => void) | undefined; answered?: { asked: string; gave: string } | undefined; id: string; /** How many stand behind it. */ holds: number; children: ReactNode }) {
   const [open, setOpen] = useLine(id, true);
   useStandsDone(open);
   const body = useId(), turn = useRef(onTurn), answer = answered?.gave;
   turn.current = onTurn;
   useLayoutEffect(() => turn.current?.(), [open]);
   return (
-    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds} data-open={open ? '' : undefined} {...doneOpen(open)}>
+    <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds} data-within={open ? undefined : repliesWithin(replies)} data-open={open ? '' : undefined} {...doneOpen(open)}>
       <DisclosureButton expanded={open} block className={`org-request-fold-key${answer ? ' is-answered' : ''}`} data-testid="org-request-read" aria-controls={body} {...STAY_LIVE} onClick={() => setOpen(!open)} trailing={open ? COLLAPSE : (answer || says) && <span className="org-request-state">{answer || says}</span>}>
         {answer ? answered!.asked : DONE_WORD}
       </DisclosureButton>

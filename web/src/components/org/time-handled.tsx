@@ -51,7 +51,7 @@ export function firstRows(rows: readonly Row[], n: number): Row[] {
 export function HandledLine({ h, open, onTurn, now, thread, children }: { h: Handled; open: boolean; onTurn: () => void; now: number; thread: Readonly<Record<string, string>>; children: ReactNode }) {
   const { t } = h.list[0]!, n = h.list.length, heads = requestHeads(t), only = h.list.every((c) => !!requestOf(c, heads)), at = h.list.reduce((a, c) => (c.at > a ? c.at : a), '');
   return <>
-    <li className="thread-time-item is-read is-line is-handled" data-testid="thread-time-handled" data-thread-id={t.id} {...thread}>
+    <li className="thread-time-item is-read is-line is-handled" data-testid="thread-time-handled" data-thread-id={t.id} data-within={open ? undefined : h.list.map((c) => c.id).join('\n')} {...thread}>
       <DisclosureButton expanded={open} block className="thread-time-line light-time-line" data-testid="thread-time-handled-key" onClick={onTurn}
         trailing={<span className="thread-time-when" title={fullTime(at)}>{timeAgo(at, { now })}</span>}>
         <span className="thread-time-line-name">{handledWords(n, only)}</span>

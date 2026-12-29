@@ -11,13 +11,14 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { taskRowFromSearch } from './home-search-open'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { THREAD_FLAGS, THREAD_OFF } from './threads-switches'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const ids = { task: '', sid: '', threads: [] as string[] }
+const ids = { task: '', sid: '', other: '', threads: [] as string[] }
 let release: RestoreServerFlags | null = null
 let n = 0
 
@@ -55,11 +56,14 @@ test.beforeAll(async ({ request }) => {
   await call(request, 'post', '/api/sessions/quick-start', { cwd: `${f.fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task.id })
   await expect.poll(async () => (ids.sid = (await (await request.get(`/api/tasks/${task.id}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   for (let i = 0; i < 8; i++) ids.threads.push(await thread(request))
+  // Another task he looks at meanwhile.
+  ids.other = (await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard ${STAMP}`, source: 'local' })).task.id
+  await call(request, 'post', '/api/sessions/quick-start', { cwd: `${f.fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.other })
 })
 test.afterAll(async ({ request }) => {
   await release?.(request)
   if (ids.sid) await request.post(`/api/v1/sessions/${ids.sid}/terminate`, { data: { force: true } })
-  if (ids.task) await request.delete(`/api/tasks/${ids.task}?force=true`)
+  for (const id of [ids.task, ids.other]) if (id) await request.delete(`/api/tasks/${id}?force=true`)
 })
 
 const panel = () => `.main-page-session-column .session-panel[data-session-id="${ids.sid}"]`
@@ -273,6 +277,74 @@ for (const way of ['another page of Walnut', 'the window hidden'] as const) {
     const now = [await above.count() ? await tall(above) : 0, await tall(mine)]
     expect(now[0], `the card he is done with, ${grey[0]} px before`).toBeLessThan(grey[0]! / 2)
     expect(now[1], `what he is done with in his card, ${grey[1]} px before`).toBeLessThan(grey[1]! - 100)
+  })
+}
+
+// 2026-12-29, the user: "switching inside Walnut should still keep location". The list is taken off the page and drawn anew, with what he
+// is done with folded: its cards are shorter, so neither the scroll's number nor his card's name says where he was.
+for (const way of ['Time and the List again', 'the Threads key off and on', 'another task and back'] as const) {
+  test(`the list drawn anew by ${way}: the line he read is where it was, and with that one done with his card is still in view`, async ({ page, request }) => {
+    const made = [await thread(request), await thread(request)]
+    await open(page)
+    const order = await page.locator(`${BOX()} ${CARD}`).evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')!))
+    const [over, id] = made.sort((a, b) => order.indexOf(a) - order.indexOf(b)) as [string, string]
+    const card = (x: string) => page.locator(`${BOX()} ${CARD}[data-thread-id="${x}"]`)
+    const key = (x: string) => card(x).getByRole('button', { name: /^Acknowledge( all \d+)?$/ }).filter({ visible: true })
+    /** A card's height; none once it stands with those that are over. */
+    const tall = async (x: string) => (await card(x).evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height))))[0] ?? 0
+    /** The line `words` of his card to the middle of his view, by his own wheel's last step. */
+    const to = async (words: string) => {
+      await page.evaluate(({ box, id, words }) => {
+        const b = document.querySelector<HTMLElement>(box)!, r = b.getBoundingClientRect()
+        const p = [...b.querySelectorAll<HTMLElement>(`[data-thread-id="${id}"] p`)].find((x) => x.getClientRects().length && x.textContent!.includes(words))!
+        b.scrollTop += p.getBoundingClientRect().top - r.top - r.height / 2 - 40
+      }, { box: BOX(), id, words })
+      const list = (await page.locator(BOX()).boundingBox())!
+      await page.mouse.move(list.x + list.width * 0.35, list.y + list.height / 2)
+      await page.mouse.wheel(0, 40)
+      await rests(page, 1200)
+    }
+    const lineAt = (words: string) => page.evaluate(({ box, id, words }) => {
+      const p = [...document.querySelectorAll<HTMLElement>(`${box} [data-thread-id="${id}"] p`)].find((x) => x.getClientRects().length && x.textContent!.includes(words))
+      return p ? Math.round(p.getBoundingClientRect().top - document.querySelector(box)!.getBoundingClientRect().top) : null
+    }, { box: BOX(), id, words })
+    const away = async () => {
+      const keys = page.locator(panel()).getByRole('radiogroup', { name: 'Show threads as' }), chip = page.locator(panel()).getByTestId('session-threads-chip')
+      if (way === 'Time and the List again') for (const v of ['Time', 'List']) { await keys.getByRole('radio', { name: v, exact: true }).click(); await rests(page, 1200) }
+      else if (way === 'the Threads key off and on') for (const on of ['false', 'true']) { await chip.click(); await expect(chip).toHaveAttribute('aria-pressed', on); await rests(page, 800) }
+      else {
+        // The list stands over the whole page: he leaves that first, to see the other task's row.
+        await page.locator(panel()).getByRole('button', { name: 'Exit full screen', exact: true }).click()
+        await (await taskRowFromSearch(page, STAMP, ids.other)).getByText(`Orchard ${STAMP}`).click()
+        // A wide window draws the two side by side: he closes his.
+        if (await page.locator(panel()).count()) await page.locator(panel()).getByRole('button', { name: 'Close session panel' }).click()
+        await expect(page.locator(panel())).toHaveCount(0)
+        await rests(page, 800)
+        await (await taskRowFromSearch(page, STAMP, ids.task)).getByText(`Garden ${STAMP}`, { exact: true }).click()
+        await expect(chip).toBeVisible({ timeout: 30_000 })
+        if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+      }
+      await expect(card(id)).toBeVisible({ timeout: 30_000 })
+      await rests(page, 2000)
+    }
+    while (await key(over).count()) { await key(over).last().click(); await rests(page, 400) }
+    // A Request that still waits for him, under one he is done with.
+    await key(id).first().click()
+    await rests(page, 800)
+    const n = Number(/Garden bed (\d+)/.exec(await card(id).textContent() ?? '')![1]), reads = `Bed ${n} third, line 2`
+    await to(reads)
+    const before = [await tall(over), await lineAt(reads)]
+    await away()
+    expect(await tall(over), `the card over it, done with, ${before[0]} px before`).toBeLessThan(before[0]! / 2)
+    expect(Math.abs((await lineAt(reads) ?? 9999) - before[1]!), `the line he read, at ${before[1]} px before`).toBeLessThanOrEqual(2)
+    // One he is done with himself, read as it stands grey: folded as he comes back, its card is still in his view.
+    await key(id).first().click()
+    await rests(page, 400)
+    await to(`Bed ${n} second, line 2`)
+    await away()
+    const at = await card(id).evaluate((e, box) => { const r = e.getBoundingClientRect(), b = document.querySelector(box)!.getBoundingClientRect(); return { from: r.top - b.top, to: r.bottom - b.top, half: b.height / 2 } }, BOX())
+    expect(at.to, 'his card is in view').toBeGreaterThan(80)
+    expect(at.from, 'in its upper half').toBeLessThan(at.half)
   })
 }
 

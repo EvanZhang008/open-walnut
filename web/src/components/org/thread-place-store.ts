@@ -15,7 +15,8 @@
  * left (pagehide, visibilitychange), which is the last moment before a reload. Storage off or full:
  * the places still hold while the page lives.
  */
-import { PLACES_MAX, type PlacedView, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
+import { PLACES_MAX, type PlacedPart, type PlacedView, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
+import { PARTS_MAX } from './view-place-parts';
 
 export const PLACES_KEY = 'walnut.threads.places';
 /** A change is written this long after the first one not written yet (ms). */
@@ -27,13 +28,22 @@ export const listKeyOf = (node: string, surface?: string): string => (surface ? 
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** A stored part of a place, when it is one. Pure. */
+function partOf(v: unknown): PlacedPart | null {
+  if (!v || typeof v !== 'object') return null;
+  const { id, owner, key, offset } = v as Record<keyof PlacedPart, unknown>;
+  if (typeof id !== 'string' || typeof key !== 'string' || !isNumber(offset)) return null;
+  return { id, key, offset, ...(typeof owner === 'string' ? { owner } : {}) };
+}
+
 /** A stored view's place, when it is one. Pure. */
 function placeOf(v: unknown): ViewPlace | undefined {
   if (!v || typeof v !== 'object') return undefined;
-  const { root, row } = v as { root?: unknown; row?: { id?: unknown; offset?: unknown; owner?: unknown; from?: unknown } };
+  const { root, row, parts } = v as { root?: unknown; row?: { id?: unknown; offset?: unknown; owner?: unknown; from?: unknown }; parts?: unknown };
   if (!isNumber(root)) return undefined;
   if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !isNumber(row.offset)) return { root };
-  return { root, row: { id: row.id, offset: row.offset, ...(typeof row.owner === 'string' ? { owner: row.owner } : {}), ...(typeof row.from === 'string' ? { from: row.from } : {}) } };
+  const seen = Array.isArray(parts) ? parts.slice(0, PARTS_MAX).map(partOf).filter((p) => p !== null) : [];
+  return { root, ...(seen.length ? { parts: seen } : {}), row: { id: row.id, offset: row.offset, ...(typeof row.owner === 'string' ? { owner: row.owner } : {}), ...(typeof row.from === 'string' ? { from: row.from } : {}) } };
 }
 
 /**

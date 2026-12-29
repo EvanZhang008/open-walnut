@@ -146,7 +146,15 @@ export const rowCard = (t: Pick<OrgThread, 'id' | 'owner'>): RowCard => ({ id: t
  * the box's keeper adds and takes away room above the list (useScrollAnchor, the room for the row he
  * reads), so one scroll position is two different places before and after.
  */
-export interface ViewPlace { root: number; row?: { id: string; offset: number; owner?: string; /** The first card that showed, where it is not this one: the list is drawn again from there (cards-soon.tsx reopen). */ from?: string } }
+export interface ViewPlace { root: number; row?: { id: string; offset: number; owner?: string; /** The first card that showed, where it is not this one: the list is drawn again from there (cards-soon.tsx reopen). */ from?: string };
+  /** What he saw inside the cards, nearest the middle of his view first (view-place-parts.ts). */ parts?: readonly PlacedPart[] }
+
+/**
+ * A Request or box of a card he saw as he left: its card (`id`, `owner`), its own `key`, and its top from the box's top. The card
+ * alone is not enough: what he is done with is folded as the list is drawn again, so a tall card read far below its name came back
+ * at the same distance with another card under his eyes (2026-12-29).
+ */
+export interface PlacedPart { id: string; owner?: string; key: string; offset: number }
 
 export { firstShown, rowReadIn } from './thread-list-read';
 

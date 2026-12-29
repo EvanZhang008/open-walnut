@@ -54,9 +54,10 @@ import { PLACED_ATTR } from './leave-scroll';
 import { afterScrollOf } from './scrolled-at-rest';
 import { enteringNow, inFamilies, parentsHere, restoredTop, rowCard, type Entering, type Families, type PlacedView, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { KEEPS_WRITING } from '@/utils/composer-caret-keep';
+import { partsIn, standsNow, type PlaceRow } from './view-place-parts';
 import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
 import { READ_BY, ownerOfRow, rowRead } from './thread-row-read';
-import { CARD_HEAD, askThreadFocus, endThreadFocus, threadFocusAsk, whileSettling } from './thread-focus';
+import { CARD_HEAD, askThreadFocus, barEndOf, endThreadFocus, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
 // The Tree's hint, indent and named parents (org-requests.css).
@@ -137,6 +138,9 @@ export function focusCardWhenDrawn(root: Element | null, card: RowCard): void {
 
 /** How far the list's own top stands from the top of the box it scrolls in, in px (negative once it is scrolled): a view's place, as he sees it. */
 const listTopIn = (box: Element, list: Element | null): number => (list ? list.getBoundingClientRect().top - box.getBoundingClientRect().top : 0);
+
+/** The rows of the view with what each is known by; none in the Tree, whose rows are lines with nothing in them. */
+const rowsOf = (view: PlacedView, root: Element): PlaceRow[] => (view === 'tree' ? [] : READ_BY[view].rows(root).map((el) => ({ el, id: el.getAttribute(READ_BY[view].id)!, owner: ownerOfRow(el) })));
 
 /** The Tree's row that took him away: its record, and the row pressed. */
 interface RowLeft { id: string; owner?: string; key: Element | null }
@@ -338,7 +342,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // is back), nor one that stands where a restore fell short (the place kept is the one he left).
     const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge, ...(row.owner ? { owner: row.owner } : {}) }
       : !held && box.scrollTop > 0.5 && root.current ? rowRead(shown, root.current, edge, end) : null;
-    return { ...(held ?? { root: seen }), ...(by ? { row: by } : {}) };
+    const parts = by && !row?.key && root.current ? partsIn(rowsOf(shown, root.current), by, barEndOf(root.current) ?? edge, edge, end) : undefined;
+    return { ...(held ?? { root: seen }), ...(by ? { row: by } : {}), ...(parts?.length ? { parts } : {}) };
   }, [shown, list]);
   // The place read last while the page was at rest, with the list and view it is of. Read after each
   // scroll of its box (his, or the restore's below), the only thing that moves a place, and kept as it
@@ -440,7 +445,13 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     };
     // Where the place saved is from where the box stands, in px. The list's place in the box is what
     // he sees, so it reads the same whatever room the box's keeper keeps above the list.
-    const off = (): number => restoredTop(place, { top: box.scrollTop, root: listTopIn(box, root.current), row: rowNow() }) - box.scrollTop;
+    // What he saw inside a card comes before the card: what he is done with is folded now, and the card is shorter.
+    const off = (): number => {
+      const { top: edge, height } = box.getBoundingClientRect();
+      const part = place?.parts && root.current ? standsNow(place.parts, root.current, rowsOf(shown, root.current), edge, height) : null;
+      const at = part && place?.row ? { ...place, row: { ...place.row, offset: part.offset } } : place;
+      return restoredTop(at, { top: box.scrollTop, root: listTopIn(box, root.current), row: part ? part.top : rowNow() }) - box.scrollTop;
+    };
     // Takes the place; answers whether the box reached it. Never while a close holds a placed copy in
     // the box, and the box's keeper is told only before a write: it lets go of the room it kept above
     // and under the list (which changes the box's range), then the place is read again and taken.

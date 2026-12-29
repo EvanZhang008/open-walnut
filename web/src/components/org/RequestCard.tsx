@@ -306,7 +306,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const draftOf = (x: Piece) => answerDraftKey(t.id, x.p, x.each.reply), begun = useBegunHere(new Map(light ? all.map((x) => [x.key, draftOf(x)]) : []));
   useState(() => { if (light) for (const x of all) takeAnswerDraft(t.id, x.p, x.each.reply); return null; });
   const saidAway = useSaidAway(line, puts);
-  const away = (x: SaidAt, opened = false) => (x.his ? light && saidAway(x.id) : !!x.away && (opened || !begun(x.id))), earlier = useEarlier(t.id, id, (opened) => (light ? line.filter((x) => away(x, opened)).length : 0));
+  const away = (x: SaidAt, opened = false) => (x.his ? light && saidAway(x.id) : !!x.away && (opened || !begun(x.id))), earlier = useEarlier(t.id, id, (opened) => (light ? line.filter((x) => away(x, opened)).length : 0), () => all.flatMap((x) => (line.some((y) => y.id === x.key && away(y)) ? [x.each.own?.id] : [])));
   const seen = line.filter((x) => earlier.open || !away(x)), shows = new Set(seen.map((x) => x.id));
   // What stands right under an answer or a decision in sight has a line over it.
   const follows = new Set(seen.flatMap((x, i) => (!x.his && i > 0 && !seen[i - 1]!.his ? [x.id] : [])));
@@ -500,11 +500,11 @@ function HandledRun({ id, t, of, onTurn, holds, children }: { /** His answer to 
   const pieces = of.flatMap((e) => (e.x ? [e.x] : [])), x = pieces[0]!;
   if (pieces.length === 1 && isAnswered(x)) {
     const name = askedLine(x), { decided, ...p } = x.p;
-    return <RunFold id={id} holds={of.length} answered={{ asked: name, gave: answeredLine(t, !holds || holds(x) ? x : { ...x, p: { ...x.p, answered: undefined } }) }}>{children(decided === name ? of.map((e) => (e.x ? { ...e, x: { ...x, p } } : e)) : of)}</RunFold>;
+    return <RunFold id={id} holds={of.length} replies={[x.each.own?.id]} answered={{ asked: name, gave: answeredLine(t, !holds || holds(x) ? x : { ...x, p: { ...x.p, answered: undefined } }) }}>{children(decided === name ? of.map((e) => (e.x ? { ...e, x: { ...x, p } } : e)) : of)}</RunFold>;
   }
   // What he chose stays readable at the line's end.
   const through = pieces.filter(isThrough), said = [...new Set(through.filter(isAnswered).map(answeredShort).filter(Boolean))].join(', ');
-  return <RunFold id={id} holds={of.length} says={said} onTurn={through.length < pieces.length ? onTurn : undefined}>{children(of)}</RunFold>;
+  return <RunFold id={id} holds={of.length} replies={pieces.map((y) => y.each.own?.id)} says={said} onTurn={through.length < pieces.length ? onTurn : undefined}>{children(of)}</RunFold>;
 }
 
 /** What was said on the way to a decision, over it: each message with its status and its Acknowledge, as in a Request (2026-12-24: news over a decision had no key, and his choice left the card asking for it). */

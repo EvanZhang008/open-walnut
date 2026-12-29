@@ -1,0 +1,84 @@
+/**
+ * Where a Threads list comes back when it is drawn again (thread-cards-tree.tsx, for each way back: by the List / Time switch, the
+ * Threads key, another task or page and back, a reload): what he saw inside the cards, before the card itself. What he is done with
+ * is folded as the list is drawn again, so its card is shorter: read far below its name and put back by that name alone, the list
+ * showed him another card (2026-12-29, the user: "switching inside Walnut should still keep location").
+ */
+import { drawn } from '@/hooks/scroll-anchor-rows';
+import type { PlacedPart, ViewPlace } from './thread-cards-tree-model';
+
+/** How far under the view's top a line stands whose part began above it: clear of a pinned card name. */
+const LINE_IN_PX = 48;
+/** How many parts a place keeps: those nearest the middle. */
+export const PARTS_MAX = 8;
+
+/**
+ * The parts of a view kept with its place: those that show between `edge` and `end`, nearest its middle first. One that holds others
+ * (`holds`: a Request with its answers) comes after all of those: what is inside it may fold, and its own top says nothing of them. Pure.
+ */
+export function partsRead<T extends { top: number; bottom: number; holds?: boolean }>(parts: readonly T[], edge: number, end: number): T[] {
+  const mid = (edge + end) / 2;
+  const off = (p: T): number => Math.max(0, p.top - mid, mid - p.bottom);
+  return parts.filter((p) => p.bottom > edge + 1 && p.top < end - 1)
+    .sort((a, b) => Number(!!a.holds) - Number(!!b.holds) || off(a) - off(b) || (a.bottom - a.top) - (b.bottom - b.top)).slice(0, PARTS_MAX);
+}
+
+/**
+ * The part a view comes back at, and where: the first of `parts` drawn whole now, at the distance it had; with every one folded, the
+ * first drawn as its line, brought into the upper part of the view (`height`) where the part's own top was above it. `find`: how a
+ * part is drawn now (null: not at all). Pure.
+ */
+export function standingPart(parts: readonly PlacedPart[], find: (p: PlacedPart) => { top: number; line: boolean } | null, height: number): { top: number; offset: number } | null {
+  let line: { top: number; offset: number } | null = null;
+  for (const p of parts) {
+    const now = find(p);
+    if (now && !now.line) return { top: now.top, offset: p.offset };
+    if (now) line ??= { top: now.top, offset: Math.min(Math.max(p.offset, LINE_IN_PX), Math.max(LINE_IN_PX, height * 0.4)) };
+  }
+  return line;
+}
+
+/** A row of the view, by what it is known by. */
+export interface PlaceRow { el: HTMLElement; id: string; owner: string | undefined }
+
+/** What a card draws of its thread: each Request or message, whole or as its one line, and each answer in a Request. */
+const PARTS = '[data-testid="org-thread-entry"][data-entry], .org-request-response[data-reply]';
+const partKey = (el: HTMLElement): string => (el.dataset.reply ? `reply:${el.dataset.reply}` : el.dataset.request || el.dataset.entry!);
+/** The field with words of his in a card, as a part of it. */
+const FIELD = 'his-field';
+const fieldIn = (row: Element): HTMLElement | undefined => [...row.querySelectorAll('textarea')].find((f) => f.value.trim() && drawn(f));
+const named = (row: PlaceRow, key: string, offset: number): PlacedPart => ({ id: row.id, ...(row.owner ? { owner: row.owner } : {}), key, offset });
+
+/**
+ * What he sees inside the cards `rows`, by the box's top `edge` (`below`: the bottom of what covers it; `end`: the box's bottom).
+ * With words of his in the card he reads (`by`) and their field in view, that field: nothing else is held before it.
+ */
+export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['row']>, below: number, edge: number, end: number): PlacedPart[] {
+  const mine = rows.find((r) => r.id === by.id && r.owner === by.owner), field = mine && fieldIn(mine.el)?.getBoundingClientRect();
+  if (mine && field && field.bottom > below && field.top < end) return [named(mine, FIELD, field.top - edge)];
+  const parts = rows.filter(({ el }) => { const r = el.getBoundingClientRect(); return r.bottom > below && r.top < end; })
+    .flatMap((row) => [...row.el.querySelectorAll<HTMLElement>(PARTS)].map((el) => { const { top, bottom } = el.getBoundingClientRect(); return { row, key: partKey(el), top, bottom, holds: !!el.querySelector(PARTS) }; }))
+    .filter((p) => p.bottom > p.top);
+  // Two of one name in a card: neither is known by it as he comes back.
+  const seen = partsRead(parts, below, end), alone = (p: (typeof seen)[number]) => parts.every((x) => x === p || x.row !== p.row || x.key !== p.key);
+  return seen.filter(alone).map((p) => named(p.row, p.key, p.top - edge));
+}
+
+/** The line in `root` that holds `key` with others: Requests of one card, or conversations of the Time view. */
+const lineOf = (root: Element, key: string): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>('[data-within]')].find((x) => x.dataset.within!.split('\n').includes(key) && drawn(x));
+
+/** How a part he saw is drawn now: whole, or as its line (its own, its card's, or one it shares with others). */
+function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el: HTMLElement; line: boolean } | null {
+  const row = rows.find((r) => r.id === p.id && r.owner === p.owner)?.el;
+  if (!row) { const el = lineOf(root, p.id); return el ? { el, line: true } : null; }
+  if (p.key === FIELD) { const el = fieldIn(row); return el ? { el, line: false } : null; }
+  // Two of one name (a decision he answered, and the next one asked): neither is known to be the one he read.
+  const all = [...row.querySelectorAll<HTMLElement>(PARTS)], same = all.filter((x) => partKey(x) === p.key && drawn(x));
+  if (same.length === 1) return { el: same[0]!, line: same[0]!.dataset.folded !== undefined };
+  const el = lineOf(row, p.key) ?? (all.length || !drawn(row) ? undefined : row);
+  return el ? { el, line: true } : null;
+}
+
+/** The part of `parts` the view comes back at, in the list `root` as its `rows` are drawn now (standingPart); null when none of them is. */
+export const standsNow = (parts: readonly PlacedPart[], root: Element, rows: readonly PlaceRow[], edge: number, height: number): ReturnType<typeof standingPart> =>
+  standingPart(parts, (p) => { const now = partNow(root, rows, p); return now && { top: now.el.getBoundingClientRect().top - edge, line: now.line }; }, height);

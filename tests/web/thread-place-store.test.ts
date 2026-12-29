@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { PLACES_MAX, enteringNow, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { PARTS_MAX, partsRead, standingPart } from '../../web/src/components/org/view-place-parts'
 import { isHisScrollOf } from '../../web/src/hooks/scroll-jump'
 import { PLACES_KEY, PLACES_WRITE_MS, listKeyOf, parsePlaces, placeStore, placesText } from '../../web/src/components/org/thread-place-store'
 
@@ -51,6 +52,14 @@ describe('what a stored text is read as', () => {
     expect([...back.keys()]).toEqual(['org-rail/a', 'chat-pane/b'])
     expect(back.get('org-rail/a')).toEqual(kept.get('org-rail/a'))
     expect(back.get('chat-pane/b')).toEqual(kept.get('chat-pane/b'))
+  })
+
+  it('what he saw inside the cards is read back too, and a part that is none is left out', () => {
+    const part = { id: 'th-1', owner: 'task-below', key: 'rq-2', offset: -310.5 }
+    const place = { root: -900, row: { id: 'th-1', offset: -700 }, parts: [part] }
+    expect(parsePlaces(placesText(new Map([['n', { node: 'n', list: place }]]))).get('n')!.list).toEqual(place)
+    const read = parsePlaces(JSON.stringify([{ node: 'n', list: { ...place, parts: [part, null, { id: 'th-1' }, { ...part, offset: 'far' }, 7] } }]))
+    expect(read.get('n')!.list!.parts).toEqual([part])
   })
 
   it('a text that is no list of places holds nothing, and a part that is no place is left out', () => {
@@ -201,4 +210,29 @@ describe('the place taken again after a reload', () => {
     expect(isHisScrollOf({ ...box, scrollHeight: 800 }, { type: 'wheel', deltaY: 120 }, inside)).toBe(false)
     expect(isHisScrollOf(null, { type: 'wheel', deltaY: 120 }, chat)).toBe(false)
   })
+})
+
+describe('what he saw inside a card, as the list is drawn again', () => {
+  const at = (top: number, bottom: number, key = `${top}`) => ({ key, top, bottom })
+  it('keeps what shows, nearest the middle first, a few at most', () => {
+    expect(partsRead([at(-400, 90), at(90, 300), at(300, 700), at(700, 1500), at(1500, 1600)], 100, 900).map((p) => p.key)).toEqual(['300', '90', '700'])
+    expect(partsRead(Array.from({ length: 40 }, (_, i) => at(i * 20, i * 20 + 20)), 0, 900)).toHaveLength(PARTS_MAX)
+  })
+  it('a Request that holds answers comes after them all: what is inside it may fold', () => {
+    expect(partsRead([{ ...at(-900, 1500, 'request'), holds: true }, at(-900, 90, 'one'), at(90, 500, 'two'), at(520, 1400, 'three')], 0, 900).map((p) => p.key)).toEqual(['two', 'three', 'one', 'request'])
+  })
+  const parts = [{ id: 't', key: 'a', offset: -300 }, { id: 't', key: 'b', offset: 420 }, { id: 'u', key: 'c', offset: 800 }]
+  const drawn = (now: Record<string, { top: number; line: boolean }>) => standingPart(parts, (p) => now[p.key] ?? null, 900)
+  it('comes back at the one nearest the middle that is drawn whole, at the distance it had', () => {
+    expect(drawn({ a: { top: 50, line: false }, b: { top: 900, line: false } })).toEqual({ top: 50, offset: -300 })
+    expect(drawn({ a: { top: 50, line: true }, b: { top: 90, line: false } })).toEqual({ top: 90, offset: 420 })
+  })
+  it('with all of them folded, the line of what he read stands in the upper part of the view', () => {
+    const { top, offset } = drawn({ a: { top: 50, line: true }, b: { top: 50, line: true } })!
+    expect(top).toBe(50)
+    expect(offset).toBeGreaterThan(0)
+    expect(offset).toBeLessThan(400)
+    expect(drawn({ c: { top: 10, line: true } })!.offset).toBe(360)
+  })
+  it('with none of them drawn, there is none', () => { expect(drawn({})).toBeNull() })
 })

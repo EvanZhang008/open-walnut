@@ -632,6 +632,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).
   const rested = (run: Line[]): boolean => inPlace && isRequest(run) && !run.map((x) => x.b).some(waitsIn(t)) && run.every((x) => drawnQuiet(x.b) && (throughWith(x) || pressed(x.b))) && !repliesIn(t, run.map((x) => x.b)).length && !footIn(run, sent);
   const handled: Line[][] = [];
+  /** What the Requests of `runs` are known by in the card, for the line they share. */
+  const known = (runs: readonly Line[][]): string[] => runs.flatMap((x) => [headOfBox(heads, x[0]!.b)?.id ?? '', ...x.map((y) => y.b.key)]).filter(Boolean);
   const rows = (line: Line[]): ReactNode[] => {
     const out: ReactNode[] = [], runs = runsIn(line);
     // What he is done with, side by side, is one line where it stands, however many Requests; open, they stand after it.
@@ -646,7 +648,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
         said.add(fold);
         const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
         const chose = those.every(rested) ? choicesIn(those.flat().flatMap((x) => didIn(t, x.b))).join(', ') : '';
-        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} holds={those.length} says={chose || requestsName(numbers)} from={fromThreads(those.flat().map((x) => x.b))} />);
+        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} holds={those.length} says={chose || requestsName(numbers)} from={fromThreads(those.flat().map((x) => x.b))} within={known(those)} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
       out.push(isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier));
@@ -736,7 +738,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const showsHandled = turned !== !holdsMore.current;
   const footRow = foot && !compact ? <>
     <LightFoot {...foot} all={showsHandled && handled.length > 1 ? lines.key : null}
-      handled={handled.length > 0 && <HandledKey n={handled.length} only={handled.every((run) => !!headOfBox(heads, run[0]!.b)?.n)} says={requestsSay(through.flatMap((x) => didIn(t, x.b)))} open={showsHandled} onTurn={() => { turns.turns.set(HANDLED, !turned); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} />} />
+      handled={handled.length > 0 && <HandledKey n={handled.length} only={handled.every((run) => !!headOfBox(heads, run[0]!.b)?.n)} says={requestsSay(through.flatMap((x) => didIn(t, x.b)))} open={showsHandled} onTurn={() => { turns.turns.set(HANDLED, !turned); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} within={known(handled)} />} />
     {showsHandled && handled.length > 0 && <ol className="org-thread-boxes light-handled" data-testid="org-thread-handled-list">{handled.map((run) => (isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier)))}</ol>}
   </> : null;
   return (<LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>

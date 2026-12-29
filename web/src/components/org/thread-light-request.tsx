@@ -6,7 +6,7 @@ import { useRef, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { draftHolds } from '@/utils/drafts';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { COLLAPSE, doneOpen, useStandsDone, useHeld, useInLine, useLine } from './request-folds';
+import { COLLAPSE, doneOpen, repliesWithin, useStandsDone, useHeld, useInLine, useLine } from './request-folds';
 import type { RequestHead } from './request-runs';
 
 /** One thing of a Request in the order it was said: a sentence of his by its id, or an answer, and whether that is put away. */
@@ -40,12 +40,12 @@ export function useBegunHere(drafts: ReadonlyMap<string, string>): (id: string) 
   return (id) => { const at = drafts.get(id); if (at && draftHolds(at)) stood.current.ids.add(id); return stood.current.ids.has(id); };
 }
 
-/** The key of what is put away in a Request, and whether it is open. `count`: how many are, folded (`open` false) or opened. */
-export function useEarlier(threadId: string, id: string, count: (open: boolean) => number): { open: boolean; key: ReactNode } {
+/** The key of what is put away in a Request, and whether it is open. `count`: how many are, folded (`open` false) or opened. `replies`: the answers among them, by their messages. */
+export function useEarlier(threadId: string, id: string, count: (open: boolean) => number, replies: () => readonly (string | undefined)[]): { open: boolean; key: ReactNode } {
   const [open, setOpen] = useLine(`request-earlier\n${threadId}\n${id}`, count(true) > 0), n = count(open);
   useStandsDone(open && n > 0);
   return { open: open && n > 0, key: n > 0 && (
-    <DisclosureButton expanded={open} inline className="org-request-earlier" data-testid="org-request-earlier" {...STAY_LIVE} aria-label={`${n} handled in this request`} onClick={() => setOpen(!open)} {...doneOpen(open)}>{n} handled{open && COLLAPSE}</DisclosureButton>
+    <DisclosureButton expanded={open} inline className="org-request-earlier" data-testid="org-request-earlier" data-within={open ? undefined : repliesWithin(replies())} {...STAY_LIVE} aria-label={`${n} handled in this request`} onClick={() => setOpen(!open)} {...doneOpen(open)}>{n} handled{open && COLLAPSE}</DisclosureButton>
   ) };
 }
 
