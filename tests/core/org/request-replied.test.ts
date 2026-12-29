@@ -85,7 +85,8 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     // His words are there to be answered, and the answer to them is his to read.
     await patchThread(N, T, { state: 'answered', reply: 'The gate is next.' } as never, BY as never, { sid: SID, host: '__local__' }, { author: true })
     const after = await card()
-    expect(Object.values(says(after)).filter((s) => s === 'read').length).toBe(2)
+    // By the whole id: the new reply's is random, and its last two letters may be another's.
+    expect(Object.entries(status5Of(after as never, Date.now()).messages).filter(([id, s]) => id.startsWith('rp-') && s === 'read').length).toBe(2)
   })
 
   it('leave what came while they were on their way', async () => {
