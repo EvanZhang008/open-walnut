@@ -37,6 +37,8 @@ test('a linked review decision has one task ask and a lead-thread pointer that r
     const set = await request.put(`/api/v1/tasks/${owner}/report`, { data: { state: 'needs', ask, user_kind: 'outward', user_kind_why: 'The person decides this submission.' } });
     expect(set.ok(), await set.text()).toBe(true);
     await expect.poll(async () => (await (await request.get(`/api/tasks/${owner}`)).json()).task?.user_status?.state).toBe('needs');
+    // Close words make no pointer: the lead says itself that this task asks it.
+    await nodeSays(request, lead, thread, { ask_owner: owner });
     await isolateUiPrefs(page);
     await page.addInitScript(() => localStorage.setItem('open-walnut-view:org.threads.showInProgress', 'true'));
     await loadHome(page);
