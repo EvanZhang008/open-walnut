@@ -68,6 +68,30 @@ extension ThreadsLightUITests {
         element(card).descendants(matching: .any).matching(NSPredicate(format: "identifier == 'org.thread.acked' AND label CONTAINS %@", "Chose \(option)")).firstMatch.waitForExistence(timeout: 5)
     }
 
+    // MARK: - A letter's question, and a Board's
+
+    /// A card that waits for a decision letter or a Board choice shows its choices, and a press answers the letter or the Board.
+    func testALettersQuestionAndABoardsAreAnsweredOnTheirCards() throws {
+        let data = WalkData(light: true, held: true)
+        try launch(data, push: D.counter)
+        rest(2)
+        goes(to: "Which top should I order for the kitchen counter?")
+        shot("87-a-letters-question")
+        try tap(XCTUnwrap(topmost(Self.keys), "the letter's question has no choices"))
+        XCTAssertTrue(pollUntil(timeout: 15) { data.answers.count == 1 }, "his pick did not reach the letter")
+        XCTAssertEqual(data.answers.last, ["path": "/api/v1/human-inbox/lt-counter/answer", "said": "o1"])
+        XCTAssertTrue(chose("Oak, oiled", on: D.counter), "no row says what he chose")
+        rest(1)
+        shot("88-the-letter-answered")
+        goes(to: "What name should the painter put on it?")
+        try tap(XCTUnwrap(topmost(Self.keys), "the Board's question has no choices"))
+        XCTAssertTrue(pollUntil(timeout: 15) { data.answers.count == 2 }, "his pick did not reach the Board")
+        XCTAssertEqual(data.answers.last, ["path": "/api/v1/tasks/task-boats/board/choices/c-name", "said": "tern"])
+        XCTAssertTrue(chose("Marsh Tern", on: D.openQuestion), "no row says what he chose")
+        rest(1)
+        shot("89-the-board-answered")
+    }
+
     // MARK: - Nothing waits
 
     /// All there is was put aside: the top of the page says that nothing is for him, never that someone is at work on it.

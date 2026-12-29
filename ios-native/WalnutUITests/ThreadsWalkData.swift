@@ -86,7 +86,9 @@ final class WalkData: @unchecked Sendable {
     var watched: [String] { locked { watches } }
 
     /// `snoozed`: one card is all there is, its reply put aside for three hours.
-    init(light: Bool = false, only: Bool = true, snoozed: Bool = false) {
+    /// `held`: the kitchen counter's question is a decision letter's, and the boat's name a choice on a Board.
+    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false) {
+        self.held = held
         self.light = light
         self.only = only
         threadsOn = only
@@ -103,6 +105,26 @@ final class WalkData: @unchecked Sendable {
             let all = cards.filter { $0.closed == nil }.flatMap(\.asked).flatMap(\.replies)
             return (all.filter(\.decides).count, all.filter { $0.waits && !$0.decides }.count)
         }
+    }
+
+    private let held: Bool
+    private var decided: [[String: String]] = []
+    /// His answers to the letter and to the Board, each with where it came.
+    var answers: [[String: String]] { locked { decided } }
+    private static let names = [["value": "heron", "label": "Grey Heron"], ["value": "tern", "label": "Marsh Tern"]]
+    /// What a held card carries in place of choices of its own.
+    private func holds(_ id: String) -> [String: Any]? {
+        guard held, let c = cards.first(where: { $0.id == id }) else { return nil }
+        if id == Self.counter {
+            let options = c.options.map { o in ["id": o["id"]!, "label": o["label"]!, "description": o["detail"]!, "recommended": o["recommended"]!] }
+            return ["letter": ["id": "lt-counter", "task": "task-kitchen", "options": options] as [String: Any]]
+        }
+        return id == Self.openQuestion ? ["choice": ["board": "task-boats", "id": "c-name", "options": Self.names, "recommended": "tern"] as [String: Any]] : nil
+    }
+    /// An answer that came to the letter or the Board, kept on its card as the server keeps it.
+    private func decides(_ id: String, _ path: String, _ said: String?) {
+        locked { decided.append(["path": path, "said": said ?? ""]) }
+        send(["threadId": id, "text": said ?? ""])
     }
 
     private var away = false
@@ -282,6 +304,10 @@ final class WalkData: @unchecked Sendable {
         ]
         if let ask = c.asked.flatMap(\.replies).first(where: { $0.kind == "ask" && $0.acted == nil }) {
             t.merge(["one_card": true, "options": c.options, "ask": ask.text, "reply": ask.text, "replyAt": ask.at]) { $1 }
+            if let holds = holds(c.id) {
+                t["options"] = nil
+                t.merge(holds.merging(["askId": "ask-\(c.id)"]) { $1 }) { $1 }
+            }
         }
         if !c.requests.isEmpty {
             t["requests"] = c.requests.map { r -> [String: Any] in
@@ -464,6 +490,12 @@ final class WalkData: @unchecked Sendable {
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
                 data.send(json)
                 return (200, ["messageId": json["messageId"] as? String ?? "m-walk"])
+            case ("POST", "/api/v1/human-inbox/lt-counter/answer"):
+                data.decides(Self.counter, path, json["actionId"] as? String)
+                return (200, ["delivery": ["status": "delivered"]] as [String: Any])
+            case ("PUT", "/api/v1/tasks/task-boats/board/choices/c-name"):
+                data.decides(Self.openQuestion, path, json["option"] as? String)
+                return (200, ["delivery": ["state": "sent"]] as [String: Any])
             case (_, _) where path.hasPrefix("\(task)/threads/"):
                 let id = String(path.dropFirst("\(task)/threads/".count))
                 if method == "PATCH", data.refusesAWrite(json) {

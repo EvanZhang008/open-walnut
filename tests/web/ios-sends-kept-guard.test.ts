@@ -31,7 +31,7 @@ const SKIP = [/\/Walnut\/API\//, /\/Walnut\/Demo\//, /\/WalnutTests\//, /\/Walnu
 /** The API calls that carry a person's words to an agent. */
 const SENDS = [
   'sendSessionMessage', 'sendMessage', 'joinMessage', 'launchSession', 'launchAsk', 'startTask',
-  'replyToLetter', 'answerLetter', 'sendThreadFollowUp', 'askSideQuestion', 'answerConversationQuestion',
+  'replyToLetter', 'answerLetter', 'answerBoardChoice', 'sendThreadFollowUp', 'askSideQuestion', 'answerConversationQuestion',
   'contentCeo', 'talkSend', 'talkLaunch', 'respondSessionPermission',
 ]
 
@@ -61,6 +61,9 @@ const KEPT: Record<string, Kept> = {
   'sendSessionMessage Walnut/Views/Tasks/ActionNeededView.swift': { count: 1, how: 'one helper (sendToSession) for words and options: the reply box keeps the words (failureNote); an option: the item reopens with "Not sent. Try again."; the same message id on the next try (SendAttemptIds)' },
   'respondSessionPermission Walnut/Views/Tasks/ActionNeededView.swift': { count: 3, how: 'the reply box keeps its words, or the item reopens' },
   'respondSessionPermission Walnut/Stores/SessionLifecycleController.swift': { count: 1, how: 'the prompt card comes back (pendingPermissions restored, the answer returns false) to answer again' },
+  'answerLetter Walnut/Views/Org/OrgThreadHeld.swift': { count: 1, how: "an option of a thread's letter: the card takes the press back and says why; words written with it stay in its box" },
+  'replyToLetter Walnut/Views/Org/OrgThreadHeld.swift': { count: 1, how: "his own words on a thread's letter: the card's box keeps its draft on a failure, same clientId on the next try; the companion holds them for the Mac" },
+  'answerBoardChoice Walnut/Views/Org/OrgThreadHeld.swift': { count: 1, how: "a thread's Board choice: the card takes the press back and says why; words stay in its box" },
   'sendThreadFollowUp Walnut/Views/Org/OrgThreadsStore.swift': { count: 1, how: 'the follow-up box keeps its draft on a failure ("Not sent. Your words and pictures are still here."); a choice stays on its card; one the server held comes back to the box if it is never delivered (HeldSessionSends, origin .thread)' },
   'askSideQuestion Walnut/Views/Sessions/SessionExtrasSheets.swift': { count: 1, how: 'the question stays in its field until answered' },
   'contentCeo Walnut/Views/Inbox/ContentActionButtons.swift': { count: 1, how: 'the note and pictures stay in their draft (ComposerDrafts) until they reached the CEO' },

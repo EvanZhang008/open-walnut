@@ -71,7 +71,7 @@ struct OrgThreadsView: View {
     private var foldsOn: Bool { lightOn || ServerClientSettings.shared.isOn(OrgThreadGroupFolds.experimentID) }
     /// Where his taps are kept: under `foldMemoryKey` (Threads only, per task), else per node; with
     /// the switch off, elsewhere only the finished kind's Done, under the web's `threads.showDone` key.
-    private var keptKey: String { foldMemoryKey ?? (foldsOn ? "org.threads.folds.\(store.taskId)" : OrgThreadDoneKind.foldKey) }
+    private var keptKey: String { foldMemoryKey ?? (foldsOn ? OrgThreadGroupFolds.pageKey + store.taskId : OrgThreadDoneKind.foldKey) }
     private func keeps(_ id: String) -> Bool { foldsOn || foldMemoryKey != nil || id == Fold.finished.rawValue }
     private static func readKept(_ key: String) -> OrgThreadGroupFolds.Kept {
         let d = UserDefaults.standard

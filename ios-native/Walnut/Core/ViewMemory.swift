@@ -47,6 +47,11 @@ enum ViewMemory {
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
             defaults.removeObject(forKey: key)
         }
+        // His taps on the group heads of Threads, kept apart: a walk that opened WIP left it open for the next test's cards.
+        for key in UserDefaults.standard.dictionaryRepresentation().keys
+        where [OrgThreadGroupFolds.pageKey, OrgThreadGroupFolds.onlyKey].contains(where: key.hasPrefix) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     /// A kept id (the session a page shows), or nil.

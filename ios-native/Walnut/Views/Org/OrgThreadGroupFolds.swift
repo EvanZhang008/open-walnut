@@ -12,6 +12,9 @@ import Foundation
 enum OrgThreadGroupFolds {
     static let experimentID = "threads_fold_by_state"
 
+    /// Where his taps on group heads are kept, per task: the Threads page's, and the Threads only page's own.
+    static let pageKey = "org.threads.folds.", onlyKey = "threadsOnly.folds."
+
     static let needs = "needs"
     static let read = "read"
     static let watching = "watching"

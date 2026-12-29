@@ -124,11 +124,12 @@ final class ThreadsDoneGroupUITests: XCTestCase {
     }
 
     /// Opened as a push to `thread` opens (a reveal opens that card's group for the visit).
-    private func launchPaired(thread: String = reviewID) throws -> XCUIApplication {
+    /// `keeps`: opened again within the test, with what he folded kept.
+    private func launchPaired(thread: String = reviewID, keeps: Bool = false) throws -> XCUIApplication {
         let server = try XCTUnwrap(fixture).url
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
-                                       "-walnut.debugThreadPush", "\(Self.taskID) \(thread)"])
+                                       "-walnut.debugThreadPush", "\(Self.taskID) \(thread)"] + (keeps ? [UITestLaunch.keepViewsArgument, "YES"] : []))
         app.pairIfAsked(token)
         return app
     }
@@ -246,7 +247,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         // Kept: a relaunch shows it folded (a push to the Done card: one to a card of Needs you
         // would open Needs you for that visit).
         UITestLaunch.terminate()
-        app = try launchPaired(thread: Self.doneID)
+        app = try launchPaired(thread: Self.doneID, keeps: true)
         let again = element(app, "org.threads.group.needs")
         XCTAssertTrue(again.waitForExistence(timeout: 45), "no Needs you head after the relaunch")
         XCTAssertEqual(again.value as? String, "Hidden", "his fold was not kept")

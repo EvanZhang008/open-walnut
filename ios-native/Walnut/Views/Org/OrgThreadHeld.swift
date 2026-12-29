@@ -1,0 +1,92 @@
+import Foundation
+
+/// A decision letter or a Board choice a thread waits on him for (server core/org/letter-thread-model.ts and
+/// choice-thread-model.ts). Its card asks that question, so the choices are the card's own, and his answer goes to the letter or to
+/// the Board, as the web's ThreadLetterAnswer and ThreadChoiceAnswer send it: one decision, answered in either place.
+enum OrgThreadHeld: Equatable {
+    case letter(OrgThread.HeldLetter), choice(OrgThread.HeldChoice)
+
+    /// What `t` holds and still waits for. Nil: an ordinary thread, or one already decided.
+    static func of(_ t: OrgThread) -> OrgThreadHeld? {
+        guard t.closed == nil, t.state == "needs" else { return nil }
+        if let l = t.letter, l.done != true, l.off != true { return .letter(l) }
+        if let c = t.choice, c.done != true, c.off != true { return .choice(c) }
+        return nil
+    }
+
+    /// What `t` holds, when `ask` is the question the card asks now: only an answer to that one is the letter's or the Board's.
+    static func answered(by ask: String?, on t: OrgThread?) -> OrgThreadHeld? {
+        guard let t, let ask, ask == t.askId else { return nil }
+        return of(t)
+    }
+
+    var options: [OrgThread.Option] {
+        switch self {
+        case .letter(let l): return l.options.map { .init(id: $0.id, label: $0.label, detail: $0.description, recommended: $0.recommended) }
+        case .choice(let c): return c.options.map { .init(id: $0.value, label: $0.label, recommended: $0.value == c.recommended ? true : nil) }
+        }
+    }
+
+    /// The list with each held question's choices on its card (`OrgThread.options`), where every page reads a card's choices. A
+    /// question with no id (an older server) gets none: a press on one could not be told from words to the chat.
+    static func offered(_ all: [OrgThread]?) -> [OrgThread]? {
+        func missing(_ t: OrgThread) -> [OrgThread.Option]? {
+            guard t.askId != nil, let options = of(t)?.options, !options.isEmpty, options != t.options else { return nil }
+            return options
+        }
+        guard var out = all, out.contains(where: { missing($0) != nil }) else { return all }
+        for i in out.indices { if let options = missing(out[i]) { out[i].options = options } }
+        return out
+    }
+
+    /// Where his answer goes, and what it says.
+    enum Way: Equatable {
+        case letterOption(id: String, action: String, words: String)
+        case letterWords(id: String, text: String)
+        case board(owner: String, id: String, option: String?, text: String?)
+    }
+
+    /// `words`: what the card sends, with the option's label at its head when he pressed one (`AnswerFields.optionWithWords`).
+    func way(_ words: String, pick: String?) -> Way {
+        let option = options.first { $0.label == pick }
+        let own = option.map { String(words.dropFirst($0.label.count)).trimmingCharacters(in: .whitespacesAndNewlines) } ?? words
+        switch self {
+        case .letter(let l):
+            return option.map { .letterOption(id: l.id, action: $0.id, words: own) } ?? .letterWords(id: l.id, text: words)
+        case .choice(let c):
+            return .board(owner: c.board, id: c.id, option: option?.id, text: own.isEmpty ? nil : own)
+        }
+    }
+
+    /// Sends it. True: the companion keeps it for the Mac. A refusal says why in the words the card shows (`Not sent: ...`).
+    static func send(_ way: Way, images: [ImagePayload], messageId: String) async throws -> Bool {
+        do {
+            switch way {
+            case .letterOption(let id, let action, let words):
+                let r = try await WalnutAPI().answerLetter(id: id, actionId: action, freeText: words, images: images)
+                return r.delivery?.isHeldForMac == true
+            case .letterWords(let id, let text):
+                guard !text.isEmpty else { throw refusal("Not sent: add a few words to go with the picture.") }
+                let r = try await WalnutAPI().replyToLetter(id: id, text: text, clientId: messageId, images: images)
+                return r.delivery?.isHeldForMac == true
+            case .board(let owner, let id, let option, let text):
+                guard option != nil || text != nil else { throw refusal("Not sent: add a few words to go with the picture.") }
+                try await WalnutAPI().answerBoardChoice(owner: owner, choiceId: id, option: option, text: text, images: images)
+                return false
+            }
+        } catch let error as APIError {
+            guard case .server(let status, _, _, _, _) = error else { throw error }
+            // Answered somewhere else: nothing is left to answer, but what he wrote with it went nowhere.
+            if status == 409, case .letterOption(_, _, let words) = way {
+                if words.isEmpty, images.isEmpty { return false }
+                throw refusal("Not sent: it was answered elsewhere. Your words are still here.")
+            }
+            if status == 501 { throw refusal("Not sent: Boards are read only here. Answer it from the main Walnut.") }
+            throw error
+        }
+    }
+
+    private static func refusal(_ words: String) -> APIError {
+        .server(status: 400, code: "not_sent", message: words, serverHash: nil, serverContent: nil)
+    }
+}

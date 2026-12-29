@@ -310,6 +310,18 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var reply_host: String? = nil
     /// While it is in needs: the choices he taps, 1 to 5. Absent from an older server.
     var options: [Option]? = nil
+    /// The decision letter it waits for, and the Board choice (additive; server thread-mark-types.ts): their choices, and where his
+    /// answer goes (`OrgThreadHeld`). `done`: decided; `off`: set aside.
+    struct HeldLetter: Codable, Equatable {
+        struct Action: Codable, Equatable { let id: String; let label: String; var description: String? = nil; var recommended: Bool? = nil }
+        let id: String; let task: String; let options: [Action]; var done: Bool? = nil; var off: Bool? = nil
+    }
+    struct HeldChoice: Codable, Equatable {
+        struct Pick: Codable, Equatable { let value: String; let label: String }
+        let board: String; let id: String; let options: [Pick]; var recommended: String? = nil; var done: Bool? = nil; var off: Bool? = nil
+    }
+    var letter: HeldLetter? = nil
+    var choice: HeldChoice? = nil
     /// The server's one-card switch (threads_one_card) is on: its choices are buttons, it has no
     /// Acknowledge while it waits on him, and open and answered it reads Done. Absent: off.
     var one_card: Bool? = nil
@@ -874,6 +886,13 @@ extension WalnutAPI {
             retrySafe: true
         )
         return sessionSendReceipt(session: sessionId, text: text, pictures: !images.isEmpty, messageId: accepted.messageId, queued: accepted.queued)
+    }
+    /// His answer to a choice on the Board of `owner`: an option, words, or both.
+    func answerBoardChoice(owner: String, choiceId: String, option: String?, text: String?, images: [ImagePayload]) async throws {
+        struct Body: Encodable { let option: String?; let text: String?; let images: [ImagePayload]? }
+        struct Taken: Decodable {}
+        let _: Taken = try await send("PUT", "/tasks/\(escape(owner))/board/choices/\(escape(choiceId))",
+                                      body: Body(option: option, text: text, images: images.isEmpty ? nil : images), timeout: 45)
     }
     struct ThreadFollowUpBody: Encodable {
         let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String

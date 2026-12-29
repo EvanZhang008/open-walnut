@@ -21,7 +21,7 @@ final class OrgThreadsStore {
     /// nil until the first read answers.
     private(set) var threads: [OrgThread]?
     /// The server's list as last read (plus the threads read by id), under his pending changes.
-    @ObservationIgnored private var readThreads: [OrgThread]?
+    @ObservationIgnored private var readThreads: [OrgThread]? { didSet { readThreads = OrgThreadHeld.offered(readThreads) } }
     /// His changes on their way, per thread, with the moment he made each (its stamp).
     @ObservationIgnored private var pending: [String: [(change: OrgThreadChange, at: Date, token: Int)]] = [:]
     @ObservationIgnored private var pendingSeq = 0
@@ -145,6 +145,7 @@ final class OrgThreadsStore {
         self.taskId = taskId
         self.askRead = askRead ?? { await ApprovalCenter.shared.refresh() }
         self.signals = signals
+        let threads = OrgThreadHeld.offered(threads)
         self.readThreads = threads
         self.threads = threads
         self.cache = cache
@@ -860,7 +861,9 @@ final class OrgThreadsStore {
         guard !words.isEmpty || !images.isEmpty else { unsays(threadId, row: said); return .notSent(nil) }
         busyThreadId = threadId
         defer { busyThreadId = nil }
-        let had = Set(readThreads?.first { $0.id == threadId }?.messages.map(\.id) ?? [])
+        let was = readThreads?.first { $0.id == threadId }, had = Set(was?.messages.map(\.id) ?? [])
+        // The question of a letter or of a Board is answered there, in the same press.
+        let asks = OrgThreadHeld.answered(by: press?.ask ?? question, on: was)
         // His reply makes it the node's move: out of his view at once, the node's count with it. A
         // box's reads that box alone (`boxFollowUp`), once the server took it: the box keeps its
         // place while it sends, as on the web.
@@ -877,19 +880,12 @@ final class OrgThreadsStore {
         if row != nil { sent[threadId] = rows }
         let receipt: SessionSendReceipt
         do {
-            // The thread first: through the companion the words reach the Mac without it, and the
-            // thread he answered stayed on his view (2026-11-10). An older Mac, or one out of
-            // reach, answers an error: the words still go, filed by Walnut's own pick.
-            do {
-                try await WalnutAPI().announceThreadFollowUp(taskId: taskId, threadId: threadId, messageId: messageId)
-            } catch {
-                AppLog.warn("org", "thread follow-up not announced", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
+            if let asks {
+                receipt = .init(messageId: messageId, queued: try await OrgThreadHeld.send(asks.way(words, pick: press?.pick), images: payloads, messageId: messageId))
+            } else {
+                receipt = try await fileInChat(threadId, sessionId: sessionId, text: words, images: payloads, messageId: messageId, box: box, press: press,
+                                               draftKey: draftKey, drawn: rows.first { $0.row == row }?.message)
             }
-            // Held for the Mac, they stand on the card meanwhile; let go unsent, they come back to this field.
-            HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey, row: rows.first { $0.row == row }?.message))
-            receipt = try await WalnutAPI().sendThreadFollowUp(
-                sessionId: sessionId, threadId: threadId, text: words, images: payloads,
-                messageId: messageId, box: box, press: press)
             // The words leave their field's draft on disk, then their send id goes, both before the list is read:
             // Walnut ended in between, the same words are the same send, never a second message.
             ComposerDrafts.shared.taken(draftKey)
@@ -924,6 +920,22 @@ final class OrgThreadsStore {
         followUpSentAt[threadId] = sentAt
         if tells { tellWhereItWent(threadId) }
         return receipt.queued ? .queued : .taken
+    }
+
+    /// His words into the node's chat, filed under the thread.
+    private func fileInChat(_ threadId: String, sessionId: String, text: String, images: [ImagePayload], messageId: String,
+                            box: OrgThreadBoxes.Ref?, press: OrgThreadPress?, draftKey: String, drawn: OrgThreadMessage?) async throws -> SessionSendReceipt {
+        // The thread first: through the companion the words reach the Mac without it, and the
+        // thread he answered stayed on his view (2026-11-10). An older Mac, or one out of
+        // reach, answers an error: the words still go, filed by Walnut's own pick.
+        do {
+            try await WalnutAPI().announceThreadFollowUp(taskId: taskId, threadId: threadId, messageId: messageId)
+        } catch {
+            AppLog.warn("org", "thread follow-up not announced", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
+        }
+        // Held for the Mac, they stand on the card meanwhile; let go unsent, they come back to this field.
+        HeldSessionSends.expect(messageId: messageId, origin: .thread(draftKey: draftKey, row: drawn))
+        return try await WalnutAPI().sendThreadFollowUp(sessionId: sessionId, threadId: threadId, text: text, images: images, messageId: messageId, box: box, press: press)
     }
 
     /// A refusal that says why in the box's own words (`Not sent: <host> is updating Walnut ...`,
