@@ -114,6 +114,8 @@
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key + .org-thread-box-end { margin-inline-start: 0; }
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-key.is-clear { display: none !important; }
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-label:not(.is-went, .is-went *, .is-keyed) { position: absolute !important; width: 1px !important; min-width: 0 !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: clip !important; clip-path: inset(50%) !important; }
+/* A card put aside whole says so in its head, with its Undo there (thread-light-head.tsx): no second Undo of the same press here, which at 390 lay on the row's time. */
+.org-thread.thread-light[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-label { display: none; }
 
 /* --- under his words in its Request: a part of that one card, no box in it */
 .thread-light .org-request-decision:not([data-follows]) > .org-thread-box.is-decision > .org-thread-decision-words:first-child { margin-top: 8px; }
