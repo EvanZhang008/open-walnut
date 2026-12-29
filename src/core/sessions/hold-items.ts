@@ -10,7 +10,8 @@
  */
 import { randomBytes } from 'node:crypto';
 import { askedInWords } from '../same-ask.js';
-import { openOwed, type HeldItemEnd, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
+import { LEFT_FOR_YOU as LEFT } from '../action-needed.js';
+import { openOwed, type HeldItemEnd, type HeldPlace, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { ASK_OVER } from '../ask-decision.js';
 import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
@@ -27,7 +28,6 @@ export const HELD_ASK_MAX = 300;
 export const ANSWERED_THERE = 'Answered where the task left it.';
 /** What a step of the task's own note begins with (its label, "You:"): words of no question, and none he needs to read. */
 const NOTE_STEP = /^\s*(?:\[(?:TODO|WIP|WAIT|BLOCKED)\]\s+(?:[*_]{0,2}you[*_]{0,2}\s*:[*_]{0,2}\s*)?|[*_]{0,2}you[*_]{0,2}\s*:[*_]{0,2}\s*)/i;
-const LEFT = 'Left for you when this task was closed: ';
 
 /** Cut to `max` characters, never inside a surrogate pair. */
 export function cut(t: string, max = HELD_ASK_MAX): string {
@@ -71,7 +71,7 @@ export function endHeldItems(report: TaskResultReport | undefined, over: readonl
   const owed = openOwed(report);
   if (!report || !owed || !owed.items.some((i) => over.includes(i))) return {};
   const items = owed.items.filter((i) => !over.includes(i));
-  const ended = [...(owed.ended ?? []), ...owed.items.filter((i) => over.includes(i)).map((item): HeldItemEnd => ({ item, ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}), ...end }))];
+  const ended = [...(owed.ended ?? []), ...owed.items.filter((i) => over.includes(i)).map((item): HeldItemEnd => ({ item, ...(owed.ids?.[item] ? { id: owed.ids[item] } : {}), ...(owed.places?.[item] ? { place: owed.places[item] } : {}), ...end }))];
   const { not_done, ...rest } = report, left = not_done?.filter((i) => !over.includes(i));
   return { result_report: { ...rest, ...(left?.length ? { not_done: left } : {}),
     owed: items.length ? { ...owed, items, ask: heldAskOf(items), ended } : { ...owed, ended, settled: { at: end.at, ...(end.by ? { by: end.by } : {}), how: 'taken', ...(end.note ? { note: end.note } : {}) } } } };
@@ -81,12 +81,17 @@ export function endHeldItems(report: TaskResultReport | undefined, over: readonl
 export function heldAgain(report: TaskResultReport | undefined, was: (e: HeldItemEnd) => boolean): HoldChange {
   const owed = report?.owed, back = owed?.ended?.filter(was) ?? [];
   if (!report || !owed || !back.length) return {};
-  // Settled as a whole by another word since (a close, a lead's settle): that one stands.
-  if (owed.settled && !back.some((e) => e.at === owed.settled!.at)) return {};
-  const { settled: _over, ended, ...open } = owed, texts = back.map((e) => e.item), left = ended!.filter((e) => !back.includes(e));
+  const { settled, ended, ...open } = owed, texts = [...new Set(back.map((e) => e.item))], left = ended!.filter((e) => !back.includes(e));
+  // Settled as a whole by another word since (a close, a lead's settle), not by the end of its last item: that one stands, and he ended nothing.
+  if (settled && !ended!.some((e) => e.at === settled.at)) return { result_report: { ...report, owed: { ...open, settled, ...(left.length ? { ended: left } : {}) } } };
   // One that ended as the hold's last item kept its place in the list.
-  const items = [...texts, ...(owed.settled ? [] : owed.items).filter((i) => !texts.includes(i))];
-  return { result_report: { ...report, not_done: [...new Set([...(report.not_done ?? []), ...texts])], owed: { ...open, items, ask: heldAskOf(items), ...(left.length ? { ended: left } : {}) } } };
+  const items = [...texts, ...(settled ? [] : owed.items).filter((i) => !texts.includes(i))];
+  const of = <V>(key: (e: HeldItemEnd) => V | undefined): Record<string, V> => Object.fromEntries(back.flatMap((e) => { const v = key(e); return v === undefined ? [] : [[e.item, v]]; }));
+  const ids = { ...open.ids, ...of((e) => e.id) }, places = { ...open.places, ...of((e) => e.place) };
+  // One a later hold took over with its end alone gets a box again; a hold an older Walnut wrote has none.
+  const boxes = open.item_ids ?? (owed.items.length ? undefined : {});
+  return { result_report: { ...report, not_done: [...new Set([...(report.not_done ?? []), ...texts])], owed: { ...open, items, ask: heldAskOf(items),
+    ...(Object.keys(ids).length ? { ids } : {}), ...(Object.keys(places).length ? { places } : {}), ...(boxes ? { item_ids: { ...of(() => newItemBox()), ...boxes } } : {}), ...(left.length ? { ended: left } : {}) } } };
 }
 
 /** An id for the box of an item, and whether an id is one: also of an item that is over, which a stale page still shows. */
@@ -101,6 +106,32 @@ export const itemOfBox = (report: TaskResultReport | undefined, id: string): str
 const questionOf = (r: Pick<StatusReport, 'ask' | 'ask_id'>): HeldQuestion => ({ ask: r.ask, ...(r.ask_id ? { id: r.ask_id } : {}) });
 /** Two questions of one task are one: by their ids when both have one, else by the same words. */
 export const sameHeld = (a: HeldQuestion, b: HeldQuestion): boolean => (a.id && b.id ? sameId(a.id, b.id) : askedInWords(a.ask, b.ask));
+
+export const samePlace = (a: HeldPlace, b: HeldPlace): boolean =>
+  ('letter' in a ? 'letter' in b && a.letter === b.letter : 'choice' in b && a.choice === b.choice && a.board === b.board);
+
+/** What the last hold of `task` kept of its items' ends, for the round of work it is in: a task he had closed and that was given more work owes him anew. */
+export const heldEnds = (task: Pick<Task, 'result_report' | 'reopens'>): HeldItemEnd[] => {
+  const owed = task.result_report?.owed;
+  return owed && (owed.round ?? 0) === (task.reopens ?? 0) ? owed.ended ?? [] : [];
+};
+
+/** What a result that takes the place of `report` keeps of a hold that is over: how its things ended, and nothing open. */
+export const endsKept = (report: TaskResultReport | undefined): Pick<TaskResultReport, 'owed'> => {
+  const owed = report?.owed;
+  return owed?.ended?.length && !openOwed(report) ? { owed: { items: [], ask: '', at: owed.at, by: owed.by, ended: owed.ended, ...(owed.round ? { round: owed.round } : {}) } } : {};
+};
+
+/**
+ * He ended that thing himself, by its last end: the task owes it to him no more, though the line of its note still stands. One
+ * that still asks him at its own place (`asksThere`: a letter, a Board choice, a card) is past only by his words in its box
+ * here, since every other end of his would have ended it there. One that ended with no word of his is owed still.
+ */
+export function endedByHim(ends: readonly HeldItemEnd[], item: { text: string; id?: string; place?: HeldPlace }, asksThere = false): boolean {
+  const { place } = item, q = { ask: heldPlain(item.text), id: item.id };
+  const end = ends.filter((e) => (place ? !!e.place && samePlace(e.place, place) : sameHeld({ ask: heldPlain(e.item), id: e.id }, q))).at(-1);
+  return end?.by === 'human' && (!asksThere || !!end.row);
+}
 
 /**
  * The hold once the report `next` takes the place of `prev`: the question `prev` asked is over where `next` says how it ended

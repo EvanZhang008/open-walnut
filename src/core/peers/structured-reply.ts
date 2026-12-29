@@ -145,16 +145,18 @@ export interface TaskOwed {
   item_ids?: Record<string, string>;
   /** The letter or the Board choice an item stands for: he is asked there, never by the hold too, and the item ends with it (sessions/hold-places.ts). */
   places?: Record<string, HeldPlace>;
-  /** The items that are over while the others stay, and how each ended: no part of `items` any more. */
+  /** The items that are over, and how each ended: no part of `items` any more. A new hold of the same `round` keeps them. */
   ended?: HeldItemEnd[];
+  /** How often the task had been reopened when this hold was written (Task.reopens): what he ended speaks for that round of work alone. */
+  round?: number;
   settled?: { at: string; by?: string; how: 'taken' | 'dropped'; note?: string };
 }
 
 /** Where he answers an item of a hold: a letter of the task, or a choice on a Board. */
 export type HeldPlace = { letter: string } | { choice: string; board: string };
 
-/** One item of a hold that is over (sessions/hold-items.ts): when, by whom and why. `row`: the queue row of his words in the item's own box. */
-export interface HeldItemEnd { item: string; id?: string; at: string; by?: string; note?: string; row?: string }
+/** One item of a hold that is over (sessions/hold-items.ts): when, by whom (`human`: he ended it himself) and why. `row`: the queue row of his words in the item's own box. */
+export interface HeldItemEnd { item: string; id?: string; place?: HeldPlace; at: string; by?: string; note?: string; row?: string }
 
 /** A result's writer from what a route resolved: a task only when its caller resolved, never the person when a header came. Pure. */
 export function resultWriterOf(actorSid: string | undefined, callerTaskId: string | undefined, callerSessionId?: string): Pick<TaskResultReport, 'by' | 'sessionId' | 'host'> {

@@ -46,7 +46,7 @@ import { userSaidLine } from './user-spoke.js';
 import { awaitsUserDecision } from '../human-inbox/open-decision.js';
 import { admitHeldRequests, type HeldRequestRefusal } from './requests-held.js';
 import { STATUS_REPORT_CHANNEL } from '../../lib/internal-lines.js';
-import { cut, heldAskOf, newItemBox } from './hold-items.js';
+import { cut, endedByHim, heldAskOf, heldEnds, newItemBox, samePlace } from './hold-items.js';
 import { choiceItemText, letterItemText } from './hold-places.js';
 
 /** Every kind of thing a close owes the user. tests/e2e/owed-close.test.ts holds a close by each one. */
@@ -131,7 +131,11 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
     seen.add(key);
     out.push({ source, text: t, ...(id ? { id } : {}), ...(place ? { place } : {}) });
   };
-  for (const t of userProgressItems(task.note)) add('progress', t);
+  // What he ended himself of the last hold (hold-items.ts endedByHim) is owed no more, though the line of the note that named
+  // it, or the letter, the choice or the card he did not answer at its own place, still stands.
+  const ends = heldEnds(task);
+  const past = (text: string, more: { id?: string; place?: HeldPlace } = {}): boolean => endedByHim(ends, { text, ...more }, true);
+  for (const t of userProgressItems(task.note)) if (!endedByHim(ends, { text: t })) add('progress', t);
   // Not the ask a hold of its own wrote (its status reads it back): the items it names come below.
   const held = openOwed(task.result_report);
   // Nor the ask of a hold already settled (a status not yet rebuilt still shows it), nor an ask a
@@ -149,8 +153,9 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
     const { letters } = await listLetters({ archived: false });
     for (const l of letters) {
       if (!awaitsUserDecision(l) || l.sender?.taskId !== task.id) continue;
-      standsFor('letter', l.subject, { letter: l.id });
-      add('letter', letterItemText(l.subject), undefined, { letter: l.id });
+      const place = { letter: l.id }, text = letterItemText(l.subject);
+      standsFor('letter', l.subject, place);
+      if (!past(text, { place })) add('letter', text, undefined, place);
     }
   } catch { /* unread: nothing */ }
   try {
@@ -159,16 +164,28 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
     const all = await listTasks();
     const facts = await readStatusFacts([task], all.map((t) => t.id));
     for (const c of facts.choices?.get(task.id) ?? []) {
-      standsFor('choice', c.title, { choice: c.id, board: c.board });
-      add('choice', choiceItemText(c.title), undefined, { choice: c.id, board: c.board });
+      const place = { choice: c.id, board: c.board }, text = choiceItemText(c.title);
+      standsFor('choice', c.title, place);
+      if (!past(text, { place })) add('choice', text, undefined, place);
     }
     const { threadWaitItems } = await import('./owed-waits.js');
-    for (const t of await threadWaitItems(task, all)) add('thread', t.text, t.decision);
+    for (const t of await threadWaitItems(task, all)) if (!past(t.text, { id: t.decision })) add('thread', t.text, t.decision);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
   // close): what it named counts even after the line that named it changed, however an older Walnut
   // found it (`said`: from the task's own conclusion): it is on his Needs you, so only a settle ends it.
   for (const t of held?.items ?? []) add('held', t, held?.ids?.[t], held?.places?.[t]);
+  return onePerPlace(out);
+}
+
+/** A letter or a Board choice is one item, whichever words name it (the status shows its own, Walnut words another): in the words the hold has it by, when it has, so a close that names the same things names them the same. Pure. */
+function onePerPlace(items: readonly OwedItem[]): OwedItem[] {
+  const out: OwedItem[] = [];
+  for (const i of items) {
+    const first = i.place && out.find((o) => o.place && samePlace(o.place, i.place!));
+    if (!first) out.push(i);
+    else if (i.source === 'held') first.text = i.text;
+  }
   return out;
 }
 
@@ -292,7 +309,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
     phaseRead = cur.phase;
     if (cur.phase === 'COMPLETE' || cur.status === 'done') return null;
     const was = cur.result_report;
-    const open = openOwed(was);
+    const open = openOwed(was), ended = heldEnds(cur);
     const same = !!open && open.items.length === texts.length && texts.every((t) => open.items.includes(t));
     const told = [...new Set([...(same ? open!.told ?? [] : []), closer.taskId])];
     // `renew`: the user wrote since this closer was told, so it is told again, from now.
@@ -310,7 +327,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
         owed: ownedBy(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf, ...(Object.keys(ids).length ? { ids } : {}),
-          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(open?.ended ? { ended: open.ended } : {}) },
+          item_ids: Object.fromEntries(texts.map((t) => [t, open?.item_ids?.[t] ?? newItemBox()])), ...(Object.keys(places).length ? { places } : {}), ...(ended.length ? { ended } : {}), ...(cur.reopens ? { round: cur.reopens } : {}) },
           byLead && (!same || open!.toCloser === true), fromNote),
       },
     };

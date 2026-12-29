@@ -660,6 +660,7 @@ export async function noteResultReport(
     const plain = !rest.result && !rest.evidence?.length && !rest.not_done?.length;
     let report: import('../peers/structured-reply.js').TaskResultReport = { ...head, at: new Date().toISOString(), ...rest };
     const { isPartial, openOwed, mergeReviewScore } = await import('../peers/structured-reply.js');
+    const { endsKept } = await import('./hold-items.js');
     // One read-modify-write under the row lock: a settle racing this write is never lost to it.
     const { task, changed } = await updateTaskRaw(taskId, (cur) => {
       const was = cur.result_report;
@@ -677,6 +678,8 @@ export async function noteResultReport(
       const held = head.via === 'reply' ? openOwed(was) : undefined;
       // The merged list mixes an earlier writer's items: its writer is unknown, result/evidence stay this one's.
       if (held) report = { ...report, owed: held, not_done: [...new Set([...(report.not_done ?? []), ...held.items])], not_done_by: 'unknown' };
+      // What he ended of one that is over stays known, so the next close does not put it to him again (hold-items.ts).
+      else if (head.via === 'reply') report = { ...report, ...endsKept(was) };
       return { result_report: report, ...reviewScore };
     }, { source: 'result-report', push: false });
     if (!changed) return undefined;
