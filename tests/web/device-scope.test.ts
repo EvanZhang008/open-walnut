@@ -95,7 +95,7 @@ describe('pairing and removal', () => {
   it("each way's tab pairs through its own address; All devices only on the companion's console; the tunnel never", () => {
     expect(pairTargetForScope('cloud')).toBe('cloud')
     expect(pairTargetForScope('tailscale')).toBe('tailnet')
-    // Wi-Fi pairs on its own tab (2026-11-21, the user: "Put it in closest so people know"), with or without a detected address.
+    // Wi-Fi pairs on its own tab, where the pairing is easy to find (2026-11-21), with or without a detected address.
     expect(pairTargetForScope('wifi', ['lan'])).toBe('lan')
     expect(pairTargetForScope('wifi', [])).toBe('lan')
     expect(pairTargetForScope('wifi', ['cloud'], { replica: true })).toBeNull()

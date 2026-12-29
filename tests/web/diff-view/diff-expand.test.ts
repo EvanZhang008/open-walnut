@@ -1,7 +1,7 @@
 /**
  * HIGH-FIDELITY gate for the "expand collapsed context" (unfold) control in the
- * session "Changed" view (the user request: "it should have a way to expand the
- * nearby [context]; right now it auto-collapses and never expands").
+ * session "Changed" view. The view collapses unchanged context automatically, so it
+ * needs a control that reveals the lines near a change; before, they stayed hidden.
  *
  * Two layers, both against the REAL react-diff-view from web/node_modules:
  *   1. computeExpandGaps geometry — for a real parsed diff with a real collapsed

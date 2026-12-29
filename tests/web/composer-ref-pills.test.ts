@@ -1,8 +1,8 @@
 /**
  * The composer draws its references as pills (web/src/components/chat/composer-ref-pills.ts,
- * ComposerRefLayer.tsx). 2026-11-01, the user: a picked task showed as raw
- * `@[Garden planner: ...]` text in the input bar; "it should render ... notes and
- * everything else the same".
+ * ComposerRefLayer.tsx). Until 2026-11-01 a picked task showed as raw
+ * `@[Garden planner: ...]` text in the input bar; tasks, notes and every other
+ * reference kind must all be drawn as pills.
  *
  * GUARD (the whole class): every reference kind entity-ref-tags.ts can carry, plus a
  * picked file, is drawn as a pill of its own kind with a CSS rule; and every composer

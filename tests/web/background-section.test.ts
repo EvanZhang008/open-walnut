@@ -1,7 +1,8 @@
 /**
- * Background: the home task list's group for long-running work (2026-11-11, the user: "它无论 task
- * 是什么 status，它不会出来", a CR review or a cron job that he puts there himself, "我不想 be
- * smart"). It is no status: an open task with `background_at` is drawn in Background only.
+ * Background: the home task list's group for long-running work, such as a CR review or a cron job
+ * (2026-11-11). The user puts a task there by hand; Walnut does not guess which tasks belong, and a
+ * change of status does not bring an open task back out. It is no status: an open task with
+ * `background_at` is drawn in Background only.
  *
  * The class guard: every user status Walnut gives (each state, each wait kind, snoozed, limited,
  * To read), under every placement rule the panel uses (Flat with Not started split out, the lists

@@ -1,9 +1,9 @@
 /**
  * Every QR code and sign-in code in Settings > Phones & Cloud lives on the tab of the way it uses
- * (2026-11-21, the user, paraphrased: a code for the tunnel goes on the tunnel's tab, a QR for
- * the Walnut app through the cloud companion goes on the companion's tab, so people know).
- * Before, a Wi-Fi phone QR and a Wi-Fi browser code sat on All devices, which names no way, and the user could not tell which path a code used (2026-11-18: "this concept is
- * very confusing").
+ * (2026-11-21): a tunnel code on the tunnel's tab, a QR that pairs the Walnut app through the
+ * cloud companion on the companion's tab, so the tab shows which path a code uses.
+ * Before, a Wi-Fi phone QR and a Wi-Fi browser code sat on All devices, which names no way, so
+ * nothing there told which path a code used.
  *
  * The rule, enumerated from the source so a new way or a new code entry fails here until it is
  * placed: each way's tab pairs the Walnut app only through that way's own address, All devices

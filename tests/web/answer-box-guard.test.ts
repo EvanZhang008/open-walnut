@@ -1,8 +1,8 @@
 /**
  * Every box a person answers in, in their own words, is Walnut's AnswerBox
  * (web/src/components/common/AnswerBox.tsx): the composer's look, growing with the text, no native
- * resize grip, the composer's mic inside. 2026-10-31, the user, on the Org rail's answer box
- * (translated): "add the voice box ... don't use the native one ... use our Walnut input bar".
+ * resize grip, the composer's mic inside. The rule dates from 2026-10-31, when the Org rail's
+ * answer box was a native field with no voice input.
  *
  * The members are read from source: every web file with a raw <textarea> is classified here, so a
  * new one fails until it is decided. An answer box uses AnswerBox and draws no raw <textarea>; a
@@ -115,8 +115,8 @@ describe('every free-text answer box is the AnswerBox', () => {
   })
 
   // Or in the chat's own composer (ReplyComposer, ChatInput light): an ask's card takes @, / and
-  // pictures as the chat does (2026-11-20, the user: "make sure they potenially reuse, liek the at
-  // works like the slash works").
+  // pictures as the chat does, through the same shared code, so @ and / behave alike in both
+  // (2026-11-20).
   it.each(Object.entries(BOXES).filter(([, k]) => k.kind === 'answer').map(([f]) => f))('%s answers in the AnswerBox or the chat composer', (rel) => {
     const src = read(rel)
     expect(src).toMatch(/<(AnswerBox|ReplyComposer)\b/)

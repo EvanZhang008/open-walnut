@@ -1,15 +1,15 @@
 /**
- * One row per message of a thread card (web/src/components/org/thread-message-rows.ts; 2026-12-21, the
- * user's two screenshots: a For your information card whose boxes read "For your information", "Done",
- * "In progress" under a head that said it once, its first box empty but for "opened this" and an
- * Acknowledge; "why it has no content but has a ack"; "my message has a ack, only my message, that makes
- * no sense"). Walked with real React on a DOM through the card every list draws (OrgThreads.tsx
+ * One row per message of a thread card (web/src/components/org/thread-message-rows.ts). Seen on
+ * 2026-12-21: a For your information card whose boxes read "For your information", "Done", "In progress"
+ * under a head that said it once, its first box empty but for "opened this" and an Acknowledge; and an
+ * Acknowledge on the user's own message, where there is nothing for him to acknowledge.
+ * Walked with real React on a DOM through the card every list draws (OrgThreads.tsx
  * ThreadItem), every way a list draws it (a Threads list, compact above a chat, a task below's card
  * (PoppedThreadCard.tsx), folded to its row), over every box shape: an empty opener, an opener that is
  * only the title, one that is only the Description, an opener he wrote, his message alone, his message
  * and a reply, AI words alone, a holding line, two replies, with numbered requests in every state. Fails
- * when a drawn box does not say its own status in exactly one word (2026-12-22, the user: every message
- * shows its own status), over every message status and on the chat card too, or when a thread served
+ * when a drawn box does not say its own status in exactly one word (required of every message since
+ * 2026-12-22), over every message status and on the chat card too, or when a thread served
  * without the five-status leaves main's four words; when a box with no words of its own is drawn, when an Acknowledge
  * stands over no AI words for him, when the card's "Acknowledge n replies" counts other than its boxes'
  * Acknowledges. The chat card reads the same rule (its Acknowledge only over words of its own): its

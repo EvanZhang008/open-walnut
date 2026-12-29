@@ -204,7 +204,7 @@ describe('a box reads its message\'s served status', () => {
   });
 
   // 2026-12-24: answered and asked again in one reply, his question read "WIP" right over its answer.
-  // 2026-12-26, the user: a decision asked for it is its reply, and while that waits the Request needs him, whatever else he read in it.
+  // Since 2026-12-26 a decision asked for a Request counts as its reply: while that decision waits, the Request needs the user, whatever else in it the user has already read.
   it('his ask met by a decision that waits needs him, also over words he has acknowledged; one that answers none leaves it as it was', () => {
     const more = { state: 'needs', ask: 'Green netting or white?', needsAt: at(50) }, asks = (over: object = {}) => reply('A2', 50, 'ask', 'About five feet, so netting. Green or white?', { ask: 'Green netting or white?', options: ['Green', 'White'], ...over } as Partial<ThreadReply>);
     const his = { ...box, kind: 'waiting', decisionApart: true, question: 'waits' } as const;

@@ -1,7 +1,7 @@
 /**
- * Every box where a person writes words to Walnut has the composer's mic (2026-11-14: "every
- * meaningful compose/text entry ... uses the existing shared voice component"; the Org Threads
- * follow-up was the reported case, the class is every such box).
+ * Every box where a person writes words to Walnut has the composer's mic, through the existing
+ * shared voice component (2026-11-14: the Org Threads follow-up box was found without it; the
+ * rule covers every such box).
  *
  * The members are read from source, field by field (tests/web/compose-voice-scan.ts): every
  * <textarea>, text <input>, editable element, rich editor and MicInput in web/src and the Board

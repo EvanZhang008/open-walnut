@@ -1,7 +1,6 @@
 /**
- * Approve and Deny always come together, and Approve always works (2026-11-15, the user, on an
- * approval sheet that showed Deny alone: "你那个到底在哪里？... 就显示了一个 small box of deny";
- * 2026-11-21, on a grey Approve on the phone: "只要我这个手机连到了这里面，或者其他的 device ... 就可以签呢").
+ * Approve and Deny always come together, and Approve always works. On 2026-11-15 an approval
+ * sheet showed Deny alone; on 2026-11-21 Approve was grey on the phone.
  * Any window the person is signed in on approves with a tap: for every record shape a server writes
  * or once wrote (a tap or an older Face ID ask, guarded by Passwords or not, pinned to device keys or
  * not, single-use or not, from this machine or another), the buttons hold one Deny and one enabled

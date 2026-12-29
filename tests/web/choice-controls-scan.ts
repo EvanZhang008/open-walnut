@@ -6,7 +6,7 @@
  *
  * 2026-11-21 audit: 14 segmented controls, 14 tab bars with 5 active-state hooks, 9 switches in 6
  * sizes, and 49 native checkboxes with 16 separate accent-color rules, each written by its view.
- * The user: "why the ui still not consistent ... come on".
+ * The same control looked different from view to view.
  *
  * A member is a lowercase JSX element (a DOM element, so not one of the shared components) that:
  *   tab      has role="tab" / "tablist", or a class ending -tab / -tabs (/ -tab-bar-item, -tab-btn)

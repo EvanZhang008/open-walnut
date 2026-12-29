@@ -6,8 +6,8 @@
  * 2026-12-10, the UI audit: of the family keys that say Delete, Remove, Revoke or Disconnect, 36 were
  * red and five the plain key (a trigger's Delete, a comment's Delete, an engine key's Remove, two
  * plugin rows); of the shared confirms whose key says Delete, Remove, Discard or Clear, two drew the
- * blue key ("Discard and Close", "Clear") beside twenty red ones (the user, 2026-11-23: "why they are
- * not even consistent").
+ * blue key ("Discard and Close", "Clear") beside twenty red ones, so keys for the same kind of step
+ * did not match.
  *
  * What this reads (web/src, plugin-store, examples/plugins):
  * 1. every family key (`<button className="btn ...">`, the Settings key; key-row-scan.ts) whose words

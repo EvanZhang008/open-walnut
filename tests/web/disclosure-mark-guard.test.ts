@@ -1,6 +1,6 @@
 /**
  * Every expand/collapse mark is one of two shared drawings, never a typed triangle, never a chevron a
- * file draws for itself (2026-11-23, the user: "所有东西都应该统一啊", everything should be one). The web
+ * file draws for itself, so that a fold looks the same on every surface. Until 2026-11-23 the web
  * UI drew its marks many ways: text triangles, typed angle quotes, a bordered box turned 45deg, SVG
  * chevrons copied into a dozen files at a dozen sizes and strokes, and one icon swapped for another
  * on open. So the same fold looked different on every surface.

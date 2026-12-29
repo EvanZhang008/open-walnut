@@ -1,6 +1,5 @@
 /**
- * Every dialog can be resized (the user, 2026-11-25: "I think every pop-up window can be
- * resized"). Pins two things:
+ * Every dialog can be resized. Pins two things:
  *  - the kept-size helpers (web/src/utils/dialog-size.ts): the kind of a dialog, the size that
  *    fits the window, a kept size merged per kind, and the inline size put on and taken off;
  *  - that the ONE layer (DialogResizeEdges) serves every dialog by construction: it is mounted in

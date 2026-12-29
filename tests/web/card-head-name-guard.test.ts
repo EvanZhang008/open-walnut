@@ -1,6 +1,6 @@
 /**
  * Every thread card names its thread (experiment threads_conversation_status, amendment 1 of
- * 2026-12-15; the user: "I don't even know what thread this belongs to"): with the switch on, the
+ * 2026-12-15; a card without a title does not show which thread it belongs to): with the switch on, the
  * head of every card kind shows the thread's title, always, whatever boxes it holds and whatever its
  * state, and under it one TLDR line (web/src/components/org/thread-tldr.ts, ConversationStatus.tsx
  * CardHeadName). The card kinds: the node's own card (OrgThreads.tsx ThreadCard: every group, every

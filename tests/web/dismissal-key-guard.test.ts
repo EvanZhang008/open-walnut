@@ -4,7 +4,7 @@
  *
  * 2026-12-08, the UI audit: of the Cancel / Close / Back / Dismiss keys that stand beside a blue (or
  * red confirm) key, 26 were the quiet key and 28 the grey filled key, so the same confirm read two
- * ways from one dialog to the next (the user, 2026-11-23: "why they are not even consistent").
+ * ways from one dialog to the next.
  *
  * What this reads (web/src, plugin-store, examples/plugins; comments removed): every `<button>`
  * whose words are only a dismissal word (or a `cond ? 'Cancel' : 'Close'` of two, or a shared

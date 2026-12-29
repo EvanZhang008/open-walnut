@@ -75,7 +75,7 @@ describe('the Browser view\'s words', () => {
     expect(handLine({ driving: true })).toBe('You have this tab in your browser. The agent waits until you hand it back.')
     expect(handLine({ signIn: { site: 'example.test', note: 'a code goes to your phone' } })).toBe('The agent asks you to sign in to example.test yourself. It says: a code goes to your phone')
     expect(handLine({ driving: true, signIn: { site: 'example.test' } })).toBe('You have this tab in your browser. Sign in to example.test there, then press Done: the agent carries on.')
-    // A passkey (2026-12-03: "I didn't get any prompt to do touch id"): Take over is what brings its prompt up.
+    // A passkey (2026-12-03: no Touch ID prompt appeared): Take over is what brings its prompt up.
     expect(handLine({ signIn: { site: 'example.test', kind: 'passkey' } })).toBe('This page asks for your passkey on example.test (Touch ID, a security key or your phone). Take over: the tab comes up in your browser and the passkey prompt shows.')
     // The page stopped waiting (2026-12-05: the handed-over page expired with no word of it): the line says so and what works now.
     expect(handLine({ signIn: { site: 'example.test', kind: 'passkey', lapsed: true } })).toBe('This page asked for your passkey on example.test and stopped waiting. Take over, then press the page\'s Try again.')
@@ -86,7 +86,7 @@ describe('the Browser view\'s words', () => {
     expect(noPictureLine({ why: 'starting' }, true)).toBeNull()
   })
 
-  // 2026-11-08, the user: "like this one just freeze". A view with no new picture for LATE_MS says so.
+  // 2026-11-08: a view stopped updating. A view with no new picture for LATE_MS says so.
   it('says how long no new picture came, once that is longer than a moment', () => {
     expect(lateLine(undefined, 1_000_000)).toBeNull()
     expect(lateLine(new Date(1_000_000 - LATE_MS + 1).toISOString(), 1_000_000)).toBeNull()

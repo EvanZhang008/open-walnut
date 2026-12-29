@@ -2,8 +2,8 @@
  * A Walnut op run through the CLI renders as the MCP tool it stands in for
  * (parseCliWalnutCall / walnutToolView in web/src/components/sessions/session-outbound.ts).
  *
- * 2026-11-10, the user: the MCP and `walnut tools call` are the same ops, so a CLI
- * call should read like the MCP call, never as a raw Bash card. The theme is the
+ * The MCP and `walnut tools call` run the same ops, so a CLI call renders like the
+ * MCP call, never as a raw Bash card (decided 2026-11-10). The theme is the
  * shapes one call takes in a transcript (inline JSON, a here-document, a file,
  * stdin, an env prefix, a pipe into a reader), and restraint: a script that does
  * other work too, or that only talks about the CLI, stays a command.

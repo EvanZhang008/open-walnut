@@ -126,7 +126,7 @@ describe('buildStatusBoard', () => {
   });
 
   it('a board with no filter picked opens on Needs you, or on All open when nothing needs the user', () => {
-    // 2026-11-23, the user: the Board's "default ... 只受这个 needs you ... 因为其他是没有意义".
+    // Needs you is the default because the other filters are not useful as a first view.
     const asks = buildStatusBoard({ ownerId: 'lead', tasks: team(), now: NOW, doneWindowDays: 7 });
     expect(asks.groups.needs.length).toBeGreaterThan(0);
     expect(defaultStatusFilter(asks)).toBe('needs');

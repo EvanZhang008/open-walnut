@@ -5,8 +5,8 @@
  * 2026-12-20, the UI audit, measured on every dialog head (`wn-dialog-head`): the title was 15 px
  * and 600 in eleven dialogs and something of its own in seven more: 14 px bold (Choose a task),
  * 16 px (a plugin's dialog, the drawing pad), 17 px bold (Passwords' import), and 15 px on a line
- * of 20 or 22.5 (a Settings detail, a router's settings). The user, 2026-11-23, of controls that
- * each had a look: "why they are not even consistent".
+ * of 20 or 22.5 (a Settings detail, a router's settings). Controls seen on 2026-11-23 had a like
+ * fault: each had a look of its own.
  *
  * So the head of a dialog holds its title in the one class, and no stylesheet gives that title a
  * size or a weight of its own. A head that is not a dialog's name in words is another kind and is

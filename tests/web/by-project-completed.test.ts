@@ -1,8 +1,7 @@
 /**
- * By project never draws completed tasks inside a project (2026-11-05, the user: "the
- * completed don't show in general, show a drop down below to open all completed ... not
- * each project"). A project folds only its waiting tasks, a project whose only tasks are
- * completed draws no group, and every view keeps ONE Completed row at its bottom.
+ * By project never draws completed tasks inside a project (decided 2026-11-05). A project
+ * folds only its waiting tasks, a project whose only tasks are completed draws no group, and
+ * every view keeps ONE Completed row at its bottom.
  */
 import { describe, expect, it } from 'vitest';
 import type { Task } from '../../src/core/types';

@@ -5,8 +5,8 @@
  * rule. An App that scrolls in its box takes the stack's room after its own end, like any page. An
  * App that fills its box and scrolls inside itself must get none: a spacer after it only adds its
  * own height of scroll to a box that had none, so a wheel push moves the whole App up and the
- * page's ground shows under it (2026-12-01, the user, a notice up over a chat App: "the bottom has
- * some big white"; the same on four more Apps that fill their box). corner-stack-room.ts reads the
+ * page's ground shows under it (seen 2026-12-01 with a notice up over a chat App, and the same
+ * on four more Apps that fill their box). corner-stack-room.ts reads the
  * App's shape at every look and leaves a filled box without a spacer.
  *
  * This fails when:

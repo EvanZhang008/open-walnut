@@ -7,7 +7,7 @@
  * 2026-12-18, the UI audit: the seven rows drew three looks. Five held bare `<button>`s that the
  * row's own rule drew (11 px muted words in a 20.5 px row) beside a 28 px main key, two a words key
  * of their own (`session-msg-retry-btn`, 11 px bold), and the sign-in note alone the family's keys
- * (the user, 2026-11-23: "why they are not even consistent").
+ * (the mismatch between the rows was already noted on 2026-11-23).
  *
  * What this reads (web/src and the shipped plugins; comments removed): every `<button>` under an
  * element whose class names `session-msg-queued-actions`.

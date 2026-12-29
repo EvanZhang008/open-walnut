@@ -1,8 +1,7 @@
 /**
  * Every place that answers an approval says, above its Approve and Deny, what the dialog leads
  * with: Walnut's summary (and the request's own line under it), or the asker's line and why, whole,
- * never behind a Details click (2026-11-14, the user: "Broi..... I need the summary AI write" and
- * "summayr一直都显示不需要点detail detail只是xommend detail啥的").
+ * never behind a Details click (decided 2026-11-14): Details holds only the technical part.
  *
  * 2026-12-01: Home's card, the dialog and a thread's card led with the summary, but the browser
  * panel's Ask card, its Tasks view and a task's Action needed card still led with the request's

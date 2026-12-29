@@ -1,8 +1,8 @@
 /**
- * Guard, the class "a card with words for him he has not read draws no Acknowledge" (2026-12-15, the
- * user, on a Working card in For your information: "why this has no action I can take"; his read rule:
- * every card he has not seen has Acknowledge, whatever the thread's state; it marks seen only what the
- * card shows, never closes the thread or changes its state). With threads_ack_every_card in force, on
+ * Guard, the class "a card with words for the user that are unread draws no Acknowledge" (seen 2026-12-15
+ * on a Working card in For your information, which offered no action). Every card with unread words has
+ * Acknowledge, whatever the thread's state; it marks seen only what the
+ * card shows, never closes the thread or changes its state. With threads_ack_every_card in force, on
  * the real model functions the Threads card asks (OrgThreads.tsx ThreadCard):
  *
  *  - over generated threads of every state (new, pending, working, answered, needs; closed by its node;

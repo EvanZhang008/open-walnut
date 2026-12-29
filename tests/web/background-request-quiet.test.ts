@@ -1,8 +1,8 @@
 /**
  * A request nobody clicked is tried again quietly, and its failure never pops up by itself
- * (web/src/api/background-retry.ts). 2026-11-16, the user, on a red `PUT /api/drafts → 500`
- * card for a draft save: "can we avoid error unless we really try", "only error useful to
- * customer".
+ * (web/src/api/background-retry.ts). An error is shown only after real retries, and only when it
+ * is of use to the person who sees it. Seen on 2026-11-16: a draft save raised a red
+ * `PUT /api/drafts → 500` card.
  *
  * The real web client (request() through apiGet/apiPut/apiPost) over a stubbed fetch, and an
  * inventory read from the source, so a new member of the class fails here:

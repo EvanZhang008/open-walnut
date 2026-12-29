@@ -2,8 +2,8 @@
  * Chat-lab oracles — the two properties EVERY scenario is judged by, stated
  * once so no scenario can water them down.
  *
- * 1. REFRESH EQUIVALENCE (the user's own definition of the bug family):
- *    "一刷新他就没了" — the artifact disappears on refresh, i.e. the live view
+ * 1. REFRESH EQUIVALENCE (what defines the bug family):
+ *    an artifact disappears on refresh, i.e. the live view
  *    shows something a fresh mount would not. At QUIESCENCE (no turn streaming,
  *    no event in flight, history synced) the projected timeline must equal the
  *    projection of a fresh client that full-fetched the same server. Anything

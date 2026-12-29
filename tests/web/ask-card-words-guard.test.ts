@@ -1,6 +1,6 @@
 /**
- * A thing a task asks always shows its words box: no click opens it (2026-11-20, the user: "Why the
- * fuck i need to clcik reply, reply is so rugly, Can it jsut show inbox and I can tuype?").
+ * A thing a task asks always shows its words box: no click opens it, so an answer can be typed
+ * straight away.
  *
  * - Every kind of item (ACTION_KIND_LABELS) is played by tests/e2e/browser/ask-card-words-shown.spec.ts,
  *   which checks its box is on screen with no click: a new kind fails here until that spec plays it.
@@ -22,8 +22,7 @@ const ANSWER_FILES = [
   'web/src/components/actions/ActionNeeded.tsx',
   'web/src/components/actions/AskCard.tsx',
   'web/src/components/org/OrgTaskRail.tsx',
-  // A thread's Follow up box is on its card (2026-11-20, the user: "why thead nede to click follow up,
-  // just have. ainbox bar there ok").
+  // A thread's Follow up box is always shown on its card, with no click to open it.
   'web/src/components/org/OrgThreads.tsx',
 ]
 

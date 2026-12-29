@@ -1,6 +1,5 @@
-// A chat message's two copy keys say only "MD" and "Rich" (2026-11-23, the user: "this just md
-// and rich people will undersnad", "let's not make this so verbose"); their hover and accessible
-// name keep the whole action.
+// A chat message's two copy keys say only "MD" and "Rich", because the short words are clear
+// enough and longer labels add clutter; their hover and accessible name keep the whole action.
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

@@ -1,6 +1,6 @@
 /**
- * The chat card of a reply draws its words once (2026-12-19, the user of a card that drew its newest
- * reply twice: "why it is 6 repliy?", "only one"). One reply that answered two of his messages, filed
+ * The chat card of a reply draws its words once (until 2026-12-19 a card could draw its newest reply
+ * twice). One reply that answered two of the user's messages, filed
  * whole under one of them (the chat's read) and in part under the other (the line's part): rendered with
  * real React on a DOM (sessions/chat-thread-card.tsx), the card draws its words once, and its Acknowledge
  * reads every box that holds them, so none of those words is left open on the thread's card. Before the

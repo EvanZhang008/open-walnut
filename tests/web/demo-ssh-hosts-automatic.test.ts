@@ -1,7 +1,7 @@
 /**
  * Walnut Demo lists the person's own SSH hosts by itself (src/commands/demo-real-ssh.ts
  * startDemoRealSsh): no page offers a "Use my SSH hosts" click, and no host list says the Demo
- * lists only its own hosts (2026-11-12, the user: "the detection is automatic, no need a click").
+ * lists only its own hosts (since 2026-11-12).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

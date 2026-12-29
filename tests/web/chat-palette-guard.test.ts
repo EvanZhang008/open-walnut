@@ -1,6 +1,6 @@
 /**
- * The chat is grey (2026-11-17, the user: "change our color code for the chat to like
- * chatgpt, grey, no color, very clean"). Every chat reads one palette,
+ * The chat is grey (since 2026-11-17): its parts carry no colour of their own, so the page
+ * stays plain. Every chat reads one palette,
  * web/src/styles/chat-palette.css, which maps the theme's coloured tokens (--accent,
  * --success, --session-ref ...) to greys inside a chat. What that cannot reach is a colour
  * written straight into a chat rule: this guard refuses a hued colour literal in any rule

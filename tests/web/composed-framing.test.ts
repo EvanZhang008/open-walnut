@@ -1,8 +1,8 @@
 /**
  * The lines a Tree Mode or Ask here send puts in front of the person's words
- * (src/lib/composed-framing.ts). 2026-11-16, the user: "why in tree mode it shows
- * back to xx ... this should be hidden (collapse by default, can open to see)",
- * and "it should have info for the ai to reply the message in correct format".
+ * (src/lib/composed-framing.ts). The bubble folds these lines by default (such as
+ * "back to xx") and lets the reader open them; they still reach the AI, which
+ * needs them to reply in the correct format.
  *
  * Guards:
  *  - every framing the composer writes splits back to exactly the typed words, in

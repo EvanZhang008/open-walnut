@@ -1,7 +1,6 @@
 /**
  * A Director's right-click menu (web/src/components/org/director-actions.ts).
- * 2026-11-20, the user: "we can also de-promote or promote any task to director ... we can also create
- * director".
+ * Any task can be made a Director or taken off the Directors, and a new Director can be created.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { directorMenuItems } from '../../web/src/components/org/director-actions.js'

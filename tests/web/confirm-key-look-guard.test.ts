@@ -5,8 +5,7 @@
  *
  * 2026-12-09, the UI audit: seventeen confirms drew the solid red key ("Delete this routine?  Cancel
  * Delete") and six drew the red label on a grey key, the look of the first step, so the key that
- * really does it read weaker than in the next confirm (the user, 2026-11-23: "why they are not even
- * consistent").
+ * really does it read weaker than in the next confirm.
  *
  * What this reads (web/src, plugin-store, examples/plugins; key-row-scan.ts): every key whose words
  * are only a dismissal, and the destructive keys that are its direct siblings (the same parent

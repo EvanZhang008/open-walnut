@@ -1,7 +1,7 @@
 /**
  * Whether a session's header offers the Board tab (board-tab-model.ts): only a
  * task that leads now, one with open subtasks. A Board kept from a finished team
- * does not count (2026-11-19, the user: "only show if it is leader").
+ * does not count.
  */
 import { describe, it, expect } from 'vitest';
 import { boardTabState } from '../../web/src/components/sessions/board-tab-model';

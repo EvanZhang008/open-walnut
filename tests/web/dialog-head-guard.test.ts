@@ -7,8 +7,8 @@
  * Budget) the close key stood 10 and 11 px below the title's line, because the head centred the
  * key against both lines; and in three heads the key stood nearer the edge than the title (a
  * router's settings 19 px against 21, a Settings detail 13 against 21, the avatar dialog 16
- * against 18 by its style). The user, 2026-11-23, of a header whose parts stood at three
- * heights: "why this 3 part not aligned".
+ *  against 18 by its style). A header seen on 2026-11-23 had a like fault: its parts stood at three
+ *  heights.
  *
  * Two things are read here.
  *  - A head whose title can take a second line, or has something under it, keeps its key at the

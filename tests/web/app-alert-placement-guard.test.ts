@@ -1,9 +1,9 @@
 /**
  * An app-level alert (a remote host Walnut cannot use, this machine's Claude Code, a found
  * computer to add) never renders inside a chat, session or task column: it is a notification,
- * the notification panel's problem rows plus a toast in the notice stack (2026-11-16, the user:
- * "this shoudl not show on top of quick chat pannel", then "please unified, shodl as
- * notificaiton in the notificaiton bar"). The Home card that used to move between the task
+ * the notification panel's problem rows plus a toast in the notice stack. Since 2026-11-16 an
+ * alert must not cover the Quick Chat panel; it goes through the same notification surface as
+ * every other notification. The Home card that used to move between the task
  * panel, the Ask Walnut slot and a draft column pushed the quick chat down.
  *
  * This fails when:
@@ -37,8 +37,8 @@ const ALERT_RENDER_SITES: Record<string, Record<string, string>> = {
   },
   SetupBanner: { 'web/src/components/common/FirstUseSetup.tsx': "the first-use card's install step (onboarding, not an alert)" },
   FoundHostPrompts: { 'web/src/pages/MainPage.tsx': "the task panel's top row only (checked below)" },
-  // An approval request is a notification too (2026-11-16, the user: "can we make this weider bro,
-  // just liek normal notificaotom why so narrw here"): its card is in the notice stack, never a column.
+  // An approval request is a notification too, as wide as the others (it was too narrow until
+  // 2026-11-16): its card is in the notice stack, never a column.
   ApprovalPrompts: { 'web/src/App.tsx': 'mounted once; its card renders through <CornerSlot> (checked below)' },
 };
 

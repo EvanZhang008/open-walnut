@@ -165,7 +165,7 @@ describe('source', () => {
   });
 });
 
-describe('thread ids (2026-11-03, the user: "the thread can be nested")', () => {
+describe('thread ids: a thread can hold threads of its own', () => {
   const at = '2026-11-03T00:00:00Z';
   const rows = [
     { role: 'user' as const, msgId: 'u0', text: 'Explain.' },

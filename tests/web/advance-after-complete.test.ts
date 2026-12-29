@@ -1,9 +1,9 @@
 /**
  * A completion never opens a column (web/src/pages/advance-after-complete.ts).
  *
- * 2026-11-24, the user: "I resolve the pannel 2 task and then there is one more task appear???
- * ... it shoud be gone". Completing a task in its Home column used to open the next task that
- * needs the person in the closed column's place. The going-on now moves only the caret and the
+ * Until 2026-11-24, completing a task in its Home column opened the next task that needs the
+ * person in the closed column's place, so a finished task was replaced by another one instead of
+ * just closing. The going-on now moves only the caret and the
  * list's selection. The class: every way a completion reaches the strip. The scans below fail
  * when the advance (or the completion hook around it) gains a way to open a column.
  */

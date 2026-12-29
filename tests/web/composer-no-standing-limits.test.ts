@@ -1,9 +1,9 @@
 /**
  * A composer says an attachment limit only where one is hit (the 6th picture,
  * a picture over the size, a file refused), never as a standing line while
- * nothing is over a limit (2026-11-09, the user, of "Up to 10 files (4 GB each)
- * and 5 images per message" and "One picture goes as a file ..." under a TIFF:
- * "nonono don't show this").
+ * nothing is over a limit. Until 2026-11-09 "Up to 10 files (4 GB each) and 5
+ * images per message" stood there, and "One picture goes as a file ..." stood
+ * under a TIFF.
  *
  * Two guards: the strip rendered with attachments under every limit shows no
  * limit words; and every line of web/src that writes a limit constant into a

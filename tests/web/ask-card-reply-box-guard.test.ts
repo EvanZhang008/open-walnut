@@ -1,8 +1,8 @@
 /**
  * Every Ask here card that shows a question's conversation has its reply box
- * (2026-11-08, the user, angry, after asking many times: the side comments are
- * Ask here and "should have an input box"; the full-screen review column's card
- * showed the answer and its MD / Rich / pin row, with no way to reply).
+ * (until 2026-11-08 the full-screen review column's card showed the answer and
+ * its MD / Rich / pin row, with no way to reply; side comments are Ask here
+ * cards too, so the same rule covers them).
  *
  * The members are read from source: a component that draws a question's
  * conversation body (`thread-card-body`) must also draw the reply box, either

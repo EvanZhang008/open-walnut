@@ -6,7 +6,7 @@
  * 2026-12-09, the UI audit: every dialog foot (20) and about fourteen inline confirms ("Delete this
  * routine?  Cancel  Delete") put Cancel first; six confirms put the go-ahead key first ("Remove this
  * rule?  Remove  Keep"), so the key under the pointer after the first click was Cancel in one place
- * and the key that goes ahead in the next (the user, 2026-11-23: "why they are not even consistent").
+ * and the key that goes ahead in the next.
  *
  * What this reads (web/src, plugin-store, examples/plugins; key-row-scan.ts): every key whose words
  * are only a dismissal, and the keys under the same parent element that stand BEFORE it in the

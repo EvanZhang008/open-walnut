@@ -1,7 +1,7 @@
 /**
- * A choice that stands for a number shows the number (2026-11-04, the user, on the
- * session menu's Panels switch, whose options were drawn as 1 to 5 little bars:
- * "anti pattern, just show numbers, people having to count is not reasonable").
+ * A choice that stands for a number shows the number, so nobody has to count shapes to
+ * read it. Until 2026-11-04 the session menu's Panels switch drew its options as 1 to 5
+ * little bars.
  * This scans every component that renders a choice control (aria-pressed, a radio,
  * a tab, a listbox option) for the pattern that drew it: an empty element repeated
  * by a count, `Array.from({ length: n }, () => <i />)`. A new switch drawn that way

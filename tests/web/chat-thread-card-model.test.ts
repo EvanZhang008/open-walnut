@@ -380,7 +380,7 @@ describe('every standing draws a foot (class guard, 2026-12-12)', () => {
 })
 
 describe('every white card can be marked seen (class guard, 2026-12-14)', () => {
-  // The user: a white card always has an Acknowledge; seen is grey. Each kind of card (each PartFoot,
+  // A white card always offers a way to mark it seen, and a seen card is grey. Each kind of card (each PartFoot,
   // read from the source union, and the light card) is placed in SEEN_BY: marked by its box's
   // Acknowledge, by the card's own seen mark, or never white. A new kind fails here until placed.
   const kindsOfSource = (): string[] => {

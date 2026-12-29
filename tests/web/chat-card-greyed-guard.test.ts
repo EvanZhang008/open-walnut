@@ -1,7 +1,7 @@
 /**
  * Guard: a chat thread card his Reply greyed takes the Threads list's greyed look and word, from ONE
- * definition each, and every kind of chat card has a greyed state (2026-12-14, the user, paraphrased:
- * a card he replied on greys out so it reads as done; every kind of card can take that state).
+ * definition each, and every kind of chat card has a greyed state, so that a card with a reply sent
+ * looks finished (2026-12-14).
  *
  *  - The greyed look is written by spreading STAY_GREYED (web/src/utils/stay-live.ts): no file of web/src
  *    writes the attribute itself (`'data-ack-stay-box': ...` or `data-ack-stay-box="..."`), so the list's

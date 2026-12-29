@@ -2,10 +2,10 @@
  * Every time picked by pointer on the calendar grid lands on a quarter hour, through one snap
  * (gridSnapMinute in web/src/components/calendar/calendar-grid-settings.ts).
  *
- * 2026-11-21, Evan: "why I can drag start at xx:15 can only start at 00or 30". A chip moved and
- * resized snapped to 15 minutes, but a new block clicked or dragged out, the right-click menu and
- * a task dropped from a list each rounded on their own to the 30-minute rows. A new place that
- * rounds a grid time by itself fails here.
+ * Until 2026-11-21 a drag for a new block could start only at :00 or :30, never at :15. A chip
+ * moved and resized snapped to 15 minutes, but a new block clicked or dragged out, the right-click
+ * menu and a task dropped from a list each rounded on their own to the 30-minute rows. A new place
+ * that rounds a grid time by itself fails here.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'

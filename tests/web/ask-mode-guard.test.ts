@@ -1,9 +1,8 @@
 /**
- * Ask here asks in the view the reader is in (2026-11-03, the user: "when i tree
- * conversation mode, I ask here one more time it jump to main conversation ... it
- * should directly go to next level since we are in treemode"), and the pill offers
- * the other way for one question ("people can select inline mode or tree mode for
- * this one"). The rule is web/src/utils/ask-mode.ts; this file pins it and lists
+ * Ask here asks in the view the reader is in: an ask made in Tree Mode opens the next
+ * level of the tree. Before 2026-11-03 a second Ask here in Tree Mode jumped to the main
+ * conversation. The pill also offers the other mode, inline or tree, for that one
+ * question. The rule is web/src/utils/ask-mode.ts; this file pins it and lists
  * every place that moves a session between Conversation Mode and Tree Mode, so a
  * new Ask path that switches the view on its own fails here.
  */

@@ -1,6 +1,6 @@
 /**
- * The snooze pickers' times (2026-11-11, the user: "snooze until should have more options, like
- * tomorrow 8am, 12pm, 6pm", then a custom date AND hour, "现在只有date 没有hours").
+ * The snooze pickers' times (2026-11-11): "snooze until" offers more options, such as tomorrow at
+ * 8am, 12pm and 6pm, and a custom snooze takes an hour as well as a date, where it had only a date.
  * Tomorrow 8 AM / 12 PM / 6 PM and a picked day at a picked hour are local wall-clock times, so a
  * DST change and a click just before or after midnight still land on the hour picked. A source
  * ratchet keeps every snooze picker on them.
@@ -160,7 +160,7 @@ describe("a Home row's until words", () => {
     const rows = read('components/tasks/StatusSections.tsx');
     expect(rows).toMatch(/\{untilWords\(snoozedUntil\)\}/);
     // A parked task's clock: parkClockWords, which reads untilWords while it waits and "checks back"
-    // while it reads Working (2026-11-23: "Waiting 就是 waiting，working 就是 working").
+    // while it reads Working (2026-11-23: the clock's words must agree with the state the task shows).
     expect(rows).toMatch(/\{parkClockWords\(taskUserState\(task\) === 'working', twoLine \? formatWaitUntil/);
     expect(read('components/tasks/TodoPanel.tsx')).toMatch(/\{parkClockWords\(taskUserState\(task\) === 'working', formatWaitUntil\(task\.wait_until\)\)\}/);
     expect(parkClockWords(false, 'Today 1:30 AM')).toBe(untilWords('Today 1:30 AM'));

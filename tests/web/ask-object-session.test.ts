@@ -181,7 +181,7 @@ describe('pruning', () => {
 })
 
 describe('firstAskView: the drawer draws from the remembered record, never a request first', () => {
-  // 2026-11-04, the user: "the data is cache not sure why there is delay". The drawer used to show
+  // The record is already cached, so the drawer must not wait on a request. Until 2026-11-04 it showed
   // "Opening..." until a fetch of the remembered session came back.
   const record = (over: Partial<{ sessionId: string; asked: string[] }> = {}) => ({ taskId: 't-1', at: 1, asked: [], ...over })
 

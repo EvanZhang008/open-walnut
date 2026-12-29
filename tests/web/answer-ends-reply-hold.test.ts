@@ -2,7 +2,7 @@
  * His answer to a decision moves its card once the server took it (useOrgThreads.ts heard), though the hold of the
  * field he typed it in (thread-reply-held.ts) keeps a card 2 s after a send.
  *
- * 2026-11-20, the user, on a card that stayed in Needs you: "why this even keep showing after I replied?". It has left at
+ * Until 2026-11-20 a card stayed in Needs you after it was answered. It has left at
  * once since then, until the hold of 2026-12-24 kept it there 2.1 s more (threads-pop-up.spec.ts "his reply moves the
  * card out of Needs you"). A Reply under one box of the card keeps the hold: he may type on there. The real store and
  * the real hold, on one row. Invented garden data.

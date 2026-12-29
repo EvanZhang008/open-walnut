@@ -1,8 +1,7 @@
 /**
- * A comment box opens in place, at the words it is about (2026-11-02, the user, on
- * a doc preview whose comment box sat in a column on the right: "comment, need in
- * place not in side bar, waste space", then "this is the doc, but anywhere is
- * same"). The rule is web/src/utils/in-place-card.ts; this file pins it and lists
+ * A comment box opens in place, at the words it is about, on every surface and not
+ * only in docs (until 2026-11-02 a doc preview put its comment box in a column on
+ * the right, which wasted space). The rule is web/src/utils/in-place-card.ts; this file pins it and lists
  * every surface that opens a comment box with how it is placed, so a new surface
  * (or one that brings a side column back) fails here until it opens in place.
  * tests/e2e/browser/session-doc-comments.spec.ts measures it in the browser.

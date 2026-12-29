@@ -1,6 +1,6 @@
 /**
- * One press on one message of a card greys that message alone while another message of the card is his (2026-12-25, the
- * user: "one of this thread is clearly not acknowledged yet, and the whole of it went grey"). Two of three answers of one
+ * One press on one message of a card greys that message alone while another message of the card is still unread
+ * (on 2026-12-25 one press greyed the whole card with a message not yet acknowledged). Two of three answers of one
  * Request unread, his Acknowledge on the newest: the card stays under Needs you, its head says so, and nothing of it is
  * Clear all's to take. So it was once he had replied from the card five seconds before: his Reply named the whole Request
  * as read on the page, though it reads the one message it answers. Invented orchard data.

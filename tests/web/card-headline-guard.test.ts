@@ -1,11 +1,11 @@
 /**
  * Every thread card starts with its name and one line under it (experiment
  * threads_conversation_status; web/src/components/org/thread-tldr.ts headTldrOf, questionSaysTitle).
- * 2026-12-18, the user: a title and the line under it on each card, always, and the thread's own TLDR
- * (its maintained `latest`) shown whenever it has one. His card: a thread a task below opened, waiting
- * on his decision, its title its ask, a long opener and a long summary; the head drew no line, its
- * decision box drew the title again as its question, and its first box's status word was glued to
- * the words after it.
+ * Since 2026-12-18 each card must draw a title and a line under it, and that line is the thread's own
+ * TLDR (its maintained `latest`) whenever it has one. The card that went wrong: a thread a task below
+ * opened, waiting on the user's decision, its title its ask, a long opener and a long summary; the head
+ * drew no line, its decision box drew the title again as its question, and its first box's status word
+ * was glued to the words after it.
  *
  * Every card kind, as each card hands its words to its head: the node's own card (boxed, its own
  * decision; plain), a thread of a task below (boxed with its decision box; plain with its question

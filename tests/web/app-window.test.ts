@@ -3,8 +3,8 @@
  * name, the popup features that make a browser open a WINDOW rather than a tab, and the open
  * that brings an existing window forward instead of a second one.
  *
- * 2026-11-16, the user: "app right click sould pen a pannel shud open in another window, work in
- * chrome and mac app". The Mac app finds the window already showing an address by the exact
+ * Opening an app in another window from its right-click menu must work in both Chrome and the
+ * Mac app (decided 2026-11-16). The Mac app finds the window already showing an address by the exact
  * address (desktop/LinkPolicy.swift `isSameWindowTarget`), so the address must name the app
  * alone and never change while the window is open.
  */

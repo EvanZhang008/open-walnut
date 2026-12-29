@@ -5,8 +5,8 @@
  * ToggleSwitch, Chip, Checkbox / Radio, DisclosureButton), drawn by styles/choice-controls.css.
  *
  * 2026-11-21 audit: 14 segmented controls, 14 tab bars with 5 active-state hooks, 9 switches in 6
- * sizes, 49 native checkboxes with 16 accent-color rules. The user: "why the ui still not
- * consistent ... come on" and, on round controls, "什么鬼东西都要是圆形的呀".
+ * sizes, 49 native checkboxes with 16 accent-color rules. The UI was still inconsistent, and
+ * controls were made round by default; round must not be the shape of every control.
  *
  * choice-controls-scan.ts finds each hand-built one, per file and kind. The ones left are in
  * choice-controls-baseline.json and may only go down: a new file or a higher count fails (build it

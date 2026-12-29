@@ -1,7 +1,7 @@
 /**
  * Every page that signs in with the device token in page storage also keeps its
- * sign-in where Safari's 7-day rules cannot reach (2026-11-04, the user: "if
- * cookie is cleared need another code"; "how long will cookie usually last").
+ * sign-in where Safari's 7-day rules cannot reach (2026-11-04): a browser that
+ * loses its sign-in has to be given a new code.
  * Safari removes an unopened site's localStorage after 7 days and keeps a cookie
  * a script wrote 7 days at most; a cookie the server set is neither. The console
  * renews from the refresh cookie (routes/browser-sign-in.ts, a year, set again at

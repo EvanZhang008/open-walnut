@@ -1,7 +1,7 @@
 /**
- * The approval dialog's body (web/src/components/approvals/approval-context.tsx; 2026-11-12, the
- * user on a Git push dialog: "I just need to know which task and which path right.. this si
- * confuing"; 2026-11-14: "Broi..... I need the summary AI write"). The summary on top, in full (the
+ * The approval dialog's body (web/src/components/approvals/approval-context.tsx). It must make
+ * clear which task asked and where it acts; on 2026-11-12 a Git push dialog did not.
+ * The summary on top, in full (the
  * asker's own words, else the one Walnut wrote); then two lines, the task that asked and where it
  * acts (repo and branch, or folder, and the machine); the request's sentence when it says more; the
  * command and the exact detail it is bound to in one Details fold, closed. Never the session's raw last words, the
@@ -206,8 +206,8 @@ describe('the exact detail reads one field per line', () => {
   });
 });
 
-// The summary is always read whole, never behind a click; Details holds only the technical part
-// (2026-11-14, the user: "summayr一直都显示不需要点detail detail只是xommend detail啥的"). Every kind of
+// The summary is always read whole, never behind a click; Details holds only the technical part,
+// such as the command and its exact detail (decided 2026-11-14). Every kind of
 // approval, in every state its summary can be in: each case names the words the person must read
 // without a click, and none of them may sit inside the Details fold.
 describe('leadLines: what sits above every Approve', () => {

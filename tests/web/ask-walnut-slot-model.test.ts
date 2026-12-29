@@ -4,8 +4,8 @@
  * Three decisions, all invisible from the DOM until they regress:
  *  - WHICH tasks are an agent's asks: born one (`walnut_agent` + that agent's
  *    `agent_id` stamp, no stamp = Walnut, wherever it was filed since) OR filed
- *    under the agent's project now (user, 2026-09-07: "one list — the ones
- *    under the project, and the ones that were moved out"), one list PER agent;
+ *    under the agent's project now, in one list that holds both the ones still
+ *    under the project and the ones moved out of it, one list PER agent;
  *  - WHICH agent a task belongs to (the stamp, then the project);
  *  - WHICH row survives a task-list change (the persisted pick while it exists,
  *    else the drawer's top row, else nothing).

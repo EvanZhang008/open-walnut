@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarEvent } from '../../web/src/api/calendar.js'
 
 /**
- * 2026-11-21, Evan: "why sometimes the calendar is not loaded and when i create it doesn't show
- * up events". His Mac's logs: every create answered 201 and the events are in his calendar, and
- * three loads in two days answered 503 while the server restarted, leaving the grid empty with
- * nothing that said so or asked again. Two rules of the shared calendar store:
+ * 2026-11-21: the calendar sometimes stayed empty, and newly created events did not appear on it.
+ * The logs: every create answered 201 and the events were in the calendar, and three loads in two
+ * days answered 503 while the server restarted, leaving the grid empty with nothing that said so
+ * or asked again. Two rules of the shared calendar store:
  *  1. An answer to a fetch that left before a write landed never takes the written event off the
  *     grid: it is asked again once the writes settle.
  *  2. A failed load says so on its range and is tried again by itself while someone watches it.
