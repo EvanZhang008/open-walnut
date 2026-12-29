@@ -57,11 +57,16 @@ function scanOf(file: string): FileScan {
   return { bounds, readInFull, readsClock: READS_CLOCK.test(src) }
 }
 
-/** The scan in parts, so no one test reads every file (they share the helper cache above); each part once. */
+/**
+ * The scan in parts, so no one test reads every file (they share the helper cache above); each part once.
+ * A file's part comes from its own path, never from its place in the list: the search for the commit that
+ * broke a test asks for it by name, and a new file moved every later one to another part (2026-12-29).
+ */
 const PARTS = 4
 let files: string[] | undefined
 const parts: FileScan[][] = []
-const scanPart = (k: number) => (parts[k] ??= (files ??= testFiles()).filter((_, i) => i % PARTS === k).map(scanOf))
+const partOf = (file: string) => [...file].reduce((sum, c) => sum + c.charCodeAt(0), 0) % PARTS
+const scanPart = (k: number) => (parts[k] ??= (files ??= testFiles()).filter((f) => partOf(f) === k).map(scanOf))
 const scanAll = () => Array.from({ length: PARTS }, (_, k) => scanPart(k)).flat()
 
 describe('no test holds wall clock under a fixed number', () => {
