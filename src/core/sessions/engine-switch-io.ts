@@ -138,17 +138,33 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
 /**
  * putQueuedRows that never throws: a put that fails leaves the rows in the switch's transit, on
  * disk, and the sweep places them (session-queue-transit.ts settleStrandedTransits), retrying
- * until they land. True when they went in now.
+ * until they land. True when they went in now. The session they are in is told to read them: a session
+ * its host runs reads nothing by itself at its turn's end (host-judged-send.ts), and rows put on its
+ * queue with no send waited for the five-minute sweep.
  */
 export async function landHeldRows(sessionId: string, rows: HeldRow[], switchId: string, opts?: { release?: boolean }): Promise<boolean> {
   try {
-    await putQueuedRows(sessionId, rows, switchId, opts);
+    if (await putQueuedRows(sessionId, rows, switchId, opts)) void deliverLanded(sessionId).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
     return true;
   } catch (err) {
     const { abandonTransit } = await import('../session-queue-transit.js');
     abandonTransit(switchId, err);
     return false;
   }
+}
+
+async function deliverLanded(sessionId: string): Promise<void> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const { inFlight } = await import('./switch-flight.js');
+  const taskId = (await getSessionByClaudeId(sessionId).catch(() => null))?.taskId;
+  // Once the switch that put them is over: until then a send for the new session waits for it.
+  await (taskId ? inFlight.get(taskId)?.work : undefined)?.catch(() => { /* its rows went back, with their own send */ });
+  // A switch that failed after all left them no longer here, and this session is history.
+  if ((await getSessionByClaudeId(sessionId).catch(() => null))?.archived) return;
+  const { getStore } = await import('../session-queue-store.js');
+  if (!((await getStore()).queues[sessionId] ?? []).some((r) => r.status === 'pending')) return;
+  const { bus, EventNames } = await import('../event-bus.js');
+  bus.emit(EventNames.SESSION_SEND, { sessionId, ...(taskId ? { taskId } : {}), message: '' }, ['session-runner'], { source: 'engine-switch' });
 }
 
 /**

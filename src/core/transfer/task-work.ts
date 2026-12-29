@@ -86,10 +86,15 @@ export function cloneUrlOf(meta: PackMeta): string | undefined {
   return meta.remotes?.find((r) => !/^(\/|~\/|file:\/\/)/.test(r.url))?.url;
 }
 
-/** A folder never copied whole: the root, a home folder, a system folder, Walnut's own data. */
+/**
+ * A folder never copied whole: the root, a home folder, a system folder, the machine's temp folder
+ * (everyone's scratch files), Walnut's own data. macOS names /tmp, /var and /etc by their real path, under
+ * /private; its per-user temp folder is /var/folders/<a>/<b>/T.
+ */
 export function unmovableFolder(dir: string): boolean {
-  const d = dir.replace(/\/+$/, '') || '/';
+  const d = dir.replace(/\/+$/, '').replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, '') || '/';
   if (/^\/(?:[^/]+)?$/.test(d)) return true;
+  if (/^\/var\/(?:[^/]+|folders(?:\/[^/]+){1,3})$/.test(d)) return true;
   if (/^\/(?:home|Users)\/[^/]+$/.test(d) || /^\/local\/home\/[^/]+$/.test(d)) return true;
   return /(^|\/)\.open-walnut(\/|$)/.test(d);
 }

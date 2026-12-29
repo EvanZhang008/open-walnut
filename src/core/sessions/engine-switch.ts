@@ -613,8 +613,6 @@ export async function carryLateRows(taskId: string, from: string, to: string, at
     if (late.length === 0) return;
     if (!await landHeldRows(to, late, id, { release: true })) return;
     log.session.info('task move: messages that reached the old session late went to the new one', { taskId, from, to, rows: late.length });
-    const { bus, EventNames } = await import('../event-bus.js');
-    bus.emit(EventNames.SESSION_SEND, { sessionId: to, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
   } catch (err) {
     // The take failed: the rows are still on the old session, and the carry is tried again.
     log.session.warn('task move: carrying late messages failed; trying again', { taskId, from, to, attempt, error: err instanceof Error ? err.message : String(err) });
@@ -989,11 +987,6 @@ async function handOver(
     void import('../transfer/pack-cleanup.js').then((m) => m.releaseMove({
       moveId: `xf-${state.id.replace(/^es-/, '')}`, sourceHost: normalizeHost(old.host), targetHost: host, waiting,
     })).catch(() => { /* the sweep's */ });
-  }
-  // Rows that rode the switch (queue_rides) waited for no turn of the old session: the new one takes them now.
-  if (state.queue_rides && held.length) {
-    const { bus, EventNames } = await import('../event-bus.js');
-    bus.emit(EventNames.SESSION_SEND, { sessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
   }
   return {
     state: 'done', taskId, switchId: state.id, fromSessionId: old.claudeSessionId, sessionId, engine, host,

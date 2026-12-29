@@ -183,6 +183,7 @@ vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask, getTask, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js';
+import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
 import { createSessionRecord, getSessionByClaudeId, getSessionsForTask, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
@@ -1068,6 +1069,13 @@ describe('task_move', () => {
       expect((await getStore()).queues[sid] ?? []).toEqual([]);
       return { taskId, sid, to: res.sessionId! };
     };
+    /** The sessions asked to read their queue. */
+    let told: string[];
+    beforeEach(() => {
+      told = [];
+      bus.subscribe('move-kicks', (e) => { if (e.name === EventNames.SESSION_SEND) told.push((e.data as { sessionId: string }).sessionId); }, { global: true, interest: [EventNames.SESSION_SEND] } as never);
+    });
+    afterEach(() => { bus.unsubscribe('move-kicks'); });
     const holding = async (sid: string, words: string) => ((await getStore()).queues[sid] ?? []).filter((r) => r.message.includes(words));
     const fire = async (taskId: string, words: string, messageId: string) => {
       const { createSessionExecutor } = await import('../../../src/core/routines/executors/session.js');
@@ -1098,6 +1106,8 @@ describe('task_move', () => {
         expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
       });
       expect(await holding(to, 'HERON')).toMatchObject([{ status: 'pending' }]);
+      // And told to read it: a session its host runs reads nothing by itself at a turn's end.
+      await vi.waitFor(() => expect(told).toContain(to));
     }, 120_000);
 
     it('a start queued behind a full host waits for the move, then its words go into the new session, once', async () => {

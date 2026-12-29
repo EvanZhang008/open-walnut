@@ -290,8 +290,12 @@ describe('engine switch inside a task', () => {
     ];
     // Held for a move that waits to run again; the user picks another engine first.
     await mutateStore((st) => { st.queues[first.sessionId!] = [{ id: 'qm-held', sessionId: first.sessionId!, message: 'HERON', enqueuedAt: Date.now(), status: 'parked', parkedReason: MOVE_HELD_REASON } as never]; }, false, true);
+    const told: string[] = [];
+    bus.subscribe('switch-kicks', (e) => { if (e.name === EventNames.SESSION_SEND && !(e.data as { message?: string }).message) told.push((e.data as { sessionId: string }).sessionId); }, { global: true, interest: [EventNames.SESSION_SEND] } as never);
     const back = await requestEngineSwitch({ taskId, engine: 'claude', message: 'Back to Claude Code.', source: 'ui' });
     expect(back).toMatchObject({ state: 'done', sessionId: sid, resumed: true });
+    await vi.waitFor(() => expect(told).toContain(sid));
+    bus.unsubscribe('switch-kicks');
     const row = ((await getStore()).queues[sid] ?? []).find((r) => r.id === 'qm-held');
     expect(row).toMatchObject({ status: 'pending' });
     expect(row).not.toHaveProperty('parkedReason');
