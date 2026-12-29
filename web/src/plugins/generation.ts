@@ -35,6 +35,8 @@ interface PreparedModule {
 
 interface Generation {
   descriptor: PluginWebModuleDescriptor
+  /** The bundle's text: another focus space evaluates it again, so no module state comes along. */
+  source: string
   prepared: PreparedModule
 }
 
@@ -61,6 +63,8 @@ const pendingWork = new Map<string, PendingWork>()
 const skippedBuild = new Map<string, string>()
 /** Why the skipped build failed: every later refresh repeats it, so the cause is not lost after one. */
 const skippedCause = new Map<string, string>()
+/** Builds that ran here and did not start in the space the person went to: started again, never skipped. */
+const stranded = new Map<string, Generation>()
 const owners = new Map<string, number>()
 let ownerSequence = 0
 let activationTimeoutMs = 10_000
@@ -72,7 +76,7 @@ export function setGenerationRefreshHandler(refresh: () => void): void {
 }
 
 export function managedPluginIds(): string[] {
-  return [...new Set([...loaded.keys(), ...pendingWork.keys(), ...skippedBuild.keys()])]
+  return [...new Set([...loaded.keys(), ...pendingWork.keys(), ...skippedBuild.keys(), ...stranded.keys()])]
 }
 
 const browserImporter: ModuleImporter = async (source, descriptor) => {
@@ -203,7 +207,7 @@ function isTransientFetchFailure(error: unknown): boolean {
 }
 
 type PreflightResult =
-  | { ok: true; prepared: PreparedModule }
+  | { ok: true; generation: Generation }
   | { ok: false; error: unknown; transient: boolean }
 
 /** A top-level await that never settles would otherwise hold the refresh queue open forever. */
@@ -229,6 +233,13 @@ async function evaluateWithDeadline(
   }
 }
 
+async function evaluate(source: string, descriptor: PluginWebModuleDescriptor): Promise<Generation> {
+  const module = await evaluateWithDeadline(moduleImporter(source, descriptor), descriptor.id)
+  const { activate, deactivate } = functionsFrom(module)
+  if (!activate) throw new Error('Web Plugin module must export activate(walnut)')
+  return { descriptor, source, prepared: { activate, deactivate } }
+}
+
 /** Everything that can fail without costing a working plugin, done before anything is torn down. */
 async function preflight(descriptor: PluginWebModuleDescriptor): Promise<PreflightResult> {
   let source: string
@@ -238,10 +249,7 @@ async function preflight(descriptor: PluginWebModuleDescriptor): Promise<Preflig
     return { ok: false, error, transient: isTransientFetchFailure(error) }
   }
   try {
-    const module = await evaluateWithDeadline(moduleImporter(source, descriptor), descriptor.id)
-    const functions = functionsFrom(module)
-    if (!functions.activate) throw new Error('Web Plugin module must export activate(walnut)')
-    return { ok: true, prepared: { activate: functions.activate, deactivate: functions.deactivate } }
+    return { ok: true, generation: await evaluate(source, descriptor) }
   } catch (error) {
     // A bundle that will not evaluate, by syntax or by hanging, evaluates the same way next time,
     // and retrying it would pile up abandoned evaluations. The next build is the fix.
@@ -300,7 +308,7 @@ type ActivationOutcome =
   | { ok: false; error: unknown; blocked: boolean }
 
 async function activateGeneration(generation: Generation): Promise<ActivationOutcome> {
-  const { descriptor, prepared } = generation
+  const { descriptor, source, prepared } = generation
   const context = new WebPluginContext()
   const ownerToken = claimOwner(descriptor.id)
   const focusPrefix = appKeyPrefix(descriptor.id)
@@ -314,7 +322,7 @@ async function activateGeneration(generation: Generation): Promise<ActivationOut
   )
   if (outcome.kind === 'done') {
     if (outcome.value) context.own(outcome.value)
-    return { ok: true, plugin: { descriptor, prepared, context, ownerToken, focusPrefix } }
+    return { ok: true, plugin: { descriptor, source, prepared, context, ownerToken, focusPrefix } }
   }
   const report = await context.disposeWithin(cleanupBudgetMs)
   for (const failure of report.errors) {
@@ -382,6 +390,7 @@ export async function unload(pluginId: string, errors: RefreshError[]): Promise<
   if (pending?.settled) pendingWork.delete(pluginId)
   skippedBuild.delete(pluginId)
   skippedCause.delete(pluginId)
+  stranded.delete(pluginId)
   sweepUnownedRows(pluginId)
 }
 
@@ -410,7 +419,10 @@ export async function swapPlugin(
     if (pendingWork.has(descriptor.id)) return true
   }
 
-  if (loadedHash(descriptor.id) === descriptor.hash && !isForAnotherSpace(descriptor.id)) return false
+  if (loadedHash(descriptor.id) === descriptor.hash) return false
+  // The same build is started by moveAppsToCurrentSpace; a newer one takes its place here.
+  if (stranded.get(descriptor.id)?.descriptor.hash === descriptor.hash) return false
+  stranded.delete(descriptor.id)
   if (skippedBuild.get(descriptor.id) === descriptor.hash) {
     const cause = skippedCause.get(descriptor.id)
     errors.push({
@@ -418,9 +430,6 @@ export async function swapPlugin(
       error: `Web Plugin "${descriptor.id}" build ${descriptor.hash} failed to start${cause ? ` (${cause})` : ''}, so it is skipped until a new build arrives`,
       ...(cause ? { cause } : {}),
     })
-    // The older build still runs: it moves to the space the person is in now.
-    const running = loaded.get(descriptor.id)
-    if (running && isForAnotherSpace(descriptor.id) && await retire(descriptor.id, errors)) await restoreGeneration(running, errors)
     return false
   }
 
@@ -450,7 +459,7 @@ export async function swapPlugin(
     return true
   }
 
-  const started = await activateGeneration({ descriptor, prepared: candidate.prepared })
+  const started = await activateGeneration(candidate.generation)
   if (started.ok) {
     loaded.set(descriptor.id, started.plugin)
     return false
@@ -463,11 +472,89 @@ export async function swapPlugin(
     // Restoring on top of a candidate that is still running would double-open it, so the previous
     // build rides along on the pending record and goes back in as soon as this one stops.
     const entry = pendingWork.get(descriptor.id)
-    if (entry && previous) entry.restore = { descriptor: previous.descriptor, prepared: previous.prepared }
+    if (entry && previous) entry.restore = previous
     return true
   }
   if (previous) await restoreGeneration(previous, errors)
   return false
+}
+
+/** A build that ran here starts in the space the person is in now. True: not yet, try again shortly. */
+async function startHere(generation: Generation, errors: RefreshError[]): Promise<boolean> {
+  const pluginId = generation.descriptor.id
+  stranded.delete(pluginId)
+  const started = await activateGeneration(generation)
+  if (started.ok) {
+    loaded.set(pluginId, started.plugin)
+    return false
+  }
+  log.error('plugins', 'native Web Plugin did not start in the focus space, trying again', {
+    pluginId, error: record(errors, pluginId, started.error),
+  })
+  if (started.blocked) {
+    // Its settling asks for a refresh, and that puts it back.
+    pendingWork.get(pluginId)!.restore = generation
+    return false
+  }
+  stranded.set(pluginId, generation)
+  return true
+}
+
+async function moveApp(pluginId: string, errors: RefreshError[]): Promise<boolean> {
+  const running = loaded.get(pluginId)
+  if (!running) return false
+  let next: Generation
+  try {
+    next = await evaluate(running.source, running.descriptor)
+  } catch (error) {
+    record(errors, pluginId, error)
+    return true
+  }
+  if (!await retire(pluginId, errors)) {
+    const pending = pendingWork.get(pluginId)
+    if (pending) pending.restore = next
+    return false
+  }
+  return startHere(next, errors)
+}
+
+/** An App runs for another space than the person is in, or could not start in this one. */
+export function hasAppsToMove(): boolean {
+  return stranded.size > 0 || loadedPluginIds().some(isForAnotherSpace)
+}
+
+/** An App that is on its way to this space is not running at the moment. */
+export function hasStrandedApps(): boolean {
+  return stranded.size > 0
+}
+
+const MAX_MOVE_ROUNDS = 5
+
+/**
+ * Every App that starts fresh in a focus space is started for the space the person is in now, from
+ * the build that already runs: nothing is asked of the server, and a failure says nothing about
+ * the build. Looked at again after each round, as the person may have moved on meanwhile.
+ * True: one could not start, try again shortly.
+ */
+export async function moveAppsToCurrentSpace(errors: RefreshError[]): Promise<boolean> {
+  let again = false
+  // A build that took too long to stop, and that the server offers no newer one for.
+  for (const [pluginId, pending] of [...pendingWork]) {
+    if (!pending.settled || !pending.restore) continue
+    pendingWork.delete(pluginId)
+    if (await startHere(pending.restore, errors)) again = true
+  }
+  for (const generation of [...stranded.values()]) {
+    if (await startHere(generation, errors)) again = true
+  }
+  for (let round = 0; round < MAX_MOVE_ROUNDS && !again; round += 1) {
+    const elsewhere = loadedPluginIds().filter(isForAnotherSpace)
+    if (elsewhere.length === 0) return false
+    for (const pluginId of elsewhere) {
+      if (await moveApp(pluginId, errors)) again = true
+    }
+  }
+  return again || loadedPluginIds().some(isForAnotherSpace)
 }
 
 export async function resetGenerationsForTesting(): Promise<void> {
@@ -478,6 +565,7 @@ export async function resetGenerationsForTesting(): Promise<void> {
   pendingWork.clear()
   skippedBuild.clear()
   skippedCause.clear()
+  stranded.clear()
   moduleImporter = browserImporter
   activationTimeoutMs = 10_000
   cleanupBudgetMs = DEFAULT_CLEANUP_BUDGET_MS

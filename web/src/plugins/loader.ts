@@ -4,13 +4,14 @@ import { PLUGINS_CHANGED_EVENT, PLUGIN_REFRESH_GROUP } from '@/utils/plugin-even
 import { coalesceRefresh } from '@/utils/coalesce-refresh'
 import { log } from '@/utils/log'
 import { refreshAppsCatalogue } from '@/hooks/useApps'
-import { onFocusChange, whenFocusLoaded } from '@/focus-spaces/focus-store'
+import { noteAppDeclarations, onFocusChange, whenFocusLoaded } from '@/focus-spaces/focus-store'
 import {
-  isForAnotherSpace,
+  hasAppsToMove,
+  hasStrandedApps,
   isLoaded,
   loadedHash,
-  loadedPluginIds,
   managedPluginIds,
+  moveAppsToCurrentSpace,
   setGenerationRefreshHandler,
   resetGenerationsForTesting,
   runningModules,
@@ -101,7 +102,6 @@ function scheduleRefreshRetry(kind: 'runtime' | 'module' | 'catalogue'): void {
 const RELOADING_STATES = new Set(['activating', 'disposing'])
 
 async function refreshNow(): Promise<void> {
-  await focusKnown
   const previous = getWebPluginRuntimeSnapshot()
   publish({ loading: true })
   const errors: RefreshError[] = []
@@ -127,6 +127,7 @@ async function refreshNow(): Promise<void> {
     plugins = catalogueLoading
       ? [...listedPlugins, ...previous.plugins.filter((entry) => !listed.has(entry.id))]
       : listedPlugins
+    noteAppDeclarations(listedPlugins)
     tombstones = response.tombstones ?? []
     modules = response.modules ?? []
     const moduleErrors = response.moduleErrors ?? []
@@ -149,10 +150,16 @@ async function refreshNow(): Promise<void> {
       await unload(pluginId, errors)
     }
 
-    for (const descriptor of modules) {
-      if (loadedHash(descriptor.id) === descriptor.hash && !isForAnotherSpace(descriptor.id)) continue
-      if (await swapPlugin(descriptor, errors)) moduleRetryWanted = true
+    // An App that keeps a state per focus space is started once the space is known; the rest first.
+    const perSpace = new Set(listedPlugins.filter((entry) => entry.focusSpaces).map((entry) => entry.id))
+    for (const waits of [false, true]) {
+      const turn = modules.filter((descriptor) => perSpace.has(descriptor.id) === waits && loadedHash(descriptor.id) !== descriptor.hash)
+      if (waits && turn.length > 0) await focusKnown
+      for (const descriptor of turn) {
+        if (await swapPlugin(descriptor, errors)) moduleRetryWanted = true
+      }
     }
+    if (await moveAppsToCurrentSpace(errors)) moduleRetryWanted = true
 
     // Nothing is running under these ids, so their web entries go with them.
     for (const descriptor of modules) {
@@ -181,7 +188,7 @@ async function refreshNow(): Promise<void> {
     // `ready` never goes back to false once it has been true: consumers evict on an empty list.
     publish({
       ready: previous.ready || firstRefreshSettled || !retrying,
-      loading: retrying && !firstRefreshSettled,
+      loading: retrying && (!firstRefreshSettled || hasStrandedApps()),
       plugins,
       tombstones,
       modules,
@@ -189,6 +196,27 @@ async function refreshNow(): Promise<void> {
     })
     if (retrying) scheduleRefreshRetry(runtimeRetrying ? 'runtime' : catalogueRetrying ? 'catalogue' : 'module')
   }
+}
+
+/** The person went to another focus space: its Apps go along, from the builds already here. */
+function moveApps(): Promise<void> {
+  operationTail = operationTail.catch(() => undefined).then(async () => {
+    if (!hasAppsToMove()) return
+    publish({ loading: true })
+    const errors: RefreshError[] = []
+    const again = await moveAppsToCurrentSpace(errors)
+    const { errors: before, modules } = getWebPluginRuntimeSnapshot()
+    const failed = new Set(errors.map((entry) => entry.id))
+    publish({
+      loading: again && hasStrandedApps(),
+      modules: runningModules(modules),
+      errors: [...before.filter((entry) => !failed.has(entry.id)), ...errors],
+    })
+    if (!again) return
+    moduleRetries = 0
+    scheduleRefreshRetry('module')
+  })
+  return operationTail
 }
 
 export function refreshWebPlugins(): Promise<void> {
@@ -237,7 +265,7 @@ export function initWebPlugins(): Promise<void> {
   focusKnown = whenFocusLoaded(FOCUS_WAIT_MS)
   // Entering or leaving a space where a running app starts fresh activates that app again.
   stopFocusWatch = onFocusChange(() => {
-    if (loadedPluginIds().some(isForAnotherSpace)) void refreshWebPlugins()
+    if (hasAppsToMove()) void moveApps()
   })
   // A plugin came, went, or reloaded — its commands/skills changed with it. One update
   // announces itself several times within a second (a WS event per reloaded plugin, then

@@ -773,8 +773,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         const { focusSpacesFlag } = await import('../focus-spaces/flag.js')
         if (!(await focusSpacesFlag.on())) return null
         const { registry } = await import('../integration-registry.js')
-        const { pluginFocus } = await import('../focus-spaces/apps.js')
-        return pluginFocus(pluginId, registry.get(pluginId)?.focusSpaces)
+        const { appFocusDeclaration, pluginFocus } = await import('../focus-spaces/apps.js')
+        return pluginFocus(pluginId, await appFocusDeclaration(registry, pluginId))
       },
     },
     ui: createPluginUi({ pluginId, pluginName: options.pluginName, own, assertLive }),

@@ -37,6 +37,7 @@ import { mountPluginJobsRoutes } from './plugin-jobs-routes.js'
 import { mountPluginRunsOnRoute } from './plugin-runs-on-route.js'
 import { mountPluginIconRoute, withPluginIconUrls, type PluginIconDirs } from './plugin-icon-route.js'
 import { pluginManifestHasUi } from '../../core/integration-loader.js'
+import { appFocusDeclaration } from '../../core/focus-spaces/apps.js'
 import { resolveBundledStoreDir } from '../../core/plugins/bundled-store.js'
 import {
   loadPluginCatalog,
@@ -316,9 +317,12 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
       }))
       res.json({
         // A replica's Apps page groups by `hasUi` and has no manifests of its own to read.
-        plugins: cloudMode ? catalogue.plugins : catalogue.plugins.map((plugin) => (
-          pluginManifestHasUi(deps.registry, plugin.id) ? { ...plugin, hasUi: true } : plugin
-        )),
+        plugins: cloudMode ? catalogue.plugins : await Promise.all(catalogue.plugins.map(async (plugin) => {
+          if (!pluginManifestHasUi(deps.registry, plugin.id)) return plugin
+          // Which App starts fresh in a focus space: the window needs it before it runs the App.
+          const focusSpaces = await appFocusDeclaration(deps.registry, plugin.id)
+          return { ...plugin, hasUi: true, ...(focusSpaces ? { focusSpaces } : {}) }
+        })),
         tombstones: catalogue.tombstones,
         modules,
         moduleErrors: catalogue.errors,

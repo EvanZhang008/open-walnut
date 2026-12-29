@@ -12,7 +12,8 @@ import { syncAppCommands } from './apps/commands';
 import { ensureCoreAppsRegistered } from './apps/core-apps';
 import { useAppCatalog } from './apps/hooks';
 import { navigateToTarget, openSessionOnHome, openTaskHere } from './utils/open-session';
-import { useFocusAppPlace } from './focus-spaces/useFocusAppPlace';
+import { placeOfPage, placesUnder, rememberLocation } from './utils/last-location';
+import { useFocusAppPlace, type PlaceMemory } from './focus-spaces/useFocusAppPlace';
 import { pageKeyForPath, recordVisit } from './api/page-visits';
 import { parseSessionInboxTarget } from './components/inbox/session-inbox-link';
 import { AppShell } from './components/layout/AppShell';
@@ -133,7 +134,10 @@ function useOpenTaskRequests(navigate: (to: string) => void, inPopout: boolean):
 }
 
 /** The places a sidebar click returns to: every page but the two that only pass through. */
-const remembersPlace = (pathname: string) => pathname !== '/open-ref' && pathname !== '/quickbar';
+const sidebarPlaces: PlaceMemory = {
+  remember: (location, prefix) => { if (location.pathname !== '/open-ref' && location.pathname !== '/quickbar') rememberLocation(location, placesUnder(prefix)); },
+  placeOf: (pathname, prefix) => placeOfPage(pathname, placesUnder(prefix)),
+};
 
 export function App() {
   // What he pressed or wrote on a thread before this page, not taken by the server yet: before any card draws its box.
@@ -176,7 +180,7 @@ export function App() {
   // Sidebar links return the user to where they last were in a section (Calendar's
   // ?view=&d=, Settings' #pane) — see utils/last-location.ts for which locations
   // are recorded.
-  useFocusAppPlace(remembersPlace);
+  useFocusAppPlace(sidebarPlaces);
   // Local page-use counts (Settings > Page use); Settings records its pane itself.
   useEffect(() => { if (location.pathname !== '/open-ref' && location.pathname !== '/quickbar') recordVisit(pageKeyForPath(location.pathname)); }, [location.pathname]);
 

@@ -17,8 +17,9 @@ vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => (
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  enterFocus, enterFocusIf, getActiveFocus, leaveFocus, reconcileFocusQuiet, resetActiveFocus, FOCUS_QUIET_SOURCE,
+  enterFocus, enterFocusIf, followSpaceChange, getActiveFocus, leaveFocus, reconcileFocusQuiet, resetActiveFocus, FOCUS_QUIET_SOURCE,
 } from '../../../src/core/focus-spaces/active.js'
+import { createFocusSpace, updateFocusSpace } from '../../../src/core/focus-spaces/store.js'
 import { getQuiet, setQuiet, stopQuiet } from '../../../src/core/quiet/quiet-state.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { startFocusSpaces } from '../../../src/core/focus-spaces/lifecycle.js'
@@ -40,6 +41,15 @@ afterEach(async () => {
 })
 
 describe('active focus', () => {
+  it("carries the space's choice for each App, through an edit and a restart", async () => {
+    const space = await createFocusSpace({ name: 'Prep', projects: ['Walnut'], apps: { notes: 'inherit' } })
+    expect((await enterFocus({ spaceId: space.id })).apps).toEqual({ notes: 'inherit' })
+    await updateFocusSpace(space.id, { apps: { notes: 'isolated' } })
+    await followSpaceChange(space.id)
+    resetActiveFocus() // a restart reads the file
+    expect((await getActiveFocus())?.apps).toEqual({ notes: 'isolated' })
+  })
+
   it('an enter and a leave asked together end as the last one asked, file and hold alike', async () => {
     await Promise.all([enterFocus({ scope: { projects: ['Walnut'] } }), leaveFocus()])
     expect(await getActiveFocus()).toBeNull()

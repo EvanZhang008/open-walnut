@@ -2484,7 +2484,7 @@ an ancestor by `parent_task_id` is named). The focus is one per person, held by 
 quiet hold lets only pushes about tasks inside through. Every route answers `404 experiment_off`
 while the experiment is off; writes answer `501 not_supported_cloud` on the cloud companion.
 
-- `GET /focus-spaces` → `{ spaces: [{ id, name, projects, tasks, apps, createdAt, updatedAt }], active: { spaceId?, name, scope: { projects?, tasks? }, since, until?, by, owner? } | null, apps: [{ pluginId, name, declared? }] }`
+- `GET /focus-spaces` → `{ spaces: [{ id, name, projects, tasks, apps, createdAt, updatedAt }], active: { spaceId?, name, scope: { projects?, tasks? }, apps?, since, until?, by, owner? } | null, apps: [{ pluginId, name, declared? }] }`
 - `POST /focus-spaces { name, projects?, tasks?, apps? }` → `{ space }`; `PATCH /focus-spaces/:id`, `DELETE /focus-spaces/:id`
 - `PUT /focus-spaces/active { spaceId } | { scope, name? }, until?` → `{ active }` (`until`: epoch ms within 24 h)
 - `DELETE /focus-spaces/active?only_by=` → `{ ended }`

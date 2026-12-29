@@ -59,7 +59,7 @@ export function AppHostPage() {
 
   // The one running is for another space and is being activated for this one, or the page still
   // shows its place there: it goes at once, so neither space keeps the other's place as its own.
-  if (isForAnotherSpace(app.pluginId) || isPlaceOfAnotherSpace(location.key, app.pluginId, focusPrefix)) {
+  if (isForAnotherSpace(app.pluginId) || isPlaceOfAnotherSpace(location, app.pluginId, focusPrefix)) {
     return (
       <div className="plugin-app-page" data-testid="plugin-app-page">
         <LoadingState size="pane" title={`Loading ${app.title}…`} />

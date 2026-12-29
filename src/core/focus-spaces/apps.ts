@@ -9,11 +9,23 @@
 import { focusAppMode, type FocusAppMode, type FocusScope } from './scope.js'
 import { getActiveFocus } from './active.js'
 import { getFocusSpace } from './store.js'
+import type { IntegrationRegistry } from '../integration-registry.js'
 
 export interface FocusApp {
   pluginId: string
   name: string
   declared?: 'scoped' | 'shared'
+}
+
+/**
+ * What a plugin's App can do in a space. `scoped` counts only for an App Walnut draws itself (the
+ * manifest's `web`): a web page's own storage is the browser's, one for every space.
+ */
+export async function appFocusDeclaration(registry: IntegrationRegistry, pluginId: string): Promise<'scoped' | 'shared' | undefined> {
+  const declared = registry.get(pluginId)?.focusSpaces
+  if (declared !== 'scoped') return declared
+  const { pluginManifestHasNativeWeb } = await import('../integration-loader.js')
+  return pluginManifestHasNativeWeb(registry, pluginId) ? 'scoped' : undefined
 }
 
 /** The plugins with an App of their own, as the space form lists them. */
@@ -22,9 +34,12 @@ export async function focusApps(): Promise<FocusApp[]> {
     import('../integration-registry.js'),
     import('../integration-loader.js'),
   ])
-  return registry.getAll()
+  return Promise.all(registry.getAll()
     .filter((p) => pluginManifestHasUi(registry, p.id) === true)
-    .map((p) => ({ pluginId: p.id, name: p.name, ...(p.focusSpaces ? { declared: p.focusSpaces } : {}) }))
+    .map(async (p) => {
+      const declared = await appFocusDeclaration(registry, p.id)
+      return { pluginId: p.id, name: p.name, ...(declared ? { declared } : {}) }
+    }))
 }
 
 export interface PluginFocus {

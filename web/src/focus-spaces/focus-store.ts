@@ -14,6 +14,8 @@ import { testRunLabel } from '@/api/test-run'
 import { fetchConfig, fetchFreshConfig } from '@/api/config'
 import { experimentalEnabled, type ExperimentalFlags } from '@open-walnut/core'
 import { log } from '@/utils/log'
+import { dropSpaceKeys } from './space-keys'
+import { coalesceRefresh } from '@/utils/coalesce-refresh'
 import type { ActiveFocus, FocusAppMode, FocusBy, FocusScope, FocusSpace } from '@open-walnut/focus-scope'
 
 // One set of types with the server (src/core/focus-spaces/scope.ts).
@@ -31,6 +33,12 @@ export interface FocusSnapshot {
   spaces: readonly FocusSpace[]
   active: ActiveFocus | null
   apps: readonly FocusApp[]
+  /**
+   * What each App was last known to declare. A restarted server lists its plugins as it loads
+   * them, so one missing from `apps` is not known again yet, never "it declares nothing": read
+   * that way, an App in a space went over to Main's keys and wrote there.
+   */
+  declared?: Readonly<Record<string, FocusApp['declared']>>
 }
 
 const BASE = '/api/v1/focus-spaces'
@@ -49,6 +57,18 @@ function emit(next: FocusSnapshot): void {
     expiry = setTimeout(() => { if (state.active?.until === until) emit({ ...state, active: null }) }, Math.max(0, until - Date.now()))
   }
   for (const l of listeners) l()
+}
+
+function declaredOf(apps: readonly FocusApp[]): FocusSnapshot['declared'] {
+  return { ...state.declared, ...Object.fromEntries(apps.map((a) => [a.pluginId, a.declared])) }
+}
+
+/** What the plugin list says each App declares, told before the App runs (plugins/loader.ts). */
+export function noteAppDeclarations(plugins: readonly { id: string; focusSpaces?: FocusApp['declared'] }[]): void {
+  const told = new Map(plugins.map((p) => [p.id, p.focusSpaces]))
+  if (![...told].some(([id, declared]) => state.declared?.[id] !== declared)) return
+  const apps = state.apps.map((a) => (told.has(a.pluginId) ? { ...a, declared: told.get(a.pluginId) } : a))
+  emit({ ...state, apps, declared: { ...state.declared, ...Object.fromEntries(told) } })
 }
 
 function live(active: ActiveFocus | null | undefined): ActiveFocus | null {
@@ -74,16 +94,17 @@ export async function loadFocus(opts: { freshConfig?: boolean } = {}): Promise<v
   const seq = ++reads
   const on = await experimentOn(!!opts.freshConfig)
   if (seq !== reads) return
-  if (on === false) { emit({ loaded: true, ...NONE }); return }
+  if (on === false) { emit({ loaded: true, ...NONE, declared: state.declared }); return }
   try {
     const body = await apiGet<{ spaces?: FocusSpace[]; active?: ActiveFocus | null; apps?: FocusApp[] }>(BASE, undefined, { quietStatuses: [404], timeoutMs: 10_000 })
     if (seq !== reads) return
-    emit({ loaded: true, spaces: body.spaces ?? [], active: live(body.active), apps: body.apps ?? [] })
+    const apps = body.apps ?? []
+    emit({ loaded: true, spaces: body.spaces ?? [], active: live(body.active), apps, declared: declaredOf(apps) })
   } catch (err) {
     if (seq !== reads) return
     const status = (err as { status?: number }).status
     if (status !== 404) log.warn('focus-spaces', 'focus state load failed', { error: String(err) })
-    emit({ loaded: true, spaces: status === 404 ? [] : state.spaces, active: status === 404 ? null : state.active, apps: status === 404 ? [] : state.apps })
+    emit({ ...state, ...(status === 404 ? NONE : {}), loaded: true })
   }
 }
 
@@ -102,6 +123,9 @@ function bind(): void {
     const { key } = (data ?? {}) as { key?: string }
     if (!key || key === 'experimental') void loadFocus({ freshConfig: true })
   })
+  // A plugin came, went or changed: so did the Apps a space can hold.
+  const readAgain = coalesceRefresh(() => loadFocus())
+  wsClient.onEvent('plugin:runtime-changed', () => { void readAgain.request() })
   void loadFocus()
 }
 
@@ -146,13 +170,15 @@ export async function createFocusSpace(input: { name: string; projects?: string[
 
 export async function updateFocusSpace(id: string, input: Partial<Pick<FocusSpace, 'name' | 'projects' | 'tasks' | 'apps'>>): Promise<FocusSpace> {
   const { space } = await apiPatch<{ space: FocusSpace }>(`${BASE}/${encodeURIComponent(id)}`, input)
-  emit({ ...state, spaces: withSpace(space) })
-  if (state.active?.spaceId === id) void loadFocus() // the focus follows the edit on the server
+  const active = state.active?.spaceId === id ? { ...state.active, apps: space.apps } : state.active
+  emit({ ...state, spaces: withSpace(space), active })
+  if (active?.spaceId === id) void loadFocus() // the focus follows the edit on the server
   return space
 }
 
 export async function deleteFocusSpace(id: string): Promise<void> {
   await apiDelete(`${BASE}/${encodeURIComponent(id)}`)
+  dropSpaceKeys(id)
   emit({ ...state, spaces: state.spaces.filter((s) => s.id !== id), active: state.active?.spaceId === id ? null : state.active })
 }
 

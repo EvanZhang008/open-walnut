@@ -31,6 +31,7 @@ const WEB_SRC = join(ROOT, 'web/src');
 
 /** Files that touch sessionStorage, and why that is per tab by design. */
 const SESSION_FILES: Record<string, string> = {
+  'focus-spaces/space-keys.ts': 'drops what a deleted focus space kept in this tab; it keeps nothing itself',
   'plugins/host-api.ts': 'walnut.focus.storage("session"): a plugin\'s own per-tab state, kept apart per focus space',
   'components/routines/RoutinesView.tsx': 'which Routines row this tab has open, kept across a reload like a scroll position, never across devices',
   'api/test-run.ts': 'the ?walnut-test-run= marker is for the tab that was opened with it',

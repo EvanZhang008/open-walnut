@@ -127,6 +127,11 @@ export interface ActiveFocus {
   spaceId?: string
   name: string
   scope: FocusScope
+  /**
+   * What the person set for each App in that space (`FocusSpace.apps`), so a window that has not
+   * read the space yet (made or changed in another one) runs its Apps the way it says.
+   */
+  apps?: Record<string, FocusAppMode>
   /** Epoch ms. */
   since: number
   /** Epoch ms; absent = until left. */

@@ -19,7 +19,7 @@ import { readJsonFile, writeJsonFile } from '../../utils/fs.js'
 import { bus, EventNames } from '../event-bus.js'
 import { clearQuiet, getQuiet, setQuiet } from '../quiet/quiet-state.js'
 import { FOCUS_BY, normalizeScope, scopeIsEmpty, type ActiveFocus, type FocusBy, type FocusScope } from './scope.js'
-import { FocusSpaceError, getFocusSpace, spaceScope, type FocusSpace } from './store.js'
+import { cleanApps, FocusSpaceError, getFocusSpace, spaceScope, type FocusSpace } from './store.js'
 
 export const FOCUS_QUIET_SOURCE = 'focus-space'
 
@@ -55,7 +55,7 @@ function readActive(raw: unknown, now: number): ActiveFocus | null {
   return {
     ...(typeof r.spaceId === 'string' ? { spaceId: r.spaceId } : {}),
     name: typeof r.name === 'string' && r.name ? r.name.slice(0, 60) : 'Focus',
-    scope, since: r.since, ...(until !== undefined ? { until } : {}), by,
+    scope, ...(r.apps ? { apps: cleanApps(r.apps) } : {}), since: r.since, ...(until !== undefined ? { until } : {}), by,
     ...(typeof r.owner === 'string' && r.owner ? { owner: r.owner.slice(0, 120) } : {}),
   }
 }
@@ -134,12 +134,14 @@ export async function resolveFocus(
   let name = typeof input.name === 'string' ? input.name.trim().slice(0, 60) : ''
   let scope: FocusScope
   let spaceId: string | undefined
+  let apps: FocusSpace['apps'] | undefined
   if (input.spaceId) {
     const space = await findSpace(input.spaceId)
     if (!space) throw new FocusSpaceError('not_found', 'No such focus space.')
     scope = spaceScope(space)
     name = space.name
     spaceId = space.id
+    apps = space.apps
   } else {
     scope = normalizeScope(input.scope)
   }
@@ -152,6 +154,7 @@ export async function resolveFocus(
     ...(spaceId ? { spaceId } : {}),
     name: name || 'Focus',
     scope,
+    ...(apps ? { apps } : {}),
     // Moving to another space keeps when focus began: the rest still waited since then.
     since: previous && (previous.until === undefined || previous.until > now) ? previous.since : now,
     ...(input.until !== undefined ? { until: input.until } : {}),

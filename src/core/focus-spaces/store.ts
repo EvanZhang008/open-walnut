@@ -47,7 +47,7 @@ export function isFocusSpaceId(id: unknown): id is string {
   return typeof id === 'string' && ID_RE.test(id)
 }
 
-function cleanApps(raw: unknown): Record<string, FocusAppMode> {
+export function cleanApps(raw: unknown): Record<string, FocusAppMode> {
   const out: Record<string, FocusAppMode> = {}
   if (!raw || typeof raw !== 'object') return out
   for (const [id, mode] of Object.entries(raw as Record<string, unknown>)) {

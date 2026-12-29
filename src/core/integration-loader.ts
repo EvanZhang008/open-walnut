@@ -2697,6 +2697,12 @@ export function pluginManifestHasUi(registry: IntegrationRegistry, pluginId: str
   return Boolean((manifest.apiVersion === 1 && manifest.web) || manifest.webview || uiApp);
 }
 
+/** The plugin's App is Walnut's to draw (manifest `web`), not a web page of its own. */
+export function pluginManifestHasNativeWeb(registry: IntegrationRegistry, pluginId: string): boolean {
+  const manifest = pluginManifests.get(registry)?.get(pluginId);
+  return manifest?.apiVersion === 1 && !!manifest.web;
+}
+
 /** Plugins with a validated ui app, in registration order. */
 export function getPluginApps(registry: IntegrationRegistry): Array<{
   id: string; pluginId: string; title: string; entry: string; icon?: string; pluginDir: string;

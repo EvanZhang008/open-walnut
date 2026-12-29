@@ -64,7 +64,13 @@ export interface PluginWebModuleDescriptor {
 
 /** One plugin as the runtime list names it: its lifecycle state here, and `heldElsewhere` when it
  *  is held here because another machine runs it (plugin_backend_on_host): on, its routes forwarded. */
-export interface RuntimePluginState { id: string; state: string; heldElsewhere?: true }
+export interface RuntimePluginState {
+  id: string
+  state: string
+  heldElsewhere?: true
+  /** What its App can do in a focus space (manifest `focusSpaces`; an older server leaves it out). */
+  focusSpaces?: 'scoped' | 'shared'
+}
 
 export interface PluginRuntimeResponse {
   plugins: RuntimePluginState[]

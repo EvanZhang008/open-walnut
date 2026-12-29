@@ -22,6 +22,8 @@ import { AppHostPage, CoreAppView } from '@/apps/AppHostPage';
 import { ensureCoreAppsRegisteredLazily, preloadCoreScreen } from '@/apps/core-apps-lazy';
 import { useAppCatalog } from '@/apps/hooks';
 import type { RegisteredApp } from '@/apps/registry';
+import { appKeyPrefix, prefixedStorage } from '@/focus-spaces/app-space';
+import { useFocusAppPlace } from '@/focus-spaces/useFocusAppPlace';
 import { useWebPluginRuntime } from '@/plugins/runtime-store';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { contentAreaStyle } from '@/components/layout/content-area-style';
@@ -32,7 +34,7 @@ import { TasksProvider } from '@/contexts/TasksContext';
 import { NotificationProvider } from '@/contexts/notifications';
 import { FocusBarProvider } from '@/contexts/FocusBarContext';
 import { TaskUndoProvider } from '@/undo/TaskUndoContext';
-import { linkTargetFor } from '@/utils/last-location';
+import { linkTargetFor, placesUnder } from '@/utils/last-location';
 import { appWindowPlaceKey, appWindowStart, isPlaceInApp } from './app-window-place';
 import { AppOwnRouter } from './AppOwnRouter';
 import './popout-app.css';
@@ -95,13 +97,18 @@ function AppWindow({ appKey }: { appKey: string }) {
   );
 }
 
+/** Where this window is in the app, kept per focus space the app starts fresh in (`prefix`). */
+const windowPlaces = (prefix: string) => prefixedStorage(prefix, () => sessionStorage);
+
+function windowPlace(app: RegisteredApp, prefix: string): string {
+  let kept: string | null = null;
+  try { kept = windowPlaces(prefix).getItem(appWindowPlaceKey(app.key)); } catch { /* private browsing */ }
+  return appWindowStart(app, kept, linkTargetFor(app.path, placesUnder(prefix)));
+}
+
 function AppRouter({ app, leave }: { app: RegisteredApp; leave: NavigateFunction }) {
   // Read once per window: AppRouter is keyed by the app, and later moves are the router's own.
-  const [start] = useState(() => {
-    let kept: string | null = null;
-    try { kept = sessionStorage.getItem(appWindowPlaceKey(app.key)); } catch { /* private browsing */ }
-    return appWindowStart(app, kept, linkTargetFor(app.path));
-  });
+  const [start] = useState(() => windowPlace(app, appKeyPrefix(app.pluginId ?? null)));
   return (
     <AppOwnRouter start={start}>
       <AppRoutes app={app} leave={leave} />
@@ -113,10 +120,15 @@ function AppRoutes({ app, leave }: { app: RegisteredApp; leave: NavigateFunction
   const location = useLocation();
   const place = `${location.pathname}${location.search}${location.hash}`;
   const inApp = isPlaceInApp(app, place);
-  useEffect(() => {
-    if (!inApp) return;
-    try { sessionStorage.setItem(appWindowPlaceKey(app.key), place); } catch { /* quota */ }
-  }, [app.key, inApp, place]);
+  // The window's own places, moved with the person between focus spaces as the console's are.
+  useFocusAppPlace({
+    remember: (at, prefix) => {
+      const to = `${at.pathname}${at.search}${at.hash}`;
+      if (!isPlaceInApp(app, to)) return;
+      try { windowPlaces(prefix).setItem(appWindowPlaceKey(app.key), to); } catch { /* quota */ }
+    },
+    placeOf: (_pathname, prefix) => windowPlace(app, prefix),
+  });
   if (!inApp) return <LeaveApp to={place} leave={leave} />;
   if (app.kind === 'core') return <CoreAppView app={app} />;
   return (

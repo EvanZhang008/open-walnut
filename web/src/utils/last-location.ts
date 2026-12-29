@@ -112,3 +112,13 @@ export function linkTargetFor(path: string, store: KeyStore | null = storeOf(pat
   const remembered = readAll(store)[section];
   return remembered && !movedAway(remembered) ? remembered : path;
 }
+
+/** The places kept under a focus space's key prefix ('' : Main's and every page's that is no app's). */
+export function placesUnder(prefix: string): KeyStore | null {
+  return safeStore() && prefixedStorage(prefix, () => localStorage);
+}
+
+/** Where the page at `pathname` was left, else the front of its section (never the page itself). */
+export function placeOfPage(pathname: string, store: KeyStore | null = storeOf(pathname)): string {
+  return linkTargetFor(sectionFor(pathname) ?? pathname, store);
+}

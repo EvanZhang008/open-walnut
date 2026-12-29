@@ -11,17 +11,21 @@
  */
 import { focusAppMode, type FocusAppMode } from '@open-walnut/focus-scope'
 import { focusSnapshot, type FocusSnapshot } from './focus-store'
+import { spaceKeyPrefix } from './space-keys'
 
 /** The mode of `appId`'s App (its plugin id) in the current focus. */
 export function appModeIn(snap: FocusSnapshot, appId: string): FocusAppMode {
-  const space = snap.active?.spaceId ? snap.spaces.find((s) => s.id === snap.active!.spaceId) : undefined
-  return focusAppMode(space?.apps[appId], snap.apps.find((a) => a.pluginId === appId)?.declared)
+  const { active } = snap
+  // The focus carries the space's own choices; an older server's does not, so the list has them.
+  const chosen = active?.apps ?? (active?.spaceId ? snap.spaces.find((s) => s.id === active.spaceId)?.apps : undefined)
+  const app = snap.apps.find((a) => a.pluginId === appId)
+  return focusAppMode(chosen?.[appId], app ? app.declared : snap.declared?.[appId])
 }
 
 /** `ws.<space id>.` where the app is fresh, '' everywhere else. */
 export function appKeyPrefixIn(snap: FocusSnapshot, appId: string | null): string {
   if (!appId || !snap.active?.spaceId) return ''
-  return appModeIn(snap, appId) === 'isolated' ? `ws.${snap.active.spaceId}.` : ''
+  return appModeIn(snap, appId) === 'isolated' ? spaceKeyPrefix(snap.active.spaceId) : ''
 }
 
 /** The prefix now, for code outside React. */

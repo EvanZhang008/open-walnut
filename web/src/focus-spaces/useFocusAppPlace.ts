@@ -1,39 +1,45 @@
 /**
  * Entering or leaving a focus space while an app that starts fresh there is on screen: the page
  * goes to where that app was left in the space the person is in now (its front door the first
- * time), and the place it was at stays the other space's. Mounted once per window, and it also
- * keeps the last location of every section (utils/last-location.ts).
+ * time), and the place it was at stays the other space's. Mounted once under the router the apps
+ * are drawn in (App.tsx; an app's own window, popout/PopoutAppView.tsx), and it also keeps where
+ * the person was, in the store that router's `memory` names.
  */
 import { useEffect } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { linkTargetFor, rememberLocation, sectionFor } from '@/utils/last-location'
+import { useLocation, useNavigate, type Location } from 'react-router-dom'
+import { AppPlaces } from './app-places'
 import { appIdOfPath } from './app-space'
 import { useFocusSnapshot } from './focus-store'
 import { useAppKeyPrefix } from './useFocusApps'
 
 /**
- * The history entry on screen and the space it belongs to (its key prefix, app-space.ts); `next`:
- * the page is on its way to that space's own place, so the entry after this one is that space's.
- * One per window, as there is one router per window.
+ * Where this router's places are kept. `prefix`: the space, as the page was drawn for it; the one
+ * the person is in at that moment can already be the next.
  */
-let place: { key: string; appId: string | null; prefix: string; next?: string } | null = null
-
-/** The space the entry `key` belongs to; the one the person is in when nothing says otherwise. */
-function spaceOfPlace(key: string, appId: string | null, prefix: string): string {
-  if (!place || place.appId !== appId) return prefix
-  return place.key !== key && place.next !== undefined ? place.next : place.prefix
+export interface PlaceMemory {
+  remember(location: Location, prefix: string): void
+  /** Where the page at `pathname` was left in that space. */
+  placeOf(pathname: string, prefix: string): string
 }
+
+/** The move between spaces names, in the entry it opens, the space that entry is for. */
+const openedFor = (location: Location): string | undefined => {
+  const space = (location.state as { walnutFocusSpace?: unknown } | null)?.walnutFocusSpace
+  return typeof space === 'string' ? space : undefined
+}
+
+const places = new AppPlaces()
 
 /**
  * The page still shows the place it had in another space. The router draws a move in slices, so an
  * app that is active again already could be drawn at the old place first and keep it as its own in
  * the space the person is in now: the page draws no app while this is true.
  */
-export function isPlaceOfAnotherSpace(locationKey: string, appId: string | null, prefix: string): boolean {
-  return spaceOfPlace(locationKey, appId, prefix) !== prefix
+export function isPlaceOfAnotherSpace(location: Location, appId: string | null, prefix: string): boolean {
+  return places.spaceOf(location.key, appId, prefix, openedFor(location)) !== prefix
 }
 
-export function useFocusAppPlace(remembers: (pathname: string) => boolean = () => true): void {
+export function useFocusAppPlace(memory: PlaceMemory): void {
   const location = useLocation()
   const navigate = useNavigate()
   const { loaded } = useFocusSnapshot()
@@ -41,15 +47,9 @@ export function useFocusAppPlace(remembers: (pathname: string) => boolean = () =
   const prefix = useAppKeyPrefix(appId)
   useEffect(() => {
     if (!loaded) return
-    const own = spaceOfPlace(location.key, appId, prefix)
-    const section = own === prefix ? null : sectionFor(location.pathname)
-    if (!section) {
-      place = { key: location.key, appId, prefix }
-      if (remembers(location.pathname)) rememberLocation(location)
-      return
-    }
-    place = { key: location.key, appId, prefix: own, next: prefix }
-    navigate(linkTargetFor(section), { replace: true })
+    if (places.arrive(location.key, appId, prefix, openedFor(location))) {
+      navigate(memory.placeOf(location.pathname, prefix), { replace: true, state: { walnutFocusSpace: prefix } })
+    } else memory.remember(location, prefix)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, loaded, appId, prefix])
 }
