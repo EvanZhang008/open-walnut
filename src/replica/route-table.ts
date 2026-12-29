@@ -268,6 +268,7 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // call hears it as every other call that needs the Mac (2026-12: thread_get was listed as answered here).
   { method: 'GET', pattern: '/api/v1/tasks/:id/threads', away: 'read', localAway: 'needs-leader', why: 'threads_need_leader' },
   { method: 'GET', pattern: '/api/v1/tasks/:id/threads/:thread', away: 'read', localAway: 'needs-leader', why: 'threads_need_leader' },
+  { method: 'GET', pattern: '/api/v1/tasks/:id/threads-watched', away: 'read', localAway: 'needs-leader', why: 'threads_need_leader' },
   // The Threads benchmark's rows and its run are counted from the threads, on the leader only (core/org/thread-benchmark.ts).
   { method: 'GET', pattern: '/api/v1/thread-benchmark', away: 'needs-leader', why: 'threads_need_leader' },
   { method: 'POST', pattern: '/api/v1/thread-benchmark/run', away: 'needs-leader', why: 'threads_need_leader' },
