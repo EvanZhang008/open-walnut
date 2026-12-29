@@ -630,6 +630,8 @@ extension ChatMessage {
         copy.messageId = messageId
         copy.sentBy = sentBy
         copy.walnutMessageId = walnutMessageId
+        copy.saidFor = saidFor
+        copy.saidInstead = saidInstead
         copy.pending = pending
         copy.failed = failed
         copy.localImages = localImages

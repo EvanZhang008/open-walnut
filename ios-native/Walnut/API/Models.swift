@@ -1430,7 +1430,8 @@ struct SessionTranscript: Codable {
              injectedAfter: [CliInjectedItem]? = nil, injectedBefore: [CliInjectedItem]? = nil,
              sentTo: [SentTarget]? = nil, detailRef: String? = nil,
              about: [String]? = nil, aboutTagged: Bool? = nil, cliError: Bool? = nil,
-             walnutMessageId: String? = nil, opensTurn: Bool? = nil, thread: ReplyThread? = nil,
+             walnutMessageId: String? = nil, saidFor: String? = nil, saidInstead: [String]? = nil,
+             opensTurn: Bool? = nil, thread: ReplyThread? = nil,
              hidden: String? = nil) {
             self.role = role
             self.text = text
@@ -1453,6 +1454,8 @@ struct SessionTranscript: Codable {
             self.aboutTagged = aboutTagged
             self.cliError = cliError
             self.walnutMessageId = walnutMessageId
+            self.saidFor = saidFor
+            self.saidInstead = saidInstead
             self.opensTurn = opensTurn
             self.thread = thread
             self.hidden = hidden
