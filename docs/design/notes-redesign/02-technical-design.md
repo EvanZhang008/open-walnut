@@ -64,7 +64,8 @@
   edit a note you have open without stealing your caret: a non-conflicting write defers while you type and
   never loses a character; a true write-write conflict is surfaced (never silently dropped) with an honest,
   bounded loss of at most one debounce window (§6.2). Delete any sidecar and it rebuilds from the files.
-  "All the good features and no bug," "super easy to use."
+  The feature set must be complete and free of bugs, and the result must be
+  very easy to use.
 - **What changed in Round 1 (Bar Raiser).** Five things hardened from "assumed solved" to **owned,
   tested contracts**, after first-hand re-verification of the shipped sources: (1) the shipped
   tiptap-markdown table serializer provably emits no alignment markers, escapes no pipes, and falls back

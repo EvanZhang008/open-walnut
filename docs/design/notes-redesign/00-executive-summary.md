@@ -27,8 +27,8 @@
   every note saves to clean, **portable, Obsidian-compatible** Markdown that reopens byte-identical, with one
   `Cmd+Z` per action. Three weeks later you find that note by a vague phrase **and** by an exact substring,
   in one list where exact hits are never buried. Rename a note and every `[[link]]` still resolves.
-- **Definition of done (the user's words).** "All the good features and no bug," "really really good,"
-  "super easy to use." We hold a no-data-loss, no-jank, byte-clean-Markdown editing bar, verified end-to-end.
+- **Definition of done.** The full feature set works without bugs, at high quality, and is easy to use.
+  We hold a no-data-loss, no-jank, byte-clean-Markdown editing bar, verified end-to-end.
 
 ---
 

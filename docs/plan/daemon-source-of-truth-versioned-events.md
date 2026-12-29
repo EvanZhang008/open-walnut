@@ -162,7 +162,7 @@ interface SessionState {
   updatedAt: number
   tasks: Record<string /*taskId*/, SessionTaskState>
   derivedRunning: number                        // count of tasks whose status is non-terminal
-  // optional "partial history" the user asked for — bounded ring buffer for observability:
+  // optional partial history: bounded ring buffer for observability
   recentTransitions?: Array<{ taskId: string; status: string; v: number; t: number }>
 }
 ```
@@ -175,7 +175,7 @@ interface SessionState {
 - **Rebuildable from the log.** On daemon restart / adopt, re-read the `.jsonl` from offset 0 and
   re-materialize. The persisted `SessionState` is a *cache/checkpoint* (like apiserver's watch cache);
   the `.jsonl` is etcd. **This is why the daemon's view can be wrong-but-never-drift** — it can always
-  recompute from the durable log. (Directly answers "如果它错了那也没办法": it can self-heal.)
+  recompute from the durable log, so a wrong state can self-heal.
 
 ### 4.2 What the daemon exposes (the GET + the versioned WATCH)
 
@@ -234,8 +234,8 @@ CLI            daemon                                   Walnut (informer)
  │                                                          │ adopt truth → running=0 → complete ✓
 ```
 
-This is the case the user pointed at: *"如果 Demon record 的话,它应该是知道的"* — yes. The daemon read
-the terminal event from the durable log even though Walnut's live stream missed it. PULL fixes it.
+In this case the daemon has the correct state: it read the terminal event from the durable log even
+though Walnut's live stream missed it. PULL fixes it.
 
 ### 5.3 Out-of-order / duplicate across a reconnect — version skip
 

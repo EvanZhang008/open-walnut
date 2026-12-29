@@ -827,8 +827,8 @@ minutes. Each move is in Agent Activity as `trashed`.
 
 ### An agent saves a login or key
 
-Walnut Passwords is the store agents use by default, for reading and for saving (2026-11-30, the
-person: "it should use walnut password by default unless separately asked"); Bitwarden and Apple
+Walnut Passwords is the store agents use by default, for reading and for saving (decided
+2026-11-30); Bitwarden and Apple
 Passwords are used only when the person names them. `password_save` (POST
 /api/v1/vault/agent/save, `walnut pass save`, `src/core/vault/agent-save.ts`) saves a new login,
 PIN or API key, or a new password into an item the agent names. `generate` lets Walnut make the

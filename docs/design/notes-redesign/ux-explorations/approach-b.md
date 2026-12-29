@@ -26,7 +26,7 @@
   typing in that note in under a second — or you type a vague *idea* and semantic search surfaces it — or you type
   `>` and run a block action — or you just start writing and it's captured. Tags, folders, and search stop being
   three separate things and become one **findable system**.
-- **Definition of done (user's words).** "All the good features and no bug," "super easy to use." The IA bar:
+- **Definition of done.** A complete feature set, free of defects, that takes little effort to use. The IA bar:
   *anything you ever wrote is at most one keystroke (`Cmd+K`) and one vague phrase away*, and navigation never
   re-reads the whole vault.
 
@@ -472,7 +472,7 @@ basename-collision class of bugs — *one systemic fix, not three patches.*
 **We invest first in the *workspace shell and indexes* (Cmd+K, the three-zone layout, the tag/link/FTS sidecars,
 stable identity) — which means the most visible early work is *around* the editor, not *inside* it.** The risk is
 optics and sequencing: a reviewer who opens the app on day one sees a command bar and a nicer tree, but the *table*
-and *drag handle* — the things the user pointed at as "the core of the core" — could appear to lag if we let the IA
+and *drag handle* (the highest-priority parts of the editing experience) could appear to lag if we let the IA
 scaffolding consume the schedule.
 
 We accept this tradeoff because the shell is *cheap at the front and compounding*: the **simplest first step
@@ -493,5 +493,5 @@ getting into a note — and it becomes the permanent home that *search and block
 **The honest cost:** more moving parts than a pure editor-only push (a command bar, a context dock, a SQLite
 sidecar, an identity scheme), and a strict discipline required to keep the shell from stealing focus from the table
 and the grip. The bet is that *findability is what makes an editor feel like a second brain rather than a text box*
-— and that the user's "super easy to use" bar is met not by the editor alone but by *never having to think about
+and that the ease-of-use bar is met not by the editor alone but by *never having to think about
 where a note is or how to get back to it.*

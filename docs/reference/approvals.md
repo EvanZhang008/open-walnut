@@ -218,8 +218,8 @@ that does not read the switch or say why it stays.
 
 Every approval is answered the same way: Approve or Deny, one tap, on any device you are signed in
 on (the web console, the Mac app, the iPhone app, through the cloud companion too). There is no
-device key, no device an approval is bound to, and Approve is never greyed out for want of one
-(2026-11-21, the user: "只要我这个手机连到了这里面，或者其他的 device ... 就可以签"). The phone's
+device key, no device an approval is bound to, and Approve is never greyed out for want of
+one. The phone's
 banner asks for its own passcode or Face ID before it answers, as iOS does for any banner action;
 Walnut asks for nothing more.
 
@@ -286,8 +286,8 @@ Walnut wrote with `mode: "biometric"` or pinned keys is answered with a tap like
   another task's single-use ask off your devices only for its first 5 minutes (`RING_MS`); after
   that both wait there. Only an ask from no task and no session (a bare script, a CI
   step) keeps its own `--timeout`. 2026-11-26: a $30 payment's ask expired twice in 10 minutes while
-  the person was away; 2026-11-29, the user: "这个 approval 老自己去 expire，我觉得能不能他不要有
-  expiration 啊" (a Git gate's single-use ask expired in 5 minutes while Walnut restarted). Guard:
+  the person was away; 2026-11-29: a Git gate's single-use ask expired in 5 minutes while Walnut
+  restarted. Guard:
   `tests/core/approvals/until-back.test.ts`.
 - **Answer it in its thread too.** A thread whose work waits on an approval shows it on its card,
   on the web and the phone: its line opens the whole request, and Deny / Approve answer it there as

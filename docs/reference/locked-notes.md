@@ -7,11 +7,9 @@ unless the person approves that one read with their master password.
 A note can also be hidden, with no password: its text stays plain on disk, but no Walnut tool
 reads or changes it (see [Hidden notes](#hidden-notes)).
 
-The user's words (2026-11-24): "we can make one node encrypted, not read by AI, also hide by
-default ... i dont want AI be able to accidentally read and make it public, also this is always
-hand written. Like lock this file, with a master password, and only human can edit it, or ai can
-also do it with my password, the walnut note page, it hidden by default, I have to press visible
-to make it visible the content not the file itself."
+The lock keeps an agent from reading private, handwritten text by accident and exposing it. Edits
+follow the same rule: the person makes them, or an agent does once the master password approves it.
+What the Notes page hides by default is the note's content, not the file.
 
 ## What it protects against
 
@@ -53,7 +51,7 @@ walnut_locked: 1
 
 ### An agent that reads the files directly
 
-The user asked (2026-11-25): what if an agent skips Walnut's tools and reads the disk? After a lock,
+An agent could skip Walnut's tools and read the disk, so after a lock
 these hold no plain text of the note (`tests/e2e/locked-notes-disk-scan.test.ts` scans every byte
 of a test's Walnut folder, its logs and its git objects for a note that was plain, indexed and
 searched first, then locked, edited and read by an approved agent):
@@ -206,8 +204,8 @@ its hash). Lock all ends every ask, waiting or approved.
 
 ## Hidden notes
 
-The user's words (2026-11-25): there are two kinds, one encrypted, one hidden; the hidden one is
-plain text, but no tool may use it. A hidden note needs no password: the person hides it, and the
+Besides encrypted (locked) notes there is a second kind, the hidden note: it is stored as plain
+text, but no tool may use it. A hidden note needs no password: the person hides it, and the
 Notes page shows it after they press Show.
 
 ### What is on disk
@@ -295,7 +293,7 @@ reach of anything an agent runs is locked, not hidden.
   they already went: the data repo's git history (git sync commits every 30 seconds, so a note
   written plain is in it), a replica's or the phone's copy made before the lock, and backups
   outside Walnut. Walnut keeps that history as the person's backup and never rewrites it on its
-  own (the user, 2026-11-25: git history "is needed, it has to be the backup"). To keep a note's
+  own (since 2026-11-25 git history is kept, because it serves as the backup). To keep a note's
   text out of it from the start, lock the note while it is still empty, then write in it.
 - Pieces of a note's old text can stay in unused gaps inside pages still in use, in any version
   (`secure_delete = FAST` zeroes a freed page part only in some cases); only a VACUUM clears them.

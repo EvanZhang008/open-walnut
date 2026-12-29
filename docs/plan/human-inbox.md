@@ -17,7 +17,7 @@ Every letter declares WHY it was sent, and the type drives how the UI treats it:
 | `review` | a report/artifact needs human eyes | overnight investigation report, weekly digest |
 | `info` | communication worth keeping, no action | "heads up: the EC2 disk is at 70%" |
 
-A letter of any type, `action_required` included, lives in the Inbox and never in the notification center's Needs Action section, which holds only what a session is asking live (a permission prompt, an AskUserQuestion). 2026-11-01, the user: the two are separate things; decision letters used to count and list in Needs Action as well. The Inbox shows a decision letter with its Action needed badge and its buttons. The Inbox toolbar has an "Unread" filter (remembered per browser); a read letter, decision or not, is reachable by turning it off.
+A letter of any type, `action_required` included, lives in the Inbox and never in the notification center's Needs Action section, which holds only what a session is asking live (a permission prompt, an AskUserQuestion). Until 2026-11-01 decision letters also counted and were listed in Needs Action. The Inbox shows a decision letter with its Action needed badge and its buttons. The Inbox toolbar has an "Unread" filter (remembered per browser); a read letter, decision or not, is reachable by turning it off.
 
 ## The writing standard: extremely simple, short, self-contained
 

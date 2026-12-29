@@ -15,8 +15,8 @@ never moves an open sign-in card into Walnut Health. `GET /api/notifications` an
   bell. Grouped by category, with how many times, first and last seen, the raw details behind
   each row, and "Fix with agent" where Walnut's source can be worked on.
 
-The rule (2026-11-17, the user: only the errors he needs to see reach him, the rest goes to
-Walnut Health, where whoever investigates finds them):
+The rule (2026-11-17): an error is shown to the person only when it needs them; all others go to
+Walnut Health, where they are available for investigation:
 
 - Asks, letters, reminders and automation receipts are the person's.
 - A host problem (kind `host`) is judged like an error: the person's only when they must clear
@@ -24,8 +24,8 @@ Walnut Health, where whoever investigates finds them):
   reason `sign-in`) or it answers their own Retry or Connect (`own-action`), by
   `hostProblemNeedsYou`. Every other one (a machine that is off or asleep, a network, a daemon
   that did not start) Walnut reconnects by itself: no toast, no bell row or dot, listed under
-  Walnut Health › Background errors › Remote hosts with its full hint (2026-11-17, the user: a
-  Mac that was not connected asked him to run `walnut net status`).
+  Walnut Health › Background errors › Remote hosts with its full hint (seen 2026-11-17: a notice
+  about a Mac that was not connected told the person to run `walnut net status`).
 - An error is the person's only when it names why it needs them (`needsYou`, a closed list):
   `sign-in` (sign in again or finish setup), `disk-full` (writes stop), `sync-stopped` (data
   sync stopped and waits for a person), `own-action` (an action they took failed for good),
@@ -101,8 +101,8 @@ rebuildable cache, retry, a code fix landed the usual way) the agent takes alone
 step on the person's data, credentials, permissions, money, someone else's machine, a deletion
 or an outward send it does not take. Then, and when it cannot find a fix, it sets its task to
 `NEED_ACTION` with "Possible problem: what, because why. My pick: the step", which is the only
-way an investigation reaches the person (2026-11-17, the user: "if no risk just fix, if there
-is an issue, then show as a potential error notification").
+way an investigation reaches the person (decided 2026-11-17: a fix that carries no risk is
+made without asking, and a real issue is shown as a potential-error notification).
 
 A remote host that stays down for a reason Walnut has to clear is looked into the same way:
 `src/core/hosts/host-down-gauge.ts` reports `host.down{host=<alias>}` each minute, and the
@@ -113,8 +113,8 @@ categories never leaves a disk or restart alarm without one.
 
 ## Once per problem until it heals
 
-A problem the person sees toasts once, and not again while it lasts (2026-11-17, the user: "if
-it show once don't show it so many times"). A host toasts once until it heals, however its cause
+A problem the person sees toasts once, and not again while it lasts. A host toasts once until it
+heals, however its cause
 flips meanwhile (`web/src/utils/host-problem-toasts.ts`); the server's error that names a reason
 toasts once per `dedupKey` until a recovery says it healed
 (`web/src/contexts/notifications/toast-once.ts`). Both memories survive a reload. Healed and

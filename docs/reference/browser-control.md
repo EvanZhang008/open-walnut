@@ -742,8 +742,8 @@ A tab that records (`network`, `console`) has Page on all along, so a page actio
 with the dialog it opened too. While a dialog is open every action that needs the page answers
 `dialog_open` with the dialog (it would only wait for the page and time out).
 
-The agent decides every dialog, and Walnut never asks the person to answer one (2026-11-17, the
-user: "Only ask me for payment, that is it"): only OK on a confirm or prompt whose words buy or
+The agent decides every dialog, and Walnut never asks the person to answer one, except to approve
+a payment: only OK on a confirm or prompt whose words buy or
 pay ("Place your order for $42?") is judged as the click that would do it
 (packages/browser-extension/src/dialog-outward.ts) and waits for the person's yes. A dialog nobody
 answered within the 5 minutes Walnut answers itself the safe way (OK on an alert, Cancel on a

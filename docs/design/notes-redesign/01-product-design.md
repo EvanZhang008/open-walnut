@@ -13,7 +13,7 @@
 - **What we'll build.** A Notion-class **block editor** as the centerpiece — slash menu that *inserts blocks*, hover drag-handle, full text styles, **tables**, **tags/labels**, callouts/dividers/code/quote — on top of the editor we already have (we extend it, we do not rebuild it). Plus a **hybrid search** that runs **string/substring AND semantic** search together, by wiring notes into the embedding engine that already indexes memory. Markdown files stay the source of truth; any index is a rebuildable sidecar.
 - **Simplest first step.** Two small, independently shippable wins: (1) flip the slash menu from "search tasks only" to a Notion-style insert-block menu, and (2) make the notes search endpoint *also* call the existing semantic engine (the notes embedding store and filesystem watcher already exist — they are simply not exposed in the notes search UI). Each ships value on day one without the full redesign.
 - **User-visible outcome.** You type `/`, pick "Table," and get a real editable table. You select text and a toolbar appears. You add `#tags`. Three weeks later you find that note by typing a vague half-remembered phrase — and also by an exact substring — and both work, together, ranked sensibly.
-- **Definition of done (the user's words).** "All the good features and no bug," "really really good," "super easy to use." We hold ourselves to a no-data-loss, no-jank editing bar, verified end-to-end.
+- **Definition of done.** The full feature set works without bugs, at high quality, and is easy to use. We hold ourselves to a no-data-loss, no-jank editing bar, verified end-to-end.
 
 ---
 

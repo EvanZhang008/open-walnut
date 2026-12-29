@@ -43,7 +43,7 @@ initProcessor { actionId: 'inbox-triage-batch', timeoutSeconds: 30 }   the batch
 executor      { type: 'claude-code', config: { agentId: 'triage', … } } a new task+session
 ```
 
-`wake` is the "every N messages" half of the user's request, and it is a gate on an
+`wake` is the "every N messages" half of the trigger, and it is a gate on an
 existing schedule rather than a new schedule kind: each source's poll tick publishes one
 bus event carrying how many new items it brought, the counter adds that number, and
 crossing the threshold fires the routine early. The counter is decremented by the number
@@ -143,7 +143,7 @@ letters alone.
 
 ## The tracking note
 
-The "one level above a task" layer the user asked for is a note per project at
+The layer one level above a task is a note per project at
 `notes/Projects/<Project>/Tracking.md`, not a new entity. A project is still the single
 grouping layer; the tracking note is its living document, the same way a task has a note.
 
