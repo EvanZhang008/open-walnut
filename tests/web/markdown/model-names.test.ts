@@ -359,6 +359,10 @@ describe('the app finds its own controls, never a model\'s', () => {
     /** `file: selector` → why. */
     const LISTED: Record<string, string> = {
       "web/src/utils/unsaved-work.ts: textarea": 'skips a text box inside a model host (MODEL_MARKUP_HOSTS)',
+      "web/src/utils/unsaved-work.ts: input": 'skips a text field inside a model host (MODEL_MARKUP_HOSTS), by the same check as the text boxes (tests/web/self-move-page.test.ts)',
+      "web/src/utils/self-move-page.ts: body *": "asks whether any box is scrolled where a reload would not bring it back: one in a model's markup holds the hidden page still as any other, the safe side, and inside a message or a card it is part of a place that comes back",
+      "web/src/utils/self-move-page.ts: audio, video": "asks whether anything plays with sound: a reply's own player holds the hidden page still as the app's does",
+      "web/src/utils/self-move-page.ts: iframe": "asks only whether the page holds any frame, a reply's own island included: what is typed, plays or is scrolled in one cannot be asked from here, so the hidden page stays",
       'web/src/components/context/SessionContextLayers.tsx: [aria-haspopup="menu"][aria-expanded="true"]': 'skips a menu button inside a model host (MODEL_MARKUP_HOSTS)',
       "web/src/utils/page-vitals.ts: *": 'counts nodes for a vitals sample; reads nothing from them',
       "web/src/utils/page-layer-candidates.ts: *": "tallies a vitals sample's likely layers by computed style and first class name; acts on none of them",

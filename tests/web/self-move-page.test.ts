@@ -73,6 +73,16 @@ describe('what keeps a hidden page from moving itself', () => {
       <div class="chat-image-previews picture-strip"><div class="chat-image-preview"></div></div>`))).toBeNull()
   })
 
+  // The page-wide lookups of holdsAt reach a model's markup too (tests/web/markdown/model-names.test.ts lists each with this reason).
+  it('in a model\'s own markup a text box is nobody\'s draft, and what plays, is framed or is scrolled there holds the page as the app\'s own does', () => {
+    expect(holdsAt(pageOf(`${QUIET}<div class="markdown-body"><input type="text" value="beans"><textarea>beans</textarea></div><div class="wn-model-html"><input value="beans"></div>`))).toBeNull()
+    expect(holdsAt(pageOf(`${QUIET}<div class="markdown-body"><video data-playing></video></div>`))).toBe('something is playing')
+    expect(holdsAt(pageOf(`${QUIET}<div class="wn-model-html"><iframe src="/x"></iframe></div>`))).toBe('a page inside this one')
+    expect(holdsAt(pageOf(`${QUIET}<div class="markdown-body"><pre data-top="400"></pre></div>`))).toBe('a scrolled place that does not come back')
+    // In a message it is part of a chat, whose place comes back.
+    expect(holdsAt(pageOf(`${QUIET}<div data-message-id="m9"><div class="markdown-body"><pre data-top="400"></pre></div></div>`))).toBeNull()
+  })
+
   it('words the page only shows are nobody\'s draft, and the phone\'s closed drawer is no dialog', () => {
     expect(holdsAt(pageOf(`${QUIET}<textarea data-walnut-saved="">the title as it is saved</textarea><aside role="dialog" aria-modal="false"></aside>`))).toBeNull()
   })
