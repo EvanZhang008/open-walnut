@@ -30,9 +30,12 @@
 .mac-away-composer strong { color: var(--fg); font-weight: 600; }
 
 /* The server itself is not answering (components/layout/ConnectionLine.tsx): the same band,
-   with one button that asks again now. */
-.connection-line { align-items: center; }
+   with one button that asks again now. Its sentence takes two lines in a window under about
+   1000 px: the words wrap in the room left of the key and the ×, which stay beside them
+   (2026-12-29: they dropped to a row of their own under the words, a band 77 px tall). */
+.connection-line { align-items: center; flex-wrap: nowrap; }
 .connection-line-btn { margin-left: auto; }
+.connection-line-btn, .connection-line > .away-line-close { flex: none; }
 
 /* Each line's × (NoticeClose) at its end. The 24 px square would make the band taller than its
    words, so it reaches into the padding instead of pushing it. */
