@@ -32,8 +32,10 @@ export function RowWords({ t, text, source, live, whole = false, his = false, de
   // `whole`: an answer he has not read that is only the title, drawn whole (thread-message-rows.ts keepsTitle).
   const words = live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
   // `his`: words he wrote (an opener of his), drawn as he wrote them, an id he pasted included.
-  const asked = decided && <DecidedQuestion text={decided} />;
-  if (decided || chose || over) return <>{!light && asked}{words}{light && asked}{chose && <DecidedOptions chose={chose} />}{over && <TakenBack text={over} />}</>;
+  // The title over the card is that very question: said there, it is not said again under it. Any other words are drawn, however alike.
+  const isTitle = (x: string | undefined): boolean => !!x && x === t.title;
+  const asked = decided && !isTitle(decided) && <DecidedQuestion text={decided} />, again = !live && !whole && !!chose && isTitle(text);
+  if (decided || chose || over) return <>{!light && asked}{!again && words}{light && asked}{chose && <DecidedOptions chose={chose} />}{over && <TakenBack text={over} />}</>;
   return his ? <HisOwnWords>{words}</HisOwnWords> : words;
 }
 

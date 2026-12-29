@@ -70,6 +70,29 @@ describe('the options of a decision he made, on a card drawn anew', () => {
   })
 })
 
+// 2026-12-29: a letter's card said its question as the title and again under it; and a likeness test on that hid "March 5" under a title of March 3.
+describe('the question of a decision he answered, under the title of its card', () => {
+  const said = async (title: string, decided: string, text: string) => {
+    const chose = { options: [{ label: 'Yes' }, { label: 'No' }], pick: 'Yes' }
+    await act(async () => { root.render(createElement(MemoryRouter as never, null, createElement(RowWords as never, { t: { ...base, title }, text, source: undefined, decided, chose }))) })
+    return host.textContent!
+  }
+  const MARCH = (day: number) => `Plant the bean seedlings outside on March ${day}?`
+
+  it('is left out only when it is the title\'s own text, and any other is drawn, however alike', async () => {
+    const same = await said(MARCH(3), MARCH(3), 'It froze on the third.')
+    expect([same.includes(MARCH(3)), same.includes('It froze on the third.'), same.includes('Yes')]).toEqual([false, true, true])
+    const other = await said(MARCH(3), MARCH(5), 'It froze on the third.')
+    expect([other.includes(MARCH(5)), other.includes('It froze on the third.')]).toEqual([true, true])
+    expect(await said('Lay the front garden?', 'Lay the back garden?', 'The turf is here.')).toContain('Lay the back garden?')
+  })
+
+  it('words that are only the title are not said under it either', async () => {
+    const only = await said(MARCH(3), MARCH(3), MARCH(3))
+    expect([only.includes(MARCH(3)), only.includes('Yes')]).toEqual([false, true])
+  })
+})
+
 describe('a pick he can still change', () => {
   const CHANGE = { re: 'tm-0ba511000001', replies: ['A1'] }
   const draw = (chose: object, send: unknown) => act(async () => { root.render(createElement(ChangePickContext.Provider, { value: send as never }, createElement(DecidedOptions, { chose: chose as never }))) })
