@@ -385,3 +385,43 @@ test('he leaves half a sentence in a Request he is done with: its field stands w
   expect(back, 'his field, with his words in it, is on the page').not.toBeNull()
   expect(Math.abs(back! - at!), 'his field moved (px)').toBeLessThanOrEqual(1)
 })
+
+// 2026-12-29: two lines written at the foot of a card in Time, the List looked at and back: every card stood 526 px lower. That foot stays
+// at the view's bottom while its card goes on below, and at the card's end once that is in view: both are left and come back to.
+for (const view of ['Time', 'List'] as const) {
+  test(`he writes at the foot of a card in ${view}, looks at another view and comes back: nothing has moved`, async ({ page }) => {
+    await open(page)
+    const keys = page.locator(panel()).getByRole('radiogroup', { name: 'Show threads as' })
+    const show = async (v: string) => { await keys.getByRole('radio', { name: v, exact: true }).click(); await rests(page, 1500) }
+    const tops = () => page.evaluate((box) => {
+      const b = document.querySelector(box)!.getBoundingClientRect().top
+      return Object.fromEntries([...document.querySelectorAll<HTMLElement>(`${box} [data-testid="org-thread"]:not([data-copy])`)].map((e) => [e.dataset.threadId!, Math.round(e.getBoundingClientRect().top - b)]))
+    }, BOX())
+    await show(view)
+    // The last: a reload, of the first card, over which nothing is still to be drawn: his field is one line tall as it comes.
+    for (const [at, nth, back] of [['stays at the bottom of the view', 3, 'switch'], ['stands at the end of its card', 3, 'switch'], ['stands at the end of its card', 0, 'reload']] as const) {
+      const id = (await page.locator(`${BOX()} ${CARD}`).nth(nth).getAttribute('data-thread-id'))!
+      const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`), field = card.getByTestId('org-thread-follow-input').last()
+      // The card's end this far under the bottom of his view (above it: less than none).
+      const under = at.startsWith('stays') ? 300 : -120
+      const place = () => page.evaluate(({ box, id, under }) => {
+        const b = document.querySelector<HTMLElement>(box)!, c = b.querySelector(`[data-thread-id="${id}"]:not([data-copy])`)!
+        b.scrollTop += c.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom - under
+      }, { box: BOX(), id, under })
+      await place()
+      await field.click()
+      await field.fill('wait, before you do that:\nwhich bed do you mean,\nthe one by the wall or the one by the door?')
+      await place()
+      await rests(page, 1500)
+      const before = await tops(), stood = (await field.boundingBox())!.y
+      if (back === 'reload') { await page.reload(); await expect(field).toBeVisible({ timeout: 40_000 }); await rests(page, 2500) }
+      else { await show(view === 'Time' ? 'List' : 'Time'); await show(view) }
+      const now = await tops()
+      expect(Math.abs((await field.boundingBox())!.y - stood), `the foot ${at}, ${back}: his field moved (px)`).toBeLessThanOrEqual(1)
+      // What he read before a reload is done with then, and folds: only his field is held.
+      if (back === 'switch') expect(Object.entries(before).map(([k, y]) => [k, now[k]! - y]).filter(([, by]) => Math.abs(Number(by)) > 1), `the foot ${at}: the cards that moved (px)`).toEqual([])
+      await expect(field).toHaveValue(/which bed do you mean/)
+      await field.fill('')
+    }
+  })
+}

@@ -4,6 +4,7 @@
  * is folded as the list is drawn again, so its card is shorter: read far below its name and put back by that name alone, the list
  * showed him another card (2026-12-29, the user: "switching inside Walnut should still keep location").
  */
+import { pinOf } from '@/hooks/scroll-anchor-field';
 import { drawn } from '@/hooks/scroll-anchor-rows';
 import type { PlacedPart, ViewPlace } from './thread-cards-tree-model';
 
@@ -47,20 +48,33 @@ const partKey = (el: HTMLElement): string => (el.dataset.reply ? `reply:${el.dat
 /** The field with words of his in a card, as a part of it. */
 const FIELD = 'his-field';
 const fieldIn = (row: Element): HTMLElement | undefined => [...row.querySelectorAll('textarea')].find((f) => f.value.trim() && drawn(f));
+/**
+ * Where his field stands on the screen by its card. One in the card's foot is where that foot stands at the card's end: the foot stays at
+ * the view's bottom while the card goes on below, wherever the card is (2026-12-29: every card came back 526 px lower). `goesOn`: it does.
+ */
+function fieldAt(field: Element, row: Element, end: number): { top: number; goesOn: boolean } {
+  const { top } = field.getBoundingClientRect(), foot = pinOf(field, row);
+  if (!foot) return { top, goesOn: false };
+  const { bottom } = row.getBoundingClientRect();
+  return { top: bottom - (foot.getBoundingClientRect().bottom - top), goesOn: bottom > end };
+}
 const named = (row: PlaceRow, key: string, offset: number): PlacedPart => ({ id: row.id, ...(row.owner ? { owner: row.owner } : {}), key, offset });
 
 /**
  * What he sees inside the cards `rows`, by the box's top `edge` (`below`: the bottom of what covers it; `end`: the box's bottom).
- * With words of his in the card he reads (`by`) and their field in view, that field: nothing else is held before it.
+ * With words of his in the card he reads (`by`) and their field in view, that field: nothing else is held before it. While that card goes
+ * on below its foot, what he sees in it, before any other card's.
  */
 export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['row']>, below: number, edge: number, end: number): PlacedPart[] {
-  const mine = rows.find((r) => r.id === by.id && r.owner === by.owner), field = mine && fieldIn(mine.el)?.getBoundingClientRect();
-  if (mine && field && field.bottom > below && field.top < end) return [named(mine, FIELD, field.top - edge)];
+  const mine = rows.find((r) => r.id === by.id && r.owner === by.owner), field = mine && fieldIn(mine.el), seenAt = field?.getBoundingClientRect();
+  const writes = mine && field && seenAt && seenAt.bottom > below && seenAt.top < end ? mine : null, at = writes && fieldAt(field!, writes.el, end);
+  if (writes && at && !at.goesOn) return [named(writes, FIELD, at.top - edge)];
   const parts = rows.filter(({ el }) => { const r = el.getBoundingClientRect(); return r.bottom > below && r.top < end; })
     .flatMap((row) => [...row.el.querySelectorAll<HTMLElement>(PARTS)].map((el) => { const { top, bottom } = el.getBoundingClientRect(); return { row, key: partKey(el), top, bottom, holds: !!el.querySelector(PARTS) }; }))
     .filter((p) => p.bottom > p.top);
   // Two of one name in a card: neither is known by it as he comes back.
-  const seen = nearestParts(parts, below, end), alone = (p: (typeof seen)[number]) => parts.every((x) => x === p || x.row !== p.row || x.key !== p.key);
+  const his = writes ? nearestParts(parts.filter((p) => p.row === writes), below, end) : [];
+  const seen = his.length ? his : nearestParts(parts, below, end), alone = (p: (typeof seen)[number]) => parts.every((x) => x === p || x.row !== p.row || x.key !== p.key);
   return seen.filter(alone).map((p) => named(p.row, p.key, p.top - edge));
 }
 
@@ -68,10 +82,10 @@ export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['ro
 const lineOf = (root: Element, key: string): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>('[data-within]')].find((x) => x.dataset.within!.split('\n').includes(key) && drawn(x));
 
 /** How a part he saw is drawn now: whole, or as its line (its own, its card's, or one it shares with others). */
-function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el: HTMLElement; line: boolean } | null {
+function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el: HTMLElement; line: boolean; row?: HTMLElement } | null {
   const row = rows.find((r) => r.id === p.id && r.owner === p.owner)?.el;
   if (!row) { const el = lineOf(root, p.id); return el ? { el, line: true } : null; }
-  if (p.key === FIELD) { const el = fieldIn(row); return el ? { el, line: false } : null; }
+  if (p.key === FIELD) { const el = fieldIn(row); return el ? { el, line: false, row } : null; }
   // Two of one name (a decision he answered, and the next one asked): neither is known to be the one he read.
   const all = [...row.querySelectorAll<HTMLElement>(PARTS)], same = all.filter((x) => partKey(x) === p.key && drawn(x));
   if (same.length === 1) return { el: same[0]!, line: same[0]!.dataset.folded !== undefined };
@@ -81,4 +95,4 @@ function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el:
 
 /** The part of `parts` the view comes back at, in the list `root` as its `rows` are drawn now (standingPart); null when none of them is. */
 export const standsNow = (parts: readonly PlacedPart[], root: Element, rows: readonly PlaceRow[], edge: number, height: number): ReturnType<typeof standingPart> =>
-  standingPart(parts, (p) => { const now = partNow(root, rows, p); return now && { top: now.el.getBoundingClientRect().top - edge, line: now.line }; }, height);
+  standingPart(parts, (p) => { const now = partNow(root, rows, p); return now && { top: (now.row ? fieldAt(now.el, now.row, Infinity).top : now.el.getBoundingClientRect().top) - edge, line: now.line }; }, height);
