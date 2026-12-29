@@ -392,7 +392,7 @@ export async function answeredHere(threads: readonly OrgThread[], sessionId: str
  * lines); the same decision again never reaches here (upAlready). Both callers pass it. `saidOut`: as applyCloseCard's.
  * `answers`: the cards the same reply answers him on (answeredHere). `saw`: his lines that waited when the turn ended.
  */
-export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = [], saw?: QueuedLines): Promise<{ opened?: string; beside?: [thread: string, ask: string, note: string]; yielded?: true; question?: string; unheard?: true }> {
+export async function applyNeedsCard(taskId: string, sessionId: string, card: CardTag, op?: TurnBound, saidOut?: SaidRefusal[], answers: readonly string[] = [], saw?: QueuedLines): Promise<{ opened?: string; yielded?: true; question?: string; unheard?: true }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(taskId);
   const why = notOpenReason(file, card.thread);
@@ -435,8 +435,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   await asks.markThreadDecision(taskId, target, given.id, given.how);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
-  const beside = await (await import('./ask-beside-reply.js')).besideLine(taskId, target, { covers: !!card.covers, sid: sessionId, ...(op?.since ? { since: op.since } : {}) });
-  return { ...(opened ? { opened } : {}), ...(beside ? { beside } : {}) };
+  return opened ? { opened } : {};
 }
 
 /**

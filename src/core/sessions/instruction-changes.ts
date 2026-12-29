@@ -99,7 +99,4 @@ export const INSTRUCTION_CHANGES: readonly InstructionChange[] = [
   // AGENT_OPENS_TAG_RULE (org/thread-rules.ts): his chat line goes where the line that answers it says (org/thread-chat-first.ts placeTurn).
   { on: '2026-12-28', meaning: '2ad9b401923e', why: 'one reply wrote two threads, his question was put on neither, and he could not find it' },
   { on: '2026-12-28', wording: ['c928190eb00f', 'f2dfede6e487'] },
-  // CARD_REST (org/thread-rules.ts): a decision and what he has not read of its question are one message (org/ask-beside-reply.ts).
-  { on: '2026-12-29', meaning: '6492b49f337a', why: 'he had to read an update, and an hour later the decision that said it all again' },
-  { on: '2026-12-29', wording: ['9bdda04fa4b6', '276cd2bf7f6b'] },
 ];

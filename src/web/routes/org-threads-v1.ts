@@ -996,7 +996,7 @@ async function checkBranchTarget(taskId: string, target: string, by: ThreadWrite
   withLayerErrors(() => branchFor(file, 'this thread', { id, via: by === 'human' ? 'moved' : 'said' }, by, new Date().toISOString()))
 }
 
-/** The node's own session asked with this write: what he has not read of the same Request beside it (core/org/ask-beside-reply.ts). */
+/** The node's own session asked with this write: the reply of the same turn he has not read beside it (core/org/ask-beside-reply.ts). */
 async function askedBeside(req: Request, task: Task, by: ThreadWriter, patch: ThreadPatch, after: OrgThread): Promise<string | undefined> {
   if (patch.state !== 'needs' && !patch.ask && !(Array.isArray(patch.options) && patch.options.length)) return undefined
   const turn = await callerTurn(req, task, by)

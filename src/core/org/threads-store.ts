@@ -963,7 +963,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       if (!holds?.trim()) throw new ThreadError('bad_input', 400, 'covers says a reply holds what the unread ones say, and this thread has none: send it with reply.');
       // Words filed after a decision that waits are held by it all the same: the decision is what he reads last (ask-beside-reply.ts).
       if (before && before.state !== 'needs' && !summary && !rest.reply?.trim() && !(Date.parse(rest.covers!) < Date.parse(before.replyAt ?? ''))) throw new ThreadError('bad_input', 400, `Without reply, covers names a reply from before the newest one (${before.replyAt}).`);
-      const no = before ? coverMod.coversRefusal(before, Date.now(), rest.covers!, holds, coversAlone || rest.decision === 'same') : null;
+      const no = before ? coverMod.coversRefusal(before, Date.now(), rest.covers!, holds) : null;
       if (no) throw new ThreadError(no.stale ? 'thread_changed' : 'bad_input', no.stale ? 409 : 400, no.message);
     }
     const itemsNo = door.items ? itemsRefusal(cur.threads, door.items) : null;

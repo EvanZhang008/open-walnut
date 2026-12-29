@@ -146,38 +146,6 @@ describe('a turn that asks by its reply\'s line', () => {
   }, 90_000)
 })
 
-describe('a line that asks beside what he has not read of the same question, said an hour before', () => {
-  const upTo = (id: string, more: string) => askLine(id).replace('/>', `${more}/>`)
-  /** An update he has not read, then a job's result ends in a turn whose reply is the decision. */
-  async function putsIt(question: string, more: string): Promise<string> {
-    const { rows, id } = await asked(question)
-    await questionAfter(await turnEnds(rows, `${UPDATE}\n\n${line(id, 'wip')}`))
-    await settled()
-    expect(await unread(id)).toEqual([UPDATE])
-    await questionAfter(await noticeTurnEnds(NOTICE, `${DECISION}\n\n${upTo(id, more)}`))
-    await settled()
-    await decides(id)
-    return id
-  }
-
-  it('with covers="yes": the decision is all he has to read, and the update stays on the card, handled', async () => {
-    const id = await putsIt('Will the pear bed drain?', ' covers="yes"')
-    expect(await unread(id)).toEqual([`decides: ${DECISION}`])
-    expect((await said(id)).find((x) => x.text === UPDATE)?.acted).toBe('done')
-  }, 90_000)
-
-  it('without it: both stay, and the session is told once, at once, with the call that makes them one', async () => {
-    const id = await putsIt('Does the pear bed hold water?', '')
-    expect(await unread(id)).toEqual([UPDATE, `decides: ${DECISION}`].sort())
-    const told = (await cliTakes()).map((r) => r.message).join('\n')
-    expect(told).toContain(`Beside this decision on ${id} he still has a message of the same Request to read`)
-    const { covers } = JSON.parse(/thread_update (\{.*?\})/.exec(told.replaceAll('&quot;', '"'))![1]!) as { covers: string }
-    await update({ id, covers, state: 'needs', decision: 'same', reply: `${DECISION} ${UPDATE}` })
-    expect(await unread(id)).toEqual([`decides: ${DECISION} ${UPDATE}`])
-    expect(await toldNext()).not.toContain('Beside this decision')
-  }, 120_000)
-})
-
 describe('a turn that asks by thread_update', () => {
   it.each(['wip', 'done'])('and ends with a %s line on that card: the decision stays up, and the session is told once how to take it back', async (state) => {
     const { rows, id } = await asked(`Is the pear bed ready, ${state}?`)
@@ -209,8 +177,7 @@ describe('a turn that asks by thread_update', () => {
     expect(await tells(id)).not.toContain('Beside this decision')
     const receipt = await asks(id)
     const first = (await said(id)).find((x) => x.text === UPDATE)!
-    expect(receipt).toContain('he still has a message of the same Request to read')
-    expect(receipt).toContain(first.at)
+    expect(receipt).toContain(`Beside this decision he still has your reply of ${first.at}`)
     expect(await unread(id)).toEqual([UPDATE, `decides: ${DECISION}`].sort())
     await update({ id, covers: first.at })
     expect(await unread(id)).toEqual([`decides: ${DECISION}`])
@@ -219,7 +186,7 @@ describe('a turn that asks by thread_update', () => {
     await questionAfter(await turnEnds(rows, 'It is on the card.'))
   }, 90_000)
 
-  it('beside an unread reply to another question of his: the receipt says nothing', async () => {
+  it('beside an unread reply of an earlier turn alone: the receipt says nothing', async () => {
     const { rows, id } = await asked('Which spade for the pear bed?')
     await questionAfter(await turnEnds(rows, `The long one, for clay.\n\n${line(id, 'done')}`))
     await settled()

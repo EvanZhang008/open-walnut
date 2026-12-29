@@ -20,7 +20,7 @@ import { markTurnLines } from './turn-wrote.js';
 export const LISTED_AFTER: Readonly<Record<RefusalKind, boolean | 'by_reason'>> = {
   gone: false, newer: false, yielded: false, needs: false, merge: false, close: false,
   unwritten: 'by_reason',
-  asksOn: true, leftUnread: true, stands: true, seen: true, until: true, unread: true, opening: true, unnamed: true, under: true, cut: true, turnunread: true, said: true, notapplied: true,
+  asksOn: true, stands: true, seen: true, until: true, unread: true, opening: true, unnamed: true, under: true, cut: true, turnunread: true, said: true, notapplied: true,
 };
 
 /**
