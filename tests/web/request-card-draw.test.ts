@@ -130,6 +130,19 @@ const press = async (el: Element) => { await act(async () => { el.dispatchEvent(
 const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 describe('a thread of Requests', () => {
+  // 2026-12-29: put aside whole till tomorrow, its Requests and its decision each went on saying "Needs you" in red.
+  it.each(['mixed', 'decision'])('a card he put aside whole asks him nothing till its time, and hides nothing: %s', async (name) => {
+    const whole = () => ({ red: host.querySelectorAll('[data-testid="org-thread-boxes"] :is([data-needs], [data-status="read"], [data-status="decide"])').length, asks: words(host.querySelector('[data-testid="org-thread-boxes"]')!).split('Needs you').length - 1, keys: host.querySelectorAll('[data-testid="org-thread-entry-ack"], [data-testid="org-response-ack"], [data-testid="org-answer-option"]').length, boxes: host.querySelectorAll('[data-testid="org-thread-entry"]').length })
+    await draw(ROWS[name]!)
+    const before = whole()
+    expect(before.red, 'it asks').toBeGreaterThan(0)
+    await draw({ ...ROWS[name]!, snoozed: { until: at(-600), at: at(1), by: 'human' } })
+    expect(whole(), words(host)).toEqual({ ...before, red: 0, asks: 0 })
+    expect(words(host)).toContain('Snoozed')
+    // Its time is over: it asks again.
+    await draw({ ...ROWS[name]!, snoozed: { until: at(1), at: at(2), by: 'human' } })
+    expect(whole()).toEqual(before)
+  })
   it('what he is done with is one line in its place, the rest whole, in the order he asked', async () => {
     await draw(ROWS.mixed!)
     if (OUT) pages.push(`<h2>mixed</h2>${host.innerHTML}`)

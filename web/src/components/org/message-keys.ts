@@ -21,3 +21,6 @@ export const CardReplyKey = createContext<ReactNode>(null);
 export const CardHeadStatus = createContext<string | undefined>(undefined);
 /** What he picked on the lighter chat card's question ("Chose ..."), which its last row says where its status stood; undefined: nothing yet, or not that card. */
 export const CardChoiceSaid = createContext<string | undefined>(undefined);
+
+/** The card is put aside whole till a time (thread-view.ts snoozedNow), which it says itself: till then nothing in it asks him, as a decision put aside alone does not. Its keys stay. */
+export const CardAside = createContext(false);

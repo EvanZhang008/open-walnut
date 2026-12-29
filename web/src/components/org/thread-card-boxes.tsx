@@ -51,7 +51,7 @@
  */
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
-import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
+import { cardView, hisOpener, snoozedNow, type CardView } from '@open-walnut/thread-view';
 import { choicesAsked } from '../../../../src/core/org/thread-ask-choices';
 import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -96,7 +96,7 @@ import { pickPlaceOn } from './pick-change';
 import { eachOf } from './request-each';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
-import { CardChoiceSaid, CardHeadStatus, MESSAGE_KEYS } from './message-keys';
+import { CardAside, CardChoiceSaid, CardHeadStatus, MESSAGE_KEYS } from './message-keys';
 import { drawnRun, endsDrawing, firstDrawn, foldsOf, HANDLED, heldNow, pictureOver, useDrawnOpen, type FirstDrawn, type Held } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
@@ -530,6 +530,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
   const headSays = useContext(CardHeadStatus), choiceSaid = useContext(CardChoiceSaid);
+  // Put aside whole, from his press on, till its time (the lighter card says it by its own words).
+  const aside = !lighter && (snoozedNow(t, now) || !!stay?.snoozed);
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? pressTook(stay) : null), [stay]);
@@ -541,7 +543,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const past = b.kind === 'decision' ? placed?.find((x) => x.b === b)?.decided : undefined;
     const did = !!past && asksOf(past).every((id) => (conv?.of?.status5.messages?.[id] ?? 'acknowledged') === 'acknowledged');
     const greys = did ? (k: { id: string; at: string }) => k.id === DECISION_BOX || !!stayGreys?.(k) : stayGreys;
-    const s = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
+    const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}) }));
+    const s = aside && own && needsHimBy(own.status) ? { status: 'wait' as const } : own;
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} brief={lighter} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD } : {})} />;
     return said ? <ConversationWord {...said} now={now} /> : null;
@@ -742,7 +745,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       handled={handled.length > 0 && <HandledKey n={handled.length} only={handled.every((run) => !!headOfBox(heads, run[0]!.b)?.n)} says={requestsSay(through.flatMap((x) => didIn(t, x.b)))} open={showsHandled} onTurn={() => { turns.turns.set(HANDLED, !turned); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} within={known(handled)} />} />
     {showsHandled && handled.length > 0 && <ol className="org-thread-boxes light-handled" data-testid="org-thread-handled-list">{handled.map((run) => (isRequest(run) ? request(run) : row(run[0]!.b, run[0]!.earlier)))}</ol>}
   </> : null;
-  return (<LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>
+  return (<CardAside.Provider value={aside}><LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>
     {descriptionRow}
     <div ref={groundRef} className={['org-thread-boxes-ground', (decision || drawn.some((b) => b.kind === 'decision')) && 'has-decision', placed?.some((x) => x.decided) && 'is-answered', heads && 'is-requests', stacked && 'is-stacked'].filter(Boolean).join(' ')} data-testid="org-thread-boxes" {...(formal ? { 'data-formal': '' } : {})}>
       {all && <div className="org-request-all-row">{all}</div>}
@@ -781,5 +784,5 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       {!atTop && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{rows(hidden.map((b) => ({ b, earlier: true })))}</ol>}
       {footRow}
     </div>
-  </LongAnswersOf.Provider></ReadTogether.Provider></ChangePickContext.Provider></HeldProvider></LinesProvider>);
+  </LongAnswersOf.Provider></ReadTogether.Provider></ChangePickContext.Provider></HeldProvider></LinesProvider></CardAside.Provider>);
 }

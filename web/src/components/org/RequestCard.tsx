@@ -21,7 +21,7 @@ import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { LiveRoom, LiveWhen, REPLY_ROOM } from './card-live-words';
 import { ENTRY_ROWS } from './leave-motion-names';
-import { MESSAGE_KEYS } from './message-keys';
+import { CardAside, MESSAGE_KEYS } from './message-keys';
 import { EachResponse } from './EachResponse';
 import { EarlierVersions } from './EarlierVersions';
 import { earlierAsksOf } from '../../../../src/core/org/ask-earlier';
@@ -271,7 +271,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The decision he answered a moment ago is drawn as he left it, and asks nothing of him now, before his answer is filed and after (`waits` ends there).
   // A Request with none in it hears no press by this.
   const asks = !!inside?.some((d) => d.key === DECISION_BOX), chose = useAckStaysOf((m) => asks && (boxGreyed(m, t.id, DECISION_BOX) || cardGreyed(m, t.id)));
-  const needs = left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(chose && d.key === DECISION_BOX)) || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done);
+  const needs = !useContext(CardAside) && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(chose && d.key === DECISION_BOX)) || all.some((x) => x.each.status === 'decide') || (!!key && !served && !done));
   // All he can read is read and a question of his has no answer: that says so beside its time, so nothing is said here, never "Acknowledged". One he put aside
   // says until when. Only a sentence drawn in none of its own places here (it stands in the decision's field, which has no time) is said to wait here.
   const says = open && !needs && !all.some((x) => x.each.status === 'wait') ? (owed.every(drawnHere) ? null : NO_REPLY) : chose && !needs ? null : status;

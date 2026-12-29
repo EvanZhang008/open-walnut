@@ -9,7 +9,8 @@ import type { OrgThread } from '@/api/org-threads';
 import { boxGreyed, cardGreyed, readBefore } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { EACH_ROWS } from './leave-motion-names';
-import { MESSAGE_KEYS } from './message-keys';
+import { CardAside, MESSAGE_KEYS } from './message-keys';
+import { needsHimBy } from './conversation-status';
 import { eachWord, type Each } from './request-each';
 import { BoxAloneContext, useBoxStay } from './stay-label';
 import { CardBoxMenu } from './thread-card-box-menu';
@@ -45,7 +46,8 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
   const mine = useAckStaysOf((m) => !!own && (boxGreyed(m, t.id, own.id, own.at) || readBefore(m, t.id, own.id) || (alone && cardGreyed(m, t.id) && !!m.stays.get(t.id)?.boxes.has(own.id))));
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
   const done = stay.on || read;
-  const status = done && each.status === 'read' ? 'acknowledged' : each.status;
+  const now = done && each.status === 'read' ? 'acknowledged' : each.status, aside = useContext(CardAside);
+  const status = aside && now && needsHimBy(now) ? 'wait' : now;
   return { own, names: pressed.current, stay, done, status, needs: status === 'read' || status === 'decide' };
 }
 
