@@ -43,6 +43,10 @@ describe('the Request a decision stands in', () => {
     expect(homeOf(null, own, decision())).toBeUndefined()
     expect(runOfBox(heads, decision())).toBe('decision decision')
   })
+  it('none asked by no message of his, his words with no title before it: with them, whatever he asks after it', () => {
+    const [first, later] = t.messages.map((m) => ({ ...m, replies: [] })), before = { ...t, messages: [{ ...first!, asks: undefined }] } as OrgThread, after = { ...before, messages: [...before.messages, { ...later!, at: at(30) }] } as OrgThread
+    for (const own of [before, after]) expect(homeOf(requestHeads(own), own, decision())).toBe('m1')
+  })
   it('his words, held by its box or drawn nowhere, stand over it once; its place on the card is theirs', () => {
     const words = { key: 'm1', ackId: 'm1', kind: 'waiting', messages: [t.messages[0]!], at: at(1), ack: null } as Box, d = decision(), held = decision({ messages: [t.messages[0]!] })
     const home = (b: Box) => homeOf(heads, t, b), line = (bs: Box[]) => withSaid(bs.map((b) => ({ b, earlier: false })), heads, () => t, t)

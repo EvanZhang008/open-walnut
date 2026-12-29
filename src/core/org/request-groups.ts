@@ -145,13 +145,12 @@ export function drawnRequests(t: RequestThread, filed: RequestThread = t, titled
 }
 
 /**
- * Where a decision asked at `at` stands that no message of the thread says it was asked under (one its task asks, shown here): the newest
- * Request before it, else the first there is; one with no title only where none has. `n`: the number of the Request a message is in, none: in none. Pure.
+ * Where a decision asked at `at` stands that no message of the thread says it was asked under (one its task asks, shown here): the newest Request
+ * before it, one with a title before one with none, else the first there is. `n`: the number of the Request a message is in, none: in none. Pure.
  */
 export function newestRequestAt(t: { messages: ReadonlyArray<{ id: string; at: string }> }, at: string, n: (id: string) => number | undefined): string | undefined {
-  const all = [...(n(FIRST_POST) === undefined ? [] : [{ id: FIRST_POST, at: '' }]), ...t.messages.filter((m) => n(m.id) !== undefined)], named = all.filter((m) => n(m.id)! > 0);
-  const of = named.length ? named : all;
-  return (of.filter((m) => m.at <= at).at(-1) ?? of[0])?.id;
+  const all = [...(n(FIRST_POST) === undefined ? [] : [{ id: FIRST_POST, at: '' }]), ...t.messages.filter((m) => n(m.id) !== undefined)], before = all.filter((m) => m.at <= at);
+  return (before.filter((m) => n(m.id)! > 0).at(-1) ?? before.at(-1) ?? all[0])?.id;
 }
 
 /** The card's own words, as a box he types in names them (box-ref.ts): the store keeps them under the first post or a message of his. */
@@ -162,7 +161,8 @@ const SUMMARY = 'description';
  */
 function onPost(msgs: readonly Msg[], post: readonly string[], its: readonly ThreadReply[]): (m: Msg) => boolean {
   const ids = new Set([...post, ...its.flatMap((r) => (r.id ? [r.id] : []))]), asks = new Set(its.flatMap((r) => (r.askId ? [r.askId] : [])));
-  const newest = (by: string): ThreadReply | undefined => [...its, ...msgs.flatMap((x) => x.replies ?? [])].filter((r) => r.at <= by).reduce<ThreadReply | undefined>((a, r) => (a && a.at > r.at ? a : r), undefined);
+  let all: ThreadReply[] | undefined;
+  const newest = (by: string): ThreadReply | undefined => (all ??= [...its, ...msgs.flatMap((x) => x.replies ?? [])].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))).filter((r) => r.at <= by).at(-1);
   return (m) => {
     const own = m.re === SUMMARY;
     if (m.re && !own && !ids.has(m.re)) return false;
