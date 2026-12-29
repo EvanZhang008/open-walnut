@@ -258,6 +258,8 @@ RoutinesUITests/testStoppedAndPausedRowsOpened	98.3	1
 RoutinesUITests/testTappedRowStaysPut	53.1	1
 RoutinesUITests/testTappedRowStaysPutUnderATallOpenRow	85.1	1
 RoutinesUITests/testUnsavedEditsAskBeforeTheyGo	47.6	1
+SaidBesideUITests	60.0	1
+SaidBesideUITests/testWordsThatWereNeverSaidAreNotShownBesideTheAnswerThatSaysThem	60.0	1
 SavedLoginsUITests	185.3	1
 SavedLoginsUITests/testDisconnectReconnectRemovedAndForget	185.3	1
 SavedMessagesUITests	0.3	2
