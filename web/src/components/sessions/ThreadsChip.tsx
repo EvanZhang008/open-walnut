@@ -12,7 +12,6 @@ import { useCardIds } from '@/components/org/card-ids';
 import { useWatchBar } from '@/components/org/ThreadWatchBar';
 import { useWatchedThreads } from '@/components/org/useWatchedThreads';
 import { hasWatchNews } from '../../../../src/core/org/thread-watch-news';
-import { HEADER_TOOL_CLASS } from './header-record-gate';
 
 const SAYS = 'Your requests to this task, one thread per subject, beside the chat';
 /** The chip only reads: it opens the list, and the list writes. */
@@ -26,7 +25,7 @@ export function ThreadsChip({ taskId, pressed, hidden, onPress }: { /** None: it
   const news = useWatchedThreads(taskId, bar && !pressed, { threads, update: READS }).threads.filter(hasWatchNews);
   const what = news.length === 1 ? `New on a thread you watch: ${named(news[0]!.title)}` : news.length ? `New on ${news.length} threads you watch` : '';
   return (
-    <button type="button" className={`${HEADER_TOOL_CLASS} session-threads-chip`} aria-pressed={pressed} onClick={onPress} title={what || SAYS} data-testid="session-threads-chip" data-header-id="threads" data-hidden={hidden} data-news={what ? '' : undefined}>
+    <button type="button" className="btn btn-ghost btn-sm session-header-tool session-threads-key" aria-pressed={pressed} onClick={onPress} title={what || SAYS} data-testid="session-threads-chip" data-header-id="threads" data-hidden={hidden} data-news={what ? '' : undefined}>
       Threads{shown > 0 && <span className="badge badge-count badge-accent session-action-chip-count" data-testid="session-threads-chip-count">{shown}</span>}
       {what && <span className="session-threads-news task-unread-dot" data-testid="session-threads-news" role="img" aria-label={what} />}
     </button>

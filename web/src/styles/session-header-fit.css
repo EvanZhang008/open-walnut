@@ -30,7 +30,7 @@
 .btn.session-header-tool { transition: background-color 0.12s, color 0.12s, opacity 0.15s; }
 
 /* A thread he watches has something new while its list is away (ThreadsChip.tsx): at the key's corner, so nothing moves as it comes and goes. */
-.session-threads-chip { position: relative; }
+.session-threads-key { position: relative; }
 .session-threads-news { position: absolute; top: 2px; right: 2px; }
 
 /* A key whose feature the host cannot give yet: still there and clickable, its view says why. */

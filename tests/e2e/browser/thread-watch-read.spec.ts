@@ -15,7 +15,7 @@ import { nodeSays } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000'
+const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000'
 const PARA = 'The bed by the wall dries first, so it takes the water before the others. '
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -26,6 +26,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(ASKS, 'The old alarm', Array.from({ length: 4 }, (_, i) => q(80 - i * 10, `What did night ${i + 1} say?`, PARA.repeat(9))), 41), ...watched },
     { ...thread(SHORT, 'Order the bulbs', [q(50, 'How many?', 'Forty of them.')], 42), ...watched },
     { ...thread(GONE, 'Fix the hose', [q(51, 'Is it cut?', 'In one place.')], 43), ...watched },
+    { ...thread(BEANS, 'Stake the beans', [q(53, 'How tall?', 'Two metres.')], 45), ...watched },
     { ...thread(INTO, 'Fix the pump', [q(52, 'Does it run?', 'It hums.')], 44) },
   ])
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, TIME_SERVER_ON)
@@ -70,7 +71,7 @@ test('a phone opens a long decision with its question in sight', async ({ page, 
   const all = at(page, 'thread-watch-more')
   await expect(all).toHaveAttribute('data-news', '')
   await all.click()
-  await page.getByTestId('thread-watch-menu').getByRole('menuitem', { name: 'The old alarm' }).click()
+  await page.getByTestId('thread-watch-menu').getByRole('menuitem').filter({ hasText: 'The old alarm' }).click()
   const float = page.getByTestId('thread-watch-card')
   await expect(float.getByText('Take it off').first()).toBeInViewport({ ratio: 0.9 })
   await framesDrawn(page, 20)
@@ -98,19 +99,19 @@ test('what he does on the card, and what he sees while it is open, puts the dot 
 
 test('a choice and a reply of his in the list put the dot out', async ({ page, request }) => {
   await open(page, 2300)
-  const own = card(page, SHORT), lit = async (patch: Record<string, unknown>) => { await nodeSays(request, look!.lead, SHORT, patch); await expect(key(page, SHORT)).toHaveAttribute('data-news', '') }
+  const own = card(page, BEANS), lit = async (patch: Record<string, unknown>) => { await nodeSays(request, look!.lead, BEANS, patch); await expect(key(page, BEANS)).toHaveAttribute('data-news', '') }
   await lit({ state: 'answered', reply: 'The bed is dug.' })
   await own.getByRole('button', { name: /^Acknowledge/ }).last().click()
-  await expect(key(page, SHORT)).not.toHaveAttribute('data-news', '')
+  await expect(key(page, BEANS)).not.toHaveAttribute('data-news', '')
   await lit({ state: 'needs', reply: 'Do we order ten more?', ask: 'Do we order ten more?', user_kind: 'user_own', user_kind_why: 'It is his garden.', options: [{ label: 'Ten more', recommended: true }, { label: 'Enough' }] })
   await own.getByText('Enough').first().click()
-  await expect(key(page, SHORT), 'his choice').not.toHaveAttribute('data-news', '')
+  await expect(key(page, BEANS), 'his choice').not.toHaveAttribute('data-news', '')
   await lit({ state: 'answered', reply: 'Then forty it is.' })
   await own.locator('[data-testid="org-request-response"], [data-testid="org-thread-entry"]').filter({ hasText: 'Then forty it is.' }).last().locator('xpath=ancestor-or-self::li[1]').getByRole('button', { name: 'Reply', exact: true }).last().click()
   await page.keyboard.type('Good, thank you.')
   await page.keyboard.press('Enter')
   await expect(own.getByText('Good, thank you.').first()).toBeVisible()
-  await expect(key(page, SHORT), 'his reply').not.toHaveAttribute('data-news', '')
+  await expect(key(page, BEANS), 'his reply').not.toHaveAttribute('data-news', '')
 })
 
 test('its key pressed again brings up what came while it was open, and another key says nothing of it', async ({ page, request }) => {

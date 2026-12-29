@@ -649,7 +649,7 @@
     "components/sessions/SessionMetaFacts.tsx": 1,
     "components/sessions/SessionNotes.tsx": 1,
     "components/sessions/SessionOutboundCard.tsx": 1,
-    "components/sessions/SessionPanel.tsx": 8,
+    "components/sessions/SessionPanel.tsx": 7,
     "components/sessions/SessionPathSelector.tsx": 1,
     "components/sessions/SessionPinnedToc.tsx": 5,
     "components/sessions/SessionProvenanceCard.tsx": 1,
