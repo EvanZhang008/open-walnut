@@ -304,11 +304,18 @@ describe('a stable from a release branch', { timeout: 120_000 }, () => {
     expect(good.code, good.out).toBe(0)
 
     commit('only.txt', 'never on main\n', 'fix: only here')
+    git('tag', 'v0.5.8')
+    // Nor an edit of the build in the tagged commit itself, though it touches a release file only.
+    git('checkout', '-q', '-f', '--detach', fix)
+    const pkg = JSON.parse(fs.readFileSync(path.join(work, 'package.json'), 'utf8'))
+    commit('package.json', `${JSON.stringify({ ...pkg, version: '0.5.9', scripts: { release: 'something else' } }, null, 2)}\n`, 'release: 0.5.9')
     git('tag', 'v0.5.9')
-    git('push', '-q', 'origin', 'v0.5.9')
-    const bad = await gate('v0.5.9')
-    expect(bad.code).toBe(1)
-    expect(bad.out).toContain('main does not hold 1 commit(s)')
+    git('push', '-q', 'origin', 'v0.5.8', 'v0.5.9')
+    for (const tag of ['v0.5.8', 'v0.5.9']) {
+      const bad = await gate(tag)
+      expect(bad.code, tag).toBe(1)
+      expect(bad.out, tag).toContain('main does not hold 1 commit(s)')
+    }
   })
 
   it('takes its notes from --notes when nobody wrote an Unreleased section', async () => {

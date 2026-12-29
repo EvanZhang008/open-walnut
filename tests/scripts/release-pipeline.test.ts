@@ -26,7 +26,8 @@ import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { nextVersion, rollChangelog, setManifestVersion } from '../../scripts/release.mjs'
 import { NIGHTLY_GAP_HOURS, lastNightlyCommit, newerBase, nightlyDue, nightlyVersion, servesNightly } from '../../scripts/nightly-version.mjs'
-import { MATRIX_JOB, combinedVerdict, isMatrixRow, isTransientGhFailure, matrixVerdict, pickLastGreen, releaseGateRev, verdictOf } from '../../scripts/ci-gate.mjs'
+import { MATRIX_JOB, combinedVerdict, isMatrixRow, isTransientGhFailure, matrixVerdict, pickLastGreen, verdictOf } from '../../scripts/ci-gate.mjs'
+import { isReleaseRoll } from '../../scripts/lib/release-branch.mjs'
 import { JOBS_PER_PAGE, MAX_PAGES, allJobs } from '../../scripts/lib/run-jobs.mjs'
 import { releaseNotes } from '../../scripts/release-notes.mjs'
 import { compareVersions } from '../../src/core/self-update/version-compare.js'
@@ -366,12 +367,20 @@ describe('ci-gate', () => {
   })
 
   it('a release commit (only the release files) is judged by its parent', () => {
-    expect(releaseGateRev(['package.json', 'CHANGELOG.md'])).toBe('parent')
-    // A dependency change is code: bun.lock is not a release file.
-    expect(releaseGateRev(['package.json', 'bun.lock'])).toBe('self')
-    expect(releaseGateRev(['CHANGELOG.md'])).toBe('parent')
-    expect(releaseGateRev(['package.json', 'src/cli.ts'])).toBe('self')
-    expect(releaseGateRev([])).toBe('self')
+    const roll = (files: string[], { after = {}, parents = 1 }: { after?: object; parents?: number } = {}) => isReleaseRoll((args: string[]) => {
+      if (args[0] === 'rev-list') return ['c', 'p1', 'p2'].slice(0, parents + 1).join(' ')
+      if (args[0] === 'diff-tree') return files.join('\n')
+      return JSON.stringify(args[1] === 'c:package.json' ? { version: '0.6.1', scripts: { build: 'x' }, ...after } : { version: '0.6.0', scripts: { build: 'x' } })
+    }, 'c')
+    expect(roll(['package.json', 'CHANGELOG.md'])).toBe(true)
+    expect(roll(['CHANGELOG.md'])).toBe(true)
+    // bun.lock holds no version of its own, so a release never touches it.
+    expect(roll(['package.json', 'bun.lock'])).toBe(false)
+    expect(roll(['package.json', 'src/cli.ts'])).toBe(false)
+    expect(roll([])).toBe(false)
+    // Nothing of package.json but the version, and never a merge.
+    expect(roll(['package.json'], { after: { scripts: { build: 'y' } } })).toBe(false)
+    expect(roll(['package.json'], { parents: 2 })).toBe(false)
   })
 
   it('the nightly takes the newest green commit, skipping red, running, cancelled and CI-less ones', () => {

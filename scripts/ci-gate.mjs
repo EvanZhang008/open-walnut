@@ -15,8 +15,8 @@
  * GH_REPO) and on a machine where `gh` is signed in.
  *
  *   bun scripts/ci-gate.mjs commit <rev>      green | pending | red | none, exit 0 only on green
- *   bun scripts/ci-gate.mjs release <rev>     the gate for a release tag: a commit that only
- *                                              touches the release files is judged by its parent,
+ *   bun scripts/ci-gate.mjs release <rev>     the gate for a release tag: a commit that only rolls
+ *                                              version and CHANGELOG is judged by its parent,
  *                                              and all it holds must be main's (a release branch
  *                                              takes main's fixes, scripts/lib/release-branch.mjs)
  *   bun scripts/ci-gate.mjs last-green [branch]  the newest commit on the branch both passed (empty if none)
@@ -26,7 +26,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
 import { MAIN_RUN_EVENTS, isMainRun } from './lib/main-runs.mjs'
-import { RELEASE_FILES, onlyOnBranch, releaseBranchVersion } from './lib/release-branch.mjs'
+import { RELEASE_FILES, isReleaseRoll, onlyOnBranch, releaseBranchVersion } from './lib/release-branch.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
@@ -37,7 +37,7 @@ export const FILES_WORKFLOW = 'binary-matrix.yml'
 export const MATRIX_JOB = 'Binary matrix'
 /** GitHub names each job of a called workflow "<the calling job's name> / <its own name>". */
 export const isMatrixRow = (job) => String(job?.name ?? '').startsWith(`${MATRIX_JOB} / `)
-/** What `bun run release` changes; a commit touching only these carries its parent's CI result. */
+/** What `bun run release` changes. */
 export { RELEASE_FILES }
 
 /**
@@ -74,12 +74,6 @@ export function matrixVerdict(ciJobs, url, ownRun) {
   if (rows.every((j) => j.conclusion === 'success')) return { verdict: 'green', url }
   if (rows.some((j) => j.status && j.status !== 'completed')) return { verdict: 'pending', url }
   return { verdict: 'red', url }
-}
-
-/** Which commit a release tag is judged by: its parent when it only rolls the release files. */
-export function releaseGateRev(changedFiles) {
-  const onlyRelease = changedFiles.length > 0 && changedFiles.every((f) => RELEASE_FILES.includes(f))
-  return onlyRelease ? 'parent' : 'self'
 }
 
 /**
@@ -199,9 +193,9 @@ function main() {
   }
   let sha = git('rev-parse', `${arg || 'HEAD'}^{commit}`)
   if (mode === 'release') {
-    const changed = git('diff', '--name-only', `${sha}^`, sha).split('\n').filter(Boolean)
-    if (releaseGateRev(changed) === 'parent') {
-      process.stderr.write(`release commit ${sha.slice(0, 8)} only changes ${changed.join(', ')}; judging its parent\n`)
+    // A release commit is judged by its parent; one that changes anything more needs a run of its own.
+    if (isReleaseRoll((args) => git(...args), sha)) {
+      process.stderr.write(`release commit ${sha.slice(0, 8)} only rolls the version and the CHANGELOG; judging its parent\n`)
       sha = git('rev-parse', `${sha}^`)
     }
   }
