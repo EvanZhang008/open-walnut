@@ -56,9 +56,9 @@
 #       those tests (walnut-cloud's trace of a red push); nothing is kept
 #     WALNUT_PUSH_GATE_SAME_TREE=1: judge the commit even when GitHub's main has the same files
 #       (a main's own failures: walnut-cloud asks for them)
-#     WALNUT_PUSH_GATE_SINCE=<commit>: the whole tier, with the browser specs touched since that
-#       commit (walnut-cloud's deep test of main since the last deep-green one; GitHub's main has
-#       the same files then, so the specs touched since it would be none)
+#     WALNUT_PUSH_GATE_SINCE=<commit>: the whole tier, with the browser specs the newest commits
+#       since that one touch or changed with before (walnut-cloud's deep test of main since the last
+#       deep-green one; scripts/gate-specs.mjs names them, WALNUT_PUSH_GATE_SPECS_OUT keeps the list)
 # A pass is kept by the files it judged (WALNUT_PUSH_GATE_VERDICTS, default
 # ~/.cache/walnut-push-gate/<tree>, 14 days), so the same files pushed as another commit pass.
 set -uo pipefail
@@ -96,8 +96,8 @@ $users"
 }
 
 if [ "${1:-}" = --specs ]; then
-  # A files gate names its browser specs (`Walnut-Gate-Test: <name>.spec.ts`).
-  if grep -q '^push gate: the files of ' <<<"$(git log -1 --format=%s "$3" 2>/dev/null)" && grep -qx 'Walnut-Gate: files' <<<"$(git log -1 --format=%B "$3")"; then
+  # A files gate names its browser specs (`Walnut-Gate-Test: <name>.spec.ts`), and so does a deep test of main.
+  if grep -q '^push gate: the files of ' <<<"$(git log -1 --format=%s "$3" 2>/dev/null)" && awk '/^Walnut-Gate: files$/ { f = 1 } /^Walnut-Gate-Specs: named$/ { f = 1 } END { exit !f }' <<<"$(git log -1 --format=%B "$3")"; then
     git log -1 --format=%B "$3" | sed -n 's#^Walnut-Gate-Test: \([A-Za-z0-9_./-]*\.spec\.ts\)$#\1#p' | while read -r s; do
       case $s in *..*) continue ;; esac
       for p in "$s" "$B/$s"; do [ -n "$(git ls-tree --name-only "$3" -- "$p")" ] && { echo "$p"; break; }; done
@@ -170,7 +170,17 @@ if [ "${1:-}" = --run ]; then
   fi
   msg="push gate: the files of $(git rev-parse --short "$t")"
   [ $gk != land ] || msg=$(printf '%s\n\nWalnut-Gate: land' "$msg")
-  [ $gk != since ] || msg=$(printf '%s\n\nWalnut-Gate: since' "$msg")
+  if [ $gk = since ]; then
+    # Chosen here, where the history is (GitHub's job has two commits): scripts/gate-specs.mjs.
+    # A failure is no verdict: a browser job with nothing to run says it passed.
+    msg=$(printf '%s\n\nWalnut-Gate: since' "$msg")
+    if git cat-file -e "$t:scripts/gate-specs.mjs" 2>/dev/null; then
+      asked=$(cd "$(git rev-parse --show-toplevel)" && bun scripts/gate-specs.mjs "$sb" "$t") \
+        || { echo "push-gate --run: could not choose the browser specs (scripts/gate-specs.mjs, above); nothing ran" >&2; exit 1; }
+      [ -z "${WALNUT_PUSH_GATE_SPECS_OUT:-}" ] || printf '%s\n' "$asked" > "$WALNUT_PUSH_GATE_SPECS_OUT"
+      msg=$(printf '%s\nWalnut-Gate-Specs: named\n%s' "$msg" "$(cut -f1 <<<"$asked" | sed -n 's/^\(.*\.spec\.ts\)$/Walnut-Gate-Test: \1/p')")
+    fi
+  fi
   [ $gk != files ] || msg=$(printf '%s\n\nWalnut-Gate: files\n%s' "$msg" "$(printf '%s\n' "$named" | sed 's/^/Walnut-Gate-Test: /')")
   t=$(git commit-tree "$t^{tree}" -p "$parent" -m "$msg") \
     || { echo "push-gate --run: could not write the gate commit" >&2; exit 1; }

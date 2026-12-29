@@ -131,7 +131,7 @@ export function deal(specs, legs, workers = WORKERS) {
   return out
 }
 
-function weighed(root) {
+export function weighed(root = ROOT) {
   const times = readTimes(root)
   return specFiles(root).map((s) => ({ ...s, seconds: weigh(s, times) }))
 }

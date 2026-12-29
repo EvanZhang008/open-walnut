@@ -689,6 +689,31 @@ esac
     expect(bad.stderr).toMatch(/WALNUT_PUSH_GATE_SINCE/)
   })
 
+  it('a deep test names the browser specs its gate commit runs, chosen where the history is', () => {
+    const tiers = ['quick 1/1', 'frontend', 'browser specs']
+    const g = ghRepo({ statuses: [st('walnut/gate-plan', 'success', '3 tiers, full'), ...tiers.map((t) => st(`walnut/push-gate (${t})`, 'success', 'passed'))] })
+    const green = git(g.r, 'rev-parse', 'HEAD')
+    const spec = 'tests/e2e/browser/bed.spec.ts'
+    const tip = commit(g.r, { [spec]: '1\n', 'scripts/gate-specs.mjs': `console.log('${spec}\\t' + process.argv[3])\n`, '.github/workflows/push-gate.yml': '# runs scripts/push-gate-plan.mjs\n' }, 'a spec')
+    git(g.r, 'push', '-q', URL, 'main:main')
+    const list = path.join(path.dirname(g.r), 'specs')
+    const out = spawnSync('bash', [GATE, '--run', URL, tip], { cwd: g.r, encoding: 'utf8', env: cleanEnv({ ...g.env, WALNUT_PUSH_GATE_VERDICTS: path.join(path.dirname(g.r), 'v'), WALNUT_PUSH_GATE_SAME_TREE: '1', WALNUT_PUSH_GATE_SINCE: green, WALNUT_PUSH_GATE_SPECS_OUT: list }) })
+    expect(out.status, out.stdout + out.stderr).toBe(0)
+    const gated = fs.readFileSync(g.seen, 'utf8').match(/commits\/([0-9a-f]{40})\/statuses/)![1]
+    expect(git(g.r, 'log', '-1', '--format=%B', gated)).toContain(`Walnut-Gate: since\nWalnut-Gate-Specs: named\nWalnut-Gate-Test: ${spec}`)
+    expect(fs.readFileSync(list, 'utf8')).toBe(`${spec}\t${tip}\n`)
+    // GitHub's job reads the names from the commit, whatever the files say.
+    const read = spawnSync('bash', [GATE, '--specs', `${gated}^`, gated!], { cwd: g.r, encoding: 'utf8', env: cleanEnv(g.env) })
+    expect(read.stdout.trim()).toBe(spec)
+    // A chooser that fails is no verdict, never a pass with no spec run.
+    const broken = commit(g.r, { 'scripts/gate-specs.mjs': 'process.exit(1)\n' }, 'a broken chooser')
+    git(g.r, 'push', '-q', URL, 'main:main')
+    const bad = spawnSync('bash', [GATE, '--run', URL, broken], { cwd: g.r, encoding: 'utf8', env: cleanEnv({ ...g.env, WALNUT_PUSH_GATE_VERDICTS: path.join(path.dirname(g.r), 'v'), WALNUT_PUSH_GATE_SAME_TREE: '1', WALNUT_PUSH_GATE_SINCE: green }) })
+    expect(bad.status).toBe(1)
+    expect(bad.stderr).toMatch(/could not choose the browser specs/)
+    expect(bad.stdout + bad.stderr).not.toMatch(/the test gate failed/)
+  })
+
   it('runs a land\'s gate with --run in land mode: the land alone on top of its main, kept apart from a full pass', () => {
     const tiers = ['land 1/1', 'frontend', 'browser specs']
     const g = ghRepo({ statuses: [st('walnut/gate-plan', 'success', '3 tiers, land: 12 test files'), ...tiers.map((t) => st(`walnut/push-gate (${t})`, 'success', 'passed'))] })
