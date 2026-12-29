@@ -117,11 +117,11 @@ describe.each([['files', false, true], ['the database', true, true], ['the datab
     await quiet()
   })
 
-  it('what the report said before under that question stays behind Earlier, once', async () => {
+  it('the question he answers says what its first report said under it, and no later one', async () => {
     const OLDER = 'Larch is sold out till spring.'
     await report(ASK, OLDER); await report(ASK, FIRST); const [seen] = await asking(); await report(NEXT, ROTTEN)
     await onPage(seen, 'Oak', { pick: 'Oak', quotes: true })
-    expect(said(await here(seen.id)).filter((r: Any) => [OLDER, FIRST].includes(r[1])).sort()).toEqual([['ask', FIRST, 'choice'], ['update', OLDER, 'legacy']])
+    expect(said(await here(seen.id)).filter((r: Any) => [OLDER, FIRST].includes(r[1])).sort()).toEqual([['ask', OLDER, 'choice']])
   })
 
   it.each(Object.keys(WAYS))('%s: a send that names no question is tied to none it quotes wrongly', async (way) => {

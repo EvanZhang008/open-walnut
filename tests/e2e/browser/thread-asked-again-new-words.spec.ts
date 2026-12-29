@@ -1,9 +1,9 @@
 /**
  * A task reports a question; a card asks it. A minute later, while he looks at the card, the task reports the same question
- * with another explanation (2026-12-27: the decision went on saying the old words under the new time, the old words stood once
- * more in a box over it, and the decision was pushed down 172 px). Now the new words stand where the old ones stood, whole,
- * once; nothing moves, nothing is new, and what he had half typed stays. The page drawn anew shows the same. For a card the
- * report made, and for one the agent had put up before, in every view. Real server, real reports, invented garden words.
+ * with another explanation (2026-12-29: each such report left an update beside the decision, fourteen in half an hour). The card has
+ * words for the question, so it stays as it is: the same words, nothing beside them, nothing moves, and what he had half typed stays.
+ * The page drawn anew shows the same. For a card the report made, and for one the agent had put up before, in every view. Real server,
+ * real reports, invented garden words.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -52,6 +52,8 @@ let release: RestoreServerFlags | undefined
 const report = (request: APIRequestContext, n: Omit<Node, 'card'>, more: string) =>
   request.put(`/api/v1/tasks/${n.task}/report`, { data: { state: 'needs', ask: n.ask, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND }, headers: { 'x-walnut-caller-sid': n.sid } })
     .then(async (res) => { expect(res.ok(), await res.text()).toBe(true) })
+/** The task as the server has it: its report's words are told from it, however the card shows them. */
+const taskNow = async (request: APIRequestContext, task: string): Promise<unknown> => (await request.get(`/api/tasks/${task}`)).json()
 type Row = { reportAsk?: { explained?: string; explainedAt?: string }; id: string; title: string; state: string; closed?: unknown; heldAsk?: unknown; ask?: string; opener?: { replies?: Reply[] }; messages: Array<{ replies?: Reply[] }> }
 type Reply = { kind: string; text: string; filedAt?: string; acted?: { how?: string; pick?: { label: string } } }
 const cardsOf = async (request: APIRequestContext, task: string): Promise<Row[]> => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Row[] }).threads.filter((t) => !t.closed)
@@ -114,7 +116,7 @@ async function watch(page: Page, card: string): Promise<{ stop: () => Promise<Se
 const times = async (card: Locator, words: string): Promise<number> => (await card.innerText()).replace(/\s+/g, ' ').split(words).length - 1
 const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
 
-for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the same question with another explanation, on a card ${how === 'report' ? 'the report made' : 'the agent put up'}: ${w}`, async ({ page, request }) => {
+for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the same question with another explanation leaves the card as it is, on a card ${how === 'report' ? 'the report made' : 'the agent put up'}: ${w}`, async ({ page, request }) => {
   test.setTimeout(420_000)
   const n = nodes.get(`${s}${how}`)!
   await page.setViewportSize({ width: w, height: h })
@@ -133,10 +135,10 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
   const faults: string[] = []
   const check = (ok: boolean, what: string) => { if (!ok) faults.push(what) }
 
-  for (const [i, view] of VIEWS.entries()) await test.step(`${view}: the new words stand where the old ones stood`, async () => {
+  for (const [i, view] of VIEWS.entries()) await test.step(`${view}: the card keeps its words`, async () => {
     await go(view)
-    const card = asks(view), box = card.locator('[data-decision-box]'), was = i ? SAID[i - 1]! : FIRST, now = SAID[i]!, stays = how === 'agent' && !i
-    await expect(box).toContainText(partsOf(was)[1], { timeout: 60_000 })
+    const card = asks(view), box = card.locator('[data-decision-box]'), now = SAID[i]!
+    await expect(box).toContainText(partsOf(FIRST)[1], { timeout: 60_000 })
     const field = box.locator('textarea')
     if (!(await field.inputValue())) { await field.click(); await page.keyboard.type(HALF) }
     // He looks, he does not type: the browser itself holds a field that has the focus where it is.
@@ -149,16 +151,15 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
     await shot(page, `${w}-${how}-${view}-0-before`)
     const eye = await watch(page, n.card)
     await report(request, n, now)
-    await expect(box.getByText(partsOf(now)[1]).first(), 'the new words are drawn').toBeVisible({ timeout: 30_000 }).catch(() => check(false, `${view}: the new words never came to the decision`))
+    await expect.poll(async () => JSON.stringify(await taskNow(request, n.task)).includes(partsOf(now)[1]), { timeout: 30_000, message: 'the report is stored' }).toBe(true)
     // eslint-disable-next-line playwright/no-wait-for-timeout -- what comes late moves the card too
     await page.waitForTimeout(1_500)
     const { of, tops, over, heights } = await eye.stop()
     await shot(page, `${w}-${how}-${view}-1-after`)
     const text = (await box.innerText()).replace(/\s+/g, ' ')
-    check(text.includes(partsOf(now)[1]), `${view}: the decision says the new words; it says: ${text.slice(0, 200)}`)
-    for (const x of partsOf(now)) check((await times(card, x)) === 1, `${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
-    // The agent's own words on its card stay, with its report's after them; a report's own make room for the next one's.
-    for (const x of partsOf(was)) check((await times(card, x)) === (stays ? 1 : 0), `${view}: the words before, "${x.slice(0, 40)}", stand ${await times(card, x)} times`)
+    check(text.includes(partsOf(FIRST)[1]), `${view}: the decision says its words; it says: ${text.slice(0, 200)}`)
+    for (const x of partsOf(FIRST)) check((await times(card, x)) === 1, `${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
+    for (const x of partsOf(now)) check((await times(card, x)) === 0, `${view}: the report's words, "${x.slice(0, 40)}", stand ${await times(card, x)} times`)
     check(Math.max(...tops) - Math.min(...tops) < 0.6, `${view}: the decision's ${of} moved: tops ${[...new Set(tops)].join(', ')} (heights ${[...new Set(heights)].join(', ')})`)
     check(new Set(over).size === 1, `${view}: boxes beside the decision went ${[...new Set(over)].join(' to ')}`)
     check((await unread()) === read, `${view}: unread went ${read} to ${await unread()}`)
@@ -166,7 +167,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
     check((await box.getByTestId('org-answer-option').allInnerTexts()).join() === 'Larch,Oak', `${view}: its options`)
   })
 
-  await test.step('the page drawn anew: the same picture, and each old explanation behind Earlier, once', async () => {
+  await test.step('the page drawn anew: the same picture, and nothing behind it', async () => {
     await page.reload()
     for (const view of VIEWS) {
       await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
@@ -176,16 +177,13 @@ for (const [s, [w, h]] of SIZES.entries()) for (const how of MADE) test(`the sam
       await box.scrollIntoViewIfNeeded()
       await shot(page, `${w}-${how}-${view}-2-anew`)
       const text = (await box.innerText()).replace(/\s+/g, ' ')
-      check(text.includes(partsOf(SAID[2]!)[1]), `anew ${view}: the decision says the last words; it says: ${text.slice(0, 200)}`)
-      for (const x of partsOf(SAID[2]!)) check((await times(card, x)) === 1, `anew ${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
-      // The replaced words are behind the one line of what he is through with, and it holds each of them, in every view.
-      const fold = card.getByTestId('org-request-fold'), says = await fold.allInnerTexts(), holds = await fold.evaluateAll((all) => all.reduce((n, el) => n + Number(el.getAttribute('data-holds')), 0))
-      check(says.length === 1 && says[0]!.trim() === 'Acknowledged' && holds === (how === 'report' ? 3 : 2), `anew ${view}: the line of replaced words says "${says.join(' | ')}" and holds ${holds}`)
-      for (const old of [...(how === 'report' ? [FIRST] : []), SAID[0]!, SAID[1]!].flatMap(partsOf)) check((await times(card, old)) === 0, `anew ${view}: the old "${old.slice(0, 40)}" in sight`)
+      check(text.includes(partsOf(FIRST)[1]), `anew ${view}: the decision says its words; it says: ${text.slice(0, 200)}`)
+      for (const x of partsOf(FIRST)) check((await times(card, x)) === 1, `anew ${view}: "${x.slice(0, 40)}" stands ${await times(card, x)} times, not once`)
+      for (const x of SAID.flatMap(partsOf)) check((await times(card, x)) === 0, `anew ${view}: a report's "${x.slice(0, 40)}" in sight`)
+      check((await card.getByTestId('org-request-fold').count()) === 0, `anew ${view}: a line of older words`)
     }
-    const kept = (await cardsOf(request, n.task)).filter((t) => t.id === n.card).flatMap((t) => [t.opener, ...t.messages].flatMap((m) => m?.replies ?? []))
-    for (const old of [SAID[0]!, SAID[1]!]) check(kept.filter((r) => r.text === old && !!r.acted).length === 1, `kept once, whole and read: "${old.slice(0, 30)}"`)
-    if (how === 'report') check(kept.filter((r) => r.text === FIRST && !!r.acted).length === 1, 'kept once, whole and read: the first explanation')
+    const kept = JSON.stringify((await cardsOf(request, n.task)).filter((t) => t.id === n.card))
+    for (const x of SAID) check(!kept.includes(partsOf(x)[1]), `on the card: "${x.slice(0, 30)}"`)
   })
   expect(faults).toEqual([])
 })
@@ -319,28 +317,23 @@ for (const [s, [w, h]] of SIZES.entries()) test(`he picks on his own thread on t
 })
 
 // 2026-12-27: an older version kept the last report's words on the card's place alone, and the card went on drawing the ones before.
-for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left with the words before its last report says the last ones, and keeps the others behind Earlier: ${w}`, async ({ page, request }) => {
+for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left with the words before its last report says the last ones on read, and keeps the others behind Earlier: ${w}`, async ({ page, request }) => {
   test.setTimeout(420_000)
   const n = nodes.get(`${s}left`)!, now = SAID[2]!, { walnutHome } = await discoverBrowserFixture(PORT), file = `${walnutHome}/org/threads/${n.task}.json`
   await report(request, n, FIRST)
   await expect.poll(async () => (n.card = (await cardsOf(request, n.task)).find((t) => !!t.heldAsk)?.id ?? ''), { timeout: 60_000 }).not.toBe('')
-  await report(request, n, now)
-  await expect.poll(async () => (await cardsOf(request, n.task)).find((t) => t.id === n.card)?.reportAsk?.explained, { timeout: 60_000 }).toBe(now)
   await page.setViewportSize({ width: w, height: h })
   await isolateUiPrefs(page)
   await pinPageFlags(page, FLAGS, [])
   await seedColumns(page, [n.sid])
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${n.sid}"]`).getByTestId('threads-only-view')
-  // The same card as this version leaves it, first: what it draws of the older words is what the other one is to draw.
   const card0 = pane.locator(`[data-testid="org-thread"][data-thread-id="${n.card}"]:not([data-copy])`).first()
-  await expect(card0.locator('[data-decision-box]')).toContainText(partsOf(now)[1], { timeout: 60_000 })
-  const today = await card0.getByTestId('org-request-read').allInnerTexts()
-  await shot(page, `${w}-left-today`)
+  await expect(card0.locator('[data-decision-box]')).toContainText(partsOf(FIRST)[1], { timeout: 60_000 })
   // As that version left it: the first post and the message that asks say the first report's words.
   // The file follows the database some time later, so the place is the one the server has.
   const all = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Row[] }, card = all.threads.find((t) => t.id === n.card)! as Row & { opener: { text: string; replies: Reply[] } }
-  card.reportAsk = (await cardsOf(request, n.task)).find((t) => t.id === n.card)!.reportAsk
+  card.reportAsk = { ...(await cardsOf(request, n.task)).find((t) => t.id === n.card)!.reportAsk!, explained: now, explainedAt: new Date().toISOString() }
   card.opener = { ...card.opener, text: FIRST, replies: card.opener.replies.filter((r) => r.kind === 'ask').map((r) => ({ ...r, text: FIRST })) }
   fs.writeFileSync(file, JSON.stringify(all))
   await loadHome(page)
@@ -354,8 +347,7 @@ for (const [s, [w, h]] of SIZES.entries()) test(`a card an older version left wi
     for (const x of partsOf(FIRST)) expect(await times(its, x), `${view}: the older words are not in sight`).toBe(0)
     await expect(box.getByTestId('org-answer-option')).toHaveText(['Larch', 'Oak'])
     if (view !== 'list') continue
-    expect(await its.getByTestId('org-request-read').allInnerTexts(), 'the older words stand as on a card of today').toEqual(today)
-    expect(today).toHaveLength(1)
+    await expect(its.getByTestId('org-request-read')).toHaveCount(1)
     await its.getByTestId('org-request-read').first().click()
     await expect(its.getByText(partsOf(FIRST)[1]), 'they are read there, whole').toBeVisible()
     await shot(page, `${w}-left-${view}-earlier`)

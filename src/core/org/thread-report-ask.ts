@@ -254,13 +254,13 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);
   const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t) || endedUnanswered(t)));
   const holds = held && ask && held.id === target ? { held, ask } : null;
-  const anew = !!holds && answeredPlace(holds.held, holds.ask), said = !!holds && !anew && saysElse(holds.held, holds.ask);
+  const anew = !!holds && answeredPlace(holds.held, holds.ask), choosing = ask && { ...ask, choices: askPlaceOf(ask, at).options }, said = !!holds && !anew && saysElse(holds.held, choosing!);
   if (!stale && !anew && !said && (!target || held?.id === target)) return file;
   if (!ask) return { ...file, threads: file.threads.map(withoutPlace) };
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return said ? sayOnPlace(t, ask, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: placeAfter(t.reportAsk, askPlaceOf(ask, at)) };
+      if (t.id === target) return said ? sayOnPlace(t, choosing!, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: placeAfter(t.reportAsk, askPlaceOf(ask, at)) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
       if (!target && t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) return t;
       return withoutPlace(t);
@@ -363,9 +363,9 @@ function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
 function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): ThreadsFile | null {
   const own = file.threads.find((t) => t.askThread?.id === ask.id && !t.movedTo);
   if (!own) return null;
-  const place = { reportAsk: askPlaceOf(ask, at) };
+  const place = { reportAsk: askPlaceOf(ask, at) }, choosing = { ...ask, choices: place.reportAsk.options };
   // What it says under it now, in place of what the card has from before.
-  const { closed: _closed, ...rest } = saysElse(own, ask) ? sayOnPlace({ ...own, ...place }, ask, at, at) : own;
+  const { closed: _closed, ...rest } = saysElse(own, choosing) ? sayOnPlace({ ...own, ...place }, choosing, at, at) : own;
   // Opened again, it is Walnut's quiet thread again from now (ask-threads.ts askThreadAsOpened).
   const back: OrgThread = own.closed && !closedOnHisWord(own) ? { ...rest, state: 'pending' as const, updatedAt: at, askThread: { ...own.askThread!, at }, ...place } : { ...rest, ...(own.closed ? { closed: own.closed } : {}), ...place };
   return { ...file, threads: file.threads.map((t) => (t === own ? back : t)) };

@@ -6,8 +6,9 @@
  * takes the place of this one by what is stored, never by comparing it with the report before (2026-12-26: "9:00",
  * "10:00" and "11:00" all stayed, and "shut, open, shut" ended on "open").
  *
- * No report makes news of its own: the question waits on him already. The words change in place, on the card and in the
- * message that asks, under the time each had; `at` is the report's time, which the card shows (choice-reads.ts saidUnderAt).
+ * No report makes news of its own: the question waits on him already. A report's words come where the question has none, once (worded,
+ * 2026-12-29): whoever wrote the card changes its words. What is said of taking another's place below holds for a question he may
+ * answer with other choices now, and for the cards of 2026-12-26 to 29, when each report took the place of the one before.
  *  - The words it replaces are kept behind Earlier, alone, once, read (keptBehind).
  *  - A question the agent puts in new words says the newer thing: the report's part leaves, behind Earlier too (settleReport,
  *    run by the one write layer, thread-requests-write.ts, so no door is missed). A write that asks nothing takes nothing from a
@@ -23,15 +24,16 @@
  *    they kept the words of the first report, and the decision was drawn from them).
  * Pure; no store import.
  */
-import { decisionSettled, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
+import { carriesWords, decisionSettled, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { Edit, type HeadRef } from './thread-requests-edit.js';
 import { fileCarried, repliedTo, wordsThenAsk } from './thread-requests-replies.js';
 import { replyHead } from './thread-latest-write.js';
 import { THREAD_REPLY_MAX } from './thread-answer-max.js';
 import { descriptionOf, joinedNote, ownWordsOf, redescribed, replyKeyOf, reportSaidOn, splitEarlier } from './thread-reply-view.js';
-import { norm, says, standsIn } from './thread-text-stands.js';
+import { norm, says, standsIn, withoutAsk } from './thread-text-stands.js';
 import { personsReply } from './thread-answer-facts.js';
 import { openedForAsk } from './held-marks.js';
+import { plainLabels } from '../../lib/card-question.js';
 import { withoutOpeningTags } from '../../lib/card-open-inline.js';
 import type { ReportSaid } from './thread-reply-fields.js';
 import type { OrgThread } from './threads-model.js';
@@ -57,6 +59,23 @@ function saying(r: ThreadReply, text: string): ThreadReply {
   if (r.text === text) return r;
   const { tldr: _was, ...rest } = r;
   return { ...rest, text };
+}
+
+/**
+ * Words were said for the decision `askId` on this card: with the question as it was put, or under it by a report. Then no report writes
+ * there, in the message, behind it or as a message of its own: whoever writes the card changes them. A report still asking the same
+ * decision says it again in other words each time (2026-12-29: fourteen updates of one matter in half an hour on one card). Which
+ * question is told by its id alone. One put with no words of its own is stored with the card's words of before, which were not said for
+ * it: the message he had not read yet asks it now, older than the question, or an earlier message says them to the letter. `over`: of a
+ * question he answered too. Pure.
+ */
+export function worded(t: OrgThread, askId: string | undefined, over = false): boolean {
+  const own = (words: string | undefined, ask: string | undefined): boolean => !!withoutAsk(words ?? '', ask).trim(), place = t.reportAsk;
+  if (askId && place?.id === askId && !over && own(place.explained, place.ask)) return true;
+  const e = new Edit(t), all = e.keys().flatMap((k) => e.head(k)!.replies()), asked = isAsk(askId);
+  const older = (r: ThreadReply): boolean => carriesWords(r) && r.askId === t.askId && !reportSaidOn(t) && (t.replyAt ?? '') < (t.needsAt ?? '');
+  const before = (r: ThreadReply): boolean => older(r) || all.some((x) => x !== r && (x.kind !== 'ask' || x.askId !== r.askId) && x.at < r.at && norm(x.text) === norm(r.text));
+  return all.some((r) => (!!askId && (r.explains === askId || (over && r.stoodUnder === askId))) || ((asked(r) || (over && !!askId && r.kind === 'ask' && r.askId === askId)) && own(r.text, r.ask ?? t.ask) && !before(r)));
 }
 
 /** Words of a report that others took the place of: behind Earlier, alone and once, read, for no question of his. */
@@ -124,8 +143,14 @@ export const placeWords = (place: { ask?: string; explained?: string }): string 
  * opened for it the first post says them while it asks; once he answered that, the place alone can.
  */
 const placedBefore = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id && t.reportAsk.explained === undefined && (openedForAsk(t) !== id || !headWith(new Edit(t), isAsk(id)));
-/** The report says something else under the question `ask` than the card has: never nothing, and never words the card has cut short. Also when the card's place has none kept: they are filled in, so the next ones are told from them. */
-export function saysElse(stored: OrgThread, ask: { id: string; explained?: string }): boolean {
+/** The report asks him to choose from something else than its question on the card did, or to choose at all: words for the choices of before would mislead him. Told by the stored labels, in any order. A caller that does not know them (no `choices`) says nothing of them. */
+const otherChoices = (t: OrgThread, ask: { id: string; choices?: readonly string[] }): boolean => {
+  const list = (x: readonly string[] = []): string => JSON.stringify(plainLabels(x).sort());
+  return 'choices' in ask && t.reportAsk?.id === ask.id && list(t.reportAsk.options) !== list(ask.choices);
+};
+/** The report says something else under the question `ask` than the card has, whose words for it are none yet, or for other choices: never nothing, and never words the card has cut short. Also when the card's place has none kept: they are filled in, so the next ones are told from them. */
+export function saysElse(stored: OrgThread, ask: { id: string; explained?: string; choices?: readonly string[] }): boolean {
+  if (worded(stored, ask.id) && !otherChoices(stored, ask)) return false;
   if (ask.explained !== undefined && placedBefore(stored, ask.id)) return true;
   const t = saidNewest(stored);
   const was = ask.explained ? saidOnPlace(t, ask.id) : undefined;
@@ -135,11 +160,11 @@ export function saysElse(stored: OrgThread, ask: { id: string; explained?: strin
  * `t`, which holds its report's question `ask`, with what the report of `said` says under it, in the place of what it said
  * before: in the message that asks and in the first post that is that question. The words before are behind Earlier, whole.
  */
-export function sayOnPlace(stored: OrgThread, ask: { id: string; ask: string; explained?: string }, said: string, at: string): OrgThread {
+export function sayOnPlace(stored: OrgThread, ask: { id: string; ask: string; explained?: string; choices?: readonly string[] }, said: string, at: string): OrgThread {
   // From what he was shown, so the words an older version kept on the place alone go behind Earlier too.
   const t = saidNewest(stored);
   const was = saidOnPlace(t, ask.id), text = ask.explained!;
-  const e = new Edit({ ...t, reportAsk: { ...t.reportAsk!, explained: text, ...(said > t.reportAsk!.at ? { explainedAt: said } : {}) } });
+  const e = new Edit({ ...t, reportAsk: { ...t.reportAsk!, ...('choices' in ask ? { options: ask.choices && [...ask.choices] } : {}), explained: text, ...(said > t.reportAsk!.at ? { explainedAt: said } : {}) } });
   const its = openedForAsk(t) === ask.id, asks = isAsk(ask.id), head = headWith(e, asks);
   if (its) e.replaceOpener({ ...e.t.opener!, text });
   // On his own thread too, where a pick he took back left the message that asks.
@@ -176,11 +201,11 @@ export function keepWithAnswered(t: OrgThread, askId: string | undefined, text: 
  * The last word of a write that takes the question's place off a card, or makes it anew (`before`: the card before it): what it said
  * under it goes behind Earlier where no message says it, with the question he answered. A pick of his filed the two together already
  * (thread-requests-write.ts fileHeldAsk); words of his that name no question, and a report that stops asking, did not. Not for a place
- * that only went to another card, or whose question a card asks itself now (`elsewhere`): the words went with it.
+ * that only went to another card (`elsewhere`): the words went with it. One this card asks itself now says the agent's words in their place.
  */
 export function settlePlace(e: Edit, before: OrgThread | undefined, elsewhere: (id: string) => boolean, at: string): void {
   const was = before?.reportAsk, now = e.t.reportAsk, text = was?.explained?.trim();
-  if (!was || !text || norm(text) === norm(was.ask ?? '') || (now?.id === was.id && now.at === was.at) || elsewhere(was.id)) return;
+  if (!was || !text || norm(text) === norm(was.ask ?? '') || (now?.id === was.id && now.at === was.at) || (elsewhere(was.id) && e.t.askId !== was.id)) return;
   if (saidOnCard(e, text) || (now && standsIn(text, now.explained ?? ''))) return;
   keptBehind(e, headWith(e, (r) => r.kind === 'ask' && r.askId === was.id), was.id, text, was.explainedAt ?? was.at, at);
 }

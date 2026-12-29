@@ -3,9 +3,10 @@
  * again a week later with "checked again at 09:00 ..."; the question was the card's (thread-report-ask.ts askOnNeedsThread,
  * askNowOnThread), so the whole ask went into the report's `ask_taken`, and the new words were on nothing he sees).
  *
- * The question stays one: its words, its choices, its id and since when it waits. Only what is said under it changes, in
- * place (report-said.ts): the card's own words stay, and the report's stand after them in the place of the ones the
- * report before put there. It is no news of its own, for the card is in Needs you already.
+ * Only a question the card has no words for takes them, once (report-said.ts worded): from then on, as on a card its agent
+ * explained, they are the card's, and whoever writes the card changes them. Until 2026-12-29 every report put its own there, and a
+ * task that reports each quarter of an hour left him as many updates of one matter. The question's words, choices, id and time stay.
+ * It is no news of its own, for the card is in Needs you already.
  *
  * Every time here is the report's own, never the write's, so what came in between (his answer, the agent's own newer
  * words) is told from what came before. Run once the report is stored, never before: a report refused at its door has
@@ -20,7 +21,7 @@ import { askTakenOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { decisionOn, inNeeds } from './card-decision.js';
 import { questionAt } from './choice-reads.js';
 import { reportSaidOn } from './thread-reply-view.js';
-import { heAnswered, keepBehindOwn, keepWithAnswered, saidUnder, saysElse, sayUnderOpen, sayUnderQuestion } from './report-said.js';
+import { heAnswered, keepBehindOwn, keepWithAnswered, saidUnder, saysElse, sayUnderOpen, sayUnderQuestion, worded } from './report-said.js';
 import { validReplies } from './thread-requests.js';
 import { standsIn } from './thread-text-stands.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -41,7 +42,10 @@ export function withTakenExplained(file: ThreadsFile, taken: AskTaken, at: strin
   const own = on?.as === t, askId = on ? on.as.askId : taken.ask.ask_id, asked = taken.asked_at ?? taken.at;
   const put = (next: OrgThread): ThreadsFile => (next === t ? file : { ...file, threads: file.threads.map((x) => (x === t ? next : x)) });
   // His words ended it and wait for their answer: the task's question never puts it back first (thread-return.ts).
-  if (!on || (own && !inNeeds(t)) || heAnswered(t, askId, asked)) return put(keepWithAnswered(t, askId, more, asked, at));
+  const answered = !on || (own && !inNeeds(t)) || heAnswered(t, askId, asked);
+  // The card's words for this decision are its writer's: a report that asks it again says nothing there.
+  if (worded(t, askId, answered)) return file;
+  if (answered) return put(keepWithAnswered(t, askId, more, asked, at));
   const later = (when: string | undefined): boolean => (when ?? '') > asked;
   if (own) {
     if (later(questionAt(t)) || later(t.replyAt)) return put(keepBehindOwn(t, askId, more, asked, at));
