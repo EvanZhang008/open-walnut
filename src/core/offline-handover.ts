@@ -1407,14 +1407,12 @@ async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offse
 
 /**
  * The hand-off a host's delivery or resume record carries (send-rules.ts handOffOf), to the task the
- * send or the start's message went to, with its words (`handOffText`, which the host keeps apart and
- * may have dropped). `offset`: the host's clock against this one.
+ * send or the start's message went to. `offset`: the host's clock against this one.
  *
  * Once per message: the ledger keeps `handoff:<messageId>` under the host. The record's own ledger row
  * is written only after the whole record applied, and its key moves with its rev (a host that drops
  * the words appends rev + 1), so a server that stops between this hand-off and that row, or a record
- * drained again at another rev, finds the hand-off done here and runs none a second time (a second
- * guess of an awaiting thread would list one the send never named).
+ * drained again at another rev, finds the hand-off done here and runs none a second time.
  */
 async function handOffOfDelivery(host: string, record: (OfflineRecord & { kind: 'delivery' }) | (OfflineRecord & { kind: 'resume' }), offset: number): Promise<void> {
   const to = record.kind === 'delivery' ? record.toSessionId : record.sid;
@@ -1428,7 +1426,7 @@ async function handOffOfDelivery(host: string, record: (OfflineRecord & { kind: 
   }
   const { handOffOfHostDelivery } = await import('./org/thread-handoff-run.js');
   const sentAt = record.at + offset;
-  const handOff = { ...record.handOff, ...(typeof record.handOffText === 'string' && record.handOffText ? { text: record.handOffText } : {}) };
+  const { handOff } = record;
   // The ledger row goes in once the hand-off ran, before its refusal notice (handOffOfHostDelivery `ran`).
   let done = false;
   const ran = () => { if (!done) { done = true; recordApplied(key, { outcome: 'applied', source: 'drain', detail: 'thread hand-off' }); } };

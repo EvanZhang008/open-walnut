@@ -11,7 +11,7 @@ const KEPT_OFF = ['inbox_needs_threads', 'threads_auto_merge', 'threads_request_
 const OWN_ON = [
   'threads_ack_stays', 'threads_apart_own_card', 'threads_benchmark', 'threads_box_input', 'threads_branch_keeps_parent',
   'threads_card_boxes', 'threads_card_stream', 'threads_cards_tree', 'threads_close_motion', 'threads_compact', 'threads_feed_stable',
-  'threads_fold_by_state', 'threads_followup_joins', 'threads_hand_quoted', 'threads_holding_ack', 'threads_keys_below',
+  'threads_fold_by_state', 'threads_followup_joins', 'threads_holding_ack', 'threads_keys_below',
   'threads_layers', 'threads_line_words_current', 'threads_organize', 'threads_request_response', 'threads_sweep', 'threads_time_view',
 ]
 const named = EXPERIMENTAL_FEATURES.filter((f) => f.id.includes('thread'))

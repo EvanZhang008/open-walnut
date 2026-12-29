@@ -184,10 +184,10 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
       if (same) return { answered: false, status: 200, body: { taskId, sessionId: same.sid, started: true, offline: true, duplicate: true } }
       if (!message) return needsLeaderAnswer('session_resume_needs_mac', 'This task already has its session on this host; starting it again with no message needs your Mac.')
       // A session's start hands its work on as the Mac's start route does (task-v1.ts handOffThread: the
-      // thread it names, hands_on, and his quoted words in its message unless it said thread_handed):
+      // thread it names and hands_on, or that it asks for work unless it said thread_handed):
       // journaled with the delivery, and the Mac hands the thread on when it drains it.
       const handed = b.thread_handed === true
-      const asked = actor.kind === 'session' ? handOffOf({ thread: b.thread, hands_on: b.hands_on, ...(handed ? {} : { text: message }) }, !handed) : undefined
+      const asked = actor.kind === 'session' ? handOffOf({ thread: b.thread, hands_on: b.hands_on }, !handed) : undefined
       const a = await sendTo(w, actor, s.sid, taskId, message, job, asked && actor.kind === 'session' ? { ...asked, by: actor.sid } : undefined)
       return a.answered || a.status >= 300 ? a : { answered: false, status: 200, body: { taskId, sessionId: s.sid, continued: true, started: true, offline: true } }
     }

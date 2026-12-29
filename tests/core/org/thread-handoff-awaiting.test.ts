@@ -1,15 +1,15 @@
 /**
  * Work handed on with no thread named (src/core/org/thread-handoff.ts awaitingThreads, handOffLine;
- * thread-handoff-run.ts linkAwaiting). A node that hands work to a task while a message of his waits for
- * its answer is handing that message's work on: the thread it is on lists the task, so his card
- * carries the link to who has it, whether or not the node named `thread` (2026-11-23, real use: a
- * card said his words had gone to a team and he asked where the link was; in five days 22 of 58
- * such sends named no thread).
+ * thread-handoff-run.ts sayAwaiting). A node that hands work to a task while a message of his waits for
+ * its answer may be handing that message's work on (2026-11-23, real use: a card said his words had gone
+ * to a team and he asked where the link was; in five days 22 of 58 such sends named no thread). It is told
+ * the threads and decides; until 2026-12-28 the thread listed the task by itself, and a card filled with
+ * tasks that did other work.
  * Pure: which threads wait, and the lines the op's outcome says. The routes are in
  * tests/e2e/thread-handoff-unnamed.test.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { emptyThreads, fileMessage, setAnswers, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, setAnswers, THREAD_TASKS_MAX, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { AWAITING_MAX_MS, AWAITING_NAMED_MAX, awaitingThreads } from '../../../src/core/org/thread-handoff.js'
 import { handOffLine } from '../../../src/core/org/thread-handoff-line.js'
 
@@ -74,12 +74,29 @@ describe('the threads a node is answering now', () => {
   })
 })
 
+describe('a send its host delivered, drained later', () => {
+  it('names only what waited when it was sent, never a message he wrote since', () => {
+    const a = ask(emptyThreads(NODE), 'Which apple trees need pruning this week?', 10)
+    const b = ask(a.file, 'And is the cider press booked?', 2)
+    expect(awaitingThreads(b.file.threads, NOW - 5 * 60_000).map((t) => t.id)).toEqual([a.thread.id])
+  })
+})
+
 describe('what the op\'s outcome says', () => {
-  it('a thread linked with no thread named says so, with the call that takes the task off again', () => {
-    const line = handOffLine({ moved: [], linked: [{ id: 'th-aaaa1111', title: 'Apple pruning', guessed: { was: ['task-before'] } }] })
+  it('a card that lists other tasks too is shown whole to the agent that keeps it, with the call that takes one off', () => {
+    const line = handOffLine({ moved: [], linked: [{ id: 'th-aaaa1111', title: 'Apple pruning', list: { tasks: [{ id: 'task-saw', title: 'Buy a saw', done: true }, { id: 'task-prune', title: 'Prune row one' }] } }] })
     expect(line).toContain('Thread th-aaaa1111 "Apple pruning" lists this task now')
-    expect(line).toContain('you named no thread')
-    expect(line).toContain('thread_update {"id":"th-aaaa1111","tasks":["task-before"]}')
+    expect(line).toContain('names 2 tasks to him as the ones doing this: task-saw "Buy a saw" (complete), task-prune "Prune row one".')
+    expect(line).toContain('thread_update {"id":"th-aaaa1111","drop_tasks":["<its id>"]}')
+    expect(line).not.toContain('gave way')
+  })
+
+  it('a full card says which task gave way to the new one, and one that could not be listed is not said to be', () => {
+    const line = handOffLine({ moved: [], linked: [{ id: 'th-aaaa1111', title: 'Apple pruning', list: { tasks: [{ id: 'task-prune', title: 'Prune row one' }], gone: [{ id: 'task-saw', title: 'Buy a saw' }] } }] })
+    expect(line).toContain('task-saw "Buy a saw" gave way')
+    const failed = handOffLine({ moved: [], linked: [{ id: 'th-aaaa1111', title: 'Apple pruning', list: { failed: true } }] })
+    expect(failed).toContain('could not list this task')
+    expect(failed).not.toContain('lists this task now')
   })
 
   it('a thread the node named reads as before', () => {
@@ -106,5 +123,33 @@ describe('what the op\'s outcome says', () => {
     expect(handOffLine(null)).toBe('')
     expect(handOffLine({ moved: [], linked: [] })).toBe('')
     expect(AWAITING_NAMED_MAX).toBe(3)
+  })
+})
+
+describe('a card that already names as many tasks as it holds', () => {
+  const full = () => {
+    const a = ask(emptyThreads(NODE), 'Which apple trees need pruning this week?', 3)
+    const tasks = Array.from({ length: THREAD_TASKS_MAX }, (_, i) => `task-row-${i}`)
+    return { id: a.thread.id, tasks, file: patched(a.file, a.thread.id, { tasks }) }
+  }
+
+  // 2026-12-28, real use: a card with 12 tasks of other work left out the thirteenth, the one doing the work, and nobody was told.
+  it('the task an agent just gave the work goes on, and the oldest gives way', () => {
+    const { id, tasks, file } = full()
+    expect(updateThread(file, id, { add_tasks: ['task-new'] }, `task:${NODE}`, at(0)).thread.tasks).toEqual([...tasks.slice(1), 'task-new'])
+    expect(updateThread(file, id, { add_tasks: [tasks[0]!] }, `task:${NODE}`, at(0)).thread.tasks).toEqual(tasks)
+  })
+
+  it('a task taken off leaves the others, and words that are no id take nothing off', () => {
+    const { id, tasks, file } = full()
+    expect(updateThread(file, id, { drop_tasks: [tasks[3]!, 'task-elsewhere'] }, `task:${NODE}`, at(0)).thread.tasks).toEqual(tasks.filter((x) => x !== tasks[3]))
+    expect(updateThread(file, id, { drop_tasks: [tasks[0]!], add_tasks: ['task-new'] }, `task:${NODE}`, at(0)).thread.tasks).toEqual([...tasks.slice(1), 'task-new'])
+    expect(updateThread(file, id, { add_tasks: ['Prune row one'] }, `task:${NODE}`, at(0)).thread.tasks).toEqual(tasks)
+    expect(updateThread(file, id, { drop_tasks: tasks }, `task:${NODE}`, at(0)).thread.tasks).toBeUndefined()
+  })
+
+  it('his own attach takes nothing off: the picker says the card is full', () => {
+    const { id, tasks, file } = full()
+    expect(updateThread(file, id, { add_tasks: ['task-new'] }, 'human', at(0)).thread.tasks).toEqual(tasks)
   })
 })

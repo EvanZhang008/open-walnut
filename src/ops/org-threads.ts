@@ -345,8 +345,9 @@ const UPDATE_INPUT = {
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
-  tasks: z.array(z.string().min(1)).max(12).optional().describe('Every task it went to (replaces the list)'),
-  add_tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks to add'),
+  tasks: z.array(z.string().min(1)).max(12).optional().describe('Those doing its work (replaces all)'),
+  add_tasks: z.array(z.string().min(1)).max(12).optional().describe('To add'),
+  drop_tasks: z.array(z.string()).max(12).optional().describe('To take off'),
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
   known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...) or "all": they leave the card. Refused before he reacted'),
   ack_answer: z.string().max(40).optional().describe('He read the answer to this tm-...: only it leaves his card'),

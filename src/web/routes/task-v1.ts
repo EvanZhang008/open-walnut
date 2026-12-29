@@ -646,11 +646,10 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
       })
       // One of the starter's Threads goes with the work it handed on (core/org/thread-follow.ts),
       // also when the start is still coming up: the work went there either way.
-      // A start that names no thread takes the threads whose waiting words of his its message quotes
-      // (threads_hand_quoted), else lists the task on the thread his waiting message is on (one still
+      // A start that names no thread is told the threads his waiting messages are on (one still
       // waiting for a host slot too), unless its create already handed one on (`thread_handed`).
       const { handOffThread } = await import('../../core/org/thread-handoff-run.js')
-      const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true, ...(started.requestId ? { requestId: started.requestId } : {}), text: b.thread_handed !== true ? str('message') : undefined })
+      const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true, ...(started.requestId ? { requestId: started.requestId } : {}) })
       // An agent's start is a sync call (2026-11-06, the user: "if it did not start, it must be an
       // error"): one whose session did not confirm in time answers an error, never a 202 the caller
       // reads as started. The start itself goes on: it may still come up.

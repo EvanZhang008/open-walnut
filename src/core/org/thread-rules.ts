@@ -233,6 +233,6 @@ export const PROOF_IN_PLACE_RULE = proofInPlaceRule(true);
  * prompt and the thread ops.
  */
 export const THREADS_MOVE_RULE =
-  'Hand his ask on with its thread (task_send, org_send, task_start or task_create naming thread): it stays on yours, lists that '
-  + 'task, and the task writes its result there. Walnut moves no thread by itself; thread_move moves one by choice.';
+  'Hand his ask on with its thread (task_send, org_send, task_start or task_create naming thread): it stays on yours, names that '
+  + 'task as the one doing it, and the task writes its result there. Walnut moves no thread by itself; thread_move moves one by choice.';
 

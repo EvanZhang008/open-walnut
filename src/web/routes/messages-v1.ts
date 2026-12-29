@@ -124,11 +124,10 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
       // A held note (wake=false) waits for the target's next message, not behind its host.
       const waiting = result.messageId && result.targetSessionId && result.delivery !== 'held' ? await sessionDeliveryWait(result.targetSessionId) : null
       // One of the sender's Threads goes with the work it handed on (core/org/thread-follow.ts). A send
-      // that asks for a reply and names none takes the threads whose waiting words of his it quotes
-      // (threads_hand_quoted), else still lists the task on the thread his waiting message is on.
+      // that asks for a reply and names none is told the threads his waiting messages are on.
       const { handOffThread } = await import('../../core/org/thread-handoff-run.js')
       const threadHandoff = result.targetTaskId && !result.repliedTo
-        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, asks: !!result.requestId, ...(result.requestId ? { requestId: result.requestId } : {}), text: str(b.text) })
+        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, asks: !!result.requestId, ...(result.requestId ? { requestId: result.requestId } : {}) })
         : null
       res.status(202).json({ ...result, ...(waiting ? { waiting } : {}), ...(threadHandoff ? { thread_handoff: threadHandoff } : {}) })
     } catch (err) {

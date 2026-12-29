@@ -34,7 +34,7 @@ const RAN_EVERYTHING: ExperimentalFlags = {
   every_experiment: true, threads_audit: true, threads_auto_merge: true, inbox_needs_threads: true,
   task_threads: true, threads_modes: true, threads_sqlite: true, threads_pop_up: true, top_thread: true,
   reply_thread_line: true, letters_as_threads: true, threads_one_card: true, ask_threads: true,
-  threads_explicit_open: true, threads_reply_tag: true, threads_hand_quoted: true, threads_benchmark: true,
+  threads_explicit_open: true, threads_reply_tag: true, threads_benchmark: true,
   threads_one_matter: true,
   threads_reply_is_card: true, threads_card_stream: true, threads_card_check: true, 
   threads_line_words_current: true, threads_close_settled: true,

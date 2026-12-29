@@ -142,13 +142,13 @@ import { handledBy } from './request-replied.js';
 import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed, requestSeen } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
-  type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck,
+  type ThreadWatched, type QuoteKept, type ThreadRecheck,
   type ThreadMove, type ThreadMoveKind, type ThreadSnoozed, type ThreadsFile,
 } from './thread-types.js';
 export {
   THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadApart, type ThreadApartOut, type ThreadClosed,
   type ThreadCloseHow, type ThreadSettled, type ThreadKnown, type ThreadOpener, type ThreadSource,
-  type ThreadSnoozed, type ThreadWatched, type HandQuoteMark, type QuoteKept, type ThreadRecheck,
+  type ThreadSnoozed, type ThreadWatched, type QuoteKept, type ThreadRecheck,
   type ThreadMove, type ThreadMoveKind, type ThreadAskOwner, type ThreadReportAsk,
   type ThreadAskMark, type ThreadsFile,
 } from './thread-types.js';
@@ -224,18 +224,6 @@ export function closedSinceMs(t: OrgThread): number | null {
  */
 export function replyUnread(m: Pick<ThreadMessage, 'delivery'>): boolean {
   return deliveryOpen(m) && !m.delivery?.seen;
-}
-
-/** Marks kept on one thread at most (a hand-off to the same task again replaces its mark). */
-export const HAND_QUOTE_MARKS_MAX = 8;
-
-/**
- * The marks two threads carry into the one a merge keeps (`into`'s first): the hand-offs of both, so
- * the sender's turn end judges the kept thread on every task quoted to (2026-12-04, review: a reply
- * merged his burst's two threads, the mark stayed on the closed one, and nothing moved). Pure.
- */
-function mergedHandQuoted(into: Pick<OrgThread, 'handQuoted'>, from: Pick<OrgThread, 'handQuoted'>): HandQuoteMark[] {
-  return [...(into.handQuoted ?? []), ...(from.handQuoted ?? [])].slice(-HAND_QUOTE_MARKS_MAX);
 }
 
 /**
@@ -509,15 +497,6 @@ export function withoutErrorAnswer<M extends { answer?: { text?: unknown } }>(m:
   return rest as M;
 }
 
-/** OrgThread.handQuoted as kept: well-formed marks only, at most HAND_QUOTE_MARKS_MAX. Pure. */
-function normalizeHandQuoted(raw: unknown): HandQuoteMark[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((m): m is HandQuoteMark => !!m && typeof m === 'object' && isStr(m.task) && isStr(m.at)
-    && Array.isArray(m.messages) && m.messages.every(isStr) && (m.sid === undefined || isStr(m.sid)))
-    .map((m) => ({ task: m.task, at: m.at, messages: m.messages.slice(0, 20), ...(m.sid ? { sid: m.sid } : {}) }))
-    .slice(-HAND_QUOTE_MARKS_MAX);
-}
-
 /** One thread read from disk: what every reader relies on is there, or the thread is left out. */
 function normalizeThread(t: unknown): OrgThread | null {
   if (!t || typeof t !== 'object') return null;
@@ -583,7 +562,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   delete (next as { describeWas?: unknown }).describeWas;
   delete (next as { fullTold?: unknown }).fullTold;
   delete (next as { askRead?: unknown }).askRead;
-  if (next.handQuoted !== undefined) { const q = normalizeHandQuoted(next.handQuoted); if (q.length) next.handQuoted = q; else delete next.handQuoted; }
+  // A mark of the hand-off that went by his quoted words, gone since 2026-12-28 (threads_hand_quoted).
+  delete (next as { handQuoted?: unknown }).handQuoted;
   if (next.turnWrites !== undefined) { const w = normalizeTurnWrites(next.turnWrites); if (w) next.turnWrites = w; else delete next.turnWrites; }
   if (next.quoteKept !== undefined && !(next.quoteKept && typeof next.quoteKept === 'object' && isStr(next.quoteKept.owners) && isStr(next.quoteKept.at))) delete next.quoteKept;
   normalizeReplySource(next);
@@ -1586,9 +1566,8 @@ function onlyWatch(p: ThreadPatch): boolean {
   return (p.watch !== undefined || p.watch_at !== undefined || p.watch_seen !== undefined) && Object.entries(p).every(([k, v]) => k === 'watch' || k === 'watch_at' || k === 'watch_seen' || v === undefined);
 }
 
-function taskList(ids: readonly unknown[]): string[] {
-  return [...new Set(ids.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(x)))].slice(0, THREAD_TASKS_MAX);
-}
+const taskIds = (ids: readonly unknown[]): string[] => [...new Set(ids.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(x)))];
+const taskList = (ids: readonly unknown[]): string[] => taskIds(ids).slice(0, THREAD_TASKS_MAX);
 
 /** Whether this patch hands the thread to the user: needs, from a state it was not in, or a closed thread reopened into it. */
 export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch: Pick<ThreadPatch, 'state' | 'reopen'>): boolean {
@@ -1846,7 +1825,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Its options are its needs: a thread that leaves needs keeps none.
   if (next.state !== 'needs') delete next.options;
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
-  if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
+  if (patch.drop_tasks?.length && next.tasks) { const l = next.tasks.filter((x) => !patch.drop_tasks!.includes(x)); if (l.length) next.tasks = l; else delete next.tasks; }
+  // Full, an agent's new one still goes on and the oldest gives way, which its answer says (thread-listed.ts): the task just given the work was dropped unsaid (2026-12-28).
+  if (patch.add_tasks?.length) { const all = taskIds([...(next.tasks ?? []), ...patch.add_tasks]); next.tasks = by === 'human' ? all.slice(0, THREAD_TASKS_MAX) : all.slice(-THREAD_TASKS_MAX); }
   // One answer read (thread-answer-ack.ts): its exchange as of now, no other.
   // A node's write of it rests on his word, as `known` does: his words asking for it,
   // or his reaction since.
@@ -2092,7 +2073,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
   // A needs clock only on a card left in needs: one held as the task's ask has none (thread-merge-way.ts heldAsTaskAsk).
   const needsAt = [into.needsAt, into.state === 'needs' ? from.needsAt : undefined].filter((x): x is string => !!x).sort().pop();
-  const handQuoted = mergedHandQuoted(into, from);
   // A keep either thread had goes with the kept one, the older when both (review 2026-12-04): a kept
   // thread merged into one that is not would follow again.
   const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
@@ -2111,7 +2091,6 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),
-    ...(handQuoted.length ? { handQuoted } : {}),
     ...(quoteKept ? { quoteKept } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
     ...(turnWrites ? { turnWrites } : {}),
@@ -2276,9 +2255,8 @@ export function relocateThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by
  */
 export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd, by: ThreadWriter, at: string, why?: string, kind: ThreadMoveKind = 'work'): { file: ThreadsFile; thread: OrgThread; prior?: OrgThread } {
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
-  // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves; nor its
-  // settle's keep (quoteKept): the move is something new that handed it on.
-  const { closed, movedTo: _t, recheck: _r, handQuoted: _q, quoteKept: _k, ackUndo: _u, ...rest } = thread;
+  // What an older version kept on it (quoteKept) stays behind: the move is something new.
+  const { closed, movedTo: _t, recheck: _r, quoteKept: _k, ackUndo: _u, ...rest } = thread;
   // The old holder's snooze is this node's now: the work is, so this node is the one woken (thread-snooze-wake.ts).
   if (rest.snoozed?.by === `task:${from.task}`) rest.snoozed = { ...rest.snoozed, by: `task:${file.taskId}` };
   const movedFrom: ThreadMove = {

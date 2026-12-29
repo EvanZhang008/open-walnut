@@ -142,7 +142,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const tasks = [...(input.taskRefs ?? input.task_refs ?? [])].filter((t): t is string => typeof t === 'string');
   const { oneSendPerNode } = await import('./away-thread.js');
   const threads = await import('../org/threads-store.js');
-  const { ThreadError, THREAD_ANSWER_MAX } = await import('../org/threads-model.js');
+  const { ThreadError, THREAD_ANSWER_MAX, THREAD_TASKS_MAX } = await import('../org/threads-model.js');
   const { resolveThreadCaller } = await import('../org/thread-caller.js');
   // One update at a time per task: two at once with one subject must not open two threads.
   return oneSendPerNode(taskId, async () => {
@@ -166,7 +166,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
         // waiting on his decision keeps waiting (threads-model.ts updateThread).
         const reply = updateSummary(input);
         // An update asks nothing new: a card waiting on him keeps its decision (thread-return.ts).
-        return done(await threads.patchThread(taskId, hit.id, { reply, ...(hit.state === 'needs' ? { decision: 'same' as const } : {}), ...(tasks.length ? { add_tasks: tasks } : {}) }, by, source), reply);
+        return done(await threads.patchThread(taskId, hit.id, { reply, ...(hit.state === 'needs' ? { decision: 'same' as const } : {}), ...(tasks.length && new Set([...(hit.tasks ?? []), ...tasks]).size <= THREAD_TASKS_MAX ? { add_tasks: tasks } : {}) }, by, source), reply);
       }
       // The new thread holds the whole update as its first post; its summary is the short line, given
       // with the open: an answered card never stands with nothing to read (thread-answered-readable.ts;

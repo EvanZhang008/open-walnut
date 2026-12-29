@@ -5,21 +5,27 @@
  * pass (threads-model.ts, thread-follow.ts).
  */
 
+/** A task as a card's list names it. */
+export interface ListedTask { id: string; title: string; done?: true }
+/** All a card lists now, and what gave way for want of room (thread-listed.ts cardListOf). */
+export interface CardList { tasks: ListedTask[]; gone?: ListedTask[] }
+
+/**
+ * One thread a hand-off went with. `byTool`: Walnut reads no card line of the task that got it (its
+ * Threads are off), so it is told the tool alone. `list`: the task was put on the card by this hand-off, and the
+ * card lists others too: all of them, with those that gave way (`gone`: it holds 12); `failed`: it could not be put on.
+ */
+export interface HandOffLink { id: string; title: string; byTool?: true; list?: Partial<CardList> & { failed?: true } }
+
 export interface HandOffResult {
   /**
    * Always empty: a hand-off moves no thread since 2026-12-22 (the user: a thread is global, handing
    * it over is no transfer). Kept in the answer for older clients whose readers still walk it.
    */
   moved: never[];
+  linked: HandOffLink[];
   /**
-   * `guessed`: no thread was named and his message waiting on this one made it the thread
-   * (awaitingThreads); `was`: its tasks before. `quoted`: no thread was named, and the handed text quoted his words waiting on it (threads_hand_quoted, thread-hand-quote.ts).
-   * `byTool`: Walnut reads no card line of the task that got it (its Threads are off), so it is told the tool alone.
-   */
-  linked: Array<{ id: string; title: string; guessed?: { was: string[] }; quoted?: true; byTool?: true }>;
-  /**
-   * No thread was named and none was linked by itself: the threads his waiting messages are on, and
-   * the task the work went to. `node`: that task is an Org node, which a thread never lists (it is
+   * No thread was named: the threads his waiting messages are on, and the task the work went to. `node`: that task is an Org node, which a thread never lists (it is
    * told the thread's id when a message names it).
    */
   unnamed?: { task: string; threads: Array<{ id: string; title: string }>; more?: number; node?: true };
@@ -49,31 +55,31 @@ export function handedTaskLine(t: { id: string; title: string; byTool?: true }):
     + '(thread_update, no reply, no line): what he can use or see now and when the rest comes, no merge, deploy or queue; details to me. Each reply is one more for him to read and hides the last.';
 }
 
-/** handedTaskLine for each thread a create handed on by name (its start's message carries them). A thread only guessed or quoted: none. Pure. */
+/** handedTaskLine for each thread a create handed on by name (its start's message carries them). Pure. */
 export function handedTaskLines(r: HandOffResult | null | undefined): string {
-  return (r?.linked ?? []).filter((l) => !l.guessed && !l.quoted).map((l) => handedTaskLine(l)).join('\n');
+  return (r?.linked ?? []).map((l) => handedTaskLine(l)).join('\n');
+}
+
+/** The card's row of tasks in words, for the agent that keeps it (thread-listed.ts says when and why). Pure. */
+export function listLine(id: string, list: { tasks: readonly ListedTask[]; gone?: readonly ListedTask[] | undefined }): string {
+  const name = (t: ListedTask) => `${t.id} ${q(t.title.length > 40 ? `${t.title.slice(0, 39)}…` : t.title)}${t.done ? ' (complete)' : ''}`;
+  return `Its card now names ${list.tasks.length} tasks to him as the ones doing this: ${list.tasks.map(name).join(', ')}. Take off each that is not: thread_update {"id":"${id}","drop_tasks":["<its id>"]}.`
+    + (list.gone?.length ? ` It holds no more, so ${list.gone.map(name).join(', ')} gave way: put back what still does the work, in place of one that does not.` : '');
 }
 
 /** The line an op's outcome carries about a hand-off (empty when there was none). */
 export function handOffLine(r: HandOffResult | null | undefined): string {
   if (!r) return '';
   const parts: string[] = [];
-  // threads_hand_quoted: a thread nobody named says why it went.
-  const head = (x: { id: string; title: string; quoted?: true }) => `Thread ${x.id} ${q(x.title)}${x.quoted ? ' (taken from his words you quoted; you named no thread)' : ''}`;
   for (const l of r.linked) {
-    parts.push(l.guessed
-      // No thread named: what was linked and the call that takes it off, in one line.
-      ? `Thread ${l.id} ${q(l.title)} lists this task now: his message waiting on it is what you are answering, and you named no thread. Not for it: thread_update ${JSON.stringify({ id: l.id, tasks: l.guessed.was })}.`
-      : l.quoted
-        // threads_hand_quoted: listed at the send; the sender's turn end decides the rest (thread-hand-quote.ts quoteSettleDecision).
-        ? `${head(l)} lists this task now. When your turn ends it is handed on as if you had named it, unless your reply answers it or asks him, or you quoted it to another task too.`
-        // Said as it is handed on, not in every session's rules: without the card he has no way to the answer (2026-12-25).
-        : `${head(l)} lists this task now and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.`);
+    // Said as it is handed on, not in every session's rules: without the card he has no way to the answer (2026-12-25).
+    parts.push(`Thread ${l.id} ${q(l.title)} ${l.list?.failed ? `could not list this task (thread_update {"id":"${l.id}","add_tasks":["<its id>"]} does)` : 'lists this task now'} and is answered there. Say on its card here who has it (its hidden lines draw the card): he opens the answer from it.`);
+    if (l.list?.tasks) parts.push(listLine(l.id, { tasks: l.list.tasks, gone: l.list.gone }));
   }
   if (r.unnamed?.threads.length) {
     const u = r.unnamed;
     const names = u.threads.map((t) => `${t.id} ${q(t.title)}`).join(', ') + (u.more ? ` and ${u.more} more` : '');
-    parts.push(`You named no thread, and his messages waiting for your answer are on ${names}: none lists this task. For the one this work is for: ${u.node
+    parts.push(`You named no thread, and his messages waiting for your answer are on ${names}: none lists this task. If this work is for one of them (if not, leave it): ${u.node
       ? `name it in your next message to that node ("thread":"${u.threads[0].id}"), which tells it the thread to write`
       : `thread_update ${JSON.stringify({ id: u.threads[0].id, add_tasks: [u.task] })}`}.`);
   }

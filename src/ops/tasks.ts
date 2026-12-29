@@ -779,7 +779,7 @@ defineOp({
     const related = created?.related?.length ? created.related : undefined
     const extra = { ...(placement ? { placement } : {}), ...(related ? { related } : {}) }
     const handoff = (created as { thread_handoff?: HandOffResult } | undefined)?.thread_handoff
-    // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-handoff-run.ts linkAwaiting).
+    // The create handed the named thread on: the start that follows names none beside it (core/org/thread-handoff-run.ts sayAwaiting).
     if (handoff && (handoff.moved.length || handoff.linked.length)) {
       launch.thread_handed = true
       // Its first message says which thread the work is and where it lives (thread-handoff-line.ts handedTaskLines).

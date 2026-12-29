@@ -119,16 +119,6 @@ export interface ThreadSnoozed {
   clock?: true;
 }
 
-/** One hand-off that listed a task on a thread by his quoted words (OrgThread.handQuoted). */
-export interface HandQuoteMark {
-  /** The task the work went to. */
-  task: string;
-  /** The caller's session that sent it: its turn end settles the mark. */
-  sid?: string;
-  at: string;
-  /** His messages the text quoted. */
-  messages: string[];
-}
 /** What an older version's quoted hand-off settle kept on a thread (OrgThread.quoteKept): unread since the follow rule that read it is gone. */
 export interface QuoteKept { owners: string; at: string }
 
@@ -379,12 +369,6 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   watched?: ThreadWatched;
   /** When its last move into needs buzzed his phone (push/thread-push.ts): one buzz per absence. */
   needsBuzzedAt?: string;
-  /**
-   * Tasks a hand-off listed on it because its text quoted his waiting words (experiment
-   * threads_hand_quoted, thread-hand-quote.ts): settled at the caller's turn end (handed on as if
-   * named, or left listed), then taken off; a move never carries it. An older version keeps it unread.
-   */
-  handQuoted?: HandQuoteMark[];
   /** An older version's quoted hand-off settle kept it here, for a follow rule that is gone: unread, kept as stored (a move drops it). */
   quoteKept?: QuoteKept;
   /** When a node last put it in needs (thread-return.ts: his words after it bring it back only with an answer first). */

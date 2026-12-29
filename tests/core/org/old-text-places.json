@@ -12,7 +12,6 @@
   "src/core/org/thread-answer-off.ts": {"answer_read":7,"answer_written":1},
   "src/core/org/thread-answer-refs.ts": {"answer_read":2,"answer_written":1},
   "src/core/org/thread-answer-write.ts": {"answer_read":4,"answer_written":1},
-  "src/core/org/thread-handed-on.ts": {"answer_written":1},
   "src/core/org/thread-handed-settle.ts": {"answer_written":1,"answer_read":1},
   "src/core/org/thread-merge-back.ts": {"summary_written":1},
   "src/core/org/thread-merge-keeps.ts": {"summary_read":1},

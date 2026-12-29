@@ -306,9 +306,9 @@ describe('away starts', () => {
     await h.post('/v1/tasks/t3/start', { message: 'pick the beans' }, 'op-st-3')
     expect(h.sends.map((x) => x.handOff)).toEqual([
       { thread: 'th-0a1b2c3d4e5f', asks: true, by: 'sess-caller' },
-      // thread_handed: the line was in the message already, nothing is guessed from it.
+      // thread_handed: its create handed a thread on already.
       { handsOn: true, by: 'sess-caller' },
-      { text: 'pick the beans', asks: true, by: 'sess-caller' },
+      { asks: true, by: 'sess-caller' },
     ])
     // A plugin job's start keeps no Threads: none.
     const job = harness()

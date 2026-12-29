@@ -360,10 +360,10 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // Only a person's send keeps its words there, and each record that keeps them runs the bound (the newest kept).
     expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true\n/)
     expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ person: true as const, words: body/)
-    // After his words only the start's hand-off, which keeps no words of his (handOffFields: the send's own, bounded apart).
-    expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
-    expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.handOffFields\(handOff\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
-    expect(core).toMatch(/function handOffFields\(h: PeerHandOff \| undefined\): \{ handOff\?: RecordHandOff; handOffText\?: string \} \{\n\s*if \(!h\) return \{\}\n\s*const \{ text, \.\.\.handOff \} = h\n\s*return \{ handOff, \.\.\.\(text \? \{ handOffText: text \} : \{\}\) \}\n\s*\}/)
+    // After his words only the start's hand-off, which holds no words (send-rules.ts PeerHandOff).
+    expect(human).toMatch(/kind: 'resume'[^\n]*\.\.\.heard, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(human).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard, \.\.\.\(handOff \? \{ handOff \} : \{\}\) \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
+    expect(read('src/core/sessions/send-rules.ts')).toContain('export interface PeerHandOff { thread?: string; handsOn?: true; asks?: true; by?: string }')
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/case 'delivery': \{\s*await applyDelivery\(record, offset\)/)
     expect(handover).toMatch(/async function applyDelivery\([^\n]*\n[\s\S]{0,300}fileHostDelivery\(/)

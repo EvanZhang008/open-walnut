@@ -460,15 +460,6 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_hand_quoted',
-    name: 'Work handed on with your words takes their thread',
-    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named. It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits.',
-    summary: 'Work a lead hands on quoting your waiting message takes that message\'s thread with it, as if the thread was named.',
-    default: false,
-    inThreadsSet: true,
-    ownSwitchOnly: true,
-  },
-  {
     id: 'threads_benchmark',
     name: 'Threads benchmark',
     description: 'A few times a day Walnut counts, for each agent that keeps Threads, what your messages of the day opened and what became of those threads: how many were merged into another within minutes, how many stayed, how many were split or closed and by whom (you in the list, an agent you asked, an agent on its own). Everything is counted from the threads themselves: no model reads them. It changes nothing and tells no agent anything: it keeps one row per agent and day, read with the thread_benchmark tool. Off: nothing is counted.',
@@ -1223,7 +1214,8 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
  * threads_card_check: no card an agent opens is refused for resembling another; 2026-12-27, threads_card_whole,
  * threads_card_full, threads_ask_is_needs and threads_done_has_result: no second model grades an agent's card or its
  * done line, what a good card holds is said once in its prompt; 2026-12-28, threads_request_readable: the agent titles each
- * request itself on its card line, no second model writes it): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
+ * request itself on its card line, no second model writes it;
+ * threads_hand_quoted: a text that quotes his words no longer lists its task on their card, the agent names the thread): the behavior of each one off is everyone's, and the code behind it on is gone. A stored choice stays in the config
  * as an unknown flag and does nothing, but one turned on still says its config chose Threads
  * (threadsExperimentOn), and every client is told it is off (effectiveExperimentalFlags), so an older
  * phone or page that reads one by id stops applying its rule.
@@ -1231,7 +1223,7 @@ export const GRADUATED_EXPERIMENTS: readonly string[] = ['camera_capture', 'foll
 export const RETIRED_THREADS_EXPERIMENTS: readonly string[] = [
   'threads_audit', 'threads_auto_merge', 'threads_merge_lossless', 'threads_card_reasons', 'threads_seen_check',
   'threads_dup_record', 'threads_reminder', 'threads_reminder_quiet', 'threads_list_hidden', 'threads_below',
-  'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
+  'threads_hand_quoted', 'threads_related', 'threads_one_id', 'threads_request_view', 'threads_each_question', 'threads_matter_home', 'threads_work_ended_tell',
   'threads_join_later', 'threads_decision_one_card', 'threads_compact_ask', 'threads_card_check',
   'threads_card_whole', 'threads_card_full', 'threads_ask_is_needs', 'threads_done_has_result',
   'threads_request_readable',

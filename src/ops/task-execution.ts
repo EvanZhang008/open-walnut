@@ -22,8 +22,8 @@ type Call = Parameters<NonNullable<WalnutOp['handler']>>[1]
  * it stays on the caller's Threads, lists the task, and the task is told its id.
  */
 export const THREAD_HANDOFF_ARG = z.string().regex(/^th-[a-f0-9]{6,32}$/).optional().describe(
-  'Main or a lead: the thread of yours (th-...) this work is for. It stays on your Threads and lists the task, in your team or another; the task is told its id and writes its result there. '
-  + 'Name it whenever you hand one of his asks on')
+  'Main or a lead: the thread of yours (th-...) whose work this task does. It stays yours and its card names the task to him as the one doing it; the task is told its id and writes its result there. '
+  + 'Name it whenever you hand one of his asks on; not for a question, a check or news to a task that does other work, for he opens the card to see who is on it')
 
 export const TASK_START_INPUT = {
   message: z.string().trim().min(1).optional().describe(`Instruction for the task; defaults to its description or title. ${DELEGATE_WORDS_SHORT}`),

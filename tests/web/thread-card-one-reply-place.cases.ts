@@ -136,7 +136,7 @@ type Way = (typeof WAYS)[number]
  * the card needs (`few`). A few retired ids stay in the list, as an old config keeps them.
  */
 const MANY = ['threads_modes', 'threads_pop_up', 'threads_kept_by_walnut', 'threads_each_question', 'threads_chat_first', 'threads_seen_check', 'threads_related', 'threads_one_id',
-  'threads_hand_quoted', 'threads_card_reasons', 'threads_card_check', 'threads_merge_lossless',
+  'threads_card_reasons', 'threads_card_check', 'threads_merge_lossless',
   'threads_line_words_current', 'threads_close_settled', 'threads_done_group', 'threads_layers', 'threads_followup_joins', 'threads_matter_home',
   'threads_branch_keeps_parent', 'threads_apart_own_card', 'threads_layers_auto', 'threads_working_by_task', 'threads_leave_at_once',
   'threads_close_motion', 'threads_ack_clear', 'threads_organize', 'threads_work_ended_tell', 'brief_off', 'threads_fold_by_state', 'threads_feed_stable',

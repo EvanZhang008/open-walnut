@@ -28,8 +28,7 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
-  type HandQuoteMark,
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, 
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
 } from './threads-model.js';
@@ -541,65 +540,6 @@ export async function markNeedsBuzzed(taskId: string, threadId: string, at: stri
     file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, needsBuzzedAt: at } : t)) },
     out: undefined,
   }), { keepsChatOnly: true });
-}
-
-/**
- * A hand-off listed `mark.task` on this thread by his quoted words (thread-hand-quote.ts): kept until
- * the caller's turn end settles it; a mark for the same task again replaces the older one. Quiet:
- * nothing he sees changed (the listing itself is the patch that wrote the task).
- */
-export async function noteHandQuoted(taskId: string, threadId: string, mark: HandQuoteMark): Promise<void> {
-  if (isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({
-    file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && !t.closed && !t.movedTo
-      ? { ...t, handQuoted: [...(t.handQuoted ?? []).filter((m) => m.task !== mark.task), mark].slice(-HAND_QUOTE_MARKS_MAX) } : t)) },
-    out: undefined,
-  }));
-}
-
-/**
- * A hand-off decided after his quoted messages' replies were filed (thread-handoff-run.ts holdForHandOff):
- * those replies are its holding words now (thread-handed-on.ts heldAfterHandOff). Answers whether any changed.
- */
-export async function holdHandedAnswers(taskId: string, threadId: string, ids: readonly string[], tasks: readonly string[], asks: readonly string[] = []): Promise<boolean> {
-  if (isFollower() || !ids.length) return false;
-  const { heldAfterHandOff } = await import('./thread-handed-on.js');
-  const want = new Set(ids);
-  const changed = await mutateThreads(taskId, (cur) => {
-    let hit = false;
-    const threads = cur.threads.map((t) => {
-      if (t.id !== threadId || t.closed || t.movedTo) return t;
-      const next = heldAfterHandOff(t, want, tasks, asks);
-      if (next !== t) hit = true;
-      return next;
-    });
-    return { file: hit ? { ...cur, threads } : cur, out: hit };
-  });
-  if (changed) emit({ taskId, kind: 'answered', threadId });
-  return changed;
-}
-
-/**
- * Takes off the quoted hand-off marks `pick` chooses, under the lock, and answers each thread they
- * were on (as it is after the take) with them: only one caller gets a mark, so a second turn end or
- * a pass running beside it settles nothing twice. Quiet.
- */
-export async function takeHandQuoted(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean): Promise<Array<{ thread: OrgThread; marks: HandQuoteMark[] }>> {
-  if (isFollower()) return [];
-  if (!(await readThreads(taskId)).threads.some((t) => t.handQuoted?.length)) return [];
-  return mutateThreads(taskId, (cur) => {
-    const taken: Array<{ thread: OrgThread; marks: HandQuoteMark[] }> = [];
-    const threads = cur.threads.map((t) => {
-      const marks = (t.handQuoted ?? []).filter((m) => pick(t, m));
-      if (!marks.length) return t;
-      const rest = (t.handQuoted ?? []).filter((m) => !marks.includes(m));
-      const { handQuoted: _all, ...bare } = t;
-      const next: OrgThread = rest.length ? { ...bare, handQuoted: rest } : bare;
-      taken.push({ thread: next, marks });
-      return next;
-    });
-    return { file: taken.length ? { ...cur, threads } : cur, out: taken };
-  });
 }
 
 /** Where a thread lives now: follows a moved thread's movedTo (a few hops at most) from `taskId`. */

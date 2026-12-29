@@ -16,14 +16,14 @@
  *
  * What's real: the handover's rounds, takes and ledger against a fake v2 host journal,
  * handOffOfHostDelivery, handOffThread and the handed-on notes. Stubbed: the task store, the phase
- * writes, the hand-off's parties, the threads store, the quote match and the caller notice.
+ * writes, the hand-off's parties, the threads store and the caller notice.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-handover-host-handoff'))
 vi.mock('../../src/ops/index.js', () => ({ executeOp: vi.fn(), getOp: () => undefined }))
-vi.mock('../../src/core/task-manager.js', () => ({ getTask: async (id: string) => ({ id, phase: 'IN_PROGRESS', updated_at: '2026-01-01T00:00:00.000Z' }), updateTaskRaw: vi.fn(async () => ({ changed: false })) }))
+vi.mock('../../src/core/task-manager.js', () => ({ getTask: async (id: string) => ({ id, phase: 'IN_PROGRESS', updated_at: '2026-01-01T00:00:00.000Z' }), updateTaskRaw: vi.fn(async () => ({ changed: false })), listTasksByIds: async (ids: string[]) => ids.map((id) => ({ id, title: `Title of ${id}`, phase: id === 'task-hedge' ? 'COMPLETE' : 'IN_PROGRESS' })) }))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 vi.mock('../../src/core/org/retired-lead.js', () => ({ retiredLead: async () => null }))
@@ -41,10 +41,8 @@ const THREAD = {
     { id: 'm-after', from: 'user', text: 'and the onions?', at: new Date(SENT_AT + 60_000).toISOString() },
   ],
 }
-const store = vi.hoisted(() => ({ readThreads: vi.fn(async () => ({ threads: [] as unknown[] })), patchThread: vi.fn(async () => ({})), noteHandQuoted: vi.fn(async () => {}) }))
+const store = vi.hoisted(() => ({ readThreads: vi.fn(async () => ({ threads: [] as unknown[] })), patchThread: vi.fn(async () => ({})) }))
 vi.mock('../../src/core/org/threads-store.js', () => store)
-const quotedNow = vi.hoisted(() => vi.fn(async () => []))
-vi.mock('../../src/core/org/thread-hand-quote.js', async (orig) => ({ ...(await orig<object>()), quotedNow }))
 const handOffTo = vi.hoisted(() => vi.fn((): { id: string } | undefined => undefined))
 vi.mock('../../src/core/org/thread-follow.js', async (orig) => ({ ...(await orig<object>()), handOffTo }))
 const tellCallers = vi.hoisted(() => vi.fn(async () => 1))
@@ -152,7 +150,7 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     expect(tellCallers).toHaveBeenCalledTimes(1)
     expect((tellCallers.mock.calls[0] as unknown[])[0]).toEqual([{ callerSid: A, op: 'task_send', taskId: TASK_B, reason: 'You keep no Threads.' }])
     const words = ((tellCallers.mock.calls[0] as unknown[])[1] as (i: unknown[]) => string)([])
-    expect(words).toContain('thread th-0f0f0f0f0f0f it named was not handed on: You keep no Threads.')
+    expect(words).toContain('Thread th-0f0f0f0f0f0f it named was not handed on: You keep no Threads.')
     // It rides the caller's next turn (sessions/wake-policy.ts): never a turn of its own, never a call for a new send.
     expect(rowRides(words)).toBe(true)
     // An outcome every released phone app folds off the message it rides in front of (review r3: a new one wrapped his words).
@@ -215,11 +213,25 @@ describe('the drain hands the thread on from a send its host delivered', () => {
     expect(store.patchThread).not.toHaveBeenCalled()
   })
 
-  it('the handed words the host kept apart are the hand-off\'s, where his quoted words are looked for', async () => {
-    handOffParties.mockResolvedValueOnce({ from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } })
-    const h = host([delivery(11, { messageId: 'qm-host-garden-text', requestId: 'rq-0f1f2f3f4f5f', handOff: { asks: true }, handOffText: 'net the berries' })])
-    await runOfflineHandover(h.conn)
-    expect(quotedNow).toHaveBeenCalledWith([], 'net the berries', TASK_B)
+  it('the send\'s answer could say nothing, so the drain tells the sender what its card lists now, waking nothing', async () => {
+    const parties = { from: { id: NODE, title: 'Garden lead', org_role: 'lead' }, target: { id: TASK_B, title: 'Seed sorter' }, p: { byId: new Map() } }
+    handOffParties.mockResolvedValueOnce(parties)
+    store.readThreads.mockResolvedValueOnce({ threads: [{ ...THREAD, tasks: ['task-hedge'] }] })
+    store.patchThread.mockResolvedValueOnce({ ...THREAD, tasks: ['task-hedge', TASK_B] })
+    await runOfflineHandover(host([delivery(11, { messageId: 'qm-host-garden-list', handOff: { thread: THREAD.id } })]).conn)
+    expect(tellCallers).toHaveBeenCalledTimes(1)
+    const text = (tellCallers.mock.calls[0] as unknown as [unknown, () => string])[1]()
+    expect(text).toContain('names 2 tasks to him')
+    expect(text).toContain('task-hedge "Title of task-hedge" (complete)')
+    expect(text).toContain(`thread_update {"id":"${THREAD.id}","drop_tasks":["<its id>"]}`)
+    expect(rowRides(text)).toBe(true)
+    // The only task on its card: nothing to look over, nothing told.
+    tellCallers.mockClear()
+    handOffParties.mockResolvedValueOnce(parties)
+    store.readThreads.mockResolvedValueOnce({ threads: [THREAD] })
+    store.patchThread.mockResolvedValueOnce({ ...THREAD, tasks: [TASK_B] })
+    await runOfflineHandover(host([delivery(12, { messageId: 'qm-host-garden-alone', handOff: { thread: THREAD.id } })]).conn)
+    expect(tellCallers).not.toHaveBeenCalled()
   })
 
   it('a session\'s task start continued here (follower.send, no sender): the delivery or the resume hands on as `by`', async () => {
@@ -240,7 +252,7 @@ describe('the drain hands the thread on from a send its host delivered', () => {
   })
 })
 
-describe('handOffOfHostDelivery: drained late, nothing is guessed', () => {
+describe('handOffOfHostDelivery: drained late, no waiting thread is named', () => {
   beforeEach(() => { handOffParties.mockClear(); tellCallers.mockClear(); store.patchThread.mockClear() })
 
   it('the crash window (the move ran, its ledger row did not): the run again finds the thread on the target and stays silent', async () => {
@@ -259,8 +271,8 @@ describe('handOffOfHostDelivery: drained late, nothing is guessed', () => {
     expect(tellCallers).not.toHaveBeenCalled()
   })
 
-  it('a reply asked with no thread named guesses only while fresh; a named thread goes either way', async () => {
-    const asked = { fromSessionId: A, toSessionId: B, toTaskId: TASK_B, requestId: 'rq-0b0b0b0b0b0b', handOff: { text: 'net the berries' } }
+  it('a reply asked with no thread named looks for his waiting threads only while fresh; a named thread goes either way', async () => {
+    const asked = { fromSessionId: A, toSessionId: B, toTaskId: TASK_B, requestId: 'rq-0b0b0b0b0b0b', handOff: { asks: true } }
     await handOffOfHostDelivery(asked, TASK_B, HOST_HANDOFF_GUESS_MS + 1)
     expect(handOffParties).not.toHaveBeenCalled()
     await handOffOfHostDelivery(asked, TASK_B, 1_000)

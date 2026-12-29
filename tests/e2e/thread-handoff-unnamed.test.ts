@@ -1,23 +1,15 @@
 /**
- * Work handed on with no thread named still puts the task on his card, on a real server
- * (src/core/org/thread-handoff-run.ts linkAwaiting, thread-handoff.ts awaitingThreads). 2026-11-23, real
- * use: a card said his words had gone to a team and he asked where the link was. Naming `thread`
- * on the send was a rule in the prompt only, and 22 of 58 sends a node made while answering him
- * named none.
+ * Which tasks his card names, on a real server (src/core/org/thread-handoff-run.ts handOne, sayAwaiting).
+ * 2026-12-28, the user, of a card listing 12 tasks, most of other work: "is it even right?". A send
+ * with no thread named put its task on the one card he was waiting on, whatever the work was for.
  *
- *   1. a lead sends work to a task of its own team while his message waits for its answer, with
- *      no thread named: the thread that message is on lists the task, and the answer says so
- *      with the call that takes it off; the same send again lists nothing twice;
- *   2. a note that asks for no reply, and a send made once he was answered, link nothing;
- *   3. a task in another lead's team is listed the same, and the thread stays on the lead (a
- *      thread is global: listing a task moves nothing, 2026-12-22);
- *   4. Main's thread lists a task of a team below, and stays with Main, but
- *      never a VP: a node never completes, so the thread would never end; the answer names the
- *      call that hands the thread to that VP;
- *   5. a start with no thread named lists the task too; a start whose create handed a thread on
- *      (task_create naming `thread`) guesses none;
- *   6. with two or more threads waiting none is listed (each would list the other's task): the
- *      last ones he wrote in are named, with how many more wait; once one waits, it lists the task.
+ *   1. a send or start with no thread named lists its task nowhere, in any team; its answer names the
+ *      threads his waiting messages are on, with the call that lists it; that call lists it;
+ *   2. a note that asks for no reply, a send made once he was answered, and a start whose create handed
+ *      a thread on name none;
+ *   3. an Org node is never listed: the answer names the call that tells it the thread;
+ *   4. a named hand-off lists its task, and shows its sender every task the card names now; the same
+ *      send again shows nothing; a full card takes the new one, and says which gave way.
  *
  * What's real: server, task store, threads store, the message and start routes, the request
  * store. Mocked: constants, the daemon (MockDaemon), the CLI.
@@ -41,7 +33,7 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { setThreadAnswers } from '../../src/core/org/threads-store.js'
 import { AWAITING_NAMED_MAX } from '../../src/core/org/thread-handoff.js'
 import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff-line.js'
-import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { THREAD_TASKS_MAX, type OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -87,6 +79,7 @@ async function answered(taskId: string, thread: OrgThread): Promise<void> {
   await setThreadAnswers(taskId, new Map(now.messages.filter((m) => !m.answer).map((m) => [m.id, { text: 'The orchard team has it.', at: new Date().toISOString() }])))
 }
 
+type Noted = { card_note?: string }
 type Sent = { requestId?: string; thread_handoff?: HandOffResult }
 let sends = 0
 /** Each send says something else: the same words to one task twice in a row are refused as a repeat. */
@@ -121,7 +114,7 @@ describe('a lead hands his ask to its own team and names no thread', () => {
   let own = ''
   let filed: OrgThread
 
-  it('the thread his waiting message is on lists the task, and the answer says so', async () => {
+  it('the thread his waiting message is on is named to the lead, lists nothing by itself, and lists the task by the call it names', async () => {
     own = (await addTask({ title: 'Prune the apple trees', project: 'Marina' })).task.id
     await startSessionFor(own, 'Marina')
     filed = await fileHisWords(marina.taskId, 'which apple trees need pruning this week?')
@@ -129,14 +122,14 @@ describe('a lead hands his ask to its own team and names no thread', () => {
     const sent = await send(marina, own)
     expect(sent.status).toBe(202)
     expect(sent.json.requestId).toMatch(/^rq-/)
-    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [{ id: filed.id, title: filed.title, guessed: { was: [] } }] })
+    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [], unnamed: { task: own, threads: [{ id: filed.id, title: filed.title }] } })
+    expect((await threadOf(marina.taskId, filed.id)).tasks ?? []).toEqual([])
+    expect(handOffLine(sent.json.thread_handoff)).toContain(`thread_update {"id":"${filed.id}","add_tasks":["${own}"]}`)
+    expect((await api('PATCH', `/tasks/${marina.taskId}/threads/${filed.id}`, { add_tasks: [own] }, marina.sid)).status).toBe(200)
     expect((await threadOf(marina.taskId, filed.id)).tasks).toEqual([own])
-    const line = handOffLine(sent.json.thread_handoff)
-    expect(line).toContain(`Thread ${filed.id}`)
-    expect(line).toContain(`thread_update {"id":"${filed.id}","tasks":[]}`)
   }, 60_000)
 
-  it('the same task again is listed once, and nothing more is said', async () => {
+  it('a task the card names already is not brought up again', async () => {
     const sent = await send(marina, own)
     expect(sent.status).toBe(202)
     expect(sent.json.thread_handoff).toBeUndefined()
@@ -160,31 +153,19 @@ describe('a lead hands his ask to its own team and names no thread', () => {
   }, 60_000)
 })
 
-describe('a guess lists the task in any team, and never moves his card', () => {
-  it('a task in another lead\'s team is listed like one of its own, and the thread stays on the lead', async () => {
+describe('no team\'s task goes on his card by itself', () => {
+  it('a task in another lead\'s team: named to the lead, listed nowhere', async () => {
     const theirs = (await addTask({ title: 'Walnut looks at the press', project: 'Walnut' })).task.id
     await startSessionFor(theirs, 'Walnut')
     const filed = await fileHisWords(marina.taskId, 'is the cider press booked for saturday?')
     const sent = await send(marina, theirs)
     expect(sent.status).toBe(202)
-    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [{ id: filed.id, title: filed.title, guessed: { was: [] } }] })
+    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [], unnamed: { task: theirs, threads: [{ id: filed.id, title: filed.title }] } })
     const now = await threadOf(marina.taskId, filed.id)
-    expect(now.tasks).toEqual([theirs])
+    expect(now.tasks ?? []).toEqual([])
     expect(now.closed).toBeUndefined()
     expect(now.movedTo).toBeUndefined()
     await answered(marina.taskId, filed)
-  }, 60_000)
-
-  it('Main\'s thread lists a task of a team below, and stays with Main', async () => {
-    const work = (await addTask({ title: 'Walnut counts the crates', project: 'Walnut' })).task.id
-    await startSessionFor(work, 'Walnut')
-    const filed = await fileHisWords(main.taskId, 'how many crates do we have for the harvest?')
-    const sent = await send(main, work)
-    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [{ id: filed.id, title: filed.title, guessed: { was: [] } }] })
-    const now = await threadOf(main.taskId, filed.id)
-    expect(now.tasks).toEqual([work])
-    expect(now.movedTo).toBeUndefined()
-    await answered(main.taskId, filed)
   }, 60_000)
 
   it('Main hands his ask to a VP: the VP is never listed on the thread, and the answer says to name the thread to it', async () => {
@@ -202,15 +183,14 @@ describe('a guess lists the task in any team, and never moves his card', () => {
 })
 
 describe('a start hands work on too', () => {
-  it('a start with no thread named lists the task; one whose create handed a thread on guesses none', async () => {
+  it('a start with no thread named names the waiting one; one whose create handed a thread on names none', async () => {
     const filed = await fileHisWords(marina.taskId, 'who mends the orchard fence?')
     const made = await api<{ task: { id: string } }>('POST', '/tasks', { title: 'Mend the orchard fence', record_only: true }, marina.sid)
     expect(made.status).toBe(201)
     const fence = made.json.task.id
     const started = await api<Sent>('POST', `/tasks/${fence}/start`, { message: 'He asked: mend the fence.', cwd: WALNUT_HOME }, marina.sid)
     expect(started.status).toBe(202)
-    expect(started.json.thread_handoff?.linked).toEqual([{ id: filed.id, title: filed.title, guessed: { was: [] } }])
-    expect((await threadOf(marina.taskId, filed.id)).tasks).toEqual([fence])
+    expect(started.json.thread_handoff).toEqual({ moved: [], linked: [], unnamed: { task: fence, threads: [{ id: filed.id, title: filed.title }] } })
 
     // task_create naming `thread`: its create hands that thread on, and its start says so.
     const second = await api<{ task: { id: string } }>('POST', '/tasks', { title: 'Paint the orchard fence', record_only: true }, marina.sid)
@@ -218,13 +198,13 @@ describe('a start hands work on too', () => {
     const quiet = await api<Sent>('POST', `/tasks/${paint}/start`, { message: 'He asked: paint it too.', cwd: WALNUT_HOME, thread_handed: true }, marina.sid)
     expect(quiet.status).toBe(202)
     expect(quiet.json.thread_handoff).toBeUndefined()
-    expect((await threadOf(marina.taskId, filed.id)).tasks).toEqual([fence])
+    expect((await threadOf(marina.taskId, filed.id)).tasks ?? []).toEqual([])
     await answered(marina.taskId, filed)
   }, 90_000)
 })
 
 describe('several threads waiting', () => {
-  it('none is listed, and the last ones he wrote in are named with how many more wait; once one waits, it lists the task', async () => {
+  it('none is listed, and the last ones he wrote in are named with how many more wait', async () => {
     const own = (await addTask({ title: 'Walk the orchard rows', project: 'Marina' })).task.id
     await startSessionFor(own, 'Marina')
     const asked: OrgThread[] = []
@@ -244,12 +224,48 @@ describe('several threads waiting', () => {
     const two = await send(marina, own)
     expect(two.json.thread_handoff).toEqual({ moved: [], linked: [], unnamed: { task: own, threads: [asked[3], asked[2]].map((t) => ({ id: t.id, title: t.title })) } })
     expect((await threadOf(marina.taskId, asked[3].id)).tasks ?? []).toEqual([])
-    // Row three is answered: one thread waits, and it lists the task.
-    await answered(marina.taskId, asked[2])
-    expect((await fileHisWords(marina.taskId, 'and who brings the hose?', asked[3].id)).id).toBe(asked[3].id)
-    const one = await send(marina, own)
-    expect(one.json.thread_handoff?.linked.map((l) => l.id)).toEqual([asked[3].id])
-    expect((await threadOf(marina.taskId, asked[3].id)).tasks).toEqual([own])
-    expect((await threadOf(marina.taskId, asked[2].id)).tasks ?? []).toEqual([])
+    for (const t of [asked[2], asked[3]]) await answered(marina.taskId, t)
+  }, 90_000)
+})
+
+describe('a hand-off that names its thread', () => {
+  it('lists its task, and shows the sender every task the card names now, once', async () => {
+    const [saw, prune] = await Promise.all(['Buy a pruning saw', 'Prune row one'].map(async (title) => (await addTask({ title, project: 'Marina' })).task.id))
+    for (const id of [saw, prune]) await startSessionFor(id, 'Marina')
+    const filed = await fileHisWords(marina.taskId, 'who prunes the first row?')
+    // The first one stands alone: nothing to look over.
+    expect((await send(marina, saw, { thread: filed.id })).json.thread_handoff).toEqual({ moved: [], linked: [expect.not.objectContaining({ list: expect.anything() })] })
+    const second = await send(marina, prune, { thread: filed.id })
+    expect(second.json.thread_handoff?.linked[0]?.list).toEqual({ tasks: [{ id: saw, title: 'Buy a pruning saw' }, { id: prune, title: 'Prune row one' }] })
+    expect((await send(marina, prune, { thread: filed.id })).json.thread_handoff?.linked[0]?.list).toBeUndefined()
+    // The lead takes off the one that does other work.
+    const card = `/tasks/${marina.taskId}/threads/${filed.id}`
+    expect((await api<Noted>('PATCH', card, { drop_tasks: [saw] }, marina.sid)).json.card_note).toBeUndefined()
+    expect((await threadOf(marina.taskId, filed.id)).tasks).toEqual([prune])
+    await answered(marina.taskId, filed)
+  }, 90_000)
+
+  it('a full card takes the task just given the work, by a send or by thread_update, and says which gave way', async () => {
+    const [prune, haul] = await Promise.all(['Prune row nine', 'Haul the logs'].map(async (title) => (await addTask({ title, project: 'Marina' })).task.id))
+    await startSessionFor(haul, 'Marina')
+    const filed = await fileHisWords(main.taskId, 'who hauls the logs away?')
+    const card = `/tasks/${main.taskId}/threads/${filed.id}`
+    // Full: the task just given the work is on the card all the same.
+    const others: string[] = []
+    for (let i = 1; i < THREAD_TASKS_MAX; i++) others.push((await addTask({ title: `Walk row ${i}`, project: 'Marina' })).task.id)
+    expect((await api<Noted>('PATCH', card, { tasks: [prune, ...others] }, main.sid)).json.card_note, 'it gave the whole list itself').toBeUndefined()
+    const full = await send(main, haul, { thread: filed.id })
+    expect(full.json.thread_handoff, JSON.stringify(full)).toEqual({ moved: [], linked: [expect.objectContaining({ id: filed.id })] })
+    expect((await threadOf(main.taskId, filed.id)).tasks).toEqual([...others, haul])
+    expect(full.json.thread_handoff?.linked[0]?.list?.gone).toEqual([{ id: prune, title: 'Prune row nine' }])
+    expect(handOffLine(full.json.thread_handoff)).toContain(`${prune} "Prune row nine" gave way`)
+    // thread_update says the same: the call a send with no thread names is one more way onto the card.
+    const added = await api<Noted>('PATCH', card, { add_tasks: [prune] }, main.sid)
+    expect((await threadOf(main.taskId, filed.id)).tasks).toEqual([...others.slice(1), haul, prune])
+    expect(added.json.card_note).toContain(`names ${THREAD_TASKS_MAX} tasks to him`)
+    expect(added.json.card_note).toContain(`${others[0]} "Walk row 1" gave way`)
+    // Another write of the card brings the list up no more.
+    expect((await api<Noted>('PATCH', card, { latest: 'Row one is being pruned' }, main.sid)).json.card_note ?? '').not.toContain('tasks to him')
+    await answered(main.taskId, filed)
   }, 90_000)
 })

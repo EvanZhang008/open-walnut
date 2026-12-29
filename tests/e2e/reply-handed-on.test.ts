@@ -21,7 +21,7 @@
  *      the state and the latest line only): the worker's "60% done" wakes the node, whose status
  *      answer says answered with the progress, then the worker finishes and the next status answer
  *      gives the result: still held both times; the node's reply with the result above its line fills it;
- *   6. no hand-off is noted for a guessed link, a letter's or Walnut's own write (S2): the reply is
+ *   6. no hand-off is noted for a send that names no thread, a letter's or Walnut's own write (S2): the reply is
  *      his answer;
  *   7. the server's reader of the handed work follows the task store (review round 2, F1);
  *   8. the switch off: the reply is the answer, stored as before.
@@ -432,9 +432,9 @@ describe('a reply that hands his request on is no answer to it', () => {
     await filledAsked
   }, 150_000)
 
-  it('a guessed link, a letter\'s write and Walnut\'s own write note no hand-off: the reply is his answer', async () => {
+  it('a send that names no thread, a letter\'s write and Walnut\'s own write note no hand-off: the reply is his answer', async () => {
     const cases: Array<[string, (thread: string) => Promise<void>]> = [
-      // A send that names no thread links the one his message waits on (linkAwaiting): a chip only.
+      // A send that names no thread lists nothing: it is only told which thread waits (sayAwaiting).
       ['Separately: is the compost turned?', async () => { await nodeSends(worker) }],
       // A letter's tasks reach the thread through the store, written as the node (letter-to-thread.ts).
       ['Separately: is the rain barrel full?', async (t) => { await patchThread(flow.taskId, t, { add_tasks: [worker] }, `task:${flow.taskId}`) }],
@@ -453,7 +453,7 @@ describe('a reply that hands his request on is no answer to it', () => {
       const endedAsked = questionAfter(ended)
       await vi.waitFor(async () => { expect(of(await threads(), t)!.messages[0].answer?.text).toBe(REPLY) }, { timeout: 20_000, interval: 300 })
       const a = of(await threads(), t)!.messages[0].answer!
-      expect(of(await threads(), t)!.tasks).toContain(worker)
+      expect(of(await threads(), t)!.tasks ?? []).toEqual(words === cases[0]![0] ? [] : [worker])
       expect(a.interim, words).toBeUndefined()
       expect(a.handedTo, words).toBeUndefined()
       await endedAsked

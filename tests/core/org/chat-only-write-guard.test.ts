@@ -38,9 +38,6 @@ const KEEPS: Record<string, string> = {
 }
 /** The store's writes that take the mark off: each is a word of the node's or his on the thread. */
 const CLEARS: Record<string, string> = {
-  noteHandQuoted: 'a hand-off of the node\'s quoting his words',
-  holdHandedAnswers: 'a hand-off\'s answers held',
-  takeHandQuoted: 'a hand-off\'s settle',
   branchOutFiled: 'his Branch out',
   openNodeThread: 'the node opens a thread',
   patchThread: 'the node\'s thread_update (state, ask, options, title, tasks, snooze, ...); Walnut\'s own patch keeps it (WALNUT_KEEPS)',

@@ -31,6 +31,8 @@ export interface ThreadPatch {
   tasks?: string[];
   /** Add these tasks to the list. */
   add_tasks?: string[];
+  /** Take these tasks off the list; the others stay, also one put on since the writer read it. */
+  drop_tasks?: string[];
   close?: ThreadCloseHow;
   /** With close from a node: one line why it is over (thread-node-close.ts). Stored as `closed.why`. */
   close_why?: string;

@@ -492,8 +492,6 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
       // Settled at every end but an outrun one (the newer end did): a withheld end too (a helper still runs), whose reply placed his thread or whose mark would outlive it,
       // since a session with helpers may end every turn so (2026-12-09). Every way an end skips this: tests/core/org/for-now-settle-guard.test.ts.
       if (!outrun) await settle();
-      // threads_hand_quoted: a thread this turn listed a task on by his quoted words goes on, or stays, once its lines are written.
-      if (!input.withheld && !outrun) await import('./thread-hand-quote-settle.js').then((m) => m.settleQuotedAtTurnEnd(task, sessionId), () => 0);
     }
   })).finally(() => noted(undefined));
   return ended;

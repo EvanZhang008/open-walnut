@@ -72,7 +72,6 @@ const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/core/org/thread-handed-settle.ts withSettles': 'a hand-off row gains the requests found for it and their settle time: its words and marks are kept as they are',
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
-  'src/core/org/thread-handed-on.ts heldAfterHandOff': 'a reply filed under his quoted message before a quoted hand-off settled, held as its words: handOffHold\'s rule and fields, never a judged answer',
   'src/core/org/thread-one-wording.ts answersNow': 'reads the kept answer with the words its own reply says now, never one stored',
   'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
   'src/core/org/thread-open-tags.ts cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back',
@@ -158,7 +157,6 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-answer-refs.ts storedMessages': 'reads a stored copy back whole: the answer it already held',
     'src/core/org/thread-answer-off.ts carryAnswer': 'keeps the answer one of two copies of the same message holds, never new words',
     'src/core/org/thread-answer-write.ts beforeOwnReply': 'takes an answer off a view for reading, never one stored',
-    'src/core/org/thread-handed-on.ts heldAfterHandOff': 'reshapes the answer being filed before the rule files it (handOffHold), never one stored',
     'src/core/org/thread-handed-settle.ts withSettles': 'adds the requests found and their settle time to a stored hand-off row, its words kept',
     'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
     'src/core/org/thread-one-wording.ts answersNow': 'reads the kept answer with the words its own reply says now, never one stored',
@@ -251,7 +249,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
 
   /**
    * Where a hand-off is noted (review round 1, S2): only where the node gave the work away on
-   * purpose. Never the guessed link of a send that named no thread (thread-handoff-run.ts linkAwaiting),
+   * purpose. Never a send that named no thread (thread-handoff-run.ts sayAwaiting),
    * a letter's tasks (letter-to-thread.ts) or Walnut's own writes: they write through patchThread,
    * which notes nothing. A new door that gives a thread's work away must be listed here.
    */
@@ -274,7 +272,9 @@ describe('every answer filed under a message goes through the rule that keeps a 
    * be listed and say which; a route's handler is named by its file (it has no function name).
    */
   const TASK_LIST_WRITES: Record<string, string> = {
-    'src/core/org/threads-model.ts updateThread': 'the patch\'s tasks and add_tasks: noted at the node\'s door (HANDED_ON), never for his, Walnut\'s or a letter\'s write',
+    'src/core/org/thread-handoff-line.ts handOffLine': 'the list as an answer says it: writes no thread',
+    'src/core/org/thread-listed.ts cardListOf': 'the list as an answer says it: writes no thread',
+    'src/core/org/threads-model.ts updateThread': 'the patch\'s tasks, add_tasks and drop_tasks: noted at the node\'s door (HANDED_ON), never for his, Walnut\'s or a letter\'s write',
     'src/core/org/threads-model.ts mergeThreads': 'the union of two threads\' lists: nothing handed on (the messages keep their notes)',
     'src/core/org/threads-model.ts mergeMovedCopy': 'a moved copy meeting the one left behind: the lists as they were',
     'src/core/org/threads-model.ts addMovedMessages': 'the same, for the messages added to a moved copy',

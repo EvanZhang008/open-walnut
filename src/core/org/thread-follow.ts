@@ -13,10 +13,10 @@
  *      task or threads change, debounced, and every few minutes);
  *   2. by hand: thread_move (POST /tasks/:id/threads/:thread/move);
  *   3. never a hand-off: task_send, org_send, task_start or task_create naming `thread` (and
- *      `hands_on`, or a quoted hand-off at its sender's turn end) list the task on the thread, which
+ *      `hands_on`) list the task on the thread, which
  *      stays on the sender's Threads (`handOffThread`, thread-handoff-run.ts, called by each route in
  *      HANDOFF_ROUTES once the send succeeded); a send or start that asks for work and names no
- *      thread lists the task on the one thread his waiting message is on (thread-handoff.ts
+ *      thread lists its task nowhere and is told the threads his waiting messages are on (thread-handoff.ts
  *      awaitingThreads); nor a task that changes teams.
  *
  * tests/core/org/thread-handoff-paths-guard.test.ts fails on a send, start or create route or op that
@@ -329,10 +329,7 @@ async function followPass(opts: { now?: number }): Promise<number> {
   const store = await import('./threads-store.js');
   await store.prefetchThreadReads(await store.listThreadNodes());
   const { orgTaskView } = await import('./org-store.js');
-  // threads_hand_quoted: a quoted hand-off mark no turn end or answered check settled (a restart, a
-  // crash) is dropped first, moving nothing (no verdict, no move), so the plan below reads what it
-  // left; younger marks hold their threads.
-  let n = await (await import('./thread-hand-quote-settle.js')).dropStaleQuoted(opts.now ?? Date.now()).catch(() => 0);
+  let n = 0;
   const p = orgPlaces(await orgTaskView());
   const nodes = await readAllNodes(p);
   // Known threads (thread-known.ts): their tasks are watched too; the node hears once when their
