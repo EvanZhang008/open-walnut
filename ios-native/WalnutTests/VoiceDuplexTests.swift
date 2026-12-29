@@ -56,6 +56,42 @@ final class VoiceDuplexTests: XCTestCase {
         for i in 0..<60 { XCTAssertFalse(feed(&b, i % 6 < 2 ? -15 : -55, at: 1 + Double(i) * 0.05), "reading \(i)") }
     }
 
+    /// "Stop." from a metre away is loud for 0.2 s, not 0.25 (2026-12-29: it stopped the voice one time in three).
+    /// A knock as long does not stop it, nor a voice as soft as a television across the room.
+    func testAShortWordStopsItAndASoundWithNoPitchOrASoftVoiceDoesNot() {
+        for (level, voiced, stops) in [(Float(-34), true, true), (-34, false, false), (-40, true, false)] {
+            var b = BargeIn()
+            var fired = false
+            for i in 0..<60 {
+                let talks = (30..<35).contains(i)
+                fired = b.feed(level: talks ? level : -58, playing: true, at: t0.addingTimeInterval(Double(i) * 0.05), voiced: { voiced }) || fired
+            }
+            XCTAssertEqual(fired, stops, "\(level) dB, voiced \(voiced)")
+        }
+    }
+
+    func testAVoiceHasAPitchAndNoiseHasNone() {
+        let n = VoicePitch.samples
+        for hz in [90.0, 140, 220, 330] {
+            var voice = [Float](repeating: 0, count: n)
+            for overtone in 1...4 {
+                let step = 2 * Double.pi * hz * Double(overtone) / 16_000
+                for i in 0..<n { voice[i] += Float(sin(Double(i) * step)) * 0.01 / Float(overtone) }
+            }
+            XCTAssertTrue(VoicePitch.isIn(voice), "\(hz) Hz")
+        }
+        var seed: UInt32 = 42
+        for _ in 0..<20 {
+            let noise = (0..<n).map { _ -> Float in
+                seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
+                return Float(seed) / Float(UInt32.max) - 0.5
+            }
+            XCTAssertFalse(VoicePitch.isIn(noise))
+        }
+        XCTAssertFalse(VoicePitch.isIn([]))
+        XCTAssertFalse(VoicePitch.isIn([Float](repeating: 0, count: n)))
+    }
+
     /// A sound that ended just before the voice is not the start of its first echo's count.
     func testASoundBeforeTheVoiceIsNotCountedWithItsEcho() {
         var b = BargeIn()

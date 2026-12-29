@@ -336,6 +336,7 @@ final class VoiceDuplex {
         ticker?.cancel()
         ticker = Task { @MainActor [weak self] in
             var wasPlaying = false
+            var sounded: String?
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, !Task.isCancelled else { return }
@@ -345,9 +346,14 @@ final class VoiceDuplex {
                 // how much of it the echo canceller leaves.
                 if wasPlaying, !playing { AppLog.info("voice-mode", "heard under the voice", self.levels) }
                 if !wasPlaying, playing { self.noteOutput() }
+                // The end of the wait for an answer, which starts at "a pause sends the take".
+                if self.speaker.sounds, let id = self.speaker.reading?.id, id != sounded {
+                    sounded = id
+                    AppLog.info("voice-mode", "the voice sounds", ["id": id])
+                }
                 wasPlaying = playing
                 if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds,
-                                     own: self.speaker.ownLevel, at: self.now) {
+                                     own: self.speaker.ownLevel, at: self.now, voiced: { self.input.isVoiced }) {
                     AppLog.info("voice-mode", "the person talked over the voice", self.levels)
                     self.onBargeIn?()
                 }
@@ -379,6 +385,18 @@ final class DuplexInput: @unchecked Sendable {
     private var _pieceMs = 0
     var pieceMs: Int { lock.withLock { _pieceMs } }
     var writing: Bool { lock.withLock { file != nil } }
+
+    /// What it heard last has a voice's pitch.
+    var isVoiced: Bool {
+        var heard: [Float] = []
+        lock.withLock {
+            for buffer in recent.reversed() where heard.count < VoicePitch.samples {
+                guard let samples = buffer.int16ChannelData?[0] else { continue }
+                heard.insert(contentsOf: (0..<Int(buffer.frameLength)).map { Float(samples[$0]) / 32_768 }, at: 0)
+            }
+        }
+        return VoicePitch.isIn(heard)
+    }
 
     func prepare(format: AVAudioFormat) {
         lock.withLock {

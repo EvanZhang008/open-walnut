@@ -24,6 +24,9 @@ struct BargeIn {
     var minDB: Float = -38
     var marginDB: Float = 12
     var holdSeconds: TimeInterval = 0.25
+    /// The same once some of it had a voice's pitch: "Stop." from a metre away is loud for no longer. `minDB`
+    /// stays for a voice too: under it, a television across the room stops the answer as often as he does.
+    var voicedHoldSeconds: TimeInterval = 0.2
     /// The longest a quiet reading may come after a loud one and not start the count again.
     var dipSeconds: TimeInterval = 0.15
     /// The start of each stretch of the voice only learns what is usual (the echo canceller
@@ -71,6 +74,9 @@ struct BargeIn {
     private var loudFor: TimeInterval = 0
     private var loudUntil: Date?
     private var lastWasLoud = false
+    private var isVoiced = false
+    /// Some of what `loudFor` counts had a voice's pitch.
+    private var loudVoiced = false
     private var wasPlaying = false
     /// The stretch of talking heard last: from its first loud reading to its last.
     private var talkFrom: Date?
@@ -90,9 +96,12 @@ struct BargeIn {
     /// True once, when the person talked over the voice for `holdSeconds`. `playing`: a reading
     /// goes on; `sounding`: some of its sound came (a voice takes a moment to be synthesized).
     /// `own`: how loud the voice was as it was played, the loudest of its last moments (the sound
-    /// takes a while to come back). Nil: not known.
-    mutating func feed(level: Float, playing: Bool, sounding: Bool = true, own: Float? = nil, at now: Date) -> Bool {
+    /// takes a while to come back). Nil: not known. `voiced`: whether it has a voice's pitch, asked
+    /// only where it is loud enough to count.
+    mutating func feed(level: Float, playing: Bool, sounding: Bool = true, own: Float? = nil, at now: Date,
+                       voiced: () -> Bool = { false }) -> Bool {
         let reading = level.isFinite ? max(level, -160) : -160
+        isVoiced = reading >= minDB && voiced()
         guard playing else {
             soundingSince = nil
             if wasPlaying { endReading() }
@@ -224,7 +233,8 @@ struct BargeIn {
         if lastWasLoud, let loudUntil { loudFor += now.timeIntervalSince(loudUntil) }
         loudUntil = now
         lastWasLoud = true
-        guard loudFor >= holdSeconds else { return false }
+        loudVoiced = loudVoiced || isVoiced
+        guard loudFor >= (loudVoiced ? voicedHoldSeconds : holdSeconds) else { return false }
         forgetLoud()
         talkHeld = true
         return true
@@ -234,6 +244,7 @@ struct BargeIn {
         loudFor = 0
         loudUntil = nil
         lastWasLoud = false
+        loudVoiced = false
     }
 
     private mutating func noteRoom(_ reading: Float) {
@@ -255,5 +266,29 @@ struct BargeIn {
             "thresholdDB": String(format: "%.0f", lastThresholdDB ?? thresholdDB),
             "ownDB": lastOwnDB.map { String(format: "%.0f", $0) } ?? "none",
         ]
+    }
+}
+
+/// Whether the last moment of a sound has a voice's pitch: it repeats itself 80 to 400 times a second.
+/// Most doors and dishes, and the wind, do not; a ring or a beep does.
+enum VoicePitch {
+    static let rate = 16_000
+    private static let size = 512, least = rate / 400, most = rate / 80
+    static let samples = size + most
+
+    static func isIn(_ x: [Float]) -> Bool {
+        guard x.count >= samples else { return false }
+        let a = x.count - samples
+        var own: Float = 0
+        for i in a..<(a + size) { own += x[i] * x[i] }
+        for lag in least...most {
+            var both: Float = 0, later: Float = 0
+            for i in a..<(a + size) {
+                both += x[i] * x[i + lag]
+                later += x[i + lag] * x[i + lag]
+            }
+            if both > 0.8 * (own * later + 1e-12).squareRoot() { return true }
+        }
+        return false
     }
 }
