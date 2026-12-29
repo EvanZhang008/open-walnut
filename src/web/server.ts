@@ -334,6 +334,8 @@ async function publishErrorNotification(input: {
   action?: { label: string; to: string }
   /** Why the person must see it (audience.ts). Absent: Walnut Health only. */
   needsYou?: NeedsYou
+  /** `info`: a state that ends by itself, nothing failed (health-investigate.ts does not count it). Absent: an error. */
+  severity?: 'error' | 'info'
 }): Promise<boolean> {
   const timestamp = Date.now()
   const lastAt = errorNotificationRecentScopes.get(input.dedupScope)
@@ -390,7 +392,7 @@ async function publishErrorNotification(input: {
   try {
     const { record, outcome } = await upsertFeedNotification({
       kind: 'operation-error',
-      severity: 'error',
+      severity: input.severity ?? 'error',
       title: human.title,
       body,
       timestamp,
@@ -5151,7 +5153,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // watermark and the user discovered it by watching their sends fail.
     const { startSendPathCanary } = await import('../core/send-path-canary.js')
     if (bootPolicy('send-path-canary')) sendPathCanaryHandle = startSendPathCanary({
-      notify: (title, body, dedupScope) => {
+      notify: ({ title, body, key: dedupScope, severity }) => {
         // The canary computes its own edges: 'canary:recovered' is the
         // all-clear alert, which maps to the condition system's recovery for
         // every canary card (they share the 'send-path' condition) instead of
@@ -5160,7 +5162,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           void publishRecovery(['send-path'])
           return
         }
-        void publishErrorNotification({ title, body, dedupScope, recoveryKey: 'send-path' })
+        void publishErrorNotification({ title, body, dedupScope, severity, recoveryKey: 'send-path' })
       },
     })
 

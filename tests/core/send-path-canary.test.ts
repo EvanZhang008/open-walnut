@@ -8,6 +8,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { evaluateCanary, type CanaryInputs } from '../../src/core/send-path-canary.js';
+import { keepHappeningByCategory } from '../../src/core/notifications/health-investigate.js';
+import type { NotificationRecord } from '../../src/core/notifications/store.js';
 
 function inputs(over: Partial<CanaryInputs> = {}): CanaryInputs {
   return {
@@ -149,5 +151,25 @@ describe('evaluateCanary — compound and transition cases', () => {
     expect(next.bankedSends).toBe(4);
     expect(next.diskUsedPct).toBe(42);
     expect(next.checkedAt).toMatch(/^\d{4}-/);
+  });
+});
+
+describe('which canary alerts ring the alarm on errors that keep happening', () => {
+  // The two problems, raised as the companion's cards, each seen for the fifth time a minute ago.
+  const now = Date.UTC(2026, 11, 29, 18, 16);
+  const { next, alerts } = evaluateCanary(
+    inputs({ diskBlocked: true, diskUsedPct: 95, connectedHosts: [], bankedSends: 3, prevPrimaryAbsentTicks: 5 }), [],
+  );
+  const cards = alerts.map((a): NotificationRecord => ({
+    id: a.key, kind: 'operation-error', severity: a.severity, title: a.title, body: a.body, read: false,
+    dedupKey: `error:${a.key}`, category: 'Cloud', recoveryKey: 'send-path', origin: 'replica', occurrences: 5,
+    timestamp: now - 53 * 86_400_000, lastTimestamp: now - 60_000,
+  }));
+
+  it('sends held for a sleeping Mac do not, failing sends do', () => {
+    // Every problem raised a card, so a new one must be placed on one side here.
+    expect(next.problems).toHaveLength(cards.length);
+    expect(keepHappeningByCategory(cards, now, (from, to) => to - from).flatMap((g) => g.rows.map((r) => r.dedupKey)))
+      .toEqual(['error:canary:disk_blocked']);
   });
 });

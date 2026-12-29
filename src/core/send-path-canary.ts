@@ -35,6 +35,13 @@ export interface CanaryAlert {
   key: string;
   title: string;
   body: string;
+  /**
+   * `error`: sends fail, someone must act. `info`: nothing failed and it ends by itself (sends
+   * safely held until the Mac wakes); Walnut Health shows it, and its alarm on errors that keep
+   * happening does not count it. 2026-12-29: a lid closed for 52 minutes with 3 sends held,
+   * all delivered as the Mac woke, was filed as an error and rang that alarm.
+   */
+  severity: 'error' | 'info';
 }
 
 export interface SendPathCanaryState {
@@ -116,6 +123,7 @@ export function evaluateCanary(
     if (p === 'disk_blocked') {
       alerts.push({
         key: 'canary:disk_blocked',
+        severity: 'error',
         title: 'Phone sends are FAILING (disk full)',
         body: `The cloud box's disk is at ${inputs.diskUsedPct ?? '?'}% — every send answers 507 right now. `
           + 'Free space (git debris is the usual culprit) to restore sends.',
@@ -123,6 +131,7 @@ export function evaluateCanary(
     } else if (p === 'sends_waiting_on_primary') {
       alerts.push({
         key: 'canary:sends_waiting_on_primary',
+        severity: 'info',
         title: `${inputs.bankedSends} message(s) waiting on your Mac`,
         body: 'Your Mac (primary) has been offline for a while and phone sends are queued. '
           + 'They deliver automatically when it reconnects; wake the Mac to flush them now.',
@@ -133,6 +142,7 @@ export function evaluateCanary(
   if (problems.length === 0 && prevProblems.length > 0) {
     alerts.push({
       key: 'canary:recovered',
+      severity: 'info',
       title: 'Phone send path recovered',
       body: 'All send-path checks are green again (disk, bridges, queue).',
     });
@@ -141,7 +151,7 @@ export function evaluateCanary(
   return { next, alerts };
 }
 
-export type CanaryNotify = (title: string, body: string, dedupScope: string) => void;
+export type CanaryNotify = (alert: CanaryAlert) => void;
 
 export interface SendPathCanaryHandle {
   stop: () => void;
@@ -184,7 +194,7 @@ export function startSendPathCanary(opts: {
       state = next;
       for (const a of alerts) {
         log.web.warn('send-path canary alert', { key: a.key, title: a.title });
-        opts.notify?.(a.title, a.body, a.key);
+        opts.notify?.(a);
       }
       if (!next.healthy) {
         log.web.warn('send-path canary unhealthy', { problems: next.problems, bankedSends: next.bankedSends });
