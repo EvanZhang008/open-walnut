@@ -42,7 +42,7 @@ let base = ''
 let leadId = ''
 
 const HOUR = 3600_000
-// One clock for the whole fixture: a shared answer is the same reply only at the same instant.
+// One clock for the whole fixture: an answer on two threads is the same reply only at the same instant.
 const T0 = Date.now()
 const iso = (msAgo: number) => new Date(T0 - msAgo).toISOString()
 const LONG = 'word '.repeat(800).trim()
@@ -58,8 +58,8 @@ function thread(id: string, state: OrgThread['state'], over: Partial<OrgThread> 
 }
 
 /** Every kind his view judges: shown (needs, answered, watched), hidden (pending, snoozed, working
- *  with nothing new, working with only the node's chat answer), closed; one answer shared with a
- *  closed thread. */
+ *  with nothing new, working with only the node's chat answer), closed; one answer under a message
+ *  of two threads, the other closed. */
 function fixture(): OrgThread[] {
   const answered = (id: string, text: string, at = iso(2 * HOUR)) => ({
     messages: [{ id: `tm-${id.slice(3)}01`, at: iso(5 * HOUR), text: `ask ${id}`, via: 'chat', answer: { text, at } }],
@@ -83,7 +83,7 @@ function fixture(): OrgThread[] {
     thread('th-a00007', 'working', { messages: [{ id: 'tm-a0000701', at: iso(5 * 60_000), text: 'ask th-a00007', via: 'chat' }], updatedAt: iso(5 * 60_000) } as Partial<OrgThread>),
     // The node's chat answer on a working thread (only who took it): out of his view (2026-11-07).
     thread('th-a00009', 'working', { messages: [{ id: 'tm-a0000901', at: iso(2 * 60_000), text: 'ask th-a00009', via: 'chat', answer: { text: 'Handed to the phone team.', at: iso(60_000) } }], updatedAt: iso(90_000), by: 'task:lead' } as Partial<OrgThread>),
-    // Its answer is the same reply as the closed th-c00002's: a shared answer, judged over both.
+    // Its answer is the same reply as the closed th-c00002's: his to read here all the same, until he acts on this one.
     thread('th-a00008', 'working', answered('th-a00008', 'one reply for two threads', iso(3 * HOUR))),
   ]
   const closed = [1, 2, 3].map((n) => thread(`th-c0000${n}`, 'answered', {
@@ -119,7 +119,7 @@ describe('reading Threads as the phone does', () => {
     expect(expected).toBe(2)
     expect(all.shown_count).toBe(expected)
     expect(all.threads.filter((t) => t.counted).length).toBe(expected)
-    expect(all.threads.filter((t) => t.shown).map((t) => t.id).sort()).toEqual(['th-a00001', 'th-a00003', 'th-a00004'])
+    expect(all.threads.filter((t) => t.shown).map((t) => t.id).sort()).toEqual(['th-a00001', 'th-a00003', 'th-a00004', 'th-a00008'])
     expect(all.threads.find((t) => t.id === 'th-a00004')).toMatchObject({ shown: true, counted: false })
     // The open part alone carries the same judgement: a list built from it agrees with the header.
     const open = (await (await read('?open=1')).json()) as Reply
@@ -145,15 +145,13 @@ describe('reading Threads as the phone does', () => {
     expect(onCard.text).toBe(LONG_UNSEEN)
     // Cutting never changes what his view shows or counts.
     expect(cut.threads.filter((t) => t.counted).length).toBe(threadCounts(fixture()).shown)
-    expect(cut.threads.filter((t) => t.shown).length).toBe(3)
+    expect(cut.threads.filter((t) => t.shown).length).toBe(4)
   })
 
-  it('marks an answer shared with another thread, whatever part of the list a read asks for', async () => {
+  it('an answer that stands on another thread too is his to read on this one, and no read says otherwise', async () => {
     const open = (await (await read('?open=1&answer_max=5')).json()) as Reply
-    const msg = open.threads.find((t) => t.id === 'th-a00008')!.messages[0] as { shared?: true }
-    expect(msg.shared).toBe(true)
-    const solo = open.threads.find((t) => t.id === 'th-a00001')!.messages[0] as { shared?: true }
-    expect(solo.shared).toBeUndefined()
+    const t = open.threads.find((x) => x.id === 'th-a00008')!
+    expect([t.shown, (t.messages[0] as { shared?: true }).shared]).toEqual([true, undefined])
   })
 
   it('cuts by code point, never inside an emoji, a tag or a code fence', () => {
