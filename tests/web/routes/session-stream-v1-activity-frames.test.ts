@@ -256,4 +256,21 @@ describe("session stream: Claude Code's own error reply", () => {
       sse.close()
     }
   }, 20_000)
+
+  // A session that makes room in its context says nothing for minutes: voice mode on the phone says why.
+  it('relays the start and the end of a compaction as compacting', async () => {
+    const sse = await connectSse(apiUrl(`/api/v1/sessions/${SID}/stream`))
+    try {
+      await sse.waitFor((e) => e.event === 'snapshot')
+      const compact = (payload: Record<string, unknown>) => bus.emit(EventNames.SESSION_SYSTEM_EVENT, {
+        sessionId: SID, variant: 'compact', ...payload,
+      }, ['main-ai'], { source: 'session-runner' })
+      compact({ message: 'Compacting context...', progress: true })
+      compact({ message: 'Context compacted' })
+      await sse.waitFor((e) => e.event === 'compacting' && (e.data as { on?: boolean }).on === false)
+      expect(sse.events.filter((e) => e.event === 'compacting').map((e) => e.data)).toEqual([{ on: true }, { on: false }])
+    } finally {
+      sse.close()
+    }
+  }, 20_000)
 })

@@ -228,6 +228,23 @@ describe('cloud conversation stream: status truth', () => {
     }
   })
 
+  it('says when Claude Code makes room in its context, and when it is done', async () => {
+    const daemon = await connectFakeDaemon(machineToken, '__local__')
+    const sse = await connectSse(apiUrl(`/api/v1/sessions/${SID}/stream`))
+    try {
+      await sse.waitFor((e) => e.event === 'bridge-online')
+      const system = (v: number, fields: Record<string, unknown>) =>
+        daemon.send({ ev: 'jsonl', sid: SID, v, line: JSON.stringify({ type: 'system', session_id: SID, ...fields }) })
+      system(300, { subtype: 'status', status: 'compacting' })
+      system(350, { subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 180000 } })
+      await sse.waitFor((e) => e.event === 'compacting' && (e.data as { on?: boolean }).on === false)
+      expect(sse.events.filter((e) => e.event === 'compacting').map((e) => e.data)).toEqual([{ on: true }, { on: false }])
+    } finally {
+      sse.close()
+      daemon.close()
+    }
+  })
+
   it("forwards Claude Code's own error reply as a cli-error frame, and a model reply as no such frame", async () => {
     // 2026-11-06: "Prompt is too long" streams no deltas; its stream line is the CLI's synthetic
     // message, the error named on it. The phone draws it as the error line the transcript row reads.

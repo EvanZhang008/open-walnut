@@ -10,17 +10,20 @@ import Foundation
 ///   they talk, the words go out ──▶ the session is asked for a sentence beside its step ──▶ read, and shown
 ///
 /// It is the session's own answer, and the session is told what it said, so the answer at the step's end goes on
-/// from it. Not said after all (they talk again, the real answer began): the session is told that too. No answer,
+/// from it. Not said after all (they talk again, the real answer began): the session is told that too, and the
+/// next such answer covers that message as well (on the web 21 of 39 were let go, and what they answered was
+/// taken for answered). No answer,
 /// a failure or 25 s: as if it had not been asked.
 struct VoiceBeside {
     static let experiment = "voice_answer_beside"
     struct Answer {
         let words: String
+        let messageID: String
         /// They are being read: the page shows them after the message they answer.
         let show: () -> Void
     }
     let isOn: () -> Bool
-    let ask: (_ text: String) async -> Answer?
+    let ask: (_ text: String, _ unsaid: String?) async -> Answer?
 }
 
 extension VoiceModeController {
@@ -32,8 +35,16 @@ extension VoiceModeController {
     /// The words just went out.
     func askBeside(_ text: String) {
         guard handsFree, !isClosed, !notAloud, let beside, beside.isOn() else { return }
+        let unsaid = besideUnsaid
+        besideUnsaid = nil
         besideAsk = Task { [weak self] in
-            guard let answer = await beside.ask(text), !Task.isCancelled, let self else { return }
+            let answer = await beside.ask(text, unsaid)
+            guard let self else { return }
+            guard let answer, !Task.isCancelled else {
+                // It may not have reached the server.
+                if self.besideUnsaid == nil { self.besideUnsaid = unsaid }
+                return
+            }
             self.besideWaits = answer
             self.sayBeside()
         }
@@ -48,8 +59,9 @@ extension VoiceModeController {
 
     /// The session was told that its words are read aloud, so it is told when they are not.
     private func leaveBesideUnsaid() {
-        guard besideWaits != nil else { return }
+        guard let answer = besideWaits else { return }
         besideWaits = nil
+        besideUnsaid = answer.messageID
         AppLog.info("voice-mode", "the answer beside the step is not said", [:])
         tellNothingWasHeard()
     }
@@ -74,6 +86,7 @@ extension VoiceModeController {
               recorder.state != .recording || !takeMayHoldWords else { return }
         if recorder.state == .recording { yieldTake(reason: "gave way to an answer beside the step") }
         besideWaits = nil
+        besideSaid = answer.messageID
         speakingSoon = true
         besideSoon = true
         stoppedReading = nil

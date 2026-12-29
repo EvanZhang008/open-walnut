@@ -76,7 +76,10 @@ extension VoiceModeController {
         }
         heldAnswer = nil
         AppLog.info("voice-mode", "no words over the answer, reading on", ["fromChar": String(from)])
-        if held.report != nil { reportedCuts.remove(held.reading.id) }
+        if held.report != nil {
+            reportedCuts.remove(held.reading.id)
+            if Self.isBeside(held.reading.id) { besideUnsaid = nil }
+        }
         stoppedReading = nil
         if let turn = held.turn, turn.id == streamTurn?.id {
             streamTurn?.cut = turn.cut

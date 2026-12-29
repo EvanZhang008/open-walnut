@@ -52,6 +52,7 @@ final class SilentPhone {
     var besideSays: String??
     var besideHolds = false
     var besideAsked: [String] = []
+    var besideUnsaid: [String?] = []
     var besideShown: [String] = []
     var besideHungUp = 0
     /// A message to the session stays on its way.
@@ -73,11 +74,12 @@ final class SilentPhone {
             isAppActive: { [weak self] in self?.active ?? false }, notifications: center, duplex: duplex,
             beside: VoiceBeside(isOn: { [weak self] in self?.besideSays != nil }, ask: { [weak self] in
                 self?.besideAsked.append($0)
+                self?.besideUnsaid.append($1)
                 while self?.besideHolds == true, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
                 if Task.isCancelled { self?.besideHungUp += 1 }
                 let to = $0
                 return (self?.besideSays ?? nil).map { words in
-                    .init(words: words) { [weak self] in self?.besideShown.append("\(to) > \(words)") }
+                    .init(words: words, messageID: "to \(to)") { [weak self] in self?.besideShown.append("\(to) > \(words)") }
                 }
             }),
             reportCut: { [weak self] in self?.cuts.append($0) }

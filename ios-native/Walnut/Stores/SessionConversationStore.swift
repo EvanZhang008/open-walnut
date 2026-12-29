@@ -202,6 +202,9 @@ final class SessionConversationStore {
 
     /// Live turn accumulation (mirrors ChatStore.streamText / .activity).
     var streaming = false
+    /// Claude Code makes room in its context, which can take minutes.
+    private(set) var compacting = false
+    @ObservationIgnored private var compactingSeenUntil : TimeInterval = 0
     /// When the person tapped Stop on the turn that still runs: the Stop button shows
     /// "stopping" until the turn ends or `stopWait` passes. Cleared by the turn's end.
     private(set) var stopRequestedAt: Date?
@@ -869,6 +872,7 @@ final class SessionConversationStore {
         // and resume() re-arms them.
         cancelRetryTasks()
         streaming = false
+        compacting = false
         clearLiveThinking()
         activity = nil
     }
@@ -1872,11 +1876,11 @@ final class SessionConversationStore {
 
     /// Voice mode: what the session says beside its running step to `text`, which was just sent. nil when it
     /// says nothing there, or could not be asked: then the message is answered once the step ends, as before.
-    func answerBeside(_ text: String) async -> VoiceBeside.Answer? {
+    func answerBeside(_ text: String, unsaid: String?) async -> VoiceBeside.Answer? {
         guard let sent = lastSpoken, sent.text == text, let id = sent.messageID else { return nil }
         do {
-            guard let words = try await api.voiceAnswerBeside(id: sessionId, text: text, messageId: id) else { return nil }
-            return VoiceBeside.Answer(words: words) { [weak self] in
+            guard let words = try await api.voiceAnswerBeside(id: sessionId, text: text, messageId: id, unsaid: unsaid) else { return nil }
+            return VoiceBeside.Answer(words: words, messageID: id) { [weak self] in
                 self?.saidBeside.append(SaidBeside(
                     words: words, bubbleID: sent.bubbleID, messageID: id,
                     createdAt: ISO8601DateFormatter().string(from: AppClock.now())))
@@ -2643,6 +2647,7 @@ final class SessionConversationStore {
     }
 
     private struct DeltaPayload: Codable { let delta: String }
+    private struct CompactingPayload: Codable { let on: Bool }
     private struct StatusPayload: Codable { let processStatus: String }
     private struct ErrorPayload: Codable { let message: String }
     private struct SnapshotPayload: Codable {
@@ -2658,6 +2663,8 @@ final class SessionConversationStore {
         let name: String?
         let status: String?
         let parentToolUseId: String?
+        var variant: String?
+        var progress: Bool?
     }
 
     /// Payloads at or above this many JSON bytes decode OFF the MainActor
@@ -2730,6 +2737,9 @@ final class SessionConversationStore {
             return
         }
         let data = Data(event.data.utf8)
+        // Its end may have been missed: anything else the session does says it as well. Not what is sent once
+        // more after a snapshot that found it going on.
+        if compacting, clock.now() > compactingSeenUntil, ["bridge-online", "thinking", "tool", "text-delta", "turn-end", "error"].contains(event.event) { compacting = false }
         // A tool call ends the words before it for the thread cards, a call a sent message's run
         // claims too; a replayed one (inside the twin's window after a snapshot) is in the snapshot's
         // blocks already.
@@ -2766,6 +2776,8 @@ final class SessionConversationStore {
             return
         }
         switch event.event {
+        case "compacting":
+            if let p = try? JSONDecoder().decode(CompactingPayload.self, from: data), p.on != compacting { compacting = p.on }
         case "snapshot":
             streamKind = .primary
             if let snap = try? JSONDecoder().decode(SnapshotPayload.self, from: data) {
@@ -2893,6 +2905,7 @@ final class SessionConversationStore {
         let liveText: String
         let liveTextTruncated: Bool
         let activityName: String?
+        let compacting: Bool
         let isStreaming: Bool
         let processStatus: String
         let hasBlocks: Bool
@@ -2935,6 +2948,7 @@ final class SessionConversationStore {
             liveText: joined,
             liveTextTruncated: trimmed || kept.count < texts.count,
             activityName: activityName,
+            compacting: snap.isStreaming && live.contains { $0.type == "system" && $0.variant == "compact" && $0.progress == true },
             isStreaming: snap.isStreaming,
             processStatus: snap.processStatus,
             hasBlocks: !snap.blocks.isEmpty,
@@ -3014,6 +3028,8 @@ final class SessionConversationStore {
         // "unreachable, read-only" on a healthy session (2026-08-16 field
         // report, plain claude session).
         noteBridgeUp()
+        if compacting != seed.compacting { compacting = seed.compacting }
+        compactingSeenUntil = compacting ? clock.now() + 2 : 0
         // Snapshot content is PROOF a turn ran — retire the pre-spawn wait
         // BEFORE applyStatus so a terminal status in the same snapshot (app
         // backgrounded through the whole spawn→run→idle-reap arc) doesn't

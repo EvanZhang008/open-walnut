@@ -207,6 +207,9 @@ final class VoiceBesideTests: XCTestCase {
         await waitUntil("told") { p.cuts == [""] }
         XCTAssertFalse(p.room.said.contains(beside))
         XCTAssertEqual(p.besideShown.count, 0)
+        // Its answer covers the one that was never said, and only the next does.
+        await waitUntil("asked again") { p.besideUnsaid.count == 2 }
+        XCTAssertEqual(p.besideUnsaid, [nil, "to \(p.besideAsked[0])"])
     }
 
     /// A newer sentence, Stop and voice mode off end the wait for the one before.
@@ -290,5 +293,33 @@ final class VoiceBesideTests: XCTestCase {
         let said = [SaidBeside(words: "About two minutes more.", bubbleID: "pending-1", messageID: "qm-1", createdAt: "2026-12-28T10:00:01Z")]
         XCTAssertEqual(SaidBeside.placed(said, in: [line]).map(\.id), ["u1", "u1-aside"])
         XCTAssertEqual(SaidBeside.notIn([line], said), [])
+    }
+
+    /// The bar says so while the session makes room in its context, and no longer than that.
+    func testCompactingIsSaidUntilItEndsOrWordsCome() async {
+        let store = SessionConversationStore(session: ScriptedSSE.session(id: "compacting"), transport: MockSessionSendTransport())
+        func send(_ event: String, _ data: String) { store.handle(SSEEvent(id: nil, event: event, data: data)) }
+        send("turn-start", "{}")
+        for (event, data) in [("compacting", #"{"on":false}"#), ("text-delta", #"{"delta":"Done."}"#), ("turn-end", "{}")] {
+            send("compacting", #"{"on":true}"#)
+            XCTAssertTrue(store.compacting)
+            send(event, data)
+            XCTAssertFalse(store.compacting, event)
+        }
+        // The phone is away as it ends; one that comes while it goes on is told too, and the turn's frames
+        // sent once more after the snapshot do not end it.
+        send("compacting", #"{"on":true}"#)
+        store.suspend()
+        XCTAssertFalse(store.compacting)
+        let clock = ManualStreamClock()
+        let late = SessionConversationStore(session: ScriptedSSE.session(id: "compacting"), transport: MockSessionSendTransport(), clock: clock)
+        let row = #"{"type":"system","variant":"compact","message":"Compacting context...","progress":true}"#
+        late.handle(SSEEvent(id: nil, event: "snapshot", data: #"{"blocks":[\#(row)],"isStreaming":true,"completedLen":0,"processStatus":"running"}"#))
+        late.handle(SSEEvent(id: nil, event: "text-delta", data: #"{"delta":"Building."}"#))
+        XCTAssertTrue(late.compacting)
+        await clock.advance(by: 3)
+        late.handle(SSEEvent(id: nil, event: "text-delta", data: #"{"delta":" Done."}"#))
+        XCTAssertFalse(late.compacting)
+        late.suspend()
     }
 }

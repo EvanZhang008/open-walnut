@@ -252,6 +252,10 @@ final class VoiceModeController {
     @ObservationIgnored var besideAsk: Task<Void, Never>?
     /// It came, and waits for a sound or a line of Walnut's own to be over.
     @ObservationIgnored var besideWaits: VoiceBeside.Answer?
+    /// The message whose answer beside the step was never begun: the next one covers it too.
+    @ObservationIgnored var besideUnsaid: String?
+    /// The one whose answer the voice was given last.
+    @ObservationIgnored var besideSaid: String?
     /// Those words are about to be read (the speaker has not begun).
     @ObservationIgnored var besideSoon = false
     /// The microphone listens while the session works: its next words take the take's place.

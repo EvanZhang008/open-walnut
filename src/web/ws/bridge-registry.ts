@@ -378,6 +378,13 @@ export function forwardJsonlLine(sessionId: string, line: string): void {
     return
   }
 
+  // The frame the primary's own stream sends while the CLI makes room in its context (session-event-sse.ts).
+  // Claude Code repeats the start every 30 s, so a phone that attaches late hears of it too.
+  if (type === 'system' && !parsed.parent_tool_use_id && (parsed.subtype === 'compact_boundary' || (parsed.subtype === 'status' && parsed.status === 'compacting'))) {
+    emitSse(key, 'compacting', { on: parsed.subtype === 'status' }, { buffer: false })
+    return
+  }
+
   if (type === 'system' && parsed.subtype === 'session_state_changed') {
     // The CLI's authoritative turn state (every daemon spawn sets
     // CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1). Without this mapping the

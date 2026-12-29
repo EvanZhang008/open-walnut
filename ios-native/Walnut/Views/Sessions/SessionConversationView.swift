@@ -321,7 +321,7 @@ struct SessionConversationView: View {
                 VStack(spacing: 0) {
                     queueStrip
                     VoiceModeBar(
-                        voice: voiceMode, activity: store.activity, working: store.streaming,
+                        voice: voiceMode, activity: store.activity, working: store.streaming, compacting: store.compacting,
                         needsAnswer: !lifecycle.pendingPermissions.isEmpty,
                         onExit: { stopVoiceMode() }
                     )

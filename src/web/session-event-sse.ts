@@ -201,6 +201,13 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
       return
     }
     case 'session:system-event': {
+      // The CLI makes room in its context, a minute or more in which the turn stands still: a client that
+      // waits for words says why. One that attaches meanwhile finds the open row in its snapshot, so
+      // nothing is kept for a replay, which could tell a start after its end. (Additive, as below.)
+      if (d.variant === 'compact') {
+        emitSse(key, 'compacting', { on: d.progress === true }, { buffer: false })
+        return
+      }
       // Claude Code's own error reply ("Claude Code: Prompt is too long"), the one system line
       // the phone draws live: its error line, as the transcript row (`cliError`) reads after the
       // turn. A new event name, so an older app ignores it (additive). Other notices stay off.

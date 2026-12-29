@@ -452,6 +452,7 @@ extension VoiceModeController {
         let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
         let heard = writing && reading.id != turn?.id ? "" : reading.heard(leavingOut: rest)
         reportedCuts.insert(reading.id)
+        if heard.isEmpty, Self.isBeside(reading.id) { besideUnsaid = besideSaid }
         AppLog.info("voice-mode", "reading cut short", [
             "heardChars": String(heard.count), "totalChars": String(reading.text.count),
             "stillWriting": String(latestStreaming),

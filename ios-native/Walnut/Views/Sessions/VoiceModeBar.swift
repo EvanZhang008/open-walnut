@@ -24,6 +24,8 @@ struct VoiceModeBar: View {
     let activity: String?
     /// The session is in a turn right now.
     let working: Bool
+    /// It makes room in its context first, which can take minutes.
+    var compacting: Bool = false
     /// The session is stopped on a permission or question card for the person.
     var needsAnswer: Bool = false
     let onExit: () -> Void
@@ -94,6 +96,8 @@ struct VoiceModeBar: View {
 
     // MARK: - Words
 
+    private static let compactingLine = "Compacting context. Then it goes on."
+
     private var statusLine: String {
         // A card on the page waits for the person: that comes before any progress.
         if needsAnswer, voice.phase == .waiting || voice.phase == .ready {
@@ -108,10 +112,12 @@ struct VoiceModeBar: View {
         case .speaking:
             return "Reading the answer. Tap the mic to talk over it."
         case .waiting:
+            if compacting { return Self.compactingLine }
             if let activity, !activity.isEmpty { return "Working: \(activity)" }
             return working ? "Working on it…" : "Sent. Waiting for the answer…"
         case .ready:
             if working {
+                if compacting { return Self.compactingLine }
                 if let activity, !activity.isEmpty { return "Working: \(activity)" }
                 return "Working on it. The answer will be read when it is done."
             }
@@ -125,12 +131,14 @@ struct VoiceModeBar: View {
             return voice.takeHeardSpeech
                 ? "Listening \(Self.clock(voice.recorder.elapsed)). Pause and it sends."
                 : voice.takeHeardSoftVoice ? "Heard a soft voice. Was it you? Tap to send."
+                : compacting && working ? Self.compactingLine
                 : working && voice.beside?.isOn() == true ? VoiceWorks.line : "Listening. Just talk."
         case .transcribing:
             return "Sending what you said…"
         case .speaking:
             return "Reading the answer. " + (voice.duplex?.isOn == true ? "Talk to stop it." : "Tap the mic to talk.")
         case .waiting:
+            if compacting { return Self.compactingLine }
             if let activity, !activity.isEmpty { return "Working: \(activity)" }
             return working ? "Working on it…" : "Sent. Waiting for the answer…"
         case .ready:
