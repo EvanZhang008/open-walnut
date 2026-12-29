@@ -39,7 +39,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, listTasksByIds } from '../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, markProcessing, removeProcessed, markNextProcessing, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { getQueue, markProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -105,8 +105,7 @@ async function leadReads(): Promise<void> {
 
 /** The lead answers him on a thread: only then is there something of its to acknowledge. */
 async function leadAnswers(id: string, reply: string): Promise<void> {
-  // Its words answer a line of his it has seen, so its CLI (none runs here) takes what waits in its queue first.
-  for (let rows = await markNextProcessing(LEAD_SID); rows.length; rows = await markNextProcessing(LEAD_SID)) await removeProcessed(LEAD_SID, rows.map((r) => r.id))
+  await leadReads()
   const res = await patch(id, { state: 'answered', reply }, LEAD_SID)
   expect(res.status, await res.clone().text()).toBe(200)
 }
