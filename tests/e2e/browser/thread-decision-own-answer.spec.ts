@@ -2,9 +2,9 @@
  * What needs him is one of two things (2026-12-25, the user): one to acknowledge, or a decision, "a few options and the
  * last one is for me to write; sometimes there is no option, then I just answer". So a decision has his own answer as the
  * last of its options, in its own box, in every view, and the card has no second field for it. He picks, he writes, he
- * comes back to words he had begun, and nothing under his press moves. The page drawn anew has his answer in that decision still,
- * under its question and its greyed options (2026-12-26: it was a "Message" of its own). Once the agent replied nothing he looks at
- * folds; the page drawn anew, each decision he answered is one line, its question and what he answered, over the unread reply. Real server, real keys, invented garden words.
+ * comes back to words he had begun, and nothing under his press moves. On the page drawn anew
+ * a decision he answered is one line, its question and that he answered it, and a press shows it whole with its greyed options; while nobody
+ * has replied his own words stand after that line and say so. Once the agent replied nothing he looks at folds; drawn anew, his words are in the line too, over the unread reply. Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -256,25 +256,30 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     await still(() => yes.click({ timeout: 15_000 }), 'picked-with-words')
   })
 
-  await test.step('the page drawn anew: each answer stands in its decision, whole, with no press', async () => {
+  await test.step('the page drawn anew: the decision is one line, his words stand after it, and a press shows it whole', async () => {
     const stored = async () => ((await (await request.get(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.flatMap((t) => (t.id === id('write') || t.id === id('old') ? t.messages.map((m) => m.text) : []))
     await expect.poll(async () => { const all = await stored(); return [ANSWER, OLD].every((words) => all.some((x) => x.includes(words))) }, { timeout: 30_000 }).toBe(true)
     await page.reload()
     await expect(pane.getByTestId('org-threads-view-list')).toBeVisible({ timeout: 60_000 })
     await openWaiting(pane, [id('write'), id('old')])
-    for (const [c, words] of [['write', ANSWER], ['old', OLD]] as const) {
-      const whole = all(c).getByTestId('org-thread-entry').filter({ hasText: potsOf(c) })
-      await expect(whole, c).toHaveCount(1)
-      await whole.scrollIntoViewIfNeeded()
+    for (const [c, words, end] of [['write', ANSWER, 'Replied'], ['old', OLD, 'Chose Yes']] as const) {
+      const line = all(c).getByTestId('org-request-read').filter({ hasText: potsOf(c) }), options = all(c).getByTestId('org-thread-decided-options').getByRole('button').filter({ visible: true })
+      const his = async (when: string) => {
+        await expect(all(c).getByText(words, { exact: true }).filter({ visible: true }), `${c}, ${when}: his words once`).toHaveCount(1)
+        await expect(all(c).getByText('No reply yet').filter({ visible: true }), `${c}, ${when}: once`).toHaveCount(1)
+      }
+      await expect(line, c).toHaveCount(1)
+      await line.scrollIntoViewIfNeeded()
+      await expect(line.locator('.org-request-state'), c).toHaveText(end)
+      await expect(options, `${c}: nothing in it waits, so none of it stands open`).toHaveCount(0)
+      await his('in a line')
       await shot(page, `${w}-${view}-anew-${c}`)
-      await expect(whole.getByTestId('org-thread-decided-options').getByRole('button'), c).toHaveCount(2)
+      await line.click()
+      await expect(options, c).toHaveCount(2)
       // One he picked is his to change till the agent writes there (2026-12-27, thread-repick.ts); on one he answered in words nothing is.
-      const first = whole.getByTestId('org-thread-decided-options').getByRole('button').first()
-      if (c === 'old') { await expect(first, c).toBeEnabled(); await expect(first, c).toHaveAttribute('data-chosen', 'true') } else await expect(first, c).toBeDisabled()
-      await expect(whole.getByTestId('org-request-answered').getByText(words, { exact: true }), c).toBeVisible()
-      await expect(all(c).getByText(words, { exact: true }), `${c}: once`).toHaveCount(1)
-      await expect(all(c).getByText('No reply yet'), `${c}: once`).toHaveCount(1)
-      if (c === 'old') await expect(whole, 'the option he picked').toContainText('Chose Yes')
+      if (c === 'old') { await expect(options.first(), c).toBeEnabled(); await expect(options.first(), c).toHaveAttribute('data-chosen', 'true') } else await expect(options.first(), c).toBeDisabled()
+      await his('opened')
+      await shot(page, `${w}-${view}-anew-${c}-open`)
     }
   })
 
@@ -290,14 +295,14 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
   })
 
   const line = (c: Card) => all(c).locator('[data-testid="org-request-read"].is-answered')
-  await test.step('the agent replies while he looks: his decision stands whole, the reply under it', async () => {
+  await test.step('the agent replies while he looks: the decision he opened stands whole, the reply under it', async () => {
     for (const c of ['write', 'old'] as const) {
       await all(c).getByText(c === 'write' ? ANSWER : OLD, { exact: true }).evaluate((el) => el.scrollIntoView({ block: 'center' }))
       const res = await request.patch(`/api/v1/tasks/${tasks.get(`${s}${v}`)}/threads/${id(c)}`, { data: { reply: NEWS, state: 'answered', latest: 'The shed is swept' }, headers: { 'x-walnut-caller-sid': sid } })
       expect(res.status()).toBe(200)
       await expect(all(c).getByText(NEWS).filter({ visible: true }).first(), c).toBeVisible({ timeout: 30_000 })
       await expect(all(c).getByText(c === 'write' ? ANSWER : OLD, { exact: true }).filter({ visible: true }), `${c}: his answer in front of him still`).toHaveCount(1)
-      await expect(line(c), `${c}: nothing folds while he looks`).toHaveCount(0)
+      await expect(all(c).getByTestId('org-thread-decided-options').getByRole('button').filter({ visible: true }), `${c}: the decision he opened, nothing folds while he looks`).toHaveCount(2)
       await shot(page, `${w}-${view}-replied-${c}`)
     }
   })
