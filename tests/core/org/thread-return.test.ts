@@ -160,7 +160,10 @@ describe('class guard: every way a thread is put before him steps aside what it 
 
   it('only the store (and his own Acknowledge) calls the model\'s open or update; the store settles what it replaces on both', () => {
     const direct = all.filter(({ f, s }) => f !== 'core/org/threads-model.ts' && /\b(?:openThread|updateThread)\(/.test(s)).map((a) => a.f).sort()
-    expect(direct).toEqual(['core/org/thread-ack.ts', 'core/org/threads-store.ts'])
+    // threads-overlay.ts: held writes drawn over a host's read-only copy while the leader is away. It stores
+    // nothing and puts nothing before him: the leader runs each write through the store when it is back.
+    expect(direct).toEqual(['core/org/thread-ack.ts', 'core/org/threads-store.ts', 'replica/threads-overlay.ts'])
+    expect(all.find((a) => a.f === 'replica/threads-overlay.ts')!.s).not.toMatch(/\b(?:writeOwnThreads|mutateThreads|writeFile|openNodeThread|patchThread)\(/)
     const store = all.find((a) => a.f === 'core/org/threads-store.ts')!.s
     const body = (name: string) => store.slice(store.indexOf(`export async function ${name}(`), store.indexOf('\nexport ', store.indexOf(`export async function ${name}(`) + 10))
     // Its refusals are a step of their own (a caller may ask them before it writes anything else), run first.
