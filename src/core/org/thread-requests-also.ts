@@ -11,7 +11,7 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import { closesNow } from '../../lib/card-turn.js';
 import { replyPartText } from './reply-part.js';
-import { saidOfLine } from './reply-said.js';
+import { saidOfLine, type StoredAt } from './reply-said.js';
 import { asksAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { answerMark, FIRST_ROUND, isPointerThread, isTold, requestKey, splitRequestKey, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, unreadByNode } from './thread-requests-edit.js';
@@ -143,16 +143,17 @@ export function ownPlaces(threads: readonly OrgThread[], cards: readonly CardTag
 
 /**
  * The words of `c`, a line's only answer, stand on `t`: said since `since` (nothing older counts, for "Done." is said of many
- * things). `named`: under a Request the line names, said after all he had asked there by the turn's end (that time). Pure.
+ * things). `named`: under a Request the line names, said after all he had asked there by the turn's end (that time). Answers the newest message that says them. Pure.
  */
-function standsThere(t: OrgThread, c: CardTag, how: { since?: (r: ThreadReply) => boolean; named?: string }): boolean {
+function standsThere(t: OrgThread, c: CardTag, how: { since?: (r: ThreadReply) => boolean; named?: string }): StoredAt | boolean {
   const text = replyPartText(c.part)!, e = new Edit(t), line = saidOfLine({ ...c, thread: t.id });
   const place = line && validateSaid(e, line, t, () => new Map()).place, of = place && [place.key, ...(place.for ?? []).map((n) => requestKey(n, splitRequestKey(place.key).node))];
   if (how.named && !of) return true;
   const asked = how.named ? e.msgs.filter((m) => m.req !== undefined && of!.includes(requestKey(m.req, m.reqNode)) && m.at <= how.named! && !unreadByNode(m) && asksAnswer(m)).reduce((at, m) => (m.at > at ? m.at : at), '') : '';
-  const its = e.keys().flatMap((k) => e.head(k)!.replies().map((r) => ({ r, on: [k, ...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(k).node))] })));
-  return its.some(({ r, on }) => !r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && (!of || of.some((k) => on.includes(k))) && r.at >= asked && (!how.since || how.since(r)))
-    || (!of && its.some(({ r }) => !!r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && !!how.since?.(r)));
+  const its = e.keys().flatMap((k) => e.head(k)!.replies().map((r) => ({ r, k, on: [k, ...(r.for ?? []).map((n) => requestKey(n, splitRequestKey(k).node))] }))).reverse();
+  const one = its.find(({ r, on }) => !r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && (!of || of.some((k) => on.includes(k))) && r.at >= asked && (!how.since || how.since(r)))
+    ?? (of ? undefined : its.find(({ r }) => !!r.noAnswer && (standsIn(text, r.text) || says(text, r.text)) && !!how.since?.(r)));
+  return !!one && { key: one.k, name: one.r.name };
 }
 
 /** A line whose words are an answer for him and no decision, merge or close, which file their own. */
@@ -161,7 +162,7 @@ const answersAlone = (c: CardTag): boolean => { const l = !c.merge && c.state !=
 /** `newsOnly`, `readTo`, `unread`, `unsure`: AlsoWrite's. `answersHis`: the turn answered a message of his there, whose words its own write files under it (reply-part-answers.ts). */
 interface AlsoOpts { newsOnly?: boolean; readTo?: string; unread?: Unread; unsure?: Unsure; answersHis?: (t: OrgThread) => boolean }
 /** `stored`: the threads whose line's only answer stands now, so the line's own write files it no more (SaidLine.stored). `opened`: run once the lines are written, for the cards that were closed. `kept`: run last, for the words no write of the line's stored; `asked`: the threads whose decision, asked by the turn's thread_update, left the line its latest alone (reply-card-op.ts StaysUp). */
-export interface AlsoAfter { stored: ReadonlySet<string>; opened: () => Promise<void>; kept: (asked?: ReadonlySet<string>) => Promise<void> }
+export interface AlsoAfter { stored: ReadonlyMap<string, StoredAt>; opened: () => Promise<void>; kept: (asked?: ReadonlySet<string>) => Promise<void> }
 
 /**
  * Write what the turn's lines hold for other Requests than their own (`cards`' `also`), and their own answer, on `node`'s
@@ -174,7 +175,7 @@ export interface AlsoAfter { stored: ReadonlySet<string>; opened: () => Promise<
  * the words a line names a Request for that has none of them: said before for another, they changed nothing on the card.
  */
 export async function writeAlso(node: string, cards: readonly CardTag[], at: string, out: { said: SaidRefusal[]; changed?: string[] }, opts: AlsoOpts = {}): Promise<AlsoAfter> {
-  const { answersHis, ...how } = opts, closed: CardTag[] = [], stored = new Set<string>(), alone = cards.filter((c) => !c.also?.length && answersAlone(c));
+  const { answersHis, ...how } = opts, closed: CardTag[] = [], stored = new Map<string, StoredAt>(), alone = cards.filter((c) => !c.also?.length && answersAlone(c));
   const store = await import('./threads-store.js'), began = new Date().toISOString();
   // Said by this turn: after what the one before it had read, or by a write since this began.
   const since = (r: ThreadReply): boolean => r.filedAt >= began || (!!how.readTo && r.at > how.readTo);
@@ -190,7 +191,8 @@ export async function writeAlso(node: string, cards: readonly CardTag[], at: str
       const { also, ...own } = c;
       const got = withAlso(t, also ?? [], own.state === 'needs' || own.merge || closesNow(own) ? null : own, { at, filedAt: new Date().toISOString(), homes: () => requestHomes(cur.threads), turn, ...how });
       out.said.push(...got.refused);
-      if (!also && standsThere(got.t, c, { since })) stored.add(c.thread);
+      const stands = !also && standsThere(got.t, c, { since });
+      if (stands && stands !== true) stored.set(c.thread, stands);
       if (got.t === t) return { file: cur, out: undefined };
       out.changed?.push(t.id);
       return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? got.t : x)) }, out: undefined, changed: { kind: 'updated' as const, threadId: t.id } };

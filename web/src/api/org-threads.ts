@@ -124,6 +124,8 @@ export interface OrgThread {
   reply_by?: string;
   reply_sid?: string;
   reply_host?: string;
+  /** The id of the message `reply` is the words of (core/org/thread-types.ts). */
+  last?: string;
   /** `reply` is the node's chat reply itself, not a summary written apart (experiment threads_reply_is_card). */
   replyIs?: 'reply';
   /** One line under the subject of what is newest, and when it was written (threads_reply_is_card; components/org/thread-reply-card-model.ts). */

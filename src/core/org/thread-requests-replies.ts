@@ -56,7 +56,7 @@ import { keepAsWaited, stillWaiting, toldAt, unnamedAnswer, type WaitingSaid } f
 import { recordsInto } from './thread-merged-record.js';
 import { UNDO_SHOWN_MS } from './thread-undoable.js';
 import { Edit, type HeadRef, type Msg } from './thread-requests-edit.js';
-import { TELLS, type SaidLine } from './reply-said.js';
+import { TELLS, type SaidLine, type StoredAt } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
@@ -69,7 +69,7 @@ import { isOpenerCopy } from './thread-message-fields.js';
 
 interface ReplyEvent { at: string; text: string; kind: ReplyKind; told?: true; from: ThreadReply['from']; ask?: string; options?: string[]; choices?: AskChoice[]; askId?: string; sid?: string; host?: string; msgId?: string; for?: number[]; replaces?: string; corrects?: true; said?: true; write?: string; acted?: ThreadReply['acted']; noAnswer?: true }
 /** `now`: this write put the words there (an older slot only filed now is no door of it). `to`: the message of his they answer, when they are on one. `named`: the line named the requests they answer. */
-export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone?: true; /** When it was said, where `at` is when it was stored: its turn's end, which may be read again later (TurnWrite.at). */ saidAt?: string };
+export type Filing = ReplyEvent & { now?: true; to?: number; named?: true; alone?: true; /** The words this write puts on the card. */ card?: true; /** When it was said, where `at` is when it was stored: its turn's end, which may be read again later (TurnWrite.at). */ saidAt?: string };
 
 /**
  * The kind of words this write put on the thread: the line's word when it gave one (`said`), else
@@ -276,6 +276,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
     // The words it wrote before: the line names now which they answer, or says them again for one of his that waits.
     const named = !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, spoke && !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
+    if (said?.stored && put) marksCard(e, said.stored);
     if (words && !(said?.stored && put) && (put || named || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
       // How an item nobody answers any more ended, in Walnut's own words, only tells.
       const guess: ReplySays = t.reply_by !== 'human' && endedMoot(base, t) ? TOLD : t.state === 'needs' ? { kind: 'ask' } : t.state === 'answered' ? { kind: 'answer' } : madeHere && TELLS.has(t.state) ? TOLD : { kind: 'update' };
@@ -284,7 +285,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       // His own words (how he answered a letter or a Board choice: held-thread-model.ts) are never his to read and answer no question of his; a node's note under them is filed apart, with its own read mark (withoutNote, fileOlder).
       const his = t.reply_by === 'human' ? { by: 'human' as const, acted: { at: t.replyAt ?? at, how: 'reply' as const }, noAnswer: true as const } : {};
       // Named only now, they are said now: no words answer a question he asked after them.
-      const ev: Filing = { at: named ? at : t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', ...wrote, ...(turn?.at ? { saidAt: turn.at } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
+      const ev: Filing = { at: named ? at : t.replyAt ?? at, text: words, ...told, ...his, from: 'summary', card: true, ...wrote, ...(turn?.at ? { saidAt: turn.at } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
       const restated = put && !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(...storedOnce(e, placed(ev), [place.key]));
       else if (restated) push(restated.key, { ...ev, replaces: restated.name });
@@ -305,7 +306,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       // A letter's or a Board choice's thread keeps no `needsAt`: asked when its first post was.
       // One he waited on already, put otherwise now, is asked by this write: `needsAt` keeps since when the thread waits on him.
       const anew = other && base.state === 'needs' && base.needsAt === t.needsAt;
-      push(...askedAt({ at: anew ? at : t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: (t.reply_by === 'human' && t.ask) || (words ?? t.ask ?? ''), kind: 'ask', from: 'ask', ...wrote, ...askOf(t, 'ask') }));
+      push(...askedAt({ at: anew ? at : t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: (t.reply_by === 'human' && t.ask) || (words ?? t.ask ?? ''), kind: 'ask', from: 'ask', ...(put && words ? { card: true as const } : {}), ...wrote, ...askOf(t, 'ask') }));
     }
     // The very words it holds already, sent as an answer or a decision again with no name: nothing is filed, and it is told so.
     again = spoke && !put && !place && !said?.stored && !!words && !events.size && (t.state === 'answered' || t.state === 'needs') && !t.closed && !(said && isTold(said));
@@ -318,15 +319,21 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
     if (head) for (const words of new Set(notes.get(key) ?? [])) fileOlder(e, key, words, evs[0]!.at, at, were);
     if (head) for (const ev of coalesce(evs)) {
-      fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post);
-      const its = ev.now && !isTold(ev) && ev.acted?.how !== 'reply' ? findLastOf(e.head(key)!.replies(), (r) => says(r.text, ev.text)) : undefined;
-      if (its) filed.push({ key, name: its.name });
+      const name = fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post);
+      if (ev.card) marksCard(e, { key, name });
+      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name });
       if (ev.kind === 'ask') askedHere(e, key, ev, at, before);
     }
   }
   if (place && !place.replaces && said?.kind === 'ask') askToItsPlace(e, place, at, filed);
   if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo);
   return tellWaiting(e, was, filed, { none, again, named: !!place && !none && !said?.kept }, at, asked?.began);
+}
+
+/** The words this write puts on the card are that message's (ThreadReply.onCard). */
+function marksCard(e: Edit, at: StoredAt): void {
+  const head = e.head(at.key);
+  head?.set({ replies: head.replies().map((r) => (r.name === at.name ? { ...r, onCard: true } : r)) });
 }
 
 /** The line names what the decision it puts again answers (`place`): that decision goes there as filed, its id and its choices with it, where it stood under another request or answered none. */
@@ -808,13 +815,13 @@ export function summarySaysCarried(t: OrgThread, threads: readonly OrgThread[]):
 /**
  * `t`, a thread a merge taken back leaves, without the messages that merge filed of its summary (fileMergedWords) where
  * the summary says them again; one he acknowledged there leaves the summary acknowledged (`plain`: without that act).
- * `named`: ids a reply on `threads` names, which stay; so does one filed over a week before `at`: its merge's record is
+ * `named`: ids a reply on `threads` names, which stay, as the one the card names for its words does; so does one filed over a week before `at`: its merge's record is
  * swept by then and that merge stands for good, so a record missing says nothing of it. Pure.
  */
 export function withoutCarried(t: OrgThread, threads: readonly OrgThread[], at: string, named: ReadonlySet<string> = repliedTo(threads)): { thread: OrgThread; plain: OrgThread; off: string[] } {
   const says = summarySaysCarried(t, threads), since = Date.parse(at) - UNDO_SHOWN_MS, off: ThreadReply[] = [];
   const left = <X extends object>(h: X): X => {
-    const rs = validReplies((h as Partial<Msg>).replies), go = rs.filter((r) => says(r) && !(r.id && named.has(r.id)) && !(Date.parse(r.filedAt ?? '') < since));
+    const rs = validReplies((h as Partial<Msg>).replies), go = rs.filter((r) => says(r) && !(r.id && (named.has(r.id) || r.id === t.last)) && !(Date.parse(r.filedAt ?? '') < since));
     off.push(...go);
     return go.length ? { ...h, replies: rs.filter((r) => !go.includes(r)) } : h;
   };
@@ -902,7 +909,7 @@ function summaryAsReply(t: OrgThread, text: string, kind: 'answer' | 'update'): 
  * this one is for a summary that came with a write that only moves things, and for one written before the replies were kept
  * (thread-summary-said.ts). It is no answer to what stands over it: a question of his waits on as before. Null where it has nothing to put it under.
  */
-export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried'> = {}): ThreadReply | null {
+export function fileSummary(e: Edit, more: Pick<ThreadReply, 'carried' | 'onCard'> = {}): ThreadReply | null {
   const whole = descriptionOf(e.t) ?? '', text = (splitEarlier(whole).head || whole).trim();
   const reply = { ...summaryAsReply(e.t, text, 'update'), ...withoutUndef({ by: e.t.reply_by }) }, key = e.askedBy(reply.at);
   // It reached him when it was written, not now.
@@ -1068,13 +1075,13 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
 /**
  * `saidOn`: the lines' word is in force (the caller reads the switch). A stored reply's `said` mark acts
  * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
- * thread's first post, when this is its request.
+ * thread's first post, when this is its request. Answers the name of the message that says these words now.
  */
-export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): void {
+export function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidOn: boolean, his: () => readonly string[], post?: { text: string; at: string }): string {
   // The same write read again (a turn's end, after a restart) says what its line said when it was stored: words that only told stay so.
   const saidThen = (r: ThreadReply): boolean => saidOn && !!r.said && isTold(r) && !!ev.said && ev.kind === 'update' && sameWrite(r, ev);
   const merged = (r: ThreadReply): ReplySays => (saidThen(r) ? r : mergedSays(saidOn ? r : { kind: r.kind, told: r.told }, ev));
-  const { now, to, named: _named, alone, saidAt = filing.at, ...whole } = filing;
+  const { now, to, named: _named, alone, card: _card, saidAt = filing.at, ...whole } = filing;
   // Capped like an answer slot (the chat keeps the whole reply).
   // A decision holds two of them: its own words and what the task's report says under it (report-said.ts), neither cut for the other.
   const cap = whole.kind === 'ask' ? 2 * THREAD_ANSWER_MAX + 2 : THREAD_ANSWER_MAX;
@@ -1088,8 +1095,10 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
   const move = (r: ThreadReply, back = false) => { if (to !== undefined && r.placed && (to > head.home(r) || back)) where.set(r.name, to); };
   // An answer that grew says something he has not seen: it is of the time it grew, so a press on what his card showed before never reads it.
   const grew = (r: ThreadReply, by: Filing | ReplyEvent): boolean => !!now && r.kind === 'answer' && by.kind === 'answer' && !same(r.text, by.text) && grewFrom(r.text, by.text);
+  let into = '';
   const merge = (i: number) => {
     const r = replies[i]!;
+    into = r.name;
     const text = r.kind === 'ask' && ev.kind !== 'ask' && askSays(r, ev.text) ? r.text : textOf(r, ev);
     const says = isTold(ev) && r.kind === 'update' && !r.acted && !sameWrite(r, ev) ? r : merged(r);
     const from = r.from !== 'opener' && (r.kind === 'ask' || ev.kind === 'ask') ? fromBoth(r, ev) : ev.from;
@@ -1106,9 +1115,9 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
     move(replies[i]!, isTold(r) && !isTold(replies[i]!));
   };
   const append = (more: { replaces?: string; at?: string; from?: 'answer' } = {}) => {
-    const place = head.next();
-    replies.push(sayingNow({ name: `${round}${place}`, filedAt: at, ...withoutUndef(ev), placed: true, ...more } as ThreadReply, ev));
-    where.set(`${round}${place}`, target);
+    into = `${round}${head.next()}`;
+    replies.push(sayingNow({ name: into, filedAt: at, ...withoutUndef(ev), placed: true, ...more } as ThreadReply, ev));
+    where.set(into, target);
   };
   const rewordsPost = (r: ThreadReply): boolean => !!post && oneMessage(post, r) && !partOf(r.text, ev.text);
   // The reply is on the message these words are for: the one they name, else the last read. One stored before places is on every one.
@@ -1181,7 +1190,7 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
         // Said again for a later message of his: that one is answered too.
         move(r);
         if (where.size) head.set({ replies }, where);
-        return;
+        return r.name;
       }
       merge(again);
       if (isOpenerCopy(r) && post && oneMessage(post, ev)) replies[again] = { ...replies[again]!, from: r.from };
@@ -1194,10 +1203,14 @@ export function fileOne(head: HeadRef, round: string, filing: Filing, at: string
       if (i < 0 && !alone) i = findLast(replies, (r) => !(ev.corrects && !r.corrects) && (r.kind === 'ask' ? !actedOn(r) && !isOpenerCopy(r) && (here(r) || !carriesWords(r)) : open(r) && here(r)) && sameWrite(r, ev) && !rewordsPost(r) && !heldBeside(r, ev) && fits(r, ev));
       if (i >= 0) merge(i);
       // The question that waits there says these words already (a line's words went into it): stored once.
-      else if (!replies.some((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && askSays(r, ev.text))) append();
+      else {
+        const waits = replies.find((r) => r.kind === 'ask' && !actedOn(r) && here(r) && sameSession(r, ev) && askSays(r, ev.text));
+        if (waits) into = waits.name; else append();
+      }
     }
   }
   head.set({ replies }, where);
+  return into;
 }
 
 /**

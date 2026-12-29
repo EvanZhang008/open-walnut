@@ -23,6 +23,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { validReplies } from '../../../src/core/org/thread-requests.js'
 import * as store from '../../../src/core/org/threads-store.js'
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
@@ -95,7 +96,12 @@ async function end(c: Card, lines: Line[], endedAt: string, after: string, block
   const res = await applyReplyCards({ task: { id: c.writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply: said.at(-1)!, replies: said, endedAt, turn: { after, upTo: endedAt } as never })
   return JSON.stringify([...res.refused, ...res.notes])
 }
-const kept = async (c: Card): Promise<Kept> => (await store.readThreads(c.holder)).threads.find((t) => t.id === c.id)! as Kept
+/** The card as stored. It names the message its last words are, also where the turn's end had stored that message before the line's own write. */
+const kept = async (c: Card): Promise<Kept> => {
+  const t = (await store.readThreads(c.holder)).threads.find((x) => x.id === c.id)!, its = t.messages.flatMap((m) => validReplies((m as { replies?: unknown }).replies) as Array<{ id?: string; text: string }>)
+  if (t.reply) expect(its.find((r) => r.id === t.last)?.text).toContain(t.reply.replace(/\u2026$/, ''))
+  return t as Kept
+}
 /** The Requests whose replies say `words`. */
 const under = (t: Kept, words: string) => t.messages.flatMap((m) => (m.replies ?? []).filter((r) => r.text.includes(words)).map(() => m.req))
 

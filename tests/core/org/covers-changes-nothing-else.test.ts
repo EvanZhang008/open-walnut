@@ -73,7 +73,7 @@ const OWN_WORDS: Record<string, string> = { 'words older than all he wrote there
 const repliesOf = (t: Raw): Raw[] => [t.opener, ...t.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[])
 /** All of a card but what a summary may change: the marks (of each reply, and the old ones), the card's time, and which words head it. */
 const rest = (t: Raw): Raw => {
-  const { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
+  const { updatedAt: _u, entriesRead: _e, reply: _r, replyAt: _ra, replyKey: _k, replyEarlier: _re, reportSaid: _rs, reply_by: _b, reply_sid: _s, reply_host: _h, last: _id, lineReplyAt: _l, latestSaid: _ls, nextN: _n, messages, ...card } = t
   return { ...card, messages: messages.map(({ replies: _x, readAt: _ra2, answerFiled: _af, ...m }: Raw) => m) }
 }
 
@@ -107,7 +107,7 @@ describe.each([['files', false], ['the database', true]] as const)('a summary, o
       expect(waitingOnCard(after as never).map((w) => [w.ask, w.labels])).toEqual(waited)
       // The card's own words change only where a message says them all, and never over a decision.
       if (before.state === 'needs' || name.endsWith('its question still open')) expect([after.reply, after.replyEarlier, after.reportSaid]).toEqual([before.reply, before.replyEarlier, before.reportSaid])
-      else expect([after.reply, after.replyEarlier, after.reportSaid]).toEqual([SUM, undefined, undefined])
+      else expect([after.reply, after.replyEarlier, after.reportSaid, after.last]).toEqual([SUM, undefined, undefined, added.find((r) => r.text === SUM)!.id])
       if (!before.snoozed) expect(status5Of(after as never, Date.now()).thread).toBe(waited.length ? 'decide' : 'read')
     })
   })

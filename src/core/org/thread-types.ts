@@ -242,6 +242,11 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   reply_sid?: string;
   reply_host?: string;
   /**
+   * The id of the message `reply` is the words of (a reply's, or the first post's), named by the write that stored both. Absent:
+   * a card from before 2026-12-29, or words no message of the agent holds. An Undo reads it: that message is not taken off with the merge.
+   */
+  last?: string;
+  /**
    * When the task's status answer last moved this thread's state (sessions/status-threads.ts,
    * updateThread's `line`); gone once any other write sets it. A pending with none (the task's own thread_update, his
    * Acknowledge, Walnut's own park) is kept: a status line never moves it back to working.

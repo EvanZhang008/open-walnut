@@ -121,7 +121,7 @@ export function liveRowsThread(t: OrgThread, live: Pick<LiveFor, 'at' | 'ends'>,
   const answer: NonNullable<OrgThreadMessage['answer']> = { text: FILL, at, part: true, ...(sid ? { sid } : {}) };
   if (on.size) return { t: { ...t, messages: t.messages.map((m) => (on.has(m.id) ? { ...m, answer } : m)) } };
   const next: OrgThread = { ...t, reply: FILL, replyIs: 'reply', replyAt: at };
-  delete next.replyWhole; delete next.replyEarlier; delete next.replyKey;
+  delete next.last; delete next.replyWhole; delete next.replyEarlier; delete next.replyKey;
   // The answer it had is a message of its own on the thread, its key with it (request-more-answers.ts), as the store files it:
   // never a second copy as an earlier note under the new words (2026-12-26).
   return { t: next };

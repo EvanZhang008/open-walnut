@@ -20,7 +20,7 @@ export const POST = 'opener';
 const keyOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
 
 /** What the agent says of the whole thread as it answers: with an answer that waits, as it was before it. How far the card goes (`drawn_to`) too, or his press read what still waits behind the key (2026-12-29). */
-const SAID = ['reply', 'replyAt', 'doneAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
+const SAID = ['reply', 'replyAt', 'doneAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
 /** What it asks him: as it was too, but for a change that came with no answer (his pick, his words). */
 const ASKS = ['state', 'ask', 'needsAt', 'options', 'askId', 'letter', 'choice'] as const;
 type Fields = Partial<Record<(typeof SAID)[number] | (typeof ASKS)[number], unknown>>;

@@ -30,6 +30,8 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { TELLS } from './threads-model-facts.js';
 import { TOLD, type ReplySays } from './thread-requests.js';
 
+/** A message of a thread by the request it is under and its name there, which no write changes (ThreadReply.name). */
+export interface StoredAt { key: string; name: string }
 /** One line's word on its reply. */
 export interface SaidLine extends ReplySays {
   thread: string;
@@ -51,8 +53,8 @@ export interface SaidLine extends ReplySays {
   op?: true;
   /** What was read of his messages before the turn whose end writes this line began (thread-question.ts ReplyTurn `after`), when known. */
   readTo?: string;
-  /** These words stand on the card already, filed as the turn's end found it, for he wrote there since (thread-requests-also.ts writeAlso): this write files them no more. */
-  stored?: true;
+  /** These words stand on the card already, filed as the turn's end found it, for he wrote there since (thread-requests-also.ts writeAlso): this write files them no more. The message: its request and its name there. */
+  stored?: StoredAt;
   /** A decision's: the turn's answers beside it (CardTag `also`) are replies of their own, never the words it came with. */
   alone?: true;
   /** What a merge leaves open (thread-merge-left.ts), Walnut's own write: news for him whatever the switch, never words that only tell. */
@@ -102,8 +104,8 @@ export function saidFor(said: readonly SaidLine[] | null | undefined, thread: st
   return said?.find((s) => s.thread === thread) ?? null;
 }
 
-/** The lines' words, each marked `stored` where they stand already (`on`: those threads). Pure. */
-export const withStored = (said: SaidLine[] | undefined, on: ReadonlySet<string>): SaidLine[] | undefined => (on.size ? said?.map((s) => (on.has(s.thread) ? { ...s, stored: true as const } : s)) : said);
+/** The lines' words, each marked `stored` where they stand already (`on`: those threads, each with the message). Pure. */
+export const withStored = (said: SaidLine[] | undefined, on: ReadonlyMap<string, StoredAt>): SaidLine[] | undefined => (on.size ? said?.map((s) => { const stored = on.get(s.thread); return stored ? { ...s, stored } : s; }) : said);
 
 /** The lines' words, each marked `answeredNone` where the turn answered no message of his on its thread (`answered` says no). Pure. */
 export function withAnswered(said: readonly SaidLine[] | undefined, answered: (thread: string) => boolean): SaidLine[] | undefined {

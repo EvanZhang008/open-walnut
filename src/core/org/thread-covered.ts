@@ -101,7 +101,7 @@ export function putSummary(e: Edit, s: Summary, upTo: string): boolean {
  * The card's own words are the summary's now, where a message says every word they were (fileUnsaid): the older ones stood on the phone and in
  * an agent's thread_list as what the card says today, though they were void (2026-12-28). A decision's words stay, the task's own question too.
  */
-function headed(t: OrgThread, s: Summary): OrgThread {
+function headed(t: OrgThread, s: Summary, id: string | undefined): OrgThread {
   // They say it already: only the note a build before 2026-12-26 left under them goes, where a message holds it.
   if (carriedNote(t).head.trim() === s.text) return numberedHolds(t as unknown as RequestThread, carriedNote(t).note) ? withoutCarriedNote(t, s.text) ?? t : t;
   // A report under a question still open is that question's: the next report takes its place there (report-said.ts settleReport).
@@ -109,6 +109,7 @@ function headed(t: OrgThread, s: Summary): OrgThread {
   const next = { ...t, replyAt: s.at, lineReplyAt: NO_LINE_REPLY };
   setReply(next, s.text, s.by, s.source);
   next.replyAt = s.at;
+  if (id) next.last = id;
   delete next.wordsOver;
   return next;
 }
@@ -146,7 +147,7 @@ function coveredOn(t: OrgThread, upTo: string, at: string, shared: ReadonlySet<s
   const went = all.filter(goes);
   const marks = sweepUnseen(e.t, now, shared).filter((u) => (u.id !== 'description' || (!!by && t.state !== 'needs' && carriedNote(t).head.trim() !== by.text)) && !held.has(u.id) && (!asked || asked.holds(u.id)) && (meant(u) || went.some((r) => says(r.text, wordsOf(t, u)))));
   const read = marks.length ? readOlder(e.t, marks, at, shared) : e.changed ? e.t : t;
-  return by && holder ? headed(read, by) : read;
+  return by && holder ? headed(read, by, holder.id) : read;
 }
 
 function onThread(file: ThreadsFile, id: string, of: (t: OrgThread) => OrgThread): ThreadsFile {

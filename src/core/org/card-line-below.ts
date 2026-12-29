@@ -185,7 +185,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         const patch = belowPatchOn(t, wrong ? { ...c, until: undefined } : c, opts.op);
         if (!patch || !Object.keys(patch).length) { await writtenByTurn(mark, also.opened); await writtenByTurn(mark, also.kept); refuse(...saidOut.map(refusal.said)); continue; }
         if (c.also) [c] = ownPlaces((await store.readThreads(node)).threads, [{ ...c, thread: t.id }], mark.at, saidOut, seen.unread) as [CardTag];
-        const said = withStored(saidThere(c, t.id, !!patch.reply), new Set([...also.stored].map(() => t.id)));
+        const said = withStored(saidThere(c, t.id, !!patch.reply), new Map([...also.stored.values()].map((at) => [t.id, at])));
         const after = await writtenByTurn(mark, () => store.patchThread(node, t.id, patch, by, source, { author: true, ...(said ? { said, saidOut } : {}) }));
         if (c.state === 'needs') noteLineWrote([after], opts.op, t.replyAt);
         if (wrong) refuse(refusal.until(c, wrong, after.snoozed?.until));

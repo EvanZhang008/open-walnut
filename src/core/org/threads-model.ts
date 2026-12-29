@@ -122,6 +122,7 @@ import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused } from '.
 import { parentIds } from './thread-layers-view.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, replyHead, writeClosedLabel } from './thread-latest-write.js';
+import { REPLY_ID_RE } from './thread-message-fields.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf, withoutCarriedNote } from './thread-reply-view.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal } from './thread-node-close.js';
@@ -385,7 +386,9 @@ function normalizeReplySource(t: OrgThread): void {
   delete t.reply_by;
   delete t.reply_sid;
   delete t.reply_host;
-  if (!t.reply || !isStr(by) || !by) return;
+  if (!isStr(t.last) || !REPLY_ID_RE.test(t.last)) delete t.last;
+  if (!t.reply) { delete t.last; return; }
+  if (!isStr(by) || !by) return;
   t.reply_by = by;
   const s = by === 'human' ? undefined : verifiedSource({ sid: sid ?? '', host });
   if (s) { t.reply_sid = s.sid; if (s.host) t.reply_host = s.host; }
@@ -414,6 +417,7 @@ export function setReply(next: OrgThread, text: string | undefined, by: ThreadWr
   delete next.reply_by;
   delete next.reply_sid;
   delete next.reply_host;
+  delete next.last;
   if (!text) { delete next.reply; return; }
   next.reply = text.length > THREAD_REPLY_MAX ? clip(text, THREAD_REPLY_MAX) : text;
   if (text.trim().length > THREAD_REPLY_MAX) { next.replyWhole = clip(text, THREAD_ANSWER_MAX); next.replyKey = replyKeyOf(next.reply); }
@@ -2200,6 +2204,9 @@ function applyCarry(next: OrgThread, from: OrgThread, into: OrgThread, post: boo
     next.replyWhole = s.whole;
     next.replyKey = replyKeyOf(s.reply);
   }
+  // The message that says them comes with them, under its id.
+  const last = o ? o.id : from.last;
+  if (last) next.last = last;
   // The newest line stays: the moving card's, or the kept one's under a first post whose card has none.
   const line = o && !from.latest ? into : from;
   if (line.latest) lineFrom(next, line);

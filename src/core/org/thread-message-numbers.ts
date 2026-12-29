@@ -32,6 +32,7 @@
  */
 import { NO_REPLY } from './box-ref.js';
 import { newReplyId } from './thread-reply-id.js';
+import { cardSays } from './thread-said.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { FIRST_ROUND, actedOn, decisionSettled, askStands, postAsk, postReplies, saysAsKept, standingAsk, type ThreadReply } from './thread-requests.js';
 import { fileCarried, fileMergedWords, wasAsked } from './thread-requests-replies.js';
@@ -348,11 +349,35 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
   }
   // The first post's copy among its replies is the same message: it has the post's id, so whoever names a message by its id finds it there too.
   w.nameCopy();
+  nameLast(w, was, repoint);
   // Words changed in place are new words only in a write that acts on this thread, read against the
   // thread as it stood here (never the stale copy a move away left, which a move back finds).
   const renewed = o.acting(e) && !was?.movedTo ? renewedReplies(w, was) : new Set<Item>();
   if (o.acting(e)) newWords(w, was, hadId, renewed, from, o);
   if (o.stamps && o.stamps.thread === tid) stamp(w, o.stamps, o.at);
+}
+
+/**
+ * The card names the message its words went into in this write (ThreadReply.onCard), by the id it has now. A name from before stays only with
+ * the words it was given for, and follows its message where that took another id; the thread a message left names it no more.
+ */
+function nameLast(w: Work, was: OrgThread | undefined, repoint: ReadonlyMap<string, ItemRef | null>): void {
+  const e = w.e, { last: named } = e.t;
+  let last: string | undefined, held = false;
+  const moved = named && repoint.has(named) ? repoint.get(named)?.id : named;
+  for (const it of w.items) {
+    if (!ofNode(it)) continue;
+    const id = idOf(it);
+    if (it.kind === 'reply' && (it.get() as ThreadReply).onCard) { last = id; set(it, { onCard: undefined } as Partial<Rec>); }
+    held ||= !!moved && id === moved;
+  }
+  if (w.openerReps?.some((r) => r.onCard)) {
+    last = w.opener!.id;
+    w.openerReps = w.openerReps.map(({ onCard: _on, ...r }) => r);
+    w.dirtyOpener = true;
+  }
+  const words = cardSays(e.t)?.text, kept = held && words && !(was && was.last === named && cardSays(was)?.text !== words) ? moved : undefined;
+  if ((last ?? kept) !== named) e.setThread({ last: last ?? kept });
 }
 
 /** What a reply says, to tell whether a write changed it: the old name of words that only tell is no change. */

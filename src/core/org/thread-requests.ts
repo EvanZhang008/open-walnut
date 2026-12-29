@@ -180,6 +180,8 @@ export interface ThreadReply extends ReplyItemFields {
   reported?: { text: string; at: string };
   /** The decision these words of the task's report stood under till others took their place (report-said.ts keptBehind): behind Earlier, and a card he looks at does not draw them till it is drawn anew. Added 2026-12-27. */
   stoodUnder?: string;
+  /** Only while a write runs: the words it puts on the card went into this message, which names it once it has its id (thread-message-numbers.ts). Never stored. */
+  onCard?: true;
 }
 
 /**

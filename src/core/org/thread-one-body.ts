@@ -49,6 +49,7 @@ export function oneBody(t: OrgThread): OrgThread {
     next.reply_by = post.by;
     if (post.sid) next.reply_sid = post.sid;
     if (post.host) next.reply_host = post.host;
+    if (post.id) next.last = post.id;
   }
   return next.opener === t.opener && next.reply === t.reply ? t : next;
 }

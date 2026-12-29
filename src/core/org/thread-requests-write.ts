@@ -308,7 +308,7 @@ function summariesSaid(live: readonly Edit[], curThreads: ReadonlyMap<string, Or
     if (!before || before.movedTo || before.mergedInto || before === e.t || e.t.reply_by === 'human' || e.t.state === 'needs' || !summaryUnsaid(e.t as never)) continue;
     if (before.reply === e.t.reply && summaryUnsaid(before as never)) continue;
     // By its own id: an Undo that gives the words their message back takes this one off (withoutCarried).
-    fileSummary(e, { carried: e.t.id });
+    fileSummary(e, { carried: e.t.id, onCard: true });
   }
 }
 

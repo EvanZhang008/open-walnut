@@ -17,7 +17,7 @@ import { newestChangeFirst, sortedThreads } from '../../../../src/core/org/threa
 
 /** Fields the server deletes on a write: with a record, each comes from the record or not at all. */
 export const RECORD_OWNS = [
-  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host',
+  'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'last',
   'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid', 'latest', 'latest_at', 'latestSaid',
 ] as const satisfies readonly (keyof OrgThread)[];
 
