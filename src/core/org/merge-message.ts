@@ -2,9 +2,9 @@
  * A merge is said on the kept card by one ordinary message (2026-12-28, the user: a card holds only messages, so a merge is no
  * special thing on it; one that left nothing open still writes its message, and needs nothing of him).
  *
- *  - A session that says what the merge leaves open: its words are that message, unread, written after the merge
- *    (thread-merge-left.ts).
- *  - Every other merge (nothing left open, his own, one Walnut makes): this one, written with the merge. It is the old
+ *  - A session that says what the merge leaves open: its words, unread, take the place of the one below right after the
+ *    merge (thread-merge-left.ts); refused, the one below stays.
+ *  - Every merge (nothing left open, his own, one Walnut makes): this one, written with the merge. It is the old
  *    title as a link, stored handled from its own time, as every message he has nothing to read in is (`acted` done). So the
  *    card's state, its line, its latest words and what is unread on it stay as they were.
  *

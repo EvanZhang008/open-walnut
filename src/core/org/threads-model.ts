@@ -2021,8 +2021,6 @@ export interface MergeOptions {
    * (their words are the node's own posts, never his).
    */
   carry?: boolean;
-  /** The session says what this merge leaves open and writes that on the kept thread next (thread-merge-left.ts noteLeft): its words are the merge's one message, so none is written here. */
-  leftToCome?: boolean;
   /** The node whose Threads it came from to be merged here (thread-tree-merge.ts), for its Undo. */
   home?: string;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
@@ -2165,7 +2163,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     threads = threads.map((t) => (t.id === fromId && t.mergedInto ? { ...t, mergeKept } : t));
   }
   // The kept card says it in one message, like anything else said on it.
-  if (named && !opts.trial && !opts.leftToCome) threads = threads.map((t) => (t.id === intoId ? withMergeSaid(t, { id: fromId, title: from.title }, by, at) : t));
+  if (named && !opts.trial) threads = threads.map((t) => (t.id === intoId ? withMergeSaid(t, { id: fromId, title: from.title }, by, at) : t));
   return { file: { ...file, threads }, thread: threads.find((t) => t.id === intoId) ?? kept };
 }
 

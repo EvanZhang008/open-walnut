@@ -87,7 +87,7 @@ import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-ca
 import { heldAsChat } from '../../core/org/thread-agent-files-switch.js'
 import { coversNow } from '../../core/org/thread-keep-one.js'
 import { unreadHere } from '../../core/org/unread-here.js'
-import { beforeMerge, leftSaid, noteLeft, nothingLeft } from '../../core/org/thread-merge-left.js'
+import { beforeMerge, leftSaid, noteLeft } from '../../core/org/thread-merge-left.js'
 import type { MergeOf } from '../../core/org/merge-message.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
 import { boxRefOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
@@ -1206,8 +1206,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   const merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined
   let leftFrom: MergeOf = { id }
-  // The words of what the merge leaves open are its one message, written after it (noteLeft); with none, the merge writes its own.
-  const leftToCome = leftOpen && !nothingLeft(leftOpen) ? { leftToCome: true as const } : {}
   let leftUnsaid: string | undefined
   if (mergeInto) {
     // Both names are one thread now, through an id an earlier merge put under it: that merge is done.
@@ -1220,16 +1218,16 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     if (before.refusal) throw before.refusal
     leftFrom = before.from
     // A thread another node holds: merged there when the target lives there too, else refused (core/org/thread-elsewhere.ts).
-    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id, into: mergeInto, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}), ...leftToCome })
+    const elsewhere = await (await import('../../core/org/thread-elsewhere.js')).mergeElsewhere({ writer: task.id, id, into: mergeInto, by, ...(combineWords ? { userWords: combineWords } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     if (elsewhere) {
       mergedOn = { task: elsewhere.node, title: elsewhere.title }
       thread = elsewhere.thread
     } else {
       // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
       const { mergeAcrossNodes } = await import('../../core/org/thread-tree-merge.js')
-      const across = await mergeAcrossNodes({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}), ...leftToCome } })
+      const across = await mergeAcrossNodes({ from: task, threadId: id, intoId: mergeInto, by, opts: { ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) } })
       if (across) mergedOn = across.on
-      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}), ...leftToCome })
+      thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}), ...(sameDecision ? { sameDecision: true } : {}) })
     }
   }
   if (mergeInto && leftOpen && thread) {

@@ -180,7 +180,7 @@ describe('a merge is one message on the kept card', () => {
   for (const by of [NODE, 'human', 'agent'] as const) {
     it(`by ${by}: the old title, handled from the merge's own time, and nothing else on the card is changed by it`, () => {
       const file0 = numbered(file(by === 'human' ? seeds() : { ...seeds(), messages: [], opener: { text: 'The seeds.', at: AT, from: 'node' } } as OrgThread, card('th-b00001', { state: 'needs', ask: 'Which bed first?', needsAt: AT, reply: 'Start with the north bed.', replyAt: AT, options: [{ id: 'o1', label: 'North' }, { id: 'o2', label: 'South' }] as never })), NOW);
-      const kept = mergeStored(file0, 'th-a00001', 'th-b00001', by, NOW).thread, told = mergeStored(file0, 'th-a00001', 'th-b00001', by, NOW, { leftToCome: true }).thread;
+      const kept = mergeStored(file0, 'th-a00001', 'th-b00001', by, NOW).thread, told = mergeStored(file0, 'th-a00001', 'th-b00001', by, NOW, { trial: true }).thread;
       expect(said(kept)).toEqual([[LINE, 'th-a00001', 'done', NOW]]);
       // The same merge that writes none: the card is the same but for that message.
       expect(said(told)).toEqual([]);

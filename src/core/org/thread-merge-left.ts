@@ -6,8 +6,8 @@
  * Whatever else was open (a decision he wrote on but did not make, a question with no answer, a reply
  * owed to someone, work going on) was known only to the session that merged, and the title he would
  * look for left his list. So the session says it with the call (thread_update `left_open`, required),
- * and Walnut writes it as one message of that session on the kept thread: what is left first, then
- * where it came from, with the old thread's id. No code reads what the session wrote but for "none".
+ * and Walnut writes it as one message of that session on the kept thread, in the place of the one the merge
+ * wrote (merge-message.ts; refused, that one stays): what is left first, then where it came from, with the old thread's id. No code reads what the session wrote but for "none".
  *
  * Where it goes on the kept card (leftWrite):
  *  - a card that waits on his decision: one more message under it, as any reply with no state there
@@ -19,7 +19,7 @@
  *  - "none": the merge's own message, handled from the start (merge-message.ts), as every merge with nothing left to say has.
  */
 import { log } from '../../logging/index.js';
-import { mergedFromLine, type MergeOf } from './merge-message.js';
+import { mergedFromLine, withoutMergeSaid, type MergeOf } from './merge-message.js';
 import { mergeWrote } from './merge-wrote.js';
 import { shownOnlyAnswered } from './thread-view.js';
 import { mergedAway, withMergeNote } from './thread-merged-record.js';
@@ -107,7 +107,7 @@ export function leftWrite(t: OrgThread, from: MergeOf, left: string): { patch: T
 }
 
 /**
- * Write it on the kept thread, right after the merge, as part of it: that merge's Undo takes it off again
+ * Write it on the kept thread, right after the merge and instead of the message the merge wrote itself, as part of it: that merge's Undo takes it off again
  * (thread-merged-record.ts withMergeNote). Returns the thread as it stands then, and when
  * the write was refused why: the merge is made, so the caller tells the session to write it itself.
  * `turn`: the session's turn that said it, linked to the kept thread as any reply of it is (turn-wrote.ts);
@@ -120,7 +120,8 @@ export async function noteLeft(x: { node: string; into: string; from: MergeOf; l
     const write = kept && leftWrite(kept, x.from, x.left);
     if (!write) return {};
     const at = new Date().toISOString();
-    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, { last: (read, made) => withMergeNote(read, made, x.from.id, x.into, at), ...(write.said ? { said: write.said } : {}) }));
+    const withoutOwn = (f: ThreadsFile): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === x.into ? withoutMergeSaid(t, x.from.id) : t)) });
+    const thread = await writtenByTurn(x.turn, () => store.patchThread(x.node, x.into, write.patch, x.by, x.source, { last: (read, made) => withMergeNote(withoutOwn(read), withoutOwn(made), x.from.id, x.into, at), ...(write.said ? { said: write.said } : {}) }));
     // The task that holds the kept thread has that work to do now: it hears what is left (thread-holder-told.ts).
     if (x.by.startsWith('task:') && x.by !== `task:${x.node}`) await (await import('./thread-holder-told.js')).tellHolder(x.node, x.by.slice('task:'.length), kept, thread);
     return { thread };
