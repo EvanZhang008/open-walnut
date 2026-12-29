@@ -6,7 +6,7 @@
  * 3 of them for the node's threads moving.
  */
 import { useContext, type ReactNode } from 'react';
-import { useOrgThreads, useOrgThreadsShown, useThreadsSource } from '@/components/org/useOrgThreads';
+import { useOrgThreads, useThreadsSource } from '@/components/org/useOrgThreads';
 import { ReplyThreadsContext } from './reply-thread-line';
 
 /**
@@ -25,11 +25,4 @@ export function ThreadsOfChat({ taskId, reads = true, children }: { taskId: stri
   useOrgThreads(taskId, reads && !!taskId);
   const own = useThreadsSource(taskId, !!taskId);
   return <ReplyThreadsContext.Provider value={taskId ? own : outer}>{children}</ReplyThreadsContext.Provider>;
-}
-
-/** The count on the chat's Threads chip: how many threads show for him (nothing at none). */
-export function ThreadsChipCount({ taskId }: { taskId: string }) {
-  const shown = useOrgThreadsShown(taskId);
-  if (shown === 0) return null;
-  return <span className="badge badge-count badge-accent session-action-chip-count" data-testid="session-threads-chip-count">{shown}</span>;
 }

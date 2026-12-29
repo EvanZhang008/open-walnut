@@ -267,7 +267,8 @@ import { THREADS_SWITCH_PATH, askThreadsView, setTaskThreads, setTaskThreadsMode
 import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { orgThreadsNow } from '@/components/org/useOrgThreads';
-import { ThreadsChipCount, ThreadsOfChat } from './threads-of-chat';
+import { ThreadsChip } from './ThreadsChip';
+import { ThreadsOfChat } from './threads-of-chat';
 import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
@@ -1007,7 +1008,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const threadsReadable = (threadsKept || (leaderNode && threadsModes && threadsMode === 'only')) && !threadsSaving;
   // Not read by this panel's own body: a read of the threads (a send opens one, files its delivery,
   // and the node titles it) would draw the panel and its whole chat each time. What shows them reads
-  // them itself: the chip's count (ThreadsChipCount), the thread lines (ThreadsOfChat), the panes.
+  // them itself: the chip (ThreadsChip), the thread lines (ThreadsOfChat), the panes.
   const threadsOnly = threadsChoice && threadsMode === 'only' && threadsReadable;
   const [onlyChat, setOnlyChat] = useState<{ sid: string; shown: boolean }>({ sid: sessionId, shown: false });
   const onlyChatShown = threadsOnly && onlyChat.sid === sessionId && onlyChat.shown;
@@ -3774,18 +3775,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                   </button>
                 )}
                 {threadsOn && (
-                  <button
-                    type="button"
-                    className={HEADER_TOOL_CLASS}
-                    aria-pressed={activeView === 'threads'}
-                    onClick={() => toggleView('threads')}
-                    title="Your requests to this task, one thread per subject, beside the chat"
-                    data-testid="session-threads-chip"
-                    data-header-id="threads"
-                    data-hidden={hid('threads')}
-                  >
-                    Threads{threadsReadable && sessionTask && <ThreadsChipCount taskId={sessionTask.id} />}
-                  </button>
+                  <ThreadsChip taskId={threadsReadable ? sessionTask?.id : undefined} pressed={activeView === 'threads'} hidden={hid('threads')} onPress={() => toggleView('threads')} />
                 )}
                 {/* The App this session opened beside its chat (Drawing): its tab, like Files, from
                     the first open on (kept per session and place); the ⋮ menu's row opens it first. */}
