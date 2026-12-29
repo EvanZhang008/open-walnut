@@ -338,6 +338,21 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     })
   })
 
+  it.each<[string, Raw]>([
+    ['an option of it', { text: 'Me', press: { ask: 'ask-gone1', pick: 'Me' } }],
+    ['words of his', { text: 'Ada does, on Friday', press: { ask: 'ask-gone1' } }],
+    ['its words quoted', { text: 'Answer to "Who mends the gate?": Me', press: { ask: 'ask-gone1' } }],
+  ])('to an older question of its task the card only showed leave its own decision waiting: %s', async (_what, over) => {
+    const was = [{ id: 'ask-gone1', ask: 'Who mends the gate?', at: at(5), options: ['Me', 'Ada'] }]
+    await put([his(10, 1, [reply(11, 'A1', 11), { ...asked(33, 'A2', 33), text: 'The medlar is early, the quince is late.' }])], { ...ASK, reportAsk: { id: 'ask-other1', ask: 'Which gate?', at: at(20), was } })
+    expect(says(await card())).toMatchObject({ 33: 'decide' })
+    const t = await type(over), own = t.messages[0].replies.find((r: Raw) => r.id === rp(33))
+    expect([t.state, t.askId, own.kind, own.acted]).toEqual(['needs', ASK.askId, 'ask', undefined])
+    expect(says(t)).toMatchObject({ 33: 'decide' })
+    // The older one is kept with his answer.
+    expect(t.messages[0].replies.filter((r: Raw) => r.askId === 'ask-gone1').map((r: Raw) => [r.kind, !!r.acted])).toEqual([['ask', true]])
+  })
+
   it('on a message he had put aside read that one', async () => {
     await put([his(10, 1, [reply(11, 'A1', 11, LATER), reply(12, 'A2', 20)])])
     expect(acts(await type({ re: tm(10), reReply: { id: rp(11) }, reReplies: ['A1'], drewTo: at(20) }))).toEqual({ 11: 'reply', 12: 'reply' })
