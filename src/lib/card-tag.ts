@@ -40,6 +40,7 @@
  *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts);
  *            or the task's own decision id (ask-...): this line asks that decision, read as "same" by
  *            the store (org/ask-alike.ts: the one door that makes a card the task's ask for certain)
+ *   covers   with needs, "yes": the decision's words hold all he has not read of its Request, so he reads it alone
  *   words    his own words, quoted. On a thread whose decision waits, with any state: they answer it (org/answer-said.ts),
  *            decision="<its id>" naming which where several wait. Else with state="done" he asked to close the thread (or said it is done
  *            or no longer wanted) and it closes now; with merge he asked to combine the two. The store
@@ -127,7 +128,7 @@ const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 /** A wait's end as a line writes it, the forms the store reads (threads-model.ts parseSnoozeUntil): "4h", a date, an ISO time. */
 const UNTIL = /^(?:\d+(?:\.\d+)?\s*[mhd]|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}\S*)?)$/i;
-const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about'] as const;
+const ATTRIBUTES = ['thread', 'state', 'needs', 'until', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'covers', 'words', 'apart', 'under', 'latest', 'continues', 'replaces', 'same', 'follows', 'asks', 'request', 'about'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts, reply-answer-once-guard.test.ts). */
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
@@ -146,7 +147,7 @@ export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: tr
  */
 export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wrote: 'since', user_kind: 'kind', user_kind_why: 'why', user_words: 'words' };
 /** What only a decision carries. */
-const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision'];
+const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision', 'covers'];
 /** What makes a line a decision in the words he sees: a question, or choices. */
 const ASKS: readonly Attribute[] = ['ask', 'options'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
@@ -243,6 +244,8 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   const state = update ? 'working' : said;
   const seen = got.get('seen');
   if (seen !== undefined && seen !== 'yes') return { error: `${thread}: seen is "yes" or left out` };
+  const covers = got.get('covers');
+  if (covers !== undefined && covers !== 'yes') return { error: `${thread}: covers is "yes" or left out` };
   const needs = state === 'needs';
   // Beside words= a decision's id says which one his words answer.
   const names = !!got.get('words') && WAITING_ID.test(got.get('decision') ?? '');
@@ -275,6 +278,7 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   }
   if (decisionId) { card.decision = 'same'; card.decisionId = decisionId; } else if (names) card.answersId = decision; else if (decision) card.decision = decision as CardTag['decision'];
   if (seen) card.seen = true;
+  if (covers) card.covers = true;
   if (options.length) card.options = options;
   return { card };
 }

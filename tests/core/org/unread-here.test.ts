@@ -28,7 +28,8 @@ import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}`, ID = 'th-00000000000a', SID = '5e55104a-0000-4000-8000-0000000b0a11'
-const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+// One clock: words of one very time are so to the millisecond.
+const NOW = Date.now(), ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
 const tm = (n: number) => `tm-${String(n).padStart(12, '0')}`, rp = (n: number) => `rp-${String(n).padStart(12, '0')}`
 const LONG = `The south bed. ${'Each row is weeded and tied to its cane. '.repeat(40)}The last cane is broken.`
 const reply = (name: string, id: number, min: number, text: string, more: Raw = {}): Raw => ({ name, id: rp(id), n: id, at: ago(min), filedAt: ago(min), kind: 'answer', text, from: 'summary', placed: true, by: BY, sid: SID, ...more })
@@ -86,10 +87,10 @@ describe.each([['files', false], ['the database', true]] as const)('what he has 
     const t = await put({ ...SHAPES['a first post he put aside until later, that is a reply too']!()[0], reply: 'The hedge is cut on both sides.', reply_by: BY, replyAt: ago(40) }), at = new Date().toISOString()
     const file = (x: Raw) => ({ version: 1, taskId: N, threads: [x] }) as never
     expect(keepOneIn(file(t), [{ thread: ID }], at, Date.now(), { at, text: 'one message each' }).skipped).toEqual([{ thread: ID, why: 'snoozed' }])
-    const asks = { ...t, state: 'needs', messages: [] }
+    const asks = { ...t, state: 'needs', messages: [], opener: { ...t.opener, replies: [...(t.opener.replies ?? []), { id: 'rp-0a5c00000001', name: 'A9', at: ago(5), filedAt: ago(5), kind: 'ask', text: 'Dig a new well?', from: 'summary' }] } }
     expect(besideAskNote(asks as never, undefined, Date.now())).toBeUndefined()
     // Its time came: it is his to read again, and named.
-    expect(besideAskNote({ ...asks, opener: { ...t.opener, snoozed: { ...t.opener.snoozed, until: ago(1) } } } as never, undefined, Date.now())).toContain('The well is dry since Monday.')
+    expect(besideAskNote({ ...asks, opener: { ...asks.opener, snoozed: { ...t.opener.snoozed, until: ago(1) } } } as never, undefined, Date.now())).toContain('The well is dry since Monday.')
   })
 
   it('thread_get gives each whole with his words, and names the rest with the call that goes on', async () => {

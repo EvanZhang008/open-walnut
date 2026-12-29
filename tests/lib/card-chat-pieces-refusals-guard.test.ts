@@ -113,6 +113,7 @@ const END_LINES: Record<Attr, string> = {
   why: tag(`thread="${A}" state="needs" ask="Which bed?" kind="choice" why="Only you know the shade"`),
   since: tag(`thread="${A}" state="needs" ask="Which bed?" since="I measured both"`),
   decision: tag(`thread="${A}" state="needs" ask="Which bed?" decision="same"`),
+  covers: tag(`thread="${A}" state="needs" ask="Which bed?" covers="yes"`),
   words: tag(`thread="${A}" state="done" words="close the bed thread"`),
   apart: tag(`thread="${A}" state="answered" apart="the shed is another matter"`),
   under: tag(`thread="${A}" state="answered" under="${B}"`),
