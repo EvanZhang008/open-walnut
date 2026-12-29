@@ -67,8 +67,8 @@ import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
 import { applyActions, ownItemOf, withLeftToo, wordsItemId, type ActionItem } from './action-needed.js';
-import { askedBeside, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
-import { placeOf } from './sessions/hold-places.js';
+import { askedBeside, cut, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
+import { placeOf, quietLetters } from './sessions/hold-places.js';
 import { takenAsksOf } from './org/ask-taken-report.js';
 import { taskLines, withLineSince } from './task-lines.js';
 import { feedStableNow } from './org/thread-feed-switch.js';
@@ -180,6 +180,8 @@ export interface StatusFacts {
   /** Task id -> every open decision letter it sent, as Action needed items (read with `letters`).
    *  Optional: an older caller's facts carry none. */
   letterItems?: Map<string, ActionItem[]>;
+  /** The letters an open hold keeps that ask him still and that nothing shows him now (sessions/hold-places.ts). */
+  quietLetters?: ReadonlySet<string>;
   /** Task id -> the approvals its sessions asked for that wait on the user (action-needed-facts.ts). */
   approvals?: Map<string, ActionItem[]>;
   /** Task id -> subject of its newest open review letter (read with `letters`). Optional: an older
@@ -920,6 +922,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
   const letters = await timedRead(took, 'letters', () => cachedSlow('letters', allIds));
   const reviews = reviewLetters;
   const letterItems = letterItemsNow;
+  const quiet = await timedRead(took, 'quiet-letters', () => safely('quiet-letters', () => quietLetters(tasks, letterItems), new Set<string>()));
   const approvals = await timedRead(took, 'approvals', () => cachedSlow('approvals', allIds));
   const choices = await timedRead(took, 'choices', () => cachedSlow('choices', allIds));
 
@@ -955,7 +958,7 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
   const spokeToReport = await timedRead(took, 'spoke-to-report', () => safely('spoke-to-report', () => readSpokeToReport(tasks, sessionsOf, sessions), new Map<string, string | undefined>()));
   const { getConfig } = await import('./config-manager.js');
   const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig()).experimental, 'leader_status_follows_workers');
-  return { readMs: took, followWorkers, sessions, letters, letterItems, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, spokeToReport };
+  return { readMs: took, followWorkers, sessions, letters, letterItems, quietLetters: quiet, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, spokeToReport };
 }
 
 /**
@@ -979,15 +982,18 @@ async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts
 /**
  * The Board choice that asks the user about a task: the first unanswered one on a Board whose
  * owner is still open. A completed task's Board asks nothing more (2026-10-31: a COMPLETE leader's
- * old choice kept a Needs you card on its worker), as its letters leave the inbox at completion.
+ * old choice kept a Needs you card on its worker), as its letters leave the inbox at completion. One a refused close
+ * left for him (`hold`) comes first, and asks him whatever its Board or his task said since.
  */
-function choiceInput(task: Task, facts: StatusFacts): Pick<UserStatusInput, 'openChoice' | 'openChoiceAt' | 'openChoiceRef'> {
-  const open = (facts.choices.get(task.id) ?? []).find((c) => {
+function choiceInput(task: Task, facts: StatusFacts, hold: UserStatusInput['owedHold']): Pick<UserStatusInput, 'openChoice' | 'openChoiceAt' | 'openChoiceRef' | 'openChoiceLeft'> {
+  const all = facts.choices.get(task.id) ?? [];
+  const left = all.find((c) => hold?.items?.some((i) => i.choice?.id === c.id && i.choice.board === c.board));
+  const open = left ?? all.find((c) => {
     const owner = c.board === task.id ? task : facts.tasksById?.get(c.board);
     return !(owner && (owner.phase === 'COMPLETE' || owner.status === 'done'));
   });
   if (!open) return { openChoice: null };
-  return { openChoice: open.title, openChoiceAt: open.at ?? null, openChoiceRef: { board: open.board, id: open.id } };
+  return { openChoice: open.title, openChoiceAt: open.at ?? null, openChoiceRef: { board: open.board, id: open.id }, ...(left ? { openChoiceLeft: true } : {}) };
 }
 
 /** A park lands just before the hand-back it causes; the two clocks are the same process's. */
@@ -1017,9 +1023,12 @@ function workEndedOf(own: ReturnType<typeof ownSessionsOf>): number | undefined 
 }
 
 /**
- * What a close left for him that is asked nowhere else on this task. Not the question its report asks, or a card took off that
- * report, which is his there while it waits and is over once he answered it. A letter of it is an item of its own (letterItems),
- * and a Board choice is asked as the choice it is while it waits (askedToo); each is over with that letter or choice. Null: nothing.
+ * What a close left for him that is asked nowhere else on this task, and THE one reader of how each thing shows: the status
+ * and the hold both go by it, so nothing is asked twice or by neither. Not the question its report asks, or a card took off
+ * that report, which is his there while it waits and is over once he answered it. A letter is left to its own item
+ * (letterItems) only while that is listed or a card holds it: one that asks him still with neither (quietLetters) is asked
+ * here, in the hold's words. A Board choice is asked as the choice it is while it waits (choiceInput, askedToo), unless a
+ * card holds it. Each is over with that letter or choice. Null: nothing.
  */
 function heldForHim(task: Task, facts: StatusFacts): UserStatusInput['owedHold'] {
   const owed = owedToHim(task.result_report);
@@ -1027,10 +1036,10 @@ function heldForHim(task: Task, facts: StatusFacts): UserStatusInput['owedHold']
   const beside = askedBeside(task.status_report, takenAsksOf(task.status_report)), choices = facts.choices.get(task.id) ?? [];
   const letters = (facts.letterItems?.get(task.id) ?? []).map((l) => ({ id: l.id, subject: l.summary }));
   const items = owed.items.filter((i) => !beside.some((q) => isHeldItem(owed, i, q))).flatMap((item): HeldLine[] => {
-    const place = placeOf(owed, item, { letters, choices }), box = owed.item_ids?.[item];
-    if (place && 'letter' in place) return [{ words: heldWords(item), plain: heldPlain(item), letter: place.letter }];
+    const place = placeOf(owed, item, { letters, choices }), box = owed.item_ids?.[item], line = { words: heldWords(item), plain: cut(heldPlain(item)) };
+    if (place && 'letter' in place && !facts.quietLetters?.has(place.letter)) return letters.some((l) => l.id === place.letter) ? [{ ...line, letter: place.letter }] : [];
     const choice = place && 'choice' in place ? choices.find((c) => c.id === place.choice && c.board === place.board) : undefined;
-    return place && !choice ? [] : [{ words: heldWords(item), plain: heldPlain(item), ...(box ? { box } : {}), ...(choice ? { choice: { id: choice.id, board: choice.board, title: choice.title } } : {}) }];
+    return place && 'choice' in place && !choice ? [] : [{ ...line, ...(box ? { box } : {}), ...(choice ? { choice: { id: choice.id, board: choice.board, title: choice.title } } : {}) }];
   });
   return items.length ? { ask: items.find((i) => !i.choice && !i.letter)?.words ?? '', at: owed.at, items } : null;
 }
@@ -1051,6 +1060,8 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
       .filter((u): u is { reason: string; at: string } => !!u && Date.parse(u.at) >= movedAt - UNDELIVERED_SLACK_MS)
       .sort((a, b) => b.at.localeCompare(a.at))[0]
     : undefined;
+  // What a session's close left for the user, still open (sessions/owed-to-user.ts).
+  const owedHold = heldForHim(task, facts);
   const waitingOnTasks = own.flatMap(([sid]) => facts.requestsFrom.get(sid) ?? [])
     .filter((id) => id !== task.id)
     .map((id) => facts.titles.get(id) ?? facts.boardTitles?.get(id) ?? 'another task');
@@ -1080,7 +1091,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     openLetter: facts.letters.get(task.id) ?? null,
     openReview: facts.reviews?.get(task.id) ?? null,
     threads: facts.threads?.get(task.id) ?? null,
-    ...choiceInput(task, facts),
+    ...choiceInput(task, facts, owedHold),
     waitingOnTasks: [...new Set(waitingOnTasks)],
     // Its trigger fields, by the one rule the note's read now goes through too (triggerInputOf).
     ...triggerInputOf(task, facts.triggers.get(task.id) ?? [], { anyRunning, workEndedMs: workEndedOf(own) }),
@@ -1094,8 +1105,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     workersAtWork: facts.workersAtWork?.get(task.id) ?? [],
     isMain: task.org_role === 'main',
     phaseChangedAt: task.phase_changed_at ?? null,
-    // What a session's close left for the user, still open (sessions/owed-to-user.ts).
-    owedHold: heldForHim(task, facts),
+    owedHold,
     workspaceHold: heldStart(task, own.map(([, s]) => s.startedAt)),
     report: task.status_report ?? null,
     workWords: task.work_words ?? null,
@@ -1476,7 +1486,7 @@ export function actionItemsOf(task: Task, facts: StatusFacts): ActionItem[] {
 /** Beside the one thing the status shows, the others a close left for him: each once, with a box of its own, a Board choice as that choice. */
 function askedToo(input: UserStatusInput, status: UserStatus): ActionItem[] {
   const hold = input.owedHold;
-  if (!hold || status.state !== 'needs' || (status.source !== 'session' && status.source !== 'choice')) return [];
+  if (!hold || status.state !== 'needs' || !['session', 'choice', 'letter'].includes(status.source ?? '')) return [];
   const at = [status.checkedAt ?? '', hold.at].sort().pop();
   return (hold.items ?? []).flatMap(({ words, choice: c, letter }): ActionItem[] => (letter ? [] : c
     ? status.choice?.id === c.id && status.choice.board === c.board ? [] : [{ kind: 'choice', id: c.id, summary: c.title, board: c.board, at }]

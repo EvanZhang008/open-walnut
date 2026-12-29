@@ -331,7 +331,7 @@ export interface StatusLine {
 }
 
 /** One thing a close left for him: `words` as an ask of its own, `plain` beside a question, `box` the id his words in its box name
- *  (sessions/hold-box.ts), `choice` the open Board choice it is, asked as that, `letter` the letter it is, which asks him itself. */
+ *  (sessions/hold-box.ts), `choice` the open Board choice it is, asked as that, `letter` the letter it is, which his Needs you lists itself. */
 export interface HeldLine { words: string; plain: string; box?: string; choice?: { id: string; board: string; title: string }; letter?: string }
 
 /** The facts a status is derived from. Everything optional: a missing fact never invents a state. */
@@ -402,6 +402,8 @@ export interface UserStatusInput {
   openChoiceAt?: string | null;
   /** The Board it is on (its owner task) and its id, for the re-check (sessions/needs-recheck.ts). */
   openChoiceRef?: { board: string; id: string } | null;
+  /** A refused close left that choice for him: no later report takes it off his Needs you. */
+  openChoiceLeft?: boolean;
   /** Titles of tasks this task's session waits on for a reply. */
   waitingOnTasks?: readonly string[];
   /** Armed triggers that will wake this task (their names), each watching something outside it. */
@@ -1590,7 +1592,7 @@ function openAskOf(input: UserStatusInput, anyReport: StatusReport | null, w: Re
     return strip<UserStatus>({ state: 'needs', source: 'session', ask: clean(report!.waiting_on), ...w, ...src });
   }
   if (!none(input.openLetter)) return strip<UserStatus>({ state: 'needs', source: 'letter', ask: clean(input.openLetter), ...w });
-  if (!none(input.openChoice) && !choiceOverruled(input, anyReport)) {
+  if (!none(input.openChoice) && (input.openChoiceLeft || !choiceOverruled(input, anyReport))) {
     return strip<UserStatus>({ state: 'needs', source: 'choice', ask: clean(input.openChoice), ...(input.openChoiceRef ? { choice: { ...input.openChoiceRef } } : {}), ...w });
   }
   return null;
@@ -1654,6 +1656,11 @@ function derive(input: UserStatusInput, nowMs: number): UserStatus {
     // as a new item of the user.
     return strip({ state: 'needs', source: 'session', ask: heldAsk, ...(fromReport ? {} : { heldAsk: true as const }), ...w, ...(fromReport ? src : {}) });
   }
+  // Only letters and Board choices were left. Each speaks as itself below (openAskOf), but not past the report's question,
+  // which waits at another place and would hide them there.
+  const left = input.reportAskElsewhere && !input.isMain && !input.isLead ? input.owedHold?.items?.[0] : undefined;
+  if (left?.choice) return strip({ state: 'needs', source: 'choice', ask: clean(left.choice.title), choice: { board: left.choice.board, id: left.choice.id }, heldAsk: true as const, ...w });
+  if (left?.letter && !none(input.openLetter)) return strip({ state: 'needs', source: 'letter', ask: clean(input.openLetter), heldAsk: true as const, ...w });
   // An open ask of the user is Needs you in EVERY phase, before anything that says what else it waits
   // on: a watch, a trigger, a clock, its own work, a park, a start waiting for a host (openAskOf).
   const asked = openAskOf(input, anyReport, w);

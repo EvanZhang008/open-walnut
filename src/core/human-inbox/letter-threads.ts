@@ -241,6 +241,13 @@ async function settleGone(node: string, threadId: string): Promise<boolean> {
   }));
 }
 
+/** Which thread holds each of `letters` now (org/held-threads.ts heldHolders). Undefined while the experiment is off. */
+export async function lettersOnCards(letters: ReadonlyArray<{ id: string; taskId: string }>): Promise<Awaited<ReturnType<typeof heldHolders>> | undefined> {
+  if (!letters.length || !(await lettersAsThreadsOn())) return undefined;
+  const items = letters.map((l) => ({ key: l.id, node: l.taskId, threadId: letterThreadId(l.id) }));
+  return heldHolders(items, (t) => holdsLetter(t) && items.some((i) => i.key === t.letter!.id && i.threadId === t.id));
+}
+
 /**
  * The letters among `letters` a thread holds now (open, in needs, on a task still open, since a
  * completed task's threads are not counted): the status pass leaves them out of the Action needed
@@ -249,10 +256,10 @@ async function settleGone(node: string, threadId: string): Promise<boolean> {
  */
 export async function heldLetterIds(letters: readonly Pick<LetterRecord, 'id' | 'sender'>[]): Promise<Set<string>> {
   const held = new Set<string>();
-  if (!letters.length || !(await lettersAsThreadsOn())) return held;
   try {
-    const items = letters.flatMap((l) => (l.sender?.taskId ? [{ key: l.id, node: l.sender.taskId, threadId: letterThreadId(l.id) }] : []));
-    const { holders, counted } = await heldHolders(items, (t) => holdsLetter(t) && items.some((i) => i.key === t.letter!.id && i.threadId === t.id));
+    const on = await lettersOnCards(letters.flatMap((l) => (l.sender?.taskId ? [{ id: l.id, taskId: l.sender.taskId }] : [])));
+    if (!on) return held;
+    const { holders, counted } = on;
     for (const letterId of holders.keys()) letterThreads.add(letterThreadId(letterId));
     holderTasks = new Set(holders.values());
     // Counted only where its node's threads are counted (user-status-sync.ts readNodeThreads):

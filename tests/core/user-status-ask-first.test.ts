@@ -79,6 +79,7 @@ const NOT_A_WAIT: Record<string, string> = {
   pendingPermissionTool: 'a live prompt is itself Needs you, read first',
   openReview: 'a review letter adds a category to a result, never a wait',
   threads: 'a thread waiting on the user makes it Needs you (taskThreadNeeds)',
+  openChoiceLeft: 'part of openChoice: whether a later report may take it off',
   openChoiceAt: 'part of openChoice',
   openChoiceRef: 'part of openChoice',
   isMain: 'Main never reads Needs you (orgNodeNeverNeeds): its asks stay in its chat',

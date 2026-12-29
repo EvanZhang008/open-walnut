@@ -1,7 +1,8 @@
 /**
  * An item of a close's hold (hold-items.ts) that stands for a letter of the task or a choice on a Board. He is asked it there,
- * with its own options, so the hold never asks it a second time (user-status-sync.ts heldForHim), and the item is over with the
- * letter or the choice, however that ended: nothing is left there for him to answer.
+ * with its own options, so the hold does not ask it a second time while that place shows it to him (user-status-sync.ts
+ * heldForHim, by quietLetters here), and the item is over with the letter or the choice, however that ended: nothing is left
+ * there for him to answer.
  */
 import type { LetterRecord } from '../human-inbox/types.js';
 import { openOwed, type HeldPlace, type TaskOwed } from '../peers/structured-reply.js';
@@ -27,16 +28,34 @@ export function placeOf(owed: Pick<TaskOwed, 'places' | 'item_ids'>, item: strin
   return choice && { choice: choice.id, board: choice.board };
 }
 
-/** That letter or choice waits for him no more. One that cannot be read may wait still. */
-async function placeOver(place: HeldPlace): Promise<boolean> {
+/** How that letter or choice ended, `human` when he answered it himself. Undefined: it waits for him, or cannot be read and may wait still. */
+async function placeEnd(place: HeldPlace): Promise<{ by?: 'human' } | undefined> {
   if ('letter' in place) {
-    const { readPointedLetters, letterStillAsks } = await import('./letter-pointer.js');
+    const { readPointedLetters, letterStillAsks, hisAnswerAt } = await import('./letter-pointer.js');
     const l = (await readPointedLetters([place]))(place.letter);
-    return l === null || (l !== undefined && !letterStillAsks(l));
+    if (l === undefined || (l && letterStillAsks(l))) return undefined;
+    return l && hisAnswerAt(l) !== undefined ? { by: 'human' } : {};
   }
   const [{ getBoardView }, { choiceSpecs }] = await Promise.all([import('../boards/board-store.js'), import('../boards/board-html.js')]);
   const board = await getBoardView(place.board).catch(() => undefined);
-  return board !== undefined && (!board?.html || !!board.choices?.[place.choice] || !(place.choice in choiceSpecs(board.html)));
+  if (board === undefined) return undefined;
+  const said = board?.choices?.[place.choice];
+  if (said) return !said.over && !(said.option ? said.by : said.text_by) ? { by: 'human' } : {};
+  return board?.html && place.choice in choiceSpecs(board.html) ? undefined : {};
+}
+
+/**
+ * The letters the open holds of `tasks` keep that ask him still while nothing shows them to him: he read one a while ago and did
+ * not answer it, so his Needs you (`shown`, by task) lists it no more, and no card holds it. The hold asks those itself.
+ */
+export async function quietLetters(tasks: readonly Task[], shown: ReadonlyMap<string, ReadonlyArray<{ id: string }>>): Promise<Set<string>> {
+  const kept = tasks.flatMap((t) => Object.values(openOwed(t.result_report)?.places ?? {}).flatMap((p) => ('letter' in p && !shown.get(t.id)?.some((l) => l.id === p.letter) ? [{ letter: p.letter, taskId: t.id }] : [])));
+  if (!kept.length) return new Set();
+  const [{ readPointedLetters, letterStillAsks }, { lettersOnCards }] = await Promise.all([import('./letter-pointer.js'), import('../human-inbox/letter-threads.js')]);
+  const lettersOf = await readPointedLetters(kept);
+  const waits = kept.filter(({ letter }) => { const l = lettersOf(letter); return l === undefined || (l && letterStillAsks(l)); });
+  const onCard = await lettersOnCards(waits.map(({ letter, taskId }) => ({ id: letter, taskId }))).then((c) => c?.counted, () => undefined);
+  return new Set(waits.flatMap(({ letter }) => (onCard?.has(letter) ? [] : [letter])));
 }
 
 /** The letters of `taskId` that `items` of an older Walnut's hold, which kept no place, stand for: by the words Walnut gives such an item. */
@@ -53,15 +72,16 @@ export async function endHeldPlaces(taskId: string): Promise<boolean> {
     const owed = openOwed((await getTask(taskId)).result_report);
     if (!owed) return false;
     const old = owed.item_ids ? [] : await lettersBefore(taskId, owed.items);
-    const over: Array<{ item: string; note: string }> = [];
+    const over: Array<{ item: string; note: string; by?: 'human' }> = [];
     for (const item of owed.items) {
       const place = placeOf(owed, item, { letters: old, choices: [] });
-      if (place && await placeOver(place)) over.push({ item, note: 'letter' in place ? PLACE_OVER.letter : PLACE_OVER.choice });
+      const end = place && await placeEnd(place);
+      if (end) over.push({ item, note: 'letter' in place ? PLACE_OVER.letter : PLACE_OVER.choice, ...end });
     }
     if (!over.length) return false;
     const at = new Date().toISOString();
     return (await updateTaskRaw(taskId, (cur) => {
-      const next = over.reduce<Pick<Task, 'result_report'>>((r, o) => ({ ...r, ...endHeldItems(r.result_report, [o.item], { at, note: o.note }) }), { result_report: cur.result_report });
+      const next = over.reduce<Pick<Task, 'result_report'>>((r, o) => ({ ...r, ...endHeldItems(r.result_report, [o.item], { at, note: o.note, ...(o.by ? { by: o.by } : {}) }) }), { result_report: cur.result_report });
       return next.result_report === cur.result_report ? null : next;
     }, { emitEvent: true, source: 'status-report' })).changed;
   } catch {

@@ -65,9 +65,15 @@ afterwards whether a card was his to decide, or how it reads (removed 2026-12-27
   answer that question, so a second box would lose it. After it, each item has a box, and `ActionItem.hold` is its id
   (`owed.item_ids`): the page sends it as `threadAsk` with no `threadId`, the words speak to that item alone
   (`personInputs[].to`) and end it (`src/core/sessions/hold-box.ts`). Words with no id end nothing of the hold.
-- **A letter or a Board choice is asked at its own place only**: the hold keeps which one an item is (`owed.places`) and
-  drops it when that is over (`src/core/sessions/hold-places.ts`). Test: `tests/e2e/hold-box.test.ts`.
-- **A lead reads all of them**: `user_status.asks[].also`; in words, `wholeAskOf` (`src/core/action-needed.ts`).
+- **What he ended himself is not owed to him again** (`hold-items.ts` `endedByHim`, asked by `owed-to-user.ts`): the line of
+  the note, or the letter, choice or card, may still stand. A new hold keeps the ends (`owed.ended`). An end with no answer
+  of his does not count, his take-back undoes it, and a task closed and given more work owes him anew (`owed.round`).
+- **A letter or a Board choice is asked at its own place while that shows it** (`user-status-sync.ts` `heldForHim`, the one
+  reader): the hold keeps which one an item is (`owed.places`), asks a letter itself once nothing lists it any more
+  (`src/core/sessions/hold-places.ts` `quietLetters`), and drops the item when that is over. A choice it keeps is not
+  overruled by a later report. Test: `tests/e2e/hold-box.test.ts`.
+- **A lead reads all of them**: `user_status.asks[].also`, at most 8 and a count (`leftBelow`); in words, `wholeAskOf`
+  (`src/core/action-needed.ts`).
 - **A choice comes with its buttons**: the `options` field asks for them, and a card with none goes to him all the
   same, answered in words (2026-12-26). What a button starts is said in the prompt, never scanned for.
 
