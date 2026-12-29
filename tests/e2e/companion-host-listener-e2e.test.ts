@@ -67,6 +67,18 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
   const say = (why: string) => `${why}\n--- companion ---\n${h.companion?.log().slice(-6000)}\n--- mac ---\n${h.c.logs().mac.slice(-3000)}\n--- replica ---\n${h.c.logs().replica.slice(-6000)}`
   const fail = (err: unknown) => { throw new Error(say(String(err))) }
   const textOn = (s: PhoneStream) => s.frames.filter((f) => f.event === 'text-delta').map((f) => String(f.data?.delta ?? '')).join('')
+  /** The session has nothing left to run: no line waits on the host and no turn runs, twice a second apart. */
+  const quiet = async () => {
+    const idle = async () => ((await h.host(`/queue?sid=${sid}`)) as unknown[]).length === 0
+      && (await h.phone('GET', `/api/v1/sessions/${sid}`)).json.session?.process_status !== 'running'
+    await waitFor(async () => {
+      if (!await idle()) return null
+      await new Promise((r) => setTimeout(r, 1_000))
+      return await idle() ? true : null
+    }, 120_000, 'the session to have nothing left to run').catch(fail)
+  }
+  /** What the daemon wrote into the CLI for the presses, by its marker of each delivered line. */
+  const pressLines = () => hostStream(h.c, sid).filter((l) => l.type === 'user' && l.subtype === 'walnut-injected').map((l) => JSON.stringify(l.message ?? '')).filter((m) => m.includes(PRESS))
   const mid = () => `qm-mobile-${crypto.randomBytes(6).toString('hex')}`
   /** A picture the daemon takes (a PNG's signature first), its bytes its own. */
   const png = (size = 64) => Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), crypto.randomBytes(Math.max(0, size - 16))])
@@ -208,17 +220,15 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     const cards = ['th-0a1b2c3d4e5f', 'th-5f4e3d2c1b0a']
     const ids = cards.map(() => mid())
     const press = (i: number) => h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: PRESS, messageId: ids[i], threadId: cards[i], threadAsk: `ask-garden-${i}`, threadPick: PRESS })
-    // What the daemon wrote into the CLI, by its marker of each delivered line.
-    const got = () => hostStream(h.c, sid).filter((l) => l.type === 'user' && l.subtype === 'walnut-injected').map((l) => JSON.stringify(l.message ?? '')).filter((m) => m.includes(PRESS))
     for (const [i, card] of cards.entries()) {
       const sent = await press(i)
       expect(sent.status, JSON.stringify(sent.json)).toBe(202)
       expect(sent.json).toMatchObject({ messageId: ids[i], viaHost: true })
-      await waitFor(() => (got().some((m) => m.includes(card)) ? true : null), 120_000, `the press on ${card} to reach the session`).catch(fail)
+      await waitFor(() => (pressLines().some((m) => m.includes(card)) ? true : null), 120_000, `the press on ${card} to reach the session`).catch(fail)
     }
     expect((await press(0)).status).toBe(202)
     await waitFor(async () => (resultsOf((await hostFacts()).recs, sid, PRESS).length > 0 ? true : null), 60_000, 'the press to be answered').catch(fail)
-    const all = got().join('\n')
+    const all = pressLines().join('\n')
     for (const card of cards) expect(all.split(`a follow-up in thread ${card}`), all).toHaveLength(2)
     expect(all).toContain('pressed this button')
     // The phone shows his words alone: the note is Walnut's.
@@ -228,6 +238,8 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
       return mine.length ? mine : null
     }, 30_000, 'the presses in the phone\'s transcript').catch(fail)
     for (const m of shown) expect(m.text).not.toMatch(/follow-up in thread|system-reminder/)
+    // Both presses are over before the next scene: it takes "running" for its own turn's start.
+    await quiet()
   }, 300_000)
 
   it('P4: an interrupt from the phone stops a running turn on the host', async () => {
@@ -398,6 +410,9 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     }
     // The two turns he stopped (P4, P4b).
     expect(macResults('echo: interrupted')).toHaveLength(2)
+    // The presses of P3c: the leader files them and tells the session nothing a second time.
+    const pressed = pressLines().length
+    expect(pressed).toBe(2)
     // The transcript is the truth: the Mac's history shows each picture send as a legacy send's, its
     // words under the images header that names the host's files (the UI draws the pictures from it).
     expect(pictureSends.map((p) => p.files.length)).toEqual([1, 3])
@@ -419,6 +434,7 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     // The answer echoes the line as delivered: P5d's task filed beside this one moved its folder, so a
     // place notice rides in front of it (core/sessions place notice).
     await waitFor(async () => (await channelEvents(sid)).some((e) => e.name === 'session:result' && String(e.data?.result ?? '').includes('ROUND after')), 120_000, 'the relayed send\'s answer on the Mac').catch(fail)
+    expect(pressLines()).toHaveLength(pressed)
   }, 400_000)
 
   it('P7: the away start is the Mac\'s once, through the host\'s journal, and nothing of it was refused', async () => {

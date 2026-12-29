@@ -36,6 +36,7 @@
 
 import { log } from '../../logging/index.js';
 import { withCardNote, type CardSent } from '../org/card-note.js';
+import { personWordsOut } from './upstream-blocks.js';
 
 export type DirectSendOutcome =
   | { ok: true; path: 'live' | 'resumed'; pid?: number }
@@ -131,7 +132,7 @@ export async function deliverDirectToHost(input: DirectSendInput): Promise<Direc
 
 async function deliverOnce(input: DirectSendInput): Promise<DirectSendOutcome> {
   const { host, sessionId, messageId, stopFence } = input;
-  const text = withCardNote(input.text, input.card);
+  const text = withCardNote(input.card?.person === true ? personWordsOut(input.text) : input.text, input.card);
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js');
   const { markDirectIntent, clearDirectIntent } = await import('../send-outcomes.js');
   const stopped = await overtakenByStop(input);

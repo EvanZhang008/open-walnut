@@ -29,7 +29,7 @@ const PLACE: Record<string, string> = { opener: 'your first post', description: 
 /** The hint's text, or '' for a send that names no card or is not the person's. Pure. */
 export function cardNoteText(text: string, sent: CardSent | undefined): string {
   if (sent?.person !== true || typeof sent.threadId !== 'string' || !THREAD_ID.test(sent.threadId)) return '';
-  let out = `a follow-up in thread ${sent.threadId}, sent from its card while the Walnut server was out of reach: filed there once it is back.`;
+  let out = `a follow-up in thread ${sent.threadId}, sent from its card while the Walnut server was out of reach, so it is not filed there yet.`;
   const box = boxOfWire(sent), press = pressOfWire(sent);
   if (box && box.re !== WHOLE_THREAD) out += ` It is about ${PLACE[box.re] ?? `message ${box.re}`} there.`;
   if (press?.pick !== undefined) {

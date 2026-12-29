@@ -46,6 +46,7 @@ import { primarySuspect } from '../leader/primary-answers.js'
 import { macNow } from '../leader/mac-heard.js'
 import { callArgsOut } from './host-calls.js'
 import { withCardNote, type CardSent } from '../org/card-note.js'
+import { personWordsOut } from '../sessions/upstream-blocks.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import type { SessionImage } from '../sessions/cloud-images.js'
@@ -384,7 +385,7 @@ async function picturesOnHost(t: OperatedSession, images: SessionImage[]): Promi
 export async function sendViaHost(t: OperatedSession, o: { text: string; messageId: string; timeoutMs: number; images?: SessionImage[]; card: CardSent | undefined }): Promise<HostAnswer> {
   const sid = t.row.claudeSessionId
   const answerBy = Date.now() + o.timeoutMs
-  let text = withCardNote(o.text, o.card)
+  let text = withCardNote(o.card?.person === true ? personWordsOut(o.text) : o.text, o.card)
   let timeoutMs = o.timeoutMs
   if (o.images?.length) {
     const key = `${sid}\u0000${o.messageId}`

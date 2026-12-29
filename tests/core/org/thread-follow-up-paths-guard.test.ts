@@ -381,6 +381,16 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(callCounts(/(?<!function )\bwithCardNote\(/), 'a new carrier of his words: it adds the note once, on the delivered text').toEqual({
       'src/core/session-channel/companion-host-ops.ts': 1, 'src/core/sessions/direct-host-send.ts': 1,
     })
+    // His own text is made inert first, so words he typed or pasted never pass for a note Walnut wrote.
+    expect(callCounts(/(?<!function )\bpersonWordsOut\(/), 'a carrier of his words escapes them as the leader\'s queue does').toEqual({
+      'src/core/session-channel/companion-host-ops.ts': 1, 'src/core/sessions/direct-host-send.ts': 1, 'src/replica/write-port.ts': 1,
+    })
+    for (const f of ['src/core/session-channel/companion-host-ops.ts', 'src/core/sessions/direct-host-send.ts']) {
+      expect(read(f), f).toMatch(/withCardNote\((\w+)\.card\?\.person === true \? personWordsOut\(\1\.text\) : \1\.text, \1\.card\)/)
+    }
+    // The two doors under the carriers: a second caller is a new carrier, and adds the note.
+    expect(callCounts(/'\/host-api\/sessions\/send'/), 'a new post of words to a host\'s queue: go through sendViaHost').toEqual({ 'src/core/session-channel/companion-host-ops.ts': 1 })
+    expect(callCounts(/(?<!function )\bdeliverWithTaskRouting\(/), 'a new write into a session of this host: a person\'s goes through deliverHuman').toEqual({ 'src/providers/offline-host-core.ts': 5 })
     // The process manager's own is handed to its factory, which reads nothing its module imports.
     expect(callCounts(/\bdeps\.cardNote\?\.\(/)).toEqual({ 'src/providers/offline-host-core.ts': 1 })
     expect(callCounts(/\bcardNote: (?:deps\.cardNote \?\? )?withCardNote\b/), 'both builders of the offline host hand it the note').toEqual({ 'src/providers/daemon-standalone.ts': 1, 'src/providers/offline-host-core.ts': 1 })
