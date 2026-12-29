@@ -498,14 +498,24 @@ for (const w of WIDTHS) {
     await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
     await atRest(undo)
     await expect(cardN(card, 3)).not.toHaveAttribute('data-folded', '')
-    // Elsewhere in Walnut and back: a line, and the thread's name stands where it stood.
-    const name = card.locator('.org-thread-title').first()
-    const nameTop = (await name.boundingBox())!.y
+    // Elsewhere in Walnut and back: nothing on the card asks him, so it is under Done, as after a reload; what he sees of the next card stands where it stood.
+    const next = card.locator('xpath=following-sibling::li[@data-testid="org-thread"][1]')
+    const beside = w > 700 ? await next.getAttribute('data-thread-id') : null
+    const stands = view.locator(`[data-testid="org-thread"][data-thread-id="${beside}"]:not([data-copy])`)
+    const top0 = beside ? (await stands.boundingBox())!.y : 0
     if (w > 700) {
       await page.getByRole('link', { name: 'Settings', exact: true }).first().click()
       // Home stays drawn, moved out of the window (utils/home-away.ts).
       await expect(page.locator('.main-page-wrapper-hidden')).toBeAttached()
       await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+      await expect(page.locator('.main-page-wrapper-hidden')).toHaveCount(0)
+      await atRest(stands)
+      expect(Math.abs((await stands.boundingBox())!.y - top0), 'the next card he looks at').toBeLessThan(2)
+      // He opens Done, and the card in it.
+      const done = view.locator('[data-testid="org-thread-group"][data-group="done"]')
+      if (await done.getByTestId('org-thread-group-head').getAttribute('aria-expanded') === 'false') await done.getByTestId('org-thread-group-head').click()
+      await expect(done.locator(`[data-testid="org-thread"][data-thread-id="${threadId(w, OLD)}"]`), 'under Done').toHaveCount(1)
+      await card.getByTestId('org-thread-show').first().click()
     } else {
       await page.locator('.phone-topbar').getByRole('button', { name: 'Back' }).click()
       await expect(view).toBeHidden()
@@ -514,8 +524,6 @@ for (const w of WIDTHS) {
     }
     await expect(runLine(card), 'all he is done with, one line').toHaveText(/^Acknowledged\s*Requests 1 to 3$/)
     await expect(card.locator('[data-request]')).toHaveCount(0)
-    await atRest(name)
-    if (w > 700) expect(Math.abs((await name.boundingBox())!.y - nameTop), 'the line he looks at').toBeLessThan(2)
     await openRuns(card)
     await expect(cardN(card, 3)).toHaveAttribute('data-folded', '')
     await still(page, card, '4-came-back', w)
