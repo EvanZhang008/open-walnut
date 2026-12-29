@@ -70,7 +70,7 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
   /** The session has nothing left to run: no line waits on the host and no turn runs, twice a second apart. */
   const quiet = async () => {
     const idle = async () => ((await h.host(`/queue?sid=${sid}`)) as unknown[]).length === 0
-      && (await h.phone('GET', `/api/v1/sessions/${sid}`)).json.session?.process_status !== 'running'
+      && !['running', undefined].includes((await h.phone('GET', `/api/v1/sessions/${sid}`)).json.session?.process_status)
     await waitFor(async () => {
       if (!await idle()) return null
       await new Promise((r) => setTimeout(r, 1_000))
@@ -227,7 +227,7 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
       await waitFor(() => (pressLines().some((m) => m.includes(card)) ? true : null), 120_000, `the press on ${card} to reach the session`).catch(fail)
     }
     expect((await press(0)).status).toBe(202)
-    await waitFor(async () => (resultsOf((await hostFacts()).recs, sid, PRESS).length > 0 ? true : null), 60_000, 'the press to be answered').catch(fail)
+    await waitFor(async () => (resultsOf((await hostFacts()).recs, sid, PRESS).length === cards.length ? true : null), 60_000, 'each press to be answered').catch(fail)
     const all = pressLines().join('\n')
     for (const card of cards) expect(all.split(`a follow-up in thread ${card}`), all).toHaveLength(2)
     expect(all).toContain('pressed this button')

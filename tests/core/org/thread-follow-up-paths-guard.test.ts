@@ -382,15 +382,22 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
       'src/core/session-channel/companion-host-ops.ts': 1, 'src/core/sessions/direct-host-send.ts': 1,
     })
     // His own text is made inert first, so words he typed or pasted never pass for a note Walnut wrote.
-    expect(callCounts(/(?<!function )\bpersonWordsOut\(/), 'a carrier of his words escapes them as the leader\'s queue does').toEqual({
+    expect(callCounts(/(?<!function )\bsentWordsOut\(/), 'a carrier of his words escapes them as the leader\'s queue does').toEqual({
       'src/core/session-channel/companion-host-ops.ts': 1, 'src/core/sessions/direct-host-send.ts': 1, 'src/replica/write-port.ts': 1,
     })
     for (const f of ['src/core/session-channel/companion-host-ops.ts', 'src/core/sessions/direct-host-send.ts']) {
-      expect(read(f), f).toMatch(/withCardNote\((\w+)\.card\?\.person === true \? personWordsOut\(\1\.text\) : \1\.text, \1\.card\)/)
+      expect(read(f), f).toMatch(/withCardNote\(sentWordsOut\((\w+)\.text\), \1\.card\)/)
     }
-    // The two doors under the carriers: a second caller is a new carrier, and adds the note.
-    expect(callCounts(/'\/host-api\/sessions\/send'/), 'a new post of words to a host\'s queue: go through sendViaHost').toEqual({ 'src/core/session-channel/companion-host-ops.ts': 1 })
-    expect(callCounts(/(?<!function )\bdeliverWithTaskRouting\(/), 'a new write into a session of this host: a person\'s goes through deliverHuman').toEqual({ 'src/providers/offline-host-core.ts': 5 })
+    // The doors under the carriers, every mention of them (an alias, a template string): a new one is a new carrier, and adds the note.
+    expect(callCounts(/\/host-api\/sessions\/send\b/), 'a new post of words to a host\'s queue: go through sendViaHost').toEqual({
+      'src/core/session-channel/companion-host-ops.ts': 1,
+      // The gate's name for the host's route, no send.
+      'src/core/sessions/session-command-gate.ts': 1,
+    })
+    const door = (re: RegExp) => callCounts(re)['src/providers/offline-host-core.ts']
+    expect(door(/\bdeliverWithTaskRouting\b/), 'a new write into a session of this host: a person\'s goes through deliverHuman').toBe(6)
+    expect(door(/\bresumeWithTaskRouting\b/), 'a new start of a session with words: a person\'s goes through deliverHuman').toBe(4)
+    expect(door(/\bdeps\.deliver\b/), 'only deliverWithTaskRouting writes into a session').toBe(2)
     // The process manager's own is handed to its factory, which reads nothing its module imports.
     expect(callCounts(/\bdeps\.cardNote\?\.\(/)).toEqual({ 'src/providers/offline-host-core.ts': 1 })
     expect(callCounts(/\bcardNote: (?:deps\.cardNote \?\? )?withCardNote\b/), 'both builders of the offline host hand it the note').toEqual({ 'src/providers/daemon-standalone.ts': 1, 'src/providers/offline-host-core.ts': 1 })

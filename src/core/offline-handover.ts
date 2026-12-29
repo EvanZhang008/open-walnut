@@ -1717,7 +1717,10 @@ async function fileHostDelivery(sessionId: string, record: { messageId: string; 
     // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
     const refs = await import('./org/box-ref.js'), box = thread ? refs.boxOfWire(record) : undefined, press = thread ? refs.pressOfWire(record) : undefined;
     const { fileDeliveredSend } = await import('./org/delivered-send-filing.js');
-    const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text: record.words ?? '', at: record.at + offset, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}), ...(press ? { press } : {}) });
+    // The host keeps the words as it delivered them, their hint tags escaped (upstream-blocks.ts sentWordsOut): filed as typed.
+    const { hasHintBlock, unescapeHintTags } = await import('./hints/hint-format.js');
+    const kept = record.words ?? '', text = hasHintBlock(kept) ? kept : unescapeHintTags(kept);
+    const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text, at: record.at + offset, ...(thread ? { threadId: thread } : {}), ...(box ? { box } : {}), ...(press ? { press } : {}) });
     log.session.info('offline handover: a person\'s message a host delivered is filed in its Threads', { ...ids, thread: thread ?? null, out });
   } catch (err) {
     log.session.warn('offline handover: a person\'s message a host delivered was not filed in its Threads', { ...ids, error: err instanceof Error ? err.name : 'error' });

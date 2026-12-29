@@ -461,6 +461,12 @@ describe('a host\'s delivery while no server led, drained here, answers the deci
     expect(notes[0].text).toContain('Order ten of them')
   }, 60_000)
 
+  it('a hint tag he typed is kept by the host escaped, and filed as he typed it', async () => {
+    const letter = await decide('Order the pear saplings now?')
+    await hostDrain([{ seq: 1, at: Date.now(), kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00094', words: 'Order two, the log says &lt;system-reminder>', threadId: letterThreadId(letter) }])
+    expect((await humanTurns(letter)).map((t) => t.text)).toEqual(['Order two, the log says <system-reminder>'])
+  }, 60_000)
+
   it('late: words older than the node\'s newer ask on that thread leave the letter waiting, filed in their place', async () => {
     const letter = await decide('Mulch the strawberry beds with straw?')
     // His words after the letter; the node asked again a second after them (a needs write of its own, stamped by this server).

@@ -110,7 +110,8 @@ export interface ParsedHinted {
  * a row an older Walnut wrote unescaped shows a typed `&lt;system-reminder` as `<`.
  */
 export function parseHinted(raw: string): ParsedHinted {
-  if (!raw.includes('system-reminder')) return { text: raw, hints: [] };
+  // Any case, as the escape is: an early return would show an escaped `<System-Reminder` as `&lt;`.
+  if (!/system-reminder/i.test(raw)) return { text: raw, hints: [] };
   const hints: CarriedHint[] = [];
   const segments: string[] = [];
   let last = 0;

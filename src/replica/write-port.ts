@@ -43,7 +43,7 @@
 import type { PeerHandOff } from '../core/sessions/send-rules.js'
 import crypto from 'node:crypto'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
-import { personWordsOut } from '../core/sessions/upstream-blocks.js'
+import { sentWordsOut } from '../core/sessions/upstream-blocks.js'
 import { boxHopRefusal, boxWire, pressWire, THREAD_BOX_CAP, type BoxRef, type PressRef } from '../core/org/box-ref.js'
 import type { ReplicaWrite, ReplicaWriteResult } from './dispatch.js'
 import { deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../core/phase.js'
@@ -466,7 +466,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       if (!typed) return refusalAnswer('bad_request', 'text must be a non-empty string')
       // The host delivers it as it is, so it is escaped here as the Mac's queue would
       // (core/hints/hint-format.ts); only the voice and sent-from blocks the send composed stay (sessions/upstream-blocks.ts).
-      const body = opts?.framed ? typed : personWordsOut(typed)
+      const body = opts?.framed ? typed : sentWordsOut(typed)
       // A Follow up typed in one box goes only to a daemon that keeps its box on the record (org/box-ref.ts
       // THREAD_BOX_CAP; not known yet counts as not): an older one would drop it, and the leader would read the whole card.
       if (opts?.threadId && opts.threadBox && deps.capabilities?.()?.includes(THREAD_BOX_CAP) !== true) return refusalAnswer('host_updating', boxHopRefusal('This host'))

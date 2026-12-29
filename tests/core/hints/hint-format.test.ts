@@ -49,6 +49,13 @@ describe('escape', () => {
 });
 
 describe('composeHinted and parseHinted', () => {
+  it('a tag typed in any case comes back as typed, with a hint beside it or none', () => {
+    for (const typed of ['a <System-Reminder> of mine', 'a <SYSTEM-REMINDER>', 'an &lt;System-Reminder>']) {
+      expect(parseHinted(composeHinted(typed, { before: [], after: [] }))).toEqual({ text: typed, hints: [] })
+      expect(parseHinted(composeHinted(typed, { before: [], after: [renderHintBlock('threads', 'x')] })).text).toBe(typed)
+    }
+  })
+
   it('puts before blocks ahead and after blocks behind, one blank line between parts', () => {
     const out = composeHinted('hello', { before: [q], after: [rich, lang] });
     expect(out).toBe(`${q}\n\nhello\n\n${rich}\n${lang}`);
