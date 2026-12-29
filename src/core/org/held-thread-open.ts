@@ -24,15 +24,20 @@ export async function awayOpenOf(taskId: string, opId: unknown, sid: string | un
   return there.thread.opener?.sid === sid || (isAskThread(there.thread) && there.node === taskId) ? { made: there.thread } : {};
 }
 
-const underId = new AsyncLocalStorage<string>();
+const underId = new AsyncLocalStorage<{ taskId: string; id: string }>();
 
 /**
  * Run `fn`, an open of a task with Threads off: its question goes through the report door, and Walnut
  * opens the thread for it from there (threads-store.ts openAskThreadIn), under `id` when the host gave one.
+ * The id is that task's alone: what the open sets off (a status pass over every waiting task) runs inside
+ * the same context and may open another task's thread.
  */
-export function openingUnder<T>(id: string | undefined, fn: () => Promise<T>): Promise<T> {
-  return id ? underId.run(id, fn) : fn();
+export function openingUnder<T>(taskId: string, id: string | undefined, fn: () => Promise<T>): Promise<T> {
+  return id ? underId.run({ taskId, id }, fn) : fn();
 }
 
-/** The id the thread opened for the question under way gets, or undefined: one of the store's own. */
-export const idToOpenUnder = (): string | undefined => underId.getStore();
+/** The id the thread opened for `taskId`'s question under way gets, or undefined: one of the store's own. `taken`: ids its threads have. */
+export function idToOpenUnder(taskId: string, taken: ReadonlyArray<{ id: string }>): string | undefined {
+  const given = underId.getStore();
+  return given?.taskId === taskId && !taken.some((t) => t.id === given.id) ? given.id : undefined;
+}

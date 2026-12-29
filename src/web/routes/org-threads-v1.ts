@@ -973,7 +973,7 @@ async function openAskOnly(req: Request, res: Response, task: Task, b: Record<st
   try {
     const caller = await callerOf(req)
     // reply_turn_threads: the decision thread it opens is linked to the calling session's turn (core/org/turn-wrote.ts).
-    const out = await writtenByTurn(opTurn(caller.source, 'thread_create', req.headers['x-walnut-op-id']), () => openingUnder(underId, () => openAskThreadAsReport(task, input, caller)))
+    const out = await writtenByTurn(opTurn(caller.source, 'thread_create', req.headers['x-walnut-op-id']), () => openingUnder(task.id, underId, () => openAskThreadAsReport(task, input, caller)))
     log.task.info('org thread opened for a task\'s question', { taskId: task.id, threadId: out.thread?.id })
     if (!out.thread) { res.json({ task_id: task.id, opened: false, why: 'Stored as the task\'s report, but it asks the user nothing of its own (another task holds that decision): no thread was opened.' }); return }
     res.status(201).json({ task_id: task.id, thread: await projected(task.id, out.thread), report: { state: out.task.status_report?.state, ask: out.task.status_report?.ask } })
