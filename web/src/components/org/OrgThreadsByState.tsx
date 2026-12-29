@@ -33,6 +33,7 @@ import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGr
 import { CARD_HEAD } from './thread-focus';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLightCard } from './light-card';
+import { useThreadsEmptyMark } from './threads-empty-mark';
 import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread-moves';
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
@@ -144,11 +145,13 @@ function MoveNote({ m, onShow, onDone, said, kept = false }: { m: ThreadMove; on
  * the title (the site's empty rule, .claude/skills/walnut-ui-requirements/standard.md), and no
  * button: a new topic is not a thread (OrgThreads). The line stays on screen, never only in a hover
  * text (2026-11-23, UI audit: it had gone into a title attribute). The session pane narrows to it
- * (session-threads.css). Both views draw it (OrgThreads, and this one under brief_off).
+ * (threads-empty-mark.ts, session-threads.css). Both views draw it (OrgThreads, and this one under brief_off).
  */
 export function ThreadsEmpty() {
+  const line = useRef<HTMLDivElement | null>(null);
+  useThreadsEmptyMark(line);
   return (
-    <div className="org-threads-empty-row" data-testid="org-threads-empty-row">
+    <div ref={line} className="org-threads-empty-row" data-testid="org-threads-empty-row">
       <EmptyState size="row" title="Nothing open yet" hint={THREADS_EMPTY_HINT} testId="org-threads-empty" />
     </div>
   );

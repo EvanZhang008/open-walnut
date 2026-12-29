@@ -104,12 +104,6 @@
   "styles/session-servers.css": {
     ".session-web-empty-servers:has(.session-servers-list) > .session-code-error-hint": [1, "small box: the empty state of a session's Web view with its list of servers"]
   },
-  "styles/session-threads.css": {
-    ".session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed):has(> .session-panel-diff-col > .session-threads-pane .org-threads-empty-row):not(:has(> .session-panel-diff-col > .session-threads-pane .org-thread)) > .session-panel-diff-col:has(> .session-threads-pane)": [1, "only while a view stands open beside the chat: looks through the Threads pane, two steps under the split, and never through the chat; not measured"],
-    ".session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed):has(> .session-panel-diff-col > .session-threads-pane .org-threads-empty-row):not(:has(> .session-panel-diff-col > .session-threads-pane .org-thread)) > .session-panel-chat-col": [1, "only while a view stands open beside the chat: looks through the Threads pane, two steps under the split, and never through the chat; not measured"],
-    ".session-threads-pane:has(.org-threads-empty-row)": [1, "BIG: the Threads pane beside a chat, looked through to its last card each time it is styled; the pane knows whether it draws a card; not measured"],
-    ".session-threads-pane:has(.org-thread)": [1, "BIG: the Threads pane beside a chat, looked through to its last card each time it is styled; the pane knows whether it draws a card; not measured"]
-  },
   "styles/status-sections.css": {
     ".status-card-meta:has(.status-card-reason) .status-card-project": [1, "small box: the line under one status card"],
     ".home-navigation-scroll .todo-focus-drop-zone-empty:has(.project-status-folds)": [1, "the focus drop zone of Home's list while no task is in it, which holds the project status folds; not measured"]

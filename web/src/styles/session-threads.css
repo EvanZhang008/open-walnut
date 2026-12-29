@@ -59,25 +59,19 @@
 
 /* Nothing in the view (ThreadsEmpty, no card at all): the pane narrows to its one line, and the chat beside it takes the rest of the row over its dragged width (2026-11-22, UI
    audit: the empty pane still took half the window). A phone shows one pane at a time, and a
-   collapsed chat leaves the row to the pane, so neither narrows. */
-.session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed):has(> .session-panel-diff-col > .session-threads-pane .org-threads-empty-row):not(:has(> .session-panel-diff-col > .session-threads-pane .org-thread)) > .session-panel-diff-col:has(> .session-threads-pane) {
+   collapsed chat leaves the row to the pane, so neither narrows.
+   `data-threads-empty` is the empty line's own word, put on the pane, its column and the split
+   (web/src/components/org/threads-empty-mark.ts). It was a `:has()` on the split that looked through
+   every card: each part of a card that came or went styled the whole panel again, 1,700 elements two or
+   three times a press of his (2026-12-29; tests/web/css-has-invalidation-ratchet.test.ts, shape 5). */
+.session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed)[data-threads-empty] > .session-panel-diff-col[data-threads-empty] {
   flex: 0 0 280px;
 }
-.session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed):has(> .session-panel-diff-col > .session-threads-pane .org-threads-empty-row):not(:has(> .session-panel-diff-col > .session-threads-pane .org-thread)) > .session-panel-chat-col {
+.session-panel:not(.is-phone-layer) .session-panel-split.is-changed-open:not(.is-chat-collapsed)[data-threads-empty] > .session-panel-chat-col {
   /* Over the inline width the drag keeps (SessionPanel chatColStyle): it comes back with the first card. */
   flex: 1 1 auto !important;
   width: auto !important;
 }
 /* Narrow and empty, the bar keeps only its name and Turn off: its sub line would be cut there
-   (2026-11-22 review), and the empty line says what the pane is for on hover.
-   The pane asks itself two plain questions and hands the answer down as a custom property: the
-   empty line hides the sub line, a card anywhere in the pane (one still fading out as it closes
-   too) shows it again. It was one rule on the sub line,
-   `.session-threads-pane:has(.org-threads-empty-row):not(:has(.org-thread)) .session-threads-bar-sub`:
-   a `:has(` away from the element it styles, which WebKit answers, for every thread card entering
-   or leaving ANY list, by styling the whole document again. Not one `:not(:has(...))` on the pane
-   either: a negated `:has(` makes WebKit style again every ancestor of the card that does NOT
-   match (tests/web/css-has-invalidation-ratchet.test.ts, shape 4). */
-.session-threads-pane:has(.org-threads-empty-row) { --session-threads-sub: none; }
-.session-threads-pane:has(.org-thread) { --session-threads-sub: inline; }
-.session-threads-bar-sub { display: var(--session-threads-sub, inline); }
+   (2026-11-22 review), and the empty line says what the pane is for. */
+.session-threads-pane[data-threads-empty] .session-threads-bar-sub { display: none; }

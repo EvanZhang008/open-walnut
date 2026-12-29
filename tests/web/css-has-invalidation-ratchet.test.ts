@@ -1,5 +1,5 @@
 /**
- * No selector makes one inserted element restyle a whole subtree. Four shapes did:
+ * No selector makes one inserted element restyle a whole subtree. Five shapes did:
  *
  * 1. `:has()` before a last compound that names no element.
  *    `.a:has(> .b) > .c > :not(.d)` and `.p:has(> .q) .body > :first-child:not(.x)`:
@@ -72,6 +72,13 @@
  *    (session-threads.css, `--session-threads-sub`). The ones the app still has are counted per file
  *    in css-has-walk-ratchet.counts.json: [selectors that walk the document, selectors with a
  *    negated `:has()` reaching descendants on the styled element]. The counts only fall.
+ *
+ * 5. A `:has()` on a box around the Threads cards, looking through them for another element's style
+ *    (`.split:has(> .col > .pane .row) > .col`). Chrome marks every element under such a box, so any
+ *    part of a card that comes or goes walks up to the box and styles again all in it that any
+ *    `:has()` rule of the page could reach. Two such rules for the EMPTY Threads pane, never true with a
+ *    card in it, styled about 1,720 elements two or three times at each press of his (45 to 65 ms each,
+ *    42 long cards, 2026-12-29). The empty line marks the boxes itself now (threads-empty-mark.ts).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -506,5 +513,45 @@ describe('no new :has() that WebKit answers by walking the document, or by styli
     }
     expect(more, 'a :has() WebKit walks the document for (or a negated one on the styled element): put a plain :has() on the styled element and hand the answer down a custom property, or let React say it with a class (see this file\'s header, shape 4)').toEqual([]);
     expect(fewer, 'a file has fewer than its pin: lower it in tests/web/css-has-walk-ratchet.counts.json (drop a row that reached [0, 0])').toEqual([]);
+  });
+});
+
+/** The boxes a Threads list stands in, from its own body up to the app's page. */
+const AROUND_CARDS = /\.(session-panel(-split|-diff-col|-chat-col|-body)?|session-threads-(pane|body)|org-rail-body|threads-only-view|threads-search-(host|layer)|org-threads|org-thread-list|app-[\w-]+)(?![\w-])/;
+/** Rules that stand though they have the shape, each with why it costs him nothing. */
+const AROUND_KNOWN: Record<string, string> = {
+  ".app-shell-navigation .session-panel:has([data-session-gone='true']) .session-panel-input": 'a phone\'s sheet only (its @media): no desktop page holds the rule',
+};
+
+/** Does the selector look through a box around the cards to style something else? */
+function looksThroughCards(selector: string): boolean {
+  const parts = compoundsWithCombinators(selector);
+  return parts.slice(0, -1).some(({ compound }, i) => {
+    const own = compound.replace(/:has\(.*$/s, '');
+    // This box's own `:has()` alone: the rest of the selector after it only says where the styled element is.
+    return compound.includes(':has(') && AROUND_CARDS.test(own) && hasUses(parts.slice(i).map((p, k) => (k ? (p.before === ' ' ? ' ' : ` ${p.before} `) : '') + p.compound).join('')).some((u) => u.place !== 'styled' && u.reach === 'descendant');
+  });
+}
+
+describe('no :has() that looks through the Threads cards to style a box around them', () => {
+  it('knows the shape', () => {
+    expect(looksThroughCards('.session-panel-split:has(> .session-panel-diff-col > .session-threads-pane .org-thread) > .session-panel-chat-col')).toBe(true);
+    expect(looksThroughCards('.session-panel .session-panel-split.is-changed-open:not(:has(.org-thread)) > .session-panel-diff-col')).toBe(true);
+    expect(looksThroughCards('.session-threads-pane:has(.org-thread) .session-threads-bar-sub')).toBe(true);
+    // On the styled element, children alone, a box inside a card.
+    expect(looksThroughCards('.session-threads-pane:has(.org-thread)')).toBe(false);
+    expect(looksThroughCards('.session-panel:has(> .session-error-banner) .session-panel-body')).toBe(false);
+    expect(looksThroughCards('.session-panel-body:has(> .a:first-child + .b) .session-history')).toBe(false);
+    expect(looksThroughCards('.org-thread .ask-card-answer:has(.org-thread-ack-all) > .org-answer-words')).toBe(false);
+  });
+
+  it('the app CSS has none but the known ones', () => {
+    const found = new Map<string, string>();
+    for (const { file, selector, line } of appSelectors()) {
+      const one = selector.replace(/\s+/g, ' ').trim();
+      if (selector.includes(':has(') && looksThroughCards(one)) found.set(one, `${path.relative(STYLES_ROOT, file)}:${line}  ${one}`);
+    }
+    expect([...found].filter(([one]) => !(one in AROUND_KNOWN)).map(([, where]) => where), 'let the element that knows mark the box (web/src/components/org/threads-empty-mark.ts), see this file\'s header, shape 5').toEqual([]);
+    expect(Object.keys(AROUND_KNOWN).filter((one) => !found.has(one)), 'a known one is gone: drop it here').toEqual([]);
   });
 });
