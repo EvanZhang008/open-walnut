@@ -248,6 +248,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/ThreadRefCard.tsx#useRefParts': { how: 'own', why: 'his reply on a reference card names the ask that card shows' },
   'src/core/org/thread-popup.ts#rowOf': { how: 'own', why: 'the pop-up row names the ask its card shows' },
   'src/core/org/threads-model.ts#normalizeThread': { how: 'own', why: 'a mark of an id the card no longer holds is dropped' },
+  'src/core/org/request-replied.ts#repliedTo': { how: 'own', why: 'the question his press on this card names by its id' },
+  'src/core/org/request-replied.ts#askNamed': { how: 'own', why: 'that question among the replies of the same card' },
   'src/core/org/request-replied.ts#decisionsIn': { how: 'own', why: 'which decision of a Request of the card is the one the card itself asks' },
   'src/core/org/thread-requests-ack.ts#boxAnswersDecision': { how: 'own', why: 'a reply of the card answers what the card asks' },
   'src/core/org/choice-reads.ts#drawnFromReport': { how: 'own', why: 'whether the card asks a question of its own beside the report it holds: its own id against that report\'s' },
