@@ -4,18 +4,24 @@
  */
 
 import { moveAskSession } from '@/components/chat/ask-object-session';
+import { appKeyPrefix, everySpacePrefix } from '@/focus-spaces/app-space';
+
+/** The Drawing app, by its plugin's id: its mode in a focus space says whose conversations these are. */
+export const DRAWING_APP = 'walnut-drawing';
 
 /** The console's own Walnut, the same one Ask Walnut and Mail's questions talk to. */
 export const DRAWING_ASSISTANT_AGENT = 'general';
 
-/** One remembered conversation per drawing file. */
-export function drawingAssistantKey(path: string): string {
-  return `drawing:${path}`;
+/** One remembered conversation per drawing file, and per focus space the app starts fresh in. */
+export function drawingAssistantKey(path: string, space = appKeyPrefix(DRAWING_APP)): string {
+  return `${space}drawing:${path}`;
 }
 
-/** The same drawing under a new name (renamed here, elsewhere or by Walnut): its conversation follows. */
+/** The same drawing under a new name (renamed here, elsewhere or by Walnut): its conversations follow, every space's. */
 export function followDrawingRename(from: string, to: string): void {
-  moveAskSession({ agentId: DRAWING_ASSISTANT_AGENT, key: drawingAssistantKey(from) }, { agentId: DRAWING_ASSISTANT_AGENT, key: drawingAssistantKey(to) });
+  for (const space of everySpacePrefix()) {
+    moveAskSession({ agentId: DRAWING_ASSISTANT_AGENT, key: drawingAssistantKey(from, space) }, { agentId: DRAWING_ASSISTANT_AGENT, key: drawingAssistantKey(to, space) });
+  }
 }
 
 /**

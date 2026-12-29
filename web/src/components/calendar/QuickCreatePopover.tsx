@@ -23,6 +23,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { QuickTaskComposer } from '@/components/tasks/QuickTaskComposer';
 import type { CreateTaskInput } from '@/api/tasks';
 import { usePageView } from '@/utils/view-memory';
+import { useAppPageName } from '@/focus-spaces/useFocusApps';
 import { SegmentedControl, type SegmentedOption } from '@/components/controls';
 import { EventCreateForm, type CreateEventInput, type EventPreview } from './EventCreateForm';
 import { CreatePlaceholderBlock } from './CalendarGridGhosts';
@@ -76,7 +77,7 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
   const projectRegistry = useProjectRegistry();
   // Event by default; the last side the user picked after that (2026-11-16, the
   // user: "default event instead of task", and remember the one chosen).
-  const [kind, setKind] = usePageView<CreateKind>('calendar', 'createKind', 'event', isCreateKind);
+  const [kind, setKind] = usePageView<CreateKind>(useAppPageName('calendar'), 'createKind', 'event', isCreateKind);
   // A context menu's "New event…" / "New task…" opens on that side and makes it
   // the kept choice; a click on the switch then wins as usual.
   const [openedAs, setOpenedAs] = useState(seed.tab);

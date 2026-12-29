@@ -19,6 +19,7 @@
  */
 import type { MailMessageDto } from '@/api/mail';
 import { pairKey, type MailSnapshot } from './mail-store';
+import { mailStorage } from './mail-space';
 
 const PREFIX = 'walnut.mail.unreadOnly.';
 
@@ -30,7 +31,7 @@ function keyOf(accountId: string): string {
 function readList(accountId: string): string[] {
   if (!accountId) return [];
   try {
-    const raw = window.localStorage.getItem(keyOf(accountId));
+    const raw = mailStorage.getItem(keyOf(accountId));
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((one): one is string => typeof one === 'string');
@@ -49,8 +50,8 @@ export function writeUnreadOnly(accountId: string, mailboxId: string, on: boolea
   const held = readList(accountId).filter((one) => one !== mailboxId);
   if (on) held.push(mailboxId);
   try {
-    if (held.length === 0) window.localStorage.removeItem(keyOf(accountId));
-    else window.localStorage.setItem(keyOf(accountId), JSON.stringify(held));
+    if (held.length === 0) mailStorage.removeItem(keyOf(accountId));
+    else mailStorage.setItem(keyOf(accountId), JSON.stringify(held));
   } catch {
     // A preference the browser refuses to keep is still applied to the pane on screen.
   }

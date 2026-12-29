@@ -10,6 +10,7 @@ import { useAppActivity, useAppCatalog } from '@/apps/hooks';
 import { appPathMatches } from '@/apps/registry';
 import { useRailItemsShown } from '@/apps/rail-items';
 import { QuickBarRailButton } from '@/components/quickbar/QuickBarRailButton';
+import { focusIdOf } from '@/focus-spaces/app-space';
 import { useFocusAppModes } from '@/focus-spaces/useFocusApps';
 import { AgendaIcon, ChatBubbleIcon, OrgChartIcon, PuzzleIcon, ScratchpadIcon, TaskPanelIcon } from '@/apps/icons';
 import {
@@ -465,7 +466,7 @@ export function Sidebar({
             (declared by its plugin, or chosen in an older build) has no row here;
             it opens from the Apps page until the user switches it on there. */}
         {railShown.org && orgEntry}
-        {apps.sidebar.filter((app) => !(phone && isDesktopOnlyApp(app)) && !(focusAppModes && app.pluginId && focusAppModes(app.pluginId) === 'off')).map((app) => {
+        {apps.sidebar.filter((app) => !(phone && isDesktopOnlyApp(app)) && !(focusAppModes && focusIdOf(app) && focusAppModes(focusIdOf(app)!) === 'off')).map((app) => {
           const link = appLink(app);
           return app.path === '/' ? (
             <Fragment key={`${app.key}:${app.generation}`}>

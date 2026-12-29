@@ -14,6 +14,7 @@
 import { AskObjectDrawer } from '@/components/chat/AskObjectDrawer';
 import type { MailAccountDto } from '@/api/mail';
 import { mailAskKey, mailAskQuote, mailContextBlock, mailRowSelector } from './mail-ask';
+import { mailSpace } from './mail-space';
 import { closeMailAsk, type MailAsk } from './mail-store';
 
 /** The agent that answers. Named here, once, so no caller can drift to another one. */
@@ -29,7 +30,8 @@ function accountLabel(accounts: MailAccountDto[], accountId: string): string {
 export function MailAskDrawer({ ask, accounts }: { ask: MailAsk; accounts: MailAccountDto[] }) {
   const label = accountLabel(accounts, ask.accountId);
   const quote = mailAskQuote(ask.message, label, ask.bodyText);
-  const objectKey = mailAskKey(ask.accountId, ask.messageId);
+  // A focus space Mail starts fresh in asks in conversations of its own (mail-space.ts).
+  const objectKey = `${mailSpace()}${mailAskKey(ask.accountId, ask.messageId)}`;
   return (
     <AskObjectDrawer
       // One drawer per mail: asking about another mail while this one is open starts from a clean view

@@ -36,6 +36,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
 import { CalendarToolbar, type CalendarViewKind } from '@/components/calendar/CalendarToolbar';
 import { usePageView } from '@/utils/view-memory';
+import { useAppKeyPrefix, useAppPageName } from '@/focus-spaces/useFocusApps';
 import { CalendarTaskList, TaskListChip } from '@/components/calendar/CalendarTaskList';
 import { MonthView } from '@/components/calendar/MonthView';
 import { TimeGrid, type DropPreview, type GridMetrics } from '@/components/calendar/TimeGrid';
@@ -70,8 +71,8 @@ export function CalendarPage() {
   // The view the user last picked is kept (synced with the rest of the UI prefs):
   // a link's ?view wins, a bare /calendar opens on the kept one. A phone keeps its
   // own (it opens on one day; seven columns at phone width are 45px each).
-  const [keptView, setKeptView] = usePageView<CalendarViewKind>('calendar', 'view', 'week', isCalendarView);
-  const [keptPhoneView, setKeptPhoneView] = usePageView<CalendarViewKind>('calendar', 'phoneView', 'day', isCalendarView);
+  const [keptView, setKeptView] = usePageView<CalendarViewKind>(useAppPageName('calendar'), 'view', 'week', isCalendarView);
+  const [keptPhoneView, setKeptPhoneView] = usePageView<CalendarViewKind>(useAppPageName('calendar'), 'phoneView', 'day', isCalendarView);
   const rawView = searchParams.get('view');
   const view: CalendarViewKind = isCalendarView(rawView) ? rawView : phoneLayout ? keptPhoneView : keptView;
   const rawDay = searchParams.get('d');
@@ -94,13 +95,14 @@ export function CalendarPage() {
     [setSearchParams, phoneLayout, setKeptPhoneView, setKeptView]
   );
 
-  const [railOpen, setRailOpen] = useState(() => localStorage.getItem(LS_RAIL_KEY) !== 'false');
+  const railKey = `${useAppKeyPrefix('calendar')}${LS_RAIL_KEY}`;
+  const [railOpen, setRailOpen] = useState(() => localStorage.getItem(railKey) !== 'false');
   const toggleRail = useCallback(() => {
     setRailOpen((prev) => {
-      localStorage.setItem(LS_RAIL_KEY, String(!prev));
+      localStorage.setItem(railKey, String(!prev));
       return !prev;
     });
-  }, []);
+  }, [railKey]);
   // On a phone the task list lies over the grid instead of beside it, so it
   // starts closed there and its toggle is not the synced desktop flag.
   const [phoneRailOpen, setPhoneRailOpen] = useState(false);

@@ -14,6 +14,7 @@
  * Deleting an account otherwise leaves its expanded state and a list of its folder ids behind forever.
  */
 import { SMART_ACCOUNT } from './mail-store';
+import { mailStorage } from './mail-space';
 // Imported rather than repeated: this file TRUNCATES the remembered list and the promotion rule READS
 // it, so two copies of the number would let one store five ids the other silently ignores.
 import { RECENT_CAP } from './mail-smart';
@@ -44,7 +45,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** The raw blob, or the collapsed default. Never throws and never returns a partial shape. */
 function readRaw(): SidebarPrefs {
   try {
-    const text = window.localStorage.getItem(KEY);
+    const text = mailStorage.getItem(KEY);
     const parsed: unknown = text ? JSON.parse(text) : null;
     if (!isRecord(parsed)) return empty();
     const prefs = empty();
@@ -79,7 +80,7 @@ function readRaw(): SidebarPrefs {
 
 function write(prefs: SidebarPrefs): void {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(prefs));
+    mailStorage.setItem(KEY, JSON.stringify(prefs));
   } catch {
     // A preference the browser refuses to keep is still applied to the pane on screen: an expand that
     // fails to persist still expands.
@@ -175,5 +176,5 @@ export function readTailExpanded(accountIds: string[], accountId: string): boole
 
 /** Tests only: forget the blob. */
 export function __clearSidebarPrefs(): void {
-  try { window.localStorage.removeItem(KEY); } catch { /* nothing to forget */ }
+  try { mailStorage.removeItem(KEY); } catch { /* nothing to forget */ }
 }

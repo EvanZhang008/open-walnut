@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingState, UnavailableState, type EmptyStateAction } from '@/components/common/EmptyState';
+import { useAppKeyPrefix } from '@/focus-spaces/useFocusApps';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { AppComponentProps } from '../registry';
 import { AddAccountDialog } from './AddAccountDialog';
@@ -13,7 +14,8 @@ import { MailReader } from './MailReader';
 import { blankAccountsRoom, useRowStaysPut } from './mail-reader-room';
 import { ComposerPanel } from './compose/ComposerPanel';
 import { CANNOT_SEND_TITLE, canSendFrom } from './compose/send-status';
-import { openMailDeepLink, refreshMailAll } from './mail-actions';
+import { goToMailSpace, openMailDeepLink, refreshMailAll } from './mail-actions';
+import { mailSpace, subscribeMailSpace } from './mail-space';
 import { paneStyle, readPaneWidths, writePaneWidths, type MailPaneId, type PaneWidths } from './mail-pane-widths';
 import { useMailConsole } from './useMailConsole';
 import './mail.css';
@@ -118,7 +120,16 @@ function usePaneWidths() {
   return { widths, consoleRef, measure, live, done, reset };
 }
 
+/** Mail as the focus space the person is in has it (mail-space.ts). */
 export function MailApp(props: AppComponentProps) {
+  const space = useAppKeyPrefix('mail');
+  const shown = useSyncExternalStore(subscribeMailSpace, mailSpace, mailSpace);
+  useEffect(() => { void goToMailSpace(space); }, [space]);
+  if (shown !== space) return <LoadingState size="pane" title="Loading Mail…" />;
+  return <MailConsole key={space} {...props} />;
+}
+
+function MailConsole(props: AppComponentProps) {
   const mail = useMailConsole();
   const narrow = useMediaQuery(NARROW_QUERY);
   const panes = usePaneWidths();

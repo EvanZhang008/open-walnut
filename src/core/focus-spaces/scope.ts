@@ -82,6 +82,12 @@ export function normalizeScope(raw: unknown): FocusScope {
   return { ...(projects.length ? { projects } : {}), ...(tasks.length ? { tasks } : {}) }
 }
 
+/**
+ * The built-in pages a space can have of its own, by the plugin that serves each: Walnut draws them
+ * itself, and their plugin's manifest declares `focusSpaces` as any other does.
+ */
+export const FOCUS_BUILTIN_PAGES: readonly string[] = ['mail', 'calendar']
+
 /** How an app (a plugin with a page) works inside a focus space. */
 export type FocusAppMode = 'inherit' | 'isolated' | 'off'
 

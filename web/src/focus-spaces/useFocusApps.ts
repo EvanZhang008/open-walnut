@@ -17,6 +17,14 @@ export function useFocusAppModes(): ((pluginId: string) => FocusAppMode) | null 
   return useMemo(() => (on && snap.active ? appModeIn.bind(null, snap) : null), [on, snap])
 }
 
+/**
+ * The name a built-in page keeps its view choices under (utils/view-memory.ts): its own, with the
+ * space's prefix where the page is a space's own.
+ */
+export function useAppPageName(appId: string): string {
+  return `${useAppKeyPrefix(appId)}${appId}`
+}
+
 /** The key prefix `appId`'s state takes now (app-space.ts), live; null for a page that is no app's. */
 export function useAppKeyPrefix(appId: string | null): string {
   const snap = useFocusSnapshot()

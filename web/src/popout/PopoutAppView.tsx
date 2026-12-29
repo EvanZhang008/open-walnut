@@ -22,7 +22,7 @@ import { AppHostPage, CoreAppView } from '@/apps/AppHostPage';
 import { ensureCoreAppsRegisteredLazily, preloadCoreScreen } from '@/apps/core-apps-lazy';
 import { useAppCatalog } from '@/apps/hooks';
 import type { RegisteredApp } from '@/apps/registry';
-import { appKeyPrefix, prefixedStorage } from '@/focus-spaces/app-space';
+import { appKeyPrefix, focusIdOf, prefixedStorage } from '@/focus-spaces/app-space';
 import { useFocusAppPlace } from '@/focus-spaces/useFocusAppPlace';
 import { useWebPluginRuntime } from '@/plugins/runtime-store';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
@@ -108,7 +108,7 @@ function windowPlace(app: RegisteredApp, prefix: string): string {
 
 function AppRouter({ app, leave }: { app: RegisteredApp; leave: NavigateFunction }) {
   // Read once per window: AppRouter is keyed by the app, and later moves are the router's own.
-  const [start] = useState(() => windowPlace(app, appKeyPrefix(app.pluginId ?? null)));
+  const [start] = useState(() => windowPlace(app, appKeyPrefix(focusIdOf(app))));
   return (
     <AppOwnRouter start={start}>
       <AppRoutes app={app} leave={leave} />

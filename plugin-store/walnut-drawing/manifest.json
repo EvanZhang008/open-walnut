@@ -6,6 +6,7 @@
   "version": "0.1.0",
   "icon": "icon.svg",
   "apiVersion": 1,
+  "focusSpaces": "scoped",
   "engines": { "walnut": ">=0.4.5" },
   "server": "dist/server.mjs",
   "web": "dist/web.mjs",

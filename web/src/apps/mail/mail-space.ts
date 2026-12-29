@@ -1,0 +1,60 @@
+/**
+ * Mail in a focus space (focus-spaces/app-space.ts): where it starts fresh, the space has a view of
+ * its own (the folder, the open mail, a search, a mail being written, the questions asked about a
+ * mail), and the one left behind comes back as it was. The mail itself, the accounts, the drafts
+ * and what is read or flagged are one copy everywhere, as are the pane widths and the grouping.
+ *
+ * The store lives outside React and one page shows it, so the view is taken off the store when the
+ * person moves and put back when they return.
+ */
+import { prefixedStorage } from '@/focus-spaces/app-space';
+import {
+  EMPTY_SEARCH, clearMailPaneNote, clearMailRowNote, onMailStoreReset, patch, store, type MailSnapshot,
+} from './mail-store';
+
+type MailView = Pick<MailSnapshot, 'selected' | 'messages' | 'nextBefore' | 'listError' | 'search' | 'open' | 'ask' | 'composer'>;
+
+const FRESH: MailView = {
+  selected: null, messages: [], nextBefore: null, listError: null, search: EMPTY_SEARCH, open: null, ask: null, composer: null,
+};
+
+/** The space whose view the store holds, by its key prefix ('' : Main). */
+let at = '';
+const left = new Map<string, MailView>();
+const listeners = new Set<() => void>();
+
+onMailStoreReset(() => { at = ''; left.clear(); });
+
+export function mailSpace(): string {
+  return at;
+}
+
+export function subscribeMailSpace(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+/** Where Mail keeps how this space has it arranged. */
+export const mailStorage = prefixedStorage(() => at, () => window.localStorage);
+
+function viewNow(): MailView {
+  const { selected, messages, nextBefore, listError, search, open, ask, composer } = store.state;
+  return {
+    selected, messages, nextBefore, listError, ask, composer,
+    // An answer still on its way finds another view on screen and is dropped: asked for again on return.
+    search: search.loading ? EMPTY_SEARCH : search,
+    open: open?.loading ? null : open,
+  };
+}
+
+/** Show the view of `prefix`'s space. What was being written is saved by the caller first. */
+export function showMailSpace(prefix: string): void {
+  if (prefix === at) return;
+  left.set(at, viewNow());
+  at = prefix;
+  clearMailRowNote();
+  clearMailPaneNote();
+  patch({ ...FRESH, ...left.get(prefix), listLoading: false, olderLoading: false });
+  left.delete(prefix);
+  for (const fn of listeners) fn();
+}

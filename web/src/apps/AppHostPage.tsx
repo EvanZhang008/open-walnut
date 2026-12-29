@@ -6,6 +6,7 @@ import { PluginBounds } from '@/plugins/PluginBounds'
 import { useWebPluginRuntime } from '@/plugins/hooks'
 import { isForAnotherSpace } from '@/plugins/generation'
 import { isPlaceOfAnotherSpace } from '@/focus-spaces/useFocusAppPlace'
+import { focusIdOf } from '@/focus-spaces/app-space'
 import { useAppKeyPrefix } from '@/focus-spaces/useFocusApps'
 import { useAppCatalog } from './hooks'
 import { appNavigateTarget, type RegisteredApp } from './registry'
@@ -18,9 +19,14 @@ export function CoreAppView({ app }: { app: RegisteredApp }) {
   const location = useLocation()
   const navigate = useNavigate()
   const CoreApp = app.component
+  const focusId = focusIdOf(app)
+  const focusPrefix = useAppKeyPrefix(focusId)
   if (!CoreApp) return null
+  if (isPlaceOfAnotherSpace(location, focusId, focusPrefix)) return null
   return (
     <CoreApp
+      // A page that is a space's own is made again there, from that space's state.
+      key={focusPrefix}
       basePath={app.path}
       subpath=""
       search={location.search}

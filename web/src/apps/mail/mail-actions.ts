@@ -32,12 +32,14 @@ import {
 } from '@/api/mail';
 import { log } from '@/utils/log';
 import { closeMailComposer, onMailDraftEvent } from './compose/compose-actions';
+import { cancelPendingSave, flushMailComposerSave, hasPendingEdit, markComposerDirty, scheduleComposerSave } from './compose/compose-autosave';
 import { loadMailDrafts } from './compose/compose-drafts';
 import { loadProviders } from './mail-providers';
 import { bodyQuoteText } from './mail-quote-text';
 import { flagClock, withHeldFlag, withHeldFlags } from './mail-flag-hold';
 import { asShownByConsole, mailFlipsInFlight, markReadIfAllowed } from './mail-read-flag';
 import { flipCountedBy, forgetFlipCounted, mailCountsClock } from './mail-seen-clock';
+import { mailSpace, showMailSpace } from './mail-space';
 import { noteRecentFolder, readSelectedPref, writeSelectedPref } from './mail-sidebar-prefs';
 import { arrivalsAfterOpen, folderLabel, smartPairs, smartRowVisible, type SmartRole } from './mail-smart';
 import { invalidateLetterList } from './mail-task-actions';
@@ -1279,6 +1281,40 @@ export function openMailConsole(): Promise<void> {
     }
   });
 }
+
+let spaceWanted = '';
+let spaceMove: Promise<void> | null = null;
+
+/** How long a mail being written may take to reach its draft before the person moves on without it. */
+const SAVE_BEFORE_MOVE_MS = 5_000;
+
+/**
+ * The person is in another focus space (or back in Main): Mail shows that space's view. A mail being
+ * written is saved to its draft first; one that could not be is kept as typed and saved on return.
+ */
+export function goToMailSpace(prefix: string): Promise<void> {
+  spaceWanted = prefix;
+  spaceMove ??= (async () => {
+    while (mailSpace() !== spaceWanted) {
+      if (store.state.composer) {
+        await Promise.race([flushMailComposerSave(), new Promise((r) => { setTimeout(r, SAVE_BEFORE_MOVE_MS); })]);
+      }
+      const unsaved = hasPendingEdit();
+      if (unsaved) cancelPendingSave();
+      if (unsaved && store.state.composer) unsavedIn.add(mailSpace());
+      showMailSpace(spaceWanted);
+      autoPicked = false;
+      if (store.state.composer && unsavedIn.delete(mailSpace())) {
+        markComposerDirty();
+        scheduleComposerSave();
+      }
+    }
+  })().finally(() => { spaceMove = null; });
+  return spaceMove;
+}
+
+/** Spaces whose mail being written had not reached its draft when the person left. */
+const unsavedIn = new Set<string>();
 
 /**
  * Read everything again: accounts, drafts, every folder list, and the page on screen.

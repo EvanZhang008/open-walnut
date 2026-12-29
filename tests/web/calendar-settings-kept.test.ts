@@ -1,7 +1,7 @@
 /**
  * Every calendar setting is kept, and a new one cannot ship unkept (2026-11-17, the user:
  * "also all settings is remembered"). The storage keys are read from the calendar's own
- * source (every `usePageView('calendar', …)` and every `open-walnut-…` / `walnut-…` string
+ * source (every `usePageView(useAppPageName('calendar'), …)`, whose keys a focus space prefixes, and every `open-walnut-…` / `walnut-…` string
  * literal there); each must be listed below with how it is kept:
  *   - 'synced': kept on this device and mirrored to the server's ui-prefs, so it holds after a
  *     reload, an app restart and on another device. Checked against ui-prefs-sync's own
@@ -40,7 +40,7 @@ function keysInSource(): Map<string, string> {
   const found = new Map<string, string>();
   for (const rel of SOURCES) {
     const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    for (const m of text.matchAll(/usePageView(?:Of)?(?:<[^>]*>)?\(\s*'calendar'\s*,\s*'([\w.-]+)'/g)) found.set(viewKey('calendar', m[1]), rel);
+    for (const m of text.matchAll(/usePageView(?:Of)?(?:<[^>]*>)?\(\s*(?:'calendar'|useAppPageName\('calendar'\))\s*,\s*'([\w.-]+)'/g)) found.set(viewKey('calendar', m[1]), rel);
     for (const m of text.matchAll(/['"`]((?:open-walnut|walnut)-[\w:.-]+)['"`]/g)) found.set(m[1], rel);
   }
   return found;

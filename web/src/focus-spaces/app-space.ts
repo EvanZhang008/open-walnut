@@ -9,7 +9,7 @@
  * A plugin does not see the switch: the loader activates its web half again with the new space's
  * keys (plugins/loader.ts), so what the old one still writes goes to the space it was made for.
  */
-import { focusAppMode, type FocusAppMode } from '@open-walnut/focus-scope'
+import { FOCUS_BUILTIN_PAGES, focusAppMode, type FocusAppMode } from '@open-walnut/focus-scope'
 import { focusSnapshot, type FocusSnapshot } from './focus-store'
 import { spaceKeyPrefix } from './space-keys'
 
@@ -34,20 +34,35 @@ export function appKeyPrefix(appId: string | null): string {
 }
 
 /** The part of Storage an app keeps its state with. */
+/** Every prefix an app's keys can have, Main's first: for what is one copy and changed everywhere at once. */
+export function everySpacePrefix(): string[] {
+  return ['', ...focusSnapshot().spaces.map((s) => spaceKeyPrefix(s.id))]
+}
+
 export type AppStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 /** `base` with every key under `prefix` ('' : `base`'s own keys). Throws where `base` throws. */
-export function prefixedStorage(prefix: string, base: () => AppStorage): AppStorage {
+export function prefixedStorage(prefix: string | (() => string), base: () => AppStorage): AppStorage {
+  const under = (key: string) => (typeof prefix === 'string' ? prefix : prefix()) + key
   return {
-    getItem: (key) => base().getItem(prefix + key),
-    setItem: (key, value) => { base().setItem(prefix + key, value) },
-    removeItem: (key) => { base().removeItem(prefix + key) },
+    getItem: (key) => base().getItem(under(key)),
+    setItem: (key, value) => { base().setItem(under(key), value) },
+    removeItem: (key) => { base().removeItem(under(key)) },
   }
 }
 
-/** The app a page belongs to: `/apps/<plugin id>~<app>/...`; null for a page that is no app's. */
+/**
+ * The app a page belongs to, by its plugin id: `/apps/<plugin id>~<app>/...`, or a built-in page
+ * that can be a space's own (`/mail`); null for any other page.
+ */
 export function appIdOfPath(pathname: string): string | null {
   const [root, app] = pathname.split('/').filter(Boolean)
+  if (root && FOCUS_BUILTIN_PAGES.includes(root)) return root
   if (root !== 'apps' || !app) return null
   return app.split('~')[0] || null
+}
+
+/** The same, of a registered app: the id its mode in a space goes by. */
+export function focusIdOf(app: { id: string; kind: string; pluginId?: string }): string | null {
+  return app.pluginId ?? (app.kind === 'core' && FOCUS_BUILTIN_PAGES.includes(app.id) ? app.id : null)
 }

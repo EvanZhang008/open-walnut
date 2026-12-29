@@ -46,6 +46,7 @@ import type { CalendarItem } from './calendar-items';
 import { CalendarChip } from './CalendarChip';
 import { isCreateKind, ONE_LINE_BELOW_PX, type CreateKind, type CreateSeed } from './QuickCreatePopover';
 import { usePageView } from '@/utils/view-memory';
+import { useAppPageName } from '@/focus-spaces/useFocusApps';
 import { chipTint, NEW_TASK_TINT, useNewEventTint } from './item-tint';
 import { canAltCopy, useAltCopy } from './alt-copy';
 
@@ -548,7 +549,7 @@ export const TimeGrid = memo(function TimeGrid({
   // ---- drag-to-create gesture --------------------------------------------------
   // The kind a new item will be (the popover's kept Event | Task choice), so the
   // block being dragged reads "New Event" or "New Task" before the popover opens.
-  const [keptKind] = usePageView<CreateKind>('calendar', 'createKind', 'event', isCreateKind);
+  const [keptKind] = usePageView<CreateKind>(useAppPageName('calendar'), 'createKind', 'event', isCreateKind);
   const createKind: CreateKind = canCreateEvent ? keptKind : 'task';
   // The block being dragged out is drawn in the colour it will have once dropped: the new
   // event's calendar (the default one the form starts on), or a task's.

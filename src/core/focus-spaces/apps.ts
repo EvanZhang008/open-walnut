@@ -6,7 +6,7 @@
  * for the App, else its declaration (`scoped` starts fresh in each space, `shared` is Main's), and
  * a plugin that declares nothing is hidden in a space until the person shows it there.
  */
-import { focusAppMode, type FocusAppMode, type FocusScope } from './scope.js'
+import { FOCUS_BUILTIN_PAGES, focusAppMode, type FocusAppMode, type FocusScope } from './scope.js'
 import { getActiveFocus } from './active.js'
 import { getFocusSpace } from './store.js'
 import type { IntegrationRegistry } from '../integration-registry.js'
@@ -23,7 +23,7 @@ export interface FocusApp {
  */
 export async function appFocusDeclaration(registry: IntegrationRegistry, pluginId: string): Promise<'scoped' | 'shared' | undefined> {
   const declared = registry.get(pluginId)?.focusSpaces
-  if (declared !== 'scoped') return declared
+  if (declared !== 'scoped' || FOCUS_BUILTIN_PAGES.includes(pluginId)) return declared
   const { pluginManifestHasNativeWeb } = await import('../integration-loader.js')
   return pluginManifestHasNativeWeb(registry, pluginId) ? 'scoped' : undefined
 }
@@ -35,7 +35,7 @@ export async function focusApps(): Promise<FocusApp[]> {
     import('../integration-loader.js'),
   ])
   return Promise.all(registry.getAll()
-    .filter((p) => pluginManifestHasUi(registry, p.id) === true)
+    .filter((p) => FOCUS_BUILTIN_PAGES.includes(p.id) || pluginManifestHasUi(registry, p.id) === true)
     .map(async (p) => {
       const declared = await appFocusDeclaration(registry, p.id)
       return { pluginId: p.id, name: p.name, ...(declared ? { declared } : {}) }
