@@ -18,6 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { SHELL_DOLLAR_GUARD_COMMAND } from '../../../src/providers/shell-dollar-guard-hook.js';
+import { guardInGroup } from '../../../src/providers/guard-group.js';
 import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js';
 
 const REPO = path.resolve(__dirname, '../../..');
@@ -69,8 +70,8 @@ describe('the Bash hook reads the command as typed', () => {
 
   it('rides every Claude Code session\'s settings, and can be turned off', () => {
     const commands = (env: NodeJS.ProcessEnv) => JSON.stringify(sessionSettingsHooks(env));
-    expect(commands({})).toContain(JSON.stringify(SHELL_DOLLAR_GUARD_COMMAND).slice(1, 40));
-    expect(commands({ WALNUT_SHELL_DOLLAR_GUARD: '0' })).not.toContain(JSON.stringify(SHELL_DOLLAR_GUARD_COMMAND).slice(1, 40));
+    expect(commands({})).toContain(JSON.stringify(guardInGroup(SHELL_DOLLAR_GUARD_COMMAND)).slice(1, 40));
+    expect(commands({ WALNUT_SHELL_DOLLAR_GUARD: '0' })).not.toContain(JSON.stringify(guardInGroup(SHELL_DOLLAR_GUARD_COMMAND)).slice(1, 40));
   });
 
   it.each(shells)('what %s does to a double-quoted $14.99 without it: the loss the hook stops', (shell) => {

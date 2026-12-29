@@ -12,7 +12,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { guardedPath } from '../setup/exec-guard.js'
 import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
-import { groupBashGuards, GUARD_GROUP_MARK, guardPattern, type HookGroup } from '../../src/providers/guard-group.js'
+import { guardInGroup, groupBashGuards, GUARD_GROUP_MARK, guardPattern, type HookGroup } from '../../src/providers/guard-group.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import { gitTmpGuardHooks } from '../../src/providers/git-tmp-guard-hook.js'
 import { approvalsGuardHooks } from '../../src/providers/approvals-guard-hook.js'
@@ -70,7 +70,7 @@ describe('the guards of a Bash call in one shell', () => {
     for (const c of SHARED) expect(c.length).toBeLessThan(80 * 1024)
     for (const [name, groups] of GUARDS) for (const g of groups) for (const h of g.hooks) {
       expect(guardPattern(h.command), name).not.toBeNull()
-      expect(holds(h.command), `${name}: its own text, unchanged, once`).toHaveLength(1)
+      expect(holds(guardInGroup(h.command)), `${name}: its own text, but for its read of the call, once`).toHaveLength(1)
     }
   })
 
@@ -100,6 +100,10 @@ describe('the guards of a Bash call in one shell', () => {
     }
     for (const c of SHARED) spawnSync('/bin/sh', ['-c', c], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls -la' } }), env: { PATH: guardedPath([bin], '/usr/bin:/bin'), HOME: home } })
     expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual(SHARED.map(() => 'cat'))
+    // A command two guards look at and allow: neither reads the call again.
+    fs.rmSync(log)
+    for (const c of SHARED) spawnSync('/bin/sh', ['-c', c], { input: JSON.stringify({ cwd: '/work', tool_name: 'Bash', tool_input: { command: 'git commit -m "walnut: a codex note"' } }), env: { PATH: guardedPath([bin], '/usr/bin:/bin'), HOME: home } })
+    expect(fs.readFileSync(log, 'utf8').trim().split('\n').filter((x) => x === 'cat')).toEqual(SHARED.map(() => 'cat'))
   })
 
   it('a session gets them merged, and every other tool a guard watches keeps that guard', () => {
@@ -107,7 +111,7 @@ describe('the guards of a Bash call in one shell', () => {
     const bash = groups.filter((g) => g.matcher === 'Bash').map((g) => g.hooks[0]!.command)
     expect(bash.filter((c) => c.startsWith(GUARD_GROUP_MARK)).length).toBeGreaterThan(0)
     for (const [name, own] of GUARDS) for (const g of own) for (const h of g.hooks) {
-      expect(bash.filter((c) => c.includes(h.command)), name).toHaveLength(1)
+      expect(bash.filter((c) => c.includes(guardInGroup(h.command))), name).toHaveLength(1)
       const rest = groups.filter((x) => x.hooks.some((y) => y.command === h.command)).flatMap((x) => (x.matcher ?? '').split('|')).filter((t) => t !== 'Bash')
       expect(rest.sort(), `${name}: its other tools`).toEqual((g.matcher ?? '').split('|').filter((t) => t !== 'Bash').sort())
     }

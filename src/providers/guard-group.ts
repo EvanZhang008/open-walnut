@@ -10,8 +10,11 @@
  * So the guards whose text has that shape (the call read into `in`, then a `case` that leaves at
  * once) are run by one shell: it reads the call once, tries each guard's own `case`, and starts a
  * guard only when its `case` holds. The pattern is read from the guard's text and the text runs
- * unchanged, on the same stdin, in a subshell, so a guard decides exactly as it does alone and is
- * still written, exported and tested alone. The first refusal answers and ends it. A shell holds at
+ * in a subshell, unchanged but for its read of the call, which finds `in` as the shell read it: so a
+ * guard decides exactly as it does alone and is still written, exported and tested alone. (Handing
+ * each its stdin again was four processes a guard, and a real command meets the `case` of two to
+ * four guards: 2026-12-29, 51 processes of Walnut's hooks a command on the Mac.) The first refusal
+ * answers and ends it. A shell holds at
  * most GROUP_MAX_CHARS of guards (one hook script must fit an argv string, hook-files.ts); the
  * guards past it share the next one.
  *
@@ -47,13 +50,18 @@ export function guardPattern(command: string): string | null {
   return BAIL.exec(lines[read + 1] ?? '')?.[1] ?? null
 }
 
+/** A guard's text as the shared shell runs it: the call is in `in` already. */
+export function guardInGroup(command: string): string {
+  return command.split('\n').filter((l) => l !== READ).join('\n')
+}
+
 function groupCommand(guards: ReadonlyArray<{ pattern: string; command: string }>): string {
   return [
     GUARD_GROUP_MARK,
-    // A function whose body is a subshell: each guard's `exit` ends that guard only.
-    ...guards.map((g, i) => `g${i}() (\n${g.command}\n)`),
+    // Each runs inside `try`'s $( ), a subshell: its `exit` ends that guard only.
+    ...guards.map((g, i) => `g${i}() {\n${guardInGroup(g.command)}\n}`),
     READ,
-    `try() { out=$(printf '%s' "$in" | "$1"); case $out in *'"permissionDecision":"deny"'*) printf '%s\\n' "$out"; exit 0 ;; esac; }`,
+    `try() { out=$("$1" </dev/null); case $out in *'"permissionDecision":"deny"'*) printf '%s\\n' "$out"; exit 0 ;; esac; }`,
     ...guards.map((g, i) => `case $in in ${g.pattern}) try g${i} ;; esac`),
     'exit 0',
   ].join('\n')

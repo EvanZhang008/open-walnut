@@ -19,6 +19,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { TYPECHECK_GUARD_COMMAND, TYPECHECK_SCRIPT_NAME, typecheckGuardHooks } from '../../src/providers/typecheck-guard-hook.js'
+import { guardInGroup } from '../../src/providers/guard-group.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
 const SHELLS = HOOK_SHELLS
@@ -253,7 +254,7 @@ describe('typecheckGuardHooks', () => {
     expect(hooks.PreToolUse[0].hooks[0]).toMatchObject({ type: 'command', command: TYPECHECK_GUARD_COMMAND })
     expect(typecheckGuardHooks({ WALNUT_TYPECHECK_GUARD: '0' })).toBeNull()
     const all = JSON.stringify(sessionSettingsHooks({}))
-    expect(all).toContain(JSON.stringify(TYPECHECK_GUARD_COMMAND).slice(1, 80))
+    expect(all).toContain(JSON.stringify(guardInGroup(TYPECHECK_GUARD_COMMAND)).slice(1, 80))
     expect(JSON.stringify(sessionSettingsHooks({ WALNUT_TYPECHECK_GUARD: '0' }))).not.toContain('a type check this session started')
   })
 

@@ -18,6 +18,7 @@ import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-codex-provider-guard'))
 
 import { CODEX_PROVIDER_GUARD_COMMAND, codexProviderGuardHooks } from '../../src/providers/codex-provider-guard-hook.js'
+import { guardInGroup } from '../../src/providers/guard-group.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 import { buildHostSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
@@ -277,14 +278,14 @@ describe('codexProviderGuardHooks', () => {
 
   it('rides a Claude Code session\'s settings, and a host\'s spawn template, only when on', () => {
     const commands = (hooks: unknown) => (hooks as { PreToolUse: Array<{ hooks: Array<{ command: string }> }> }).PreToolUse.flatMap((g) => g.hooks.map((h) => h.command)).join('\n') // it shares a shell with other guards (guard-group.ts)
-    expect(commands(sessionSettingsHooks({}))).not.toContain(CODEX_PROVIDER_GUARD_COMMAND)
-    expect(commands(sessionSettingsHooks({}, { codexProvider: true }))).toContain(CODEX_PROVIDER_GUARD_COMMAND)
+    expect(commands(sessionSettingsHooks({}))).not.toContain(guardInGroup(CODEX_PROVIDER_GUARD_COMMAND))
+    expect(commands(sessionSettingsHooks({}, { codexProvider: true }))).toContain(guardInGroup(CODEX_PROVIDER_GUARD_COMMAND))
     const template = (codexProviderGuard?: boolean) => {
       const argv = buildHostSpawnTemplate({ home: '/h', hostKey: 'marina', cwd: '/c', env: {}, codexProviderGuard }).argv
       return commands((JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as { hooks: unknown }).hooks)
     }
-    expect(template()).not.toContain(CODEX_PROVIDER_GUARD_COMMAND)
-    expect(template(true)).toContain(CODEX_PROVIDER_GUARD_COMMAND)
+    expect(template()).not.toContain(guardInGroup(CODEX_PROVIDER_GUARD_COMMAND))
+    expect(template(true)).toContain(guardInGroup(CODEX_PROVIDER_GUARD_COMMAND))
   })
 
   it('the setting is read from config.session.codex_provider_guard', async () => {
