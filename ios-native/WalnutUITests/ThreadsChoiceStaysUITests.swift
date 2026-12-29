@@ -175,12 +175,6 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
     }
 
-    /// The card's head in sight for a picture (after the frames were compared: scrolling moves it).
-    private func showCard(_ app: XCUIApplication, _ card: XCUIElement) {
-        let title = inside(card, "org.thread.title").firstMatch
-        if title.exists { bringIntoSight(app, title) }
-    }
-
     private func shot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -242,7 +236,8 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         XCTAssertFalse(other.exists && other.isHittable, "an option of the greyed card still takes a tap")
         XCTAssertNil(held.card(d)?.first(id: "org.thread.followUp.sent"), "a sent line was added to the card held as at his choice")
         print("[evidence] held \(Int(Date().timeIntervalSince(tapped) * 1000)) ms after his tap; pills \(held.pills(d))")
-        showCard(app, card)
+        // The picture as the screen stands: a scroll to the card's head ran past the stay on a slow simulator (run
+        // 52429388156), the card left as it should, and the scroll looked 340 s for a head that was gone.
         shot(app, "choice-1-greyed-whole")
 
         // The timer runs out: the card leaves (drawn live, in Working, folded).
@@ -297,7 +292,6 @@ final class ThreadsChoiceStaysUITests: XCTestCase {
         let after = try moment()
         XCTAssertEqual(after.card(d)?.frame.height ?? -1, frame.height, accuracy: 1, "the card changed its height when the box greyed")
         XCTAssertTrue(after.pills(d).contains("Chose Slate grey"), "the decision box lost its word")
-        showCard(app, card)
         shot(app, "choice-4-both-boxes-greyed")
     }
 }

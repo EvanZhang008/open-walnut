@@ -7,12 +7,13 @@
  * card had left, as the app should: the failure read "not in sight". Read from the Swift source:
  *
  *  1. In every test function of such a file, no step that moves the list for a picture (`showCard`,
- *     or a scroll whose only use is a `shot`) sits between its first and its last `.tap()`: a
- *     picture there moves the list and spends the stay; it goes after the last press.
+ *     or a scroll whose only use is a `shot`) comes after its first `.tap()`: it moves the list and
+ *     spends the stay. After the last press too (iOS run 52429388156): the card left while the scroll
+ *     looked for its head, so the scroll went on for 340 s and the test failed on a card that was gone.
  *  2. The choice test states its budget before its second press (`Self.hold` against the time
  *     since his choice), so a slower step reads as the stay running out, never as a missing control.
  *
- * Fails on a new file or test that scrolls for a picture between two presses of a held card.
+ * Fails on a new file or test that scrolls for a picture once a press holds a card.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,30 +45,45 @@ function testBodies(src: string): Array<{ name: string; body: string }> {
 /** A step that moves the list only for a picture. */
 const PICTURE_SCROLL = /\bshowCard\s*\(|\bif\s+(?:bringIntoSight|revealInList|scrollList)\s*\([^{}]*\)\s*\{\s*shot\s*\(/g
 
-/** The pictures that move the list between a test's first and last press. */
-export function picturesBetweenPresses(swift: string): string[] {
+/** A scroll after the test's last press that is a check of its own, to a target no stay takes away. */
+const CHECKED_SCROLL: Record<string, string> = {
+  'testAcknowledgedCardsStayGreyedInPlaceUntilTheListsOneTimerThenLeaveTogether: if bringIntoSight(app, head) { shot(':
+    'the head of the list, which never leaves; the lines after it check that a scroll takes no greyed card away',
+}
+
+/** The pictures that move the list after a test's first press; `checked`: those after its last one that CHECKED_SCROLL names. */
+function picturesInTheStay(swift: string, checked?: Set<string>): string[] {
   const bad: string[] = []
   for (const t of testBodies(code(swift))) {
-    const taps = [...t.body.matchAll(/\.tap\(\)/g)].map((m) => m.index!)
-    if (taps.length < 2) continue
-    const first = taps[0]!, last = taps[taps.length - 1]!
+    const first = t.body.search(/\.tap\(\)/)
+    if (first < 0) continue
+    const last = t.body.lastIndexOf('.tap()')
     for (const m of t.body.matchAll(PICTURE_SCROLL)) {
-      if (m.index! > first && m.index! < last) bad.push(`${t.name}: ${m[0].trim()}`)
+      const site = `${t.name}: ${m[0].trim()}`
+      if (m.index! < first) continue
+      if (m.index! > last && site in CHECKED_SCROLL) checked?.add(site)
+      else bad.push(site)
     }
   }
   return bad
 }
 
-describe('a stay UI test never spends its stay on a picture between two presses', () => {
+describe('a stay UI test never spends its stay on a picture that moves the list', () => {
   it('reads the stay tests', () => {
     expect(stayFiles().length).toBeGreaterThanOrEqual(4)
   })
 
   for (const f of stayFiles()) {
     it(path.basename(f), () => {
-      expect(picturesBetweenPresses(read(f))).toEqual([])
+      expect(picturesInTheStay(read(f))).toEqual([])
     })
   }
+
+  it('each scroll listed as a check of its own is there', () => {
+    const checked = new Set<string>()
+    for (const f of stayFiles()) picturesInTheStay(read(f), checked)
+    expect([...checked].sort()).toEqual(Object.keys(CHECKED_SCROLL).sort())
+  })
 
   it('catches the form that failed on CI', () => {
     const failed = `
@@ -77,21 +93,28 @@ describe('a stay UI test never spends its stay on a picture between two presses'
           shot(app, "x")
           ack.tap()
       }`
-    expect(picturesBetweenPresses(failed)).toEqual(['testTwoPresses: showCard('])
+    expect(picturesInTheStay(failed)).toEqual(['testTwoPresses: showCard('])
     const scrolled = `
       func testTwo() throws {
           a.tap()
           if bringIntoSight(app, head) { shot(app, "y") }
           b.tap()
       }`
-    expect(picturesBetweenPresses(scrolled)).toHaveLength(1)
+    expect(picturesInTheStay(scrolled)).toHaveLength(1)
     const after = `
       func testAfter() throws {
           a.tap()
           b.tap()
           showCard(app, card)
       }`
-    expect(picturesBetweenPresses(after)).toEqual([])
+    expect(picturesInTheStay(after)).toEqual(['testAfter: showCard('])
+    const before = `
+      func testBefore() throws {
+          showCard(app, card)
+          a.tap()
+          shot(app, "z")
+      }`
+    expect(picturesInTheStay(before)).toEqual([])
   })
 
   it('the choice test states its budget before its second press', () => {

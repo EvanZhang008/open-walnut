@@ -13,7 +13,10 @@
  * process.env.HOME without this.
  */
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
+import { daemonLockPort } from '../../../src/providers/daemon-instance-lock'
 
 const MARK = 'WALNUT_FIXTURE_HOME'
 const REAL_HOME = 'WALNUT_FIXTURE_REAL_HOME'
@@ -44,6 +47,23 @@ export async function fixtureHome(wanted: string | (() => string)): Promise<stri
     child.on('error', () => resolve(1))
   })
   process.exit(code)
+}
+
+/** More than the fixture servers of one run (one a worker slot, on ports next to each other). */
+const LOCK_LANES = 16
+
+/**
+ * A main fixture server's home, `walnut-pw-<digits>` in the temp dir. The daemon in it takes a lock port that is a
+ * hash of its folder, and two servers of one run landed on the same one (main CI run 52434823516: the second had no
+ * process manager for its whole shard, so no session's history loaded). So each takes a name whose lock port is in
+ * the lane of its own `port`: servers on ports next to each other never share one.
+ */
+export function pwFixtureHome(port: number, now = Date.now()): string {
+  const temp = fs.realpathSync(os.tmpdir()), uid = process.getuid?.() ?? 0
+  for (let ms = now; ; ms++) {
+    const name = `walnut-pw-${ms}${port}`
+    if (daemonLockPort(uid, path.join(temp, name, 'daemon')) % LOCK_LANES === port % LOCK_LANES) return path.join(os.tmpdir(), name)
+  }
 }
 
 /** The developer's own home, where bun and the toolchain live (the fixture's

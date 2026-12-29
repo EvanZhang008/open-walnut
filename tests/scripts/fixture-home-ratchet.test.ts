@@ -47,6 +47,18 @@ describe('fixture servers own their home', () => {
     }
   })
 
+  it('servers of one run started in the same millisecond keep their homes and their daemons\' lock ports apart', async () => {
+    const { pwFixtureHome } = await import('../e2e/browser/fixture-home.js')
+    const { daemonLockPort } = await import('../../src/providers/daemon-instance-lock.js')
+    const temp = fs.realpathSync(os.tmpdir()), uid = process.getuid?.() ?? 0
+    for (let now = 1_798_517_468_000; now < 1_798_517_468_400; now++) {
+      const homes = [3457, 3458, 3459, 3460, 3461, 3462].map((port) => pwFixtureHome(port, now))
+      for (const h of homes) expect(path.basename(h)).toMatch(/^walnut-pw-\d+$/)
+      expect(new Set(homes.map((h) => daemonLockPort(uid, path.join(temp, path.basename(h), 'daemon')))).size).toBe(homes.length)
+    }
+    expect(fs.readFileSync(path.join(BROWSER, 'test-server.ts'), 'utf-8')).toContain('fixtureHome(() => pwFixtureHome(')
+  })
+
   it('a killed run\'s fixture is reaped through its restarted parent, never a server started by hand', async () => {
     const { orphanRoot } = await import('../e2e/browser/pw-concurrency.js')
     const cmd = (c: Record<number, string>) => (pid: number) => c[pid] ?? ''

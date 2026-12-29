@@ -30,7 +30,7 @@ import { startFakeS3 } from '../../helpers/fake-s3'
 import { GIT_GLANCE_SESSION, gitGlanceDemoIdPair, gitGlanceJsonl, gitGlanceRecord, gitGlanceTask, writeGitGlanceDemo, writeGitGlanceRepo } from './git-glance-fixture'
 // Transcript past the full read's byte ceiling (whale-history.spec.ts).
 import { WHALE_ANCHOR_SESSION, WHALE_CEILING_BYTES, WHALE_GAP_SESSION, WHALE_SESSION, whaleJsonl, whaleRecord, whaleTask } from './whale-history-fixture'
-import { fixtureHome, fixtureRealHome } from './fixture-home'
+import { fixtureHome, fixtureRealHome, pwFixtureHome } from './fixture-home'
 import { holdProbeUntilBooted } from './fixture-ready-gate'
 import { runDelayedTaskWriters } from './fixture-boot-writers'
 import { setUpFakeAgy } from './fake-agy-fixture'
@@ -48,8 +48,8 @@ import { completeCloseSessionRecord, completeCloseTask, writeCompleteCloseTransc
 // OPEN_WALNUT_HOME back to ~/.open-walnut, without anything for children to inherit.
 // Its own home for real: Bun reads HOME only at startup (fixture-home.ts).
 // A run starts one fixture server per worker slot at once (pw-fixture-servers.ts): its port keeps
-// their homes apart when two start in the same millisecond (still all digits: client-budgets-log.spec).
-const tmpBase = await fixtureHome(path.join(os.tmpdir(), `walnut-pw-${Date.now()}${process.env.PW_TEST_PORT ?? 3457}`))
+// their homes, and their daemons' lock ports, apart (still all digits: client-budgets-log.spec).
+const tmpBase = await fixtureHome(() => pwFixtureHome(Number(process.env.PW_TEST_PORT ?? 3457)))
 process.env.OPEN_WALNUT_HOME = tmpBase
 process.env.WALNUT_DAEMON_DIR = path.join(tmpBase, 'daemon')
 // Mock CLIs leave no transcript in ~/.claude; keep their spawn-journal lines here.
