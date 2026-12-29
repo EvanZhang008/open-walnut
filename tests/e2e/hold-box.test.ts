@@ -29,6 +29,8 @@ import { briefNeedsAsks } from '../../src/core/sessions/brief.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { noteResultReport } from '../../src/core/sessions/session-send-core.js'
 import { asksOnceOn } from '../../src/core/ask-repeat.js'
+import { askAgainIfCardLeft } from '../../src/core/org/ask-taken.js'
+import { inputSpeaksTo } from '../../src/core/sessions/person-input-stamp.js'
 import { runCardAnswers } from '../../src/core/sessions/card-answered.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
 import { setBoardHtml } from '../../src/core/boards/board-store.js'
@@ -370,6 +372,21 @@ describe('a line in the chat about something else ends nothing a close left him'
     await works(w)
     await allPasses(w)
     expect(await onHim(w)).toEqual([D.ask])
+    expect((await close(w)).status).toBe(409)
+  })
+  it.each([['a line about something else', false], ['his words in its box', true]])('a card had taken the question off the report and asks it no more; since then came %s', async (_what, named) => {
+    const { w, D } = await asksAndTwo('Chard')
+    const { ask_id: askId, at } = (await getTask(w.id)).status_report!
+    const row = await send(w, named ? 'The north bed' : LINE)
+    if (named) await inputSpeaksTo(w.sid, row, askId!, new Date().toISOString())
+    await vi.waitFor(async () => expect((await getSessionByClaudeId(w.sid))?.personInputs?.some((x) => x.row === row)).toBe(true), SOON)
+    await updateTaskRaw(w.id, { status_report: { state: 'working', next: 'Sweep the path', at: new Date().toISOString(), ask_taken: { thread: 'th-0a0a0a0a0a0a', at, asked_at: at, ask: { ask: D.ask, ask_id: askId } } } } as never, { source: 'test' })
+    await askAgainIfCardLeft(await getTask(w.id), [])
+    const report = (await getTask(w.id)).status_report
+    expect([report?.ask, report?.ask_taken], 'it is off the report').toEqual([undefined, undefined])
+    await syncUserStatuses(new Set([w.id]))
+    expect((await owes(w)).includes(D.ask), 'kept by the close').toBe(!named)
+    expect((await onHim(w)).filter((x) => x === D.ask)).toHaveLength(named ? 0 : 1)
     expect((await close(w)).status).toBe(409)
   })
   it('a task that left its question to another keeps it when he writes about something else there', async () => {

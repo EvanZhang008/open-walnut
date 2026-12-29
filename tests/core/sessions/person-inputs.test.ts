@@ -30,6 +30,14 @@ describe('which question his input spoke to', () => {
     expect(spokeAt([rec], filed({ key: 'qm-2' }), [SHEARS])).toBe(T(2))
     expect(spokeAt([rec], [], [SHEARS])).toBe(T(2))
   })
+  it('asked for words that name it alone, such a line counts for none; his press, his words in its box and those on its card do', () => {
+    const named = (recs: InputRecord[], threads: Threads, id: string) => spokeAt(recs, threads, [id], true)
+    expect(named([rec], filed({ key: 'qm-2' }), SHEARS)).toBeUndefined()
+    expect(named([{ humanInputAt: T(2), chatInputAt: T(2) }], [], SHEARS), 'nor one no row is kept of').toBeUndefined()
+    expect(named([rec], filed({ key: 'qm-2', answers: { ask_id: FENCE } }), FENCE)).toBe(T(2))
+    expect(named([{ personInputs: [{ at: T(2), row: 'qm-2', chat: true, to: FENCE }] }], [], FENCE)).toBe(T(2))
+    expect(named([rec], [{ reportAsk: { id: SHEARS }, messages: [{ id: 'tm-1', at: T(2), text: 'The small ones', via: 'follow-up', key: 'qm-2' }] }] as never, SHEARS)).toBe(T(2))
+  })
   it('one he took back speaks to none, whether it named a question or not', () => {
     const delivery = { state: 'dropped', at: T(3), withdrawn: true }
     expect(spokeAt([wrote([2, 'qm-2', true])], filed({ key: 'qm-2', answers: { ask_id: FENCE }, delivery }), [FENCE])).toBeUndefined()

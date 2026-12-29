@@ -29,7 +29,7 @@ export const reportQuestionIds = (r: Pick<StatusReport, 'ask_id' | 'ask'>): Arra
 const among = (to: readonly string[], ids: Ids): boolean => to.some((x) => ids.some((id) => id?.toLowerCase() === x.toLowerCase()));
 
 /** The report `r` asks him the question that goes by `id`. Pure. */
-export const asksByName = (r: StatusReport | null | undefined, id: string): r is StatusReport => r?.state === 'needs' && among([id], reportQuestionIds(r));
+export const asksByName = (r: StatusReport | null | undefined, id: string): r is StatusReport & { ask: string } => !!r?.ask && among([id], reportQuestionIds(r));
 
 /** His message `m` on card `t` speaks to the decision that goes by one of `ids`, or to every question. Pure. */
 export function speaksTo(t: OrgThread, m: OrgThread['messages'][number], ids: Ids): boolean {
