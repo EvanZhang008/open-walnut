@@ -190,6 +190,7 @@ import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { ThreadListBar } from './ThreadListBar';
 import { ThreadWatchBar, useWatchBar, WatchesContext, WatchKey } from './ThreadWatchBar';
 import { useWatchedThreads } from './useWatchedThreads';
+import { hasWatchNews } from '../../../../src/core/org/thread-watch-news';
 import { inTree, useCardsTree, useDrawnLists } from './thread-cards-tree';
 import { useTreeRow } from './thread-tree-row';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
@@ -1048,8 +1049,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // From the rows as the server has them: one held in its place here after it was merged away (useAckStay.tsx) has left the bar.
   const inBar = useWatchedThreads(owner?.id, watchBar, { threads: given.threads, update: state.update });
   const watches = useMemo(() => (watchBar ? { ids: inBar.ids, update: inBar.update } : null), [watchBar, inBar.ids, inBar.update]);
+  // Its folded line's dot says what the bar's say, never a second thing for the same threads.
   const watchingList = all !== null && (
-    <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={writeWatchOrder(state)} {...(folds.watching ? { fold: folds.watching, news: newsOf('watching', watching) } : {})} />
+    <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={writeWatchOrder(state)} {...(folds.watching ? { fold: folds.watching, news: watchBar ? watching.some(hasWatchNews) : newsOf('watching', watching) } : {})} />
   );
   // Pending triage: after the cards for him (Needs you, then the results) and before In progress, in
   // both layouts (2026-12-03, the user: "should be after the need before inprogress"); with every

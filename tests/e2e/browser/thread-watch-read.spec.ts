@@ -159,6 +159,18 @@ test('over a lighter card what waits behind "1 new" keeps the dot, and its key b
   await expect(float.getByText('And it is quiet again.').last()).toBeInViewport()
 })
 
+test('the folded Watching group has the dot when a key in the bar has it, never for what he has not read alone', async ({ page, request }) => {
+  await open(page, 2300, 'threads_fold_by_state')
+  const group = page.locator(`${RAIL} [data-testid="org-thread-group"][data-group="watching"]`), dot = group.getByTestId('org-thread-group-unread')
+  await expect(group).toHaveAttribute('data-open', 'false')
+  for (const id of [LONG, ASKS, SHORT, BEANS]) await request.patch(`/api/v1/tasks/${look!.lead}/threads/${id}`, { data: { watch_seen: true } })
+  await expect(page.locator(`${RAIL} [data-testid="thread-watch-open"][data-news]`)).toHaveCount(0)
+  await expect(dot).toHaveCount(0)
+  await nodeSays(request, look!.lead, ASKS, { latest: 'The new alarm is on the wall' })
+  await expect(key(page, ASKS)).toHaveAttribute('data-news', '')
+  await expect(dot).toHaveCount(1)
+})
+
 test('a thread merged into another leaves the bar', async ({ page, request }) => {
   await open(page, 2300)
   await expect(key(page, GONE)).toHaveCount(1)
