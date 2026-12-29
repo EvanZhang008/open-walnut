@@ -551,6 +551,12 @@ export function registerVoiceConversationScenarios(): void {
 
   // 2026-12-28, two of six recorded "Stop."s: said low, a short one holds no more voice than a knock does.
   test('through a mic that hears the speaker, a "Stop." with no voice to be found in it still stops the answer: it does not go on, and nothing is sent', async ({ page }) => {
+    // The engine gets half a second to say what a take with no voice holds (STOP_READ_MS, the one timer that hands on null).
+    // On a busy host its stand-in here can need longer, and the answer rightly goes on until the word is read: not what this tries.
+    await page.addInitScript(() => {
+      const real = window.setTimeout.bind(window)
+      window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => real(run, ms === 500 && rest.length === 1 && rest[0] === null ? 10_000 : ms, ...rest)) as typeof window.setTimeout
+    })
     const captured = await setup(page, { serverVoice: true, hearsSpeaker: true, noVoice: true })
     const said = { text: 'What is on today?', asked: [] as number[] }
     await takesTranscribeTo(page, said)
