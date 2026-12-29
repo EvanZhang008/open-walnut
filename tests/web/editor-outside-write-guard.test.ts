@@ -65,6 +65,7 @@ const OWN_INPUT: Record<string, Own> = {
   'components/notes/NotesEditor.tsx': { writes: 8, why: 'a paste, Tab, an arrow key, a pick from the [[ or # list, the Edit press; and the first caret of an editor that has none, which waits while the focus is in it (focus-when-laid-out)' },
   'components/notes/NotesFormatToolbar.tsx': { writes: 9, why: 'a press on the toolbar' },
   'components/notes/block-transforms.ts': { writes: 1, why: 'a pick from the slash menu or a press on the bubble' },
+  'components/notes/extensions/focus-at-once.ts': { writes: 1, why: "the editor's own focus command: whoever calls it is counted where it calls" },
   'components/notes/extensions/callout-node.ts': { writes: 2, why: 'a press on the fold, or Delete at the end of a folded title' },
   'components/notes/extensions/image-clipboard.ts': { writes: 1, why: 'a paste' },
   'components/notes/extensions/image-keys.ts': { writes: 2, why: 'an arrow key or a deletion beside a picture' },

@@ -39,6 +39,7 @@ import { FenceCodeBlock } from './extensions/fence-code-block';
 import { LiteralText } from './extensions/literal-text';
 import { MarkdownCopy } from './extensions/markdown-copy';
 import { KeysAtCaret } from './extensions/keys-at-caret';
+import { FocusAtOnce } from './extensions/focus-at-once';
 import { findListItemType, indentListItem, outdentListItem } from './extensions/list-indent';
 import { imageFileOf, insertImageFile } from './image-insert';
 import { normalizeForEditor } from './notes-content-preprocess';
@@ -345,6 +346,7 @@ export function NotesEditor({ content, readOnly = false, onDirty, placeholder, c
       }),
       MarkdownCopy,
       KeysAtCaret,
+      FocusAtOnce,
       TaskAwareLink.configure({
         openOnClick: false, // we handle clicks ourselves (task-link SPA routing + external new-tab)
         autolink: true, // auto-detect typed URLs as links

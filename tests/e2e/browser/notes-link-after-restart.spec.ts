@@ -464,6 +464,26 @@ test('a list opened in a note stands beside the line; six pages with one open re
       await expect.soft(editorOf(page!).locator('p').last(), `${typed}: Enter links it`).toContainText(`[[${picked}]]`)
     }
   })
+  await test.step('letters typed right after a pick in a panel go into the note, before the next frame too', async () => {
+    for (const { typed, picks } of [{ typed: '/link', picks: 'From ' }, { typed: '/todo-ref', picks: 'Dig' }]) {
+      const rows = '.notes-task-search-item'
+      await openAtEnd(typed, rows, true)
+      await page!.locator('.notes-task-search input').fill(picks)
+      await expect(page!.locator(rows).first()).toContainText(picks.trim())
+      // No frame is drawn meanwhile, as on a busy page.
+      await page!.evaluate(() => {
+        const w = window as unknown as { __go: () => void }
+        const real = window.requestAnimationFrame
+        const waiting: FrameRequestCallback[] = []
+        window.requestAnimationFrame = (cb) => { waiting.push(cb); return 0 }
+        w.__go = () => { window.requestAnimationFrame = real; for (const cb of waiting) real(cb) }
+      })
+      await page!.keyboard.press('Enter')
+      await page!.keyboard.type('and more')
+      await page!.evaluate(() => { (window as unknown as { __go: () => void }).__go() })
+      await expect.soft(editorOf(page!).locator('p').last(), `${typed}: every letter`).toContainText(/ and more$/)
+    }
+  })
   await test.step('a list closed by Escape stays closed there, until a letter is typed', async () => {
     const file = path.join(home, 'notes', `${fromOf(MORE[0]!)}.md`)
     for (const { typed, more, rows, alone } of [
