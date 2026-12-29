@@ -71,7 +71,7 @@ test.beforeAll(async ({ request }) => {
       const mine = (id: string, minAgo: number, req: number, text: string, replies: unknown[]) => ({ id: `tm-${id}`, at: at(minAgo), text, by: 'human', via: 'chat', req, round: 'AB'[req - 1], readsNothing: true, asks: text, replies })
       const said = (id: string, name: string, minAgo: number, kind: string, text: string, more = {}) => ({ name, id: `rp-${id}`, at: at(minAgo), filedAt: at(minAgo), placed: true, kind, from: kind === 'ask' ? 'ask' : 'answer', text, ...more })
       const { opener: _o, ...t } = threads[0]!, askId = `ask-${n('d1')}`
-      threads[0] = { ...t, createdAt: at(45), askId, messages: [
+      threads[0] = { ...t, createdAt: at(45), replyAt: at(10), askId, messages: [
         mine(n('b1'), 40, 1, 'Is the sill sunny enough for basil?', [said(n('c1'), 'A1', 35, 'answer', SUN)]),
         mine(n('b2'), 30, 2, 'Which pots does the shop have?', [said(n('c2'), 'B1', 25, 'update', STOCK), said(n('c3'), 'B2', 10, 'ask', t.ask, { ask: t.ask, askId, options: t.options.map((o) => o.label) })]),
       ] } as never
@@ -360,6 +360,7 @@ for (const WIDTH of WIDTHS) if (WALKS.includes('part')) test(`part at ${WIDTH} p
   const at = () => card.evaluate((el) => ({ top: Math.round(el.getBoundingClientRect().top - document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')!.getBoundingClientRect().top), group: el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? null }))
   await expect(answer.getByTestId('org-thread-entry-ack'), 'the answer of the other Request is unread, with its own Acknowledge').toBeVisible()
   await expect(own.getByTestId('org-thread-entry-ack'), 'so is the update over the decision').toBeVisible()
+  expect((await decision.boundingBox())!.y, 'the decision stands under it, by its time').toBeGreaterThan((await own.getByText(STOCK).last().boundingBox())!.y)
   await expect(head).toContainText('Needs you')
   const was = await at()
   await shot(page, `part-${WIDTH}-1-before`)
