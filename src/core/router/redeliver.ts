@@ -1,8 +1,8 @@
 /**
- * Every hand-off the router decided reaches somebody, by Walnut itself (2026-12-23, the user: a
- * failed triage mail is sent again by the system "until there is a result", and when a few tries do
- * not help "somebody must be woken", never one line that says it waits; one hand-off stood on
- * "unknown" for a week and nothing ever looked at it again).
+ * Every hand-off the router decided reaches somebody, by Walnut itself (2026-12-23): a failed
+ * triage mail is sent again by the system until it has an outcome, and when a few retries do not
+ * help, someone has to be woken for it; a line that only says it waits is not enough.
+ * One hand-off had stood on "unknown" for a week and nothing ever looked at it again.
  *
  * - A hand-off that was refused, whose outcome is not known, or that never settled is sent again
  *   under the same message id. The receiver's queue remembers an id it took for a day, so a copy

@@ -1,7 +1,7 @@
 /**
  * Is the user in an org node's chat, or away from it?
  *
- * 2026-10-31, the user before going to sleep: when "I am not chatting with you here", an important
+ * While the user is away from a node's chat, an important
  * update goes to the inbox, not into a chat nobody reads. Main and every lead are told so with the
  * `user-away` message hint (hints/hint-registry.ts), and their letters of one absence share one
  * thread (human-inbox/away-thread.ts).

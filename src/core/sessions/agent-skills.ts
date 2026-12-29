@@ -1,7 +1,7 @@
 /**
  * An agent's own skills: procedures Main, a VP or a leader wrote for itself, and the org's shared
- * ones every org node reads. 2026-11-08, the user, after the OpenMausBot report: "we can first
- * learn to use the memory and skill system from that for each VP". A bot there keeps
+ * ones every org node reads. Modelled on the memory and skill system of OpenMausBot (2026-11-08),
+ * so that each VP can keep its own. A bot there keeps
  * `workspaces/<bot>/skills/<name>/SKILL.md` beside a library every bot may be given; its prompt
  * carries only the index (name and description), and the bot reads a skill's whole text before
  * work it covers.

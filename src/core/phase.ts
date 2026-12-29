@@ -14,9 +14,8 @@
  *                        when the send came from a human or a peer task
  *                        (REOPENING_SEND_SOURCES): someone deliberately gave the
  *                        task more work and the agent is working again, so
- *                        "completed" would be a lie on the board (2026-09-23 user
- *                        call: "if a completed task gets re-messaged it should go
- *                        back to in progress"). Automated sends (auto-continue
+ *                        "completed" would be a lie on the board (decided
+ *                        2026-09-23). Automated sends (auto-continue
  *                        nudges, routines, hook actions, side threads) never
  *                        reopen — a routine bound to a finished task would
  *                        otherwise reopen it on every tick and it could never
@@ -34,8 +33,8 @@
  *   session:awaiting-human → NEED_ACTION  unconditional (permission request /
  *                        AskUserQuestion / plan approval: the agent is BLOCKED
  *                        on a human decision — same handed-back semantics as a
- *                        finished turn, 2026-08-18 user call: "只要是 Agent 完事
- *                        要等,都是把它变成 Agent Complete". The red row is the
+ *                        finished turn, decided 2026-08-18: whenever the agent
+ *                        stops and needs the human, the phase says so. The red row is the
  *                        attention signal; the session's red Waiting badge says
  *                        WHY. Auto-approved prompts never emit the event.)
  *   session:human-answered → IN_PROGRESS     unconditional (the human decided —
@@ -837,8 +836,8 @@ async function movePhase(
   // A standing routine between fires: a turn its trigger's fire started while the task stood
   // parked by its own choice ends cleanly, and that trigger keeps firing (armed, none stopped,
   // fired before, watching something outside the task: task-wait-wake.ts triggerHoldsPark), so the
-  // task goes back to the park it had, never on the user (2026-10-26, the user on a pipeline watch
-  // whose every fire read "needs you": "put it as working"). It goes back to the clock it had when
+  // task goes back to the park it had, never on the user (2026-10-26: a pipeline watch read
+  // "needs you" after every fire while it was still working). It goes back to the clock it had when
   // the fire came (the default one when that has passed). Walnut only restores the task's own park,
   // never makes one (2026-11-18), so its turn's report still decides: a concrete ask of the user
   // or its own work going on takes it out again (sessions/report-phase.ts), and a person's message

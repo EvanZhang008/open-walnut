@@ -1,8 +1,8 @@
 /**
- * The Brief's rules, checked by Walnut rather than left to each writer's memory (2026-10-27, the
- * user, after a VP's Brief had three "needs you" lines with no task, one of them four things long:
- * "always have a task? also should have enough detail? ... in the CEO, u need to put 2 link
- * 1) the actual task 2) the vp", "this should be a generic rule for walnut").
+ * The Brief's rules, checked by Walnut rather than left to each writer's memory. On 2026-10-27 a
+ * VP's Brief had three "needs you" lines with no task, one of them four things long. So every
+ * "needs you" line must have a task and enough detail, and in the CEO's Brief it must carry two
+ * links: the task itself and the VP. The rules are generic to Walnut, not specific to one Brief.
  *
  *   1. Every line starts with the <task-ref/> of the task it is about; one thing per line.
  *   2. Main's lines name two tasks: the task doing the work, then the VP (project lead) over it.

@@ -581,9 +581,9 @@ export async function createTriggerRoutine(body: unknown, callerSid?: string, or
     if (jobId) await recordWatch(resolved.target, jobId, watches);
   }
 
-  // A trigger parks the task only when the caller asks with wait:true (2026-10-31, the user: "a
-  // trigger does not always mean it goes into wait ... don't overuse wait"; a session that armed a
-  // watch right after answering him took its answer off his list). Parking is the session's call,
+  // A trigger parks the task only when the caller asks with wait:true: arming one does not by
+  // itself mean the task is waiting (until 2026-10-31 a session that armed a watch right after
+  // answering the user took its answer off the user's list). Parking is the session's call,
   // made when only the outside wait is left and the user has nothing of its turn to read.
   // A trigger on the user's ask or letter (`watches`) is a wait on the user: the task stays
   // Needs you, whatever `wait` says (sessions/outside-wait.ts, 2026-10-30).

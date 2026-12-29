@@ -1,5 +1,5 @@
 /**
- * Which tasks a sync plugin never reads (2026-11-01: "no provider can see it"). A plugin that
+ * Which tasks a sync plugin never reads. A plugin that
  * syncs to an outside service reads tasks through its API (`walnut.tasks.get/list/query/children`,
  * `events.on('task:…')`) and its pull context (`ctx.getTasks`); a task kept local in a project
  * that syncs is left out of all of them, and its pull context cannot write it.

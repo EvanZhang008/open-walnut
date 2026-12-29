@@ -1,7 +1,7 @@
 /**
  * A VP, lead or router node runs in a folder of its own: its task directory on its host
- * (src/lib/task-dir.ts), never a code repository (2026-11-12, the user: "u create the CEO in this
- * path, this is not right ... nonono i mean the VP itself why put there").
+ * (src/lib/task-dir.ts), never a code repository. Until 2026-11-12 such a node could be created
+ * in a repository's path, though its work is not in that code.
  *
  * Claude Code loads the instruction files of the folder it runs in on every request: in this
  * repository that was AGENTS.md (215 KB, about 54K tokens), CLAUDE.local.md and the project's

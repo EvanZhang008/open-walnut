@@ -4,9 +4,8 @@
  * that area as an open item: the router is woken for it like any confirmed item, and no reader is
  * restricted by it, so Main, a VP or any task reads that mail as before.
  *
- * 2026-11-12, the user: "it is the mail plugin that creates it ... then all mail should go through
- * it, do a triage ... any new mail it gets, it should look at it". Before, an item entered an area
- * only through a person's confirmation or a confirmed rule, so a router with neither (the prod
+ * Every new mail has to pass through this router for triage. Before 2026-11-12, an item entered an
+ * area only through a person's confirmation or a confirmed rule, so a router with neither (the prod
  * Personal router) was never woken.
  */
 import { WALNUT_HOME } from '../../constants.js';
@@ -28,7 +27,7 @@ interface OwnRouterArea { id: string; name: string; router: string; include?: re
 
 /**
  * Kinds whose accounts get a router of their own and never join the mail router (2026-11-25, the
- * WeChat source: "make it another router for the wechat, so that we can route to correct task").
+ * WeChat source, so that its items are routed to the tasks they belong to).
  * `include` is the filter the new area starts with: direct messages and unmuted groups, not muted
  * chats or official accounts.
  */

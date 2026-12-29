@@ -1,7 +1,7 @@
 /**
- * Which of the user's own kinds a question for them is (2026-11-01, the user: "why ask me, just go,
- * make your decision ... this is not an important question, if they eventually pop up to you you
- * should make the decision, what is important and what is not"). A simulator test had overwritten
+ * Which of the user's own kinds a question for them is. An agent judges what is important and what
+ * is not, and settles an unimportant question itself instead of passing it up to the user.
+ * A simulator test had overwritten
  * the user's installed app; the task asked whether to put the main build back, and its lead handed
  * that to the user as a thread waiting on them. The charter already said "asked something you can
  * decide, decide it" and so did USER.md, and both escalated anyway: text alone did not hold.

@@ -1,7 +1,7 @@
 /**
  * A message that could not be delivered is tried again, by itself, for as long as it fails
- * (2026-11-23, the user: "我们任何时候不应该造成这个 message loss，而且有有 error 的话一直会
- * retry"). Before this a row that a delivery failure parked waited for a person's Retry: a session
+ * (since 2026-11-23), so that a failed delivery never loses a message. Before this a row that a
+ * delivery failure parked waited for a person's Retry: a session
  * whose start failed, a line Claude Code dropped or never read, a resume that died, a retry budget
  * spent, a restart's recovery that gave up, a row pending a week. Each park still says why in the
  * panel; now each also goes back in line on a clock, longer after each try (RETRY_BACKOFF_MS, then
@@ -140,8 +140,8 @@ export function nextRetryAt(row: Pick<QueuedMessage, 'parkedAt' | 'enqueuedAt' |
 /**
  * When the clock tries each of this session's parked rows again by itself (epoch ms), for the rows it
  * does: the chat's word on a parked row comes from the same rule the sweep sends by (retriesBySelf,
- * the Stop fence, a session left alone), never its own guess. 2026-11-22, the user, on a row the
- * chat called "Auto-retry stopped" while the clock was to try it: "why not keep retrying it". A
+ * the Stop fence, a session left alone), never its own guess. On 2026-11-22 the chat called a row
+ * "Auto-retry stopped" while the clock was still to try it. A
  * row missing here waits for a person's Retry (or goes by itself another way: a folder that comes
  * back, the agent that can run). Never throws (an unreadable fence or record: none promised).
  */

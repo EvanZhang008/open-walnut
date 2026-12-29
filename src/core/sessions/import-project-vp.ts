@@ -7,8 +7,8 @@
  *     no VP, so it floated alone on the Org page while "Imported from this Mac" and the SSH
  *     hosts' import projects sat under the user's Operations VP.
  *  2. With no sibling under a VP, under the Others VP (OTHERS_VP_NAME): the VP the user keeps for
- *     what no other VP owns. 2026-11-12, the user, on a new install whose first run made
- *     "Imported from this Mac" its own VP: "the import xxx should default under others". When
+ *     what no other VP owns. Until 2026-11-12 the first run of a new install made "Imported from
+ *     this Mac" its own VP; an import project belongs under Others by default. When
  *     there is no Others VP yet and this is the install's first import project, Walnut makes one
  *     (a VP made only to put projects under, as the Org page's New VP makes). An install whose
  *     earlier import projects already stand on their own keeps that: no Others VP is made for

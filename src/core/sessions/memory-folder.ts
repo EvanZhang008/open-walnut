@@ -1,7 +1,5 @@
 /**
- * A node's memory folder: the on-demand half of its prompt (2026-11-12, the user: "u can
- * create some kind memory folder u can add it there, all walnut CEO / VP need to do the
- * similar").
+ * A node's memory folder: the on-demand half of its prompt (since 2026-11-12).
  *
  *   WALNUT_HOME/artifacts/nodes/<taskId>/notes/   one per task: Main, every VP and lead, any task
  *   WALNUT_HOME/artifacts/shared/notes/           what is the same for everyone (the skills index and

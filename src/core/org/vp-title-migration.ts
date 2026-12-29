@@ -1,7 +1,7 @@
 /**
  * An open VP whose task an older build titled "<project> lead" is renamed "<project> VP"
- * (2026-11-02, the user: "after we rename it from lead to vp, why the task name still walnut
- * lead"). Only the title Walnut wrote: one the user changed (it no longer reads its project's
+ * (until 2026-11-02 the rename from lead to VP left existing task names on the old title).
+ * Only the title Walnut wrote: one the user changed (it no longer reads its project's
  * name plus " lead") stays, and a closed VP keeps its old title. Run once per boot on the primary;
  * a second run finds nothing to do. The old default Main title becomes CEO by the same rule.
  */

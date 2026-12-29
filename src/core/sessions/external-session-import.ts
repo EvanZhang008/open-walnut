@@ -216,8 +216,8 @@ export interface ExternalImportResult {
 /**
  * The phase an imported session's task is filed in. Its session already ran (it
  * may still run in a terminal, which the importer cannot see), so it is never
- * TODO: Not started means no session (2026-11-16, the user: "not starrted means
- * no sesisonc reate"). Its last turn ended outside Walnut, so what it left is
+ * TODO: Not started is only for a task that has no session yet. Its last turn
+ * ended outside Walnut, so what it left is
  * there to read, as for a turn Walnut ran; the idle sweep closes it later.
  */
 export const IMPORTED_PHASE = 'NEED_ACTION' as const;

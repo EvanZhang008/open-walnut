@@ -1,7 +1,6 @@
 /**
  * Live update: a running server installs a newer release by itself and restarts
- * into it once nobody is using it (2026-11-03, the user: Walnut updates itself
- * without being asked). One per server process.
+ * into it once nobody is using it. One per server process.
  *
  * After every update check (update-check.ts, every 6 h) with a newer release,
  * `updates.auto` on, an install this process can replace (live-update-deps.ts:

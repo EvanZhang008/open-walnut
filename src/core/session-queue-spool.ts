@@ -1,6 +1,6 @@
 /**
- * The enqueue's side path (2026-11-23, the user: a message is never lost, and an error keeps being
- * retried). An enqueue whose queue write keeps failing (a lock another process holds past its
+ * The enqueue's side path (2026-11-23): a failed queue write must not lose the message, so the
+ * write is retried until it lands. An enqueue whose queue write keeps failing (a lock another process holds past its
  * waits, a write error) puts its row in a file of its own next to the queue file, synced, without
  * the queue's lock, and the send is stored: its sender hears "queued" only for a row on disk. The
  * spool is merged into the queue by the next write that works (drainQueueSpool: at startup, after

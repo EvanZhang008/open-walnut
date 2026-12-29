@@ -1,7 +1,6 @@
 /**
  * What an engine switch carries into the new session: everything the old
- * session holds in its context RIGHT NOW (2026-10-29, the user: "就让他直接拥有所有的
- * conversation ... 你 compaction 之前肯定不算"). That is the latest compaction
+ * session holds in its context RIGHT NOW. That is the latest compaction
  * summary, when there is one, plus every turn after it in full: messages, tool
  * calls, tool results. Nothing from before the last compaction beyond that
  * summary; the full transcript file (written beside it) holds the rest.

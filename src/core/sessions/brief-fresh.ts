@@ -1,8 +1,8 @@
 /**
- * Is a Brief still current? (2026-10-31, the user on a VP's Brief written 3.5 hours earlier while
- * its team moved on: "明显的感觉现在已经不是 up to date了 ... 我们还是没有一个方法能够去让这个 VP
- * 能够有 latest status".) Its node writes it when it has news (brief-write.ts), and an idle or
- * parked node runs no turn, so between writes its letter keeps the words it last wrote.
+ * Is a Brief still current? On 2026-10-31 a VP's Brief written 3.5 hours earlier was out of date
+ * because its team had moved on, and nothing gave the VP the latest status. Its node writes the
+ * Brief when it has news (brief-write.ts), and an idle or parked node runs no turn, so between
+ * writes its letter keeps the words it last wrote.
  *
  * Two answers share this file, pure so the web (OrgBrief.tsx) and the server read one rule:
  *  - between rewrites the page says how old the letter is and which of its lines moved since, each

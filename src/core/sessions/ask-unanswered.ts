@@ -2,8 +2,8 @@
  * An Ask here question the session has not answered inside its tag is named before the turn
  * closes, through the same Stop hook as an unanswered request (src/providers/stop-unanswered-hook.ts).
  *
- * 2026-11-03, the user: "we must make it strict ... the thread-id and thread name in a html tag
- * format, in the first send ... otherwise we keep getting this no answered". A question's send
+ * The thread id and name are required in an HTML-style tag from the first send, because
+ * without that questions kept showing as unanswered (2026-11-03). A question's send
  * names it `<walnut-ask thread="6" name="...">` and asks for the answer inside
  * `<walnut-ask-answer thread="6">` (hints/hint-registry.ts askHintText); the web files a
  * question's answer from that tag alone (web/src/utils/ask-answer.ts). A question taken while a

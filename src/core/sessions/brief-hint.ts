@@ -1,7 +1,7 @@
 /**
  * What the `brief` message hint tells Main or a lead about its Brief (hints/hint-registry.ts): how
- * old it is and what moved since, so the node updates it itself (2026-10-31, the user: "每三轮提示他
- * 一下 ... 你有什么新的 update，你要自己去写"). Read on the send path for Main and the leads only.
+ * old it is and what moved since, so the node writes its own updates. The reminder is meant to
+ * come every three turns. Read on the send path for Main and the leads only.
  */
 import type { Task } from '../types.js';
 import { agoWords } from '../user-status.js';

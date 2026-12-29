@@ -63,8 +63,8 @@ export {
  *  narrow column. So the instruction names the shapes that earn an SVG and how
  *  one is built; what stays a code block or table is in the walnut-rich-output skill. */
 // The rules each past miss earned, said once, and a pointer: sent at session start, after a
-// compaction and on a switch; the walnut-rich-output skill has the rest (2026-11-06, the user: "The
-// text itself should be concise also"; it was 1.9 KB).
+// compaction and on a switch; the walnut-rich-output skill has the rest. Keep this text short
+// (until 2026-11-06 it was 1.9 KB).
 export const RICH_OUTPUT_MODE_ON_INSTRUCTION =
   'rich output mode is on: markdown first (headings, lists, tables, code blocks for real code, output and '
   + 'file trees); raw HTML directly in this reply only for colour that carries meaning, layout or interactivity, '

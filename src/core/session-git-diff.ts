@@ -23,8 +23,8 @@
  * cwd was wrong — it surfaced unrelated repo changes the session never made.
  *
  *   - scope 'session' (default) → only the files this session edited, with the
- *     chosen base's before/after. "It doesn't matter which mode — it's the files
- *     we actually changed; the mode only changes the baseline."
+ *     chosen base's before/after. The base sets only what the files are compared
+ *     against, never which files are listed.
  *   - scope 'all'               → every change in the TOUCHED repos (e.g. a
  *     concurrent process also dirtied a sibling file in the same repo). Still
  *     never includes untouched repos.

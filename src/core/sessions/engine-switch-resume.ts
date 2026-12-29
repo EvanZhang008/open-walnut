@@ -1,7 +1,6 @@
 /**
- * Switching back to an engine the task used before (2026-10-29, the user: "如果它的
- * prefix 还都一样，那我们可以直接找回原来那个 session append 进去。如果说它已经完全不一样的话，
- * 我们再 create 一个新的 ... 这样的话它能用到它那个 cache").
+ * Switching back to an engine the task used before, reusing its prompt cache when the
+ * old session's history still matches; otherwise a new session is created.
  *
  * The task's latest earlier session on the target engine is resumed, given only the
  * turns it missed, when its history is still an exact prefix of the task's

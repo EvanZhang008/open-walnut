@@ -1,13 +1,11 @@
 /**
  * The agent's own MEMORY.md: the overview of its work Main, every lead (VP) and every leader task
- * keep for themselves. 2026-10-27, the user, after Main put a deadline they did not need into its
- * Brief: "the brief is for people, only what is important goes in ... you can put it in your own
- * notes", "every agent can have its own notes; Walnut must control its length, but not too
- * tightly", "call it memory.md, every CEO, VP and leader has one".
+ * keep for themselves. The Brief is for people and holds only what matters to them; what only the
+ * agent needs goes here (on 2026-10-27 Main had put a deadline the user did not need into its
+ * Brief). Walnut limits the file's length, with some room to spare.
  *
- * What it is (2026-12-11, the user, after a lead lost the big picture over 74 compactions with a
- * 17,575-character file: "the leader should have its own note, with a length limit", "simple,
- * effective, not too long, kept up to date, concise"): the overview of the agent's work now, its
+ * What it is (since 2026-12-11, after a lead lost the big picture over 74 compactions with a
+ * 17,575-character file, so it must stay short and current): the overview of the agent's work now, its
  * parts, who owns each and where it stands, key facts and numbers (AGENT_MEMORY_IS). The steps done
  * go in the task note, a learning with its proof in ORG memory, a rule the user gave in ORG rules
  * (AGENT_MEMORY_ELSEWHERE).

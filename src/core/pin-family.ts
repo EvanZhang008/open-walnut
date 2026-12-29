@@ -10,10 +10,10 @@
  * parent or its siblings, and a write that leaves the task where it is (the same tier
  * again, a reorder) moves nobody.
  *
- * 2026-12-07, the user: "if the parent is moved all the children also moved". He had taken
- * a leader out of Focus from its row menu and its workers stayed there, and with the leader
- * already off the board a rule that only took the subtasks of its own tier would have left
- * them in Focus on his next move too.
+ * Moving a parent moves all of its children with it, whatever tier they are in. Until
+ * 2026-12-07 a leader taken out of Focus from its row menu left its workers there, and with
+ * the leader already off the board a rule that only took the subtasks of its own tier would
+ * have left them in Focus on its next move too.
  *
  * Browser-safe: no imports beyond the id rule.
  */

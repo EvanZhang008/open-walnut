@@ -1,6 +1,6 @@
 /**
- * Where a new task in a project that syncs to an outside service starts (2026-11-01, the user:
- * "it will always create local first and do these eval and then if error always warn user").
+ * Where a new task in a project that syncs to an outside service starts: always as a local task
+ * first, which is then evaluated. If that hits an error, the user is always warned (2026-11-01).
  *
  * Every new task bound for an outside service is born LOCAL (`source: 'local'`, so nothing and
  * no older Walnut pushes it) with a `sync_hold` saying why and where it would go:

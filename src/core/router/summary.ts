@@ -1,7 +1,7 @@
 /**
- * What a router's Org page shows above its chat (2026-11-11, the person, on a router page that said
- * only "No conversation history found": "why it is empty that is weird it is not working or what").
- * A router's chat is empty until confirmed mail of its area reaches it, so the page says instead
+ * What a router's Org page shows above its chat. A router's chat is empty until confirmed mail of
+ * its area reaches it, and until 2026-11-11 the page then said only "No conversation history
+ * found", which did not tell an idle router from a broken one. So the page says instead
  * what it reads, whether it runs, how many items it routed and the newest one, and what feeds it.
  *
  * Counts and the newest route's state, time and target task only: never an item's words (sender,

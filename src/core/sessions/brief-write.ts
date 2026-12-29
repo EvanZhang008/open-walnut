@@ -1,7 +1,7 @@
 /**
- * The Brief is a Markdown document Main or a lead edits itself, any time (2026-10-31, the user:
- * "不能说是静下来四分钟再重写，任何东西都可以 trigger 一个重写 ... 这就是一个 file 嘛，它直接 update 这个
- * file 就可以了 ... brief 把弄的简单一点"). Its session writes it whole or by exact-string edits
+ * The Brief is a Markdown document Main or a lead edits itself, any time (since 2026-10-31): a
+ * rewrite does not wait for a four-minute quiet period, and any event may lead to one. This keeps
+ * the Brief simple. Its session writes it whole or by exact-string edits
  * (ops brief_read / brief_write, PUT /api/v1/tasks/:id/brief), from any host; Walnut reminds it to
  * every few messages and when its team moved since (message hint `brief`, hints/hint-registry.ts).
  *

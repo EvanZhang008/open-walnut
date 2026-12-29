@@ -133,9 +133,8 @@ async function readSessionBodyHere(
 const SPELLING_MORE_CALLS = 3;
 
 /**
- * The common spellings of the words he mistyped in `words`, so a search spelled right finds what
- * he typed wrong ("permission" for his "permisison"). He types fast; the query side fixes only its
- * own typos.
+ * The common spellings of the words mistyped in `words`, so a search spelled right finds text
+ * that was typed wrong ("permission" finds "permisison"). The query side fixes only its own typos.
  */
 export async function spellingFixesOf(index: SearchIndex, words: string): Promise<string[]> {
   return (await spellingFixesWithState(index, words)).fixes;

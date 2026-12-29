@@ -1,7 +1,7 @@
 /**
  * How long, and how many, messages that can wait are held before they go on their own: one place for
- * both holds, so they read the same (2026-12-11, the user on notes held up to 21 hours: "can we make
- * it fifteen minutes ... or ten messages": at most 15 minutes, or until 10 wait, whichever comes first).
+ * both holds, so they read the same: at most 15 minutes, or until 10 wait, whichever comes first
+ * (until 2026-12-11 notes were held up to 21 hours).
  *  - the cold hold (cold-hold.ts): rows held for a cold session's next wake;
  *  - quiet notes (quiet-notes.ts: a session's task_send wake=false note, a script's no-reply note):
  *    held for the target's next message, they go on their own by QUIET_NOTE_BATCH

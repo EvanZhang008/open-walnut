@@ -1,8 +1,7 @@
 /**
- * A session whose working folder is gone keeps working (2026-10-30, the user: "if a
- * folder is gone ... as long as Claude Code has the chat history, we can show a button:
- * this can't be found any more, but we found your conversation history ... don't
- * recreate the original folder ... let it continue working").
+ * A session whose working folder is gone keeps working, as long as Claude Code still has
+ * the conversation's history: a button says that the folder is missing and the history was
+ * found, and lets the session go on without the original folder being created again.
  *
  * Claude Code keeps a conversation at `<projects>/<encoded cwd>/<sid>.jsonl`, and a
  * resume runs in a directory, so a session whose folder was deleted (a reboot emptied

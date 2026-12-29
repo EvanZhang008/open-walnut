@@ -1162,7 +1162,7 @@ async function computeSessionChangesInner(
   // `orphan` flags that last case (no git repo AND not under the session's cwd) —
   // a stray scratch file the session wrote elsewhere on disk (e.g. /tmp). The git
   // comparison modes can't diff such a file (it's in no repo), so to keep every
-  // mode showing the SAME set ("doesn't matter which we choose"), we drop orphans.
+  // mode showing the SAME set of files, we drop orphans.
   // (gitRootByDir is hoisted above and persisted in the cache across recomputes.)
   const resolveRepoRoot = async (filePath: string, fileCwd?: string): Promise<{ root: string; orphan: boolean }> => {
     const dir = path.dirname(filePath);

@@ -1,6 +1,6 @@
 /**
- * One-time move to the simple mail flow (2026-11-14, the user: "mailbox goes straight to the
- * router ... it goes directly to the right person and gives them the original"). Older builds
+ * One-time move to the simple mail flow (decided 2026-11-14): the router reads the mailbox itself
+ * and hands each item, with its original, to the task that owns it. Older builds
  * isolated the work a router made (area marks on tasks, receiver session profiles, area
  * membership, person-confirmed restricted items and rules). Now only a router runs isolated, so:
  *

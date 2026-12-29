@@ -1,8 +1,7 @@
 /**
- * A VP and Main hear the tasks they follow the way a leader hears its workers (2026-10-31, the
- * user: "a leader and its worker have a very strong bond ... when the worker finishes, it gives the leader
- * its last message at once ... I want to know how a VP works"; a VP had only a one-line status move, so it knew something
- * finished but not what came of it).
+ * A VP and Main hear the tasks they follow the way a leader hears its workers: when a task
+ * finishes, its last message reaches them too. Until 2026-10-31 a VP had only a one-line status
+ * move, so it knew something finished but not what came of it.
  *
  * A task with no leader (a top-level task) reports to its project's VP, or to Main when no VP
  * leads its project; a VP reports to Main (statusFollowersOf, one level up). At each edge a

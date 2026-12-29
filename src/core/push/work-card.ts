@@ -19,7 +19,7 @@
  *
  * The numbers are the Org's, the same everywhere (org-tree.ts userStateOf over orgTasks):
  * Working = a turn is running; Needs you = Needs you plus To read, folded as the phone draws
- * them (2026-11-03, the user: "I dont wnat serpeate to read"); Completed = org work whose
+ * them (since 2026-11-03 To read has no separate count); Completed = org work whose
  * completed_at is inside the current stretch. A stretch begins when something starts working
  * and ends when the card ends; it survives a restart (STRETCH_FILE).
  *

@@ -9,8 +9,8 @@
  * quiet ends: the Mac about to stop on a flat battery): what needs the person waits in the inbox, the bell and its
  * thread. A hold that follows a state outside Walnut (the mirrored macOS Focus) holds pushes for at
  * most 12 hours from when that state began (open-hold.ts). When quiet ends, ONE push says what still waits (the item itself when it is one),
- * never one per item, and never for what was answered meanwhile (2026-11-17, the user: "why it
- * even send me notification even I am in focus mode"). What is held is kept on disk
+ * never one per item, and never for what was answered meanwhile (until 2026-11-17 notifications
+ * still went out in focus mode). What is held is kept on disk
  * (machine-local), so a restart in the middle of a focus block, a deploy, loses none of it.
  * The web app's notices outside the window follow the same rule
  * (web/src/contexts/notifications/system-notice.ts).

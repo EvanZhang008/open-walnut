@@ -1,11 +1,11 @@
 /**
- * His own words turn a task's Threads off, or back on (2026-11-21, the user in the Interview
- * task's chat: "你不要再回复这个 thread 了，就回复我就好了", then "我们现在在聊天"; its next
- * message was filed as a new thread all the same and the agent was told to title it, so it wrote
- * one more thread op against his word). Walnut, not the agent's memory, carries out such words: the
+ * A message that tells the agent to stop using Threads in a task turns them off, and one that asks
+ * for them again turns them back on. On 2026-11-21 such an order in a task's chat had no
+ * effect: the next message was filed as a new thread all the same and the agent was told to title it,
+ * so it wrote one more thread op against the order. Walnut, not the agent's memory, carries out such words: the
  * same switch as Turn off Threads in the task's ⋮ menu (Task.threads_on false, keeps-threads.ts), so
  * nothing is filed, hinted or held at the turn's end any more, and the agent confirms it in one line
- * with how to undo; his words to turn them back on undo it the same way.
+ * with how to undo; a message that turns them back on undoes it the same way.
  *
  * Only explicit words count, and only in a short message (a long one that discusses Threads is
  * talk about them, not an order): the order alone, or an order about Threads that sends the answer
@@ -29,7 +29,7 @@ const USES_THREADS = /放到|放进|并到|合并|挪到|移到|归到|里找|�
 const TO_CHAT = /回复?我|答我|跟我说|和我说|聊天里|直接回|直接说|在这里回|这里回我|\b(?:reply|answer|talk) to me\b|\banswer me\b|\breply here\b|\bin (?:the )?chat\b/i;
 /**
  * Stopping them: an order about Threads that also sends the answer to the chat
- * ("你不要再回复这个 thread 了，就回复我就好了", "别回 thread，就回我", "Do not reply in the thread, just answer me").
+ * (a message, in Chinese or English, saying to stop replying in the thread and answer the user only).
  */
 const OFF_TO_CHAT: readonly RegExp[] = [
   // 别 alone, not inside 特别, 区别, 分别 and the like.

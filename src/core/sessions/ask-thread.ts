@@ -1,8 +1,8 @@
 /**
  * An Ask here question's thread id and name, as its send names them and its answer must
- * repeat (2026-11-03, the user: "each question has a thread id and thread name, and they must
- * match ... the thread can be nested"). The id is the question's number on the main
- * conversation and a path below the question it was asked in when nested (6, 6.1, 6.1.2).
+ * repeat: both have to match for the answer to be filed under its question, and threads can
+ * nest. The id is the question's number on the main conversation and a path below the
+ * question it was asked in when nested (6, 6.1, 6.1.2).
  * Read by the question hint (hints/hint-registry.ts), the thread meta (thread-meta.ts) and the
  * Stop hook (ask-unanswered.ts); the web's reader is web/src/utils/ask-answer.ts. Pure.
  */
@@ -19,8 +19,8 @@ export const ASK_THREAD_RE = /^\d{1,5}(?:\.\d{1,5}){0,5}$/;
 
 /**
  * The question hint's words: one self-contained line naming the question and the tag its answer
- * goes in. It rides every message of a thread, so it stays short (2026-11-12, the user, of the
- * ~830-byte block it was: "what is this ask here... hmm"), and nothing of it moves into the
+ * goes in. It rides every message of a thread, so it stays short (until 2026-11-12 it was a
+ * ~830-byte block, whose purpose was unclear to a reader), and nothing of it moves into the
  * prompt, which every session carries on every request. The tag must open the reply
  * (web/src/utils/ask-answer.ts askAnswerOpening reads it at the start).
  */

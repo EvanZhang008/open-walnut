@@ -2805,8 +2805,8 @@ export class SessionHealthMonitor {
         // breadcrumb never lands. In that shape the record's process_status IS
         // the daemon's truth: a remote record still marked running while the
         // probe says dead = an SSH flap, and flipping the task to
-        // WAIT paints a live session red (reported verbatim as "Running 又是
-        // Await Human Action 这不对吧" — WAIT was named AWAIT_HUMAN_ACTION then).
+        // WAIT paints a live session red (seen as a running session whose task showed
+        // Await Human Action, WAIT's name at the time).
         const allRemoteUnreachable = dead.length > 0 && dead.every(
           s => s.host && (s.status_reason === 'remote_unreachable' || s.process_status === 'running'),
         )

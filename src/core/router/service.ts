@@ -146,8 +146,8 @@ export function isRouterTask(areas: RouterAreasFile, task: Pick<Task, 'id' | 'or
 }
 
 /**
- * The router hands an item straight to whoever owns it (2026-11-14, the user: "he goes straight to
- * the right person and gives them the original text and a reference"): any task, whatever its role.
+ * The router hands an item straight to whoever owns it, with the original and a reference to it
+ * (decided 2026-11-14): any task, whatever its role.
  * A finished one too (2026-11-17: a task found by search is the owner, open or finished): the
  * delivery reopens it, as any task's message does. Never a router (a loop), never gone work.
  */
@@ -247,7 +247,7 @@ const quoted = (value: string | undefined, empty: string) => (value ? JSON.strin
 
 /**
  * What the owner reads: the router's brief, why it is theirs, a reference to the original, and the
- * original itself (2026-11-14, the user: "give him the original text, and also a reference").
+ * original itself (decided 2026-11-14).
  * Everything the sender wrote (sender, subject, attachment names, body) sits in ONE outside-content
  * block (core/outside-content.ts), which no text in the mail can close, with the reminder after it;
  * Walnut's and the router's lines stay above it, and Walnut's notes on the body below it.

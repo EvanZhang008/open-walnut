@@ -1,9 +1,9 @@
 /**
- * A task parks as WAITING only for a wait outside Walnut and the user (2026-10-30, the user: "why
- * does it always start to put it into wait ... try to avoid until u are actually wait something
- * like pipeline flowing, slack, or cr approval"). A worker that had delivered its draft
- * reported "waiting, other: the meeting notes and the deadline", which is the
- * user's to give; its report moved it to WAITING with a day's clock and it left his list.
+ * A task parks as WAITING only for a wait outside Walnut and the user, such as a running
+ * pipeline, a Slack reply or a CR approval. Until 2026-10-30 tasks were parked too readily: a
+ * worker that had delivered its draft reported "waiting, other: the meeting notes and the
+ * deadline", which is the user's to give; its report moved it to WAITING with a day's clock and
+ * it left the user's list.
  *
  * Waiting on the user's input, review or decision is Needs you (NEED_ACTION), always. A wait is
  * outside when the session names one (another task, its lead, the machine, or an outside thing: a

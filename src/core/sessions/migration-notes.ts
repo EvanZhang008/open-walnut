@@ -1,7 +1,7 @@
 /**
  * Migration notes: what a change of the Threads rules means for a session that was already running,
- * in plain words (2026-12-16, the user: "a clear migration instruction, auto injected if the task is
- * still just old"). The instruction notice (instruction-notice.ts) tells such a session the rules that
+ * in plain words. Since 2026-12-16 it is injected automatically when the session still runs on the
+ * old rules. The instruction notice (instruction-notice.ts) tells such a session the rules that
  * changed, as their new wording or their changed clauses; it never says what changed for the threads
  * the session already has, nor what to do about them. A note here says it once.
  *

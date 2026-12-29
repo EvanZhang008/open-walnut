@@ -1,8 +1,7 @@
 /**
- * Each host's slots for automatic starts (2026-11-05, the user: "remove this we don't want
- * this limitation, it is more like not per vp, like per host can handle x amount, but let only
- * limit the auto start, not the one start by human manually ... make limit per host, and auto
- * able to assign based on each host"). It replaces the per-lead cap of 8 running subtasks,
+ * Each host's slots for automatic starts. How much can run at once depends on the host, so the
+ * limit is per host and automatic starts are assigned by each host's room. Only automatic starts
+ * are limited, never one a person makes by hand. Since 2026-11-05 it replaces the per-lead cap of 8 running subtasks,
  * which held starts in the queue for 80 minutes while four hosts sat idle. A start no host has
  * room for throws here; task-start.ts records an explicit capacity wait for an unpinned
  * agent start, while a named host or folder keeps the hosts_full refusal (2026-11-11).

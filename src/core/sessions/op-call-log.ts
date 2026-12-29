@@ -3,10 +3,9 @@
  * to someone (core/op-cards.ts): what each one said, to whom, and whether it went
  * through. The session's chat card reads it (web SessionOutboundCard), so a send
  * whose payload never rode the command (`@/tmp/a.json`, stdin, a subshell) still
- * shows its words after the temp file is gone. 2026-11-09, the user, of a lead's
- * chat where every send read "Payload from file — the text is not in this
- * transcript": "can it show the summary ... even if it use cli, why can't it show
- * up here?".
+ * shows its words after the temp file is gone. Until 2026-11-09 every such send in a
+ * lead's chat said only that its payload came from a file and that the text was not in
+ * the transcript. A send made through the CLI must show its content on the card too.
  *
  * The `walnut` CLI posts one entry after the call (POST /api/v1/sessions/op-calls,
  * caller sid header). The server ties it to the Bash row that ran it by asking the

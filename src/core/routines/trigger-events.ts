@@ -474,7 +474,7 @@ async function deliverFires(host: string, batch: TriggerFiredEvent[]): Promise<v
     // Seqs already recorded before this batch are acked anyway, or they would
     // keep riding every replay, and so are fires the server now keeps itself (owedSeqs: its
     // sweep tries them, so the daemon's capped list never drops them). A fire is never given up
-    // (2026-11-23, the user: no message is ever lost, an error is retried): a replay inside its
+    // (no message may be lost, so a failed delivery is retried): a replay inside its
     // wait only says so, quietly.
     if (applied.waiting) log.cron.debug('trigger fire waits for its next try', { host, jobId: head.id, seqs, nextTryAtMs: applied.nextTryAtMs });
     else log.cron.warn('trigger delivery failed transiently; it is tried again', { host, jobId: head.id, seqs, attempts: applied.attempts, error: applied.error });
@@ -495,8 +495,8 @@ async function deliverFires(host: string, batch: TriggerFiredEvent[]): Promise<v
 /**
  * The fires the server keeps itself (job.state.owedFires: their delivery failed past the fast
  * tries, so they were acked and the daemon forgot them) are tried here, all of a trigger's in one
- * delivery, when the trigger's retry clock says so, until one lands (2026-11-23, the user: no
- * message is ever lost, and an error is retried). In the trigger's lane, so it never overlaps a
+ * delivery, when the trigger's retry clock says so, until one lands: a failed delivery is
+ * retried so that no message is lost. In the trigger's lane, so it never overlaps a
  * daemon fire's delivery. Called each minute by sessions/delivery-retry.ts.
  */
 export async function sweepOwedFires(nowMs = Date.now()): Promise<string[]> {

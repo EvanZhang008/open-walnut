@@ -37,8 +37,8 @@
  * The cold hold's lap (deliverDueQuietNotes, cold-hold.ts) looks at what waits: its task complete,
  * it is recorded not delivered and its senders told; what cannot go when due (a turn it cannot join, a switch,
  * a snooze) tells a note's sender once that it is not delivered yet, and why (QUIET_WAITS;
- * 2026-11-24, the user: never a message lost, and its sender always told: two notes waited 6 h and
- * 16 h for stopped sessions, their senders never told). It stays held all the same, and the lap logs
+ * no message may ever be lost, and its sender must always be told: on 2026-11-24 two notes had
+ * waited 6 h and 16 h for stopped sessions, their senders never told). It stays held all the same, and the lap logs
  * a warning with its age at each LONG_WAIT_LOG_HOURS (2026-12-01: 667 minutes, no log line).
  */
 import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';

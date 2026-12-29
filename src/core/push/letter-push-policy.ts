@@ -1,10 +1,10 @@
 /**
  * "Should this letter buzz that phone?" — the whole decision, as pure functions.
  *
- * Two modes the user chose between, per device:
+ * Two modes, chosen per device:
  *
- *  - `always` (DEFAULT): every letter pushes. The user's words: "default can be
- *    send them all now". An inbox letter is a document an agent wrote FOR them;
+ *  - `always` (DEFAULT): every letter pushes. An inbox letter is a document an
+ *    agent wrote FOR the user;
  *    missing one because a laptop tab happened to be open is the bug being fixed.
  *  - `when-inactive`: Slack's rule. If the app is on screen it already showed
  *    the letter, so the phone stays quiet; otherwise it buzzes.

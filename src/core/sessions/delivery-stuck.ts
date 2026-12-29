@@ -8,7 +8,7 @@
  * stopped task waited 230 hours. Its sender was told once on day one; after that nobody looked, and
  * the only trace was a log warning a day. A no-reply note to a stopped session rides its next run by
  * design (held-notices-sweep.ts QUIET_WAITS.stopped), but a wait with no end and no owner is the
- * silent loss the user ruled out ("我们任何时候不应该造成这个 message loss"). Every waiting state
+ * silent loss that delivery must never allow. Every waiting state
  * of the delivery ledger (web/routes/delivery.ts DELIVERY_WAITING_STATES) has a counter here
  * (STUCK_SOURCES; tests/core/sessions/delivery-stuck.test.ts fails on a new one without).
  */

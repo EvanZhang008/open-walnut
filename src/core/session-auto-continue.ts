@@ -82,8 +82,7 @@ export function resolveAutoContinueConfig(): AutoContinueConfig {
   return {
     enabled: process.env.WALNUT_AUTO_CONTINUE_ENABLED !== '0',
     delayMs: clampInt(process.env.WALNUT_AUTO_CONTINUE_DELAY_MS, 180_000, 0, 3_600_000),
-    // One retry, then the node above the task retries it (2026-11-09, the CEO for the user:
-    // "retry once, then lead"; user-status.ts failureOf).
+    // One retry, then the node above the task retries it (user-status.ts failureOf).
     maxPerHour: clampInt(process.env.WALNUT_AUTO_CONTINUE_MAX_PER_HOUR, 1, 0, 100),
     windowMs: clampInt(process.env.WALNUT_AUTO_CONTINUE_WINDOW_MS, 3_600_000, 60_000, 86_400_000),
   }

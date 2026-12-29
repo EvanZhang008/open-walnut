@@ -1,9 +1,8 @@
 /**
- * The one gate between a router and the person's inbox (2026-11-21, the user, on a row of
+ * The one gate between a router and the person's inbox. Seen on 2026-11-21: a row of
  * "给你: ..." letters for a bill, a form, a beta invitation, a password reset and two
- * login codes: "I have the email, you forward it to me again, what is the point ... normally don't
- * forward any of it", then "even the verification code gets forwarded to me again, what is the
- * point"). The mail is already in his mailbox, so a router letter that repeats it is noise.
+ * login codes. The mail is already in the person's mailbox, so a router letter that repeats it
+ * is noise.
  *
  * So a router's for_user decision sends a letter only when it passes this gate:
  *  - never for the kinds the person named: one-time and sign-in codes, password and account

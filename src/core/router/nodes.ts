@@ -204,8 +204,8 @@ export async function updateRouterNode(taskId: string, patch: RouterNodePatch, o
       throw new OrgError('router_task_changed', 409, 'The router pause changed elsewhere. Read it before changing it.');
     }
     if (patch.folders !== undefined) {
-      // Its own filter (2026-11-14, the user: "each router can define its own filters"): only the
-      // area's folder list changes; the wake reads it at the next arrival.
+      // The router's own filter, set per router: only the area's folder list changes; the wake reads
+      // it at the next arrival.
       await updateRouterAreas(WALNUT_HOME, (current) => {
         const area = current.areas.find((one) => one.id === assignment.areaId);
         if (!area) throw new OrgError('router_unassigned', 409, 'This router has no area assignment. Finish its setup first.');
@@ -224,8 +224,8 @@ export async function updateRouterNode(taskId: string, patch: RouterNodePatch, o
       });
     }
     if (patch.filters !== undefined) {
-      // A chat account's own filter (2026-11-16, the Slack source: "per-router filter rules"):
-      // the intake reads it at the next arrival (plugin-intake.ts).
+      // A chat account's own filter, set per router: the intake reads it at the next arrival
+      // (plugin-intake.ts).
       await updateRouterAreas(WALNUT_HOME, (current) => {
         const area = current.areas.find((one) => one.id === assignment.areaId);
         if (!area) throw new OrgError('router_unassigned', 409, 'This router has no area assignment. Finish its setup first.');

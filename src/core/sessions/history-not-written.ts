@@ -45,8 +45,7 @@ const OWN_PATH_CHECK_MS = 3_000;
  * cwd (a few stats on the host). Without it the reader, finding no file at that
  * path, searched every transcripts folder on the host for it, and a router waiting
  * for its first mail answered after 30 to 60 s or failed with "Local daemon read
- * timeout" while the Mac was busy (2026-11-11, the user: "why this router take so
- * long to load, not even successful at end"). Anything that cannot be told (a long
+ * timeout" while the Mac was busy (2026-11-11). Anything that cannot be told (a long
  * cwd's hashed folder, a stat that fails or is slow, a fork, an ACP journal) keeps
  * the usual read.
  */

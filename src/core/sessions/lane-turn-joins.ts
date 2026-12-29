@@ -2,8 +2,8 @@
  * Messages sent into a running lane turn (runLaneTurn's `onJoinable`).
  *
  * A person who writes again while the Personal AI answers them expects the words to
- * go in at once, as a session's do (2026-11-09, the owner, of the phone's Chat tab:
- * "不要queue了 就像网页版也一样直接发出去"). Sending into a busy lane from outside the
+ * go in at once, as a session's do, and not wait in a queue. This holds for the phone's
+ * Chat tab as it does for the web page. Sending into a busy lane from outside the
  * turn is what glued two turns' answers together (2026-09-26, lane-turn-gate.ts), so
  * the turn itself takes the message: it decides synchronously whether it still can,
  * sends it to its own lane, and does not end until every message it took has an

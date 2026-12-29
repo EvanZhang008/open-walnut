@@ -27,10 +27,9 @@ async function withTargets(routes: RouterRoute[]): Promise<Array<RouterRoute & {
 }
 
 /**
- * The router's picture of one item (2026-11-14, the user: the router "goes straight to the right
- * person"): the item, its receipt, and where its thread and sender went before. No list of owners:
- * a router finds the owner by searching every task alike (decision-rules.ts; 2026-11-17, the user:
- * "every router can route to any task, just need to search it up").
+ * The router's picture of one item, enough to route it directly to its owner: the item, its
+ * receipt, and where its thread and sender went before. No list of owners: any router may route to
+ * any task, and finds the owner by searching every task alike (decision-rules.ts).
  */
 export async function routerContext(item: RouterItem, areas: RouterAreasFile, preview = false): Promise<Record<string, unknown>> {
   const area = sourceArea(areas, item.source);

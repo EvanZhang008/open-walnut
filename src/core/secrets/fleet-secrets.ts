@@ -1,8 +1,7 @@
 /**
  * Fleet secrets: the Mac keeps each secret the user gives it and copies it to
  * the hosts the user picks, so a task there keeps working while the Mac is away
- * (the user, 2026-10-31: "the Mac as a secret manager that replicates it ...
- * because the Mac may go down"). Files keep a strict discipline (0700 dir, 0600
+ * or down. Files keep a strict discipline (0700 dir, 0600
  * files, temp file then rename), and settings and APIs carry only "set", never
  * the value.
  *

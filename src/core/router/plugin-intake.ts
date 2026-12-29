@@ -2,7 +2,7 @@
  * A plugin's door into the router: the new arrivals of one of its accounts (a chat source's new DMs
  * and mentions) enter the person's router the way a mailbox's new mail does (account-intake.ts),
  * through the same binding, the same dedupe and the same wake. One router code path for every
- * channel (2026-11-16, the Slack source: "One router code path for both sources, no Slack-only copy").
+ * channel, with no separate copy for Slack.
  *
  * The plugin gives each arrival's labels ("dm", "mention", "channel:<name>"); the router takes only
  * those its account's `include` list names (areas.ts `sourceTakes`), every one when it has none.

@@ -1,8 +1,7 @@
 /**
- * Messages that wait for a cold session's next wake (2026-11-16, the user on the wake cost report:
- * "如果这个东西已经是啊 cold 了。那我觉得我们是不是应该 buffer 一下？不不能就有一个东西有有一个
- * message，我们就直接直接让他去啊 act"; the Walnut VP's order: cache-aware delivery, one shared
- * classifier, a visible hold, nothing ever dropped).
+ * Messages that wait for a cold session's next wake (since 2026-11-16). A message that can wait must
+ * not wake a cold session by itself, because of what the wake costs: delivery is cache-aware, with one
+ * shared classifier and a visible hold, and nothing is ever dropped.
  *
  * A wake of a session idle past its prompt cache's lifetime writes its whole context to the cache
  * again: about $3.50 for a 400K session, ten times a warm turn. In the week of 11-08 to 11-15 such

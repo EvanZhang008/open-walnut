@@ -1,8 +1,8 @@
 /**
  * Whether a text about to leave Walnut (a chat post, a mail) looks personal or sensitive, so the
- * step waits for the person even while their Approvals switch is off (2026-11-02, the user, "the
- * most important security rule": promotion, performance, peer feedback, a debrief, pay, health,
- * immigration, money, family, a job search never go to a work channel on their own).
+ * step waits for the person even while their Approvals switch is off (since 2026-11-02): promotion,
+ * performance, peer feedback, a debrief, pay, health, immigration, money, family, a job search
+ * never go to a work channel on their own.
  *
  * Two layers, cheapest first:
  *   1. Phrases that say it outright ("promotion doc", "performance review", "sick leave") hold at
