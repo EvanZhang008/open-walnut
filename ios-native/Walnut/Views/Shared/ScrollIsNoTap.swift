@@ -1,40 +1,12 @@
 import SwiftUI
 import UIKit
-
-// Which of these stops the press is being measured (on a simulator only, at d68984b6bb); none is on in
-// a build anyone installs. The one that works stays, for every panel, and the rest of this block goes.
-extension View {
-    @ViewBuilder func pressGuardOfThePanel() -> some View {
-        #if DEBUG
-        if [1, 7].contains(ScrollPressTrial.chosen) { scrollIsNoTap() } else { self }
-        #else
-        self
-        #endif
-    }
-
-    @ViewBuilder func pressGuardOfTheScroll() -> some View {
-        #if DEBUG
-        // Beside the rows too, where a touch reaches for the nearest one.
-        if ScrollPressTrial.chosen == 6 {
-            background { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) }
-        } else { self }
-        #else
-        self
-        #endif
-    }
-}
-
-#if DEBUG
-enum ScrollPressTrial {
-    static let chosen = UserDefaults.standard.integer(forKey: "walnut.debug.pressGuard")
-}
-#endif
+import WebKit
 
 extension View {
-    /// A finger that scrolls a panel, or drags the panel itself, presses nothing in it. Since iOS 18 a
-    /// SwiftUI button inside a scroll view in a sheet is not told that its touch became a scroll, and does
-    /// its job when the finger lifts (Apple Developer Forums 763436 and 770551; seen on iOS 27.2: a slow
-    /// drag over the task page opened the Due Date panel).
+    /// A finger that scrolls a panel, or drags the panel itself, presses nothing in it. A SwiftUI button in a
+    /// scroll view in a sheet also takes a touch in the page's margin beside it, is not told that the touch
+    /// became a scroll, and does its job when the finger lifts (measured on iOS 26.5 and 27.2 at the left
+    /// edge: every slow drag beside Due Date opened it; alike: Apple Developer Forums 763436 and 770551).
     func scrollIsNoTap() -> some View { background(ScrollIsNoTap().accessibilityHidden(true)) }
 }
 
@@ -73,53 +45,48 @@ private struct ScrollIsNoTap: UIViewRepresentable {
     }
 }
 
-/// Recognizes once the finger moved and something under it follows: that ends every press the same touch
-/// began, and leaves the scroll and the panel's own drag alone.
-private final class ScrollWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
+/// Ends every press of a touch once the finger moved and a scroll, or the panel, follows it. It only looks on:
+/// it recognizes nothing and keeps no touch from anything, so a control and a pinch go on as they were.
+private final class ScrollWatcher: UIGestureRecognizer {
     /// How far a finger that presses may wander: iOS's own allowance for a scroll view.
     private static let slack: CGFloat = 10
     private var start: CGPoint?
 
     init() {
         super.init(target: nil, action: nil)
-        delegate = self
+        cancelsTouchesInView = false
         delaysTouchesEnded = false
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard start == nil, let touch = touches.first, event.allTouches?.count == 1 else { return }
+        guard start == nil, touches.count == 1, let touch = touches.first else { return state = .failed }
         start = touch.location(in: nil)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard state == .possible, let start, let touch = touches.first else { return }
         let at = touch.location(in: nil)
-        guard hypot(at.x - start.x, at.y - start.y) > Self.slack, somethingFollows(touch) else { return }
-        state = .began
-        #if DEBUG
-        guard ScrollPressTrial.chosen == 7 else { return }
-        // A press that began before this can be prevented no more: ended by hand.
-        for other in touch.gestureRecognizers ?? [] where other !== self && !(other is UIPanGestureRecognizer)
-            && (other.state == .began || other.state == .changed || other.state == .possible) && other.isEnabled {
-            other.isEnabled = false
-            other.isEnabled = true
+        guard hypot(at.x - start.x, at.y - start.y) > Self.slack else { return }
+        let others = (touch.gestureRecognizers ?? []).filter { $0 !== self && !handlesItsOwnTouches($0.view) }
+        guard others.contains(where: { $0 is UIPanGestureRecognizer && ($0.state == .began || $0.state == .changed) }) else { return }
+        // The pan may be the sheet's own, above the panel; the presses are the panel's.
+        for press in others where press.isEnabled && !(press is UIPanGestureRecognizer) && !(press is UIPinchGestureRecognizer)
+            && view.map({ press.view?.isDescendant(of: $0) == true }) == true {
+            press.isEnabled = false
+            press.isEnabled = true
         }
-        #endif
+        state = .failed
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .ended }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = state == .possible ? .failed : .cancelled }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
     override func reset() { start = nil }
 
-    /// A scroll view, or the sheet, that moves with this touch.
-    private func somethingFollows(_ touch: UITouch) -> Bool {
-        touch.gestureRecognizers?.contains { $0 is UIPanGestureRecognizer && ($0.state == .began || $0.state == .changed) } ?? false
+    /// A switch or a slider, a web page and a text tell their own presses from drags.
+    private func handlesItsOwnTouches(_ it: UIView?) -> Bool {
+        sequence(first: it, next: { $0?.superview }).contains { $0 is UIControl || $0 is WKWebView || $0 is any UITextInput }
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        other is UIPanGestureRecognizer
-    }
-
-    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 }

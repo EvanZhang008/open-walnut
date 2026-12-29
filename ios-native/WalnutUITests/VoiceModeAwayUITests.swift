@@ -119,7 +119,7 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
         element(app, "task.detail.scroll").swipeUp()
         waitStill(top, timeout: 5)
         XCTAssertTrue(!top.exists || top.frame.minY < from - 40, "a quick swipe on the rows does not scroll the task page")
-        // The slow drags go beside the rows, which are menus.
+        // Slow drags in the margin, where a touch reaches for the row beside it: they open nothing (2026-12-28).
         XCTAssertTrue(scrollList(app, last, band: band, x: 8) { distanceIntoBand($0, band()) }, "the panel's last row does not come up over the strip")
         attach(app, "\(look)-task-last-row")
         XCTAssertTrue(scrollList(app, project, up: true, band: band, x: 8) { distanceIntoBand($0, band()) }, "no way back up to the project")

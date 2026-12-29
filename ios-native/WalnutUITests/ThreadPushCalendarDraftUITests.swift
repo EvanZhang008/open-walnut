@@ -67,6 +67,18 @@ final class ThreadPushCalendarDraftUITests: ThreadPushUITestCase {
         shot("C-after-allday-tap")
         XCTAssertTrue(poll(5) { (allDay.value as? String) != before }, "the all-day switch did not change")
         let changed = allDay.value as? String
+        // Slid with a finger it goes back and forth too: a panel ends the presses of a finger that scrolls, and
+        // a switch's slide is none (ScrollIsNoTap.swift).
+        let knob = track.exists ? track : allDay
+        func slide(from: Double, to: Double, _ way: String) {
+            let was = allDay.value as? String
+            let end = knob.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
+            knob.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            XCTAssertTrue(poll(5) { (allDay.value as? String) != was }, "a slide did not turn the switch \(way)")
+        }
+        slide(from: 0.9, to: -0.6, "off")
+        slide(from: 0.1, to: 1.6, "on")
         shot("C-draft")
 
         push(ids[4])

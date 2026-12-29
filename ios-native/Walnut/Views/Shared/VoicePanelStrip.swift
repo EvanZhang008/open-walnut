@@ -104,25 +104,25 @@ private final class PanelFoot {
 }
 
 extension View {
-    /// A sheet that says at its foot that voice mode is on under it. Every sheet of the app is one
-    /// (guard: tests/ios/voice-panel-strip-guard.test.ts).
+    /// A sheet that says at its foot that voice mode is on under it, and in which a finger that scrolls
+    /// presses nothing. Every sheet of the app is one (guard: tests/ios/voice-panel-strip-guard.test.ts).
     func panel<Content: View>(
         isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip().pressGuardOfThePanel() }
+        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip().scrollIsNoTap() }
     }
 
     func panel<Item: Identifiable, Content: View>(
         item: Binding<Item?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View {
-        sheet(item: item, onDismiss: onDismiss) { content($0).voicePanelStrip().pressGuardOfThePanel() }
+        sheet(item: item, onDismiss: onDismiss) { content($0).voicePanelStrip().scrollIsNoTap() }
     }
 
     /// The same for a page over the whole screen.
     func coverPanel<Content: View>(
         isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip().pressGuardOfThePanel() }
+        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) { content().voicePanelStrip().scrollIsNoTap() }
     }
 
     /// The strip at the foot of this view while it covers the voice bar. `isOpen`: a drawer stays

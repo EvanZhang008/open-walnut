@@ -38,6 +38,10 @@ describe('a panel over the voice bar says voice mode is on', () => {
     expect(raised(readFileSync(join(app, STRIP), 'utf8'))).toBe(3)
   })
 
+  it('and in every one a finger that scrolls presses nothing (ScrollIsNoTap.swift)', () => {
+    expect(readFileSync(join(app, STRIP), 'utf8').match(/\.voicePanelStrip\(\)\.scrollIsNoTap\(\)/g)).toHaveLength(3)
+  })
+
   it('nor presents one through UIKit', () => {
     const bare = swiftFiles(app)
       .filter((f) => {

@@ -116,7 +116,6 @@ struct TaskDetailSheet: View {
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .pressGuardOfTheScroll()
             }
             // Scope this to the root content, not its pushed session's composer.
             .environment(\.composerCovered, coveredByHost || !navPath.isEmpty)
