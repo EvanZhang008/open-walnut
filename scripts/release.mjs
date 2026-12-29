@@ -37,7 +37,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { RELEASE_FILES, commitVerdict } from './ci-gate.mjs'
-import { onlyOnBranch, releaseBranchVersion } from './lib/release-branch.mjs'
+import { carriesRelease, onlyOnBranch, releaseBranchVersion } from './lib/release-branch.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -83,6 +83,7 @@ export function rollChangelog(text, version, date, notes = null) {
   const nextSection = text.slice(afterHeading).search(/^## \[/m)
   const bodyEnd = nextSection < 0 ? text.length : afterHeading + nextSection
   const written = text.slice(afterHeading, bodyEnd)
+  if (written.trim() && notes?.trim()) throw new Error('CHANGELOG.md "## [Unreleased]" has text, so it is the notes: leave --notes out')
   const body = !written.trim() && notes?.trim() ? `\n${notes.trim()}\n\n` : written
   if (!body.replace(/\s/g, '')) throw new Error('CHANGELOG.md "## [Unreleased]" is empty: write what changed before releasing')
   if (new RegExp(`^## \\[${version.replace(/\./g, '\\.')}\\]`, 'm').test(text)) throw new Error(`CHANGELOG.md already has a ${version} section`)
@@ -129,6 +130,20 @@ function commitFiles(files, message, expectedHead, branch) {
   }
 }
 
+/** The newest released version at origin and the commit it was built from. */
+function lastStable() {
+  const parts = (tag) => tag.slice(1).split('.').map(Number)
+  const tag = git(['ls-remote', '--tags', '--refs', 'origin', 'refs/tags/v*']).split('\n')
+    .map((l) => l.split('refs/tags/')[1]).filter((t) => /^v\d+\.\d+\.\d+$/.test(t ?? ''))
+    .sort((a, b) => { const [x, y] = [parts(a), parts(b)]; return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] })[0]
+  if (!tag) return null
+  git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`])
+  // `release: x.y.z` is a commit made for the tag alone (the version, or main's workflows under
+  // it: release.yml, job promote), on top of the code that was built.
+  const own = git(['log', '-1', '--format=%s', `${tag}^{commit}`]) === `release: ${tag.slice(1)}`
+  return { tag, source: git(['rev-parse', own ? `${tag}^{commit}^` : `${tag}^{commit}`]) }
+}
+
 function checkCi(sha) {
   let result
   try {
@@ -172,6 +187,8 @@ function main() {
   if (own) {
     const extra = onlyOnBranch(git, head, 'refs/remotes/origin/main')
     if (extra.length) fail(`${branch} holds what main does not, so it is not released:\n${extra.map((sha) => `  ${git(['log', '-1', '--format=%h %s', sha])}`).join('\n')}\nA fix lands on main first and is picked unchanged.`)
+    const last = lastStable()
+    if (last && !carriesRelease(git, last.source, head)) fail(`${branch} lacks code ${last.tag} ships, so an update to it would take that away; cut the branch from a newer commit of main`)
   }
   checkCi(head)
 

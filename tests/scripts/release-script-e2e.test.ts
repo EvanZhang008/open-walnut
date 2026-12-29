@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { withLocalImports } from '../helpers/script-imports.js'
-import { carriesRelease } from '../../scripts/stable-promote.mjs'
+import { carriesRelease } from '../../scripts/lib/release-branch.mjs'
 
 const REPO = path.resolve(__dirname, '../..')
 
@@ -265,10 +265,55 @@ describe('a stable from a release branch', { timeout: 120_000 }, () => {
     git('push', '-q', '-f', 'origin', 'release/0.5.2')
     expect((await release('red', '0.5.2')).out).toContain('CI did not pass')
     expect((await release('green', '0.5.3')).out).toContain('is for 0.5.2, not 0.5.3')
+
+    // A release file is one only while the version is all that changes in it.
+    const pkg = JSON.parse(fs.readFileSync(path.join(work, 'package.json'), 'utf8'))
+    commit('package.json', `${JSON.stringify({ ...pkg, scripts: { release: 'something else' } }, null, 2)}\n`, 'chore: a build of its own')
+    git('push', '-q', 'origin', 'release/0.5.2')
+    expect((await release('green', '0.5.2')).out).toContain('chore: a build of its own')
     expect(git('tag', '--list')).toBe('')
   })
 
+  it('refuses a branch without the code the last stable ships', async () => {
+    // 0.5.2 shipped from main's newest commit, its tag on a commit of its own (release.yml, job promote).
+    git('checkout', '-q', '--detach', fix)
+    git('commit', '-q', '--allow-empty', '-m', 'release: 0.5.2')
+    git('tag', '-a', 'v0.5.2', '-m', 'Open Walnut 0.5.2')
+    git('push', '-q', 'origin', 'v0.5.2')
+    git('tag', '-d', 'v0.5.2')
+    git('checkout', '-q', '-b', 'release/0.5.3', 'release/0.5.2')
+    git('push', '-q', 'origin', 'release/0.5.3')
+    expect((await release('green', '0.5.3')).out).toContain('lacks code v0.5.2 ships')
+
+    git('checkout', '-q', '-B', 'release/0.5.3', fix)
+    git('push', '-q', '-f', 'origin', 'release/0.5.3')
+    const r = await release('green', '0.5.3')
+    expect(r.code, r.out).toBe(0)
+  })
+
+  it("the workflow's own gate, on a checkout of two commits, lets main's code through and nothing else", async () => {
+    expect((await release('green', '0.5.2')).code).toBe(0)
+    const gate = (tag: string) => new Promise<{ code: number; out: string }>((resolve) => {
+      const dir = path.join(tmp, `gate-${tag}`)
+      execFileSync('git', ['clone', '-q', '--depth', '2', '--branch', tag, `file://${origin}`, dir], { env: cleanEnv(), stdio: 'ignore' })
+      execFile(process.execPath, ['scripts/ci-gate.mjs', 'release', 'HEAD'], {
+        cwd: dir, encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_GH_CI: 'green' }),
+      }, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, out: `${stdout}${stderr}` }))
+    })
+    const good = await gate('v0.5.2')
+    expect(good.code, good.out).toBe(0)
+
+    commit('only.txt', 'never on main\n', 'fix: only here')
+    git('tag', 'v0.5.9')
+    git('push', '-q', 'origin', 'v0.5.9')
+    const bad = await gate('v0.5.9')
+    expect(bad.code).toBe(1)
+    expect(bad.out).toContain('main does not hold 1 commit(s)')
+  })
+
   it('takes its notes from --notes when nobody wrote an Unreleased section', async () => {
+    fs.writeFileSync(path.join(tmp, 'both.md'), 'other notes\n')
+    expect((await release('green', '0.5.2', '--notes', path.join(tmp, 'both.md'))).out).toContain('leave --notes out')
     git('checkout', '-q', 'main')
     commit('CHANGELOG.md', CHANGELOG.replace('### Added\n\n- A thing.\n\n', ''), 'docs: nothing written')
     git('push', '-q', 'origin', 'main')

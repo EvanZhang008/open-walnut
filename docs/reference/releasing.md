@@ -423,15 +423,21 @@ as it is, and nothing about "all green before it ships" changes:
 1. **Cut** `release/<x.y.z>` at a commit of main whose CI run had few failures and that the
    maintainer's own install has run for half a day (the soak a nightly gets):
    `gh api repos/{owner}/{repo}/git/refs -f ref=refs/heads/release/<x.y.z> -f sha=<commit>`.
-2. **Fix on main, then pick.** `git cherry-pick -x <main's commit>`, unchanged. A pick that
-   conflicts needs what it builds on picked first, or a newer cut. Not green after two days: cut
-   again from a newer commit, under the same rule.
+   It must hold the last stable's code, or an update would take that away.
+2. **Fix on main, then pick.** `git cherry-pick -x <main's commit>`, unchanged, and not one main
+   reverted since. Then ask `bun run release -- <x.y.z> --dry-run`: it checks the branch before
+   it asks about CI, so a pick that no longer matches main's shows before a run of three hours. A
+   pick that conflicts, or applies beside lines that differ here (about one clean pick in five,
+   200 to 1000 commits back), needs what it builds on picked first, or a newer cut. Not green
+   after two days: cut again from a newer commit, under the same rule.
 3. **Test** with the whole of CI: `gh workflow run ci.yml --ref release/<x.y.z>`. A job GitHub
    gave no machine is run again; one that ran and failed is fixed.
 4. **Release** from a clean checkout of the branch: `bun run release -- <x.y.z> [--notes <file>]`
-   (below). It refuses a branch that holds anything main does not
-   (`scripts/lib/release-branch.mjs`), and the workflow asks CI again.
-5. **Roll main** once npm serves it, as a normal change to main:
+   (below; `--notes` only when nobody wrote an Unreleased section). It refuses a branch that
+   holds anything main does not (`scripts/lib/release-branch.mjs`) or lacks what the last stable
+   ships, and the workflow asks CI and main again (`scripts/ci-gate.mjs release`).
+5. **Roll main** once npm serves it, as a normal change to main, with the notes that shipped
+   (`bun scripts/release-notes.mjs <x.y.z>` at the tag):
    `bun scripts/stable-promote.mjs roll --version <x.y.z> --notes <file>`.
 
 The next automatic stable from main goes on after it once a nightly holds everything it shipped.
