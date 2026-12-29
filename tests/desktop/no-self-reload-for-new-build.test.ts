@@ -71,6 +71,9 @@ describe('a newer build never loads a page again under its reader', () => {
     // Nothing of it is a file asked for at the move: beside a restart that fetch fails, and the recovery takes over.
     for (const f of ['stale-assets', 'self-move', 'self-move-page']) expect(code(`web/src/utils/${f}.ts`), f).not.toMatch(/import\(\s*['"][^'"]*self-move/)
     expect(stale).toMatch(/import \{ selfMovePage \} from '\.\/self-move-page'/)
+    // In the entry of every window, so it brings none of the Threads list's own code there.
+    expect(code('web/src/components/org/thread-list-read.ts')).not.toMatch(/^\s*(import|export .* from)\b/m)
+    for (const f of ['utils/self-move-page', 'components/org/thread-row-read']) expect(code(`web/src/${f}.ts`), f).not.toMatch(/^import (?!type\b)[^;]*(cards-soon|thread-focus|thread-cards-tree|thread-list-bar)/m)
     // What it moved is checked on the page it loaded.
     expect(count(stale, /checkSelfMove\(/g)).toBe(1)
   })

@@ -10,9 +10,11 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { jumpTo, scrollerOf, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
-import { STAND_IN } from './cards-soon';
 import { decisionPastEnd, forHimIn, forHimPastEnd } from './land-on-decision';
-import { barEnd, barPinnedPx } from './thread-list-bar-model';
+import { barPinnedPx } from './thread-list-bar-model';
+import { LIST_BAR, STAND_IN, barEndOf, listBarOf } from './thread-list-read';
+
+export { LIST_BAR, barEndOf, listBarOf };
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -124,20 +126,10 @@ const HEAD_GAP = 8;
  * (thread-origin, thread-badge) read the quoted test id as a file that draws one.
  */
 export const CARD_HEAD = '[data-testid=org-thread-head]';
-/** On a row the list keeps at the top of its scroller over its cards (the list's bar row, ThreadListBar.tsx: the sweep's count, the list's keys). */
-export const LIST_BAR = 'data-thread-list-bar';
 /** On the one conversation of a thread that a jump to the thread goes to, where each is an item of its own (ThreadTimeList.tsx). */
 export const THREAD_ITEM = 'data-thread-item';
-/**
- * That row of the list `root`, or null: what is under it is covered, so a card's top and the view's
- * top are below it. The ONE lookup of it, and only among the root's own children: a list drawn inside
- * a card of this one keeps its bar to itself.
- */
-export const listBarOf = (root: Element): HTMLElement | null => Array.from(root.children).find((el): el is HTMLElement => el.hasAttribute(LIST_BAR)) ?? null;
 /** What of the view that row covers once the list is scrolled: the lines of it that stay (thread-list-bar-model.ts barStays). */
 const barRoomOf = (root: Element): number => { const bar = listBarOf(root); return (bar && barPinnedPx(bar)) || 0; };
-/** Where what that row covers of the list `root` now ends (the window's px); none kept there: undefined. The ONE place to ask it: what is over it is not in sight. */
-export const barEndOf = (root: Element): number | undefined => { const bar = listBarOf(root); return bar ? barEnd(bar) : undefined; };
 /** The room a row brought to the top of the list `root` keeps above itself: the gap, below the bar row the list keeps there (whatever that row holds). */
 export const headRoomOf = (root: Element): number => HEAD_GAP + barRoomOf(root);
 

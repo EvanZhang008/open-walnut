@@ -35,13 +35,13 @@
  * above the view grow, the list's scroll keeper holds the row he reads, a stand-in as well as a
  * card (useThreadsHold.ts THREAD_CARD_ROWS).
  */
+import { STAND_IN } from './thread-list-read';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 /** Cards drawn in the click's frame: more than a window shows. */
 export const FIRST = 6;
 /** Cards drawn in each frame after it. */
 export const PER_FRAME = 3;
-/** A card's stand-in, in either list (ThreadSoon, RequestSoon): its class. */
-export const STAND_IN = '.is-soon';
+export { STAND_IN };
 
 /** Runs `cb` at a frame: the first step after the next paint, each later step at the next frame. */
 type Frame = (cb: () => void, first: boolean) => () => void;

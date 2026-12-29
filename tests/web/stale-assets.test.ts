@@ -8,6 +8,8 @@
  * rendering with no syntax colors) with nothing in any log.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
+import { parseHTML } from 'linkedom';
+import { holdsAt } from '../../web/src/utils/self-move-page';
 import {
   recordStaleReload, initStaleAssetRecovery, type StaleAssetDeps,
 } from '../../web/src/utils/stale-assets';
@@ -91,7 +93,7 @@ describe('stale-assets: reload rate limit', () => {
       const target = new FakeTarget();
       let reloads = 0;
       const stop = initStaleAssetRecovery({
-        session: refusing('the write throws'), now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, hidden: () => true, holds: () => null, answers: () => Promise.resolve(true),
+        session: refusing('the write throws'), now: () => now, reload: () => { reloads++; }, hidden: () => true, holds: () => null, answers: () => Promise.resolve(true),
         target, retry: () => () => {}, refresh: () => Promise.resolve(),
       });
       for (let i = 0; i < 4; i++) {
@@ -114,7 +116,7 @@ describe('stale-assets: reload rate limit', () => {
         let reloads = 0;
         let stop: () => void = () => {};
         expect(() => {
-          stop = initStaleAssetRecovery({ now: () => now, reload: () => { reloads++; }, hasUnsaved: () => false, hidden: () => true, holds: () => null, answers: () => Promise.resolve(true), target, retry: () => () => {}, refresh: () => Promise.resolve() });
+          stop = initStaleAssetRecovery({ now: () => now, reload: () => { reloads++; }, hidden: () => true, holds: () => null, answers: () => Promise.resolve(true), target, retry: () => () => {}, refresh: () => Promise.resolve() });
         }).not.toThrow();
         target.emit('walnut:file-gone', undefined);
         await new Promise((r) => setTimeout(r, 0));
@@ -142,15 +144,15 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     let hidden = opts.hidden ?? true;
     let holds: string | null = opts.holds ?? null;
     let up = !opts.down;
+    let clock = 1_000_000;
     const answer = () => { const now = { catch: () => now, then: (f: (up: boolean) => void) => { f(up); return now; } }; return now as unknown as Promise<boolean>; };
     let reloads = 0;
     let retryCheck: (() => void) | null = null;
     let retryCancelled = 0;
     const deps: Partial<StaleAssetDeps> = {
       session: session as unknown as Storage,
-      now: () => 1_000_000,
+      now: () => clock,
       reload: () => { reloads++; },
-      hasUnsaved: () => unsaved,
       hidden: () => hidden,
       holds: () => (unsaved ? 'words not sent or not saved' : holds),
       answers: answer,
@@ -168,6 +170,7 @@ describe('stale-assets: initStaleAssetRecovery', () => {
       show: (v: boolean) => { hidden = !v; },
       setHolds: (v: string | null) => { holds = v; },
       setUp: (v: boolean) => { up = v; },
+      pass: (ms: number) => { clock += ms; },
       runRetry: () => retryCheck?.(),
       hasRetry: () => retryCheck != null,
       retryCancelled: () => retryCancelled,
@@ -226,18 +229,75 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     h.teardown();
   });
 
-  it('a file the start lost, told as the start ends: loaded again at once, or, put off, only once hidden', () => {
+  describe('a start that ended with a file missing, in view', () => {
     const start = { during: 'start' };
-    const h = harness({ hidden: false });
-    h.lost(start);
-    expect(h.reloads()).toBe(1);
-    h.teardown();
-    const typing = harness({ hidden: false, unsaved: true });
-    typing.lost(start);
-    typing.setUnsaved(false);
-    typing.runRetry();
-    expect(typing.reloads()).toBe(0);
-    typing.teardown();
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    it('is loaded again at once, once, when nothing on it would be lost and the server answers', () => {
+      const h = harness({ hidden: false });
+      h.lost(start);
+      expect(h.reloads()).toBe(1);
+      h.teardown();
+    });
+
+    // What the older, weaker rule let go (2026-12-29, a review): a picture in a card's reply, a filled
+    // field he left. The rule asked is the page's own, `holds`, whatever it names.
+    it.each([['words not sent or not saved'], ['a page inside this one']])('with %s it waits, and then only hidden', (why) => {
+      const h = harness({ hidden: false, holds: why });
+      h.lost(start);
+      expect(h.reloads()).toBe(0);
+      h.pass(10_000);
+      h.setHolds(null);
+      h.runRetry();
+      expect(h.reloads(), 'by now he works in it').toBe(0);
+      h.show(false);
+      h.runRetry();
+      expect(h.reloads()).toBe(1);
+      h.teardown();
+    });
+
+    it('with a picture pasted into a card\'s reply it stays, by the page\'s own rule', () => {
+      const { document } = parseHTML(`<!DOCTYPE html><html><body><li data-thread-id="t1"><textarea></textarea>
+        <div class="chat-image-previews picture-strip"><div class="chat-image-preview"><button class="chat-image-remove"></button></div></div></li></body></html>`);
+      const h = harness({ hidden: false, holds: holdsAt(document as unknown as Document) ?? undefined });
+      h.lost(start);
+      expect(h.reloads()).toBe(0);
+      h.teardown();
+    });
+
+    it('with a server that does not answer it stays: the page he has is up, the next one would not be', () => {
+      const h = harness({ hidden: false, down: true });
+      h.lost(start);
+      expect(h.reloads()).toBe(0);
+      expect(h.hasRetry()).toBe(true);
+      h.teardown();
+    });
+
+    it('the lost files asked for again on a slow link: the answer comes late, and it stays under him', async () => {
+      let come: () => void = () => {};
+      const h = harness({ hidden: false, refresh: () => new Promise<void>((r) => { come = r; }) });
+      h.lost(start);
+      h.pass(5_001);
+      come();
+      await settle();
+      expect(h.reloads()).toBe(0);
+      h.teardown();
+      const quick = harness({ hidden: false, refresh: () => new Promise<void>((r) => { come = r; }) });
+      quick.lost(start);
+      quick.pass(4_000);
+      come();
+      await settle();
+      expect(quick.reloads()).toBe(1);
+      quick.teardown();
+    });
+
+    it('a file lost later, in use, has no such moment', () => {
+      const h = harness({ hidden: false });
+      h.lost({ during: 'use' });
+      h.runRetry();
+      expect(h.reloads()).toBe(0);
+      h.teardown();
+    });
   });
 
   it('does not cancel the event — the failed import must still reject', () => {

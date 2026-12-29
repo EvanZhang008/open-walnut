@@ -148,23 +148,7 @@ export const rowCard = (t: Pick<OrgThread, 'id' | 'owner'>): RowCard => ({ id: t
  */
 export interface ViewPlace { root: number; row?: { id: string; offset: number; owner?: string; /** The first card that showed, where it is not this one: the list is drawn again from there (cards-soon.tsx reopen). */ from?: string } }
 
-/**
- * The row he reads in a view: the first of `rows` (in the order drawn, their tops and bottoms in px)
- * that shows below `edge` (the bottom of what covers the view's top), or null with none. The List's
- * place is this card and the Tree's this row (a Tree row he pressed is the row his leave is read by). Pure.
- */
-export function firstShown<T extends { top: number; bottom: number }>(rows: readonly T[], edge: number): T | null {
-  return rows.find((r) => r.bottom > edge + 1) ?? null;
-}
-
-/**
- * The row a view's place is read by: the first whose head he sees in the upper half of the view (`edge` to `end`), else
- * the first that shows. A row cut by the edge may come back shorter or taller (words he sent from it, folded meanwhile),
- * and read by its top it moved every card under it (2026-12-24: the card he was typing in came back 330 px higher). Pure.
- */
-export function rowReadIn<T extends { top: number; bottom: number }>(rows: readonly T[], edge: number, end: number): T | null {
-  return rows.find((r) => r.top >= edge - 1 && r.top < (edge + end) / 2) ?? firstShown(rows, edge);
-}
+export { firstShown, rowReadIn } from './thread-list-read';
 
 /** The places kept for one list, one per view (thread-place-store.ts keeps them for the tab); `node`: which list (listKeyOf). */
 export interface ViewPlaces { node: string; list?: ViewPlace; tree?: ViewPlace; 'time-thread'?: ViewPlace; 'time-conversation'?: ViewPlace }

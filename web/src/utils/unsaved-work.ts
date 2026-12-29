@@ -216,8 +216,8 @@ export function listUnsavedWork(doc: Document = document, active: Element | null
   return items;
 }
 
-/** Single-line boxes that hold no words of his to lose: a search, and a picker's query. */
-const QUERY_BOX = '[type="search"], [data-no-draft="search"], [data-no-draft="picker"]';
+/** Single-line boxes that hold no words of his to lose: a search. Not a picker's: some hold a name or an address he typed (MemberPicker.tsx). */
+const QUERY_BOX = '[type="search"], [data-no-draft="search"]';
 
 /**
  * Words, pictures or files in a box that were not sent, a draft kept in storage included.

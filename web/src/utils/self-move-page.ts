@@ -12,7 +12,7 @@ import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { fullscreenPlace } from '@/hooks/fullscreen-owner';
 import { captureRunning } from './dictation-live';
 import { insideAwayHome } from './home-away';
-import { STAND_IN } from '@/components/org/cards-soon';
+import { STAND_IN } from '@/components/org/thread-list-read';
 import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-model';
 import { rowOffset, rowRead } from '@/components/org/thread-row-read';
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
@@ -75,12 +75,23 @@ export function lookAt(doc: Document = document, path: string = location.pathnam
 const lost = (part: string): Moved => ({ part, lost: true });
 const unknown = (part: string): Moved => ({ part, lost: false });
 
+/**
+ * A row `by` px lower than it stood (negative: higher). It is only not known when the box has no way left
+ * to scroll it back: the card he read got a reply and is the list's first now, or what was under it
+ * folded and the list ends too soon. Thrown to the start with his row far below (2026-12-24), the box had
+ * all the way left.
+ */
+function shifted(box: HTMLElement, by: number, part: string): Moved | null {
+  if (Math.abs(by) <= SAME_PX) return null;
+  const left = by > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
+  return left <= 1 ? unknown(part) : lost(part);
+}
+
 function chatMoved(was: ReadingPlace, box: HTMLElement): Moved | null {
-  const row = placeDrift(box, { ...was, atBottom: false });
-  if (row !== null && Math.abs(row) <= SAME_PX) return null;
   // At its end before and now, whatever came meanwhile.
   if (was.atBottom && placeDrift(box, was)! <= PLACE_BOTTOM_PX) return null;
-  return row === null ? unknown('chat row') : lost('chat row');
+  const row = placeDrift(box, { ...was, atBottom: false });
+  return row === null ? unknown('chat row') : shifted(box, row, 'chat row');
 }
 
 function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
@@ -91,7 +102,7 @@ function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
   // Titles that wait for their cards: every row under them still moves.
   if (all(list, STAND_IN).length > 0) return unknown('thread card');
   const at = rowOffset(rowsOf(list), list, box.getBoundingClientRect().top, was.row);
-  if (at !== null) return Math.abs(at - was.row.offset) <= SAME_PX ? null : lost('thread card');
+  if (at !== null) return shifted(box, at - was.row.offset, 'thread card');
   // The card is gone, and he is not where he was in the list either: thrown to its start (2026-12-24).
   return box.scrollTop <= 1 && box.scrollHeight - box.clientHeight > SAME_PX ? lost('thread card') : unknown('thread card');
 }

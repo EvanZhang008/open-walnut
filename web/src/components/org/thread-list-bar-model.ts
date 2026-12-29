@@ -4,7 +4,10 @@
  * the DOM; the React file reads only this.
  */
 import { tellKeepers } from '@/hooks/scroll-jump';
+import { BAR_LINE, BAR_LINE_ON, barEnd, barLinePx } from './thread-list-read';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+
+export { BAR_LINE, BAR_LINE_ON, barEnd, barLinePx };
 
 /** The row's class (styles/thread-list-bar.css). */
 export const BAR_ROW = 'thread-list-bar';
@@ -88,19 +91,10 @@ export function barStays(rowPx: number, older: number, way: number, viewPx: numb
 
 /** On the kept row while some of its lines scroll away: how tall they are (px). Their place is in the row, so its own height still counts them. */
 export const BAR_TUCKS = 'data-tucks';
-/**
- * On the narrow row over lighter cards: how far the line that says where he is reaches under it (px; ThreadLightWhere.tsx, 30 px tall,
- * 2 of them the row's own, thread-light-bar.css). It comes and goes as he scrolls, so its room is a part of the row for every jump.
- */
-export const BAR_LINE = 'data-bar-line';
+/** The height of the line of BAR_LINE under the row, less what of it is the row's own. */
 export const LIGHT_LINE = 28;
-export const barLinePx = (bar: HTMLElement): number => Number(bar.getAttribute(BAR_LINE)) || 0;
-/** On the row while that line shows. */
-export const BAR_LINE_ON = 'data-bar-line-on';
 /** How tall the row `bar` is where it is kept at the top: without the lines that scroll away, with the room of the line under it. */
 export const barPinnedPx = (bar: HTMLElement): number => bar.offsetHeight - (Number(bar.getAttribute(BAR_TUCKS)) || 0) + barLinePx(bar);
-/** Where what the row covers of the list now ends (the window's px): its bottom, or that of the line under it while it shows. */
-export const barEnd = (bar: HTMLElement): number => bar.getBoundingClientRect().bottom + (bar.hasAttribute(BAR_LINE_ON) ? barLinePx(bar) : 0);
 /** Whether the row has left its own place, the first row of its list under the list's top padding (`pad`): cards are scrolled under it. */
 export function barStuck(bar: HTMLElement, pad?: number): boolean {
   const list = bar.parentElement;

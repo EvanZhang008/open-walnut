@@ -61,6 +61,13 @@ const RELOAD_LOG_KEY = 'open-walnut-stale-asset-reloads';
 /** Reloads allowed inside RELOAD_WINDOW_MS before we stop trying. */
 const MAX_RELOADS = 3;
 const RELOAD_WINDOW_MS = 5 * 60_000;
+/**
+ * How long after its start ended with a file missing the page may still load again in view. Longer than
+ * the ask for the lost files and for the server takes on a good connection (well under a second), and
+ * short enough that the person has only just got the page: those asks can take a minute on a bad one, and
+ * by then it is the page he works in.
+ */
+const START_MS = 5_000;
 /** How often a deferred reload re-checks for a safe moment. */
 const RETRY_MS = 10_000;
 /**
@@ -106,11 +113,9 @@ export interface StaleAssetDeps {
   session: Storage;
   now: () => number;
   reload: () => void;
-  /** True while a reload would destroy unsaved text. */
-  hasUnsaved: () => boolean;
   /** True while the page is not on screen. */
   hidden: () => boolean;
-  /** Why the page may not be loaded again by itself, hidden as it is (self-move-page.ts); null: nothing would be lost. */
+  /** Why the page may not be loaded again by itself (self-move-page.ts); null: nothing on it would be lost. */
   holds: () => string | null;
   /** The server answers right now: a page loaded again without it ends on the browser's error page. */
   answers: () => Promise<boolean>;
@@ -155,7 +160,6 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
     session: deps?.session ?? tabSession(),
     now: deps?.now ?? Date.now,
     reload: deps?.reload ?? reloadWithLogs,
-    hasUnsaved: deps?.hasUnsaved ?? (() => hasUnsavedWork()),
     hidden: deps?.hidden ?? (() => document.visibilityState === 'hidden'),
     holds: deps?.holds ?? (() => selfMovePage.holds()),
     answers: deps?.answers ?? (() => fetchServedBundle().then((served) => served !== null)),
@@ -205,21 +209,29 @@ export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' 
  * Wire the recovery. Returns a teardown so tests (and any host that unmounts
  * the app) can detach it.
  *
- * In view the page is never loaded again by itself: the part that did not come says so where it
- * would stand (RegionErrorBoundary) and the notice has the reload. Hidden, it is, once nothing on it
- * would be lost and the server answers. The one load again in view is the start's own, at the moment
- * the start ends with a file missing (`starting`): the page has only just come up.
+ * In view the page is not loaded again by itself. What the person has then: a part of the page that is
+ * drawn by the lost file says so in its place, with a key (RegionErrorBoundary, AppErrorBoundary). A
+ * load whose caller swallows the error (a language's colours) shows nothing, and the update notice says
+ * nothing of the file: it comes only when the server serves another build, so for a file lost from the
+ * build still served there is none. Hidden, it is loaded again, once nothing on it would be lost and
+ * the server answers.
+ *
+ * The one load again in view is the start's own: a start that ends with a file missing (`during:
+ * 'start'`, once per page) may do it for START_MS, on the same conditions.
  */
 export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => void {
-  const { session, now, reload, hasUnsaved, hidden, holds, answers, target, retry, refresh } = resolveDeps(deps);
+  const { session, now, reload, hidden, holds, answers, target, retry, refresh } = resolveDeps(deps);
   let cancelRetry: (() => void) | null = null;
   let trying = false;
+  /** When the start ended with a file missing; null: it did not. */
+  let startEnded: number | null = null;
+  const held = () => (hidden() || (startEnded !== null && now() - startEnded <= START_MS) ? holds() !== null : true);
 
   const stopRetrying = () => { cancelRetry?.(); cancelRetry = null; };
 
   const later = () => {
     // Deferred, not cancelled: poll for the moment nothing holds it.
-    if (!cancelRetry) cancelRetry = retry(() => attempt(false));
+    if (!cancelRetry) cancelRetry = retry(attempt);
   };
   const load = () => {
     const verdict = recordStaleReload({ session, now });
@@ -234,9 +246,8 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     log.warn('assets', 'reloading to pick up the current build');
     reload();
   };
-  const attempt = (starting: boolean) => {
+  const attempt = () => {
     if (trying) return;
-    const held = () => (starting ? hasUnsaved() : !hidden() || holds() !== null);
     if (held()) { later(); return; }
     stopRetrying();
     // The files that failed are asked for first (they take a moment to come): the rule is checked
@@ -248,7 +259,7 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
       load();
     };
     void refresh().catch(() => undefined).then(() => {
-      if (starting || held()) { end(true); return; }
+      if (held()) { end(true); return; }
       void answers().catch(() => false).then(end);
     });
   };
@@ -263,21 +274,22 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     const payload = (e as Event & { payload?: unknown }).payload;
     log.warn('assets', 'chunk from a previous build failed to load (a deploy replaced it)', {
       error: String((payload as Error | undefined)?.message ?? payload ?? ''),
-      deferred: !hidden() || hasUnsaved(),
+      deferred: held(),
     });
-    attempt(false);
+    attempt();
   };
 
   // The start's guard hands over a file that never came: a stylesheet after its retries, or a chunk
   // that failed while the console still came up (boot-guard-inline.ts).
   const onFileGone = (e: Event) => {
     const detail = (e as CustomEvent<{ href?: string; during?: string }>).detail;
+    if (detail?.during === 'start') startEnded = now();
     log.warn('assets', 'a file of the app did not load (a deploy may have replaced it)', {
       href: String(detail?.href ?? ''),
       during: detail?.during ?? 'use',
-      deferred: (detail?.during !== 'start' && !hidden()) || hasUnsaved(),
+      deferred: held(),
     });
-    attempt(detail?.during === 'start');
+    attempt();
   };
 
   target.addEventListener('vite:preloadError', onPreloadError);

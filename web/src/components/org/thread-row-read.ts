@@ -4,8 +4,8 @@
  * (utils/self-move-page.ts). One reader for both: judged by another row than the one put back, a list
  * that came back right read as lost (2026-12-28, a review: the card cut by the top edge, folded meanwhile).
  */
-import { barEndOf } from './thread-focus';
-import { firstShown, rowReadIn, type PlacedView, type ViewPlace } from './thread-cards-tree-model';
+import { barEndOf, firstShown, rowReadIn } from './thread-list-read';
+import type { PlacedView, ViewPlace } from './thread-cards-tree-model';
 
 /**
  * Every row of the list `root` that is a thread's card, title or folded line, in the order drawn:

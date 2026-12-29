@@ -54,6 +54,7 @@ describe('what keeps a hidden page from moving itself', () => {
     ['a note that could not be saved', '<span class="notes-save-status error"></span>', 'words not sent or not saved'],
     ['a picture with no words in a card\'s reply, a comment, an answer or the quick bar', '<li data-thread-id="t1"><textarea data-draft-key="draft:thread-reply:t1"></textarea><div class="chat-image-previews picture-strip"><div class="chat-image-preview"><button class="chat-image-remove"></button></div></div></li>', 'words not sent or not saved'],
     ['a login half filled in, the empty password field next', '<form><input value="Garden shop"><input type="text" value="fern" data-no-draft="secret"><input type="password" value="" data-no-draft="secret"></form>', 'words not sent or not saved'],
+    ['a person\'s name typed to add them, the empty address next', '<div class="topic-person"><input data-no-draft="picker" value="Fern Hill"><input data-no-draft="picker" type="email" value=""></div>', 'words not sent or not saved'],
     ['a page of a plugin', '<iframe class="plugin-app-iframe" src="/x"></iframe>', 'a page inside this one'],
     ['a session\'s Web view, kept behind another view', '<div data-gone><iframe class="session-web-iframe" src="/x"></iframe></div>', 'a page inside this one'],
     ['an HTML file', '<iframe class="fv-html-preview" src="/x"></iframe>', 'a page inside this one'],
@@ -66,8 +67,8 @@ describe('what keeps a hidden page from moving itself', () => {
     expect(holdsAt(pageOf(QUIET + html))).toBe(why)
   })
 
-  it('a search, a picker\'s query, a saved field, a box that cannot be typed in and a picture already sent hold nothing', () => {
-    expect(holdsAt(pageOf(`${QUIET}<input type="search" value="beans"><input data-no-draft="search" value="beans"><input data-no-draft="picker" value="oak">
+  it('a search, a saved field, a box that cannot be typed in and a picture already sent hold nothing', () => {
+    expect(holdsAt(pageOf(`${QUIET}<input type="search" value="beans"><input data-no-draft="search" value="beans">
       <input data-walnut-saved="" value="Garden"><input readonly value="copied"><input disabled value="off"><input type="checkbox" value="on">
       <div class="chat-image-previews picture-strip"><div class="chat-image-preview"></div></div>`))).toBeNull()
   })
@@ -139,6 +140,9 @@ describe('what counts as having come back', () => {
     ['every row he read was folded away', 'chat row', { chat: { rows: [{ id: 'm40', y: 10 }] } }],
     ['the card he read is gone, the list where it was', 'thread card', { cards: [{ id: 't1', y: -60 }, { id: 't3', y: 48 }] }],
     ['cards still to be drawn', 'thread card', { cards: [{ id: 't2', y: 300 }], soon: true }],
+    ['the card he read got a reply and is the first now', 'thread card', { top: 0, cards: [{ id: 't2', y: 8 }, { id: 't1', y: 120 }] }],
+    ['the cards under his folded, and the list ends too soon to reach it', 'thread card', { top: 700, full: 1200, cards: [{ id: 't1', y: 20 }, { id: 't2', y: 340 }] }],
+    ['the chat under his row folded, and it ends too soon', 'chat row', { chat: { top: 300, full: 800, rows: [{ id: 'm4', y: 200 }] } }],
     ['the view was chosen in another window', 'threads view', { view: 'org-threads-view-time' }],
     ['the header has no room for the tool now', 'panel view', { tools: '' }],
   ])('%s: it says it does not know, and nothing is lost', (_name, part, now, was = {}) => {
@@ -148,6 +152,8 @@ describe('what counts as having come back', () => {
   it.each<[string, Shape]>([
     ['thread card', { cards: [{ id: 't1', y: -60 }, { id: 't2', y: 90 }] }],
     ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }] }],
+    ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }, { id: 't2', y: 3000 }] }],
+    ['thread card', { top: 4500, cards: [{ id: 't2', y: -1400 }, { id: 't40', y: 48 }] }],
     ['chat row', { chat: { rows: [{ id: 'm4', y: 90 }] } }],
     ['chat row', { chat: { top: 4500, rows: [{ id: 'm4', y: -300 }, { id: 'm12', y: 300 }] } }],
     ['panel view', { tools: '<button data-header-id="threads" aria-pressed="false"></button>' }],
