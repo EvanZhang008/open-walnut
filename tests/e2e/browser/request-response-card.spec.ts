@@ -381,10 +381,9 @@ for (const w of WIDTHS) {
     const card = await openCard(page, w, threadId(w, HEATER))
     await expect(card.locator('[data-request]')).toHaveCount(4)
     const first = cardN(card, 1)
-    // The one nobody answered yet has nothing for him: its name alone; a press opens it.
-    await expect(cardN(card, 4)).toHaveAttribute('data-folded', '')
-    await expect(cardN(card, 4)).toHaveText(/^Request 4 Should we fit a bigger switch\?No reply yet$/)
-    await cardN(card, 4).getByTestId('org-thread-box-line').click()
+    // The one nobody answered yet stands whole: the last he said stays in sight till it is answered.
+    await expect(cardN(card, 4)).not.toHaveAttribute('data-folded', '')
+    await expect(cardN(card, 4)).toContainText('No reply yet')
     await expect(first.getByTestId('org-request-asks')).toHaveText('Why does the heater stop at night?')
     // His words both times; the answer he read is one line in its place, the one he has not stands whole.
     await expect(first.getByTestId('org-request-asked')).toHaveCount(2)
@@ -571,8 +570,8 @@ for (const w of WIDTHS) {
     // The four he is done with are one line; each stands in its place under it.
     await expect(runLine(card)).toHaveText(/^Acknowledged\s*Requests 1 to 4$/)
     await openRuns(card)
-    // Done with or still at work, one line; the one to read, whole.
-    expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6'])
+    // Done with, one line; the one to read and the one still owed, whole.
+    expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6 whole'])
     // Request 4 only heard how the work goes: nothing for him to read, so Acknowledged.
     for (const n of [1, 3, 4]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
     // Nothing was said to him in Request 2 and it waits for nothing: no word (2026-12-26: "Acknowledged" stood over nothing).
@@ -588,7 +587,8 @@ for (const w of WIDTHS) {
     await expect(cardN(card, 5)).toHaveAttribute('data-ack-stay-box', '')
     const anew = await openCard(page, w, threadId(w, HEARD))
     await openRuns(anew)
-    await expect(anew.locator('[data-request]:not([data-folded])')).toHaveCount(0)
+    await expect(anew.locator('[data-request]:not([data-folded])')).toHaveCount(1)
+    await expect(cardN(anew, 6)).not.toHaveAttribute('data-folded', '')
     await expect(word(anew, 4)).toHaveText('Acknowledged')
   })
 }
@@ -658,7 +658,8 @@ for (const w of WIDTHS) {
     await openRuns(card)
     for (const n of [1, 2]) await expect(cardN(card, n)).toHaveAttribute('data-folded', '')
     await expect(keys).toHaveCount(6)
-    await expect(box.getByTestId('org-request-read')).toHaveCount(5)
+    // One line for each run he is done with: his second sentence and the read messages on both sides of it are one.
+    await expect(box.getByTestId('org-request-read')).toHaveCount(4)
     await expect(box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 6')
     await expect(box).not.toContainText('No reply yet')
     expect(await faults(card)).toEqual([])
@@ -739,7 +740,7 @@ for (const w of WIDTHS) {
 }
 
 for (const w of WIDTHS) {
-  test(`a decision he made shows what he picked, and news over it has its own key (${w})`, async ({ page }) => {
+  test(`a decision he made shows what he picked, and his pick reads the news over it (${w})`, async ({ page }) => {
     for (const news of [false, true]) {
       const id = vent(w, news).id
       let card = await openCard(page, w, id)
@@ -756,10 +757,8 @@ for (const w of WIDTHS) {
       await expect(made).toHaveCount(1)
       await expect(made.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
       await still(page, card, `11-picked${news ? '-news' : ''}`, w)
-      if (news) {
-        await expect(card.locator('[data-needs-him]')).toHaveCount(1)
-        await expect(card.locator('[data-needs-him]')).toContainText('The first order is written.')
-      } else await expect(card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
+      await expect(card.locator('[data-needs-him]')).toHaveCount(0)
+      await expect(card.getByTestId('org-thread-state').first()).not.toHaveText('Needs you')
     }
   })
 }

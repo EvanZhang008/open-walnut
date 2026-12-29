@@ -44,7 +44,7 @@ const threadId = (s: { tag: string }) => `th-0000001e${s.tag}010`
 const PICTURED = [{ w: 2504, h: 1363, tag: 'c' }, { w: 1440, h: 900, tag: 'd' }, { w: 390, h: 844, tag: 'e' }] as const
 /** The walks of the card's foot: threads of their own too, or a Reply of the picture walk is the newest message there. */
 const FOOTED = PICTURED.map((s, i) => ({ ...s, tag: String(i + 1) }))
-/** Its newest message is in the first Request and has no answer yet: one line, far over the field. */
+/** Its newest message is in the first Request and has no answer yet, far over the field. */
 const FAR = [{ w: 1440, h: 900, tag: '4' }, { w: 390, h: 844, tag: '5' }] as const
 /** Three sentences in a row from the Reply of a decision that waits for him, in List, and in Time by thread (by conversation a decision has its own field, no Reply). */
 const IN_A_ROW = [{ w: 1568, h: 980, view: 'list', tag: '6' }, { w: 1568, h: 980, view: 'time', tag: '7' }, { w: 390, h: 844, view: 'list', tag: '8' }, { w: 390, h: 844, view: 'time', tag: '9' }] as const
@@ -314,8 +314,10 @@ for (const s of FOOTED) {
     expect(end.end < 1 || Math.abs(end.top) <= 1, `the card's end moved ${end.end} px with ${end.top} px of room`).toBe(true)
     const both = [`Mind the ladder ${s.w}`, `Then the rope ${s.w}`]
     card = await openCard(page, s)
-    // Nothing is unread in it: folded to its one line, as Request 1 above.
-    await cardN(card, 7).getByRole('button', { name: /Request 7/ }).first().click()
+    // Nobody answered yet: the last he said stands in sight, what came before it is one line, which he opens.
+    await expect(card.getByText(both[1]!)).toHaveCount(1)
+    await expect(card.getByText(both[0]!)).toHaveCount(0)
+    await cardN(card, 7).getByTestId('org-request-read').click()
     for (const words of both) { await expect(cardN(card, 7).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1); await expect(card.getByText(words)).toHaveCount(1) }
     await expect(card.locator('[data-request]')).toHaveCount(7)
     await still(page, '6-foot-reload', s)
@@ -354,9 +356,11 @@ for (const s of FOOTED) {
 
 for (const s of FAR) {
   // 2026-12-25: the newest message was in the first Request, one line far up: he sent from the foot and nothing in sight said so.
-  test(`a sentence from the foot that goes into a Request out of sight opens it, and the line under the field says it till he is there (${s.w})`, async ({ page }) => {
+  test(`a sentence from the foot that goes into a Request out of sight stands in it, and the line under the field says it till he is there (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s)
-    await expect(cardN(card, 1)).toHaveAttribute('data-folded', '')
+    // Nobody answered its newest message, so that one stands; the rest of it is one line.
+    await expect(cardN(card, 1)).toContainText('and the stump there')
+    await expect(cardN(card, 1).getByTestId('org-request-read')).toHaveCount(1)
     await card.evaluate((el) => el.scrollIntoView({ block: 'end' }))
     const field = card.getByTestId('org-thread-follow-input'), words = `Burn the stump ${s.w}`, line = card.getByTestId('org-thread-sending')
     await field.click()
@@ -367,7 +371,7 @@ for (const s of FAR) {
     await expect(line).toBeInViewport()
     await expect(card.getByTestId('org-thread-sending-mark')).toHaveText('Sent', { timeout: 30_000 })
     const said = cardN(card, 1).locator('.org-request-said').filter({ hasText: words })
-    await expect(said, 'and in its Request, which is open').toHaveCount(1)
+    await expect(said, 'and in its Request').toHaveCount(1)
     expect(Math.abs(await top(field) - was.field), 'the field stays').toBeLessThan(1)
     expect(Math.abs(await top(cardN(card, 7)) - was.last), 'and so does what he reads over it').toBeLessThan(1)
     await still(page, '9-far', s)
@@ -375,7 +379,6 @@ for (const s of FAR) {
     await expect(line, 'he is there: the message says itself').toHaveCount(0)
     await still(page, '9-far-there', s)
     card = await openCard(page, s)
-    await cardN(card, 1).getByRole('button', { name: /Request 1/ }).first().click()
     await expect(cardN(card, 1).locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
   })
 }
@@ -435,7 +438,11 @@ for (const s of IN_A_ROW) {
     expect(await inSight(), 'answered').toEqual(SAID)
     await still(page, `11-${s.view}-answered`, s)
     await open()
-    await expect.poll(inSight, 'after a reload').toEqual(SAID)
+    // He is through with what came before the answer: the last he said stands, the rest is in its line, which he opens.
+    await expect.poll(inSight, 'after a reload').toEqual(SAID.slice(-1))
+    const lines = drawn.locator('[data-request][data-n="1"] [data-testid="org-request-read"][aria-expanded="false"]')
+    for (let i = 0; i < 6 && await lines.count(); i++) await lines.first().click()
+    await expect.poll(inSight, 'with its lines opened').toEqual(SAID)
     for (const words of SAID) await expect(drawn.locator('[data-request][data-n="1"]').getByText(words), 'in the Request the decision stood in').toHaveCount(1)
     await expect(drawn.locator('[data-request]:not([data-n])'), 'none is a message of no Request').toHaveCount(0)
     await still(page, `12-${s.view}-reload`, s)
