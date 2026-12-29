@@ -106,6 +106,7 @@ await fs.writeFile(path.join(tmpBase, 'config.yaml'), JSON.stringify({
     triage: { debounce_minutes: 0 },
   },
   providers: { 'mail-cli': { api: 'claude-cli', claude_cli_command: mockMainAgent } },
+  ...(process.env.PW_MAIL_FOCUS_SPACES === '1' ? { experimental: { focus_workspace: true } } : {}),
   ...(Object.keys(mailPluginConfig).length > 0 ? { plugins: { mail: mailPluginConfig } } : {}),
 }, null, 2))
 
