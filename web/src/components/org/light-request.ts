@@ -3,11 +3,11 @@
  * what he was answered, by its time, in the list and By conversation. Only the drawing is joined. The decision stays a box
  * of its own to all that greys, counts, reads or keeps it, and what its Request is to him (done with, grey, a line) asks
  * every box of the run, that one among them: no second rule. One no message of his holds (a letter, a Board, a matter the
- * agent raised) is in the Request of the thread's first post, and keeps a box of its own on a thread with none. Pure.
+ * agent raised) is in the Request of the thread's first post; one that nothing says where it was asked (its task's, shown here) in the newest before it. Pure.
  */
 import type { ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { FIRST_POST } from '../../../../src/core/org/request-groups';
+import { FIRST_POST, newestRequestAt } from '../../../../src/core/org/request-groups';
 import { askingUnder } from '../../../../src/core/org/same-question';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { answersIn, saidWith } from './decision-answer';
@@ -39,11 +39,19 @@ function drawnAt(t: OrgThread, id: string): string {
   while (!seen.has(id)) { seen.add(id); id = held.get(id) ?? id; }
   return id;
 }
+/** When its task asked the decision `t` shows; none known: now, so it stands in the newest Request there is. */
+const heldAt = (t: OrgThread): string => (t as { heldAsk?: { at?: string } }).heldAsk?.at ?? t.needsAt ?? '9999';
+/** The first post holds the question `t` asks: kept under it, or it is that question itself (a letter's, a Board's). */
+const underPost = (t: OrgThread): boolean => {
+  const post = t.opener as { from?: string; replies?: ThreadReply[] } | undefined, { askId, letter, choice } = t as { askId?: string; letter?: unknown; choice?: unknown };
+  return !!post && ((!!(letter || choice) && post.from !== 'node') || !!post.replies?.some((r) => r.kind === 'ask' && (askId ? r.askId === askId : !r.acted)));
+};
 /** The Request decision box `b` stands in, by its id; none: it keeps a box of its own. */
 export function homeOf(heads: Heads, t: OrgThread, b: Box): string | undefined {
   if (b.kind !== 'decision') return undefined;
   const asked = askedUnder(t, b);
-  return heads?.get(asked === undefined ? FIRST_POST : drawnAt(t, asked))?.id;
+  if (!heads || asked !== undefined) return heads?.get(drawnAt(t, asked!))?.id;
+  return heads.get(underPost(t) ? FIRST_POST : drawnAt(t, newestRequestAt(t, b.at || heldAt(t), (id) => heads.get(id)?.n) ?? FIRST_POST))?.id;
 }
 
 const ASKS = new WeakMap<Box, Asks>(), SAID = new WeakMap<Box, Box | null>();
@@ -84,6 +92,8 @@ export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) =>
     };
     put(without(saidBefore(b), drawn, home));
     for (const id of [home, askedUnder(asked(b), b)]) { const his = drawn.has(id!) ? undefined : t.messages.find((m) => m.id === id); put(his ? messageAlone(his) : null); }
+    // A decision that is all the card holds is that Request's first message, under its name.
+    if (heads?.get(FIRST_POST)?.id === home && !out.some((x) => x.b.kind !== 'decision' && (x.b.card ?? headOfBox(heads, x.b)?.id) === home)) out.splice(out.findIndex((x) => x.b === b), 0, { b: postAlone(t, b), earlier: false });
   }
   return out;
 }
@@ -99,6 +109,9 @@ function without(said: Box | null, drawn: ReadonlySet<string>, card: string): Bo
   LESS.set(said, { left, box });
   return box;
 }
+const POSTS = new WeakMap<Box, Box>();
+/** The first post of a thread that holds nothing but the decision `b`: no words, only the place its Request is drawn at. */
+const postAlone = (t: OrgThread, b: Box): Box => POSTS.get(b) ?? POSTS.set(b, { key: FIRST_POST, ackId: FIRST_POST, kind: 'opener', messages: [], at: t.opener?.at ?? b.at, ack: null, waits: false }).get(b)!;
 const ALONE = new WeakMap<OrgThreadMessage, Box>();
 const messageAlone = (m: OrgThreadMessage): Box => ALONE.get(m) ?? ALONE.set(m, { key: m.id, ackId: m.id, kind: 'waiting', messages: [m], asked: m.at, at: m.at, ack: null, waits: false }).get(m)!;
 

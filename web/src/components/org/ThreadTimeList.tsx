@@ -61,7 +61,7 @@ import { DecisionAloneContext } from './card-field-slot';
 import { NewsDot, atListTop, listToTop, useNews } from './thread-news';
 import { placeInView } from './thread-fold';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
-import { boxesIn, byConversation, placed, restOf, withBoxes, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
+import { boxesIn, byConversation, placed, requestOf, restOf, withBoxes, withAnswered, withPicks, withoutStanding, type CardFacts, type Conversation, type Placed, type Stood } from './thread-time-model';
 import { quietTitle } from '@/components/approvals/thread-approvals';
 import { filedAs, type SentInPlace } from './sent-in-place';
 import { LIGHT_RESTS, LIGHT_REST_WORDS, restWords, useForHim } from './time-for-him';
@@ -130,7 +130,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
   const reply: BoxReplyTo | null = inputOn ? { owner, stays: true, stood: (s, on) => onStood(t.id, s, on), ...sendsFrom(leave, t, (text, images, box) => onFollowUp!(t.id, text, images, box)) } : null;
   // Every box of its Request, drawn as the card draws one; a read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: boxesIn(c).filter((x) => x.kind !== 'decision').map((x) => (c.read ? { ...x, waits: false as const } : x)), earlier: [] }), [c]);
-  const decision = b.kind === 'decision';
+  // A decision stands in its Request, also where that holds nothing else.
+  const decision = b.kind === 'decision', inRequest = useMemo(() => decision && (!!c.run || !!requestOf(c)), [decision, c]);
   // One kept whole folds by its Clear all, and by this once that is gone.
   const folds = kept ? c.read && !greyed : c.read || greyed;
   const light = useLightCard(), asks = decision && asksHere(t) && !c.past && !c.read;
@@ -147,8 +148,8 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp, tasks, now, toC
     </div>}
     {decision
       ? (<>
-        {!c.run && standingIn(b).map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
-        <DecisionAloneContext.Provider value={true}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" answered={c.past || c.read} reply={reply} {...(c.run ? { beside: boxes.open } : {})} {...(foot ? { foot } : {})} /></DecisionAloneContext.Provider>
+        {!inRequest && standingIn(b).map((m) => <Bubble key={m.id} m={m} t={t} onShow={null} />)}
+        <DecisionAloneContext.Provider value={true}><ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={onFollowUp!} now={now} tasks={tasks} said="" answered={c.past || c.read} reply={reply} {...(inRequest ? { beside: boxes.open } : {})} {...(foot ? { foot } : {})} /></DecisionAloneContext.Provider>
       </>)
       : <ThreadCardBoxes t={t} boxes={boxes} now={now} state={state} leave={leave} tasks={tasks} description={null} describedAbove unfolded decides={false} reply={reply} {...(foot ? { foot } : {})} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(owner ? { node: owner.id } : {})} />}
     {first && <WordsAtEnd t={t} asks={asksHere(t)} boxes={null} to={reply} />}

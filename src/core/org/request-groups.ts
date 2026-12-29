@@ -144,6 +144,16 @@ export function drawnRequests(t: RequestThread, filed: RequestThread = t, titled
   ];
 }
 
+/**
+ * Where a decision asked at `at` stands that no message of the thread says it was asked under (one its task asks, shown here): the newest
+ * Request before it, else the first there is; one with no title only where none has. `n`: the number of the Request a message is in, none: in none. Pure.
+ */
+export function newestRequestAt(t: { messages: ReadonlyArray<{ id: string; at: string }> }, at: string, n: (id: string) => number | undefined): string | undefined {
+  const all = [...(n(FIRST_POST) === undefined ? [] : [{ id: FIRST_POST, at: '' }]), ...t.messages.filter((m) => n(m.id) !== undefined)], named = all.filter((m) => n(m.id)! > 0);
+  const of = named.length ? named : all;
+  return (of.filter((m) => m.at <= at).at(-1) ?? of[0])?.id;
+}
+
 /** Whether his words were typed on the first post (its ids `post`): in its box, as a Reply to one of `its` replies, or on a question kept there that no message of his holds. */
 function onPost(msgs: readonly Msg[], post: readonly string[], its: readonly ThreadReply[]): (m: Msg) => boolean {
   const ids = new Set([...post, ...its.flatMap((r) => (r.id ? [r.id] : []))]), asks = new Set(its.flatMap((r) => (r.askId ? [r.askId] : [])));

@@ -111,6 +111,8 @@ const OPTS = [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }], ASK = 'La
 const asks = (n: number, min: number, more: Raw = {}) => reply(n, min, WHY, { kind: 'ask', from: 'ask', ask: ASK, askId: 'wood', options: OPTS.map((o) => o.label), choices: OPTS, ...more })
 const DECIDES = { state: 'needs', ask: ASK, askId: 'wood', needsAt: at(20), options: OPTS, reply: WHY, replyAt: at(20) }
 const post = (more: Raw = {}): Raw => ({ id: 'rp-0000000000f1', text: 'The beds are dug.', at: at(300), from: 'node', by: BY, req: 9, round: 'A', replies: [{ name: 'A1', at: at(300), filedAt: at(300), kind: 'update', text: 'The beds are dug.', from: 'opener' }], ...more })
+/** The decision is its task's own, shown here: no message of the thread keeps it. */
+const TASK_ASKS = { heldAsk: { id: 'wood', ask: ASK, more: WHY, was: 'working', at: at(20) } }
 /** The agent's first words, and the decision it raised under them. */
 const raised = (copy: Raw = {}): Raw => { const own = post(); return { ...own, replies: [{ ...own.replies[0], ...copy }, asks(2, 20)] } }
 
@@ -155,6 +157,11 @@ const SHAPES: Record<string, { t: () => Raw; old?: true }> = {
   'the same, the last word kept without them': { t: () => card({ opener: lastWord(), reply: PARA('newest', 4), replyAt: at(60) }) },
   'a first post kept in fewer words, which are the last word too': { t: () => card({ opener: post({ text: 'The beds are dug.\n\nFive of them, along the wall.' }), reply: 'The beds are dug.', replyAt: at(300) }) },
   'a last word he read, of the moment of an answer he did not': { t: () => card({ known: { by: 'human', at: at(2) }, opener: lastWord(), reply: 'The boards came early.', replyAt: at(60) }) },
+  'a decision that is the first post itself': { t: () => card({ ...DECIDES, opener: post({ text: WHY, at: at(20), replies: [asks(1, 20)] }) }) },
+  'a decision its task asks, beside words of the agent': { t: () => card({ ...DECIDES, askId: undefined, ...TASK_ASKS, opener: post(), reply: 'The boards are sawn.', replyAt: at(60) }) },
+  'a decision its task asks, on a card he opened': { t: () => card({ ...DECIDES, askId: undefined, ...TASK_ASKS, messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
+  'the same, his words with no title': { t: () => card({ ...DECIDES, askId: undefined, ...TASK_ASKS, messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')], { asks: undefined })] }) },
+  'the same, with a later Request of his': { t: () => card({ ...DECIDES, askId: undefined, ...TASK_ASKS, messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')]), his(2, 10, 'With a lid?', [reply(2, 5, 'A lid fits.')])] }) },
   'a decision the agent raised, under its first words': { t: () => card({ ...DECIDES, opener: raised() }) },
   'the same, those words read': { t: () => card({ ...DECIDES, opener: raised(READ) }) },
   'the same, beside a Request of his': { t: () => card({ ...DECIDES, opener: raised(READ), messages: [his(1, 100, 'Which day?', [reply(1, 90, 'On Monday, at noon.')])] }) },
@@ -280,6 +287,9 @@ const toRead = () => [...host.querySelectorAll('[data-testid="org-request-respon
 /** What the record holds for him to read, each once: words an answer says again whole are read with that one (core/org/thread-sweep.ts sweepAsks). */
 const unreadOf = (t: Raw): string[] => { const all = statusItemsOf(t as never).filter((x) => messageStatus(x.item, NOW) === 'read').map((x) => (x.reply?.r ?? { text: `on ${x.boxes}`, at: '' }) as Raw); return all.filter((r) => !all.some((x) => x !== r && !!x.noAnswer === !!r.noAnswer && x.at >= r.at && x.text !== r.text && x.text.startsWith(r.text))).map((r) => r.text) }
 
+/** The decisions that stand in no Request. */
+const outside = () => [...host.querySelectorAll('.org-thread-box.is-decision')].filter((x) => !x.closest('[data-request]')).map(words)
+
 describe.each(VIEWS)('%s', (v) => {
   it.each(Object.keys(SHAPES))('%s: every message is drawn or in a line that opens it, and one not read is drawn', async (name) => {
     const t = await show(v, name)
@@ -303,6 +313,9 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
       await draw({ ...t })
       const hidden = forHim(t).filter((r) => !says(r.text)).map((r) => `${r.status}: ${r.text}`)
       expect(hidden, `${light ? 'on again' : 'off'}: not drawn\n${words(host)}`).toEqual([])
+      if (SHAPES[name]!.old) continue
+      expect(outside(), `${light ? 'on again' : 'off'}: a decision in no Request\n${words(host)}`).toEqual([])
+      if (!t.messages.some((m: Raw) => m.asks) && (t.opener || t.letter)) expect(words(host), 'its Request has no name').toContain('Request 1')
     }
   })
 })
