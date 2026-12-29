@@ -112,7 +112,7 @@ hostsFleetV1Router.get('/hosts/:host', async (req: Request, res: Response, next:
     const card = await getFleetHost(host, { days: numberParam(req.query.days), bucketMinutes: numberParam(req.query.bucket) })
     // A replica knows only the hosts its copy of the settings names, so there "none by that name" is
     // not known; said as a fact, it failed the trigger that asked (2026-12-29).
-    if (!card && isFollower()) throw new NeedsLeaderError('host_not_in_copy', `Your Mac is away, and the copy that answers now does not list a host named ${host}. Your Mac may still have it: ask again once it is back.`)
+    if (!card && isFollower()) throw new NeedsLeaderError('host_not_in_copy', `The copy that answers now does not list a host named ${host}. Your Mac may have it: ask again once your Mac answers.`)
     if (!card) { res.status(404).json({ error: `Walnut has no host named ${host}`, code: 'unknown_host' }); return }
     res.json({ host: card })
   } catch (err) { next(err) }

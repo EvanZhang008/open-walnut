@@ -109,6 +109,17 @@ describe('which tasks a host never holds', () => {
       expect([...at(detached, 'devbox').tasks]).toEqual(['old'])
     })
 
+    it('a background run of Walnut\'s own about it (triage, a hook, a clock, a helper) is no place of it: it goes with its lead, before and after that record is dropped', () => {
+      const tasks = [{ id: 'lead', sync_hold: HOLD }, { id: 'c', parent_task_id: 'lead', sync_hold: HOLD }]
+      for (const over of [{ type: 'triage' as const }, { type: 'hook' as const }, { type: 'cron' as const }, { type: 'subagent' as const, provider: 'embedded' as const }]) {
+        const p = hostPrivacyOf(tasks, [on('s-l', 'lead', 'devbox'), on('s-t', 'c', '__local__', over)])
+        expect([...at(p, 'devbox').tasks], JSON.stringify(over)).toEqual([])
+        expect([...at(p, 'devbox').sessions], 'its row stays on its machine').toEqual(['s-t'])
+      }
+      // A helper the user started from the command line is work on that machine.
+      expect([...at(hostPrivacyOf(tasks, [on('s-l', 'lead', 'devbox'), on('s-t', 'c', '__local__', { type: 'subagent' })]), 'devbox').tasks]).toEqual(['c'])
+    })
+
     it('one that runs nowhere goes with a parent of no hold that runs here, and so do the ones below it', () => {
       const tasks = [{ id: 'open' }, { id: 'a', parent_task_id: 'open', sync_hold: HOLD }, { id: 'b', parent_task_id: 'a', sync_hold: HOLD }]
       expect([...at(hostPrivacyOf(tasks, [on('s-o', 'open', 'devbox')]), 'devbox').tasks]).toEqual([])

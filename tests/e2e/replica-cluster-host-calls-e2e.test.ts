@@ -423,6 +423,8 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
     const workerSid = await start(worker, 'hello platform worker')
     await waitFor(() => { const ids = replicaTaskIds(c); return ids.includes(lead) && ids.includes(worker) && !replicaLocalTasks(c).includes(lead) && !replicaLocalTasks(c).includes(worker) ? true : null }, 120_000, 'the copy to hold both, and to name neither as kept away')
     await waitFor(() => { const h = (c.stores().sessions as { hashes?: Record<string, string> } | null)?.hashes ?? {}; return h[leadSid] && h[workerSid] ? true : null }, 120_000, 'the copy to hold both sessions')
+    // The row names its conversation a moment after the task arrives; task_history needs it.
+    await waitFor(() => replicaRows(c, 'SELECT * FROM tasks', path.join('tasks', 'tasks.sqlite')).some((r) => r.id === worker && JSON.stringify(r).includes(workerSid)) ? true : null, 120_000, 'the copy of the worker to name its session')
     expect(replicaTaskIds(c), 'held and run nowhere: not here').not.toContain(elsewhere)
     await waitFor(() => replicaLocalTasks(c).includes(elsewhere) ? true : null, 120_000, 'the copy to name the third as kept away')
 

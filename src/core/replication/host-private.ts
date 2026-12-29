@@ -139,16 +139,25 @@ function keptTasksOf(
   return kept
 }
 
-type PrivacySession = Pick<SessionRecord, 'claudeSessionId' | 'taskId'> & Partial<Pick<SessionRecord, 'host' | 'archived' | 'provider'>> & { legacyTaskId?: string }
+type PrivacySession = Pick<SessionRecord, 'claudeSessionId' | 'taskId'> & Partial<Pick<SessionRecord, 'host' | 'archived' | 'provider' | 'type'>> & { legacyTaskId?: string }
 
 /** A session that makes its task live on the machine it runs on: a CLI's, not one put away. */
 function placesTask(s: PrivacySession): boolean {
   return !s.archived && s.provider !== 'embedded' && s.provider !== 'sdk'
 }
 
+/**
+ * A background run of Walnut's own about a task (triage, a hook, a clock, a built-in helper): it runs
+ * where the leader runs whatever the task, and its record is dropped after 30 days, so it never says
+ * where the task was worked on. Its row still stays off a host it did not run on.
+ */
+function backgroundRun(s: PrivacySession): boolean {
+  return s.type === 'triage' || s.type === 'hook' || s.type === 'cron' || (s.type === 'subagent' && s.provider === 'embedded')
+}
+
 const sigOf = (tasks: Iterable<string>, sessions: Iterable<string>): string => sha12(`${[...tasks].sort().join('\n')}\n--\n${[...sessions].sort().join('\n')}`)
 
-type SessionPlace = { sid: string; host: string; places: boolean }
+type SessionPlace = { sid: string; host: string; places: boolean; background: boolean }
 
 /**
  * What one host leaves out of the kept set `all`. A task goes to the host when a session of its own
@@ -163,7 +172,7 @@ function keptOn(
 ): HostPrivacy {
   const here = new Set(names.map(normalizeHostKey))
   const lives = (id: string): boolean => sessionsOf.get(id)?.some((s) => s.places && here.has(s.host)) === true
-  const elsewhere = (id: string): boolean => sessionsOf.get(id)?.some((s) => !here.has(s.host)) === true
+  const elsewhere = (id: string): boolean => sessionsOf.get(id)?.some((s) => !s.background && !here.has(s.host)) === true
   const tasks = keptTasksOf(keptTasks, parentOf, (t) => {
     if (lives(t.id)) return false
     // Above the kept tasks: one that does not run here gives its children no reason to come.
@@ -205,13 +214,13 @@ export function hostPrivacyOf(tasks: ReadonlyArray<PrivacyTask>, sessions: Reado
     const over = !own && above.has(s.taskId)
     if (!own && !legacy && !over) continue
     const sid = s.claudeSessionId
-    const row = { sid, host: normalizeHostKey(s.host), places: placesTask(s) }
+    const row = { sid, host: normalizeHostKey(s.host), places: placesTask(s), background: backgroundRun(s) }
     if (own || legacy) sids.add(sid)
     if (own || over) add(s.taskId, row)
     if (legacy && s.legacyTaskId !== s.taskId) add(s.legacyTaskId!, { ...row, places: false })
     // A session that moved to another machine, or was put away, moves its task: every host's copy is worked out again.
     // So does one a newer session detached: whose it is, and whose it was, are part of the place.
-    where.push(`${sid}@${row.host}${row.places ? '' : '-'}<${s.taskId}<${s.legacyTaskId ?? ''}`)
+    where.push(`${sid}@${row.host}${row.places ? '' : '-'}${row.background ? '~' : ''}<${s.taskId}<${s.legacyTaskId ?? ''}`)
   }
   const base: HostPrivacy = { tasks: kept, sessions: sids, sig: sigOf(kept, where), derived: new Map() }
   const byHost = new Map<string, HostPrivacy>()

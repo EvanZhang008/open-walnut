@@ -135,7 +135,12 @@ defineOp({
  * the same whether the session had it or it waited for the leader (2026-12-29: a sender could not tell which).
  */
 function sentWhere(b: Record<string, unknown>, to: string, forced: boolean): string {
-  if (b.held === true) return `Message to ${to} is held on this host: your Mac is away, and it is delivered once when your Mac is back. Not delivered yet. Do NOT resend.`
+  // The host that holds it says how it goes once the Mac is back (a note that asks nothing waits for the
+  // target's next message): its own words, after the one thing they leave unsaid.
+  if (b.held === true) {
+    const how = typeof b.outcome === 'string' && b.outcome ? b.outcome : 'It is held on this host and delivered once your Mac is back. Do NOT resend.'
+    return `Message to ${to}: not delivered yet. ${how}`
+  }
   if (b.via === 'host' && b.offline === true) return `Message delivered on this host to ${to}: its session has it now, though your Mac is away. Not a completed reply. Do NOT resend.`
   return `Message queued for ${to}${forced ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
 }

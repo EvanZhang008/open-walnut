@@ -947,7 +947,9 @@ describe('task_send: queued, deferred, and replies', () => {
     const here = mapped('task_send', { delivery: 'queued', via: 'host', host: 'devbox', offline: true, targetSessionId: '7f0aa681', targetTaskId: TASK.id }, args)
     expect(here.outcome).toContain(`Message delivered on this host to ${TASK.id}`)
     const held = mapped('task_send', { delivery: 'queued', held: true, targetSessionId: null, targetTaskId: TASK.id }, args)
-    expect(held.outcome).toContain('Not delivered yet')
+    expect(held.outcome).toContain('not delivered yet')
+    const quiet = mapped('task_send', { delivery: 'queued', held: true, targetSessionId: null, targetTaskId: TASK.id, outcome: 'Queued on this host: this note waits to ride its target\'s next message.' }, { ...args, expect_reply: false })
+    expect(quiet.outcome, 'how it goes, in the host\'s own words').toMatch(/not delivered yet\. Queued on this host: this note waits to ride/)
     expect(held.outcome).not.toMatch(/Message delivered|Accepted for delivery/)
   })
 

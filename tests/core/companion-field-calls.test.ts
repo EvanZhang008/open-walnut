@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { createBackupGateway, gatewayTakes, LEADER_OPS, type BackupGatewayDeps, type GatewayRequestFrame } from '../../src/core/leader/backup-gateway.js'
 import type { BackupLeader } from '../../src/core/leader/backup-leader.js'
 import { COMPANION_FIELD_OPS } from '../../src/core/offline-merge/companion-task-fields.js'
+import { hostPrivacyOf, privacyOnHost } from '../../src/core/replication/host-private.js'
 
 const W = 'wprimary0001'
 const CALLER = 'aaaaaaaa-1111-4111-8111-111111111111'
@@ -95,6 +96,19 @@ describe('the companion takes a session\'s watch and Brief writes while it leads
     expect(out).toMatchObject({ errorCode: 'hub_unreachable' })
     expect(String(out.error)).toContain('whose own task this box cannot tell')
     expect(h.ran).toEqual([])
+  })
+
+  it('by the real rule: a held task is taken from the host it runs on, and from no other', async () => {
+    const hold = { target: 'acme', state: 'chosen', at: '2026-11-21T00:00:00.000Z' }
+    const p = hostPrivacyOf([{ id: KEPT, sync_hold: hold }] as never, [{ claudeSessionId: 's-kept', taskId: KEPT, host: 'devbox' }] as never)
+    const asked: string[] = []
+    for (const [runsOn, taken] of [['devbox', true], ['otherbox', false]] as const) {
+      const h = harness({ keptFromHosts: async (ids, host) => { asked.push(host); return ids.some((id) => privacyOnHost(p, [host === 'devbox' ? runsOn : host]).tasks.has(id)) } })
+      await h.answer(h.frame('brief_write', { content: 'x' }, { caller: { taskId: KEPT, title: 'Private', host: 'devbox' } }))
+      await h.answer(h.frame('task_watch', { id: KEPT, every: '1h' }))
+      expect(h.ran.map((r) => r.name), runsOn).toEqual(taken ? ['brief_write', 'task_watch'] : [])
+    }
+    expect(new Set(asked), 'asked for the host that called').toEqual(new Set(['devbox']))
   })
 
   it('a call naming a task kept off the hosts takes nothing, by its whole id, a prefix, or as the caller\'s own', async () => {
