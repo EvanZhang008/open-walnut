@@ -87,7 +87,6 @@ const NOT_A_WAIT: Record<string, string> = {
   personSpokeAt: 'a person\'s message answers an older ask: crossed below',
   owedHold: 'what a close left for the user, itself Needs you, read first',
   reportAskElsewhere: 'where the question of its report went, so what a close left speaks: that one is Needs you too',
-  holdIsAsk: 'what a close left is the question of its report itself: that one is Needs you too',
   workspaceHold: 'a workspace question for the person, itself Needs you, read first',
   phaseChangedAt: 'crossed in the asks above',
   report: 'crossed in the asks above',

@@ -560,11 +560,6 @@ export interface AskAnswerWithdrawal {
   told: 'now' | 'next_message' | 'not';
 }
 
-/** A close's hold that is the very question the task's own report asks (owed-to-user.ts: its one item): that question, not a second thing. Pure. */
-export function holdIsReportAsk(owed: { items: readonly string[] } | null | undefined, report: Pick<StatusReport, 'state' | 'ask'> | null | undefined): boolean {
-  return owed?.items.length === 1 && report?.state === 'needs' && !!report.ask && askKey(owed.items[0]) === askKey(report.ask);
-}
-
 /** The withdrawals a task keeps (Task.asks_withdrawn), oldest first. */
 export const ASKS_WITHDRAWN_MAX = 8;
 

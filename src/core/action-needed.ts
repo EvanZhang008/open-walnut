@@ -176,7 +176,7 @@ export function applyActions(
   if (s.state === 'done') return s;
   const own = ownItemOf(s, opts.sessionId);
   // The prompt a status already names is the live item itself (`items` carries it).
-  const all = markSnoozes(own && !items.some((i) => i.id === own.id) ? [...items, own] : items, snoozes, nowMs);
+  const all = markSnoozes(own && !items.some((i) => i.id === own.id) ? [own, ...items] : items, snoozes, nowMs);
   if (!all.length) return s;
   const out: UserStatus = { ...s, actions: all };
   // The items ride along and the state is as derived for: an org node (its asks are in its chat and
@@ -189,7 +189,9 @@ export function applyActions(
   // A failure or a person's own mark speaks first; so does an ask whose item Walnut does not hold.
   if (s.state === 'needs' && (!ownIsItem || !all.some((i) => sourceOfKind(i.kind) === ownSource))) return out;
   if (open.length) {
-    if (s.state === 'needs' && open.some((i) => sourceOfKind(i.kind) === ownSource)) return out;
+    // The question it shows, put aside by him, gives way to another it asks beside it (what a close left: user-status-sync.ts askedToo).
+    const aside = own?.kind === 'ask' && all.some((i) => i.id === own.id && !!i.snoozedUntil);
+    if (s.state === 'needs' && !aside && open.some((i) => sourceOfKind(i.kind) === ownSource)) return out;
     // An approval is listed with its own buttons everywhere (the corner, the approvals line), so a
     // status that reads `approval` asks nothing else: another open item names the status first.
     const first = open.find((i) => i.kind !== 'approval') ?? open[0];
@@ -197,7 +199,7 @@ export function applyActions(
     return strip<UserStatus>({
       ...rest, state: 'needs', source: sourceOfKind(first.kind), ask: first.summary, category: 'decide',
       ...(first.kind === 'choice' && first.board ? { choice: { board: first.board, id: first.id } } : {}),
-      ...(first.kind === 'ask' && s.askForm ? { askForm: s.askForm, ...(s.decision ? { decision: s.decision } : {}) } : {}),
+      ...(first.kind === 'ask' && first.id === own?.id && s.askForm ? { askForm: s.askForm, ...(s.decision ? { decision: s.decision } : {}) } : {}),
       ...(s.state === 'working' ? { working: true as const } : {}),
     });
   }
