@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { START_CPU_READ_MS, busiestBetween, logStartLoad, parseCpuTime, parsePsCpu, seenCpuSec, startMachineLoadLog, type CpuTotals, type ProcCpu } from '../../src/core/machine-load-log.js'
+import { busiestBetween, logStartLoad, parseCpuTime, parsePsCpu, seenCpuSec, startMachineLoadLog, type CpuTotals, type ProcCpu } from '../../src/core/machine-load-log.js'
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
@@ -122,32 +122,58 @@ describe('the minute line', () => {
 })
 
 describe('a start on an overloaded machine', () => {
-  // `busy` is the share of the CPU in use during the start's reading; null: the counters did not move.
-  const start = async (o: { load: number; busy: number | null; platform?: NodeJS.Platform }) => {
+  const AT = new Date(2026, 11, 29, 12, 0, 0).getTime()
+  const minute = (ago: number, cpuPct: number | null, at = AT) => `${JSON.stringify({ time: new Date(at - ago * 1000).toISOString(), level: 'info', subsystem: 'web', message: 'machine load', load1: 70, cpuPct })}\n`
+  const start = async (o: { log?: string; before?: string; load?: number; at?: number; platform?: NodeJS.Platform }) => {
     const said: Array<[string, Record<string, unknown>]> = []
-    const waits: number[] = []
-    let cpu: CpuTotals = { idle: 500, total: 1000 }
-    await logStartLoad({
-      load1: () => o.load, cores: () => 14, cpu: () => cpu, platform: o.platform ?? 'darwin',
-      wait: async (ms) => { waits.push(ms); if (o.busy !== null) cpu = { idle: 500 + (100 - o.busy), total: 1100 } },
-      warn: (line) => said.push(['warn', line]), info: (line) => said.push(['info', line]),
+    let reads = 0
+    const at = o.at ?? AT
+    await logStartLoad(at, {
+      load1: () => o.load ?? 70, cores: () => 14, platform: o.platform ?? 'darwin',
+      logTail: async (day) => { reads++; const text = day.getDate() === new Date(at).getDate() ? o.log : o.before; return text === undefined ? null : Buffer.from(text) },
+      warn: (line) => said.push(['warn', line]), info: (message, line) => said.push([message, line]),
     })
-    return { said, waits }
+    return { said, reads }
   }
+  const SPARE = 'high load at server start, with CPU to spare'
+  const UNKNOWN = 'high load at server start, the CPU before it not known'
 
-  it('on macOS a high load with CPU to spare is a plain line, with a busy CPU a warning', async () => {
-    expect(await start({ load: 70, busy: 72 })).toEqual({ said: [['info', { load1: 70, cores: 14, cpuPct: 72 }]], waits: [START_CPU_READ_MS] })
-    expect((await start({ load: 70, busy: 79.6 })).said[0]![0]).toBe('info')
-    expect((await start({ load: 70, busy: 80 })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: 80 }]])
-    expect((await start({ load: 70, busy: null })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: null }]])
+  it('is judged by the minute before it: 60% then is no overload, though the start itself fills the CPU to 90%', async () => {
+    // The second line was written after the start began, before the log was read (the old server at a handover).
+    expect((await start({ log: minute(40, 60) + minute(-5, 90) })).said).toEqual([[SPARE, { load1: 70, cores: 14, cpuPct: 60 }]])
+    expect((await start({ log: minute(100, 60) + minute(40, 80) })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: 80 }]])
   })
 
-  it('elsewhere the load alone warns, at once', async () => {
-    expect(await start({ load: 70, busy: 10, platform: 'linux' })).toEqual({ said: [['warn', { load1: 70, cores: 14 }]], waits: [] })
+  it('judges nothing without that minute: too old, unread, no log', async () => {
+    const unknown = [[UNKNOWN, { load1: 70, cores: 14, cpuPct: null }]]
+    expect((await start({ log: minute(120, 95) })).said[0]![0]).toBe('warn')
+    expect((await start({ log: minute(121, 95) })).said).toEqual(unknown)
+    expect((await start({ log: minute(40, null) })).said).toEqual(unknown)
+    expect((await start({ log: 'cut line "message":"machine load"}\n' })).said).toEqual(unknown)
+    expect((await start({})).said).toEqual(unknown)
+    // The machine slept between the last two lines: the last one holds the time before the sleep.
+    expect((await start({ log: minute(4000, 50) + minute(10, 95) })).said).toEqual(unknown)
+    expect((await start({ log: minute(140, 50) + minute(10, 95) })).said[0]![0]).toBe('warn')
   })
 
-  it('says nothing and reads nothing at 2 per core or less', async () => {
-    expect(await start({ load: 28, busy: 99 })).toEqual({ said: [], waits: [] })
+  it('skips a line that does not parse and takes the one before it', async () => {
+    expect((await start({ log: minute(40, 85) + '{"time":"2026-12-29T1,"message":"machine load"}\n' })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: 85 }]])
+  })
+
+  it('passes the time the start began, not the time it is judged', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../src/web/server.ts'), 'utf8')
+    expect(src).toContain('logStartLoad(bootStartedAt)')
+  })
+
+  it('just after midnight reads the day before, unless the new day has its line', async () => {
+    const at = new Date(2026, 11, 29, 0, 0, 30).getTime()
+    expect((await start({ at, log: '', before: minute(60, 85, at) })).said).toEqual([['warn', { load1: 70, cores: 14, cpuPct: 85 }]])
+    expect((await start({ at, log: minute(10, null, at), before: minute(70, 85, at) })).said).toEqual([[UNKNOWN, { load1: 70, cores: 14, cpuPct: null }]])
+  })
+
+  it('elsewhere the load alone warns; at 2 per core or less nothing is read or said', async () => {
+    expect(await start({ platform: 'linux' })).toEqual({ said: [['warn', { load1: 70, cores: 14 }]], reads: 0 })
+    expect(await start({ load: 28, log: minute(40, 99) })).toEqual({ said: [], reads: 0 })
   })
 })
 

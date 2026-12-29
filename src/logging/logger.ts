@@ -55,8 +55,7 @@ function ensureLogDir(): void {
   }
 }
 
-export function todayFileName(): string {
-  const d = new Date();
+export function todayFileName(d: Date = new Date()): string {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
@@ -68,8 +67,8 @@ export function todayFileName(): string {
  * link into the kept log dir (src/lib/kept-log-dir.ts) where the file itself is written, so a
  * reboot that empties /tmp keeps it; every reader that names the old path follows the link.
  */
-export function logFilePath(): string {
-  return path.join(LOG_DIR, todayFileName());
+export function logFilePath(d?: Date): string {
+  return path.join(LOG_DIR, todayFileName(d));
 }
 
 /** The kept folder of the server's logs, or null when they stay in LOG_DIR (an isolated server, a test). */

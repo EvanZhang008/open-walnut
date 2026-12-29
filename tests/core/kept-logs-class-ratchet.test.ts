@@ -65,7 +65,7 @@ function logDirMembers(): Map<string, string[]> {
   for (const { file, text } of sources()) {
     for (const m of text.matchAll(/(?:join|resolve)\(\s*(?:LOG_DIR|localProductionLogDir\(\))\s*,\s*['"`]([^'"`/$]+)/g)) add(m[1], file)
     for (const m of text.matchAll(/`\$\{(?:LOG_DIR|localProductionLogDir\(\))\}\/([^`/$]+)/g)) add(m[1], file)
-    if (file === path.join('logging', 'logger.ts') && /path\.join\(LOG_DIR,\s*todayFileName\(\)\)/.test(text)) add('open-walnut-<date>.log', file)
+    if (file === path.join('logging', 'logger.ts') && /path\.join\(LOG_DIR,\s*todayFileName\(\w*\)\)/.test(text)) add('open-walnut-<date>.log', file)
   }
   return found
 }

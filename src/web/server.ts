@@ -2281,7 +2281,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       log.web.error(`server running at nice ${priority} — HTTP latency will suffer under load; restart Walnut from a normal terminal (not from a background job, which runs at lower priority)`, { nice: priority })
     }
     const { logStartLoad } = await import('../core/machine-load-log.js')
-    void logStartLoad().catch(() => { /* diagnostics only */ })
+    void logStartLoad(bootStartedAt).catch(() => { /* diagnostics only */ })
   } catch { /* diagnostics only */ }
 
   // A host replica's task store: its init and its load start here, at the first step that reads the

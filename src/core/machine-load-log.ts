@@ -19,9 +19,11 @@
  * in a container os.cpus() is the host's and `ps -A` only the container's). Linux ps TIME is whole
  * seconds, about a second a busy process either way.
  */
+import { open } from 'node:fs/promises'
 import os from 'node:os'
 import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
+import { logFilePath } from '../logging/logger.js'
 
 export const MACHINE_LOAD_EVERY_MS = 60_000
 /** Processes named in a line: the busiest, by summed CPU of every process with the name. */
@@ -171,50 +173,96 @@ export function startMachineLoadLog(everyMs = MACHINE_LOAD_EVERY_MS, deps: Machi
   return () => { stopped = true; clearInterval(timer) }
 }
 
-/** How long the CPU is read for at a start whose load is high. */
-export const START_CPU_READ_MS = 5_000
 /** On macOS a start is overloaded only with this much of the CPU in use (idle under the deploy queue's DQ_BUSY_IDLE). */
 export const START_BUSY_CPU_PCT = 80
+/** An older minute line says nothing of the start: no server ran before it, or the machine slept. */
+export const START_CPU_MAX_AGE_MS = 120_000
+/** A longer gap before a minute line was a sleep: its reading holds the time before the sleep (a restart leaves about two minutes). */
+export const START_CPU_MAX_GAP_MS = 300_000
+/** How much of the log's end is read for the last minute line (2026-12-27 to 29: at most 2.1 MB between two). */
+export const START_LOG_TAIL_BYTES = 4 << 20
 
 export interface StartLoadDeps {
   load1: () => number
   cores: () => number
-  cpu: () => CpuTotals
   platform: NodeJS.Platform
-  wait: (ms: number) => Promise<void>
+  /** The end of the log of that day, or null when there is none. */
+  logTail: (day: Date) => Promise<Buffer | null>
   warn: (line: Record<string, unknown>) => void
-  info: (line: Record<string, unknown>) => void
+  info: (message: string, line: Record<string, unknown>) => void
 }
 const realStartDeps: StartLoadDeps = {
   load1: () => os.loadavg()[0]!,
   cores: () => os.cpus().length,
-  cpu: cpuTotals,
   platform: process.platform,
-  wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.() }),
+  logTail: (day) => readTail(logFilePath(day), START_LOG_TAIL_BYTES),
   warn: (line) => log.web.warn('machine heavily overloaded at server start', line),
-  info: (line) => log.web.info('high load at server start, with CPU to spare', line),
+  info: (message, line) => log.web.info(message, line),
+}
+
+async function readTail(file: string, bytes: number): Promise<Buffer | null> {
+  let handle: Awaited<ReturnType<typeof open>> | null = null
+  try {
+    handle = await open(file, 'r')
+    const { size } = await handle.stat()
+    const buf = Buffer.alloc(Math.min(size, bytes))
+    const { bytesRead } = await handle.read(buf, 0, buf.length, size - buf.length)
+    return buf.subarray(0, bytesRead)
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => {})
+  }
 }
 
 /**
- * One line for a start with a load over 2 per core. On macOS it is a warning only when the CPU is busy
- * too, read over the start's first seconds (a warning as well when it cannot be read); elsewhere at once.
+ * The CPU in use of the last minute line written by `at`: undefined when the tail holds none, null when it
+ * cannot be judged by (over START_CPU_MAX_AGE_MS old, no reading, or its minute held a sleep of the machine).
+ */
+export function cpuPctBefore(tail: Buffer, at: number): number | null | undefined {
+  let found: { ms: number; pct: number | null } | undefined
+  for (let hit = tail.lastIndexOf('"message":"machine load"'); hit >= 0; hit = hit > 0 ? tail.lastIndexOf('"message":"machine load"', hit - 1) : -1) {
+    const from = tail.lastIndexOf(10, hit) + 1
+    const to = tail.indexOf(10, hit)
+    let line: { time: string; cpuPct: unknown }
+    try { line = JSON.parse(tail.toString('utf8', from, to < 0 ? tail.length : to)) } catch { continue } // cut by the tail
+    const ms = Date.parse(line.time)
+    if (!(ms <= at)) continue
+    if (found) return found.ms - ms > START_CPU_MAX_GAP_MS ? null : found.pct
+    if (at - ms > START_CPU_MAX_AGE_MS) return null
+    found = { ms, pct: typeof line.cpuPct === 'number' ? line.cpuPct : null }
+  }
+  return found?.pct
+}
+
+/**
+ * One line for a start with a load over 2 per core. On macOS it is a warning only when the CPU was busy
+ * too, in the minute before the start, which the server before it logged; without that minute the load is
+ * written and nothing is judged. Elsewhere the load alone warns.
  *
  * macOS counts every runnable thread as load, and its lowest-priority threads may use only the
  * efficiency cores: once those are full they queue there while performance cores, which run the
  * server, stand idle. 2026-12-28, 14 cores, at a load of 70: 53 of about 80 runnable threads had the
- * lowest priority, the 4 efficiency cores were 100% busy, the 10 performance cores 60%. Of the 63
- * starts over the load line in the logs of 12-27 and 12-28, 47 had under 80% of the CPU in use in the minute after.
+ * lowest priority, the 4 efficiency cores were 100% busy, the 10 performance cores 60%.
+ *
+ * `startedAt` is when the start began. Never the CPU after it: that holds the start's own work. 2026-12-28 to 29, 42 starts with a high
+ * load: median 64% in use in the minute before (2 of them at 80% or more), 79% in the first 5 s (20).
  */
-export async function logStartLoad(deps: StartLoadDeps = realStartDeps): Promise<void> {
+export async function logStartLoad(startedAt: number, deps: StartLoadDeps = realStartDeps): Promise<void> {
   const load = deps.load1()
   const cores = deps.cores()
   if (!(load > cores * 2)) return
   const line = { load1: Math.round(load), cores }
   if (deps.platform !== 'darwin') { deps.warn(line); return }
-  const from = deps.cpu()
-  await deps.wait(START_CPU_READ_MS)
-  const to = deps.cpu()
-  const span = to.total - from.total
-  const pct = span > 0 ? (1 - (to.idle - from.idle) / span) * 100 : null
-  ;(pct === null || pct >= START_BUSY_CPU_PCT ? deps.warn : deps.info)({ ...line, cpuPct: pct === null ? null : Math.round(pct) })
+  let pct: number | null | undefined
+  // A new day's log may not hold the minute before yet.
+  for (const day of new Set([startedAt, startedAt - START_CPU_MAX_AGE_MS].map((ms) => new Date(ms).toDateString()))) {
+    const tail = await deps.logTail(new Date(day))
+    pct = tail ? cpuPctBefore(tail, startedAt) : undefined
+    if (pct !== undefined) break
+  }
+  const said = { ...line, cpuPct: pct ?? null }
+  if (pct === null || pct === undefined) deps.info('high load at server start, the CPU before it not known', said)
+  else if (pct >= START_BUSY_CPU_PCT) deps.warn(said)
+  else deps.info('high load at server start, with CPU to spare', said)
 }
