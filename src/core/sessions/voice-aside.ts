@@ -21,6 +21,7 @@
  * A side question does not see what still waits to be read. What the person said since the step began,
  * and what was answered, goes into the next question, or the second answer would not know the first.
  */
+import { randomUUID } from 'node:crypto';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { experimentCache } from '../experimental-cache.js';
@@ -54,8 +55,8 @@ const SENT_MAX = 500;
 /** The sessions whose running step's messages are remembered. */
 const TALKS_MAX = 50;
 
-/** One voice message of the running step (`id`: its row's), and what was said to it beside the step. */
-export interface Exchange { id: string; asked: string; said?: string }
+/** One voice message of the running step (`id`: its row's), and what was said to it beside the step. `unsaid`: words were made for it, and never read aloud. */
+export interface Exchange { id: string; asked: string; said?: string; unsaid?: true }
 
 export function sideQuestionFor(asked: string, before: readonly Exchange[] = []): string {
   // An answer covers what was said before it as well (it was asked for all of that), so only what came after the last one is open.
@@ -69,12 +70,15 @@ export function sideQuestionFor(asked: string, before: readonly Exchange[] = [])
     + 'No markdown, file paths or ids.';
 }
 
-/** The notice that tells the session what it said, and to which message. */
-export function saidAloudNote(words: string, asked: string): string {
+/**
+ * The notice that tells the session what it said, and to which message (`id`: its row's). `instead`: the message
+ * whose words, noted before these, were never said: these answer it too, and a chat shows these alone.
+ */
+export function saidAloudNote(words: string, asked: string, id?: string, instead?: string): string {
   const quoted = asked.length > QUOTED ? `${asked.slice(0, QUOTED)}...` : asked;
-  const note = `your own words, read aloud to the user while your step ran, as your answer to their voice message ${JSON.stringify(quoted)}: `
+  const note = `your own words, read aloud to the user while your step ran, as your answer to their voice message ${JSON.stringify(quoted)}${instead ? ' and to the one before it, for the words noted right before these were never read aloud' : ''}: `
     + 'do not say this again, not even as your first words; go on from it, and say so if it turns out wrong';
-  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: SAID_ALOUD_OUTCOME, note }, body: words });
+  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: SAID_ALOUD_OUTCOME, note, answers: id, instead }, body: words });
 }
 
 /** One line of plain words, or null when the answer is nothing to say. Lines meant for Walnut go first: on one line with the words no client can tell them. */
@@ -150,16 +154,20 @@ async function whileWaited<T>(message: Sent, gone: AbortSignal, work: Promise<T>
 export interface AsideDeps {
   /** When the running turn began; null when no turn runs. */
   turnSince(sessionId: string): Promise<number | null>;
-  ask(sessionId: string, question: string, timeoutMs: number): Promise<string>;
+  /** `over`: nobody waits for the answer any more. */
+  ask(sessionId: string, question: string, timeoutMs: number, over: AbortSignal): Promise<string>;
   /** The notice goes in; `wanted` is asked right before it is stored. False: it was not wanted any more. */
   tell(sessionId: string, note: string, wanted: () => boolean): Promise<boolean>;
 }
 
-async function askBeside(sessionId: string, question: string, timeoutMs: number): Promise<string> {
+async function askBeside(sessionId: string, question: string, timeoutMs: number, over: AbortSignal): Promise<string> {
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   const session = sessionRunner.findByClaudeId(sessionId);
   if (!session) throw new Error('the session has no live process');
-  return session.askSideQuestion(question, timeoutMs, true);
+  if (over.aborted) throw new Error('nobody waits for this answer');
+  const id = `aside-${randomUUID()}`;
+  over.addEventListener('abort', () => session.cancelSideQuestion(id), { once: true });
+  return session.askSideQuestion(question, timeoutMs, true, id);
 }
 
 /** What of the runner a running turn is read from. */
@@ -208,7 +216,9 @@ const liveDeps: AsideDeps = {
 export function neverSaid(sessionId: string, messageId: string): void {
   const row = sentUnder(messageId)?.rowId;
   const exchange = talks.get(sessionId)?.exchanges.find((x) => x.id === row);
-  if (exchange) delete exchange.said;
+  if (!exchange?.said) return;
+  delete exchange.said;
+  exchange.unsaid = true;
 }
 
 /** What was said in each session and is not read yet, the message asked last, and the question under way. */
@@ -256,12 +266,18 @@ export async function answerBeside(sessionId: string, message: { id: string; wor
   // The one before took all of the time: one more would come too late.
   if (until - t0 < SHORTEST_ASK_MS) return { why: 'nothing' };
   talk.asking = (async () => {
-    const answer = await whileWaited(line, gone, deps.ask(sessionId, sideQuestionFor(mine.asked, talk.exchanges.filter((x) => x !== mine)), until - t0 - STORE_MS));
+    // Read by the session, or the page is gone: the question is taken back, or it runs to its end for nobody.
+    const over = new AbortController();
+    const answer = await whileWaited(line, gone, deps.ask(sessionId, sideQuestionFor(mine.asked, talk.exchanges.filter((x) => x !== mine)), until - t0 - STORE_MS, over.signal));
+    if (answer === null) over.abort();
     const said = answer === null ? null : speakable(answer);
     if (!said || gone.aborted || !await waits()) return;
     // The note first: what is said aloud is always known to the session.
-    if (!await deps.tell(sessionId, saidAloudNote(said, mine.asked), () => line.waits && !gone.aborted && Date.now() < until)) return;
-    if (!gone.aborted) { mine.said = said; return; }
+    // (The last words noted, if they were never said: the question asked for an answer to that message as well.)
+    const last = talk.exchanges.filter((x) => x !== mine && (x.said || x.unsaid)).at(-1);
+    if (!await deps.tell(sessionId, saidAloudNote(said, mine.asked, mine.id, last?.unsaid ? last.id : undefined), () => line.waits && !gone.aborted && Date.now() < until)) return;
+    if (!gone.aborted) { mine.said = said; delete mine.unsaid; return; }
+    mine.unsaid = true;
     // The page went while the note was stored: the session must know nobody heard it. Not when they said
     // more meanwhile: that message is on its way, and the cut would ride the one after it.
     if (![...sent.values()].some((s) => s.sessionId === sessionId && s.at > line.at)) noteVoiceCut(sessionId, '');

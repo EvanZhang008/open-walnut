@@ -12207,13 +12207,14 @@ export class ClaudeCodeSession {
    * `ownWords`: only the model's own answer will do. The CLI marks a sentence of its own that
    * stands in for one ("No answer available...") `synthetic`; that then rejects. It is asked by somebody
    * who waits for it now, so its copy of the conversation is not compacted first (`withoutCompaction`).
+   * `id`: the asker's own name for it, to take it back by (`cancelSideQuestion`).
    *
    * Live-verified against shipped binary 2.1.170 in Walnut's exact multi-turn
    * stream-json mode (Bedrock, Opus 4.8): round-trips and recalls cross-turn context.
    */
-  async askSideQuestion(question: string, timeoutMs = 60_000, ownWords = false): Promise<string> {
+  async askSideQuestion(question: string, timeoutMs = 60_000, ownWords = false, id?: string): Promise<string> {
     if (!this._transport) throw new Error('session not started')
-    const requestId = `sq-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
+    const requestId = `sq-${id ?? `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`}`
     const envelope = JSON.stringify({
       type: 'control_request',
       request_id: requestId,
@@ -12225,8 +12226,7 @@ export class ClaudeCodeSession {
     })
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this._pendingSideQuestions.delete(requestId)
-        reject(new Error('side question timed out'))
+        if (this.dropSideQuestion(requestId)) reject(new Error('side question timed out'))
       }, timeoutMs)
       this._pendingSideQuestions.set(requestId, { ownWords, resolve, reject, timer })
       const ask = () => this._transport!.writeRaw(envelope)
@@ -12248,6 +12248,28 @@ export class ClaudeCodeSession {
         }
       })
     })
+  }
+
+  /** Nobody waits for the side question asked under `id` any more. One already answered is left alone. */
+  cancelSideQuestion(id: string): void {
+    const pending = this._pendingSideQuestions.get(`sq-${id}`)
+    if (this.dropSideQuestion(`sq-${id}`)) pending?.reject(new Error('side question taken back'))
+  }
+
+  /**
+   * The CLI is told as well: it hangs up on the model at once and the turn goes on (checked on 2.1.356).
+   * Until 2026-12-29 it was not, and a question nobody waited for ran to its end: over the auto-compact line
+   * that was a whole compaction of a 467K copy and a first answer after it, about 0.9 USD each.
+   */
+  private dropSideQuestion(requestId: string): boolean {
+    const pending = this._pendingSideQuestions.get(requestId)
+    if (!pending) return false
+    this._pendingSideQuestions.delete(requestId)
+    clearTimeout(pending.timer)
+    log.session.info('side_question cancelled', { sessionId: this.claudeSessionId, taskId: this.taskId, requestId })
+    const line = JSON.stringify({ type: 'control_cancel_request', request_id: requestId })
+    void Promise.resolve(this._transport?.writeRaw(line)).catch((err) => log.session.warn('a side question was not cancelled', { sessionId: this.claudeSessionId, requestId, error: err instanceof Error ? err.message : String(err) }))
+    return true
   }
 
   /**

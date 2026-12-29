@@ -38,7 +38,7 @@ import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceAside, voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { answerUnderWay, beginsAnswer, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
-import { reachesLastSound, someoneSpoke } from '../voice/someone-spoke';
+import { reachesLastSound, someoneSpoke, voiceIn } from '../voice/someone-spoke';
 import { CANCELLED_ROOM_LEAK, HELD_OFTEN_OPTIONS, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { StopWordOff } from '../voice/stop-word-off';
@@ -828,6 +828,7 @@ export function useVoiceConversation(
         // No speech start followed: a short sentence, a noise, or the answer itself.
         const cutBy = stateRef.current?.heard ? null : opened;
         const inIt = opened && voiceInRef.current.take === take ? voiceInRef.current.voice : null;
+        const restMs = Math.max(0, performance.now() - loudAtRef.current);
         const quietMs = opened ? performance.now() - Math.max(opened.at, loudAtRef.current) : 0;
         // Nobody spoke: the answer the take holds goes on. One that is stopped again and again by nobody stays stopped, as a stop does.
         const nothingSaid = () => dispatch({ type: 'transcribed', take, text: '', ...(opened && stateRef.current?.hold && noiseHoldsRef.current >= NOISE_HOLDS_END ? { stop: true } : {}) });
@@ -842,10 +843,19 @@ export function useVoiceConversation(
         };
         // The engine found no words in it: said over the composer, with the way to hear it again. After a tap
         // that meant to pause on a sound nobody was heard talking in, the line goes when they next speak.
-        // So it does when it only may have been them (a voice in the sound that cut the answer).
-        const noWords = (kept: Unheard, maybe: boolean) => {
+        // So it does when it only may have been them (a voice in the sound that cut the answer, or little of one).
+        // A noise with no voice in it is nobody's words, and no line; what may be a cough or a short sentence keeps
+        // one line, the newest (until 2026-12-29 every cough and door left one, three together, and they stayed).
+        const noWords = async (kept: Unheard, clip: Take, maybe: boolean) => {
           const s = stateRef.current;
-          if (s?.phase === 'transcribing' && s.take === take) showAside(kept, { note: NO_WORDS_NOTE, words: null, passing: maybe || !!s.pauseIfEmpty }, sessionId);
+          if (s?.phase !== 'transcribing' || s.take !== take) return;
+          const passing = maybe || !!s.pauseIfEmpty;
+          const voice = await voiceIn(clip, restMs);
+          log.info('voice', 'no words were found in a take: how much voice was in it', { sessionId, takeMs: Math.round(clip.ms), voice });
+          // (One that goes when they next speak: they may be speaking already.)
+          const goes = passing || voice === 'little', now = stateRef.current;
+          if (voice === 'none' || (goes && now?.heard && now.take !== take)) return;
+          showAside(kept, { note: NO_WORDS_NOTE, words: null, passing: goes, unclear: voice === 'unclear' }, sessionId);
         };
         void (async () => {
           try {
@@ -899,7 +909,7 @@ export function useVoiceConversation(
                 dispatch({ type: 'transcribed', take, text, stop: true });
                 return;
               }
-              if (!text.trim()) noWords(mine, !!cutBy);
+              if (!text.trim()) void noWords(mine, clip, !!cutBy);
               // The next thing they said after the stop word is on its way: the line of where the reading stopped has done its work.
               else if (stoppedTakeRef.current === -1) setStoppedReading(null);
               // Heard ahead, its words go out now and its recording is kept after: once the send is taken, a page that goes

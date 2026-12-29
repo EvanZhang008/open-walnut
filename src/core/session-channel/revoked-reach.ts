@@ -151,7 +151,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   ...rows(INPUT, words(`send sendRaw appendUserMarker setMode acpSend acpSteer acpRespond acpCancel acpSetConfigOption
     acpSubscribe acpState acpStop agent.send agent.steer agent.respond agent.cancel agent.setOption
     agent.subscribe agent.state agent.stop subscribe-agent unsubscribe-agent attach detach getState
-    status stop kill rename cancelPendingStart forceSettlePermissionRequests line.fate turns.guard
+    status stop kill rename cancelPendingStart cancelSideQuestion forceSettlePermissionRequests line.fate turns.guard
     oneshot.cancel`), 'cmd:'),
   ...rows(LINE_FILES, words(`upload.part image.save`), 'cmd:'),
   ...rows(AIM, words(`exec.list exec.read exec.kill fs.find fs.grep fs.ls fs.read fs.readBounded fs.readImage fs.readRange

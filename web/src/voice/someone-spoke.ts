@@ -103,3 +103,49 @@ export async function someoneSpoke(take: Take, cutAt: number, decode: DecodeAudi
     return { spoke: false, voicedMs: null };
   }
 }
+
+/** Less voice than this is none. */
+const NO_VOICE_MS = 72;
+/** A cough, a bark or a clap holds up to about this much (recorded: 160 to 370 ms); so does one short sentence in fourteen. */
+const CLEAR_VOICE_MS = 400;
+/** Loud for this long may be a whisper, which has no pitch at all: a shorter one is not told from a cough. */
+const LONG_MS = 1_000;
+
+/** How many ms of `samples` are over the quiet of a room and near as loud as the loudest: a slam dies away, someone who whispers goes on. */
+function loudMs(samples: Float32Array, rate: number): number {
+  const size = Math.round(rate * FRAME_S), rms: number[] = [];
+  for (let at = 0; at + size <= samples.length; at += size) {
+    let own = 0;
+    for (let i = at; i < at + size; i++) own += samples[i]! ** 2;
+    rms.push(Math.sqrt(own / size));
+  }
+  const least = Math.max(LOUD_RMS, LOUD_SHARE * rms.reduce((a, b) => Math.max(a, b), 0));
+  return rms.filter((r) => r > least).length * FRAME_S * 1000;
+}
+
+/**
+ * How much of a voice is in a take the speech engine found no words in: `none` is a noise, and nothing to tell
+ * anybody; `little` may have been a word; `unclear` a short sentence or a cough; `voice` is somebody who was not
+ * understood, and so is what cannot be told (not decoded, not whole, silent though the mic heard a sound, or loud
+ * for longer than is judged). What is too soft for its pitch to be read, or goes on as a whisper does, is `little`.
+ * Of 42 public recordings of doors, dishes, coughs and barks, near and loud: 12 none, 14 little, 9 unclear, 7
+ * voice; of 42 short spoken sentences 39 voice, 3 unclear. Not told from a noise: a whisper under a second, or
+ * one with a far louder click in the same take.
+ */
+export async function voiceIn(take: Take, quietMs: number, decode: DecodeAudio | null = browserDecoder()): Promise<'none' | 'little' | 'unclear' | 'voice'> {
+  if (!decode) return 'voice';
+  try {
+    const audio = await decode(await take.blob.arrayBuffer());
+    const samples = audio.getChannelData(0), rate = audio.sampleRate;
+    if (!reachesLastSound(take.ms, (samples.length / rate) * 1000, quietMs)) return 'voice';
+    // (A take listened through a quiet minute before the sound came.)
+    let first = 0;
+    while (first < samples.length && Math.abs(samples[first]!) < LOUD_RMS) first++;
+    if (((samples.length - first) / rate) * 1000 - quietMs > JUDGED_MS) return 'voice';
+    if (first === samples.length) return 'voice';
+    const ms = voicedMs(samples.subarray(first), rate), loud = loudMs(samples, rate);
+    return ms >= CLEAR_VOICE_MS ? 'voice' : ms >= VOICE_MIN_MS ? 'unclear' : ms >= NO_VOICE_MS || loud === 0 || loud >= LONG_MS ? 'little' : 'none';
+  } catch {
+    return 'voice';
+  }
+}

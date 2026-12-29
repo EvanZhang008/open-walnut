@@ -25,7 +25,7 @@
 export const HOST_CALL_ALLOWLIST = {
   session: [
     'getModelCatalog', 'getSettingsSnapshot', 'applyModel', 'refreshAppliedSettings', 'applyEffort', 'refreshEffectiveEffort',
-    'getContextUsage', 'getUsage', 'getBinaryVersion', 'askSideQuestion', 'generateSessionTitle', 'awaitSpawn', 'rewindFiles',
+    'getContextUsage', 'getUsage', 'getBinaryVersion', 'askSideQuestion', 'cancelSideQuestion', 'generateSessionTitle', 'awaitSpawn', 'rewindFiles',
     'gracefulStop', 'stopProcess', 'retryCancelledLines', 'resolvePermissionRequest', 'stopBackgroundTask',
     'invalidateModelCatalog', 'markExpectedTeardown', 'undoExpectedTeardown', 'detach', 'kill', 'forceSettlePermissionRequests',
     'emitBackgroundTasks', 'adoptAppliedSettings', 'prepareOutbound', 'bashCallMatchingOp',

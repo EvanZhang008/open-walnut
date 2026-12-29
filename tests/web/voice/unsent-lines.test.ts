@@ -42,6 +42,49 @@ describe('the lines of words not sent', () => {
     expect(lines.all().map((l) => l.id)).toEqual([c, d, e])
   })
 
+  it('of the lines about a sound only one is shown, and it says where the earlier ones are', () => {
+    const lines = new UnsentLines()
+    const said = lines.add(take(), words('one'), 'a')
+    const other = lines.add(take(), { ...none, passing: true }, 'b')
+    lines.add(take(), { ...none, passing: true }, 'a')
+    const again = lines.add(take(), { ...none, passing: true }, 'a')
+    const done = lines.hearing(again)!
+    const last = lines.add(take(), { ...none, passing: true }, 'a')
+    // One being heard again stays for what comes of it.
+    expect(lines.all().map((l) => l.id)).toEqual([said, other, again, last])
+    expect(lines.all()[2]!.earlier).toBe(1)
+    done()
+    // Words that were not heard are no such line, and leave it be.
+    const lost = lines.add(take(), none, 'b')
+    expect(lines.all().map((l) => l.id)).toEqual([said, other, again, last, lost])
+  })
+
+  it('what may be a cough takes the place of another such line or a sound, never of someone who surely spoke; a sound never that of it', () => {
+    const lines = new UnsentLines()
+    const spoke = lines.add(take(), none, 'a')
+    lines.add(take(), { ...none, passing: true }, 'a')
+    lines.add(take(), { ...none, unclear: true }, 'a')
+    const cough = lines.add(take(), { ...none, unclear: true }, 'a')
+    expect(lines.all().map((l) => l.id)).toEqual([spoke, cough])
+    expect(lines.all()[1]!.earlier).toBe(2)
+    const door = lines.add(take(), { ...none, passing: true }, 'a')
+    expect(lines.all().map((l) => l.id)).toEqual([spoke, cough, door])
+    lines.spoke('a')
+    expect(lines.all().map((l) => l.id)).toEqual([spoke, cough])
+  })
+
+  it('with no room left a sound gets no line, and one being heard again is never dropped', () => {
+    const lines = new UnsentLines()
+    const ids = [lines.add(take(), words('one'), 'a'), lines.add(take(), none, 'a'), lines.add(take(), words('three'), 'a')]
+    const door = lines.add(take(), { ...none, passing: true }, 'a')
+    lines.add(take(), { ...none, unclear: true }, 'a')
+    expect(lines.all().map((l) => l.id)).toEqual(ids)
+    expect(lines.takeOf(door)).toBeUndefined()
+    for (const id of ids) lines.hearing(id)
+    const four = lines.add(take(), words('four'), 'a')
+    expect(lines.all().map((l) => l.id)).toEqual([...ids, four])
+  })
+
   it('the lines of another session do not push this one\'s out', () => {
     const lines = new UnsentLines()
     const other = lines.add(take(), words('said in another session'), 'b')

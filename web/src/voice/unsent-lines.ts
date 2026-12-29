@@ -10,7 +10,9 @@
  *
  * A later take never takes an earlier one's words off the screen: only past LINES_MAX lines shown
  * together the oldest goes, one without words first, never the one just added, which then says how many
- * went (`earlier`): their recordings are in Settings. Another session's lines do not count.
+ * went (`earlier`): their recordings are in Settings. Another session's lines do not count. Of the lines about
+ * a sound that may have been nobody (`passing`, `unclear`) one of each is shown: three coughs are not three lines.
+ * Neither ever takes the place of a line about someone who surely spoke, nor a passing one that of an unclear one.
  */
 
 import type { Unheard } from './unheard-takes';
@@ -25,13 +27,19 @@ export interface UnsentLine {
   words: string | null;
   /** It is about a sound nobody was heard talking in: the line goes when they next speak. */
   passing?: boolean;
+  /** It may have been them or a cough: the line stays, but a later one of these takes its place. */
+  unclear?: boolean;
   /** So many lines made room for this one: their recordings are with the others, in Recent recordings. */
   earlier?: number;
   /** The session it was said in; null: shown in whichever session is open. */
   sessionId: string | null;
 }
 
-export type UnsentLineText = Pick<UnsentLine, 'note' | 'words' | 'passing'>;
+export type UnsentLineText = Pick<UnsentLine, 'note' | 'words' | 'passing' | 'unclear'>;
+
+/** What a line is worth when there is no room: a sound, what may have been a cough, someone not heard, words. */
+const UNCLEAR = 2;
+const weightOf = (l: UnsentLineText): number => (l.words ? 4 : l.passing ? 1 : l.unclear ? UNCLEAR : 3);
 
 const NONE: readonly UnsentLine[] = [];
 
@@ -67,20 +75,25 @@ export class UnsentLines {
     return now.length ? now : NONE;
   }
 
-  /** A new line about `take`; its id. */
+  /** A new line about `take`; its id. A sound that may have been nobody gets none when the lines shown leave it no room. */
   add(take: Unheard, text: UnsentLineText, sessionId: string | null): number {
     const id = ++this.lastId;
-    this.takes.set(id, take);
     const line: UnsentLine = { ...text, id, sessionId };
-    const all = [...this.lines, line];
+    const all = [...this.lines, line], own = weightOf(text), nobody = own <= UNCLEAR;
     // The lines shown beside the new one: its session's and no session's (every line, for one of no session).
-    const beside = () => all.filter((l) => sessionId === null || l.sessionId === null || l.sessionId === sessionId);
-    for (let shown = beside(); shown.length > LINES_MAX; shown = beside()) {
-      const gone = shown.slice(0, -1).find((l) => !l.words && !this.busy.has(l.id)) ?? shown[0]!;
-      all.splice(all.indexOf(gone), 1);
-      line.earlier = (line.earlier ?? 0) + 1 + (gone.earlier ?? 0);
-      this.forget(gone.id);
+    const beside = () => all.filter((l) => l !== line && (sessionId === null || l.sessionId === null || l.sessionId === sessionId));
+    for (;;) {
+      const full = beside().length >= LINES_MAX;
+      // (One being heard again stays for what comes of it, a fourth line for that moment.)
+      const least = beside().filter((l) => !this.busy.has(l.id)).reduce<UnsentLine | null>((a, l) => (a && weightOf(a) <= weightOf(l) ? a : l), null);
+      const gives = nobody ? !!least && weightOf(least) <= own : full;
+      if (nobody && full && !gives) return id;
+      if (!least || !gives) break;
+      all.splice(all.indexOf(least), 1);
+      line.earlier = (line.earlier ?? 0) + 1 + (least.earlier ?? 0);
+      this.forget(least.id);
     }
+    this.takes.set(id, take);
     this.set(all);
     return id;
   }

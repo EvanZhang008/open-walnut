@@ -122,6 +122,10 @@ export interface SessionEnvelope {
   /** Notification of outcome `said-aloud` only: the words the session said aloud beside its running step
    *  (core/sessions/voice-aside.ts). The session's own words, drawn as such and never folded. */
   saidAloud?: string;
+  /** With `saidAloud`: the message (its row's id) these words answer. */
+  saidFor?: string;
+  /** With `saidAloud`: the message whose own words were never said, for these answer it as well. */
+  saidInstead?: string;
   /** A topic's wake (wire kind `topic`, shown as a peer-note from the topic): which topic. */
   topic?: { id: string };
   /** The exact slice this envelope occupied — the "raw envelope" disclosure. */
@@ -632,7 +636,7 @@ function parseWalnutTag(text: string, at: number): ParseAt | 'broken' {
       ...(followUp ? { followUp } : {}),
       ...(quote.length ? { quote } : {}),
       ...(detail ? { detail } : {}),
-      ...(notify && attrs.from === 'Walnut' && attrs.outcome === SAID_ALOUD_OUTCOME ? { saidAloud: body } : {}),
+      ...(notify && attrs.from === 'Walnut' && attrs.outcome === SAID_ALOUD_OUTCOME ? { saidAloud: body, ...(attrs.answers ? { saidFor: attrs.answers } : {}), ...(attrs.instead ? { saidInstead: attrs.instead } : {}) } : {}),
       ...(topicId ? { topic: { id: topicId } } : {}),
       raw: text.slice(at, end),
     },

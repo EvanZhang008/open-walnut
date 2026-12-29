@@ -2080,6 +2080,33 @@ describe('ClaudeCodeSession.askSideQuestion', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  // 2026-12-29: a question given up on ran to its end in the CLI, for nobody, about 0.9 USD each past the auto-compact line.
+  it('the CLI is told when nobody waits any more: taken back by its asker, or out of time; never once it is answered', async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, writes } = makeSessionWithStubTransport();
+      const cancels = () => writes.map((w) => JSON.parse(w)).filter((w) => w.type === 'control_cancel_request').map((w) => w.request_id as string);
+      const back = session.askSideQuestion('a', 60_000, false, 'mine').catch((e: Error) => e.message);
+      const late = session.askSideQuestion('b', 5_000).catch((e: Error) => e.message);
+      session.cancelSideQuestion('mine');
+      session.cancelSideQuestion('mine');
+      session.cancelSideQuestion('another');
+      expect(await back).toBe('side question taken back');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await late).toBe('side question timed out');
+      const asked = writes.map((w) => JSON.parse(w)).filter((w) => w.request).map((w) => w.request_id as string);
+      expect(cancels()).toEqual(asked);
+      expect(asked[0]).toBe('sq-mine');
+      const done = session.askSideQuestion('c', 5_000, false, 'done');
+      await vi.advanceTimersByTimeAsync(1);
+      feed(session, { type: 'control_response', response: { subtype: 'success', request_id: 'sq-done', response: { response: 'yes' } } });
+      expect(await done).toBe('yes');
+      session.cancelSideQuestion('done');
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(cancels()).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
+  });
+
   // The server replaced, or the link lost, in that moment: the CLI lives on with auto-compact off.
   it('auto-compact left off by a server that is gone is given back at the next read of the CLI, which is then asked again', async () => {
     const { session, writes } = makeSessionWithStubTransport();

@@ -72,17 +72,19 @@ export async function walk(h) {
    * they are written, and the turn's result. (A result alone, after words of the same turn were read, is taken for those
    * words and not read.) Null: its speech was never asked for.
    */
-  const reply = async (asked, text) => {
+  const reply = async (text) => {
     const from = run.speaks.length
-    run.messages.push({ role: 'user', text: asked, timestamp: new Date(Date.now() - 1000).toISOString() }, { role: 'assistant', text, timestamp: new Date().toISOString() })
+    run.messages.push({ role: 'assistant', text, timestamp: new Date().toISOString() })
     await p.event('session:text-delta', { sessionId: h.session, msgId: `walk-reply-${from}`, taskId: '', delta: text })
     await p.event('session:result', { sessionId: h.session, result: text })
     if (!(await p.reach('speaking', 20_000))) return null
     for (const end = Date.now() + 10_000; Date.now() < end && run.speaks.length <= from; await h.sleep(50));
     return run.speaks[from]?.t ?? null
   }
-  const firstWords = async (name, text, since) => {
+  const firstWords = async (name, asked, text, since) => {
     await delivered()
+    // Both are in the session's history from here on, as a real one's are: an answer that came later would stand above them.
+    run.messages.push({ role: 'user', text: asked, timestamp: new Date(since).toISOString() }, { role: 'assistant', text, timestamp: new Date().toISOString() })
     // Written before a tool call, as the voice hint asks: the call that begins lets a sentence this short go.
     const ev = { sessionId: h.session, msgId: `walk-first-${since}`, taskId: '' }
     await p.event('session:text-delta', { ...ev, delta: text })
@@ -133,6 +135,9 @@ export async function walk(h) {
     const inBox = await p.until(`(${box} ?? '').includes(${JSON.stringify(ADDED.draft)}) && !${line}`, 5000)
     const done = step('"Add to draft" puts them in the box, and they are still not sent', inBox && (await p.sends()).length === sentBefore + 1, { box: await p.ev(`${box} ?? null`), sent: (await p.sends()).length })
     await h.sleep(2000)
+    // The box keeps what is in it for the next walk of this browser: an empty one, or that walk shows these words from its start.
+    await page.evaluate(`(() => { const b = ${panel}?.querySelector('textarea'); if (!b) return; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(b, ''); b.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await h.sleep(1000)
     return done
   }
 
@@ -160,9 +165,9 @@ export async function walk(h) {
     const sentAt1 = Date.now()
 
     // 2. The session's first sentence, then the answer.
-    await firstWords('the session\'s first sentence is said', FIRST_WORDS[0], sentAt1)
+    await firstWords('the session\'s first sentence is said', FIRST.text, FIRST_WORDS[0], sentAt1)
     await h.sleep(1200)
-    const answerAt = await reply(FIRST.text, h.answer)
+    const answerAt = await reply(h.answer)
     if (!step('the answer is read aloud', answerAt !== null, { phase: await p.phase() })) return
 
     // 3. The person talks over it: the answer stops, their words are sent.
@@ -179,9 +184,9 @@ export async function walk(h) {
     const sentAt2 = Date.now()
 
     // 4. A later answer, and a lone "Stop." over it: it stops, nothing is sent.
-    await firstWords('its first sentence to the second message is said', FIRST_WORDS[1], sentAt2)
+    await firstWords('its first sentence to the second message is said', OVER.text, FIRST_WORDS[1], sentAt2)
     await h.sleep(1200)
-    const laterAt = await reply(OVER.text, `And one more thing. ${h.answer}`)
+    const laterAt = await reply(`And one more thing. ${h.answer}`)
     if (!step('a later answer is read aloud', laterAt !== null, { phase: await p.phase() })) return
     if (!h.stopWord) {
       const done = await logLine((l) => left(l) && l.data?.event === 'speech-done', laterAt, 90_000)

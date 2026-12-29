@@ -146,6 +146,7 @@ import { HiddenAsides } from './hidden-asides';
 import { foldPlace, holdAfterScroll, joinedRows, letOut, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderHold, type ReaderView } from './fold-reader-hold';
 import { lastRowOfTurn, shapeTurns, turnRows, watchedTurn, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, stripTurnMarker } from '@/utils/turn-end-marker';
+import { rowsSaidInstead, type SaidRow } from './said-instead';
 import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
 import { isFailedCall, isRoutedQuestion } from './tool-run-phrase';
 import { DeniedNowContext, ToolDecisionsContext, useSessionToolDecisions, WaitingToolsContext } from './waiting-tools';
@@ -1926,6 +1927,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       mainLineWindow ? (i) => onMainLine(rowThreadKey, messages[i], questionIds) : undefined);
     setTruncationOffset(messages.length - start + added);
   }, [olderPageSeq]);
+
+  // What was said aloud only once, by a later answer, is one row (said-instead.ts).
+  const saidLater = useMemo(() => rowsSaidInstead<SaidRow>([...messages, ...(optimisticMessages ?? [])]), [messages, optimisticMessages]);
 
   // ── Thread tree ────────────────────────────────────────────────────────────
   // Derived from the loaded rows + the record's anchors. Memoised on exactly those
@@ -5823,7 +5827,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {/* Hidden parts shown: what stands before this row, a reply sent back for its language first. */}
         {hiddenBeside && <HiddenAsides ids={asideIdsOf(part)} sentBack={m.role === 'assistant' && !isLaterReplyPart(m.msgId) ? m.sentBack : undefined} sentBackFor={m.sentBackFor} />}
         {turnLabelFor(rowId, m.role)}
-        {isMarkerOnly(m) ? (
+        {saidLater.has(part.m) ? null : isMarkerOnly(m) ? (
           // The line alone has nothing to show; it reads "Acknowledged" only where
           // the turn rule agrees (an agent's turn, no failure, question or plan).
           // With hidden parts shown (chat_hidden_parts) the line itself stands there, as written.
@@ -6996,7 +7000,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered');
 
     // The session's own words: where they are on their way to is nothing to show under them.
-    if (isSaidBeside(m)) return <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>
+    if (isSaidBeside(m)) return saidLater.has(m) ? null : <div key={`u-${m.queueId}`} {...threadWrapperProps(optimisticRowId, wrapperClass)} data-queue-id={m.queueId}>
         <SessionMessage message={m} opening={m.queueId === openingQueueId} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
       </div>;
 

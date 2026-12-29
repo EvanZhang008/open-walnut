@@ -231,6 +231,7 @@ export class RemoteJudgedSession {
   getUsage(...a: unknown[]) { return this.call('getUsage', a, 'session') }
   getBinaryVersion(...a: unknown[]) { return this.call('getBinaryVersion', a, 'session') }
   askSideQuestion(...a: unknown[]) { return this.call('askSideQuestion', a, 'session') }
+  cancelSideQuestion(...a: unknown[]): void { this.send('cancelSideQuestion', a, 'session') }
   generateSessionTitle(...a: unknown[]) { return this.call('generateSessionTitle', a, 'session') }
   awaitSpawn(...a: unknown[]) { return this.call('awaitSpawn', a, 'session') }
   rewindFiles(...a: unknown[]) { return this.call('rewindFiles', a, 'session') }

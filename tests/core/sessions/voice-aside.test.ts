@@ -46,7 +46,7 @@ describe('answerBeside', () => {
   it('answers beside the step, and the session is told its words before they are said', async () => {
     const s = session([' The second part\n is running. '], { u1: 200 })
     expect(await s.say('u1', 'Where are you?')).toEqual({ words: 'The second part is running.' })
-    expect(s.notes).toEqual([saidAloudNote('The second part is running.', 'Where are you?')])
+    expect(s.notes).toEqual([saidAloudNote('The second part is running.', 'Where are you?', row('u1'))])
     expect(s.asked).toEqual([sideQuestionFor('Where are you?')])
   })
 
@@ -142,6 +142,31 @@ describe('answerBeside', () => {
     neverSaid(sid, uid('u2')); neverSaid(sid, uid('u3'))
     await s.say('u4', 'Hello?')
     expect(s.asked[3]!.match(/answer it too/g)).toHaveLength(3)
+    // The answer for both stands for the words before it, in the chat too; one after words that were said does not.
+    const record = (note: string) => { const [s] = parseSessionEnvelopes(note)!; return s!.kind === 'envelope' && [s!.envelope.saidFor, s!.envelope.saidInstead] }
+    expect(s.notes.map(record)).toEqual([[row('u1'), undefined], [row('u2'), row('u1')], [row('u3'), undefined], [row('u4'), row('u3')]])
+    expect(s.notes[1]).toContain('never read aloud')
+    expect(s.notes[2]).not.toContain('never read aloud')
+  })
+
+  it('a question nobody waits for any more is taken back: the session read the message, or the page is gone', async () => {
+    const open = () => new Promise<string>(() => {})
+    const s = session([open, open, 'Said.'], { u1: 200, u2: 300, u3: 400 })
+    const over: AbortSignal[] = []
+    const ask = s.deps.ask
+    s.deps.ask = (a, b, c, signal) => { over.push(signal); return ask(a, b, c, signal) }
+    const first = s.say('u1', 'Hi')
+    await vi.waitFor(() => expect(over).toHaveLength(1))
+    expect(over[0]!.aborted).toBe(false)
+    s.read('u1')
+    expect(await first).toEqual({ why: 'read' })
+    expect(over[0]!.aborted).toBe(true)
+    const page = new AbortController()
+    const second = s.say('u2', 'Hello?', page.signal)
+    await vi.waitFor(() => expect(over).toHaveLength(2))
+    page.abort()
+    expect(await second).toEqual({ why: 'gone' })
+    expect(over[1]!.aborted).toBe(true)
   })
 
   // 2026-12-29, his first real use: the host's server was replaced in the middle of a turn of 25 minutes, and none of the

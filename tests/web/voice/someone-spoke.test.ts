@@ -1,6 +1,6 @@
 /** What cut an answer: a person's short sentence, a noise, or the answer's own sound (web/src/voice/someone-spoke.ts, answer-echo.ts). */
 import { describe, expect, it } from 'vitest'
-import { reachesLastSound, someoneSpoke, voicedMs } from '../../../web/src/voice/someone-spoke'
+import { reachesLastSound, someoneSpoke, voicedMs, voiceIn } from '../../../web/src/voice/someone-spoke'
 import { answersOwnWords } from '../../../web/src/voice/answer-echo'
 
 const RATE = 16_000
@@ -87,5 +87,30 @@ describe('a take of which some could not be decoded', () => {
   it('a recorder that takes a moment to begin lacks nothing, however short the quiet', () => {
     expect(reachesLastSound(1700, 1260, 0)).toBe(true)
     expect(reachesLastSound(1700, 1100, 0)).toBe(false)
+  })
+})
+
+describe('a take the speech engine found no words in', () => {
+  const of = (ms: number, quietMs: number, samples: Float32Array | null) => voiceIn({ ...take(), ms }, quietMs, samples && decoded(samples))
+  it('a noise holds no voice, also after a quiet minute; someone who was not understood does', async () => {
+    expect(await of(2000, 1200, join(quiet(300), noise(500), quiet(1200)))).toBe('none')
+    expect(await of(42_000, 1200, join(quiet(40_300), noise(500), quiet(1200)))).toBe('none')
+    expect(await of(2000, 1200, join(quiet(300), voice(500), quiet(1200)))).toBe('voice')
+    expect(await of(2000, 1200, join(noise(200), voice(600), quiet(1200)))).toBe('voice')
+    expect(await of(2000, 1200, join(quiet(700), voice(140), quiet(1200)))).toBe('little')
+    // As much as a cough holds, and a short sentence too.
+    expect(await of(2000, 1200, join(quiet(600), voice(280), quiet(1200)))).toBe('unclear')
+  })
+  it('a whisper has no pitch, a soft word none that can be read; and silence where a sound was heard is a mic that failed', async () => {
+    expect(await of(2500, 1200, join(quiet(300), noise(1100), quiet(1200)))).toBe('little')
+    // So soft that no moment of it is loud enough to look for a pitch in.
+    expect(await of(3500, 1200, join(quiet(300), voice(2000).map((x) => x * 0.12), quiet(1200)))).toBe('little')
+    expect(await of(2000, 1200, new Float32Array(quiet(2000).length))).toBe('voice')
+  })
+  it('what cannot be told is taken for somebody: not decoded, not whole, or loud for long', async () => {
+    expect(await of(2000, 1200, null)).toBe('voice')
+    expect(await voiceIn(take(), 0, async () => { throw new Error('no') })).toBe('voice')
+    expect(await of(4000, 1200, join(quiet(300), noise(500), quiet(1200)))).toBe('voice')
+    expect(await of(13_000, 1200, join(noise(11_800), quiet(1200)))).toBe('voice')
   })
 })
