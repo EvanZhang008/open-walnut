@@ -7,6 +7,7 @@
  * A sentence the agent passed over and a new one in the same Request are two that wait: words that name none answer neither.
  * A question typed at the card's foot, under words that name none, and one typed with Reply in the first box are two that wait, each in
  * the box where he put it (2026-12-27): words that name none answer neither and move neither, live and loaded again.
+ * One sentence sent in a Request with an answer to read and a decision that waits ends both: it stands there once, at his press, filed and loaded again.
  * And in Time: a line of his in no box, then his Reply in an older Request, answered: the line waits on.
  * Real server and real clicks; the CLI is the mock. Invented garden threads.
  */
@@ -27,7 +28,7 @@ const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', '
 const SERVER_ON = { ...TIME_SERVER_ON, ...Object.fromEntries(['threads_request_response', 'threads_reply_is_card', 'threads_reply_tag', 'threads_box_input', 'threads_answer_before_ask', 'threads_choice_reads_box'].map((k) => [k, true])) }
 const SIZES = [{ w: 1568, h: 995 }, { w: 390, h: 844 }] as const
 type Size = (typeof SIZES)[number]
-const WALKS = ['ask', 'line', 'reply', 'passed', 'none'] as const
+const WALKS = ['ask', 'line', 'reply', 'passed', 'none', 'decides'] as const
 type Walk = (typeof WALKS)[number]
 
 const now = Date.now(), at = (m: number) => new Date(now - m * 60_000).toISOString()
@@ -307,6 +308,39 @@ for (const s of SIZES) test(`what he sends with Reply beside messages still to r
   pane = await openPane(page, s, lead)
   await whole('loaded again')
   await shot(page, card(), `0-sent-loaded-${s.w}`)
+})
+
+// 2026-12-29: his sentence stood twice in the Request, the upper one with "No reply yet", till he loaded the page again.
+for (const s of SIZES) test(`one sentence that replies to a Request and ends its decision stands once, at once, filed and loaded again, ${s.w}`, async ({ page, request }) => {
+  const lead = leads.get(`decides${s.w}`)!, id = threadOf(s, 'decides'), HIS = 'neither, make it as deep as the near one', ASK = 'One foot or two?'
+  await nodeSays(request, lead.task, id, { state: 'needs', user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes', reply: 'The far bed can go one foot down or two.', ask: ASK, options: [{ id: 'a', label: 'One foot' }, { id: 'b', label: 'Two feet' }] })
+  let pane = await openPane(page, s, lead)
+  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), box = () => card().locator('[data-request][data-n="1"]')
+  await expect(box().getByTestId('org-answer-option'), 'the decision stands in its Request').toHaveCount(2)
+  await expect(box()).toContainText('The far bed gets sun until three.')
+  await box().getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).last().click()
+  await expect(page.locator('textarea:focus')).toBeVisible()
+  await page.keyboard.type(HIS)
+  await page.keyboard.press('Enter')
+  const once = async (when: string) => {
+    await expect(card().getByText(HIS).filter({ visible: true }), when).toHaveCount(1)
+    await expect(box().getByText(HIS).filter({ visible: true }), `${when}: in its Request`).toHaveCount(1)
+    await beside(box(), [HIS], when)
+  }
+  await once('at his press')
+  await shot(page, card(), `9-one-sentence-${s.w}`)
+  await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === HIS), { timeout: 30_000 }).toBe(true)
+  await expect(card().locator('[data-testid="org-answer-option"]:not([disabled])'), 'the decision is over').toHaveCount(0)
+  await once('filed')
+  await shot(page, card(), `9-one-sentence-filed-${s.w}`)
+  pane = await openPane(page, s, lead)
+  await once('loaded again')
+  await expect(card().getByTestId('org-thread-decided-options'), 'the decision is in the line of what he is through with').toHaveCount(0)
+  await shot(page, card(), `9-one-sentence-loaded-${s.w}`)
+  await box().locator('[data-testid="org-request-read"][aria-expanded="false"]').click()
+  await expect(card().getByTestId('org-thread-decided-options'), 'whole in the line, opened').toHaveCount(1)
+  await once('opened')
+  await shot(page, card(), `9-one-sentence-opened-${s.w}`)
 })
 
 for (const s of SIZES) test(`Time by thread: a line of his in no box waits on while his Reply before it is answered, ${s.w}`, async ({ page, request }) => {
