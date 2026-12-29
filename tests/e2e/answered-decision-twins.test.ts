@@ -1377,6 +1377,8 @@ describe('a report whose question no card holds (ask_threads off)', () => {
         expect(JSON.stringify(reads), phase).not.toContain('It answered your question')
       }
       await takesBack(shed, above)
+      // The question itself: a task whose phase needs him reads `needs` too, and that status may still stand here.
+      await vi.waitFor(async () => expect((await getTask(beans.id)).status_report?.ask).toBe(D.ask), SOON)
       await vi.waitFor(async () => expect((await statusOf(beans))?.state).toBe('needs'), SOON)
       const again = (await getTask(beans.id)).status_report
       expect([again?.ask, again?.ask_options?.map((o) => o.label)]).toEqual([D.ask, D.picks])
