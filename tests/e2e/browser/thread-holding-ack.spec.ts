@@ -329,6 +329,8 @@ test('on: each shape with words in the results group with its Acknowledge, never
 async function asksNothing(root: Locator, id: string, words: string, group: 'working' | 'waiting', name: string): Promise<void> {
   await openGroup(root, group)
   const c = await whole(cardIn(groupIn(root, group), id))
+  // Words that ask nothing of him stand behind the Request's one line of what is done with: a press on it shows them.
+  await c.getByTestId('org-request-read').first().click()
   await expect(c.getByTestId('org-thread-boxes')).toContainText(words)
   await expect(c.getByTestId('org-thread-box-line')).toHaveCount(0)
   await expect(c.getByTestId('org-thread-entry-ack')).toHaveCount(0)

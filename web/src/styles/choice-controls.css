@@ -1114,6 +1114,8 @@ fieldset.wn-group {
      scrolls up and down. */
   :is(.app-shell-navigation, .is-phone-layer) .wn-chips.wn-chips-strip {
     min-height: 44px;
+    /* Its chips' targets stay in its own layer: scrolled under the list's bar, a chip out of sight took the presses on the bar's keys. */
+    isolation: isolate;
   }
 }
 
