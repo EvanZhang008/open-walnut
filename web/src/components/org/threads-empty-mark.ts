@@ -19,8 +19,8 @@ function boxesOf(line: Element): { pane: Element; all: Element[] } | null {
   const pane = line.closest('.session-threads-pane');
   if (!pane) return null;
   const col = pane.parentElement, split = col?.parentElement;
-  const beside = col?.classList.contains('session-panel-diff-col') && split?.classList.contains('session-panel-split');
-  return { pane, all: beside ? [pane, col, split] : [pane] };
+  const beside = !!col?.classList.contains('session-panel-diff-col') && !!split?.classList.contains('session-panel-split');
+  return { pane, all: beside ? [pane, col!, split!] : [pane] };
 }
 
 interface EmptyMark { ref: RefCallback<HTMLElement>; look: () => void }
@@ -35,8 +35,8 @@ function emptyMark(): EmptyMark {
       return () => { watch?.disconnect(); for (const box of at?.all ?? []) box.removeAttribute(MARK); line = at = watch = null; };
     },
     look: () => {
-      if (line && !at && (at = boxesOf(line))) {
-        // A card the close motion takes out by itself, at the end of its fade.
+      // A card the close motion takes out by itself, at the end of its fade. Where nothing can watch, each draw of the list still looks.
+      if (line && !at && (at = boxesOf(line)) && typeof MutationObserver !== 'undefined') {
         watch = new MutationObserver(say);
         watch.observe(at.pane, { childList: true, subtree: true });
       }

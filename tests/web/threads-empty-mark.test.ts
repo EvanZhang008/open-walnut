@@ -6,10 +6,10 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { installPanelDom } from './helpers/panel-dom'
 
-let React: typeof import('react'), root: { render(n: unknown): void; unmount(): void } | null = null
+let root: { render(n: unknown): void; unmount(): void } | null = null
 let changed: Array<() => void> = []
 /** What was marked each time the list went on to read where its cards stand (useThreadsHold's place). */
 let read: string[][] = []
@@ -17,20 +17,19 @@ const marked = () => [...document.querySelectorAll('[data-threads-empty]')].map(
 const ALL = ['session-panel-split', 'session-panel-diff-col', 'session-threads-pane']
 const BESIDE = '<div class="session-panel-split"><div class="session-panel-diff-col"><div class="session-threads-pane"><div id="list"></div></div></div><div class="session-panel-diff-col session-panel-code-col"></div></div>'
 
-beforeAll(async () => {
-  installPanelDom()
-  globalThis.MutationObserver = class { constructor(private fn: () => void) {} observe() { changed.push(this.fn) } disconnect() { changed = changed.filter((f) => f !== this.fn) } takeRecords() { return [] } } as never
-  React = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
-})
+installPanelDom()
+globalThis.MutationObserver = class { constructor(private fn: () => void) {} observe() { changed.push(this.fn) } disconnect() { changed = changed.filter((f) => f !== this.fn) } takeRecords() { return [] } } as never
+// Once there is a document, and before any case's clock.
+const React = await import('../../web/node_modules/react/index.js') as unknown as typeof import('react')
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { ThreadsEmpty } = await import('../../web/src/components/org/OrgThreadsByState')
+const { useThreadsEmptyMark } = await import('../../web/src/components/org/threads-empty-mark')
 beforeEach(() => { read = [] })
 afterEach(() => { React.act(() => root?.unmount()); root = null; document.body.innerHTML = '' })
 
 /** A list as OrgThreads draws it: a card or the empty line, `back` run where the close motion puts a leaving card back. */
 async function list(page: string): Promise<(state: { card?: boolean; line?: boolean; back?: () => void }) => void> {
   document.body.innerHTML = page
-  const { ThreadsEmpty } = await import('../../web/src/components/org/OrgThreadsByState')
-  const { useThreadsEmptyMark } = await import('../../web/src/components/org/threads-empty-mark')
-  const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
   function List({ card, line, back }: { card?: boolean; line?: boolean; back?: () => void }) {
     React.useLayoutEffect(() => { back?.() })
     const ref = useThreadsEmptyMark()
@@ -76,6 +75,18 @@ it('marks the pane alone where it stands beside no chat, and leaves nothing as t
   React.act(() => root!.unmount()); root = null
   expect(marked()).toEqual([])
   expect(changed).toEqual([])
+})
+
+it('a page that cannot watch still marks and unmarks at each draw of the list', async () => {
+  const watcher = globalThis.MutationObserver
+  delete (globalThis as { MutationObserver?: unknown }).MutationObserver
+  try {
+    const draw = await list(BESIDE)
+    draw({ line: true })
+    expect(marked()).toEqual(ALL)
+    draw({ card: true })
+    expect(marked()).toEqual([])
+  } finally { globalThis.MutationObserver = watcher }
 })
 
 it('the list looks after its close motion and before its hold', () => {
