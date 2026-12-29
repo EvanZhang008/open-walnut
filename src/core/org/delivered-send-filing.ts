@@ -10,8 +10,8 @@
  *
  * Nothing is delivered: the words are already in the session (a filing only: a thread that moved to
  * another node, or belongs to a task below, gets the message filed where it lives, and no session is
- * sent it, on a redrain either). The node is not told which thread it went to (a threads hint rides
- * only a send this leader makes).
+ * sent it, on a redrain either). The node was told which card the words came from with the words
+ * themselves (card-note.ts), so nothing is told again here.
  *
  * The node may have answered it before this leader files it: the filing says it is after the fact,
  * with the session's last turn end, so a message older than the node's newer writes is filed late

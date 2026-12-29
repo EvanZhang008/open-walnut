@@ -120,13 +120,14 @@ export async function sendDirectOrHold(ctx: DirectContext): Promise<void> {
   const go: 'go' = gate
   void go
   log.web.info('mobile send falling back to direct bridge sequence', { sessionId, host, messageId })
-  // Deliberately carries NO message hint: a hint has to be paired with advancing
-  // `hintState` on the session record, which lives on the primary, and this path
-  // exists precisely for when the primary is not reachable. The host's next send
-  // through the primary carries what is owed (hints/hint-send.ts).
+  // Carries no scheduled message hint: one has to be paired with advancing `hintState`
+  // on the session record, which lives on the primary, and this path exists precisely
+  // for when the primary is not reachable. The host's next send through the primary
+  // carries what is owed (hints/hint-send.ts). Only what this one message answers goes
+  // with it (`card`): no later send could say it.
   const { deliverDirectToHost } = await import('../../core/sessions/direct-host-send.js')
   const direct = deliverDirectToHost({
-    host, sessionId, text: ctx.text, messageId, stopFence: ctx.stopFence,
+    host, sessionId, text: ctx.text, card: ctx, messageId, stopFence: ctx.stopFence,
     cwd: ctx.cwd, model: ctx.model, acceptedAt: ctx.acceptedAt, waitForLaunch: true,
   })
   const raced = await Promise.race([direct, untilDeadline(ctx.answerBy)])

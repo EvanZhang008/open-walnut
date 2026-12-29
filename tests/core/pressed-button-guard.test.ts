@@ -32,6 +32,7 @@ const DELIVERS: Array<{ kind: string; file: string; fn: string; tells: RegExp }>
   { kind: 'a thread card\'s option (what is read)', file: 'src/core/org/thread-capture.ts', fn: 'prepareThreadCapture', tells: /pressOf\(/ },
   { kind: 'a question\'s option on its own thread (what is read)', file: 'src/core/org/thread-capture.ts', fn: 'askThreadCapture', tells: /pressedOnThread\(/ },
   { kind: 'a thread card\'s option (its words)', file: 'src/core/org/thread-capture.ts', fn: 'threadHintText', tells: /s\.pressed\) text \+= ` \$\{pressedButtonLine\(/ },
+  { kind: 'a thread card\'s option, the leader out of reach', file: 'src/core/org/card-note.ts', fn: 'cardNoteText', tells: /pressedButtonLine\(/ },
   { kind: 'several replies in one message', file: 'src/core/org/thread-reply.ts', fn: 'sendRepliesTimed', tells: /pressedButtonLine\(/ },
   { kind: 'a status ask\'s option', file: 'src/core/hints/hint-send.ts', fn: 'threadHintWithPress', tells: /pressedOnAsk\(/ },
 ]

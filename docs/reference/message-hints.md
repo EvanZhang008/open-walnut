@@ -267,6 +267,10 @@ choice say the same in their own delivery text (guard: `tests/core/pressed-butto
 Only a message that is exactly a label is called a press. A label with more words after it may be a press with
 words beside it or words he typed, so the line names the button and says the rest is his own; words Walnut
 read as a Board choice's option are told as typed, with the option they were read as.
+With the leader out of reach, the companion or the host delivers his message itself and nothing is filed
+yet. The text it delivers carries the same hint, saying only what the send holds: the thread, the button he
+pressed, the part of the card he typed in (`src/core/org/card-note.ts`; 2026-12-29: three cards had one
+button, and the session got its bare label). The words kept for the leader's filing never hold it.
 For a session that keeps Threads it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).
 The line also says the number the

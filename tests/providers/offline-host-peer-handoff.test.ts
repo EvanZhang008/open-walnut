@@ -86,6 +86,17 @@ describe('every host path that delivers a send journals its hand-off', () => {
     expect(deliveries(h)[0]!.handOff).toBeUndefined()
   })
 
+  it('follower.send of a person\'s press on a card: the session is told which card, the record keeps his words alone', async () => {
+    const h = host()
+    const card = { person: true, threadId: 'th-0a1b2c3d4e5f', threadAsk: 'ask-1', threadPick: 'Yes, plant it' }
+    expect(await h.host.deliverHuman(JHOME, SID_B, 'Yes, plant it', 'qm-host-press1', card)).toMatchObject({ ok: true })
+    expect(h.delivered[0]!.text).toMatch(/^Yes, plant it\n\n<system-reminder>\nWalnut \(threads\): a follow-up in thread th-0a1b2c3d4e5f, [^]*pressed this button/)
+    expect(deliveries(h)).toEqual([expect.objectContaining({ messageId: 'qm-host-press1', words: 'Yes, plant it', threadId: 'th-0a1b2c3d4e5f', threadPick: 'Yes, plant it' })])
+    // Asked again after a lost answer: delivered once.
+    await h.host.deliverHuman(JHOME, SID_B, 'Yes, plant it', 'qm-host-press1', card)
+    expect(h.delivered).toHaveLength(1)
+  })
+
   it('follower.send of a session\'s task start (replica/away-starts.ts): its hand-off rides the record, by a session here', async () => {
     const h = host()
     const text = '<walnut-message kind="task-start">weed the onion bed</walnut-message>'

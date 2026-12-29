@@ -45,6 +45,7 @@ import { LEADER_HEARTBEAT_MS } from '../leader/protocol.js'
 import { primarySuspect } from '../leader/primary-answers.js'
 import { macNow } from '../leader/mac-heard.js'
 import { callArgsOut } from './host-calls.js'
+import { withCardNote, type CardSent } from '../org/card-note.js'
 import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import type { SessionImage } from '../sessions/cloud-images.js'
@@ -377,12 +378,13 @@ async function picturesOnHost(t: OperatedSession, images: SessionImage[]): Promi
  * pictures are saved on the host first (or named again from an earlier try of the same id) and
  * named at the head of the words (withImagePaths), as a legacy send's are. `timeoutMs` is the
  * send's window from now; the host's call gets what is left of it after the pictures, never less
- * than SEND_AFTER_PICTURES_FLOOR_MS.
+ * than SEND_AFTER_PICTURES_FLOOR_MS. `card`: the card the send names, told to the session with the
+ * words (org/card-note.ts), since the host files nothing and the leader never sees this send.
  */
-export async function sendViaHost(t: OperatedSession, o: { text: string; messageId: string; timeoutMs: number; images?: SessionImage[] }): Promise<HostAnswer> {
+export async function sendViaHost(t: OperatedSession, o: { text: string; messageId: string; timeoutMs: number; images?: SessionImage[]; card: CardSent | undefined }): Promise<HostAnswer> {
   const sid = t.row.claudeSessionId
   const answerBy = Date.now() + o.timeoutMs
-  let text = o.text
+  let text = withCardNote(o.text, o.card)
   let timeoutMs = o.timeoutMs
   if (o.images?.length) {
     const key = `${sid}\u0000${o.messageId}`

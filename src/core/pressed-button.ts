@@ -39,6 +39,8 @@ export interface PressedButton extends Partial<ButtonsSaid> {
   was?: string;
   /** He typed these words, and Walnut read them as the button in `picked`: no press. */
   typed?: string;
+  /** Only the pressed button is known where this is told (org/card-note.ts), not the others beside it: the line lists none. */
+  onlyPicked?: true;
 }
 
 /** Each place as the line names it. A card may have been handed over with its thread: the task that reads this did not write it. */
@@ -113,6 +115,7 @@ export function pressedButtonLine(press: PressedButton, who = 'the user'): strin
     return `${Who} pressed ${this_} button${s} on the ${PLACE[press.on]}; they did not type ${it}.`;
   };
   const line = (labelMax: number, detailMax: number, shown = options.length, askMax = ASK_CUT): string => {
+    if (press.onlyPicked) return head(labelMax);
     const buttons = options.slice(0, shown).map((o) => {
       const detail = detailMax && o.detail ? oneLine(o.detail, detailMax) : '';
       return `${quoted(o.label, labelMax)}${detail ? ` (${detail})` : ''}`;

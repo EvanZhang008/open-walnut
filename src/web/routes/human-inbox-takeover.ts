@@ -392,7 +392,7 @@ async function handOver(
   if (stop?.state === 'pending') return null
   const { deliverDirectToHost } = await import('../../core/sessions/direct-host-send.js')
   const sent = await deliverDirectToHost({
-    host: target.host, sessionId, messageId, text: await deliveryText(record, input), stopFence: stop?.id ?? null,
+    host: target.host, sessionId, messageId, text: await deliveryText(record, input), card: undefined, stopFence: stop?.id ?? null,
     acceptedAt: input.madeAt, holdOnPrompt: true, mayStart: ctx.mayStart,
     ...(target.cwd ? { cwd: target.cwd } : {}), ...(target.model ? { model: target.model } : {}),
   })

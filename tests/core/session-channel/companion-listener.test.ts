@@ -238,6 +238,16 @@ describe('operating a host\'s session through its link', () => {
     expect(await p).toEqual({ status: 202, body: { messageId: 'qm-mobile-abc', viaHost: true } })
   })
 
+  it('a press on a card: the host\'s session is told which card, after his words (org/card-note.ts)', async () => {
+    const { t, answer } = await operated()
+    const p = sendViaHost(t, { text: 'Yes, plant it', messageId: 'qm-mobile-card', timeoutMs: 1000, card: { person: true, threadId: 'th-0a1b2c3d4e5f', threadAsk: 'ask-1', threadPick: 'Yes, plant it' } })
+    const call = await answer(200, { ok: true })
+    const [line] = call.body.queued
+    expect(line).toMatchObject({ id: 'qm-mobile-card', sentBy: 'person', message: expect.stringMatching(/^Yes, plant it\n\n<system-reminder>\nWalnut \(threads\): a follow-up in thread th-0a1b2c3d4e5f, [^]*pressed this button/) })
+    expect(call.body.message).toBe(line.message)
+    expect((await p).status).toBe(202)
+  })
+
   it('an unanswered call is a retryable 503 by its deadline', async () => {
     const { t } = await operated()
     const a = await sendViaHost(t, { text: 'hi', messageId: 'qm-mobile-abd', timeoutMs: 50 })

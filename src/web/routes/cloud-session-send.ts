@@ -622,7 +622,8 @@ async function queueOnHost(
   const { sessionId, messageId, text, images } = o
   const { sendViaHost } = await import('../../core/session-channel/companion-host-ops.js')
   const queue = await import('../../core/send-queue.js')
-  const a = await sendViaHost(t, { text, messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
+  const card = { person: o.person, threadId: o.threadId, ...boxWire(o.threadBox), ...pressWire(o.threadPress) }
+  const a = await sendViaHost(t, { text, card, messageId, images, timeoutMs: Math.max(1_000, o.answerBy - Date.now()) })
   if (a.status === 202) {
     await queue.markSendOutcome(sessionId, messageId, 'relayed')
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.

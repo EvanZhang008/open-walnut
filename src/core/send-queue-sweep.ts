@@ -454,7 +454,7 @@ async function deliverBankedThroughHost(
   if (said === 'hold') return 'hold-session';
   if (said !== 'free' && said !== 'unreachable') return settleByMac(op, file, said);
   const { sendViaHost } = await import('./session-channel/companion-host-ops.js');
-  const a = await sendViaHost(t, { text: op.message, messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
+  const a = await sendViaHost(t, { text: op.message, card: op, messageId: op.messageId, timeoutMs: HOST_QUEUE_TIMEOUT_MS });
   // The host's final no to words no other road carries: told, so nothing behind it waits on them. That it
   // does not run the session (404) is no final no: the session may be on its way to it.
   if (a.status >= 400 && a.status < 500 && a.status !== 404 && !a.maybeTaken && op.provablyUnsent === true) {
@@ -525,7 +525,7 @@ async function deliverBankedDirect(
   // deliverDirectToHost re-checks the stop right before it delivers: a stop may
   // have come in while the questions above were out.
   const outcome = await deliverDirectToHost({
-    host: op.host, sessionId: op.sessionId, text: op.message, messageId: op.messageId,
+    host: op.host, sessionId: op.sessionId, text: op.message, card: op, messageId: op.messageId,
     stopFence: op.stopFence ?? null, cwd: op.cwd, model: op.model, acceptedAt: rowAcceptedAt(op),
   });
   if (outcome.ok) {

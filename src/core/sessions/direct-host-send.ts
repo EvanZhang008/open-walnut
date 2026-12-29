@@ -35,6 +35,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { withCardNote, type CardSent } from '../org/card-note.js';
 
 export type DirectSendOutcome =
   | { ok: true; path: 'live' | 'resumed'; pid?: number }
@@ -57,6 +58,8 @@ export interface DirectSendInput {
   host: string;
   sessionId: string;
   text: string;
+  /** The card the send names, told to the session with the words (org/card-note.ts); undefined: the text says itself what it answers. */
+  card: CardSent | undefined;
   messageId: string;
   stopFence: string | null;
   /** Resume hints for a host whose daemon lost the session's record. */
@@ -127,7 +130,8 @@ export async function deliverDirectToHost(input: DirectSendInput): Promise<Direc
 }
 
 async function deliverOnce(input: DirectSendInput): Promise<DirectSendOutcome> {
-  const { host, sessionId, text, messageId, stopFence } = input;
+  const { host, sessionId, messageId, stopFence } = input;
+  const text = withCardNote(input.text, input.card);
   const { bridgeRequest, BridgeOfflineError } = await import('../../web/ws/bridge-registry.js');
   const { markDirectIntent, clearDirectIntent } = await import('../send-outcomes.js');
   const stopped = await overtakenByStop(input);

@@ -14,11 +14,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const bridge = vi.hoisted(() => ({ send: {} as Record<string, unknown>, status: null as Record<string, unknown> | null, calls: [] as string[] }))
+const bridge = vi.hoisted(() => ({ send: {} as Record<string, unknown>, status: null as Record<string, unknown> | null, calls: [] as string[], sent: [] as Array<Record<string, any>> }))
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   BridgeOfflineError: class BridgeOfflineError extends Error {},
-  bridgeRequest: vi.fn(async (_host: string, cmd: string) => {
+  bridgeRequest: vi.fn(async (_host: string, cmd: string, params: Record<string, any>) => {
     bridge.calls.push(cmd)
+    if (cmd !== 'status') bridge.sent.push(params)
     if (cmd === 'status') return bridge.status ?? { exists: true, alive: true, sendMarkers: true }
     if (cmd === 'send') return bridge.send
     return {}
@@ -35,6 +36,7 @@ const input = { host: 'devbox', sessionId: 'sid-direct', text: 'run the deploy',
 beforeEach(() => {
   bridge.status = null
   bridge.calls.length = 0
+  bridge.sent.length = 0
   intents.mark.mockClear()
   intents.clear.mockClear()
 })
@@ -86,5 +88,25 @@ describe('a direct send while the daemon answers status with an error', () => {
     expect(out).toMatchObject({ ok: false, kind: 'transport', offline: false, ambiguous: false })
     expect(bridge.calls).toEqual(['status'])
     expect(intents.mark).not.toHaveBeenCalled()
+  })
+})
+
+// 2026-12-29: a press on one of three cards with the same button arrived as its bare label.
+describe('a direct send from a thread card', () => {
+  const card = { person: true, threadId: 'th-0a1b2c3d4e5f', threadAsk: 'ask-1', threadPick: 'Yes, plant it' }
+  const told = /^Yes, plant it\n\n<system-reminder>\nWalnut \(threads\): a follow-up in thread th-0a1b2c3d4e5f,/
+
+  it('a live session is told the card, and the stream\'s marker is the line it got', async () => {
+    bridge.send = { ok: true }
+    expect(await deliverDirectToHost({ ...input, text: 'Yes, plant it', card })).toMatchObject({ ok: true, path: 'live' })
+    expect(bridge.sent[0]!.message).toMatch(told)
+    expect(bridge.sent[0]!.markers).toEqual([{ message: bridge.sent[0]!.message, messageId: 'pm-1' }])
+  })
+
+  it('a stopped session is resumed with it', async () => {
+    bridge.status = { exists: true, alive: false }
+    await deliverDirectToHost({ ...input, text: 'Yes, plant it', card })
+    expect(bridge.calls).toContain('bridgeResume')
+    expect(bridge.sent[0]!.message).toMatch(told)
   })
 })

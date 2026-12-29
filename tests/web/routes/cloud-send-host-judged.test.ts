@@ -29,6 +29,7 @@ const k = vi.hoisted(() => ({
   stopRequest: undefined as { id: string; state: string } | undefined,
   route: { kind: 'none' } as Record<string, unknown>,
   sends: [] as Array<{ text: string; messageId: string; images?: unknown[] }>,
+  cards: [] as unknown[],
   answer: { status: 202 } as { status: number; maybeTaken?: true },
   /** A send whose words hold here until released (a picture send still moving its pictures). */
   gate: null as Promise<void> | null,
@@ -48,7 +49,8 @@ vi.mock('../../../src/core/session-channel/companion-host-ops.js', async (orig) 
   hostForSend: async () => (k.route.kind === 'operated' ? k.route.t : null),
   // The same answer for a caller that asks only whether the host operates it.
   hostOperated: async () => (k.route.kind === 'operated' ? k.route.t : null),
-  sendViaHost: async (_t: unknown, o: { text: string; messageId: string; images?: unknown[] }) => {
+  sendViaHost: async (_t: unknown, o: { text: string; messageId: string; images?: unknown[]; card?: unknown }) => {
+    k.cards.push(o.card)
     k.entered.push(o.messageId)
     if (o.images?.length && k.gate) await k.gate
     k.sends.push({ text: o.text, messageId: o.messageId, ...(o.images ? { images: o.images } : {}) })
@@ -79,6 +81,7 @@ beforeEach(async () => {
   k.stopRequest = undefined
   k.route = operated
   k.sends.length = 0
+  k.cards.length = 0
   k.answer = { status: 202 }
   k.gate = null
   k.entered.length = 0
@@ -169,6 +172,13 @@ describe('a send the host took is filed in the Mac\'s Threads when it drains', (
     const r = await send({ text: 'and the basil', messageId: 'qm-mobile-j1', threadId: 'th-0a1b2c3d4e5f' })
     expect(r.status).toBe(202)
     expect(journaled()).toEqual([expect.objectContaining({ sessionId: SID, messageId: 'qm-mobile-j1', text: 'and the basil', threadId: 'th-0a1b2c3d4e5f', how: 'host' })])
+  })
+
+  it('a press on a card: the host is handed the card and the button with his words, and the record keeps the words alone', async () => {
+    const press = { threadId: 'th-0a1b2c3d4e5f', threadAsk: 'ask-1', threadPick: 'Yes, plant it' }
+    expect((await send({ text: 'Yes, plant it', messageId: 'qm-mobile-j7', ...press })).status).toBe(202)
+    expect(k.cards).toEqual([{ person: true, ...press }])
+    expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-j7', text: 'Yes, plant it', ...press })])
   })
 
   it('taken (202) with pictures: the record counts them, which its words do not name (the host saved them)', async () => {

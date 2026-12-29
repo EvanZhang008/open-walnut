@@ -15,6 +15,8 @@
  *               stream shows the turn's text and its end; a retry of the same id is queued once
  *   P3b reads   then the phone's fresh transcript holds the answer (over the host's bridge, not the
  *               Mac's older copy), and its queue and controls answer from the host (2026-12-08)
+ *   P3c cards   two cards with the same button: each press reaches the CLI with its own card named, a
+ *               retry of one runs once, and his words read as he sent them (2026-12-29)
  *   P4 stop     an interrupt from the phone stops a running turn on the host
  *   P4b behind  what the phone sent behind that turn stays in its queue, and runs only on his Send now
  *   P5 prompt   a permission prompt the host's session raises shows in the phone's detail, and the
@@ -56,6 +58,7 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
   let stream: PhoneStream | null = null
   let awayTaskId = ''
   let awaySid = ''
+  const PRESS = 'PRESS yes, the agent plants it'
   const AWAY_TITLE = 'Started on the host while the Mac was away'
 
   const channelEvents = async (s: string) => ((await h.mac(`/events?sid=${s}`)) as ProbeEvent[]).filter((e) => e.source === 'host-channel')
@@ -199,6 +202,32 @@ describe.skipIf(!RUN)('the phone operates a host-judged session through the comp
     expect(resultsOf((await hostFacts()).recs, sid, 'echo: ROUND phone')).toHaveLength(1)
     const onHost = (await h.host(`/events?sid=${sid}`)) as ProbeEvent[]
     expect(onHost.filter((e) => e.name === 'session:send').map((e) => e.source)).toContain('mobile')
+  }, 300_000)
+
+  it('P3c: two cards with the same button: each press reaches the session with its own card named, once', async () => {
+    const cards = ['th-0a1b2c3d4e5f', 'th-5f4e3d2c1b0a']
+    const ids = cards.map(() => mid())
+    const press = (i: number) => h.phone('POST', `/api/v1/sessions/${sid}/messages`, { text: PRESS, messageId: ids[i], threadId: cards[i], threadAsk: `ask-garden-${i}`, threadPick: PRESS })
+    // What the daemon wrote into the CLI, by its marker of each delivered line.
+    const got = () => hostStream(h.c, sid).filter((l) => l.type === 'user' && l.subtype === 'walnut-injected').map((l) => JSON.stringify(l.message ?? '')).filter((m) => m.includes(PRESS))
+    for (const [i, card] of cards.entries()) {
+      const sent = await press(i)
+      expect(sent.status, JSON.stringify(sent.json)).toBe(202)
+      expect(sent.json).toMatchObject({ messageId: ids[i], viaHost: true })
+      await waitFor(() => (got().some((m) => m.includes(card)) ? true : null), 120_000, `the press on ${card} to reach the session`).catch(fail)
+    }
+    expect((await press(0)).status).toBe(202)
+    await waitFor(async () => (resultsOf((await hostFacts()).recs, sid, PRESS).length > 0 ? true : null), 60_000, 'the press to be answered').catch(fail)
+    const all = got().join('\n')
+    for (const card of cards) expect(all.split(`a follow-up in thread ${card}`), all).toHaveLength(2)
+    expect(all).toContain('pressed this button')
+    // The phone shows his words alone: the note is Walnut's.
+    const shown = await waitFor(async () => {
+      const r = await h.phone('GET', `/api/v1/sessions/${sid}/transcript?fresh=1`)
+      const mine = ((r.json.messages ?? []) as Array<{ role: string; text?: string }>).filter((m) => m.role === 'user' && (m.text ?? '').includes(PRESS))
+      return mine.length ? mine : null
+    }, 30_000, 'the presses in the phone\'s transcript').catch(fail)
+    for (const m of shown) expect(m.text).not.toMatch(/follow-up in thread|system-reminder/)
   }, 300_000)
 
   it('P4: an interrupt from the phone stops a running turn on the host', async () => {
