@@ -564,6 +564,7 @@ export async function cancelPendingSwitch(taskId: string, opts: { deliver?: bool
     return null;
   }, { source: 'engine-switch', emitEvent: true });
   if (!held) return { cancelled: false };
+  if (held.move) await releaseToOldSession(taskId, held.from_session_id);
   if (opts.deliver && held.message) {
     // His words go to the old session after all: filed there (engine-switch-words.ts).
     if (held.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, held.display_text ?? held.message, held.from_session_id);
@@ -1360,6 +1361,8 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
     const code = state.carry_records ? (as ?? err as { code?: unknown } | undefined) as { code?: unknown } | undefined : undefined;
     return { engine_switch: { ...state, state: 'failed', error: message, ...(typeof code?.code === 'string' ? { error_code: code.code } : {}), ...(oldStopped ? { old_stopped: true } : {}), held_rows: undefined, interrupted: undefined } };
   }, { source: 'engine-switch', emitEvent: true }).catch(() => {});
+  // One that failed before it stopped the old session restored nothing: what was held for it since a restart goes back here.
+  if (state.move) await noLinkWait(() => releaseToOldSession(taskId, state.from_session_id));
   const answer = as ?? err;
   if (oldStopped && answer instanceof EngineSwitchError) answer.oldStopped = true;
   return recorded(answer);

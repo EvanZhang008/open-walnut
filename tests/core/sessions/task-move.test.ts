@@ -162,8 +162,8 @@ vi.mock('../../../src/core/session-changes.js', () => ({
   },
 }));
 vi.mock('../../../src/core/sessions/task-start.js', async (orig) => ({
-  // The real record readers: a fresh start after a move reads the task's folder through them (launch-place.ts).
-  recordedPlace: (await orig<typeof import('../../../src/core/sessions/task-start.js')>()).recordedPlace,
+  // Everything but the start itself is real: a fresh start after a move reads the task's folder here (launch-place.ts).
+  ...(await orig<typeof import('../../../src/core/sessions/task-start.js')>()),
   startSessionForTask: async (params: Record<string, unknown>) => {
     W.starts.push(params);
     W.stopsAtStart.push([...W.stops]);
@@ -1060,7 +1060,7 @@ describe('task_move', () => {
       W.gate = new Promise<void>((r) => { open = r; });
       const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
       await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
-      try { await during({ taskId, sid }); } finally { open(); }
+      try { await during({ taskId, sid }); } finally { open(); await moving.catch(() => {}); }
       const res = await moving;
       expect(res.state).toBe('done');
       // The move's own start is the only one: nothing brought up a second session beside it.
@@ -1638,7 +1638,8 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     expect(fs.readFileSync(`${dest}/scratch.txt`, 'utf8')).toBe('untracked of the task\n');
   }, 180_000);
 
-  it('what comes for the task after the restart, before the move goes on, is held and is lost by none of it', async () => {
+  /** A move this server's stop cut, then the next boot before its resume ran, with a message that came in between. */
+  const cutThenHeld = async () => {
     const { taskId, sid } = await taskInSharedCheckout();
     let cut = false;
     hooked((host, cmd) => {
@@ -1646,16 +1647,32 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
       return null;
     });
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' })).rejects.toMatchObject({ code: 'server_restarting' });
-    // The next boot, before its resume ran: the old session is archived and no new one is up.
     resetServerStopping();
     const { noteCutMoves } = await import('../../../src/core/sessions/switch-flight.js');
     expect(noteCutMoves([await getTask(taskId)])).toBe(1);
     expect((await performSessionSend({ to: taskId, text: 'HERON', expectReply: false })).targetSessionId).toBe(sid);
-    expect(((await getStore()).queues[sid] ?? []).map((r) => r.parkedReason)).toEqual([MOVE_HELD_REASON]);
+    return { taskId, sid };
+  };
+  const herons = async () => Object.entries((await getStore()).queues).flatMap(([to, q]) => q.filter((r) => r.message.includes('HERON')).map((r) => ({ to, status: r.status, parked: r.parkedReason })));
+
+  it('what comes for the task after the restart, before the move goes on, goes with it into the new session, once', async () => {
+    const { taskId, sid } = await cutThenHeld();
+    expect(await herons()).toEqual([{ to: sid, status: 'parked', parked: MOVE_HELD_REASON }]);
     const done = await reboot(taskId);
-    // One copy, in the session the finished move started, and free to be sent.
-    const rows = Object.entries((await getStore()).queues).flatMap(([to, q]) => q.filter((r) => r.message.includes('HERON')).map((r) => ({ to, parked: r.parkedReason })));
-    expect(rows).toEqual([{ to: done.session_id, parked: undefined }]);
+    expect(await herons()).toEqual([{ to: done.session_id, status: 'pending', parked: undefined }]);
+  }, 180_000);
+
+  it('what was held for a move that then does not run is the old session\'s again, never held for good', async () => {
+    const { taskId, sid } = await cutThenHeld();
+    // Its session is in a turn at the boot, so the move waits; then it is called off.
+    W.owner.set(sid, { alive: true, hold: 'turn' });
+    __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
+    const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
+    expect(await resumeEngineSwitches()).toBe(1);
+    expect((await getTask(taskId)).engine_switch?.state).toBe('pending');
+    const { cancelPendingSwitch } = await import('../../../src/core/sessions/engine-switch.js');
+    expect(await cancelPendingSwitch(taskId)).toEqual({ cancelled: true });
+    expect(await herons()).toEqual([{ to: sid, status: 'pending', parked: undefined }]);
   }, 180_000);
 
   it('work that changed between the cut and the rerun reaches the copy the cut run made; the old one is never kept', async () => {

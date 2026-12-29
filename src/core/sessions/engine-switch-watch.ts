@@ -95,6 +95,7 @@ async function expireSwitch(taskId: string, sw: EngineSwitchState, hold: SwitchH
     return { engine_switch: { ...cur.engine_switch, state: 'failed', error } };
   }, { source: 'engine-switch', emitEvent: true });
   if (!failed) return;
+  if (sw.move) await (await import('./engine-switch-io.js')).releaseToOldSession(taskId, sw.from_session_id);
   log.session.warn('engine switch: the wait ran out; the task stays on its session', { taskId, switchId: sw.id, hold, from: sw.from_session_id });
   await tellExpired(taskId, sw, error).catch((err: unknown) => log.session.warn('engine switch: telling the session the wait ran out failed', {
     taskId, error: err instanceof Error ? err.message : String(err),
@@ -258,9 +259,10 @@ async function resumeSwitches(): Promise<number> {
         await landHeldRows(old.claudeSessionId, [], sw.id);
       }
       cutMoveDecided(task.id);
-      // Messages held since the restart are the old session's again; a move that runs again waits for them.
-      if (old && sw.move) await releaseToOldSession(task.id, old.claudeSessionId);
+      // Messages held for the move stay held while it runs again, and go with it: given back to the old
+      // session they would start a turn there, and the move would wait for it. One that does not run gives them back.
       if (live) {
+        if (old && sw.move) await releaseToOldSession(task.id, old.claudeSessionId);
         const error = `A restart cut this ${sw.move ? 'move' : 'switch'} short, and the session it was starting could not be stopped (${live}), so it did not run again. The task stays on its session; stop that session, then ask again.`;
         log.session.warn('engine switch: a cut start may still run; the switch does not run again', { taskId: task.id, switchId: sw.id, why: live });
         await updateTaskRaw(task.id, { engine_switch: { ...sw, state: 'failed', error, held_rows: undefined, resume_session_id: undefined, resume_message: undefined, interrupted: undefined } }, { source: 'engine-switch', emitEvent: true });
