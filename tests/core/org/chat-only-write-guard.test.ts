@@ -59,6 +59,7 @@ const CLEARS: Record<string, string> = {
 const WALNUT_KEEPS = new Set(['patchThread'])
 /** Other source files that pass keepsChatOnly to writeThreadsFor, and why. */
 const KEEPS_ELSEWHERE: Record<string, string> = {
+  'src/core/org/thread-tasks-done.ts': 'the mark that its keeper was told every task on it is complete',
   'src/core/org/turn-wrote.ts': 'the turn\'s marks (markTurnLines)',
   'src/core/org/request-titles.ts': 'the title of a Request: no word of the node\'s on the thread',
 }

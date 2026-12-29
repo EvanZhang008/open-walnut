@@ -481,7 +481,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   return shownOut(out) as R;
 }
 
-/** What a write of Walnut's own changed: one thread, or a sweep over several (thread-ended.ts). */
+/** What a write of Walnut's own changed: one thread, or a sweep over several. */
 type WrittenFor = { kind: 'opened' | 'updated' | 'merged' | typeof THREADS_MARKED; threadId: string } | { kind: 'swept' };
 
 /**

@@ -566,6 +566,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   delete (next as { handQuoted?: unknown }).handQuoted;
   if (next.turnWrites !== undefined) { const w = normalizeTurnWrites(next.turnWrites); if (w) next.turnWrites = w; else delete next.turnWrites; }
   if (next.quoteKept !== undefined && !(next.quoteKept && typeof next.quoteKept === 'object' && isStr(next.quoteKept.owners) && isStr(next.quoteKept.at))) delete next.quoteKept;
+  if (next.tasksDoneSaid !== undefined && !isStr(next.tasksDoneSaid)) delete next.tasksDoneSaid;
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.snoozed?.over && !(typeof next.snoozed.over === 'object' && isStr(next.snoozed.over.until) && isStr(next.snoozed.over.at))) { const { over: _over, ...s } = next.snoozed; next.snoozed = s; }
@@ -2256,7 +2257,8 @@ export function relocateThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by
 export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd, by: ThreadWriter, at: string, why?: string, kind: ThreadMoveKind = 'work'): { file: ThreadsFile; thread: OrgThread; prior?: OrgThread } {
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
   // What an older version kept on it (quoteKept) stays behind: the move is something new.
-  const { closed, movedTo: _t, recheck: _r, quoteKept: _k, ackUndo: _u, ...rest } = thread;
+  // What its old keeper was told of its tasks (tasksDoneSaid) this one was not.
+  const { closed, movedTo: _t, recheck: _r, quoteKept: _k, ackUndo: _u, tasksDoneSaid: _d, ...rest } = thread;
   // The old holder's snooze is this node's now: the work is, so this node is the one woken (thread-snooze-wake.ts).
   if (rest.snoozed?.by === `task:${from.task}`) rest.snoozed = { ...rest.snoozed, by: `task:${file.taskId}` };
   const movedFrom: ThreadMove = {

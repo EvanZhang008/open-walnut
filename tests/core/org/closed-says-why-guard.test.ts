@@ -31,7 +31,6 @@ const NO_REASON: Record<string, [number, string]> = {
   'src/core/org/thread-ack.ts': [1, 'placed after his own Acknowledge of the card: no decision waits on one he acknowledged'],
   'src/core/org/thread-acked-since.ts': [1, 'his own Acknowledge, read again as the close it was'],
   'src/core/org/thread-settle.ts': [1, 'never a card in needs or with choices (settleVerdict); the row says which rule by `settled`'],
-  'src/core/org/thread-ended.ts': [1, 'never a card that holds an ask, a letter or a choice, or anything he has to decide (holdsHim, holdsForHim)'],
   'src/core/org/thread-merged-record.ts': [2, 'the question went into the card it was merged with, which `mergedInto` names'],
   'src/core/human-inbox/sign-in-card.ts': [2, 'Walnut\'s own sign-in card: his own press, or its last words say the sign-in is over'],
   'src/core/org/thread-layers.ts': [1, 'a parent made to group cards, closed as it is made: it never asked anything'],

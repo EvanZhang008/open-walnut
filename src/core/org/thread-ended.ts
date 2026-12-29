@@ -1,45 +1,21 @@
 /**
- * A thread out of his sight whose work ended closes (2026-11-24, the threads inspection, item 3: on
- * his VP 79 of 92 open threads were pending, 26 of them naming only completed tasks, some for three
- * weeks; every closer needed him or a line, so they never closed, and every check that reads the
- * open threads read them all. The user, 2026-11-23: empty threads close).
+ * What on a thread is still his, so nothing may close it for him: `heldWhy` names the first hold, and
+ * `hisOpenWords` his words the node has not answered. Every close Walnut makes asks here first
+ * (thread-settle.ts, thread-supersede.ts, thread-complete-close.ts).
  *
- * Walnut's six-hourly sweep (thread-answers.ts) closes a thread that is new, working or pending (the
- * node's "nothing new for him"; new and working only under node_done), not watched, snoozed or in
- * Acknowledged while the AI places it, holds nothing (HOLDS: a decision letter, a Board choice, a task's ask), has no reply of his on its way and no word of his
- * the node has not answered (a status line's summary is no answer: review 2026-11-24), and no message still his (holdsForHim), when
- *   work   every task it names is complete, the last for ENDED_MS, and none still shows him a
- *          thread of its own (a decision or a result there); or
- *   quiet  it names no task, the node did not open it (a thread it keeps for him to follow), and
- *          nothing was written on it for QUIET_MS; or
- *   node_done  the node's own task (not Main or a VP, which never complete) is complete, for ENDED_MS,
- *          and every other task it names is as work says: no session is left to write on it, so a
- *          new or working card (or a pending one the node opened that names no task) would stay for
- *          ever (2026-12-02: five working cards, summaries five to eight days old, on four completed nodes).
- * Closed, it is in his Done for its week like any other, and a word of his on the subject opens a
- * new one. Needs and answered threads are never closed here, nor a new or
- * working one while the node's own task runs: they hold something for him or are the node's move.
- * Pure, but for closeEndedThreads.
+ * From 2026-11-24 to 2026-12-29 a six-hourly sweep here also closed a card when every task it named had
+ * been complete for three days. That a matter is over is not in any record: the keeper is told instead
+ * (thread-tasks-done.ts).
  */
 import type { Task } from '../types.js';
-import { actMarked, isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
-import { changedForHimAt, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
-import { holdsForHim, type Status5Thread } from './thread-status5.js';
+import { actMarked, isPlainReaction, replyUnread, type OrgThread } from './threads-model.js';
+import { snoozedNow, watchedNow } from './thread-view.js';
 import { validReplies } from './thread-requests.js';
 import { wasQuestion } from './thread-requests-replies.js';
 import { inAcknowledged } from './thread-known.js';
 import { ownResult } from './thread-words-over.js';
 import { answeredUpTo, heldOpen } from './thread-answer-facts.js';
-import type { EndedTask } from './thread-settle-types.js';
 import { cardSays } from './thread-said.js';
-export type { EndedTask } from './thread-settle-types.js';
-
-/** A task's work counts as ended this long after it completed. */
-export const ENDED_MS = 3 * 24 * 3600_000;
-/** A thread naming no task counts as ended after this long with nothing written on it. */
-export const QUIET_MS = 14 * 24 * 3600_000;
-
-export type EndedWhy = 'work' | 'quiet' | 'node_done';
 
 /**
  * A word of his after the node's last answer on `t`, other than a bare ok or thanks. An answer is
@@ -75,9 +51,6 @@ export const HOLDS: Record<'letter' | 'ask' | 'choice', (t: OrgThread) => boolea
   choice: (t) => !!t.choice,
 };
 
-/** The threads of a linked task, to see whether one still shows him something there. */
-export type ThreadsOf = (taskId: string) => readonly OrgThread[] | undefined;
-
 /**
  * Something on `t` is still his, so nothing closes it for him: he watches or snoozed it, it is in
  * Acknowledged while the AI places it (its first minutes: the ack settle's), it holds an item
@@ -104,16 +77,6 @@ export function heldWhy(t: OrgThread, now: number = Date.now(), except?: keyof t
   return !skip.has('word') && hisWordOpen(t) ? 'word' : null;
 }
 
-/** The states a card out of his sight can be in: the ones Walnut may close when nothing of his is on them. */
-const OUT_OF_SIGHT = new Set<string>(['new', 'working', 'pending']);
-
-/** `task` completed at least ENDED_MS before `now`. A task not in the store is not known to have ended. Pure. */
-function endedFor(task: EndedTask | undefined, now: number): boolean {
-  if (!task || task.phase !== 'COMPLETE') return false;
-  const at = Date.parse(task.completed_at ?? task.updated_at ?? '');
-  return Number.isFinite(at) && now - at >= ENDED_MS;
-}
-
 /**
  * An org node: any task with an `org_role` (Main, a VP, a router, and any role added later). It never
  * completes as work does, so a rule about a completed task's threads leaves it out
@@ -121,36 +84,6 @@ function endedFor(task: EndedTask | undefined, now: number): boolean {
  */
 export function hasOrgRole(task: Pick<Task, 'org_role'>): boolean {
   return !!task.org_role;
-}
-
-/**
- * The node's own task is complete and has been for ENDED_MS: no session will write on its threads
- * again. An org node (hasOrgRole) never completes, so a completed one is not taken as ended.
- */
-function nodeDone(node: string, tasks: ReadonlyMap<string, EndedTask>, now: number): boolean {
-  const own = tasks.get(node);
-  return !!own && !hasOrgRole(own) && endedFor(own, now);
-}
-
-/** Every task in `ids` ended and none still shows him a thread of its own (a decision or a result there). Pure. */
-function namedEnded(ids: readonly string[], tasks: ReadonlyMap<string, EndedTask>, now: number, threadsOf?: ThreadsOf): boolean {
-  return ids.every((id) => endedFor(tasks.get(id), now) && !threadsOf?.(id)?.some((x) => !x.movedTo && shownToHim(x, undefined, now)));
-}
-
-/** Why `t` on node `node` closes now, or null. Pure. */
-export function endedWhy(t: OrgThread, node: string, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): EndedWhy | null {
-  if (t.closed || t.movedTo || !OUT_OF_SIGHT.has(t.state)) return null;
-  if (holdsHim(t, now) || holdsForHim(t as unknown as Status5Thread, now)) return null;
-  const ids = (t.tasks ?? []).filter((id) => id !== node);
-  // A new or working thread is the node's move, unless its own task completed: nobody is left to move it.
-  if (t.state !== 'pending') return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) ? 'node_done' : null;
-  if (ids.length) {
-    if (namedEnded(ids, tasks, now, threadsOf)) return 'work';
-    return null;
-  }
-  if (t.opener) return nodeDone(node, tasks, now) && namedEnded(ids, tasks, now, threadsOf) ? 'node_done' : null;
-  const last = Date.parse([t.updatedAt, changedForHimAt(t)].sort().pop()!);
-  return Number.isFinite(last) && now - last >= QUIET_MS ? 'quiet' : null;
 }
 
 /** Where a decision is asked now, in the language the cards are written in (the new card's title): the reason a replaced letter is settled with. Pure. */
@@ -165,50 +98,4 @@ export function askedNowOn(t: OrgThread): string | undefined {
   const heads = [t.opener, ...t.messages] as Array<{ replies?: unknown } | undefined>;
   const last = heads.flatMap((h) => validReplies(h?.replies)).filter(wasQuestion).sort((a, b) => a.filedAt.localeCompare(b.filedAt)).pop();
   return last?.replacedBy ?? REPLACED_LINE_RE.exec(cardSays(t)?.text.trim() ?? '')?.[1];
-}
-
-/** The file with every ended thread closed by Walnut, and what closed. Pure. */
-export function closeEnded(file: ThreadsFile, tasks: ReadonlyMap<string, EndedTask>, now: number = Date.now(), threadsOf?: ThreadsOf): { file: ThreadsFile; closed: Array<{ id: string; why: EndedWhy }> } {
-  const at = new Date(now).toISOString();
-  const closed: Array<{ id: string; why: EndedWhy }> = [];
-  const threads = file.threads.map((t) => {
-    const why = endedWhy(t, file.taskId, tasks, now, threadsOf);
-    if (!why) return t;
-    closed.push({ id: t.id, why });
-    const { snoozed: _s, options: _o, ...rest } = t;
-    return { ...rest, closed: { how: 'dropped' as const, at, by: 'agent' as const } };
-  });
-  return closed.length ? { file: { ...file, threads }, closed } : { file, closed };
-}
-
-/** The sweep: every node's ended threads closed (thread-answers.ts sweepAll). Returns how many. */
-export async function closeEndedThreads(now: number = Date.now()): Promise<number> {
-  const { isFollower } = await import('../server-role.js');
-  if (isFollower()) return 0;
-  const store = await import('./threads-store.js');
-  const { listTasks } = await import('../task-manager.js');
-  const tasks = new Map((await listTasks()).map((t) => [t.id, t] as const));
-  let n = 0;
-  // The linked tasks' own Threads, read once each for the whole sweep.
-  const own = new Map<string, readonly OrgThread[]>();
-  for (const node of await store.threadTaskIds()) {
-    const file = await store.readThreads(node).catch(() => null);
-    if (!file) continue;
-    const candidates = file.threads.filter((t) => endedWhy(t, node, tasks, now));
-    if (!candidates.length) continue;
-    for (const id of new Set(candidates.flatMap((t) => t.tasks ?? []))) {
-      if (!own.has(id)) own.set(id, (await store.readThreads(id).catch(() => null))?.threads ?? []);
-    }
-    const threadsOf: ThreadsOf = (id) => own.get(id);
-    const closed = await store.writeThreadsFor(node, (cur) => {
-      const r = closeEnded(cur, tasks, now, threadsOf);
-      return { file: r.file, out: r.closed, ...(r.closed.length ? { changed: { kind: 'swept' as const } } : {}) };
-    });
-    if (closed.length) {
-      n += closed.length;
-      const { log } = await import('../../logging/index.js');
-      log.task.info('org threads: ended threads closed', { taskId: node, closed: closed.map((c) => `${c.id}:${c.why}`) });
-    }
-  }
-  return n;
 }

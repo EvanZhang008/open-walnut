@@ -167,7 +167,6 @@ const CLOSERS: Array<{ file: string; what: string; closed: ThreadClosed; his: bo
   { file: 'held-thread-model.ts', what: 'a held item moot by his act', closed: { how: 'dropped', at: T(3), by: 'human', told: true }, his: true },
   { file: 'held-thread-model.ts', what: 'a held item moot, or its experiment off', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
   { file: 'thread-complete-close.ts', what: 'its task completed a day ago, the answered thread quiet a day', closed: { how: 'acked', at: T(3), by: 'agent', settled: 'complete', why: 'Its task was completed.' }, his: false },
-  { file: 'thread-ended.ts', what: 'its task ended or was replaced', closed: { how: 'dropped', at: T(3), by: 'agent' }, his: false },
   { file: 'thread-layers.ts', what: 'a parent that only groups, closed as it is made', closed: { how: 'acked', at: T(3), by: 'agent' }, his: false },
   { file: 'thread-merged-record.ts', what: 'merged into another thread', closed: { how: 'dropped', at: T(3), by: 'agent', told: true }, his: false },
   { file: 'thread-acked-since.ts', what: 'back from a merge with nothing left for him: his own Acknowledge of its replies on the kept card, counted', closed: { how: 'acked', at: T(3), by: 'human' }, his: true },

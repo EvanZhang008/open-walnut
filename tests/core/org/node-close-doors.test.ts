@@ -57,7 +57,6 @@ const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
   'src/core/org/held-thread-model.ts': { n: 3, what: 'a held letter or choice: its mark taken off, his own answer, or the decision gone moot (Walnut\'s rule on what it held)' },
   'src/core/org/thread-acked-since.ts': { n: 1, what: 'a thread an Undo brings back, all of it acknowledged by him while it was merged: rests on his act' },
   'src/core/org/thread-ack.ts': { n: 1, what: 'placed closed after his Acknowledge: rests on his act' },
-  'src/core/org/thread-ended.ts': { n: 1, what: 'Walnut\'s sweep of a thread whose words ended' },
   'src/core/org/thread-layers.ts': { n: 1, what: 'a parent that only groups: made closed (no word of anyone on it)' },
   'src/core/org/thread-merged-record.ts': { n: 2, what: 'the record a merge leaves (the subject lives on in the kept thread)' },
   'src/core/org/thread-settle.ts': { n: 1, what: 'Walnut closes a thread with nothing left for him' },
@@ -85,7 +84,6 @@ const AUTOMATIC: Record<string, { n: number; via: ReadonlyArray<readonly [string
   'src/core/org/ask-threads.ts': { n: 1, via: [['src/core/org/thread-report-ask.ts', 'closeEndedAskThreads']] },
   'src/core/human-inbox/sign-in-card.ts': { n: 1, via: [['src/core/human-inbox/letter-threads.ts', 'syncSignInCard'], ['src/core/human-inbox/sign-in-refresh.ts', 'syncSignInCard'], ['src/core/human-inbox/sign-in-renewed.ts', 'syncSignInCard']] },
   'src/core/org/held-thread-model.ts': { n: 1, via: [['src/core/org/letter-thread-model.ts', 'settleHeldThread'], ['src/core/org/held-his-words.ts', 'settleHeldThread']] },
-  'src/core/org/thread-ended.ts': { n: 1, via: [['src/core/org/thread-answers.ts', 'closeEndedThreads']] },
   'src/core/org/thread-ack.ts': { n: 1, via: [['src/core/org/thread-ack.ts', 'ackPlace']] },
   'src/core/org/thread-complete-close.ts': { n: 1, via: [['src/core/org/thread-complete-close-run.ts', 'completeCloseFile'], ['src/core/org/thread-follow.ts', 'closeCompletedTaskThreads'], ['src/core/user-status-sync.ts', 'noteCompleteClosesSwitch']] },
 };

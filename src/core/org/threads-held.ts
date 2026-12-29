@@ -29,6 +29,7 @@ import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { nodeShared } from './thread-view.js';
 import { unreadHere } from './unread-here.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
+import { tasksDoneLine, tasksDoneOf, type TasksDone } from './thread-tasks-done.js';
 import { describeCall, labelGaps, labelMark, shortTldrCall, type LabelGap } from './thread-label-check.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
@@ -50,6 +51,8 @@ export interface ThreadsHeldState {
   stale?: () => StalePile | null;
   /** Its own cards where unread replies pile up (unread-pile.ts), worked out only for the hint that names them. */
   piles?: () => UnreadPile[];
+  /** Its own cards whose listed tasks are all complete (thread-tasks-done.ts) and that it was not told of: the whole list says it, once. */
+  tasksDone?: readonly TasksDone[];
   /** Each own open thread: who opened it. */
   openedBy: Record<string, ThreadWriter | undefined>;
   /** Each own thread id no longer open: who ended it (its close, or who merged it away) and when. */
@@ -187,6 +190,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const head = `Your ${all.length} open threads by the status his page shows (thread_get reads one): ${counts.map((g) => `${g.n} ${g.head}`).join(', ')}`
     + `${s.below.length ? ` (${s.below.length} held by other tasks, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
   const pile = s.stale?.() ?? null;
+  const ended = tasksDoneLine(s.tasksDone ?? []);
   const lines = GROUPS.flatMap((g) => {
     // A decision before what he only reads, under the one word.
     const rows = g.of.flatMap((s) => all.filter((r) => r.status === s).sort(newestFirst));
@@ -209,7 +213,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
     const kept = out.filter((x, i) => i === 0 || x.startsWith('- ') || (out[i + 1] ?? '').startsWith('- '));
     // The tidy ask and the description ask are kept whatever the cut: the list gives way to them.
     const ask = labelAsk(toFix, marked);
-    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(ask ? [ask] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
+    return [...kept, ...(all.length > shown ? [`and ${all.length - shown} more: thread_list.`] : []), ...(ask ? [ask] : []), ...(ended ? [ended] : []), ...(pile ? [staleLine(pile)] : [])].join('\n');
   };
   for (let n = Math.min(all.length, HELD_LINES_MAX); n >= 0; n--) {
     const text = render(n);
@@ -441,7 +445,9 @@ export async function threadsHeldFor(task: Pick<Task, 'id' | 'org_role' | 'threa
     const { readThreads } = await import('./threads-store.js');
     const threads = (await readThreads(task.id)).threads;
     const s = heldStateOf(task.id, threads, await belowOf(task.id, now), now, nodeClosesNow(), heldAsChat, await workOn(task.id));
-    return s.own.length || s.below.length ? s : null;
+    if (!s.own.length && !s.below.length) return null;
+    const done = await tasksDoneOf(task.id, threads.filter((t) => !heldAsChat(t)), now);
+    return done.length ? { ...s, tasksDone: done } : s;
   } catch {
     return null;
   }

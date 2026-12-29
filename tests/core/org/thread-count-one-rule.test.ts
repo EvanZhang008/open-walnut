@@ -174,7 +174,6 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/core/org/thread-popup.ts': { role: 'list', why: 'which threads of a task below are sent up to its leaders, and to which (aboveOn, the rule listedAbove reads)' },
   // thread-subject-pairs.ts asks it through the view's clock (view-clock.ts), which answers it.
   'src/core/org/view-clock.ts': { role: 'list', why: 'the Threads view\'s one reader of the time: which result of a task below is listed on the node whose own thread it answers (shownToHim, thread-subject-pairs.ts)' },
-  'src/core/org/thread-ended.ts': { role: 'list', why: 'a pending thread whose tasks ended stays open while a linked task still shows him a thread of its own (shownToHim); counts nothing' },
   'src/core/org/threads-model.ts': { role: 'list', why: 'a merge hands the kept card a snooze only when that takes nothing out of his sight (shownToHim on the kept card and the one merged into it); counts nothing' },
   'src/core/org/thread-snooze-wake.ts': { role: 'list', why: 'at a snooze\'s end: whether the card is back in his sight already, so the session is not told to say it again, nor the card to say nobody goes on with it (shownToHim); counts nothing' },
   'src/core/user-status-sync.ts': { role: 'count', why: 'user_status.threads of Main, every VP and lead, a Director and a task with Threads on' },

@@ -14,7 +14,6 @@ const store = vi.hoisted(() => ({ write: undefined as unknown as Write }))
 vi.mock('../../../src/core/org/threads-store.js', () => ({ writeThreadsFor: (node: string, mutate: never) => store.write(node, mutate) }))
 
 import { settleKnown } from '../../../src/core/org/thread-ack.js'
-import { closeEnded, type EndedTask } from '../../../src/core/org/thread-ended.js'
 import { completeCloseFile } from '../../../src/core/org/thread-complete-close.js'
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
 import { doneDayFile, settleFile } from '../../../src/core/org/thread-settle.js'
@@ -32,7 +31,6 @@ const card = (first?: object, more: object = {}): OrgThread => ({
   messages: [{ id: 'tm-00000000000b', at: at(0), text: 'How are the pump and the hose?', via: 'chat', req: 1, n: 1, readAt: at(9), answer: { text: NEW, at: at(4) }, replies: [reply(2, OLD, first), reply(4, NEW, read)] }], ...more,
 }) as unknown as OrgThread
 const file = (t: OrgThread) => ({ version: 1, taskId: 'bed-a', threads: [t] }) as ThreadsFile
-const DONE: EndedTask = { phase: 'COMPLETE', completed_at: at(0) } as EndedTask
 
 /** The card with a second question on it, split off by the agent: what is left. */
 const LATER = { id: 'tm-00000000000c', at: at(5), text: 'And the shed roof?', via: 'chat', req: 2, n: 5, readAt: at(9), answer: { text: 'The roof holds.', at: at(6) }, replies: [{ ...reply(6, 'The roof holds.', read), name: 'B6' }] }
@@ -58,7 +56,6 @@ const DOORS: Record<string, Record<string, Door> | string> = {
     'he read it in the chat': (first) => settleFile(file(card(first, { reactedAt: at(9) })), { now: NOW }).file.threads[0]!,
     'a done card a day later': (first) => doneDayFile(file(card(first, { doneAt: at(5) })), { now: NOW }).file.threads[0]!,
   },
-  'src/core/org/thread-ended.ts closeEnded': { 'its work ended': (first) => closeEnded(file(card(first, { state: 'pending', tasks: ['bed-b'] })), new Map([['bed-a', { phase: 'TODO' } as EndedTask], ['bed-b', DONE]]), NOW).file.threads[0]! },
   'src/core/org/thread-complete-close.ts completeClosedThread': { 'its task was completed': (first) => completeCloseFile(file(card(first)), { id: 'bed-a', phase: 'COMPLETE', completed_at: at(1) }, { now: NOW }).file.threads[0]! },
   'src/core/org/ask-threads.ts closeEndedAskThreads': 'only a thread as the task\'s question opened it, nothing answered on it',
   'src/core/org/thread-ack.ts ackPlace': { 'acknowledged, then its work ended': afterAck },

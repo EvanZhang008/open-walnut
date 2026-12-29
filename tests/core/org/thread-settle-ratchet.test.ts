@@ -20,7 +20,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s known mark behind knownThrough, and markSeen (the answers the settled rule found he read)'],
   'src/core/human-inbox/sign-in-card.ts': [2, 'the sign-in card: his own press on it, or its sign-in was done, with no message of his on it (isLive)'],
   'src/core/org/held-thread-model.ts': [3, 'a thread holding a letter or a Board choice: the kind is switched off, or the item ended and no message on it is still his (holdsForHim)'],
-  'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended: no message on them still his (holdsForHim)'],
   'src/core/org/thread-layers.ts': [1, 'a parent that only groups, closed as it is made: no word of anyone is on it'],
   'src/core/org/thread-merged-record.ts': [2, 'a merge record: its messages and answers live on in the thread it went into'],
   'src/core/org/thread-ack-undo.ts': [2, 'an unread mark taken back: the read mark his message had before the mark, from the mark\'s own record, only while the words are the same; and, as a mark reopens a card he closed, a message whose reply he acted on keeps the time of that act'],

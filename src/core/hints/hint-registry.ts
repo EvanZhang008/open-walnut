@@ -34,6 +34,7 @@ import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
+import { tasksDoneNamed, type TasksDoneSaid } from '../org/thread-tasks-done.js';
 import { heldIdentity, threadsHeldChangeText, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { pilesDue, pileText } from '../org/unread-pile.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT, WALNUT_ONLY_KINDS } from './hint-origin.js';
@@ -98,7 +99,7 @@ export interface HintContentInput {
 }
 
 /** `part`: this text is only what changed; the whole statement keeps its place in the schedule (hint-schedule.ts). */
-export interface HintRender { text: string; arg?: string; part?: boolean }
+export interface HintRender { text: string; arg?: string; part?: boolean; /** The cards the list of threads names as having every task complete: kept as said once the message is out (thread-tasks-done.ts). */ tasksDone?: TasksDoneSaid }
 
 interface HintSpec {
   kind: string;
@@ -296,7 +297,8 @@ const BUILT_IN: readonly HintSpec[] = [
       const change = [...reasons].every((r) => r === 'on_change') ? threadsHeldChangeText(i.threadsHeld, i.toldHash, i.toldAt, i.wholeAt) : null;
       if (change) return { text: change, part: true };
       const text = threadsHeldText(i.threadsHeld);
-      return text ? { text } : null;
+      const done = tasksDoneNamed(i.threadsHeld.tasksDone ?? []);
+      return text ? { text, ...(done.length ? { tasksDone: { node: i.threadsHeld.node, said: done } } : {}) } : null;
     },
   },
   {

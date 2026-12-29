@@ -41,6 +41,7 @@ import type { UserAskCapture } from '../sessions/user-asks.js';
 import { pendingVoiceCut, settleVoiceCut, type VoiceCut } from '../sessions/voice-cut.js';
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
 import { reserveFiling } from '../org/thread-filings.js';
+import { noteTasksDoneSaid, type TasksDoneSaid } from '../org/thread-tasks-done.js';
 import { withReadScope } from '../read-scope.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 
@@ -59,6 +60,8 @@ export interface HintPlan {
   told: Record<string, string>;
   /** Kinds told only in part (what changed): their whole statement keeps its place in the schedule. */
   part?: string[];
+  /** The cards its list of threads names as having every task complete (HintRender.tasksDone). */
+  tasksDone?: TasksDoneSaid;
   /** Kind → the triggers that sent it: always some of that hint's own (tests/core/hints/hint-triggers-only.test.ts). */
   reasons: Record<string, MessageHintTrigger[]>;
 }
@@ -215,6 +218,7 @@ export function planHints(input: {
     (hint.placement === 'before' ? plan.before : plan.after).push(block);
     plan.carried.push({ kind: hint.kind, ...(rendered.arg ? { arg: rendered.arg } : {}), text: rendered.text });
     if (rendered.part) (plan.part ??= []).push(hint.kind);
+    if (rendered.tasksDone) plan.tasksDone = rendered.tasksDone;
     plan.told[hint.kind] = identity;
     plan.reasons[hint.kind] = reasons;
   }
@@ -749,6 +753,7 @@ async function hintedSendInScope(
           // Kept for a rollback: the release before the registry reads its rich edge here.
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
         }));
+        if (plan.tasksDone) await noteTasksDoneSaid(plan.tasksDone);
       },
     };
   } catch (err) {
@@ -859,6 +864,7 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
           hintState: advanceHintState(cur.hintState, cur, plan.told, { now: now(), ...(plan.part ? { part: plan.part } : {}) }),
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
         }));
+        if (plan.tasksDone) await noteTasksDoneSaid(plan.tasksDone);
       },
     };
   } catch (err) {
@@ -1000,6 +1006,8 @@ export async function stateHintsAfterCompaction(
           hintState: advanceHintState(cur.hintState, cur, told, { now, byHook: true, count: false }),
           ...(told['rich-output'] ? { output_mode_injected: told['rich-output'] === 'rich' ? 'rich' : 'markdown', outputModeHookAt: new Date(now).toISOString() } : {}),
         }));
+        // plan.tasksDone is not kept as said: a side fork's compaction runs this too and its reading is thrown
+        // away (hook-statement.ts), so the next whole list names the card and keeps it.
       },
     };
   } catch {

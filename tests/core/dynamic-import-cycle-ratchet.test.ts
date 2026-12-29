@@ -26,7 +26,6 @@ const KNOWN = new Set([
   'src/core/hosts/host-exec-grant.ts',
   'src/core/hosts/host-exec.ts',
   'src/core/net/net-adopt.ts',
-  'src/core/org/thread-ended.ts',
   'src/core/org/thread-layers.ts',
   'src/core/org/threads-model.ts',
   'src/core/send-queue.ts',

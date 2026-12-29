@@ -16,8 +16,8 @@
  *
  * A listed task's own progress (a turn end, a merged or deployed change, its completion) is never a
  * reason to wake the node about a thread (2026-12-21): the node hears that task's news through its
- * own channels (the subtask notice, the status line, the reply to its request), and Walnut's closes
- * take a thread whose tasks completed (thread-ended.ts, thread-follow.ts). Only a word of his names it here. tests/e2e/thread-listed-task-quiet.test.ts holds that.
+ * own channels (the subtask notice, the status line, the reply to its request), and the list
+ * of its threads names, once, a card whose tasks are all complete (thread-tasks-done.ts). Only a word of his names it here. tests/e2e/thread-listed-task-quiet.test.ts holds that.
  *
  * The threads whose snooze ended wake their session on the same timer, at that time (thread-snooze-wake.ts).
  *

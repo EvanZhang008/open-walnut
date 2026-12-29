@@ -104,7 +104,6 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/org/node-view.ts': 1,
   'src/core/org/thread-answer-row-cache.ts': 1,
   'src/core/org/thread-complete-close.ts': 1,
-  'src/core/org/thread-ended.ts': 1,
   'src/core/plugins/backend-leader-writes.ts': 1,
   'src/core/push/thread-push.ts': 1,
   'src/core/recording-reaper.ts': 1,

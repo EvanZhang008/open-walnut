@@ -85,7 +85,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-home.ts': 'a writer: a thread an Undo gives a waiting message back to is working again, not answered (putBack)',
   'src/core/org/thread-kept-fields.ts': 'a writer: whether the state an Undo gives back still holds, a message brought later waiting (takeStepOff)',
   'src/core/org/thread-status5.ts': 'the status rule: holding words the result of their hand-off replaced wait for nothing (holdReplaced), read once for the page, the count and every close',
-  'src/core/org/thread-ended.ts': 'the sweep that settles an ended thread: a state move',
+  'src/core/org/thread-ended.ts': 'what is still his: a question of his on holding words holds the card open against every close (hisOpenWords)',
   'src/core/org/thread-handed-on.ts': 'a writer: which messages a hand-off row is filed under',
   'src/core/org/thread-handed-result.ts': 'a writer: which hand-off rows a result settles',
   'src/core/org/thread-unmerge.ts': 'a writer: the state a thread comes back in when its merge is taken back (settledSince)',

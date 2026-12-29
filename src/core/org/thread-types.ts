@@ -266,6 +266,8 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   titleHeld?: { title: string; like: string; at: string };
   /** Tasks the thread went to: shown with their live status. */
   tasks?: string[];
+  /** The last completion its keeper was told of that left every task of `tasks` complete (thread-tasks-done.ts): told once. */
+  tasksDoneSaid?: string;
   /**
    * The ids of the threads merged into this one, newest first (at most THREAD_WAS_MAX): a card line
    * or an op that still names one means this thread (threadIdNow). 2026-11-27, real use: a thread

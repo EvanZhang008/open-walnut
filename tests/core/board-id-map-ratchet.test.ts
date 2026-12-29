@@ -28,7 +28,6 @@ const TASK_LIST_TYPE = new RegExp(String.raw`^(readonly )?${TASK_ROW}\[\]$|^Read
 const BASELINE: Record<string, number> = {
   'src/core/human-inbox/snooze-letter.ts': 1,
   'src/core/org/morning-report.ts': 1,
-  'src/core/org/thread-ended.ts': 1,
   'src/core/org/thread-supersede.ts': 1,
   'src/core/private-tasks/provider-rules.ts': 1,
   'src/core/replication/host-private.ts': 1,

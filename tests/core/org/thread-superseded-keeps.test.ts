@@ -20,7 +20,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask } from '../../../src/core/task-manager.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
-import { closeEndedThreads } from '../../../src/core/org/thread-ended.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { shownToHim } from '../../../src/core/org/thread-view.js'
@@ -136,10 +135,6 @@ describe('a card named in supersedes', () => {
     expect(read.state).toBe('answered')
     expect(read).not.toHaveProperty('foldedUnder')
     expect(read).not.toHaveProperty('joinAfter')
-    // The sweep of quiet cards leaves it alone, its answer still unread.
-    await closeEndedThreads(Date.now() + 31 * 24 * 3600_000)
-    expect((await one(old.id)).closed).toBeUndefined()
-    expect(await inView()).toContain(old.id)
   })
 })
 

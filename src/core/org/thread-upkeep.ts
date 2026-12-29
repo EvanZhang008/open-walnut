@@ -5,8 +5,8 @@
  * the role, and after the user's own words too (session-context.ts orgInstructionsLine), so no
  * leader is left without it.
  *
- * The server side that makes it more than words: the six-hourly sweep closes a pending card whose
- * work ended (thread-ended.ts). The rule names no event to re-read on: "whenever its work moves" had
+ * The server side that makes it more than words: the list of its threads names a card whose tasks
+ * are all complete, once, and the leader says whether the matter is over (thread-tasks-done.ts). The rule names no event to re-read on: "whenever its work moves" had
  * a lead rewrite both threads a task was listed on at every merge of that task (2026-12-21).
  */
 export const THREADS_UPKEEP_RULE = 'Keep every open thread of yours true without waiting for the user to point one out: at least '
