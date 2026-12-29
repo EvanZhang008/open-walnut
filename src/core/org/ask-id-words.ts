@@ -283,6 +283,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/answered-there-stay.ts#nameOf': { how: 'own', why: 'the question a card asked, among the ended ones of that very card' },
   'web/src/components/org/answered-there-stay.ts#picksFollowed': { how: 'own', why: 'the same question on that very card, for the pick that stands now' },
   'web/src/components/org/ack-stay-draw.ts#choiceTakenBack': { how: 'own', why: 'the same card before and after an answer taken back: that very question asked again' },
+  'web/src/components/org/decision-ended.ts#endedOf': { how: 'own', why: 'an ended message of a card against the later asking of that very question on the same card' },
   'web/src/components/org/decision-ended.ts#sameQuestion': { how: 'own', why: 'a question of one card against the other wordings of it kept beside it, all of that card' },
   'web/src/components/org/kept-question.ts#heldAsAsked': { how: 'own', why: 'what a card asked at his press, held on that very card while his answer stands' },
   'web/src/components/org/kept-question.ts#drawnBeside': { how: 'own', why: 'one stored question of a card against another reading of that same question' },

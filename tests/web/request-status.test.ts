@@ -427,6 +427,17 @@ describe('every message of a card has a status (2026-12-25, the user: "should ev
     const said = eachOf(served(t, { 'rp-0b00000000a1': 'replied' }), box, { text: OLD, at: at(-50) } as never)
     expect(eachWord(said.status!, said.ended)).toBe('Replied')
   })
+  // 2026-12-29: two questions waited on one card, he answered one, and the older message of the other said "No longer asked" while it still waited.
+  it('a question put again under a later message of his says so on the older one, whatever else was asked between', () => {
+    const twice = (more: object = {}, newId = 'ask-new') => card([
+      his('tm-0b0000000001', 1, -60, 'Mend the shed roof.', [ask('A1', -50, NEW, 'ask-new', { acted: { at: at(-10), how: 'legacy' } })]),
+      his('tm-0b0000000002', 2, -30, 'Is grey dearer?', [ask('B1', -10, NEW, newId, more)]),
+    ])
+    const word = (x: object) => { const each = eachOf(served(x, { 'rp-0b00000000a1': 'history' }), box, { text: NEW, at: at(-50) } as never); return eachWord(each.status!, each.ended) }
+    expect(word(twice())).toBe('Asked again')
+    expect(word(twice({ undecided: true, keptOpen: at(-5) }))).toBe('Asked again')
+    expect(word(twice({}, 'ask-other')), 'another question, in the same words').toBe('No longer asked')
+  })
   it('the question that stands is asked by its own box, never as a message beside it', () => {
     expect(eachOf(served(t), box, { text: NEW, at: at(-10) } as never).status).toBeUndefined()
   })

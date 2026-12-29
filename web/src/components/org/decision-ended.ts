@@ -17,7 +17,7 @@ import { REPLIED_WORD, choseWord } from './stay-words';
 export type EndedHow = 'replied' | 'history';
 /** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
 export type EndedMessages = Record<string, EndedHow>;
-export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** That one is the same letter or Board choice, put in other words. */ again?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
+export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** Another question came after it. */ newer?: true; /** That one is the same letter or Board choice, put in other words. */ again?: true; /** The very same question was put again under another message of his (one decision id). */ same?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
 
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
@@ -51,6 +51,8 @@ export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessa
     // Another took its place only where it was asked under the same words of his.
     const on = holdersOf(t).find((h) => h.replies?.some((x) => (r ? x === r : x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
     const old = r ?? on?.replies?.find((x) => x.id === key), at = old?.at ?? t.opener?.at ?? '';
+    // The same question put again under another message of his: it waits, or ended, there (2026-12-29: the older one said "No longer asked" while his answer was still wanted).
+    if (old?.askId && holdersOf(t).some((h) => h !== on && h.replies?.some((x) => x.kind === 'ask' && x.askId === old.askId && x.at > at))) return { how, same: true };
     const newer = on?.replies?.filter((x) => x.kind === 'ask' && x.at > at) ?? [];
     return { how, ...(newer.length ? { newer: true } : {}), ...(newer.some((x) => sameItem(t, x)) && (!old?.choices || sameItem(t, old)) ? { again: true } : {}) };
   }
@@ -74,7 +76,7 @@ export function takenBackWhy(row: Pick<OrgThread, 'opener' | 'messages'>, t: Pic
 }
 
 /** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
-export const endedWord = ({ how, pick, newer, again, lost }: Ended): string => (lost ? lost : how === 'history' ? (again ? 'Asked again in new words' : newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
+export const endedWord = ({ how, pick, newer, again, same, lost }: Ended): string => (lost ? lost : how === 'history' ? (same ? 'Asked again' : again ? 'Asked again in new words' : newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
 
 /** Box `b` holds a question he is asked that has no decision box (request-decided.ts withQuestionAtHome). Pure. */
 export const asksInBox = (b: { asks?: true; more?: ReadonlyArray<{ asks?: true }> }): boolean => !!b.asks || !!b.more?.some((x) => x.asks);
