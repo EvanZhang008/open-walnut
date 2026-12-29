@@ -46,10 +46,10 @@ export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gav
   };
 }
 
-/** The choices and the field of the question that the words `p` of box `b` ask. `gave`: he answered it here (useAnsweredHere). */
+/** The choices and the field of the question that the words `p` of box `b` ask. `gave`: he answered it here (useAnsweredHere). Asked again later in the same words it is another one: his old pick stood on it, and nothing could be pressed. */
 export function AskedHere({ t, b, p, to, gave, onGave }: { t: OrgThread; b: Box; p: Box; to: BoxReplyTo; gave: OrgThread | undefined; onGave: (t: OrgThread, on: boolean) => void }) {
-  const now = useMemo(() => askedIn(t, b, p), [t, b, p]), asked = gave ?? now;
-  return asked ? <KeptAnswer key={asked.ask} t={asked} live={t} to={to} onGave={(on) => onGave(asked, on)} /> : null;
+  const now = useMemo(() => askedIn(t, b, p), [t, b, p]), asked = gave && !(now && (now.needsAt ?? '') > (gave.needsAt ?? '')) ? gave : now;
+  return asked ? <KeptAnswer key={`${asked.ask}\n${asked.needsAt}`} t={asked} live={t} to={to} onGave={(on) => onGave(asked, on)} /> : null;
 }
 
 /** `t`: the thread as it asks this one question (askedAs); `live`: as the card draws it now. `onGave`: his answer went from here, or did not go after all. */
