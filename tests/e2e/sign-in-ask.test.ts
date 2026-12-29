@@ -118,7 +118,7 @@ describe('an ask answered above stays answered (2026-11-05)', () => {
     expect(((await res.json()) as { openAsk?: string }).openAsk).toBe(SIX)
   })
 
-  it('the answer holds for one part of it asked again, in a report or a letter item, and a second answer keeps the first', async () => {
+  it('one part of it asked again in other words is his again, in a report or a letter item, and a second answer keeps the first', async () => {
     const res = await call('POST', '/api/v1/messages', { to: worker.id, title: 'Decided', text: 'Launch month: milestone 9, low confidence. The rest as proposed.', answers_ask: true, expect_reply: false }, LEAD_SID)
     expect(res.status, await res.clone().text()).toBe(202)
     // The answer goes into the worker's session as a turn: its next turn starts after that one has
@@ -127,18 +127,23 @@ describe('an ask answered above stays answered (2026-11-05)', () => {
     await untilSessionSettled(worker.sid, { what: 'the answer delivered as its turn' })
     const recorded = (await getTask(worker.id)).ask_answered!
     await updateTaskRaw(worker.id, { ask_answered: { ...recorded, at: new Date(Date.now() + 120_000).toISOString() }, asks_answered: [{ ...recorded, at: new Date(Date.now() + 120_000).toISOString() }] } as never, { source: 'test' })
-    // One part of it, in other words, from its own next turn: not on the user again.
+    // One part of it, in other words and under no id, from its own next turn: an answer holds for the question it was
+    // given to (its id, or its words word for word), so this one is put to him. Until 2026-12-28 words that were a part
+    // of the answered question were taken for it.
     await updateSessionRecord(worker.sid, { process_status: 'idle' } as never)
     await report(worker.id, 'Decide the launch month for the review', 'user_own')
     await settle()
-    expect(await statusOfId(worker.id)).toMatchObject({ state: 'waiting', answeredFor: { by: lead } })
-    // The same part as one item of a decision letter: refused, quoting the answer.
+    expect(await statusOfId(worker.id)).toMatchObject({ state: 'needs', ask: 'Decide the launch month for the review' })
+    // The same part as one item of a decision letter: the lead's answer no longer speaks for it. What stops the letter
+    // is the task's own status, which asks those very words (one task asks him one thing in one place).
     const letter = await call('POST', '/api/v1/human-inbox', {
       type: 'action_required', subject: 'Three open points for the review', markdown: '1. Pick the review room\n2. Decide the launch month for the review\n3. Name a second reviewer',
       actions: [{ id: 'ok', label: 'OK' }],
     }, worker.sid)
     expect(letter.status).toBe(409)
-    expect(JSON.stringify(await letter.json())).toContain('milestone 9')
+    const refusal = JSON.stringify(await letter.json())
+    expect(refusal).toContain('your own status already asks')
+    expect(refusal).not.toContain('milestone 9')
     // A second answer of another ask keeps the first.
     await updateSessionRecord(worker.sid, { process_status: 'idle' } as never)
     await report(worker.id, 'Pick the review room for Thursday', 'user_own')
