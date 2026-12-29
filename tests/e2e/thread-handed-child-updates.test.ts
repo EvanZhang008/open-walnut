@@ -161,7 +161,8 @@ describe('a lead hands its card to a task of its team', () => {
     // What it is told, and what then happens, are the same.
     expect(defaultInstructions(await getTask(offId) as Task)).toContain('call no thread tools but thread_update on a thread another task hands you')
     const sent = await api<{ thread_handoff?: { linked: unknown[] } }>('POST', '/messages', { to: offId, title: 'Stake the apple trees', text: 'Please stake them after the pruning.', expect_reply: false, thread: CARD }, LEAD_SID)
-    expect(sent.json.thread_handoff?.linked).toEqual([{ id: CARD, title: 'Apple tree pruning', byTool: true }])
+    // The card lists another task too, so the lead is told all it lists now.
+    expect(sent.json.thread_handoff?.linked).toEqual([{ id: CARD, title: 'Apple tree pruning', byTool: true, list: { tasks: [{ id: expect.any(String), title: 'Prune the apple trees' }, { id: offId, title: 'Stake the apple trees' }] } }])
     // The way that works for it, and not the line nobody would read.
     const handed = (queued.get(sid) ?? []).find((m) => m.includes('stake them after')) ?? ''
     expect(handed).toContain(`walnut tools call thread_update '{"id":"${CARD}","reply":"..."}'`)
