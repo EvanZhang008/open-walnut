@@ -259,6 +259,8 @@ it('words only the time of his next message calls read get a read mark, served a
   expect(seen).toMatchObject({ thread: 'done', unrecorded: { 'tm-000000000991': 'acknowledged' } })
   const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task] })
   expect([dry.status, dry.body.not_adding_up.count, dry.body.read_by_time.open, dry.body.read_by_time.left], dry.text).toMatchObject([200, 0, expect.arrayContaining([own]), []])
+  // No mark on it that it was filed: the node's next write makes a new reply of it, and the report says so.
+  expect(dry.body.read_by_time.next_write_files).toEqual(expect.arrayContaining([own]))
   const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
   expect([wrote.status, wrote.body.read_by_time], wrote.text).toEqual([200, dry.body.read_by_time])
   expect([(await kept()).messages[0].readAt, await served()]).toEqual([at(60), seen])

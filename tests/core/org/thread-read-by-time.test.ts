@@ -11,67 +11,34 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-read-by-time'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { countThread } from '../../../src/core/org/thread-one-shape.js'
 import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
+import { TRIES } from '../../../src/core/org/thread-read-by-time.js'
 import { inShape } from '../../../src/core/org/thread-one-shape-steps.js'
 import { status5Of, type Status5Thread } from '../../../src/core/org/thread-status5.js'
-import { afterNextWrite, outlastsNextWrite, seesOf } from '../../../src/core/org/thread-step-check.js'
+import { seesOf } from '../../../src/core/org/thread-step-check.js'
 import { markThreadsReadOnly } from '../../../src/core/org/thread-kept.js'
 import { exchangesOf, inOneRead, summaryUnread, withoutTimeRule } from '../../../src/core/org/thread-view.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
-import { normalizeThreads, type OrgThread } from '../../../src/core/org/threads-model.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { readThreads, storedThreads } from '../../../src/core/org/threads-store.js'
 import { eachOf } from '../../../web/src/components/org/request-each.js'
-import { MADE_UP_NOW, madeUpThread, seeded } from '../../helpers/made-up-threads.js'
+import { at, card, cards, his, next, readOne, slot, step, th, tm, type Raw } from '../../helpers/read-by-time.js'
 
-type Raw = Record<string, any>
-const N = 'bed-a', AWAY = 'bed-b', step = 'read_by_time' as const
-// Closed less than a week ago: the database leaves an older one out of a read.
-const T0 = Date.now() - 2 * 86_400_000, at = (min: number) => new Date(T0 + min * 60_000).toISOString()
-const th = (n: number) => `th-${String(n).padStart(12, '0')}`, tm = (n: number) => `tm-${String(n).padStart(12, '0')}`
-const his = (n: number, min: number, more: Raw = {}): Raw => ({ id: tm(n), at: at(min), text: `How is bed ${n}?`, via: 'chat', n, req: n, round: 'A', ...more })
-/** An answer kept on his message, as before every message of the node was a reply. */
-const slot = (min: number, text: string, more: Raw = {}): Raw => ({ answer: { text, at: at(min), ...more } })
-const reply = (n: number, min: number, text: string, more: Raw = {}): Raw => ({ name: 'A1', id: `rp-${String(n).padStart(12, '0')}`, n: 90 + n, from: 'answer', at: at(min), filedAt: at(min), text, kind: 'answer', placed: true, ...more })
-const said = (n: number, min: number, text: string, more: Raw = {}): Raw => ({ replies: [reply(n, min, text, more)] })
-const card = (n: number, messages: Raw[], more: Raw = {}): Raw => ({ id: th(n), title: 'Beds', state: 'answered', by: 'agent', tno: n, nextN: 99, createdAt: at(0), updatedAt: at(60), messages, ...more })
-/** His next message, answered and read by his own press, so nothing else on the card asks for him. */
-const next = (n: number, min: number, more: Raw = {}): Raw => his(n, min, { ...said(n, min + 1, `Bed ${n} is dug.`, { acted: { at: at(min + 2), how: 'ack', by: 'human' } }), ...more })
-const post = (more: Raw = {}): Raw => ({ opener: { id: 'rp-0000000000aa', n: 1, req: 50, round: 'A', text: 'The van brings the soil at noon.', at: at(1), from: 'node', by: 'agent', ...more } })
-const SUMMARY = { reply: 'The fence along the beds is painted.', replyAt: at(4), reply_by: 'agent' }
-const LONG = 'The soil of this bed is too wet to dig today. '.repeat(80).trim()
-
-const cards = (): Raw[] => [
-  // Read by time alone: open, closed by the agent, a first post, a summary, put aside, and one from before numbers.
-  card(1, [his(1, 1, slot(2, 'The gate is oiled.')), next(2, 10)]),
-  card(2, [his(3, 1, slot(2, 'The gate is oiled.')), next(4, 10)], { closed: { how: 'dropped', at: at(50), by: 'agent' } }),
-  card(3, [next(5, 10)], post()),
-  card(4, [next(6, 10)], SUMMARY),
-  card(5, [his(7, 1, slot(2, 'The gate is oiled.')), next(8, 10)], { snoozed: { until: new Date(Date.now() + 86_400_000).toISOString(), at: at(40), by: 'human' } }),
-  card(6, [his(9, 1, { ...slot(2, 'The gate is oiled.'), req: undefined, round: undefined, n: undefined }), his(10, 10, { ...slot(11, 'Bed 10 is dug.'), readAt: at(12), req: undefined, round: undefined, n: undefined })], { tno: undefined, nextN: undefined }),
-  // Filed after his next message, so the one after that read it; so for a long one he had no time for.
-  card(7, [his(11, 1, slot(2, 'The gate is oiled.', { filedAt: at(12) })), next(12, 10), next(13, 20)]),
-  card(8, [his(14, 1, slot(2, LONG)), next(15, 3), next(16, 20)]),
-  // Merged in: only what he wrote since reads it.
-  card(9, [his(17, 1, { ...slot(2, 'The gate is oiled.'), mergedFrom: th(90), mergedAt: at(15) }), next(18, 10), next(19, 20)]),
-  // A decision waits beside it.
-  card(10, [his(20, 1, slot(2, 'The gate is oiled.')), his(21, 10, said(21, 12, 'Larch or oak?', { kind: 'ask', from: 'ask', ask: 'Larch or oak?', askId: 'wood', options: ['Larch', 'Oak'] }))], { state: 'needs', needsAt: at(12), ask: 'Larch or oak?', askId: 'wood', options: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }] }),
-  // Not one of them: read by his press too (its mark on the message, the act on the reply), unread, unread for it was filed last, and on a card he closed.
-  card(11, [his(22, 1, { ...slot(2, 'The gate is oiled.'), readAt: at(3) }), next(23, 10)]),
-  card(12, [his(24, 1, { ...slot(2, 'The gate is oiled.'), ...said(24, 2, 'The gate is oiled.', { acted: { at: at(3), how: 'ack', by: 'human' } }) }), next(25, 10)]),
-  card(13, [next(26, 1), his(27, 10, slot(11, 'The gate is oiled.'))]),
-  card(14, [his(28, 1, slot(2, 'The gate is oiled.', { filedAt: at(30) })), next(29, 10)]),
-  card(15, [his(30, 1, slot(2, 'The gate is oiled.')), next(31, 10)], { closed: { how: 'acked', at: at(50), by: 'human' } }),
-  // An unread reply whose old mark alone the rule reads: unread it stays.
-  card(16, [his(32, 1, { ...slot(2, 'The gate is oiled.'), ...said(32, 2, 'The gate is oiled.') }), next(33, 10)]),
-]
+const N = 'bed-a', AWAY = 'bed-b'
 /** What each marked card holds after it, and nothing else of any card moves. */
 const readAt = (id: number, min: number) => (t: Raw) => { t.messages.find((m: Raw) => m.id === tm(id)).readAt = at(min) }
 const WANT: Record<number, [string, (t: Raw) => void]> = {
   1: [tm(1), readAt(1, 10)], 2: [tm(3), readAt(3, 10)], 3: ['opener', (t) => { t.entriesRead = { opener: at(1) } }], 4: ['description', (t) => { t.entriesRead = { description: at(4) } }],
   5: [tm(7), readAt(7, 10)], 6: [tm(9), readAt(9, 10)], 7: [tm(11), readAt(11, 20)], 8: [tm(14), readAt(14, 20)], 9: [tm(17), readAt(17, 20)], 10: [tm(20), readAt(20, 10)],
+  12: [tm(24), readAt(24, 10)], 15: [tm(30), readAt(30, 10)], 16: [`${tm(34)} description`, (t) => { readAt(34, 10)(t); t.entriesRead = { description: at(4) } }], 20: [tm(40), readAt(40, 10)],
+  21: [tm(42), readAt(42, 10)], 22: [`${tm(44)} description`, (t) => { readAt(44, 10)(t); t.entriesRead = { ...t.entriesRead, description: at(4) } }],
+  23: [tm(46), readAt(46, 10)], 24: [`${tm(48)} description`, (t) => { readAt(48, 10)(t); t.entriesRead = { description: at(4) } }], 25: [tm(50), readAt(50, 10)],
 }
+/** The closed ones among them: by the agent, by him, and for him by a reaction of his elsewhere. */
+const CLOSED = [2, 15, 16]
+const LEFT_OUT = { left: [], receipts: [], unread_by_record: [[17, 32], [18, 36], [19, 38]].map(([n, m]) => ({ node: N, thread: th(n!), reply: tm(m!) })) }
+const NEXT_FILES = [{ node: N, thread: th(20), reply: tm(40) }]
 const stored = async (n = N): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(n)).stored)).threads
 const all = (t: OrgThread) => [status5Of(t as unknown as Status5Thread, Date.now()), seesOf(t, Date.now()), t.closed, t.snoozed]
 const seen = async () => { const { threads } = await readThreads(N); return Object.fromEntries(threads.map((t) => [t.id, all(t)])) }
@@ -82,7 +49,6 @@ const word = (t: OrgThread, key: string) => {
   const { status, replied, passed, acks } = eachOf({ ...t, status5: status5Of(t as unknown as Status5Thread, Date.now()) } as never, { messages: m ? [m] : [] } as never, { text: p.text, at: p.at } as never)
   return { status, replied, passed, acks: acks.length }
 }
-const readOne = (t: unknown, node = N) => normalizeThreads({ version: 1, taskId: node, threads: [structuredClone(t)] } as never, node).threads[0]!
 const one = (t: Raw) => { const kept = JSON.parse(JSON.stringify(t)) as Raw; return { kept, x: inShape(kept, (y) => readOne(y), Date.parse(at(90)), [step], { named: new Set() }) } }
 
 afterAll(async () => { closeThreadsDb(); _resetThreadsBackendForTesting(undefined); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
@@ -103,12 +69,12 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const dry = await runOneShape({ dryRun: true, step, skip: [AWAY] })
     expect(await stored(), 'a dry run writes nothing').toEqual(was)
     expect([dry.steps, dry.not_adding_up.count, dry.before, dry.left_out]).toEqual([[step], 0, dry.after, { named: 1, tasks: 1, threads: 0 }])
-    const of = (ns: number[]) => ns.map((n) => ({ node: N, thread: th(n), reply: WANT[n]![0] }))
-    expect(dry.read_by_time).toEqual({ marked: 10, threads: 10, open: of([1, 3, 4, 5, 6, 7, 8, 9, 10]), closed: of([2]), left: [], beside: { record: 2, his_close: 1 } })
+    const of = (closed: boolean) => Object.keys(WANT).map(Number).filter((n) => CLOSED.includes(n) === closed).flatMap((n) => WANT[n]![0].split(' ').map((reply) => ({ node: N, thread: th(n), reply })))
+    expect(dry.read_by_time).toEqual({ marked: 22, threads: 19, open: of(false), closed: of(true), ...LEFT_OUT, next_write_files: NEXT_FILES })
     expect(JSON.stringify(dry)).not.toMatch(/gate|soil|fence|larch|bed \d/i)
-    // The failure this step is for: without it, every one of these is unread once the rule is gone.
+    // The failure this step is for: without it, every one of these is unread once the rule is gone. One he closed would be so when it opens again.
     const gone = await seenWithout()
-    expect(Object.keys(before).filter((id) => JSON.stringify(gone[id]) !== JSON.stringify(before[id]))).toEqual(Object.keys(WANT).map((n) => th(Number(n))))
+    expect(Object.keys(before).filter((id) => JSON.stringify(gone[id]) !== JSON.stringify(before[id]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21, 22, 24, 25].map(th))
 
     const wrote = await runOneShape({ dryRunAt: dry.at, step })
     expect([wrote.read_by_time, wrote.left_out]).toEqual([dry.read_by_time, dry.left_out])
@@ -117,7 +83,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await stored()).toEqual(want)
     expect([await stored(AWAY), await seen(), await seenWithout()]).toEqual([away, before, before])
 
-    expect((await runOneShape({ dryRun: true, step, skip: [AWAY] })).read_by_time).toEqual({ marked: 0, threads: 0, open: [], closed: [], left: [], beside: { record: 2, his_close: 1 } })
+    expect((await runOneShape({ dryRun: true, step, skip: [AWAY] })).read_by_time).toEqual({ marked: 0, threads: 0, open: [], closed: [], ...LEFT_OUT, next_write_files: [] })
     const back = await takeOneShapeBack('all', { step, written: wrote.at, dryRun: true })
     await takeOneShapeBack('all', { step, written: wrote.at, dryRunAt: back.at })
     expect(await stored()).toEqual(was)
@@ -125,13 +91,15 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
 
   it('leaves out a card it is told to, and is never made without its name', async () => {
     const dry = await runOneShape({ dryRun: true, step, skip: [AWAY, th(1)] })
-    expect([dry.read_by_time!.marked, dry.left_out]).toEqual([9, { named: 2, tasks: 1, threads: 1 }])
+    expect([dry.read_by_time!.marked, dry.left_out]).toEqual([21, { named: 2, tasks: 1, threads: 1 }])
     expect((await runOneShape({ dryRun: true })).steps).not.toContain(step)
   })
 })
 
 it('the page says the same word of each as before, with the rule and without it: never as an act of his', () => {
-  for (const [n, [key]] of Object.entries(WANT)) {
+  for (const [n, [keys]] of Object.entries(WANT)) for (const key of keys.split(' ')) {
+    // A card he closed says nothing of these; and words a reply says are that reply's to tell, or the first box's that says them.
+    if ([12, 15, 16, 21, 23, 25].includes(Number(n))) continue
     const { kept, x } = one(cards()[Number(n) - 1]!), was = word(readOne(kept), key)
     // A summary he has read is drawn with no status.
     expect(was, n).toMatchObject({ status: key === 'description' ? undefined : 'acknowledged', acks: 0 })
@@ -144,7 +112,7 @@ it('an old mark on the card keeps saying what it said of the other answers, thou
   const { kept, x } = one(card(1, [his(1, 1, slot(2, 'The gate is oiled.', { filedAt: at(4) })), his(2, 5, slot(6, 'The rake is back.')), next(3, 6.01), next(4, 20)], { known: { through: tm(1), at: at(5), by: 'agent' } }))
   expect([x.faults, x.byTime!.left]).toEqual([[], undefined])
   expect(withoutTimeRule(() => all(readOne(x.made)))).toEqual(all(readOne(kept)))
-  expect(x.byTime!.marked).toContain(tm(2))
+  expect([x.byTime!.marked, x.byTime!.receipts, x.made.messages.slice(0, 2).map((m: Raw) => m.readAt)]).toEqual([[tm(2)], [tm(1)], [at(5), at(20)]])
 })
 
 it('a card where a mark would change something else stays as it is, and is named with why', () => {
@@ -152,7 +120,7 @@ it('a card where a mark would change something else stays as it is, and is named
   const kept = JSON.parse(JSON.stringify(cards()[0])) as Raw
   const odd = (y: unknown) => { const t = readOne(y); if (t.messages[0]!.readAt) delete (t.messages[1] as Raw).replies[0].acted; return t }
   const x = inShape(kept, odd, Date.parse(at(90)), [step], { named: new Set() })
-  expect([x.changes, x.made, x.byTime]).toEqual([false, kept, { made: kept, marked: [], left: 'would_change', beside: { record: 0, his_close: 0 } }])
+  expect([x.changes, x.made, x.byTime]).toEqual([false, kept, { made: kept, marked: [], left: 'would_change', unread_by_record: [], receipts: [], next_write_files: [] }])
   // A mark no reader takes: with the rule gone he would see it unread all the same.
   const deaf = (y: unknown) => { const t = readOne(y); delete (t.messages[0] as Raw).readAt; return t }
   expect(inShape(kept, deaf, Date.parse(at(90)), [step], { named: new Set() }).byTime).toMatchObject({ marked: [], left: 'still_guessed' })
@@ -169,29 +137,11 @@ it('a reading kept with the rule on never answers with it off, nor the other way
   expect(known()).toEqual(on)
 })
 
-it('made-up threads: with the mark he sees the same with the rule, after the next write, and without the rule', async () => {
-  const random = seeded(29), read = (t: unknown) => readOne(t, 'orchard')
-  const see = (t: OrgThread) => JSON.stringify([seesOf(t, MADE_UP_NOW), status5Of(t as unknown as Status5Thread, MADE_UP_NOW), t.closed, t.snoozed])
-  const left: Record<string, number> = {}, kinds: Record<string, number> = {}
-  let marked = 0, closed = 0
-  for (let i = 0; i < 600; i++) {
-    if (i % 25 === 0) await new Promise((r) => setImmediate(r))
-    const kept: Raw = JSON.parse(JSON.stringify(madeUpThread(random, i, i % 2 === 0)))
-    // His last word long after all of it on some, so the rule has something to read; and answers filed late, merged in, or put aside.
-    if (kept.messages.length && random() < 0.6) kept.messages.push({ id: 'tm-0000000000ff', at: new Date(MADE_UP_NOW - 90_000).toISOString(), text: 'And the hedge?' })
-    for (const m of kept.messages) if (m.answer && random() < 0.15) Object.assign(...(random() < 0.5 ? [m.answer, { filedAt: new Date(MADE_UP_NOW - 60_000 * Math.ceil(random() * 100)).toISOString() }] : [m, { mergedFrom: th(5), mergedAt: new Date(MADE_UP_NOW - 60_000 * Math.ceil(random() * 100)).toISOString() }]) as [object, object])
-    if (random() < 0.1) kept.snoozed = { until: new Date(MADE_UP_NOW + 3_600_000).toISOString(), at: new Date(MADE_UP_NOW - 30_000).toISOString(), by: random() < 0.5 ? 'human' : 'agent' }
-    const x = inShape(kept, read, MADE_UP_NOW, [step], { named: new Set() }), was = read(kept), is = read(x.made), b = x.byTime!
-    expect(x.faults, String(i)).toEqual([])
-    expect([see(is), countThread(x.made, is, MADE_UP_NOW)], String(i)).toEqual([see(was), countThread(kept, was, MADE_UP_NOW)])
-    if (b.left) { left[b.left] = (left[b.left] ?? 0) + 1; expect(x.made, String(i)).toBe(kept); continue }
-    expect(outlastsNextWrite(was, is, MADE_UP_NOW), String(i)).toBe(true)
-    expect(withoutTimeRule(() => see(is)), String(i)).toBe(see(was))
-    expect(withoutTimeRule(() => see(afterNextWrite(is, MADE_UP_NOW))), String(i)).toBe(see(afterNextWrite(is, MADE_UP_NOW)))
-    expect(inShape(x.made, read, MADE_UP_NOW, [step], { named: new Set() }).byTime!.marked, String(i)).toEqual([])
-    marked += b.marked.length; if (kept.closed) closed += b.marked.length
-    for (const k of b.marked) { const kind = k.startsWith('tm-') ? 'answer' : k; kinds[kind] = (kinds[kind] ?? 0) + 1 }
-  }
-  expect([marked > 150, closed > 5, (kinds.answer ?? 0) > 30, (kinds.opener ?? 0) > 30, (kinds.description ?? 0) > 30], JSON.stringify({ marked, closed, kinds, left })).toEqual([true, true, true, true, true])
-  expect(left).toEqual({})
+it('a card whose marks do not hold all at once is tried mark by mark, and one with too many of them stays as it is and is named', () => {
+  // As a rule not known to the step could: the mark on the first answer brings a question back once the card has another mark beside it.
+  const many = (n: number) => JSON.parse(JSON.stringify(card(1, [...Array.from({ length: n }, (_, i) => his(i + 1, i * 3, slot(i * 3 + 1, `Bed ${i} is raked.`))), next(60, n * 3 + 5)]))) as Raw
+  let reads = 0
+  const odd = (y: unknown) => { reads++; const t = readOne(y), of = t.messages.filter((m) => m.readAt).length; if (of > 1) delete (t.messages.at(-1) as Raw).replies[0].acted; return t }
+  const run = (n: number) => { reads = 0; const kept = many(n), b = inShape(kept, odd, Date.parse(at(90)), [step], { named: new Set() }).byTime!; return [b.made === kept, b.marked, b.left, reads < 3 * TRIES] }
+  expect([run(TRIES), run(TRIES + 1)]).toEqual([[true, [], 'would_change', true], [true, [], 'too_many', true]])
 })

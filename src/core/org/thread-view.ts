@@ -82,11 +82,11 @@ export function seenFrom(word: { at: string; filedAt?: string }): string {
 let timeReads: () => boolean = () => true;
 keptReadsSwitch(() => timeReads());
 /**
- * `fn` (synchronous) with the time rule off: no message of his reads anything by when it came (readAfter), so what is still
+ * `fn` (synchronous: one that answers with a promise is no argument of it) with the time rule off: no message of his reads anything by when it came (readAfter), so what is still
  * read is read by a record. For the step that gives a mark to what only this rule reads (thread-read-by-time.ts). A reading
  * kept with the rule on never answers here, nor one of here after: the rule is in the kept key, and one read's memo is put aside.
  */
-export function withoutTimeRule<T>(fn: () => T): T {
+export function withoutTimeRule<T>(fn: () => T extends PromiseLike<unknown> ? never : T): T {
   const was = timeReads, prev = memo;
   timeReads = () => false;
   memo = null;

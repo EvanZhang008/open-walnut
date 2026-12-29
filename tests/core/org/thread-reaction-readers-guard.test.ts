@@ -71,6 +71,7 @@ function callers(name: string): string[] {
 
 /** He read what came before his message: a receipt. */
 const READ_BEFORE: Record<string, string> = {
+    'src/core/org/thread-read-by-time.ts > readerOf': 'which of his messages after an answer may be the one that read it, for the time of its mark (a step run by hand); exchangesOf says which did',
   'src/core/org/thread-view.ts > exchangesOfNow': 'the first post is known once he wrote after he could read it (opener), and an answer once a later message of his came after he could read it (later)',
   'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
   'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',

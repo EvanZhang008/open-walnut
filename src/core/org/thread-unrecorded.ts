@@ -20,6 +20,9 @@ type Slot = { text: string; at: string; interim?: boolean; clipped?: boolean };
 /** What is left of an answer a read cut short (`answer_max`), enough of it to know the reply it is the beginning of. */
 const headOf = (s: Slot): string | undefined => { const head = s.clipped ? norm(s.text).replace(/\u2026$/, '').trimEnd() : ''; return head.length >= CUT_MIN ? head : undefined; };
 
+/** The reply `r` says the words `slot` whole, or the one text of the two is drawn there (thread-one-wording.ts): it is their record. Never one that only says a sentence of it ("Done." before a bill to pay). */
+export const saidBy = (slot: { text: string; at: string }, r: Pick<ThreadReply, 'text' | 'at'>): boolean => standsIn(slot.text, r.text) || says(slot.text, r.text) || (r.at === slot.at && (standsIn(r.text, slot.text) || holdsLines(slot.text, r.text)));
+
 const READING = {
   of: (stored: RequestThread): readonly Unrecorded[] => {
     const t = newestWords(stored);
@@ -36,8 +39,7 @@ const READING = {
     if (!slots.length) return [];
     const requests = requestsOf(t), said = requests.flatMap((v) => v.replies), exchanges = exchangesOf(t as Parameters<typeof exchangesOf>[0]);
     return slots.flatMap(({ under, slot }): Unrecorded[] => {
-      // Said whole by a reply, or the one text of the two is drawn there (thread-one-wording.ts): that reply is its record. Never one that only says a sentence of it ("Done." before a bill to pay).
-      if (said.some((r) => standsIn(slot.text, r.text) || says(slot.text, r.text) || (r.at === slot.at && (standsIn(r.text, slot.text) || holdsLines(slot.text, r.text))))) return [];
+      if (said.some((r) => saidBy(slot, r))) return [];
       const head = headOf(slot);
       if (head && said.some((r) => norm(r.text).includes(head))) return [];
       const x = exchanges.find((e) => (under === 'opener' ? !!e.opener : e.messages.some((m) => m.id === under)));
