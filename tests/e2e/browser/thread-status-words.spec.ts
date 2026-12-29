@@ -16,6 +16,8 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { choiceOptions } from '../../helpers/choice-card'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -107,6 +109,21 @@ test.afterAll(async ({ request }) => {
   for (const id of [...made].reverse()) await removeTask(request, id)
 })
 
+/** The groups of the list, each open. */
+async function openGroups(view: Locator): Promise<void> {
+  await expect(view.getByTestId('org-thread-group-head').first()).toBeVisible({ timeout: 30_000 })
+  const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
+  for (let n = await shut.count(); n; n = await shut.count()) { await shut.first().click(); await expect(shut).toHaveCount(n - 1) }
+}
+/** A card folded to its line, open. */
+const openCard = async (it: Locator): Promise<void> => { const show = it.getByTestId('org-thread-show'); if (await show.count()) await show.first().click(); await expect(it.getByTestId('org-thread-boxes')).toBeVisible() }
+/** The lines of what he is through with in `where`, opened one by one until `words` are there. */
+async function openLines(where: Locator, words: string): Promise<void> {
+  const shut = where.locator(['org-thread-box-line', 'org-request-read', 'thread-time-line'].map((id) => `[data-testid="${id}"][aria-expanded="false"]`).join(', ')).filter({ visible: true })
+  await expect(shut.first(), 'a line holds it').toBeVisible()
+  for (let i = 0; i < 4 && await shut.count() && !(await where.getByText(words).count()); i++) { await shut.first().click(); await framesDrawn(where.page(), 10) }
+}
+
 test('the four words, on the cards and on the heads of their groups; one red dot for Needs you', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light' })
@@ -117,13 +134,7 @@ test('the four words, on the cards and on the heads of their groups; one red dot
   const view = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
   await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
   const cardOf = (which: Card): Locator => view.locator(`[data-thread-id="${ID[which]}"]:not([data-copy])`).first()
-  for (let i = 0; i < 6; i++) {
-    const shut = view.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]')
-    const n = await shut.count()
-    if (!n) break
-    await shut.first().click()
-    await expect(shut).toHaveCount(n - 1)
-  }
+  await openGroups(view)
   const dot = (which: Card) => cardOf(which).getByTestId('org-thread-state').first().locator('> i').evaluate((el) => getComputedStyle(el).backgroundColor)
   for (const which of Object.keys(ID) as Card[]) {
     await expect(cardOf(which).getByTestId('org-thread-state').first(), which).toHaveText(STATUS5_WORDS[which])
@@ -159,7 +170,7 @@ test('the four words, on the cards and on the heads of their groups; one red dot
   await view.screenshot({ path: `${STILLS}/list-1440.png`, animations: 'disabled' })
 })
 
-test('in Time by conversation, news has its key till he presses it and is a line when he comes back; an option picked beside news leaves the news his', async ({ page }) => {
+test('in Time by conversation, news has its key till he presses it and is a line when he comes back; an option picked reads the news of its Request, and leaves the news of another card his', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light' })
   await isolateUiPrefs(page)
@@ -179,8 +190,10 @@ test('in Time by conversation, news has its key till he presses it and is a line
   await expect(key(beside)).toBeVisible()
   await picked.getByTestId('org-answer-option').first().click()
   await expect(picked).toHaveClass(/is-greyed|is-line/)
-  const stillHis = async () => { await expect(beside).not.toHaveClass(/is-greyed|is-line/); await expect(dot(beside)).toBeVisible(); await expect(key(beside)).toBeVisible() }
-  await stillHis()
+  // The news stands in the Request he decided on: his pick is his reply to all of it, so it is greyed where it stands, with no dot and no key.
+  await expect(beside).toHaveClass(/is-greyed/)
+  await expect(dot(beside)).toHaveCount(0)
+  await expect(key(beside)).toHaveCount(0)
   await beside.scrollIntoViewIfNeeded()
   await view.screenshot({ path: `${STILLS}/time-choice-1440.png`, animations: 'disabled' })
 
@@ -193,21 +206,20 @@ test('in Time by conversation, news has its key till he presses it and is a line
   await expect(dot(news)).toHaveCount(0)
   await view.screenshot({ path: `${STILLS}/time-news-1440.png`, animations: 'disabled' })
 
-  // Read again from the server: the news he pressed is one line behind "WIP and Done", with all else that asks nothing of him;
-  // the news beside his choice is still his.
+  // Read again from the server: the news he pressed and the Request he decided on are lines behind "WIP and Done", with all else that asks nothing of him.
   await page.reload()
   await time()
-  await stillHis()
+  await expect(view.getByTestId('thread-time-item').first()).toBeVisible({ timeout: 30_000 })
+  await expect(beside, 'read with his pick').toHaveCount(0)
   await expect(news, 'folded with the rest').toHaveCount(0)
   await expect(itemOf('news', 'Dig the new beds')).toHaveCount(0)
   const rest = view.getByTestId('thread-time-rest')
   await expect(rest).toHaveText(/WIP and Done/)
   await rest.click()
-  await expect(itemOf('news', 'Dig the new beds').first()).toHaveClass(/is-line/)
-  await stillHis()
+  for (const [which, name] of [['news', 'Dig the new beds'], ['both', 'Plant the hedge']] as const) await expect(itemOf(which, name).first()).toHaveClass(/is-line/)
 })
 
-test('in the List, an option picked beside news he has not read: at once, later and after a reload the head says Needs you and the news stands live with its key', async ({ page }) => {
+test('in the List, an option picked under news of its Request he has not read: at once, later and after a reload nothing on the card asks for him, and the news says Replied', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light' })
   await isolateUiPrefs(page)
@@ -218,32 +230,34 @@ test('in the List, an option picked beside news he has not read: at once, later 
   const it = view.locator(`[data-testid="org-thread"][data-thread-id="${UNREAD.pick}"]:not([data-copy])`).first()
   const news = it.getByTestId('org-thread-entry').filter({ hasText: 'The old net has a tear' })
   const head = it.getByTestId('org-thread-state').first()
-  const stillHis = async (when: string) => {
-    await expect(head, when).toHaveText(STATUS5_WORDS.read)
-    await expect(news.getByTestId('org-thread-entry-ack'), `${when}: its key`).toBeVisible()
-    // The words the decision came with are one message with it: his pick settles both, and they never ask for a press of their own.
-    await expect(it.getByTestId('org-thread-entry-ack'), `${when}: no other key`).toHaveCount(1)
-    await expect(it, `${when}: the card is not grey`).not.toHaveClass(/is-ack-stay|is-acked|is-greyed/)
+  const keys = it.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
+  const handled = async (when: string) => {
+    await expect(head, when).toHaveText(STATUS5_WORDS.wip)
+    await expect(news, `${when}: his pick is his reply to it`).toContainText(REPLIED_WORD)
+    await expect(keys, `${when}: no key`).toHaveCount(0)
   }
   await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
   await it.scrollIntoViewIfNeeded()
-  await stillHis('before')
+  await expect(head, 'before').toHaveText(STATUS5_WORDS.read)
+  await expect(keys, 'before: the key of the news, and no other').toHaveCount(1)
   await it.getByTestId('org-answer-option').first().click()
   await expect(it.getByText('Chose A new net')).toBeVisible()
-  await stillHis('at the press')
-  // The server's answer comes, then the stay runs out: neither takes the news off him. A time each, for nothing on the page says "still so".
+  await handled('at the press')
+  // The server's answer comes: neither it nor the time brings the news back to him. A time each, for nothing on the page says "still so".
   const since = Date.now()
   for (const ms of [1_500, 6_500]) {
     await expect.poll(() => Date.now() - since, { timeout: ms + 5_000 }).toBeGreaterThan(ms)
-    await stillHis(`${ms} ms after`)
+    await handled(`${ms} ms after`)
   }
   fs.mkdirSync(STILLS, { recursive: true })
   await view.screenshot({ path: `${STILLS}/list-choice-1440.png`, animations: 'disabled' })
   await page.reload()
+  await openGroups(view)
   await expect(it).toBeVisible({ timeout: 30_000 })
-  await stillHis('after a reload')
-  await news.getByTestId('org-thread-entry-ack').click()
-  await expect(head).toHaveText(STATUS5_WORDS.wip)
+  await openCard(it)
+  await expect(news, 'after a reload: behind its Request\'s line').toHaveCount(0)
+  await openLines(it, 'The old net has a tear')
+  await handled('after a reload')
 })
 
 test('a letter that asks him to choose: its words stand whole above its two choices, in one box, in the List and both Time views (the Tree lists names alone)', async ({ page, request }) => {
@@ -275,8 +289,10 @@ test('a letter that asks him to choose: its words stand whole above its two choi
     const said = view.getByText('Mulch holds it, a drain carries it off.').filter({ visible: true })
     await expect(said, `${name}: its words, once`).toHaveCount(1)
     await expect(said, name).toBeVisible()
-    const box = view.locator('.org-thread-box').filter({ hasText: 'a drain carries it off.' }).filter({ visible: true })
-    await expect(box, `${name}: one box`).toHaveCount(1)
+    // A decision stands inside its Request: one Request, and one decision in it.
+    const box = view.locator('[data-decision-box]').filter({ hasText: 'a drain carries it off.' }).filter({ visible: true })
+    await expect(box, `${name}: one decision`).toHaveCount(1)
+    await expect(view.locator('.org-thread-box.is-request').filter({ has: page.locator('[data-decision-box]', { hasText: 'a drain carries it off.' }) }).filter({ visible: true }), `${name}: in one Request`).toHaveCount(1)
     for (const label of ['Lay the mulch', 'Dig a drain']) await expect(box.getByRole('button', { name: label }), `${name}: ${label}`).toBeVisible()
     await expect(box.getByRole('button', { name: 'Acknowledge', exact: true }), `${name}: nothing to acknowledge beside a choice`).toHaveCount(0)
     await box.scrollIntoViewIfNeeded()
@@ -285,7 +301,7 @@ test('a letter that asks him to choose: its words stand whole above its two choi
   }
 })
 
-test('an update on the way to a decision is drawn once, with its key where it stands: before his pick, right after it and after a reload, in the List and in Time', async ({ page }) => {
+test('an update on the way to a decision is drawn once: with its key before his pick, as Replied from his pick on, and behind its Request\'s line after a reload, in the List and in Time', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ colorScheme: 'light' })
   await isolateUiPrefs(page)
@@ -296,27 +312,34 @@ test('an update on the way to a decision is drawn once, with its key where it st
   await expect(view.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
   const it = view.locator(`[data-testid="org-thread"][data-thread-id="${UNREAD.way}"]:not([data-copy])`).first()
   const items = view.locator(`[data-testid="thread-time-item"][data-thread-id="${UNREAD.way}"]`)
-  const once = async (where: Locator, when: string) => {
+  const once = async (where: Locator, when: string, key: 0 | 1) => {
     await expect(where.getByText('The first order is written.', { exact: true }).filter({ visible: true }), `${when}: the update`).toHaveCount(1)
-    await expect(where.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${when}: its key, and no other`).toHaveCount(1)
+    await expect(where.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${when}: its key, and no other`).toHaveCount(key)
+    if (!key) await expect(where.getByTestId('org-request-response').filter({ hasText: 'The first order is written.' }), when).toContainText(REPLIED_WORD)
   }
   const time = async () => { await view.getByTestId('org-threads-view-time').click(); await view.getByTestId('org-threads-time-conversation').click() }
   await time()
-  await once(items, 'in Time, before')
+  await once(items, 'in Time, before', 1)
   await view.getByTestId('org-threads-view-list').click()
   await it.scrollIntoViewIfNeeded()
-  await once(it, 'before')
+  await once(it, 'before', 1)
   await it.getByTestId('org-answer-option').first().click()
   await expect(it.getByText('Chose Send it today')).toBeVisible()
-  await once(it, 'right after his pick')
+  await once(it, 'right after his pick', 0)
   fs.mkdirSync(STILLS, { recursive: true })
   await page.mouse.move(0, 0)
   await it.screenshot({ path: `${STILLS}/once-picked-1440.png`, animations: 'disabled' })
   await page.reload()
+  await openGroups(view)
   await expect(it).toBeVisible({ timeout: 30_000 })
+  await openCard(it)
   await it.scrollIntoViewIfNeeded()
-  await once(it, 'after a reload')
+  await openLines(it, 'The first order is written.')
+  await once(it, 'after a reload', 0)
   await it.screenshot({ path: `${STILLS}/once-reloaded-1440.png`, animations: 'disabled' })
   await time()
-  await once(items, 'in Time, after a reload')
+  await view.getByTestId('thread-time-rest').click()
+  await expect(items.filter({ hasText: 'The first order is written.' }), 'in Time, after a reload: behind its line').toHaveCount(0)
+  await openLines(items.first(), 'The first order is written.')
+  await once(items, 'in Time, after a reload', 0)
 })
