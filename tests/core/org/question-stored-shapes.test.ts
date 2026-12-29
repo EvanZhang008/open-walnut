@@ -126,7 +126,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   }, 180_000)
 
   // Two questions open on one card: the one the card asks, and another. A write joins the card to its own alone.
-  const NAILS = 'Nails hold better in wet wood.', two = (more: { onCard?: Raw; own?: Raw; other?: Raw; otherOn?: Raw }): Raw => {
+  const NAILS = 'Nails hold better in wet wood.', NAILS_ASK = 'Nails or screws for the rail?', two = (more: { onCard?: Raw; own?: Raw; other?: Raw; otherOn?: Raw }): Raw => {
     const t = card({ name: '', stored: 'field', named: true, longer: false, ids: ['ask-aaa', 'ask-aaa'], state: 'needs' }, 0)
     const own = t.messages[0].replies[1], other = { ...own, name: 'B1', id: `rp-${hex(900)}`, at: ago(25), filedAt: ago(25), text: NAILS, options: ['Nails', 'Screws'], ask: undefined, askId: undefined, undecided: true, keptOpen: ago(24), ...more.other }
     Object.assign(own, { undecided: true, keptOpen: ago(24) }, more.own); Object.assign(t, more.onCard)
@@ -141,13 +141,21 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     ['the other came by a merge', two({ otherOn: { mergedFrom: { id: 'th-00000000beef', title: 'Shed' } } })],
     ['the other is another task\'s', two({ otherOn: { reqNode: 'shed-b' } })],
     ['neither message says which it is', two({ own: none })],
+    ['the other has an id of its own', two({ other: { ask: NAILS_ASK, askId: 'ask-bbb1' } })],
+    ['the other has a question and no id', two({ other: { ask: NAILS_ASK } })],
+    ['the other has no mark that it was left open', two({ other: { ask: NAILS_ASK, undecided: undefined, keptOpen: undefined } })],
+    ['the other has an id and no mark', two({ other: { ask: NAILS_ASK, askId: 'ask-bbb1', undecided: undefined, keptOpen: undefined } })],
+    ['neither has a mark or an id', two({ onCard: { askId: undefined }, own: { askId: undefined, undecided: undefined, keptOpen: undefined }, other: { ask: NAILS_ASK, undecided: undefined, keptOpen: undefined } })],
   ])('two questions open, %s', (_shape, made) => {
-    it.each<[string, () => Promise<unknown>]>([
+    it.each([
       ['a new latest line', () => op({ latest: 'At the shop' })],
       ['a result', () => op({ state: 'answered', reply: RESULT })],
       ['the question put again', () => ends(line(` ask="${ASK}"`))],
+      ['the question put again with new words', () => ends(`${MORE}\n\n${line(` ask="${ASK}"`)}`)],
+      ['the question put again with new words by a thread_update', () => op({ ...asking, ask: ASK, reply: MORE, options: PICKS.map((label) => ({ label })) })],
       ['his pick of the card\'s own', async () => { await op({ latest: 'At the shop' }); await types(PICKS[0]!) }],
-    ])('%s takes nothing from the other', async (_how, write) => {
+    // What his own pick ends on a card whose other question has no mark is the settling rule's to say, not a write's.
+    ].filter(([how]) => made.messages[1].replies[0].undecided || !String(how).startsWith('his pick')) as Array<[string, () => Promise<unknown>]>)('%s takes nothing from the other', async (_how, write) => {
       ID = idOf(0); await put([structuredClone(made)]); await write()
       const t = (await readThreads(N)).threads[0]! as Raw, all = [t.opener, ...t.messages].flatMap((m: Raw) => validReplies(m?.replies) as Raw[])
       const other = all.filter((r) => r.text.includes(NAILS))
