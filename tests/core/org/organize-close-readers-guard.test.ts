@@ -74,6 +74,7 @@ const READERS: Record<string, { n: number; how: Array<'his' | 'not-his' | 'agent
   'src/core/org/card-seen.ts': { n: 1, how: ['his'], note: 'boxReadByHim: his own close of the card after a box was filed reads that box seen (a reply box in the chat says Acknowledged after his close); a close by Organize is by the agent, so it reads no box seen' },
   'src/core/org/thread-benchmark-rules.ts': { n: 2, how: ['his', 'agent'], note: 'closeClass: human is himself; agent with settled is walnut, which is where an Organize close counts' },
   'src/core/org/reply-card-decision.ts': { n: 1, how: ['copy'], note: 'closedWhy: a line on a thread another task closed names that task, never a reading of his Acknowledge' },
+  'src/core/org/thread-read-by-time.ts': { n: 2, how: ['his', 'not-his'], note: 'a step run by hand: a card he closed himself is read by that close, so nothing on it gets a mark; one an agent closed, Organize too, is also looked at as if it were open, for news opens it again' },
   'src/core/org/thread-text-said.ts': { n: 1, how: ['his'], note: 'the step old_texts: an old text on a card he closed himself was read by that close; under Organize\'s, by agent, it is read only by a mark of his' },
 }
 

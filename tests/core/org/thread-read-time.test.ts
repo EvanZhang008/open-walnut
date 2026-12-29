@@ -109,7 +109,8 @@ describe('reading time', () => {
       if (/readAt:\s|\{ readAt \}/.test(line)) writers.push(fn);
     }
     // markSeen: the settled rule's seen time, judged with readAfter there (thread-settle.ts settleVerdict).
-    expect([...new Set(writers)].sort()).toEqual(['markSeen', 'mergeMovedCopy', 'preserveReaction', 'recordReaction', 'updateThread'].sort());
+    // knownAsReceipts: what an old known mark says already, copied to the answers it covers.
+    expect([...new Set(writers)].sort()).toEqual(['knownAsReceipts', 'markSeen', 'mergeMovedCopy', 'recordReaction', 'updateThread'].sort());
     expect(src).toMatch(/m\.answer && !heldForHisAct\(m\.answer\) && readAfter\(m\.answer, at\)/);
     expect(src).toMatch(/readAfter\(m\.answer, readAt\)/);
     // thread-answer-ack.ts: his own Acknowledge of one answer (threads_reply_is_card), a pure rule the

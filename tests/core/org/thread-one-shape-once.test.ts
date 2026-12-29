@@ -162,8 +162,8 @@ it('a text that is not in the message that stays is told', () => {
 })
 
 it('made-up threads of every shape, some of their words stored twice: every number adds up, each comes back, a second run finds nothing', () => {
-  // An old text with no message gets one of its own, and two copies that differ are stored as one text, by later steps that join no messages: thread-text-said.test.ts, thread-copies-joined.test.ts.
-  const MADE = SHAPE_STEPS.filter((s) => s !== 'old_texts' && s !== 'copies_joined')
+  // An old text with no message gets one of its own, and two copies that differ are stored as one text, by later steps that join no messages: thread-text-said.test.ts, thread-copies-joined.test.ts. Nor does the one that marks what only a guess reads: thread-read-by-time.test.ts.
+  const MADE = SHAPE_STEPS.filter((s) => s !== 'old_texts' && s !== 'copies_joined' && s !== 'read_by_time')
   const rnd = seeded(41), pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!
   let joined = 0, unread = 0, n = 0
   const why = new Set<string>()
