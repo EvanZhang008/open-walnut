@@ -121,6 +121,8 @@ test('behind another tab it moves itself, and shown again the list and the chat 
   await wheel(chat, -900)
   await expect.poll(async () => (await look())?.chat?.scroll ?? end, { timeout: 20_000 }).toBeLessThan(end - 500)
   const chip = `${panelOf(s!.pane.sid)} [data-testid="session-threads-chip"]`
+  // The key is drawn a moment after the chat: wait for it before pressing.
+  await expect.poll(() => run<boolean>(`!!document.querySelector(${JSON.stringify(chip)})`), { timeout: 30_000 }).toBe(true)
   await run(`(() => { const c = document.querySelector(${JSON.stringify(chip)}); if (c.getAttribute('aria-pressed') !== 'true') c.click() })()`)
   await expect.poll(async () => { const l = await look(); return !!l?.list && l.soon === 0 }, { timeout: MIN }).toBe(true)
   await wheel(pane.box, 3_000)
