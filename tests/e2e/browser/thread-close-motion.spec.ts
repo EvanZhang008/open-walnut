@@ -579,7 +579,9 @@ test('the truth wins: a refusal brings the card back as it was, with the reason 
   await page.route(/\/api\/v1\/tasks\/[^/]+\/threads\/[^/?]+$/, async (route) => {
     if (route.request().method() !== 'PATCH' || !route.request().url().endsWith(refused!)) return route.continue()
     await new Promise((res) => setTimeout(res, 1_000))
-    return route.fulfill({ status: 500, json: { error: { code: 'test', message: 'refused by the test' } } })
+    // A refusal the server means (4xx). A 5xx is sent again for about 15 s before the card comes back
+    // (web/src/api/kept-writes.ts, since 2026-12-28), and three nightly tries waited 5 s for it.
+    return route.fulfill({ status: 400, json: { error: { code: 'test', message: 'refused by the test' } } })
   })
   const video = await startProofVideo(page)
   await openPane(page, ON, 'full')
