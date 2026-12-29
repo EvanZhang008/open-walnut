@@ -523,9 +523,9 @@ export function hasAppsToMove(): boolean {
   return stranded.size > 0 || loadedPluginIds().some(isForAnotherSpace)
 }
 
-/** An App that is on its way to this space is not running at the moment. */
+/** An App that is on its way to this space is not running at the moment: to start again, or still stopping. */
 export function hasStrandedApps(): boolean {
-  return stranded.size > 0
+  return stranded.size > 0 || [...pendingWork.values()].some((pending) => pending.restore !== null)
 }
 
 const MAX_MOVE_ROUNDS = 5

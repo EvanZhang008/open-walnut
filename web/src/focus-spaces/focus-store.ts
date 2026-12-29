@@ -63,9 +63,12 @@ function declaredOf(apps: readonly FocusApp[]): FocusSnapshot['declared'] {
   return { ...state.declared, ...Object.fromEntries(apps.map((a) => [a.pluginId, a.declared])) }
 }
 
-/** What the plugin list says each App declares, told before the App runs (plugins/loader.ts). */
-export function noteAppDeclarations(plugins: readonly { id: string; focusSpaces?: FocusApp['declared'] }[]): void {
-  const told = new Map(plugins.map((p) => [p.id, p.focusSpaces]))
+/**
+ * What the plugin list says each App declares, told before the App runs (plugins/loader.ts). Only a
+ * plugin that is up says it: one still starting is listed with no word of its App.
+ */
+export function noteAppDeclarations(plugins: readonly { id: string; state: string; hasUi?: boolean; focusSpaces?: FocusApp['declared'] }[]): void {
+  const told = new Map(plugins.filter((p) => p.state === 'active' && p.hasUi).map((p) => [p.id, p.focusSpaces]))
   if (![...told].some(([id, declared]) => state.declared?.[id] !== declared)) return
   const apps = state.apps.map((a) => (told.has(a.pluginId) ? { ...a, declared: told.get(a.pluginId) } : a))
   emit({ ...state, apps, declared: { ...state.declared, ...Object.fromEntries(told) } })

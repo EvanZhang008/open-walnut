@@ -28,7 +28,7 @@ vi.mock('../../web/src/api/ws', () => ({
 }))
 vi.mock('../../web/src/api/test-run', () => ({ testRunLabel: () => null }))
 
-import { loadFocus, focusSnapshot, _resetFocusStoreForTest } from '../../web/src/focus-spaces/focus-store'
+import { loadFocus, focusSnapshot, noteAppDeclarations, _resetFocusStoreForTest } from '../../web/src/focus-spaces/focus-store'
 
 beforeEach(() => {
   h.flags = {}
@@ -59,5 +59,20 @@ describe('focus store with the experiment off', () => {
     h.flags = { every_experiment: true }
     await loadFocus()
     expect(h.gets).toEqual(['/api/v1/focus-spaces'])
+  })
+})
+
+describe('what an app declares for focus spaces', () => {
+  it('is kept while a restarted server still starts the plugin, and changes when it is up', () => {
+    const declared = () => focusSnapshot().declared?.fresh
+    noteAppDeclarations([{ id: 'fresh', state: 'active', hasUi: true, focusSpaces: 'scoped' }])
+    expect(declared()).toBe('scoped')
+    // Listed before its App is known: read as "declares nothing", its App went over to Main's keys.
+    for (const state of ['discovered', 'activating']) {
+      noteAppDeclarations([{ id: 'fresh', state }])
+      expect(declared(), state).toBe('scoped')
+    }
+    noteAppDeclarations([{ id: 'fresh', state: 'active', hasUi: true }])
+    expect(declared()).toBeUndefined()
   })
 })

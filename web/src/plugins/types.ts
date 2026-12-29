@@ -68,6 +68,8 @@ export interface RuntimePluginState {
   id: string
   state: string
   heldElsewhere?: true
+  /** It has an App; said once the plugin is up. */
+  hasUi?: boolean
   /** What its App can do in a focus space (manifest `focusSpaces`; an older server leaves it out). */
   focusSpaces?: 'scoped' | 'shared'
 }

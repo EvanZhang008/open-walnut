@@ -32,7 +32,7 @@ import { appKeyPrefixIn, appIdOfPath } from '../../web/src/focus-spaces/app-spac
 import { linkTargetFor, placeOfPage, rememberLocation } from '../../web/src/utils/last-location.js'
 import { AppPlaces } from '../../web/src/focus-spaces/app-places.js'
 import { isForAnotherSpace, isLoaded } from '../../web/src/plugins/generation.js'
-import { disposeWebPluginsForTesting, initWebPlugins, refreshWebPlugins, setWebPluginImporterForTesting } from '../../web/src/plugins/loader.js'
+import { disposeWebPluginsForTesting, getWebPluginRuntimeSnapshot, initWebPlugins, refreshWebPlugins, setWebPluginCleanupBudgetForTesting, setWebPluginImporterForTesting } from '../../web/src/plugins/loader.js'
 import type { WalnutWebApiHost } from '../../web/src/plugins/types.js'
 
 const kept = new Map<string, string>()
@@ -64,7 +64,7 @@ beforeEach(() => {
   h.told = []
   h.known = Promise.resolve()
   vi.mocked(apiGet).mockImplementation(async () => ({
-    plugins: [{ id: 'fresh', state: 'active', focusSpaces: 'scoped' }, { id: 'same', state: 'active' }],
+    plugins: [{ id: 'fresh', state: 'active', hasUi: true, focusSpaces: 'scoped' }, { id: 'same', state: 'active', hasUi: true }],
     tombstones: [],
     modules: ['fresh', 'same'].map((id) => ({ id, name: id, hash: 'h1', size: 1, url: `/m/${id}` })),
     moduleErrors: [],
@@ -156,6 +156,23 @@ describe('an app that starts fresh in a focus space', () => {
     expect(isLoaded('fresh')).toBe(true)
   })
 
+  it('one slow to stop is on its way, not gone', async () => {
+    let stopped!: () => void
+    setWebPluginCleanupBudgetForTesting(20)
+    setWebPluginImporterForTesting(async (_source, descriptor) => ({
+      activate: () => (descriptor.id === 'fresh' && !stopped ? { dispose: () => new Promise<void>((r) => { stopped = r }) } : undefined),
+    }))
+    await initWebPlugins()
+    go(inSpace())
+    await vi.waitFor(() => expect(isLoaded('fresh')).toBe(false))
+    await new Promise((r) => setTimeout(r, 60))
+    expect(getWebPluginRuntimeSnapshot().loading).toBe(true)
+    stopped()
+    await vi.waitFor(() => expect(isLoaded('fresh')).toBe(true))
+    expect(isForAnotherSpace('fresh')).toBe(false)
+    expect(getWebPluginRuntimeSnapshot().loading).toBe(false)
+  })
+
   it('only an app that keeps a state per space waits for the space to be known', async () => {
     let known!: () => void
     h.known = new Promise<void>((r) => { known = r })
@@ -166,7 +183,7 @@ describe('an app that starts fresh in a focus space', () => {
     known()
     await boot
     expect(started).toEqual(['same', 'fresh'])
-    expect(h.told[0]).toEqual([{ id: 'fresh', state: 'active', focusSpaces: 'scoped' }, { id: 'same', state: 'active' }])
+    expect(h.told[0]).toMatchObject([{ id: 'fresh', focusSpaces: 'scoped' }, { id: 'same' }])
   })
 })
 

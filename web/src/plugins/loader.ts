@@ -208,7 +208,7 @@ function moveApps(): Promise<void> {
     const { errors: before, modules } = getWebPluginRuntimeSnapshot()
     const failed = new Set(errors.map((entry) => entry.id))
     publish({
-      loading: again && hasStrandedApps(),
+      loading: hasStrandedApps(),
       modules: runningModules(modules),
       errors: [...before.filter((entry) => !failed.has(entry.id)), ...errors],
     })
