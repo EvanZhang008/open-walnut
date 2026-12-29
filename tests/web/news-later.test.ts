@@ -33,6 +33,13 @@ describe('an answer that comes', () => {
     expect(asksOn(SECOND, undefined, NOW).read, 'what the bar counts').toBe(2)
     expect(drawn(had), 'the same object, so the card is not drawn again').toBe(t)
   })
+  it('is not what the card says it goes to, so no Reply and no press of his reads it, till he has it', () => {
+    const had = knownOf({ ...FIRST, drawn_to: at(1) })
+    readOn(had, { ...SECOND, drawn_to: at(2) }, IN_SIGHT, NOW)
+    expect(drawn(had).drawn_to).toBe(at(1))
+    showWaits(had)
+    expect(drawn(had).drawn_to).toBe(at(2))
+  })
   it('is drawn at once where he does not see it, and when he first comes to it', () => {
     const had = knownOf(FIRST)
     readOn(had, SECOND, OUT_OF_SIGHT, NOW)

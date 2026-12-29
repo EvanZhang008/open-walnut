@@ -31,7 +31,7 @@ import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayUnread, pressWordsOn, stayFolded, approvalNews, elseWaits, greyedOn, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayFollowedCard, stayLastBox, staySnoozed, stayAside, stayApproved, undoOf, undoWaits, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
-import { boxesReadWith, cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
+import { answersReadWith, boxesReadWith, cameSince, leftOnPress, saidWithDecision } from './thread-pressed';
 import { heldAsAsked } from './kept-question';
 export { pressRecordOf };
 import { asideRefused, dropStay, drawStays, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
@@ -453,7 +453,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // draws is no one else's wait, and it greys with the decision (2026-12-25: it went on saying "Needs you" after his pick,
     // the card ungreyed, while the head and the server said it was handled).
     // And so is every message that stood in the decision's Request (boxesReadWith), of a letter or a Board choice too. The question of a task's own report is no message of the card.
-    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)], withIt = new Set(followUp || (how === 'answer' && !holdsItem(row)) ? [] : boxesReadWith(row, drewTo));
+    const reads = followUp ? asked : [...asked, ...saidWithDecision(row)], own = followUp || (how === 'answer' && !holdsItem(row));
+    const withIt = new Set(own ? [] : boxesReadWith(row, drewTo)), each = own ? [] : answersReadWith(row, drewTo);
     const drawnNow = drawnAcks.current.get(threadId);
     const readBy = (d: DrawnAck) => withIt.has(d.id) || reads.some((a) => a.id === d.id && a.at === d.at);
     const acks = drawnNow?.filter((d) => !readBy(d));
@@ -473,7 +474,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // words nowhere on the card till the page was drawn anew (2026-12-29, a letter's).
     const said = pressSaid(row, how, words);
     const sent = holdsChoice(how) && (words?.trim() || pictures) ? { ...said, pictures } : null;
-    setPressed((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? '', drawnNow?.filter(readBy), drewTo); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
+    setPressed((h) => { const next = stayChose(h.m, row, Date.now(), word, owed, words ?? '', [...(drawnNow?.filter(readBy) ?? []), ...(owed ? each : [])], drewTo); return { key: h.key, m: sent ? withSent(next, threadId, sent) : next }; });
     const end = pressOut(threadId);
     // Held in place, the card goes nowhere at his press: a move meanwhile is the node's (heldNoLeave).
     heldNoLeave(threadId);

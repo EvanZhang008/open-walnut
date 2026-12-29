@@ -27,7 +27,7 @@ import { endedHow } from '../../../src/core/sessions/standing-asks.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { heardOn } from '../../../web/src/components/org/thread-drawn-now.js'
-import { pressedOn } from '../../../web/src/components/org/thread-pressed.js'
+import { answersReadWith, pressedOn } from '../../../web/src/components/org/thread-pressed.js'
 import { setChoiceReadsRead } from '../../../src/core/org/reads-nothing.js'
 
 type Raw = Record<string, any>
@@ -236,6 +236,11 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     // A client that says nothing of its card: all that stood there by the server's clock, but the one put aside.
     await put(unseen(), ASK)
     expect({ ...acts(await type(over)), 31: 0 }, what).toEqual({ 11: 'reply', 12: 'unread', 31: 0, 32: 'reply' })
+  })
+
+  it('a press reads, beside a later one in the same box, the answer he had before him by its own name', async () => {
+    await put(unseen(), ASK)
+    expect(answersReadWith({ ...await card(), status5: status5Of(await card() as never, Date.now()) } as never, DREW)).toEqual([{ id: '#1 A1', at: at(11) }])
   })
 
   it('answer no decision his card had not drawn, and the page says how far it went by the newest message it holds', async () => {

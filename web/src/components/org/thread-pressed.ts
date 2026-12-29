@@ -15,6 +15,7 @@ import { sweepAsks, type SweepAsks } from '../../../../src/core/org/thread-sweep
 import { asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
+import { replyBox } from '../../../../src/core/org/thread-requests';
 
 /** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge. */
 export type Pressed = readonly Press[] | 'card' | 'acks';
@@ -82,6 +83,13 @@ export function boxesReadWith(t: OrgThread, drewTo?: string, at: string = new Da
   const unread = (x: OrgThread): Set<string> => new Set(statusItemsOf(x as unknown as Status5Thread).flatMap((i) => (i.item.author === 'node' && !i.item.acted ? i.boxes ?? [] : [])));
   const after = pressedOn(t, [{ id: DECISION_KEY, ...(drewTo ? { drewTo } : {}) }], at), left = after && unread(after);
   return left ? [...unread(t)].filter((id) => id !== DECISION_KEY && !left.has(id)) : [];
+}
+
+/** The answers of `t` his answer to its decision reads, each by its own name with its time: where a later one in the same box is still his, the ones he had before him go alone. Pure. */
+export function answersReadWith(t: OrgThread, drewTo?: string, at: string = new Date().toISOString()): Array<{ id: string; at: string }> {
+  const unread = (x: OrgThread) => new Map(statusItemsOf(x as unknown as Status5Thread).flatMap(({ item, reply: q }) => (item.author === 'node' && item.kind !== 'ask' && !item.acted && q?.req !== undefined ? [[replyBox({ req: q.req, ...(q.node ? { node: q.node } : {}), name: q.r.name }), q.r.at] as const] : [])));
+  const after = pressedOn(t, [{ id: DECISION_KEY, ...(drewTo ? { drewTo } : {}) }], at), left = after && unread(after);
+  return left ? [...unread(t)].flatMap(([id, time]) => (left.has(id) ? [] : [{ id, at: time }])) : [];
 }
 
 /**

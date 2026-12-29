@@ -45,7 +45,8 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
   const alone = useContext(BoxAloneContext);
   const mine = useAckStaysOf((m) => !!own && (boxGreyed(m, t.id, own.id, own.at) || readBefore(m, t.id, own.id) || (alone && cardGreyed(m, t.id) && !!m.stays.get(t.id)?.boxes.has(own.id))));
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
-  const done = stay.on || read;
+  // One he had put aside is read by its own key alone: a press on the whole card, or on its decision, leaves its time (request-replied.ts hadBefore).
+  const done = stay.on || (read && each.status !== 'wait');
   const now = done && each.status === 'read' ? 'acknowledged' : each.status, aside = useContext(CardAside);
   const status = aside && now && needsHimBy(now) ? 'wait' : now;
   return { own, names: pressed.current, stay, done, status, needs: status === 'read' || status === 'decide' };

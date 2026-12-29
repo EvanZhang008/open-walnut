@@ -107,6 +107,7 @@ const NOT_SPEED: Record<string, string> = {
   'ledger-cost-probe.spec.ts': 'cost is money: a session ledger probe',
   'pinned-drag-storm.spec.ts': 'storm is a burst of task updates during a drag: a regression test of a crash',
   'request-reply-reads-all.spec.ts': 'reads is which messages of a Request his reply counts as read, not a count of requests',
+  'request-reads-what-was-drawn.spec.ts': 'reads is which messages his reply or his press counts as read, not a count of requests',
   'session-cost-picker.spec.ts': 'cost is money: the model picker shows a session cost',
   'session-speed-readout.spec.ts': 'speed is a model output rate shown in the picker, not the app',
   'session-usage-budget.spec.ts': 'budget is a session token allowance and its pauses',
