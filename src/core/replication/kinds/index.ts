@@ -38,6 +38,9 @@ import { NOTIFICATIONS_KIND, notificationsFollower } from './notifications.js'
 import { PUSH_TARGETS_KIND, pushTargetsFollower } from './push-targets.js'
 // What hosts never hold (host-private.ts): the ids of the tasks kept local, for the host's own answers.
 import { LOCAL_TASKS_KIND, localTasksFollower } from './local-tasks.js'
+// The Threads of the tasks that live on a host, on that host only.
+import { THREADS_KIND } from './threads.js'
+import { threadsFollower } from './threads-follower.js'
 
 /**
  * The leader's copy kinds, in the order a round serves them. The phones' push rows come before the
@@ -48,7 +51,7 @@ import { LOCAL_TASKS_KIND, localTasksFollower } from './local-tasks.js'
 export function copyKinds(): CopyKind<any>[] {
   return [SESSIONS_KIND, REQUESTS_KIND, BOARDS_KIND, INBOX_KIND, INBOX_BODIES_KIND,
     ROUTINES_KIND, CONVERSATIONS_KIND, PREFS_KIND, PUSH_TARGETS_KIND, CONFIG_KIND, PERSONAS_KIND, CONVERSATION_BODIES_KIND, MODEL_CATALOGS_KIND,
-    STT_VOCAB_KIND, NOTIFICATIONS_KIND, LOCAL_TASKS_KIND]
+    STT_VOCAB_KIND, NOTIFICATIONS_KIND, LOCAL_TASKS_KIND, THREADS_KIND]
 }
 
 /**
@@ -72,7 +75,7 @@ export function copyKeepersOnly(h: FollowerKindHandler): FollowerKindHandler {
 export function registerCopyFollowerKinds(): () => void {
   const off = [sessionsFollower(), requestsFollower(), boardsFollower(), inboxFollower(), inboxBodiesFollower(),
     routinesFollower(), conversationsFollower(), prefsFollower(), configFollower(), personasFollower(),
-    conversationBodiesFollower(), modelCatalogsFollower(), sttVocabFollower(), notificationsFollower(), pushTargetsFollower(), localTasksFollower()].map((h) => registerFollowerKind(copyKeepersOnly(h)))
+    conversationBodiesFollower(), modelCatalogsFollower(), sttVocabFollower(), notificationsFollower(), pushTargetsFollower(), localTasksFollower(), threadsFollower()].map((h) => registerFollowerKind(copyKeepersOnly(h)))
   return () => { for (const u of off) u() }
 }
 

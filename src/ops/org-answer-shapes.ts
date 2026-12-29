@@ -62,6 +62,17 @@ export function receiptBase(result: unknown, keep: readonly string[] = []): Obj 
   return out
 }
 
+/**
+ * What a read of Threads made from a host's copy says of it (web/routes/threads-copy-read.ts `copy`),
+ * as words after its outcome; '' for the leader's own answer.
+ */
+export function copyWords(result: unknown): string {
+  const c = objOf(result).copy as { as_of?: string; absent?: string[] } | undefined
+  if (!c) return ''
+  return ` The leader is away: this is this host's copy${c.as_of ? ` as of ${c.as_of}` : ''}.`
+    + (c.absent?.length ? ` Too large to be in it, read them once the leader is back: ${c.absent.join(', ')}.` : '')
+}
+
 /** Only `keys` of `value` that are set: a small copy of an object a write answered whole. */
 export function pick(value: unknown, keys: readonly string[]): Obj {
   const v = objOf(value)

@@ -20,6 +20,7 @@
  * threads) or threw sets `keep` false: such a view is never kept.
  * Only node-view.ts calls computeNodeView (tests/core/org/node-view-callers-ratchet.test.ts).
  */
+import { threadsCopyNow } from './threads-copy-scope.js';
 import { tasksByIdOf } from '../task-tree-index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
@@ -250,6 +251,11 @@ let pointerForgets = 0;
 const NO_THREADS: readonly OrgThread[] = Object.freeze([]);
 export async function threadsForPointers(taskId: string): Promise<{ threads: readonly OrgThread[]; ok: boolean }> {
   const now = Date.now();
+  // A host's copy is read in a scope of its own (threads-copy-scope.ts): never kept for a reader outside it, nor read from one.
+  if (threadsCopyNow()) {
+    const { readThreads } = await import('./threads-store.js');
+    return readThreads(taskId).then((f) => ({ threads: f.threads, ok: true }), () => ({ threads: NO_THREADS, ok: false }));
+  }
   const hit = pointerThreads.get(taskId);
   if (hit && now - hit.at < POINTER_THREADS_MS) return { threads: hit.threads, ok: true };
   const forgets = pointerForgets;

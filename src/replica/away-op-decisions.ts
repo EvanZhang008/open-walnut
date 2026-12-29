@@ -148,8 +148,10 @@ const ledAskWrite = (what: string, companion: AwayCompanionDecision): AwayOpDeci
  */
 const LED_ASK = '; a cloud companion that leads this host and keeps led asks takes it instead (core/leader/led-asks-gateway.ts), and when it takes nothing this answer stands'
 
-/** Threads are the leader's records: no replica keeps a copy, the companion included. */
-const THREADS_KEPT = 'a task\'s Threads are kept by the leader alone and no replica holds a copy: its read route refuses on every replica (web/routes/org-threads-v1.ts primaryOnly), so this host\'s own call needs the leader (threads_need_leader)'
+/** Threads are the leader's records; a host keeps a copy of those of the tasks that live on it (core/replication/kinds/threads.ts). */
+const THREADS_COPY = 'the Threads of a task that runs on this host, or is under one that does, from this host\'s copy (web/routes/threads-copy-read.ts; the answer says it is a copy and as of when); any other task\'s need the leader (threads_need_leader)'
+const THREADS_READ = 'src/web/routes/threads-copy-read.ts'
+const P_THREADS = partRefused('the Threads of a task that does not live on this host (threads_need_leader)')
 /** A conversation is read on the host its session runs on. */
 const P_SESSION_ELSEWHERE = partRefused('the conversation of a session that runs elsewhere (session_on_mac: it is on that host, and no copy of the leader\'s holds it)')
 
@@ -278,8 +280,8 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   org_pin: macWrite('An org pin', C_MAC_STORE),
   org_rules: leader('ORG rules live in the leader\'s artifacts folder, which no replica copies: an empty answer here would look real (org_rules_need_leader)', C_MAC_STORE),
   org_rule_write: { ...macWrite('An ORG rule or memory', C_MAC_STORE), cannotHold: 'leader_state' },
-  thread_list: leader(THREADS_KEPT, C_MAC_STORE),
-  thread_get: leader(THREADS_KEPT, C_MAC_STORE),
+  thread_list: host(THREADS_COPY, THREADS_READ, P_THREADS),
+  thread_get: host(THREADS_COPY, THREADS_READ, P_THREADS),
   thread_create: held(`A new thread: ${OWN_HELD}; its id is the leader's to give`, HELD, C_HOLDS),
   thread_update: held(`A thread: ${OWN_HELD}`, HELD, C_HOLDS),
   thread_split: held(`Splitting a thread: ${OWN_HELD}; the new thread's id is the leader's to give`, HELD, C_HOLDS),

@@ -27,8 +27,8 @@ const saved: Record<string, string | undefined> = {}
 const WP5 = ['routines', 'conversations', 'prefs', 'config']
 /** WP12's copy (the Ask personas), kept on a host replica only, like the WP5 ones. */
 const HOST_ONLY = [...WP5, 'personas']
-/** The ids of the tasks kept local (kinds/local-tasks.ts): hosts only, after every other kind. */
-const HOST_ONLY_LAST = ['local-tasks']
+/** The ids of the tasks kept local (kinds/local-tasks.ts) and the Threads of the tasks that live on the host (kinds/threads.ts): hosts only, after every other kind. */
+const HOST_ONLY_LAST = ['local-tasks', 'threads']
 const BODIES: Array<Record<string, unknown>> = [
   { op: 'status', digest: '0.0' },
   { op: 'sync', entries: [{ k: 'ui', h: 'aaaaaaaaaaaa' }], asOf: 1, schemaVersion: 99 },

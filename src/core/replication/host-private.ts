@@ -18,7 +18,8 @@
  * routines/trigger-push.ts, host-replica.ts: providers/daemon-twin-state.ts lists them, each with
  * where it is filtered), so a follower of any build, an older one included, never receives
  * such a row; a row it already holds goes at the next round by the protocol's own removal (the
- * manifest no longer names it). The host learns only the ids it lacks (kinds/local-tasks.ts),
+ * manifest no longer names it). One kind asks the opposite, what lives on the host and under it
+ * (`livesHereOnly`, tasksLivingOn: the Threads, kinds/threads.ts). The host learns only the ids it lacks (kinds/local-tasks.ts),
  * so its own answers can say why instead of "not found".
  *
  * Each copy kind names whose its rows are (`owners`): refs `task:<id>`, `session:<sid>`, or
@@ -65,6 +66,8 @@ export interface OwnedKind<Row> {
   derivedFrom?: string
   /** The list of what a host lacks (kinds/local-tasks.ts, keyed by task id): it takes only the rows of the tasks kept off it. */
   keptOnly?: true
+  /** The opposite question (kinds/threads.ts): a host takes only the rows of the tasks that live on it (tasksLivingOn). */
+  livesHereOnly?: true
 }
 
 /** A task held by its own mark: the one that keeps it from outside services. It is kept off every host it does not live on (keptOn). */
@@ -87,6 +90,8 @@ export interface HostPrivacy {
    * would hold if no task ran on one. Absent on a value that is one host's already.
    */
   readonly forHost?: (names: readonly string[]) => HostPrivacy
+  /** The tasks that live on this host (withTasksHere): what a `livesHereOnly` kind sends there, and nothing else. */
+  readonly here?: ReadonlySet<string>
 }
 
 type PrivacyTask = Pick<Task, 'id'> & { sync_hold?: unknown; parent_task_id?: string | null }
@@ -240,6 +245,12 @@ export function privacyOnHost(p: HostPrivacy, names: readonly string[]): HostPri
   return p.forHost ? p.forHost(names) : p
 }
 
+/** Every name the leader reaches a copy target's machine by (replica-targets.ts `host:<key>`). */
+async function namesOfTarget(target: { id: string }): Promise<string[]> {
+  const { hostNamesOf } = await import('../session-channel/start-task-rows.js')
+  return hostNamesOf(target.id.startsWith('host:') ? target.id.slice('host:'.length) : target.id)
+}
+
 /**
  * `p` for one copy target (replica-targets.ts `host:<key>`), by every name the leader reaches that
  * machine by. The one way a copy round asks: a round that filtered every host by one set would keep
@@ -247,8 +258,33 @@ export function privacyOnHost(p: HostPrivacy, names: readonly string[]): HostPri
  */
 export async function privacyForTarget(p: HostPrivacy, target: { id: string }): Promise<HostPrivacy> {
   if (p.tasks.size === 0 || !p.forHost) return p
-  const { hostNamesOf } = await import('../session-channel/start-task-rows.js')
-  return privacyOnHost(p, await hostNamesOf(target.id.startsWith('host:') ? target.id.slice('host:'.length) : target.id))
+  return privacyOnHost(p, await namesOfTarget(target))
+}
+
+/**
+ * The tasks that live on the host reached by `names`: each task one of whose own sessions runs there
+ * (placesTask), and every task under one, but none `off` keeps off that host (a held subtask that runs
+ * elsewhere, and what is under it). The question a `livesHereOnly` kind asks, where every other kind
+ * asks what a host must not hold.
+ */
+export function tasksLivingOn(
+  tasks: ReadonlyArray<PrivacyTask>, sessions: ReadonlyArray<PrivacySession>, names: readonly string[], off: Pick<HostPrivacy, 'tasks'>,
+): ReadonlySet<string> {
+  const here = new Set(names.map(normalizeHostKey))
+  const live = new Set<string>()
+  for (const s of sessions) if (placesTask(s) && here.has(normalizeHostKey(s.host))) live.add(s.taskId)
+  if (live.size === 0) return live
+  const out = keptTasksOf(tasks, parentReader(tasks), (t) => (live.has(t.id) ? true : null))
+  for (const id of off.tasks) out.delete(id)
+  return out
+}
+
+/** `p` (one host's: privacyForTarget) with the tasks that live on that target, read from the leader's stores now. */
+export async function withTasksHere(p: HostPrivacy, target: { id: string }): Promise<HostPrivacy> {
+  const [tm, st, names] = await Promise.all([import('../task-manager.js'), import('../session-tracker.js'), namesOfTarget(target)])
+  const here = tasksLivingOn((await tm.taskStoreForReplica()).tasks, await st.sessionRowsForReplica(), names, p)
+  // The set is part of what a derived manifest is kept by (hostManifest).
+  return { ...p, here, derived: new Map(), sig: `${p.sig}|${sigOf(here, [])}` }
 }
 
 /** What a host's daemon copy leaves out now: the privacy for the host reached by `hostKeys`, and `keptOff` by it. */
@@ -408,6 +444,12 @@ function rowKept<Row>(owners: Exclude<RowOwners<Row>, TaskFree>, row: Row, p: Ho
   return false
 }
 
+/** Whether every task `row` belongs to lives on the host (`here`): a row that names none does not. */
+function rowHere<Row>(owners: Exclude<RowOwners<Row>, TaskFree>, row: Row, here: ReadonlySet<string>): boolean {
+  const refs = owners(row).filter((r): r is string => typeof r === 'string' && r !== '')
+  return refs.length > 0 && refs.every((r) => r.startsWith('task:') && here.has(r.slice('task:'.length)))
+}
+
 /** A kind's own rows' keys kept off hosts, worked out once per round (for the kinds derived from it). */
 async function derivedKeys(name: string, p: HostPrivacy, resolve: (name: string) => Promise<ParentKind | undefined>): Promise<void> {
   if (p.derived.has(name)) return
@@ -444,11 +486,13 @@ export async function hostManifest<Row>(
   resolve: (name: string) => Promise<ParentKind | undefined> = defaultResolve,
 ): Promise<KindManifest<Row>> {
   const owners = kind.owners
-  if (!kind.keptOnly && (nothingLeftOut(p) || !owners || isTaskFree(owners))) {
+  // Never the whole kind to a host whose tasks were not worked out.
+  if (kind.livesHereOnly && (!p.here || !owners || isTaskFree(owners))) throw new Error(`the tasks that live on this host are not known for ${kind.kind}`)
+  if (!kind.keptOnly && !kind.livesHereOnly && (nothingLeftOut(p) || !owners || isTaskFree(owners))) {
     if (!p.derived.has(kind.kind)) p.derived.set(kind.kind, new Set())
     return manifest
   }
-  const leftOff = (key: string, row: Row): boolean => (kind.keptOnly ? !p.tasks.has(key) : rowKept(owners as Exclude<RowOwners<Row>, TaskFree>, row, p))
+  const leftOff = (key: string, row: Row): boolean => (kind.keptOnly ? !p.tasks.has(key) : kind.livesHereOnly ? !rowHere(owners as Exclude<RowOwners<Row>, TaskFree>, row, p.here!) : rowKept(owners as Exclude<RowOwners<Row>, TaskFree>, row, p))
   const hit = derivedManifests.get(manifest)?.get(p.sig)
   if (hit && !kind.derivedFrom) {
     p.derived.set(kind.kind, hit.left)
@@ -465,7 +509,8 @@ export async function hostManifest<Row>(
     if (row !== undefined) byKey.set(e.k, row)
   }
   p.derived.set(kind.kind, left)
-  const keep = manifest.keep?.filter((k) => !p.tasks.has(k) && !p.sessions.has(k) && !left.has(k))
+  // A `livesHereOnly` kind's unread keys are task ids (kinds/threads.ts): only this host's own.
+  const keep = manifest.keep?.filter((k) => !p.tasks.has(k) && !p.sessions.has(k) && !left.has(k) && (!kind.livesHereOnly || p.here!.has(k)))
   let out: KindManifest<Row>
   if (left.size === 0 && (keep?.length ?? 0) === (manifest.keep?.length ?? 0)) out = manifest
   else {
@@ -477,7 +522,8 @@ export async function hostManifest<Row>(
       entries, byKey, hash: keep && keep.length > 0 ? keptManifestHash(hash, keep) : hash,
       ...(keep && keep.length > 0 ? { keep } : {}),
       ...(manifest.window ? { window: manifest.window } : {}),
-      ...(leftOut.length > 0 && leftOut.length <= LEFT_OUT_MAX ? { leftOut } : {}),
+      // Not for a `livesHereOnly` kind: it would name every other host's rows here. Its `window` says why a row goes.
+      ...(leftOut.length > 0 && leftOut.length <= LEFT_OUT_MAX && !kind.livesHereOnly ? { leftOut } : {}),
     }
   }
   if (!kind.derivedFrom) {

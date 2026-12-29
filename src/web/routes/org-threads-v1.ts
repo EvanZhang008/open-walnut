@@ -12,7 +12,8 @@
  *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
  *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with
  *                                                          the node's answer, read from its chat in the background; each thread's
- *                                                          `shown` is his view's rule over all of them; 503 primary_only on every replica;
+ *                                                          `shown` is his view's rule over all of them; 503 primary_only on every replica, but a host's own
+ *                                                          call while the leader is away, read from its copy with `copy` { as_of }: threads-copy-read.ts;
  *                                                          a merge's record or a move's pointer with no words of its own carries `went`,
  *                                                          additive: the few words of the thread it went into, for its head line, thread-went-words.ts)
  *   GET   /api/v1/tasks/:id/threads/:thread                { task_id, thread }  (one thread whole, its `shown` as above; reading marks nothing)
@@ -146,6 +147,7 @@ import { newestWords } from '../../core/org/thread-one-wording.js'
 import { saidNewest } from '../../core/org/report-said.js'
 import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
+import { fromCopyOr } from './threads-copy-read.js'
 import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
 import { threadsPage } from '../../ops/threads-page.js'
 
@@ -354,8 +356,8 @@ function ids(b: Record<string, unknown>, k: string): string[] | undefined {
 }
 
 /**
- * Every replica, the companion and a host replica alike, keeps no Threads (core/server-role.ts
- * isFollower), so none of a task's Threads routes answers there. Asked for a list, an empty one read as
+ * No replica keeps Threads of its own (core/server-role.ts isFollower), so none of a task's Threads routes
+ * answers there, but a host's own list and one-thread reads from its copy (threads-copy-read.ts). Asked for a list, an empty one read as
  * "no open threads" on the phone while its header counted four (2026-11-06); asked to write, it judged
  * the thread by its own task copy and refused his Acknowledge with a 409, as if a retry could not help
  * (2026-12-25). It says which server could not reach the Mac, before anything else is looked at, and the
@@ -450,7 +452,7 @@ orgThreadsV1Router.get('/tasks/:id/threads-watched', leaderOnly, route(async (re
   res.json({ task_id: task.id, threads: rows.map((t) => ({ id: t.id, title: t.title, state: t.state, latest: t.latest, createdAt: t.createdAt, updatedAt: t.updatedAt, messages: [], owner: t.owner, watched: t.watched })) })
 }))
 
-orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) => {
+orgThreadsV1Router.get('/tasks/:id/threads', fromCopyOr(leaderOnly), route(async (req, res) => {
   // `?known=`: the same bytes as the answer the client holds come back as `{ unchanged, digest }` (threads-known-digest.ts).
   answerUnchangedWhenKnown(req, res)
   // `rows`: one page, cut below over the finished list; null for the web, the phone and any read that names none.
@@ -553,7 +555,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', leaderOnly, route(async (req, res) 
     ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, ...oneCardField })),
   ])
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
-  void resolveThreadAnswers(task.id)
+  if (!isFollower()) void resolveThreadAnswers(task.id)
   const answer = {
     task_id: task.id, title: task.title, threads: out,
     closed_count: file.threads.filter((t) => !!t.closed).length,
@@ -659,7 +661,8 @@ const settleStartedAt = new Map<string, number>()
  * first, so on a busy server the end of a long list is not always the part left out.
  */
 async function settledFirst(taskIds: readonly string[]): Promise<void> {
-  if (!taskIds.length) return
+  // A host's copy is only read: the leader settles its threads.
+  if (!taskIds.length || isFollower()) return
   const { settleHandedHolds } = await import('../../core/org/thread-handed-settle.js')
   const queue = [...taskIds].sort((a, b) => (settleStartedAt.get(a) ?? 0) - (settleStartedAt.get(b) ?? 0))
   let late = false
@@ -689,7 +692,7 @@ const unreadField = (req: Request, t: OrgThread): { unread_here?: ReturnType<typ
   return { unread_here: { ...unreadHere(t, now), covers: coversNow(t, now) } }
 }
 
-orgThreadsV1Router.get('/tasks/:id/threads/:thread', leaderOnly, route(async (req, res) => {
+orgThreadsV1Router.get('/tasks/:id/threads/:thread', fromCopyOr(leaderOnly), route(async (req, res) => {
   const asked = await resolveTask(param(req.params.id))
   const raw = param(req.params.thread)
   // A task that keeps no Threads of its own is served a thread opened for its question, and one another task holds.

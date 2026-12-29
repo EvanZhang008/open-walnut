@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { defineOp, getOp } from './registry.js'
 import { withOutcome } from './outcome.js'
 import {
-  THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, fitPage, nextPageCall, objOf, pageBudget, pageWords, receiptBase, repliesShownWhole,
+  THREAD_BODY_MAX, THREAD_GET_MAX, THREAD_GET_MESSAGES, THREAD_LIST_PAGE, copyWords, fitPage, nextPageCall, objOf, pageBudget, pageWords, receiptBase, repliesShownWhole,
   threadRead, threadReceipt, unreadRead, type Page, type ThreadLike,
 } from './org-answer-shapes.js'
 import { LIST_STATES, PAGE_IDS_MAX, PAGE_THREADS_MAX, pageQuery, rowOf, threadsPage, type PageAsk } from './threads-page.js'
@@ -137,7 +137,7 @@ function threadListAnswer(result: unknown, args: Record<string, unknown>, cap: n
   return fitPage((r.threads as ThreadView[]).map((t) => rowOf(t, args as PageAsk)), at.offset, at.total, (rows, page) => {
     const more = nextPageCall('thread_list', args, page)
     return {
-      ...receiptBase(r, ['missing']),
+      ...receiptBase(r, ['missing', 'copy']),
       threads: rows,
       page,
       outcome: `${String(r.outcome ?? '')} Showing ${pageWords(page, 'threads')}.`.trim(),
@@ -170,7 +170,7 @@ defineOp({
     const got = await call('GET', `/tasks/${encodeURIComponent(id)}/threads?${withClosed ? '' : 'open=1&'}${pageQuery(caller?.answer ? 'lean' : 'whole', args as PageAsk)}`) as Record<string, unknown>
     // A server from before the page (2026-12-24) sends the whole list: the same cut, here.
     const { open_count: open, missing = [], next: _next, ...body } = got.page ? got as ReturnType<typeof threadsPage> : threadsPage(got, args as PageAsk)
-    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.`
+    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.${copyWords(body)}`
     if (!ids && !state && offset === undefined && limit === undefined) return withOutcome(body, said, 'No further action is required.')
     const matched = body.page.total
     return withOutcome(
@@ -196,7 +196,7 @@ function threadGetAnswer(result: unknown, args: Record<string, unknown>, cap: nu
     const view = threadRead(t, { limit, bodyMax })
     const earlier = typeof view.earlier_messages === 'number' ? view.earlier_messages : 0
     return {
-      ...receiptBase(r),
+      ...receiptBase(r, ['copy']),
       thread: view,
       next: [
         earlier ? `${earlier} earlier message(s): thread_get {"id":"${t.id}","limit":${Math.min(200, total)}}.` : '',
@@ -227,7 +227,7 @@ function threadUnreadAnswer(r: Record<string, unknown>, t: ThreadLike, unread: u
   const build = (n: number) => {
     const left = here.read.length - from - n, last = here.read[from + n - 1]
     return {
-      ...receiptBase(r),
+      ...receiptBase(r, ['copy']),
       thread: { ...threadReceipt(t), ...unreadRead(t, from, n) },
       next: again + (left
         ? `${left} more he has not read: thread_get {"id":"${t.id}","unread":"${last?.id}"}. Read them before you write one reply over all.`
@@ -251,7 +251,7 @@ function threadMessageAnswer(r: Record<string, unknown>, t: ThreadLike, args: Re
   const part = args.part === 'text' || args.part === 'answer' ? args.part : 'both'
   const id = String(args.message)
   const build = (p: 'both' | 'text' | 'answer', next: string) => ({
-    ...receiptBase(r),
+    ...receiptBase(r, ['copy']),
     thread: threadRead(t, { message: id, part: p }),
     next,
   })
@@ -281,14 +281,14 @@ defineOp({
     const t = body.thread
     const messages = (t.messages ?? []) as Array<{ id: string; at: string; answer?: { at: string } }>
     if (typeof args.message === 'string' && !messages.some((m) => m.id === args.message)) {
-      throw new OwnRefusalError('no_message', `No message ${args.message} in thread ${t.id}: thread_get {"id":"${t.id}"} lists its message ids.`, { status: 404 })
+      throw new OwnRefusalError('no_message', `No message ${args.message} in thread ${t.id}: thread_get {"id":"${t.id}"} lists its message ids.${copyWords(body)}`, { status: 404 })
     }
     // His questions with no answer on record, by the rule a close's refusal names (core/org/thread-owed.ts).
     const open = unansweredCount({ ...t, messages } as OwedThread)
     const result = withOutcome(
       body,
       // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).
-      `${body.merged_from?.words ? `${body.merged_from.words}; that thread is read here. ` : ''}Thread ${t.id} "${t.title}": ${t.closed ? `closed (${t.closed.how})` : t.state}, ${messages.length} message(s)${open ? `, ${open} with no answer yet` : ''}.`,
+      `${body.merged_from?.words ? `${body.merged_from.words}; that thread is read here. ` : ''}Thread ${t.id} "${t.title}": ${t.closed ? `closed (${t.closed.how})` : t.state}, ${messages.length} message(s)${open ? `, ${open} with no answer yet` : ''}.${copyWords(body)}`,
       'No further action is required.',
     )
     // His replies on their way are read once they were shown whole: judged on the answer as the caller gets it, cut to its room.

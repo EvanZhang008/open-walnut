@@ -26,7 +26,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-priv
 
 import { copyKinds } from '../../../src/core/replication/kinds/index.js'
 import { REGISTRY_KIND, TASKS_KIND } from '../../../src/core/replication/task-replica.js'
-import { hostManifest, hostPrivacyOf, isTaskFree, type OwnedKind } from '../../../src/core/replication/host-private.js'
+import { hostManifest, hostPrivacyOf, isTaskFree, tasksLivingOn, type OwnedKind } from '../../../src/core/replication/host-private.js'
 import { buildKindManifest, type LeaderKind } from '../../../src/core/replication/kind-leader.js'
 import { followerKindNames } from '../../../src/core/replication/kind-follower.js'
 import { sha12 } from '../../../src/core/replication/kind.js'
@@ -91,6 +91,11 @@ const ROWS: Record<string, { kept: unknown[]; open: unknown; derived?: string[] 
     kept: [{ id: 'n1', taskId: KEPT }, { id: 'n2', sessionId: KEPT_SID }, { id: 'n4', kind: 'letter', letterId: 'lt-1-aaaa' }],
     open: { id: 'n3', taskId: 'open-task', sessionId: 's-open', letterId: 'lt-5-aaaa' }, derived: ['lt-1-aaaa'],
   },
+  // Only what lives on the host (`livesHereOnly`): a task that merely may be there is left out too.
+  threads: {
+    kept: [{ t: KEPT, threads: [] }, { t: KEPT, th: 'th-aaaaaaaaaaaa', i: 0, head: {}, messages: [] }, { t: 'kept-child', threads: [] }, { t: 'open-elsewhere', threads: [] }],
+    open: { t: 'open-task', threads: [] },
+  },
 }
 
 describe('nothing of a task kept local reaches a host: every copy kind', () => {
@@ -115,12 +120,15 @@ describe('nothing of a task kept local reaches a host: every copy kind', () => {
       // Keys the kind's own way; a plain hash (the kinds' own hash caches read store fields).
       const manifest = await buildKindManifest({ ...k, hash: (r: unknown) => sha12(JSON.stringify(r)) }, rows)
       expect(manifest.entries.length, `${k.kind}: sample keys are distinct`).toBe(rows.length)
-      const p = hostPrivacyOf([{ id: KEPT, sync_hold: hold }, { id: 'kept-child', parent_task_id: KEPT }, { id: 'open-task' }], [{ claudeSessionId: KEPT_SID, taskId: KEPT }])
+      const tasks = [{ id: KEPT, sync_hold: hold }, { id: 'kept-child', parent_task_id: KEPT }, { id: 'open-task' }, { id: 'open-elsewhere' }]
+      const p = hostPrivacyOf(tasks, [{ claudeSessionId: KEPT_SID, taskId: KEPT }])
+      // What a round adds for such a kind (withTasksHere): here, the open task runs on the host.
+      const here = k.livesHereOnly ? tasksLivingOn(tasks, [{ claudeSessionId: KEPT_SID, taskId: KEPT, host: 'otherbox' }, { claudeSessionId: 's-open', taskId: 'open-task', host: 'devbox' }], ['devbox'], p) : undefined
       if (k.derivedFrom) {
         expect(KINDS.some((x) => x.kind === k.derivedFrom && !isTaskFree(x.owners)), `${k.kind} derives from an owned kind`).toBe(true)
         p.derived.set(k.derivedFrom, new Set(sample.derived ?? []))
       }
-      const host = await hostManifest(k, manifest, p, async () => undefined)
+      const host = await hostManifest(k, manifest, { ...p, ...(here ? { here } : {}) }, async () => undefined)
       expect(host.entries.map((e) => e.k), `${k.kind}: only the open row reaches a host`).toEqual([k.key(sample.open)])
     }
   })

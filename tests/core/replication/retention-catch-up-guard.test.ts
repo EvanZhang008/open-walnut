@@ -41,7 +41,7 @@ const ANSWERS: Record<string, Answer> = {
   sessions: 'slow turnover', requests: 'window', boards: 'no retention', inbox: 'no retention', 'inbox-bodies': 'no retention',
   routines: 'no retention', conversations: 'no retention', prefs: 'no retention', 'push-targets': 'no retention', config: 'no retention',
   personas: 'no retention', 'conversation-bodies': 'slow turnover', 'model-catalogs': 'no retention', 'stt-vocab': 'no retention',
-  notifications: 'floor above the cap', 'local-tasks': 'no retention',
+  notifications: 'floor above the cap', 'local-tasks': 'no retention', threads: 'window',
 }
 
 describe('every copy kind says how a copy that missed rounds catches up with the leader\'s retention', () => {
@@ -85,7 +85,10 @@ describe('a window holds on a host\'s manifest too', () => {
     expect(seen).toEqual([4])
   })
 
-  it.each(copyKinds().filter((k) => k.window).map((k) => [k.kind, k] as const))('%s: half its rows kept local, the window still explains an evicted row', async (name, kind) => {
+  /** Turns nothing over by age or count: its window is how many nodes the leader holds, for the tasks that move between hosts. */
+  const NO_CAP = new Set(['threads'])
+
+  it.each(copyKinds().filter((k) => k.window && !NO_CAP.has(k.kind)).map((k) => [k.kind, k] as const))('%s: half its rows kept local, the window still explains an evicted row', async (name, kind) => {
     const full = FULL[name]
     expect(full, `add a full store of ${name} to FULL`).toBeDefined()
     const rows = full.rows()

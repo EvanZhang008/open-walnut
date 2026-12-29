@@ -54,6 +54,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
     ['short', 'tasksNamed: each looked up in the list of nodes, in memory'],
     ['short', 'stepsBack: its way back, node after node, each asked of takeOneShapeBack, which stops at a stop; what is left the next call takes back (under-way.json)'],
   ],
+  'src/core/replication/kinds/threads.ts': [['short', 'leaderRows: reads each node of a task on a host for that host\'s copy, its version first, writes nothing']],
   'src/core/org/thread-holder-find.ts': [['short', 'findThreadHolder: reads only, the nodes whose stored text names the id']],
   'src/core/org/threads-store.ts': [['short', 'sweepClosedThreads: deletes closed threads past their week, a store write a node']],
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],

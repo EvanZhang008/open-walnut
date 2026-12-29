@@ -6,8 +6,9 @@
  * function here reads and writes the same on either. Every change emits `org-threads:changed`
  * (envelope only).
  *
- * Only the leader keeps them: the companion has no copy, so its reads are empty and its writes
- * refused, the way Board writes are.
+ * Only the leader keeps them. A host replica holds a read-only copy of the threads of the tasks that
+ * live on it, in a folder of its own (replication/kinds/threads-follower.ts), read here only inside
+ * threads-copy-scope.ts; the companion has none. Writes are refused on both, the way Board writes are.
  */
 import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
@@ -25,6 +26,7 @@ import { log } from '../../logging/index.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
 // Only the leader keeps Threads: every replica (the companion and a host replica alike) holds none.
 import { isFollower } from '../server-role.js';
+import { threadsCopyNow } from './threads-copy-scope.js';
 import { threadsOnNow } from './keeps-threads.js';
 import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
@@ -122,7 +124,7 @@ async function jsonReady(taskId: string): Promise<void> {
 
 /** The tasks that have a threads file (a reader goes through readThreads for each). */
 export async function threadTaskIds(): Promise<string[]> {
-  if (isFollower()) return [];
+  if (isFollower()) return (await threadsCopyNow()?.ids()) ?? [];
   return (await useThreadsDb()) ? dbThreadNodes() : jsonNodes();
 }
 
@@ -140,8 +142,23 @@ setKeptFreeze(freezeReadForTests);
  * tests/core/org/ask-threads-view-guard.test.ts.
  */
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
-  if (isFollower()) return emptyThreads(taskId);
+  if (isFollower()) {
+    // A host's copy, only inside a read that asked for it (threads-copy-scope.ts); a node it lacks reads as before.
+    const copied = await threadsCopyNow()?.file(taskId);
+    return copied ? askThreadsView(handedOut(copied)) : emptyThreads(taskId);
+  }
   return askThreadsView(await readStoredThreads(taskId));
+}
+
+/** A node's threads as a host's copy takes them (replication/kinds/threads.ts): stored, so the host applies its own ask_threads view. Throws when they cannot be read. */
+export async function threadsForCopy(taskId: string): Promise<ThreadsFile> {
+  leaderOnly();
+  return readStoredThreads(taskId, 'throw');
+}
+
+/** A copied node's threads made what every reader gets of a stored file (replication/kinds/threads-follower.ts). */
+export async function threadsFromCopy(taskId: string, raw: unknown): Promise<ThreadsFile> {
+  return freezeReadForTests(normalizeThreads(raw, taskId, await letterLang()));
 }
 
 /**
@@ -151,7 +168,7 @@ export async function readThreads(taskId: string): Promise<ThreadsFile> {
  * verdict per node keys it on this (thread-popup.ts poppedIndex, a completed task with nothing listable).
  */
 export async function threadsVersion(taskId: string): Promise<string | null> {
-  if (isFollower()) return null;
+  if (isFollower()) return (await threadsCopyNow()?.version(taskId)) ?? null;
   if (await useThreadsDb()) return dbThreadsVersion(taskId);
   const stamp = await keptStampOf(threadsFile(taskId));
   return stamp && `json:${stamp}`;
@@ -188,14 +205,14 @@ export async function prefetchThreadReads(taskIds: Iterable<string>): Promise<vo
 }
 
 /** The stored threads as parsed, shared by every reader (readThreads), each record of his presses as a reader gets it (sharedShown). */
-async function readStoredThreads(taskId: string): Promise<ThreadsFile> {
+async function readStoredThreads(taskId: string, readErrors?: 'throw'): Promise<ThreadsFile> {
   // A message a send filed after it answered (thread-filings.ts) is part of what every reader sees.
   await filingsSettled(taskId);
   const file = threadsFile(taskId);
   if (await useThreadsDb()) return handedOut(sharedShown(await dbReadThreads(taskId)));
   await jsonReady(taskId);
   const lang = await letterLang();
-  return handedOut(sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS })));
+  return handedOut(sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS, ...(readErrors ? { readErrors } : {}) })));
 }
 
 /** The shared parse as readers get it: read only, one object per stored version, so a thread's pure readings are kept with it (thread-kept.ts). */

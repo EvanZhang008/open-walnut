@@ -193,10 +193,11 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(AWAY_OP_DECISIONS.api!.companionPart!.why).toContain('a plugin\'s own route')
   })
 
-  it('the refusals of 2026-12-23 that were no needs_leader: threads need the leader whole, a conversation elsewhere is a stated part', () => {
+  it('the refusals of 2026-12-23 that were no needs_leader: another task\'s threads and a conversation elsewhere are stated parts', () => {
     for (const op of ['thread_get', 'thread_list']) {
-      expect(AWAY_OP_DECISIONS[op], op).toMatchObject({ answer: 'leader', companion: { answer: 'refused' } })
-      expect(opsAnsweredHere(), op).not.toContain(op)
+      // Since a host keeps the Threads of the tasks that live on it (kinds/threads.ts), only another task's need the leader.
+      expect(AWAY_OP_DECISIONS[op], op).toMatchObject({ answer: 'host', companionPart: { answer: 'refused' } })
+      expect(opsAnsweredHere(), op).toContain(op)
     }
     for (const op of ['task_history', 'session_transcript']) expect(AWAY_OP_DECISIONS[op]!.companionPart, op).toMatchObject({ answer: 'refused' })
   })

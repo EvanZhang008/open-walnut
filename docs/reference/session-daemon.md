@@ -580,6 +580,23 @@ or in `OTHER_TRIGGER_OPS` with why the rule does not reach it; every op of `OWN_
 four values and an unproven caller). End to end in one process, over a real
 journal and the leader's drain: `tests/replica/kept-own-trigger-away.test.ts`.
 
+**A host keeps a copy of the Threads of the tasks that live on it** (2026-12-29: in one 51 minute
+absence a host's sessions were refused 69 reads of their own Threads). The copy kind `threads`
+(`src/core/replication/kinds/threads.ts` the leader's side, `threads-follower.ts` the host's,
+`threads-wire.ts` the rows) sends a host the Threads of the tasks whose own session runs there and of
+the tasks under them, a held task that runs elsewhere left out (`host-private.ts` tasksLivingOn, the one
+place that says it), and nothing else. The companion never gets the kind and refuses it. The kind goes
+with the host's choice of the sessions copy. A thread crosses in parts of about 96 KB and a node's row
+names its parts by hash, so one new message sends one part, and a round cut half way leaves the version
+before it whole; a thread with a part over 512 KB is not copied and is named (`absent`). The copy lies in
+the replica cache, never in `org/threads/`: a removal (a task that moved away, or that the leader names
+no more) runs only on a follower and only inside that folder. While the leader is away `thread_list` and
+`thread_get` run the leader's own routes over the copy (`src/web/routes/threads-copy-read.ts`), for this
+host's own `walnut` calls only, and the answer says so (`copy: {as_of, absent?}`); a node with no copy
+here, and a thread no copied node holds, answer `needs_leader` with `threads_need_leader` as before,
+never "no thread". Every other read of the store on a host still finds no Threads
+(`src/core/org/threads-copy-scope.ts`), so no sweep or push acts on a copy.
+
 **An approval ask nothing can take while the leader is away is kept as a note of its step, never as
 the ask** (2026-12-11: a push's `walnut approve` on a host ended "not approved" while the Mac slept, a
 second run could not ask at all, and when the Mac was back nobody told the session). For a Mac that
@@ -1502,8 +1519,8 @@ host (`discardQueuedRow` with who asked, so the host's ledger step says so; `sen
 host's row. The fresh transcript's pages, the newest and every older one (`before`), are built by
 the host itself (lifecycle `readTranscriptPage`, a read call on the listener link: the leader's own
 builder on the host's own row and the CLI's own transcript, at most 512 KB, within 8 s), so the
-rows, their order, their cursors and `truncated` are the leader's on every page. Two things are not: no row has a `thread` (a host is a follower and
-keeps no Threads; they would have to cross from the leader), and a send's `sentTo` is named from
+rows, their order, their cursors and `truncated` are the leader's on every page. Two things are not: no row has a `thread` (a host is a follower, and
+its copy of some Threads is read only for its own `thread_list` and `thread_get`), and a send's `sentTo` is named from
 the host's copy of the tasks, so a task that copy does not hold yet stays a bare ref
 (`tests/web/routes/companion-busy-transcript-parity.test.ts` reads one busy session both ways, the
 host's side as a follower through its own route). The host builds one page per session and page at

@@ -11,7 +11,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-private', { CLOUD_MODE: false }))
 
 import {
-  hostManifest, hostPrivacyOf, keptFromHosts, keptVaultFolders, nothingKept, onHostPrivacyChange, refKept, searchKeyKeptFromHosts, taskFree, type HostPrivacy,
+  hostManifest, hostPrivacyOf, keptFromHosts, keptVaultFolders, nothingKept, onHostPrivacyChange, refKept, searchKeyKeptFromHosts, taskFree, tasksLivingOn, type HostPrivacy,
 } from '../../../src/core/replication/host-private.js'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -457,5 +457,42 @@ describe('the host\'s own answer to a call about a kept task', () => {
       expect((r!.detail as Record<string, unknown>).final).toBeUndefined()
     }
     expect(keptLocalRefusal(relayed({ payload: { name: 'task_send', args: { to: 'open-task', text: 'hi' } } }), here, true)).toBeNull()
+  })
+})
+
+describe('what lives on a host (the kinds a host takes only for its own tasks)', () => {
+  const owned = { kind: 'acme-threads', key: (r: Row) => r.id, hash: (r: Row) => sha12(JSON.stringify(r)), schemaVersion: 1, owners: (r: Row) => [`task:${r.task}`], livesHereOnly: true as const }
+  const on = (sid: string, taskId: string, host: string, more: object = {}) => ({ claudeSessionId: sid, taskId, host, ...more })
+
+  it('a task whose own session runs there and every task under it, but none kept off it', () => {
+    const tasks = [
+      { id: 'lead' }, { id: 'kid', parent_task_id: 'lead' }, { id: 'grandkid', parent_task_id: 'kid' },
+      { id: 'held-away', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'under-held', parent_task_id: 'held-away' },
+      { id: 'held-here', parent_task_id: 'lead', sync_hold: HOLD }, { id: 'elsewhere' }, { id: 'above' },
+    ]
+    const sessions = [on('s1', 'lead', 'devbox'), on('s2', 'held-away', 'otherbox'), on('s3', 'held-here', 'devbox'), on('s4', 'elsewhere', 'otherbox')]
+    const off = hostPrivacyOf(tasks, sessions).forHost!(['devbox'])
+    expect([...tasksLivingOn(tasks, sessions, ['devbox'], off)].sort()).toEqual(['grandkid', 'held-here', 'kid', 'lead'])
+    expect([...tasksLivingOn(tasks, sessions, ['otherbox'], hostPrivacyOf(tasks, sessions).forHost!(['otherbox']))].sort()).toEqual(['elsewhere', 'held-away', 'under-held'])
+    // By any of the names the leader reaches the machine by.
+    expect(tasksLivingOn(tasks, sessions, ['the-box', 'devbox'], off).has('lead')).toBe(true)
+  })
+
+  it('a session put away, or one that is no CLI\'s, places no task; one that moved takes its task with it', () => {
+    const tasks = [{ id: 't' }]
+    const none = { tasks: new Set<string>() }
+    expect(tasksLivingOn(tasks, [on('s', 't', 'devbox', { archived: true })], ['devbox'], none).size).toBe(0)
+    expect(tasksLivingOn(tasks, [on('s', 't', 'devbox', { provider: 'embedded' })], ['devbox'], none).size).toBe(0)
+    expect(tasksLivingOn(tasks, [on('s', 't', 'otherbox')], ['devbox'], none).size).toBe(0)
+  })
+
+  it('a host takes those rows alone, with no other host\'s keys named; never the whole kind when they are not known', async () => {
+    const rows: Row[] = [{ id: 'a', task: 'here', v: 1 }, { id: 'b', task: 'elsewhere', v: 1 }, { id: 'c', task: '', v: 1 }]
+    const manifest = await buildKindManifest(owned, rows)
+    const p: HostPrivacy = { ...nothingKept(), here: new Set(['here']), sig: 'one' }
+    const out = await hostManifest(owned, manifest, p)
+    expect(out.entries.map((e) => e.k)).toEqual(['a'])
+    expect(out.leftOut).toBeUndefined()
+    await expect(hostManifest(owned, manifest, nothingKept())).rejects.toThrow('not known')
   })
 })

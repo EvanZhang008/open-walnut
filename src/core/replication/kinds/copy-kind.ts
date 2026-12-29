@@ -33,7 +33,7 @@ import { forgetTaken, noteManifestTaken, runDeltaRound } from '../kind-delta.js'
 import { confirmWaiting, forgetKindManifests, kindState, peekKindState, type KindState } from '../replica-status.js'
 import type { ReplicaTarget } from '../replica-targets.js'
 import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS } from './gate.js'
-import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, privacyForTarget, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
+import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, privacyForTarget, withTasksHere, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
 import { meteredStep, meteredWork } from '../../observability/work-memory.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
@@ -84,6 +84,8 @@ export interface CopyKind<Row> extends LeaderKind<Row> {
   owners: RowOwners<Row>
   /** A host takes only the rows of the tasks kept off it (host-private.ts OwnedKind.keptOnly). */
   keptOnly?: true
+  /** A host takes only the rows of the tasks that live on it, no other target any (host-private.ts OwnedKind.livesHereOnly). */
+  livesHereOnly?: true
   /** Calls `soon` whenever the kind's store wrote. Returns the stop. */
   watch(soon: () => void): () => void
   /**
@@ -248,8 +250,9 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
       let taken: KindManifest<unknown>
       try {
         // Only a kind of owned rows reads the privacy (a task-free kind is the same for every target).
+        if (kind.livesHereOnly && !leavesOutPrivate(target)) continue
         taken = leavesOutPrivate(target) && readsPrivacy(kind)
-          ? await hostManifest(kind, manifest, await privacyHere(), resolve) : manifest
+          ? await hostManifest(kind, manifest, kind.livesHereOnly ? await withTasksHere(await privacyHere(), target) : await privacyHere(), resolve) : manifest
       } catch (err) {
         // Never the whole manifest instead: a host that cannot be told what to leave out gets nothing this round.
         const error = err instanceof Error ? err.message : String(err)
@@ -340,7 +343,7 @@ export function _holdCopyWritesForTesting(kind: string | null): void {
 }
 
 /** Every copy kind's name (web/routes/replicas-status.ts accepts a confirm for these). */
-export const COPY_KIND_NAMES = ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'local-tasks'] as const
+export const COPY_KIND_NAMES = ['sessions', 'requests', 'boards', 'inbox', 'inbox-bodies', 'routines', 'conversations', 'prefs', 'config', 'personas', 'conversation-bodies', 'model-catalogs', 'stt-vocab', 'notifications', 'push-targets', 'local-tasks', 'threads'] as const
 
 /**
  * The user confirmed a removal the half rule refused three rounds in a row (the

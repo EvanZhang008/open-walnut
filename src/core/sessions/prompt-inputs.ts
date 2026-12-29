@@ -32,8 +32,11 @@ import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.j
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
 
-/** The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them. */
-async function readSwitches(): Promise<void> {
+/**
+ * The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them.
+ * A host's own read of its threads copy asks it too (web/routes/threads-copy-read.ts): no status sync runs there.
+ */
+export async function readSwitches(): Promise<void> {
   try {
     const [{ getConfig, isFallbackConfig, readsSwitches }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')])
     const config = await getConfig()

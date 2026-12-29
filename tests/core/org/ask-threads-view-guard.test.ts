@@ -64,7 +64,7 @@ afterEach(() => setAskThreads(false))
 
 describe('every reader of a node\'s threads sees the view', () => {
   it('readThreads returns askThreadsView of the stored threads', () => {
-    expect(code('src/core/org/threads-store.ts')).toMatch(/export async function readThreads\(taskId: string\): Promise<ThreadsFile> \{\s*if \(isFollower\(\)\) return emptyThreads\(taskId\);\s*return askThreadsView\(await readStoredThreads\(taskId\)\);\s*\}/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/export async function readThreads\(taskId: string\): Promise<ThreadsFile> \{\s*if \(isFollower\(\)\) \{\s*const copied = await threadsCopyNow\(\)\?\.file\(taskId\);\s*return copied \? askThreadsView\(handedOut\(copied\)\) : emptyThreads\(taskId\);\s*\}\s*return askThreadsView\(await readStoredThreads\(taskId\)\);\s*\}/)
   })
 
   it('the stored threads are written only by the one locked write, which hands every write the view', () => {
