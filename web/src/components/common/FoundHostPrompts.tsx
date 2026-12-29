@@ -33,8 +33,8 @@ type Found = { host: string; label: string };
  * A host it cannot add (not Linux, or a machine already joined with a link, matched live on its
  * current addresses: GET /api/hosts/net `twins`) is never asked, a connect in progress shows in
  * the background connect card, and a first setup that cannot connect is one Notifications entry
- * (src/core/hosts/found-host-alert.ts), never a row here (2026-11-13, the user: "I don't want it
- * keep showing ... Just show it inside notification").
+ * (src/core/hosts/found-host-alert.ts), never a row here: it must not stay on show, so it
+ * appears only as a notification (decided 2026-11-13).
  */
 export function FoundHostPrompts() {
   const [found, setFound] = useState<Found[]>([]);

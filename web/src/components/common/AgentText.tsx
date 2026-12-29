@@ -27,7 +27,7 @@ export const AgentTextWords = createContext<((text: string) => string) | null>(n
  * bare URL or path reads as a short label in a card's few lines (utils/short-link-labels.ts).
  * `pictures`: an image path draws the picture (and its caption link), as the chat does; by default
  * only a full text does, a `compact` one reads it as a link. A card whose words are its body (a
- * thread's summary) passes it (2026-11-23, the user: "why picture is not render in the thread?").
+ * thread's summary) passes it, so its pictures render there too.
  * `paragraphClass`: each paragraph carries `md-para`, for a box whose CSS spaces a paragraph after a
  * paragraph (`p.md-para + p`; renderMarkdownWithRefs says why a bare `p + p` is not used).
  */

@@ -21,8 +21,8 @@ async function writeRich(markdown: string): Promise<void> {
  * Two small copy actions for a chat message: copy the raw Markdown, or copy as
  * rich text (formatted HTML) for pasting into Docs/Word/email. Each is the shared
  * Copy button (CopyButton.tsx), a quiet key that says Copied for a moment. Each says only
- * "MD" or "Rich" by its icon (2026-11-23, the user: "this just md and rich people will
- * undersnad", "let's not make this so verbose"); its hover and its name say the whole action.
+ * "MD" or "Rich" by its icon, to keep the row short; its hover and its name say the
+ * whole action.
  */
 export function CopyMessageButtons({ markdown }: CopyMessageButtonsProps) {
   return (

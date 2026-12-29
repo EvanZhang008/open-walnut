@@ -23,7 +23,7 @@
  * /api/auth/browser/refresh. Before the access token runs out the page trades the
  * cookie for a new pair (renewSignIn, startSignInRenewal); a request refused as
  * `token_expired` renews and goes again (client.ts, auth-fetch.ts). Safari's
- * 7-day rules (2026-11-04, the user: "if cookie is cleared need another code")
+ * 7-day rules (a cleared cookie must not mean another code)
  * remove this page's storage and the script's cookie, never a cookie the server
  * set: a page that finds no token renews from the cookie before it shows the
  * sign-in screen (sign-in-gate.ts). A browser signed in before renewing existed

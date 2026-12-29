@@ -1,7 +1,7 @@
 /**
  * The box a person replies in, inside a card (an ask, a letter, an approval): the chat's own composer
- * (ChatInput, light), never a box of its own (2026-11-20, the user: "all the inbox like this should
- * like inputb nox, make sure they potenially reuse, liek the at works like the slash works"). So @
+ * (ChatInput, light), never a box of its own, so every reply box shares one implementation and
+ * its @ and / menus behave the same everywhere. So @
  * names a task or a session, / lists the asking session's commands, a pasted or dropped picture goes
  * with the words, and the mic dictates, as in the chat; what the composer learns next, this box has.
  *

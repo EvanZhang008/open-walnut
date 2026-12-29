@@ -5,8 +5,8 @@
  * Walnut (the default here, since the person opened it from "Ask Walnut about this") or Start Task,
  * a coding session in a folder and host they pick. Either way the object's context rides the first
  * message, the task starts in Focus like every new task, and More edits its tier, priority and dates.
- * Asked for on 2026-09-25: "default should be Ask Walnut, but can select Start Task, which can have a
- * different path", then "the new task should start in Focus, and should have a More".
+ * Since 2026-09-25 the default is Ask Walnut, with Start Task as a selectable alternative that can
+ * use a different path. A task started here must begin in Focus and must offer a More.
  *
  * This file is the pure half (the row it starts from, the launch it sends, the task "for later" it
  * files), so the rules are graded without a DOM. The drawer owns the state (useAskObjectDraft.ts).

@@ -366,8 +366,8 @@
 
    A SECTION of the list (Sorted into groups, Important, a half of the merged Drafts) is a quiet
    label in sentence case; the list's own head (.mail-list-head) is the pane's title. Neither is
-   in capitals (2026-12-08, the user, of four stacked lines of tracked capitals and counts: "so
-   messy ... think about how iOS does it, or the mail client on the Mac"). */
+   in capitals: until 2026-12-08 four stacked lines of tracked capitals and counts cluttered the
+   list. The model is the native mail clients on iOS and the Mac. */
 .mail-list-section {
   display: flex;
   flex-wrap: wrap;
@@ -497,8 +497,8 @@
   scrollbar-gutter: stable;
 }
 
-/* One mail, in every list (2026-12-08, the user: "think about how iOS does it, or the mail client on
-   the Mac"): who and when, then the subject, then the first words of the mail, stacked on one text
+/* One mail, in every list, modelled on the native mail clients on iOS and the Mac:
+   who and when, then the subject, then the first words of the mail, stacked on one text
    edge. The unread dot sits in the 16px gutter left of that edge, so a read row and an unread one
    start their words at the same place. The row is an inset rounded line: 8px from the pane on each
    side, 2px from the next row, so the tints of a hovered row and the selected one never touch. */

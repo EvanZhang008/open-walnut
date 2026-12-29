@@ -4,7 +4,7 @@
  * An ask about one object (a mail, a Slack message) is an ordinary Ask Walnut session: a task filed
  * under the agent's `Ask …` project with a real session, rendered by the same `SessionPanel` every other
  * session uses. It used to be a lane conversation drawn by `PluginChatView`, which looked and behaved
- * like nothing else in the console (reported 2026-09-25: "please use the same UI like regular session").
+ * like nothing else in the console (fixed after 2026-09-25: an ask uses the regular session UI).
  *
  * This module owns the part that is not React:
  *   . which session belongs to which object, remembered in localStorage per (agent, object), so
@@ -130,7 +130,7 @@ export function askSessionAsked(record: AskSessionRecord | null, preset: string)
 
 /**
  * What the drawer draws in its first frame, read from the remembered record alone: never a request
- * first (2026-11-04, the user: "the data is cache not sure why there is delay"). A remembered session
+ * first, because the record is already cached and waiting would only add delay. A remembered session
  * opens at once and is checked behind it (gone: the drawer starts over); a task still waiting for its
  * session links; nothing remembered composes. Only a canned question still to send waits a moment.
  */
@@ -158,9 +158,9 @@ export function withAsked(record: AskSessionRecord, preset: string | undefined, 
 
 /**
  * What Walnut knows of the object rides the first message as the `object-context` message hint,
- * beside the person's words, never inside them (2026-11-04, the user: the instruction to Walnut is
- * "some automatic thing"; it was a leading `[Name]` block in his message before, so it read as his
- * words and `sentBy: "person"` carried it). The client stores the text, then names its id here.
+ * beside the person's words, never inside them: Walnut adds this instruction automatically, the
+ * person did not write it. Until 2026-11-04 it was a leading `[Name]` block in the message, so it read
+ * as the person's words and `sentBy: "person"` carried it. The client stores the text, then names its id here.
  */
 export const OBJECT_CONTEXT_HINT = 'object-context';
 

@@ -8,8 +8,8 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 
 /**
- * Experiment task_list_cards_hidden (Evan, 2026-12-17: "shoudl be default hide ok, only if user
- * enable", "I thik it is so messy"): the lists show rows only until "Show thread cards" in the
+ * Experiment task_list_cards_hidden (2026-12-17): cards under every row clutter the lists, so they
+ * are hidden by default: the lists show rows only until "Show thread cards" in the
  * Display menu is on. `available` says whether the menu offers the switch (the experiment is on);
  * with it off every row shows its cards, as before.
  */

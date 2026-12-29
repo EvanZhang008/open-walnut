@@ -1,8 +1,8 @@
 /**
- * A month of days to pick one from: Walnut's own calendar for DatePicker (2026-10-31, the user,
- * on the snooze menu's native date field: use Walnut's own picker). A native <input type="date">
- * draws the browser's own field (a "10/31/2026" box, each engine its own popup), so the picker
- * never uses one. No title tooltips either: each day says its date to a screen reader instead.
+ * A month of days to pick one from: Walnut's own calendar for DatePicker, the snooze menu's date
+ * field included. A native <input type="date"> draws the browser's own field (a "10/31/2026" box,
+ * each engine its own popup), so the picker never uses one.
+ * No title tooltips either: each day says its date to a screen reader instead.
  */
 import { useState } from 'react';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from './Icons';

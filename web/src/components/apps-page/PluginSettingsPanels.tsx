@@ -1,8 +1,8 @@
 /**
  * The settings panels a plugin draws itself (`walnut.ui.settings`), on that plugin's page in
  * Apps. A plugin's settings, its sign-in included, have one home, the same for every plugin:
- * here, never a row or a pane of Settings (2026-11-05, the user: "plugin shodl be all in
- * apps"). A plugin built for the old API keeps working unchanged: the same call, shown here.
+ * here, never a row or a pane of Settings.
+ * A plugin built for the old API keeps working unchanged: the same call, shown here.
  *
  * An old Settings link (`/settings#<plugin>:<panel>`) lands here with `?panel=<panel>`, and
  * that panel is scrolled into view and flashed once it registers.

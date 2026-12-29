@@ -1,6 +1,5 @@
 /**
- * The request in the few parts the person decides on (2026-11-11, the user: "summary, say clearly,
- * one sentence ... then is command to run ... 然后那个是哪一个 task 来的 ... 其他的就没必要吧"):
+ * The request in the few parts the person decides on (2026-11-11):
  * the asker's sentence on top (the dialog's body, ApprovalPrompts), then the command that runs,
  * the task that asked as a link, and the exact detail folded under them. What the session said
  * before it asked, its goal, its last steps and the folder are left out: they read as noise, and
@@ -14,8 +13,8 @@ import { HostWordLine } from './approval-marks';
 
 /**
  * The asking task's name as a task link: a click opens it the way every task link does, on Home
- * with its session column open, from any page or a full-screen sheet (2026-11-06, the user: "It
- * doesn't make me able to click and jump to that task"). An open dialog closes itself when a task
+ * with its session column open, from any page or a full-screen sheet (2026-11-06: the name did
+ * not lead to the task when clicked). An open dialog closes itself when a task
  * opens (ApprovalDialog); the card stays in its corner. A modifier click opens it in a new tab.
  */
 export function AskerLink({ a, label }: { a: Approval; label: string }) {
@@ -102,8 +101,8 @@ function whereLine(a: Approval, git: GitOperation | null, hostName: string): { l
 }
 
 /**
- * The words on top of the dialog: what the step does and why, in full (2026-11-14, the user:
- * "Broi..... I need the summary AI write"). The asker's own line and its own why when it gave one;
+ * The words on top of the dialog: what the step does and why, in full (2026-11-14: the dialog
+ * needs an AI-written summary). The asker's own line and its own why when it gave one;
  * else the summary Walnut wrote from the asking session (summary.ts on the server), with the
  * request's line under the two lines when it says more; until that arrives, the request's line.
  */
@@ -116,8 +115,8 @@ export function summaryOf(a: Approval): { text: string; by: 'walnut' | 'asker'; 
 }
 
 /**
- * What every place with Approve and Deny shows above them, whole (2026-11-14, the user:
- * "summayr一直都显示不需要点detail detail只是xommend detail啥的"): the lead (summaryOf), the asker's
+ * What every place with Approve and Deny shows above them, whole and without opening Details
+ * (2026-11-14): the lead (summaryOf), the asker's
  * own why, and under Walnut's summary the request's own line, the one approved. The request in
  * words (wordsOf) is read whole too, by ApprovalDetail; only a technical detail waits in Details.
  * tests/web/approval-lead-guard.test.ts fails on a place that answers without it.
@@ -151,16 +150,15 @@ export function wordsOf(a: Approval): string | undefined {
 
 /**
  * The detail that waits in Details: only a technical one (a command's context, a diff, a single-use
- * envelope), never the request in words (2026-11-14, the user: "summayr一直都显示不需要点detail
- * detail只是xommend detail啥的").
+ * envelope), never the request in words, which is always shown with the summary (2026-11-14).
  */
 export function technicalDetail(a: Approval): { text?: string; bound: boolean } {
   return wordsOf(a) ? { bound: false } : detailText(a);
 }
 
 /**
- * The dialog's body (2026-11-12, the user on a Git push dialog: "I just need to know which task and
- * which path right.. this si confuing"): the summary on top, then two lines read at a glance, the
+ * The dialog's body (2026-11-12: the Git push dialog was confusing, when the task and the path are
+ * what the decision needs): the summary on top, then two lines read at a glance, the
  * task that asked (a link) and where it acts (the repo and branch, or the folder, and the machine),
  * a warning only when one is due, and everything else (the command, what started it, the exact
  * detail) in one Details fold, closed. One layout for every kind of approval.

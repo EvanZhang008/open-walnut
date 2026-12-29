@@ -5,7 +5,7 @@
  *   All · Tasks · Notes · Slack · Mail · …   (core/mention-sources on the server decides
  *                                             every tab after Tasks, in its order)
  *
- * "All" searches every source (2026-10-31, the user: "All 里面我搜索也没有搜索到 Notes"):
+ * "All" searches every source, Notes included:
  *   Tasks, then the `top` sources (core's own: Notes), then Files: they show at once;
  *   then every `below` source (a plugin: Slack, Mail, ...), a few rows each, filled in
  *   when it answers. A slow or failed source never holds the list: it adds its rows

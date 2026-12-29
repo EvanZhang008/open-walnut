@@ -79,7 +79,7 @@ export function requesterText(a: Approval, hostName: string): string {
 
 /**
  * The time left, said as such; the last minute is marked (a warning colour). An ask that waits until
- * the person answers has no clock to show (2026-11-29, the user: "能不能他不要有 expiration 啊").
+ * the person answers does not expire, so it has no clock to show.
  */
 export function Clock({ a, now }: { a: Approval; now: number }) {
   if (a.untilBack) {
@@ -106,8 +106,8 @@ export function settledWord(a: Approval): string {
 }
 
 /**
- * Deny and Approve, always both and always live (2026-11-15, the user: "你那个到底在哪里"; 2026-11-21:
- * a signed-in device approves): disabled only while this window's own answer is on its way.
+ * Deny and Approve, always both and always live (a signed-in device approves): disabled only while
+ * this window's own answer is on its way.
  */
 export function ApprovalButtons({ a, s }: { a: Approval; s: ApprovalsState }) {
   const working = s.busy[a.id];
@@ -238,8 +238,8 @@ export function ApprovalLeadText({ a, className }: { a: Approval; className: str
 export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0 }: { a: Approval; s: ApprovalsState; now: number; onOpen?: () => void; onMinimize?: () => void; onClose?: () => void; total?: number }) {
   const hostName = useHostDisplayLabel(a.requester.host);
   const asker = a.requester.taskId;
-  // The card leads with what the step does and why, whole, as the dialog does (2026-11-14, the user:
-  // "summayr一直都显示不需要点detail"); under Walnut's summary, the request's own line.
+ // The card leads with what the step does and why, whole and without opening the detail, as the
+ // dialog does; under Walnut's summary, the request's own line.
   const lead = leadLines(a);
   return (
     <>

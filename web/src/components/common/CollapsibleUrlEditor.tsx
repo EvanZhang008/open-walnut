@@ -4,9 +4,8 @@ import { tokenizeUrls } from '@/utils/url-display';
 /**
  * Plain-text editor whose URLs display COLLAPSED (ellipsized pill) until the
  * caret enters them — then they expand to the full text for editing, and
- * re-collapse when the caret leaves. Built for the session-note editor
- * (2026-07-30: "paste 的时候把 link 变小,但所有的 Edit 还在;Cursor 进到里面
- * 它还是会展开").
+ * re-collapse when the caret leaves. Built for the session-note editor, where a
+ * pasted link must take little room and still be fully editable.
  *
  * Why contentEditable and not <textarea>: a textarea cannot style ranges of its
  * value, so a long URL always occupies its full width there. Here the URL's

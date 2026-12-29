@@ -8,8 +8,8 @@
  * confirmation that something happened), and the text stays real selectable
  * text so Cmd+C and drag-select still work for pasting into a terminal.
  *
- * With `onOpen` the id is a link instead (a thread's id: the click jumps to that thread, 2026-11-30,
- * the user: the click should jump, not copy): the same chip, the text still real selectable text so
+ * With `onOpen` the id is a link instead (a thread's id: the click jumps to that thread
+ * and does not copy, since 2026-11-30): the same chip, the text still real selectable text so
  * Cmd+C copies it, and nothing says "Copied". `openOff` is a link with nowhere to go (its title says why).
  *
  * Colors come from theme vars only — no pinned background/foreground pair.

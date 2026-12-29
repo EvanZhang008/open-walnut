@@ -1,8 +1,8 @@
 /**
  * The Talk to CEO box (utils/content-actions.ts `openCeoComposer`): the person writes what they
  * want to tell the CEO, the item rides along as attached context, and Send sends both. Nothing is
- * sent before Send (2026-11-03, the user: "I definitely have something to say ... at least give me
- * an input box"). One box for every surface (the Mail reader, an Inbox letter, a plugin's buttons or
+ * sent before Send, so the person can always add their own words to the item first.
+ * One box for every surface (the Mail reader, an Inbox letter, a plugin's buttons or
  * menu), rendered once by ContentActionsHost. It opens below the point it was asked from, or in the
  * middle of the window when there is none.
  *
@@ -12,8 +12,8 @@
  * its pictures are kept while the page lives. Enter makes a new line, Cmd/Ctrl+Enter or Send sends
  * (as the Org thread's Follow up, the other box with its own Send row).
  *
- * The To row picks who reads it: the CEO, a router, or any VP (2026-11-16, the user: "talk to
- * router, talk to COE ... or talk to any VP by selection"). One press on a name, no menu: the org
+ * The To row picks who reads it: the CEO, a router, or any VP.
+ * One press on a name, no menu: the org
  * has a handful of nodes, and every one is in sight. It opens on the one asked for (the Mail
  * reader's Ask router opens on the router of the mail's area), else on the CEO.
  */

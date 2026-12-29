@@ -1,8 +1,8 @@
 /**
  * What an html-app island can do beyond drawing: keep its state and hand a result back.
  *
- * 2026-10-27, the user, halfway through a 15-question quiz in a reply: "when new thing
- * start, the html just get reset". An island is a sandboxed iframe with an opaque
+ * On 2026-10-27 a 15-question quiz in a reply lost its answers halfway through, because
+ * the island was reset when new activity began. An island is a sandboxed iframe with an opaque
  * origin, so the page inside has no storage of its own (`localStorage` throws), and
  * every time the frame is built again it starts from nothing. This runtime is injected
  * at the top of every island document and gives it what a real page has:

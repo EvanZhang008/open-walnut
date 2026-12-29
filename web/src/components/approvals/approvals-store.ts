@@ -221,7 +221,7 @@ export async function decideApproval(a: Approval, decision: 'approve' | 'deny'):
 
 /**
  * "Approve, and stop asking me": the person turns the Approvals switch off from the card, and this
- * request is approved (2026-11-12, the user: "don't need my approval for anything"). Only for a
+ * request is approved, for a person who wants no approval step at all. Only for a
  * request the switch covers (not a single-use one, not an explicit `walnut approve`).
  */
 export async function approveAndStopAsking(a: Approval): Promise<Approval | null> {

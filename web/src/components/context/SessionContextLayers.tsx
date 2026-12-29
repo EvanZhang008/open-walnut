@@ -1,6 +1,6 @@
 /**
- * "What it reads" for a task session (experiment `session_context_layers`; 2026-12-11, the user, of
- * the context each layer puts into a session: "能不能ui上面也能显示要不我都不知道是啥"): one row per
+ * "What it reads" for a task session (experiment `session_context_layers`): it shows the context
+ * each layer puts into a session, which is otherwise out of the person's sight. One row per
  * part, its name and size; a click shows its words. The parts are the server's
  * (GET /api/context/layers, src/core/sessions/session-context-layers.ts), named in one place
  * (src/core/sessions/prompt-layers.ts), in three groups named by when they reach the session:

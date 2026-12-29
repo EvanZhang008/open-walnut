@@ -11,8 +11,8 @@
  * The draft offers the Home draft's fork: Ask Walnut by default, or Start Task in a folder and host the
  * person picks, with More for the task fields; the task starts in Focus (ask-object-draft.ts).
  *
- * It was a lane conversation drawn by `PluginChatView` until 2026-09-25, when the person asked for "the
- * same UI like regular session". The Slack plugin reaches this through `ui.views.AskObjectView`.
+ * Until 2026-09-25 it was a lane conversation drawn by `PluginChatView`; it now matches every other
+ * session's UI. The Slack plugin reaches this through `ui.views.AskObjectView`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';

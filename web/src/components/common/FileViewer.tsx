@@ -9,8 +9,8 @@
  * opens from the host that has it, and one no host has says so in one line.
  * A path whose writer's machine is unknown (`anywhere`) is looked up on every
  * machine, its task's first, and opens from the one that has it: the viewer never
- * asks the person to pick a machine (2026-11-23, Evan: "Why walnut not auto pic the
- * host it need me to pick"; tests/web/file-viewer-never-asks-machine.test.ts).
+ * asks the person to pick a machine, because the lookup can find it (until
+ * 2026-11-23 it asked; tests/web/file-viewer-never-asks-machine.test.ts).
  */
 import { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';

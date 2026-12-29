@@ -7,8 +7,8 @@ export type BuiltinTier = 'focus' | 'satellite';
 export const BUILTIN_TIERS: readonly BuiltinTier[] = ['focus', 'satellite'];
 
 /**
- * Built-in tier ids the board no longer draws or offers (2026-11-11, the user: "just have 2
- * focus, satellite, remove park"): Parked (`wait`) and Backlog, which the server folds into
+ * Built-in tier ids the board no longer draws or offers (since 2026-11-11 it has two tiers,
+ * Focus and Satellite): Parked (`wait`) and Backlog, which the server folds into
  * `wait`. One definition, the core's DISPLAY_RETIRED_PIN_TIERS. The server still stores and
  * accepts them, so an older client, the phone app, a plugin or an agent may keep writing them;
  * every web surface shows such a task in Satellite (`shownTier`) and offers neither. This is the

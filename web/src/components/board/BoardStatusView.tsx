@@ -118,8 +118,8 @@ function compactDays(at: string | undefined): string {
 function NextCell({ row, onOpenPage }: { row: StatusRow; onOpenPage?: () => void }) {
   const s = row.status;
   const checked = checkedLine(s);
-  // Under Needs you: one line, what to do with it and then what it asks or has to read
-  // (2026-11-03, the user: "thridline cna show what need u", "in one line").
+  // Under Needs you: one line, what to do with it and then what it asks or has to read,
+  // so the row itself says what is needed (2026-11-03).
   const line = needsRowLine(s);
   if (line) {
     return (

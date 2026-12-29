@@ -261,8 +261,8 @@ export function redReasonOf(
     return { text, tone: 'red', kind: 'error', tooltip: live?.errorMessage?.trim() || text };
   }
   // The one user status (src/core/user-status.ts): the session asked the user something, or has
-  // only a result or an answer to look at (To read), which is under Needs you too (shownState,
-  // 2026-11-03, the user: "I dont wnat serpeate to read"). Its line says what to do with it.
+  // only a result or an answer to look at (To read), which is under Needs you too, not in a
+  // separate group (shownState). Its line says what to do with it.
   const us = task.user_status;
   const line = us ? needsLineOf(us) : null;
   if (us && line && (line.text || storedUserState(us) === 'read')) {

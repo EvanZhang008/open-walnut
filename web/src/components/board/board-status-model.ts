@@ -5,8 +5,8 @@
  * in tests/web/board-status-model.test.ts.
  *
  * Order, top down: Needs you (its due date first, then newest first; a task with only a result
- * or an answer to look at is here too, shownState: 2026-11-03, the user: "I dont wnat serpeate
- * to read"), Working (latest activity first), Waiting (stuck first, then by what it waits on,
+ * or an answer to look at is here too, not in a separate To read group, see shownState),
+ * Working (latest activity first), Waiting (stuck first, then by what it waits on,
  * not started last), Done (the recent window, newest first). Each Needs you row has one line
  * saying what to do with it (needsRowLine: Take a look, Decide, Review, Can close).
  * A worker under another worker is listed flat and says whom it is under.
@@ -24,8 +24,8 @@ export type ShownState = Exclude<UserState, 'read'>;
 export const SHOWN_STATES: readonly ShownState[] = USER_STATES.filter((s): s is ShownState => s !== 'read');
 export type ShownCounts = Record<ShownState, number>;
 
-/** Not started: a part of Waiting with a chip and a pill of its own (2026-11-09, the user: not
- *  started is "completeli differnet" from wait and snooze), the same rule as Home's Flat section
+/** Not started: a part of Waiting with a chip and a pill of its own, because a task that has not
+ *  begun is not the same as one that waits or is snoozed. The same rule as Home's Flat section
  *  (status-sections.ts isNotStarted). A snoozed task sleeps under Waiting / snoozed. */
 export const NOT_STARTED_LABEL = 'Not started';
 export function isNotStartedStatus(status: UserStatus): boolean {
@@ -246,8 +246,7 @@ export type KeptStatusFilter = StatusFilter | 'read';
 export const isStatusFilter = (v: unknown): v is KeptStatusFilter => v === 'open' || v === 'read' || (STATUS_CHIPS as readonly unknown[]).includes(v);
 export const statusFilterShown = (v: KeptStatusFilter): StatusFilter => (v === 'read' ? 'needs' : v);
 /** The filter a board opens on when none was picked: Needs you, the one group that asks something
- *  of the user (2026-11-23, the user: the Board's "default ... 只受这个 needs you ... 因为其他是没有
- *  意义"); a board where nothing needs him opens on All open, never on an empty list. */
+ *  of the user; a board where nothing needs the user opens on All open, never on an empty list. */
 export const defaultStatusFilter = (board: StatusBoard): StatusFilter => (board.groups.needs.length > 0 ? 'needs' : 'open');
 
 /** The rows a filter shows, in the table's order: Needs you, Working, Waiting and Not started

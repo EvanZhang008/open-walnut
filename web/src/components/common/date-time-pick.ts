@@ -1,6 +1,6 @@
 /**
- * The time half of a snooze picker (2026-11-11, the user: "可以加一个customized date和hours 啥的吗
- * 就是也可以他们自己选 现在只有date 没有hours", a custom date AND hour, not only a date).
+ * The time half of a snooze picker: a snooze can be set to a custom date and hour, not only a
+ * date.
  * A snooze is the task's start date: "YYYY-MM-DD" (that day's local midnight) or an ISO instant;
  * a time picked here always writes an ISO instant, so older date-only values read as before.
  * Every hour is local wall-clock time, built with the Date constructor, so a DST change between
@@ -75,8 +75,8 @@ export function untilWords(when: string): string {
 
 /**
  * A parked task's clock while its work runs (it reads Working: its workers, its own build): "checks
- * back today 3:08 AM", never "until", which says Waiting (2026-11-23, the user: "Waiting 就是
- * waiting，working 就是 working"). WaitingChip and the task menu say the same.
+ * back today 3:08 AM", never "until", which says Waiting: the Working and Waiting states must
+ * stay distinct. WaitingChip and the task menu say the same.
  */
 export function checksBackWords(when: string): string {
   return `checks back ${midSentence(when)}`;
@@ -122,8 +122,7 @@ export function timeTarget(selectedYmd: string, hhmm: string, minYmd: string | u
   return { iso, past: Date.parse(iso) <= nowMs };
 }
 
-/** Tomorrow's quick times (2026-11-11, the user: "snooze until should have more options, like
- *  tomorrow 8am, 12pm, 6pm"). */
+/** Tomorrow's quick times: morning, noon and evening choices for a snooze. */
 const TOMORROW_HOURS: { label: string; hour: number }[] = [
   { label: '8 AM', hour: 8 },
   { label: '12 PM', hour: 12 },

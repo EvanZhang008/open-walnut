@@ -1,7 +1,7 @@
 /**
  * Pictures a person attaches to words for an AI: one rule set for every box that takes them
- * (the chat composer, ChatInput, and every answer box, AnswerBox; 2026-11-03, the user: "the follow up
- * in org thread or anywhere ... should be able to copy pictures"). Same types, same limit, same read,
+ * (the chat composer, ChatInput, and every answer box, AnswerBox, an Org thread's Follow up
+ * included). Same types, same limit, same read,
  * same paste rule, so a picture that the chat takes is taken everywhere and nowhere else differs.
  */
 import { useLeanCallback } from '@/hooks/useLeanCallback';

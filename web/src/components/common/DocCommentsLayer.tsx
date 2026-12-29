@@ -1,15 +1,15 @@
 /**
- * Comments on a document, Google Docs style (2026-11-01, the user: "I comment in
- * it, the AI replies in it and resolves it ... shown beside it ... resolved shows
- * as resolved"). The comments live in the doc's sidecar file (useDocComments), so
+ * Comments on a document, Google Docs style: each comment shows with the doc, the
+ * AI replies in it and resolves it, and a resolved comment is marked as
+ * resolved. The comments live in the doc's sidecar file (useDocComments), so
  * the AI answers and resolves them with its own edit tools; each new comment or
  * reply of the user's also waits above the composer (SessionCommentsApi with a
  * `doc`) and goes to the AI with the next message.
  *
  * The layer is a box over the file view. It paints the open comments' words
  * (walnut-doc-comment, the current one walnut-doc-comment-current) and opens a
- * comment's card in place, right under its words (2026-11-02, the user: "comment,
- * need in place not in side bar, waste space"; utils/in-place-card.ts): the new
+ * comment's card in place, right under its words, because a side bar would take
+ * width from the doc (utils/in-place-card.ts): the new
  * comment's box under the selection, a saved one's card under its words when they
  * are clicked. Nothing takes room beside the text, so the doc keeps its width. A
  * "N comments" chip lists them all: resolved ones (Reopen) and outdated ones,
@@ -399,8 +399,8 @@ export const DocCommentsLayer = forwardRef<DocCommentsHandle, Props>(function Do
     };
     // The pointer on commented words shows that comment's card there, to read; it
     // goes a beat after the pointer leaves the words and the card, and at once on a press
-    // anywhere else, a scroll or Escape (2026-11-17, the user: "comment somehow stick, and
-    // won't go even if i click somewhere else": the card sits outside the doc's element, so
+    // anywhere else, a scroll or Escape (until 2026-11-17 a card could stay open after a
+    // press elsewhere: the card sits outside the doc's element, so
     // a pointer that went from the words on out of the view was heard nowhere). It is there to
     // read and the pointer goes through it (.is-peek), and it shows once the pointer rests on the
     // words, not as it passes over them on its way to the next passage (2026-11-17).

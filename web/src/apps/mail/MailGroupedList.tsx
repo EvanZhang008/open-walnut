@@ -1,6 +1,6 @@
 /**
- * The grouped inbox: a one-line header, the status strip, then TWO sections (2026-10-20, the user: "too
- * many category, 2 main category"): Not important, whose groups are its subcategories (one line per
+ * The grouped inbox: a one-line header, the status strip, then TWO sections (since 2026-10-20, to keep
+ * the top level short): Not important, whose groups are its subcategories (one line per
  * group that holds UNREAD mail, newest first, each open with all of its mail unless the person closed
  * it), and Important (unbounded, newest first, paged, read mail included: it is the reading list).
  *

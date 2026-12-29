@@ -4,8 +4,8 @@
  * What it holds, and why here rather than in `mail-store.ts`:
  * - the last `/groups` answer of each view, which is also what every inbox badge reads while the
  *   switch is on, so the badge, the header and the IMPORTANT head are ONE value;
- * - which groups the person closed (every group is OPEN by default, its mail listed in full: 2026-10-20,
- *   the user: "default expand", "show all instead of load more"), and the row order held while the
+ * - which groups the person closed (every group is OPEN by default, its mail listed in full with no
+ *   paging button to press, since 2026-10-20), and the row order held while the
  *   pointer is over the list (a group whose mail just arrived must not jump under the pointer; it
  *   moves up once the pointer leaves);
  * - a group the person worked in (read a mail in it, opened it) stays on screen after its last unread

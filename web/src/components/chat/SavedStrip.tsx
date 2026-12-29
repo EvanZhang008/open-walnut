@@ -2,8 +2,8 @@
  * The saved messages (Save for later) above a session's composer. Collapsed it is one line: a count
  * on a little stack (two edges peek behind the line when there are more), "Saved not sent" and the
  * first message; opened it lists every one in full, each sent, edited or deleted on its own, and
- * Send all. Nothing here ever sends by itself. The design the user picked on 2026-12-02 ("叠卡"):
- * one line, "not too much space but intuitive can expand for more, like message 1....".
+ * Send all. Nothing here ever sends by itself. The stacked card design was chosen on 2026-12-02:
+ * it takes little space while collapsed and makes it clear that it expands to show more.
  */
 import { useEffect, useRef, useState } from 'react';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';

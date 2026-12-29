@@ -102,7 +102,7 @@ export class RegionErrorBoundary extends Component<RegionErrorBoundaryProps, Reg
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Decided once per crash and kept while the error shows (a later re-render must not
     // take Reload away from under the pointer). 2026-11-23: a crash that came straight
-    // back after Retry left Retry as the only way out ("then I can never get back").
+    // back after Retry left Retry as the only way out, so the region could not be recovered.
     const again = this.state.retriedAt > 0 && Date.now() - this.state.retriedAt < AGAIN_WINDOW_MS;
     if (again !== this.state.again) this.setState({ again });
     log.error('react', `${this.props.region} crashed; the rest of the page keeps working`, {

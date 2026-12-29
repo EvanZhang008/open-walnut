@@ -1,13 +1,13 @@
 /**
  * The box a person answers in, in their own words: an ask's "Other…", a letter's reply or note, a
- * correction's why (2026-10-31, the user, on the Org rail's answer box, translated: "add the voice box ...
- * don't use the native one ... use our Walnut input bar"). One look everywhere, the composer's: a rounded bar that grows
+ * correction's why. It is Walnut's own input bar with voice input, not the browser's native text
+ * box. One look everywhere, the composer's: a rounded bar that grows
  * with the text up to its cap and then scrolls, no native resize grip, and the composer's mic inside
  * (BoxMic, the same dictation). Enter sends when the box has a send; Shift+Enter breaks the line.
  * tests/web/answer-box-guard.test.ts fails on a free-text answer box that is not this one.
  *
- * Words for an AI take pictures too, as the chat does (2026-11-03, the user: "the follow up in org
- * thread or anywhere ... should be able to copy pictures"): pass `pictures` (useImageAttachments) and
+ * Words for an AI take pictures too, as the chat does, in every such box (an org thread's
+ * follow-up included): pass `pictures` (useImageAttachments) and
  * the box takes a pasted or dropped picture and has an attach button; the owner sends
  * `pictures.images` with the words. tests/web/answer-box-pictures-guard.test.ts fails on a box that
  * reaches an AI without it.

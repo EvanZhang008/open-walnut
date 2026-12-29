@@ -7,14 +7,14 @@
  *   - a screen reader line for what the toast does not say: a host that healed,
  *     the 'same result' receipts, and a new problem while quiet mode holds toasts.
  * It reads the model's inputs and the host action store directly, so no page
- * layout changes what it says (2026-11-16, the user: "please unified, shodl as
- * notificaiton in the notificaiton bar").
+ * layout changes what it says: every host problem is reported one way, as a
+ * notification listed in the notification panel (decided 2026-11-16).
  *
  * Only a problem the person must clear (a login, a changed host key) or one that answers their
  * own Retry or Connect toasts (audience.ts hostProblemNeedsYou). Walnut reconnects every other
  * host by itself and lists it in Walnut Health; it never asks the person to run a command
- * (2026-11-17, the user: "it ask me to run, seems not connect ... I don't want to get
- * disturbed"). Nothing toasts before the quiet state is known, so a page that reloads in a
+ * or interrupts them for a host it can reconnect without them (decided 2026-11-17).
+ * Nothing toasts before the quiet state is known, so a page that reloads in a
  * focus block stays quiet.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';

@@ -68,8 +68,8 @@ function mayMarkReadNow(accountId: string): boolean | null {
 /**
  * Mark the opened message read, unless the provider is known not to be able to (`mayMarkRead`).
  *
- * The row turns read at the CLICK, before the body or the server answers (2026-10-20, the user: "UI
- * should work first, the backend can be async"), and the request behind it keeps trying: a network
+ * The row turns read at the CLICK, before the body or the server answers: the UI updates first and
+ * the backend call runs asynchronously. The request behind it keeps trying: a network
  * failure, a timeout or a 5xx is the server not reachable yet, not a refusal, so the row stays read
  * and the call goes out again (2 s, 5 s, 15 s, 30 s, then every minute) for as long as the console
  * still shows it read. Only a real refusal (409 the provider cannot, 503 primary_only, any other 4xx)

@@ -176,8 +176,8 @@ export function MailReaderHead({ open, message, accounts, providers }: Props) {
  * an id is a control: a PDF or an image opens in Walnut's viewer, anything else is a plain download
  * link (in the Mac app, a button that has the server save it into Downloads, with a line saying
  * where). NOTHING is requested before the click: no prefetch, no thumbnail, no hover fetch, because
- * the person asked for exactly that ("please don't auto download, I will download attachment if
- * needed"). With any other provider a chip only names the file, as it always did.
+ * an attachment is downloaded only when the person reading chooses to open or save it. With any
+ * other provider a chip only names the file, as it always did.
  */
 function AttachmentList({ accountId, messageId, attachments, canOpen }: {
   accountId: string;
@@ -416,8 +416,8 @@ function ReaderActions({ open, message, accounts, providers }: Props) {
  * where it stands.
  *
  * Its own row rather than an icon in the toolbar above or a chip in the sender row: the icon was never
- * found (2026-09-25, "show it, not under AI, somewhere I can click, and tell me what happened"), and the
- * sender row is a flex line whose items already compete for width. The row menu and this row read the
+ * found (2026-09-25), so the control must be visible, outside the AI controls, and report its result;
+ * and the sender row is a flex line whose items already compete for width. The row menu and this row read the
  * SAME pure answers (`unsubscribeRowState`, `unsubscribeStatusLine`), so the two surfaces can never
  * disagree about one message. The reader has no context menu (its body is a sandboxed iframe), so this
  * is the only way to reach the ladder from here.

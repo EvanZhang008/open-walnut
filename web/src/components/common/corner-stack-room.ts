@@ -64,8 +64,8 @@ export const SPACER_BOXES = [
  * either scrolls in its box, and takes the spacer like any page, or fills the box and scrolls
  * inside itself. After an App that fills its box a spacer has nothing to clear: it only adds its
  * own height of scroll to a box that had none, so a wheel push moves the whole App up and the
- * page's ground shows under it (2026-12-01, the user, a notice up over a chat App: "the bottom has
- * some big white"). Such a box is left without one (appFillsBox), read again at every look, so an
+ * page's ground shows under it (seen 2026-12-01 as a blank band at the bottom, with a notice up
+ * over a chat App). Such a box is left without one (appFillsBox), read again at every look, so an
  * App declares nothing and one that changes shape is followed. tests/web/corner-stack-app-box.test.ts
  * holds every box that draws a plugin (PluginBounds) to this list.
  */

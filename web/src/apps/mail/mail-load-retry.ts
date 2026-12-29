@@ -1,10 +1,10 @@
 /**
  * A grouped mail read that failed because the link dropped is read again by itself.
  *
- * 2026-11-09, the person: "why this is not reload correctly? automatically". A deploy restarted the
- * server under an open Mail window; every group page in flight failed with WebKit's bare "Load
- * failed" (a network error, no status), and nothing read them again, so five groups sat on
- * "Load failed Retry" until he pressed each button.
+ * Until 2026-11-09 such a read stayed failed. A deploy restarted the server under an open Mail
+ * window; every group page in flight failed with WebKit's bare "Load failed" (a network error, no
+ * status), and nothing read them again, so five groups sat on "Load failed Retry" until each
+ * button was pressed.
  *
  * A transient failure (no answer, 408, 429, a 5xx) schedules the same read again with backoff, and
  * every waiting read runs at once when the socket reconnects, the page becomes visible or the

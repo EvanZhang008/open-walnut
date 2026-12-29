@@ -4,8 +4,8 @@
  * A CLOSED group's line: chevron, name, unread pill, who sent it, the newest mail's time, and under
  * them one line saying what the mail is ABOUT (the server's `summary`: the model's words, or the
  * newest subject), so a group can be judged without opening it. An OPEN group's line is its name and
- * its count alone: the rows right under it already say the senders, the subjects and the newest time
- * (2026-12-08, the user, of an open group whose line repeated all three: "so messy"). On hover or
+ * its count alone: the rows right under it already say the senders, the subjects and the newest time,
+ * and repeating all three on the line made an open group cluttered (seen 2026-12-08). On hover or
  * keyboard focus two icon buttons sit at the line's end, ✓ (`Mark N read`) and ⋯ (the group's
  * menu), in the time's place; at zero unread there is nothing to mark, so neither ✓ nor the
  * footer's `Mark … read` is drawn. While a bulk read runs, its progress sits in that same place; its
@@ -13,8 +13,8 @@
  * and would take a result drawn in it (and its Undo) along.
  *
  * Open (the default): every mail in the group as the list's own row (`MailRowView`, one preview
- * line), the older pages read on their own rather than behind a `N more` (2026-10-20, the user:
- * "show all instead of load more"), then a footer with the same two actions as words. A mail opened
+ * line), the older pages read on their own rather than behind a `N more` (since 2026-10-20), so the
+ * whole group is there without a press, then a footer with the same two actions as words. A mail opened
  * from here is marked read and its row stays put until the group is closed, so nothing jumps out
  * from under the pointer.
  *

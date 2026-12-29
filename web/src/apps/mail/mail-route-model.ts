@@ -12,8 +12,8 @@ import { fullTime, pointInTime } from '@/utils/time';
 export interface MailRouteLink { kind: 'task' | 'vp' | 'letter'; id: string }
 
 /**
- * The first of the reader's two layers (2026-11-16, the user: "first does it go to processed by router
- * abc, and then the decision"): which router decided this message, and when. Only a message with a
+ * The first of the reader's two layers (the router that processed the message comes first, then its
+ * decision): which router decided this message, and when. Only a message with a
  * decision has one; a line with none says on its own that no router has processed it yet.
  */
 export interface MailRouteBy {
@@ -195,9 +195,9 @@ export function showsRouteLine(
  * Whether a ROW draws the line: only when the mail went somewhere (a task, a VP, a letter to the
  * person) or something is wrong (failed, delivery not confirmed, state unknown, queued for a router
  * that is paused: the states `mailRouteAction` offers a next step for). A mail no router took, one
- * it decided to leave, and one waiting its turn carry no line on the row (2026-12-08, the user, of
- * an inbox whose every row ended in a grey "Not processed": "so messy"); the reader keeps the whole
- * line with its reason for every state.
+ * it decided to leave, and one waiting its turn carry no line on the row (until 2026-12-08 every
+ * row of an inbox could end in a grey "Not processed", which cluttered the list); the reader keeps
+ * the whole line with its reason for every state.
  */
 export function rowShowsRoute(view: Pick<MailRouteView, 'status' | 'link'>, area?: { paused?: boolean } | null): boolean {
   if (view.link?.kind === 'letter') return true;

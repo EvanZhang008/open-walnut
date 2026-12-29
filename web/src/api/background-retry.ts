@@ -1,9 +1,9 @@
 /**
  * A request nobody clicked is tried again, quietly, before anyone hears of it.
  *
- * 2026-11-16, the user, on a red `PUT /api/drafts → 500` card for a draft save that
- * waited on a busy file: "is there retry etc, can we avoid error unless we really try",
- * "only error useful to customer". The rule, one place for every call through
+ * On 2026-11-16 a draft save that waited on a busy file showed a red
+ * `PUT /api/drafts → 500` card. An error is shown only after retries have failed, and
+ * only when it is useful to the person. The rule, one place for every call through
  * api/client.ts:
  *
  * - A read (every GET) and a write that asks for it with `quietRetry: true` (a draft save,

@@ -4,10 +4,10 @@
  * Split out of `MailMessageList` when the right-click menu landed: the row is the surface that
  * carries the gesture, and the list that draws it is a different job (paging, filtering, headers).
  *
- * ONE row for every mail list (2026-12-08, the user, of the grouped inbox: "so messy ... think
- * about how iOS does it, or the mail client on the Mac"): who and when, then the subject, then the
- * first words of the mail, stacked on one left edge, the unread dot in the gutter beside them. A
- * mail under an open group is the same row with one preview line instead of two.
+ * ONE row for every mail list, laid out like the iOS and macOS mail clients because the grouped
+ * inbox was cluttered (2026-12-08): who and when, then the subject, then the first words of the
+ * mail, stacked on one left edge, the unread dot in the gutter beside them. A mail under an open
+ * group is the same row with one preview line instead of two.
  */
 import { memo, type ReactNode } from 'react';
 import type { MailAccountDto, MailMessageDto } from '@/api/mail';

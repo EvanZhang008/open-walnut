@@ -25,7 +25,7 @@ export interface HomeEntry {
 const SELF = 'apps'
 
 /**
- * Built-in features, not apps (Evan, 2026-12-18: "they are just like build in, not even app"):
+ * Built-in features, which do not count as apps (decided 2026-12-18):
  * Home, Org and Settings live on the rail. Each is an item here only while a part of it is off the
  * sidebar (Org's row, a Home panel), so this page stays the way to put that part back.
  */

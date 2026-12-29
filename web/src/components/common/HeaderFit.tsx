@@ -1,7 +1,7 @@
 /**
  * The header rule: a header row that holds a title and buttons never lets the buttons press on
- * the title (2026-11-21, the user on the Org list, its title squeezed to one clipped letter by
- * "New router", "Org chart" and the gear: "ui is shit now what the fuck?").
+ * the title. Until 2026-11-21 "New router", "Org chart" and the gear squeezed the Org list's
+ * title to one clipped letter.
  *
  * As the header narrows, in this order:
  *   1. its buttons fold to their icons (each `[data-fit-button]`, its words in `[data-fit-label]`);

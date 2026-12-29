@@ -1,7 +1,7 @@
 /**
- * The Mail plugin's routers, on its page in Apps (2026-11-14, the user: this can be set in the
- * plugin's settings too, the router is something the plugin provides): every mailbox comes with a
- * router, and the folders that router watches are set here, the Inbox by default.
+ * The Mail plugin's routers, on its page in Apps. The plugin provides the router, so the router can
+ * be set in the plugin's settings too (2026-11-14): every mailbox comes with a router, and the
+ * folders that router watches are set here, the Inbox by default.
  *
  * One router can read several mailboxes, so each router is one block: its name and state, the
  * mailboxes it reads, and the folders it watches. Settings opens the router's one settings dialog

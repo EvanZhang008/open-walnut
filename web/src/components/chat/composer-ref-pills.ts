@@ -1,6 +1,6 @@
 /**
- * How the composer DRAWS its references (2026-11-01, the user: a picked task "should
- * render in the input bar, not just be text ... notes and everything else the same").
+ * How the composer DRAWS its references: a picked task, a note and every other kind
+ * shows as a pill in the input bar, not as plain text (since 2026-11-01).
  *
  * The text stays exactly what composer-refs.ts keeps (`@[label]` tokens, `@/path` file
  * references), so typing, the caret, IME, undo and what is sent are the textarea's own.

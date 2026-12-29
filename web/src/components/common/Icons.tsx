@@ -163,8 +163,8 @@ export const ICON_SNOOZE = <svg width="14" height="14" viewBox="0 0 16 16" fill=
 export const ICON_TO_READ = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3.25" y="1.75" width="9.5" height="12.5" rx="1.5"/><path d="M5.75 5.25h4.5M5.75 8h4.5M5.75 10.75h2.5"/></svg>;
 
 /**
- * The mark a status section's row wears (2026-11-02, the user: under Waiting / snoozed the rows wore
- * the needs ring and "looks kike they are waiting for my input"): its section's, never its phase's.
+ * The mark a status section's row wears: its section's, never its phase's. Until 2026-11-02 the rows
+ * under Waiting / snoozed wore the needs ring, so they read as rows that need the user's reply.
  * Waiting: the snooze mark when snoozed, else the hourglass; To read: the page; elsewhere the phase's.
  */
 export function sectionRowIcon(section: string, isDone: boolean, phase: string | undefined, snoozed: boolean, state: string | undefined): ReactNode {
@@ -183,8 +183,8 @@ export function sectionRowIcon(section: string, isDone: boolean, phase: string |
  * aside, and the toggle still completes it. `state` is the task's one user status
  * (taskUserState): a parked task whose own work runs (a build, a test run of its change) reads
  * Working, and one with only a result to read reads To read, so neither wears the hourglass
- * (2026-11-02, the user, on a task parked on its own build: "if it is runnig it shoud be i
- * progress right?"). Required, so a new caller cannot draw a wait from the phase alone.
+ * (until 2026-11-02 a task parked on its own running build wore it). Required, so a new caller
+ * cannot draw a wait from the phase alone.
  */
 export function binaryPhaseIcon(isDone: boolean, phase: string | undefined, state: string | undefined): ReactNode {
   if (isDone) return ICON_PHASE_NEED_ACTION;
@@ -266,9 +266,9 @@ export const ICON_READ_SIDE = (
 );
 
 // ── Menu row icons ─────────────────────────────────────────────────────────
-// Every menu row is one drawn icon and one line of words (2026-11-23, the user on the composer
-// + menu, in his words: one icon, one text; why do some rows have a box around them?): never a
-// typed character (@, /, arrows, quote marks, #, a pencil glyph) in the icon slot.
+// Every menu row is one drawn icon and one line of words, and no row has a box around it
+// (on 2026-11-23 some rows of the composer + menu had one): never a typed character
+// (@, /, arrows, quote marks, #, a pencil glyph) in the icon slot.
 // tests/web/menu-row-icons.test.ts guards it.
 const rowIcon = (children: ReactNode) => (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>

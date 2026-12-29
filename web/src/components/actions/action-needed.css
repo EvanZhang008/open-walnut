@@ -5,7 +5,7 @@
   color: var(--fg); font-size: var(--font-size-sm); cursor: default; flex-basis: 100%; min-width: 0;
 }
 /* The block's heading and the page it is on are for a screen reader only: its card says what it
-   is (2026-11-20, the user: "why so much garbage Action needed, Ask just now"). */
+   is, so a visible heading and time would only add clutter. */
 .action-needed-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ask-pages { min-width: 0; }
 /* Sideways strokes page (AskPager.tsx usePageGestures); the list still scrolls up and down. */

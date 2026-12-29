@@ -1,8 +1,6 @@
 /**
  * Which drawing opens when a place names none (a session's Drawing tab without one of its own, the
- * composer's Draw with an empty draft), 2026-11-29, the user: "I want it just default go to last
- * used page for this proejct, if not found, go to last created one for this page, if no, open new",
- * and "the same location of the drawing":
+ * composer's Draw with an empty draft). It opens at the place it was left:
  *  1. the drawing last used in this project, while it still exists;
  *  2. else the project's newest drawing by when it was made;
  *  3. else none: a new drawing.

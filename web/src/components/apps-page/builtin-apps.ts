@@ -1,9 +1,9 @@
 /**
  * The Apps page's "Built in" section: one card per built-in APP, each with its PARTS.
  *
- * An app can have several parts, and each part answers "is it on my sidebar?" on its own
- * (Evan, 2026-11-21: "one app can have multiple part each part can add to the side bar or
- * not"). Calendar is its page plus the Agenda side bar; Notes is its page plus the
+ * An app can have several parts, and each part answers "is it on my sidebar?" on its own,
+ * so one part can be on the sidebar while another part of the same app is off it.
+ * Calendar is its page plus the Agenda side bar; Notes is its page plus the
  * Scratchpad side bar (the scratchpad is a note of the vault); Home is its page plus its
  * two panels. A part is either a registry app (Notes, Calendar, ...) or a fixed rail item
  * (the Home panels, the side bars, Org), and both read the same app preferences: off means

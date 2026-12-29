@@ -1,6 +1,6 @@
 /**
- * Every dialog can be made bigger or smaller (the user, 2026-11-25, by voice: "this default
- * should be bigger, and I think every pop-up window can be resized"). One layer, mounted once in
+ * Every dialog can be made bigger or smaller, so its default size is not a limit. One layer,
+ * mounted once in
  * App, puts eight thin strips on the edges and corners of the topmost `wn-dialog` that is open:
  * drag one to resize it. A dialog the family centres grows on both sides, so the edge stays under
  * the pointer and the dialog stays centred. The size is kept per kind of dialog

@@ -1,7 +1,6 @@
 /**
- * Action needed on a task's row (2026-11-19, the user: "会在这个 task 的 panel 上面……显示一个
- * approval, action needed……我就可以直接在那里面 approve, make decision", and "这个东西本身
- * snooze……check again later……snooze until"). One block under the row, one line per thing the task
+ * Action needed on a task's row: the user answers, decides or snoozes right there, without opening
+ * the task. One block under the row, one line per thing the task
  * asks of the user (user_status.actions, core/action-needed.ts): what it asks, a line of why, a box
  * to type the answer in (always shown), its buttons and its own Snooze.
  *
@@ -11,17 +10,16 @@
  * (OrgInlineAnswer, the Org page's). ANSWERS below names the surface of each kind;
  * tests/core/action-needed-ratchet.test.ts fails on a kind with none.
  *
- * One ask at a time (ask-pages.ts; 2026-11-20, the user: "max shoudl 1 decision, and can left and
- * right"): each ask is its own page, with its own words, options and box, and "‹ 1/3 ›" pages
+ * One ask at a time (ask-pages.ts): each ask is its own page, with its own words, options and box, and "‹ 1/3 ›" pages
  * through them. An answered page stays, marked with what was said, and opens again with the reason
  * when the server says no; a snoozed page greys out with its time and an Unsnooze, and comes back
  * by itself then. Its × never answers: on a row it folds the ask on show to one line that says it
  * waits, with Show, kept per item (AskFold.tsx); in the strip it folds the strip (onHide).
  *
  * The same block is drawn in two places, from the one list, so an item answered or snoozed in one
- * goes from both (2026-11-19, the user: "我点进去之后，如果它有 needs you，它直接就能显示在……
- * title bar，或者在下面"): a task's row, the strip under a session's
- * title bar (`variant="strip"`, experiment action_needed_everywhere).
+ * goes from both: a task's row, and the strip under a session's
+ * title bar (`variant="strip"`, experiment action_needed_everywhere), so an opened session still
+ * shows what it needs.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
@@ -192,8 +190,8 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const own = snoozing && snoozing.from === server ? snoozing.until : server;
   // On the minute clock: a snooze ends by itself, with no new read of the item.
   const until = useMinuteValue((now) => (own && Date.parse(own) > now ? own : null), on);
-  // An approval says what its dialog leads with, whole, beside its Approve (2026-11-14, the user:
-  // "summayr一直都显示不需要点detail"): Walnut's summary, from the store's live copy, the moment it is written.
+  // An approval says what its dialog leads with, whole, beside its Approve, with no need to open
+  // its details: Walnut's summary, from the store's live copy, the moment it is written.
   // Read, and subscribed to, only while it asks an approval: an ask of another kind, or no ask (a
   // thread card's boxes alone), is never redrawn by the approvals store.
   const live = useApproval(props?.item.kind === 'approval' ? props.item.id : null);

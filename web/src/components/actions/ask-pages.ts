@@ -1,8 +1,7 @@
 /**
- * A task's asks, one page each (2026-11-20, the user: "also should max shoudl 1 decision, and can
- * left and right", then "each quesiton is jsut left and right, and each quesiton it selse have
- * options, and titme and descirption, don't mix them"). The block under a task's row shows ONE ask
- * at a time, with its own words, options and box; left and right page through the others.
+ * A task's asks, one page each. The block under a task's row shows ONE ask at a time, with its own
+ * title, description, options and box, never mixed with another ask's; left and right page through
+ * the others.
  *
  * Each page is answered on its own. One answered here stays where it was, marked answered with what
  * was said, until no open ask is left; a failed send makes it open again. Where the block stands (the

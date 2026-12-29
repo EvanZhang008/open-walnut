@@ -329,7 +329,7 @@ export function describeTask(
   // The one user state decides "needs you", never the phase alone: a snoozed NEED_ACTION task
   // reads Waiting (src/core/user-status.ts). The phase is the fallback for a task not derived yet.
   // A task with only a result or an answer to look at (To read) is under Needs you too
-  // (shownState, 2026-11-03, the user: "I dont wnat serpeate to read").
+  // (shownState): To read is not a separate group.
   const userState = taskUserState(task);
   const needsYou = taskNeedsAction(task) || userState === 'read';
   // A live prompt for the user (a permission, a question) is Needs you, whatever the phase.

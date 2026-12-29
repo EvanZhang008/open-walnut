@@ -1,8 +1,8 @@
 /**
  * The routers Mail lists in its sidebar: the central task each area's mail goes to first, with its
- * live state, so the person sees from Mail where routing happens and opens it in one click
- * (2026-11-08, the user: "the mail router should be also visible, the central task visible in the
- * mail plugin, as well as a router in the Org level").
+ * live state, so the person sees from Mail where routing happens and opens it in one click.
+ * The mail router and its central task must be visible in the mail plugin, and a router must
+ * be visible at the Org level too (decided 2026-11-08).
  */
 import type { Task } from '@open-walnut/core';
 import { USER_STATE_LABELS } from '@open-walnut/user-status';

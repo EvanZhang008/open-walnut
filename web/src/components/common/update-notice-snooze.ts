@@ -1,7 +1,7 @@
 /**
- * The update notice's ×: it stays away for SNOOZE_MS whatever lands meanwhile (2026-10-27,
- * the user: "if user press x it need to snooze for at least 30 min"; every deploy used to
- * bring it straight back). After that it comes back only for an update newer than the one
+ * The update notice's ×: it stays away for SNOOZE_MS whatever lands meanwhile (until
+ * 2026-10-27 every deploy brought it straight back).
+ * After that it comes back only for an update newer than the one
  * dismissed. Kept in localStorage, so a reload, another tab and a new window all honour it;
  * the `storage` event tells the windows already open.
  */
