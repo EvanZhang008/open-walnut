@@ -187,10 +187,12 @@ for (const [label, set] of SWITCHES) {
         api.list = (api.list as Array<Record<string, unknown>>).map(({ cards_read: _was, ...t }) => (n === undefined ? t : { ...t, cards_read }))
       }
       const read = async (change: () => void): Promise<string[]> => {
-        const calls = api.calls
+        const calls = api.calls, answers = api.sent.length
         change()
         cardsDrawn()
         await emit('org-threads:changed', { taskId: NODE, kind: 'cards-read' })
+        // The answer first, then what it draws: on a busy host it came after the wait, and the one before it was read as this one.
+        await vi.waitFor(() => expect(api.sent.length).toBeGreaterThan(answers), { timeout: 15_000 })
         await atRest(40, 4)
         expect(api.calls - calls, 'the node was read').toBe(1)
         return cardsDrawn()
