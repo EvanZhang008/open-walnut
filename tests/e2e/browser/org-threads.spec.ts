@@ -536,7 +536,7 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   expect(await page.getByTestId('org-threads').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
 })
 
-test('his view shows only threads with something for him; his reply sends one out at once; one reply to two threads stays off both cards', async ({ page, request }) => {
+test('his view shows only threads with something for him; his reply sends one out at once; one reply to two threads is his to read on each', async ({ page, request }) => {
   // A thread that is only assigned or in progress has no news for him, so it stays hidden by default,
   // as closed ones do, until it has an update. Once he replies, the thread leaves the view at once;
   // it must not stay there marked as working.
@@ -628,16 +628,16 @@ test('his view shows only threads with something for him; his reply sends one ou
   await expect(named.getByTestId('org-thread-task')).toHaveCount(1)
   await expect(named.locator(`[data-testid="org-thread-task"][data-task-id="${review}"]`)).toHaveCount(1)
 
-  // One reply covered both of his messages in two threads: on neither card.
-  for (const id of ['th-0000000000a3', 'th-0000000000a4']) {
-    await expect(card(page, id)).not.toContainText('Found who pushed it')
-    await expect(card(page, id).getByTestId('org-thread-reply')).toBeVisible()
+  // One reply covered both of his messages in two threads: his to read on each, over the summary, until he acts on that card.
+  for (const [id, summary] of [['th-0000000000a3', 'The tracker sync pushed it'], ['th-0000000000a4', 'The button is in']] as const) {
+    const own = entriesOf(card(page, id))
+    await expect(own.getByTestId('org-thread-reply')).toHaveText([/^Found who pushed it: the tracker sync\./, summary])
+    await expect(own.first().getByTestId('org-thread-entry-ack')).toBeVisible()
   }
-  // The whole conversation still has it, saying what it is.
+  // The whole conversation has it too.
   const both = card(page, 'th-0000000000a4')
   await both.getByTestId('org-thread-history').click()
   await expect(both.getByTestId('org-thread-answer')).toContainText('Found who pushed it')
-  await expect(both.getByTestId('org-thread-answer')).toContainText('one reply to this and another thread')
   await both.getByTestId('org-thread-history').click()
   await shot(page, 'quiet')
 
