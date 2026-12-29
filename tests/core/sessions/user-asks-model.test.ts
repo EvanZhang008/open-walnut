@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  addAsk, applyOwed, asksToJudge, CLOSED_KEEP_MS, emptyUserAsks, JUDGE_MAX, OPEN_MAX, openAsks, OWED_STALE_MS, owedQuestionBlock,
+  addAsk, applyOwed, asksToJudge, CLOSED_KEEP_MS, CLOSED_MAX, RECENT_KEEP_MS, emptyUserAsks, JUDGE_MAX, OPEN_MAX, openAsks, OWED_STALE_MS, owedQuestionBlock,
   owedReadback, personWordsText, PERSON_WORDS_SEARCH_MAX, prune, readOwedLine, staleOwed, NO_THREAD_WORDS, type UserAsksFile,
   dueToWake, OPEN_TTL_MS, OWED_WAKE_MS, owedAsks, owedWaker, THREAD_WORD_STATES, type ThreadWord,
 } from '../../../src/core/sessions/user-asks-model.js'
@@ -120,6 +120,16 @@ describe('the user asks a task owes', () => {
     expect(text.length).toBeLessThanOrEqual(PERSON_WORDS_SEARCH_MAX)
     expect(text.endsWith('x'.repeat(1_000) + long.asks[OPEN_MAX - 1].id)).toBe(true)
     expect(text).not.toContain(long.asks[0].id)
+  })
+
+  it('a day of many messages is kept whole for a week, then only the newest closed ones', () => {
+    // 2026-12-28: 82 messages to one task in two hours pushed the hours before them out of the day his lead read.
+    const n = CLOSED_MAX * 3
+    const asks = Array.from({ length: n }, (_, i) => ({ id: `ua-${i}`, at: iso(T0 + i * 60_000), text: `m${i}`, via: 'chat' as const, state: 'closed' as const, closedAt: iso(T0 + i * 60_000) }))
+    const f = { version: 1 as const, taskId: 't1', asks }
+    expect(prune(f, T0 + n * 60_000).asks).toHaveLength(n)
+    const later = prune(f, T0 + n * 60_000 + RECENT_KEEP_MS).asks
+    expect(later.map((a) => a.text)).toEqual(asks.slice(-CLOSED_MAX).map((a) => a.text))
   })
 
   it('his answer in a prompt is kept, closed at once: it is never owed, nor counted as a request', () => {

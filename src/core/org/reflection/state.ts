@@ -16,6 +16,8 @@ export interface ReflectionState {
   /** The messages a note listed, by id, and when: kept past the days a note reads back. By id, never by a time: one
    *  sent while the server was away is filed later with the time it was sent. */
   listed?: Record<string, string>;
+  /** The questions of the team a note named, by a hash of their key, and when they were last seen open: each is named once. */
+  askedTold?: Record<string, string>;
   /** The guidance lines as of the last nightly note: what is gone since is kept in guidance-left-out.md. */
   guidanceCopy?: string[];
   /** How many lines left the guidance since the node was last told. */

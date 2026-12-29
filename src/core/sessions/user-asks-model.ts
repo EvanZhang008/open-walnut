@@ -91,6 +91,15 @@ export const OPEN_TTL_MS = 7 * 24 * 3600_000;
 export const CLOSED_KEEP_MS = 30 * 24 * 3600_000;
 /** Enough for a night's conversation (2026-11-03: 48 messages in 12 hours) to be read back after a compaction. */
 export const CLOSED_MAX = 80;
+/**
+ * What he wrote this recently is kept past CLOSED_MAX: the lead reads his day from here in the evening
+ * (org/reflection/day-words.ts). 2026-12-28, by voice: 82 messages to one task in two hours, and the hours
+ * before them were gone from the day the lead was given.
+ */
+export const RECENT_KEEP_MS = 7 * 24 * 3600_000;
+/** Bounds against a runaway sender, past any week he has written: the whole file is written on each message. */
+export const RECENT_MAX = 1_000;
+export const RECENT_CHARS_MAX = 1_000_000;
 /** The same words again this soon is one message (a retry). */
 const SAME_WORDS_MS = 2 * 60_000;
 /** Asks the status question lists. */
@@ -173,8 +182,13 @@ export function prune(file: UserAsksFile, nowMs: number): UserAsksFile {
   const open = asks.filter((a) => a.state === 'open').sort((a, b) => a.at.localeCompare(b.at));
   const over = new Set(open.slice(0, Math.max(0, open.length - OPEN_MAX)).map((a) => a.id));
   asks = asks.map((a) => (over.has(a.id) ? close(a, 'expired', at) : a));
+  let chars = 0;
   const closed = asks.filter((a) => a.state === 'closed' && nowMs - Date.parse(a.closedAt ?? a.at) < CLOSED_KEEP_MS)
-    .sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? '')).slice(0, CLOSED_MAX);
+    .sort((a, b) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''))
+    .filter((a, i) => {
+      chars += a.text.length;
+      return i < CLOSED_MAX || (i < RECENT_MAX && chars < RECENT_CHARS_MAX && nowMs - Date.parse(a.at) < RECENT_KEEP_MS);
+    });
   return { ...file, asks: [...asks.filter((a) => a.state === 'open'), ...closed].sort((a, b) => a.at.localeCompare(b.at)) };
 }
 

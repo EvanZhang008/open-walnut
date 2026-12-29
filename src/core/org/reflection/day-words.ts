@@ -65,10 +65,10 @@ export function reflectedTeam(node: Task, all: readonly Task[], nowMs: number): 
   return managed.filter((t) => !covered.has(t.id) && t.id !== node.id);
 }
 
-/** What the team asks him now, as his Needs you shows it: a record, not judged. Pure. */
-export const askingNow = (team: readonly Task[]): Array<{ id: string; title: string; ask: string }> => team.flatMap((t) => {
+/** What the team asks him now, as his Needs you shows it: a record, not judged. `key`: the decision's own, so other words are no new question. Pure. */
+export const askingNow = (team: readonly Task[]): Array<{ id: string; title: string; ask: string; key: string }> => team.flatMap((t) => {
   const us = t.user_status;
-  return t.phase !== 'COMPLETE' && us?.state === 'needs' && us.ask && !us.sameAsk ? [{ id: t.id, title: t.title, ask: maskSecrets(us.ask).replace(/\s+/g, ' ').trim() }] : [];
+  return t.phase !== 'COMPLETE' && us?.state === 'needs' && us.ask && !us.sameAsk ? [{ id: t.id, title: t.title, key: us.decision?.key ?? `${t.id} ${us.ask}`, ask: maskSecrets(us.ask).replace(/\s+/g, ' ').trim() }] : [];
 });
 
 /**

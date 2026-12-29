@@ -128,6 +128,18 @@ describe('the nightly note', () => {
     await nightlyNote(vp, 'Marina VP', at(19, 20), deps({ [worker.id]: [said(at(19, 9), 'look at the pier')] }, { tasks }))
     expect(sent[0]).toContain('  - The buoy (w-3): Paint it now? (w-3)')
     expect(sent[0]).not.toMatch(/w-4|w-5/)
+    // Named once: a new one goes alone the next evening, on a day he wrote nothing too, and an unchanged list goes not at all.
+    expect(await nightlyNote(vp, 'Marina VP', at(20, 20), deps({}, { tasks }))).toBe('none')
+    expect(await nightlyNote(vp, 'Marina VP', at(21, 20), deps({}, { tasks: [...tasks, asks('w-6', 'The pier')] }))).toBe('sent')
+    expect(sent[1]).toContain('  - The pier (w-6): Paint it now? (w-6)')
+    expect(sent[1]).toContain('(1 more you were told of before still wait)')
+    expect(sent[1]).toContain('wrote nothing to your team since the last note; your team has new questions for him.')
+    expect(sent[1]).not.toContain('w-3')
+    // The same decision in other words, after an evening its task was in a turn, is no new question.
+    const kept = (ask: string, state = 'needs') => [vp, worker, asks('w-7', 'The mast', { ask, state, decision: { key: 'ask-mast' } })]
+    expect(await nightlyNote(vp, 'Marina VP', at(22, 20), deps({}, { tasks: kept('Raise it?') }))).toBe('sent')
+    await nightlyNote(vp, 'Marina VP', at(23, 20), deps({ [worker.id]: [said(at(23, 9), 'and the pier')] }, { tasks: kept('Raise it?', 'working') }))
+    expect(await nightlyNote(vp, 'Marina VP', at(24, 20), deps({}, { tasks: kept('Shall I raise it now?') }))).toBe('none')
   })
 
   it('a picture sent alone is listed; two different ones at one moment are two', async () => {
