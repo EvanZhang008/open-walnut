@@ -23,10 +23,11 @@ import { served } from './thread-copies-joined.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import { notesIn, splitEarlier } from './thread-reply-view.js';
 import { answerTo } from './thread-said.js';
+import { NOT_MARKED } from './thread-read-by-time.js';
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
 export const HERE = 'cache/threads-before-wip-here';
-const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said'] as const;
+const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time'] as const;
 /**
  * `his_words`: his messages, in their order, to the letter. `words`: the lines of all else a card says, each once, as a step may keep a text in
  * a second place. `unread`: those he is given of what he has not read, each once too, but for those a decision that waits says: one text counted
@@ -84,6 +85,8 @@ export interface Counts {
   tasks: number; cards: number;
   old_texts: { made: number; numbered: number; decisions: number; left: number }; copies_joined: { made: number; left: number };
   asks_filed: { made: number; left: number }; merges_said: { made: number; characters: number; marked: number; left: number };
+  /** `made`: marks put, in `threads`; `left`: threads that stay as they are, by why; and what else that step tells of (ReadByTime). */
+  read_by_time: { made: number; threads: number; left: Record<string, number>; unread_by_record: number; receipts: number; next_write_files: number };
 }
 /** One of SAME; `counts`: not what the dry run said; `refused`: a card or task the steps would not take; `run`: it stopped on the way; `cut_short`: the run before this one did; `way_back`. */
 type Failed = (typeof SAME)[number] | 'counts' | 'refused' | 'run' | 'cut_short' | 'way_back';
@@ -92,12 +95,17 @@ export type CountsAnswer = { counts_only: true } & (
   | { ok: true; restored: true } | { ok: false; failed: Failed; /** None when nothing had been written. */ taken_back?: boolean; written_on?: number });
 const no = (failed: Failed, back?: Back): CountsAnswer => ({ counts_only: true, ok: false, failed, ...(back ? { taken_back: back.whole, written_on: back.written_on } : {}) });
 
+const timesOf = (b: NonNullable<ShapeReport['read_by_time']>): Counts['read_by_time'] => ({
+  made: b.marked, threads: b.threads, left: Object.fromEntries(NOT_MARKED.map((why) => [why, b.left.filter((x) => x.why === why).length])),
+  unread_by_record: b.unread_by_record.length, receipts: b.receipts.length, next_write_files: b.next_write_files.length,
+});
 const countsOf = (r: ShapeReport, tasks: number): Counts => ({
   tasks, cards: r.before.threads,
   old_texts: { made: r.texts!.put.count, numbered: r.texts!.numbered, decisions: r.texts!.decisions, left: r.texts!.left.count },
   copies_joined: { made: r.copies!.count, left: r.copies!.left.count },
   asks_filed: { made: r.asks!.put.count, left: r.asks!.left.count },
   merges_said: { made: r.merges!.written.count, characters: r.merges!.characters, marked: r.merges!.marked.count, left: r.merges!.left.count },
+  read_by_time: timesOf(r.read_by_time!),
 });
 /** Why a run is none to go on with: what did not hold on a card, by its name, or that a card or task was refused. */
 const refusedBy = (r: ShapeReport): Failed | undefined => (!r.nodes.refused && !r.nodes.skipped && !r.not_adding_up.count ? undefined : SAME.find((k) => r.not_adding_up.first.some((x) => x.what === k)) ?? 'refused');

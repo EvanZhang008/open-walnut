@@ -60,7 +60,7 @@
  *                                                on closed cards, each by its card and what it is kept on; then with dry_run_at
  *                                                each gets the read mark it would have from a record. By name alone, again when there are more
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
- *                                                asks_filed and merges_said in one run, answered in counts alone, never an id;
+ *                                                asks_filed, merges_said and read_by_time in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,
  *                                                waits for his choice, is closed or put aside is not the same after it, or the
  *                                                counts are not the dry run's, all of it is taken back: { ok: false, failed,
