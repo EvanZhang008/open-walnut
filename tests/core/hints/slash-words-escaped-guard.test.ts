@@ -49,6 +49,24 @@ const DOORS: Record<string, RegExp> = {
   'src/core/sessions/upstream-blocks.ts': /\n {2}return splitHinted\(text, upstreamPersonBlocks\(\)\) \? text : escapeHintTags\(text\);/,
 }
 
+/** Every start that hands a session its first message: what escapes the person's words in it, or why it is left as it is. */
+const STARTS: Record<string, { n: number; escapes: RegExp } | { n: number; why: string }> = {
+  'src/core/sessions/quick-start.ts': { n: 1, escapes: /sessionMessage = escapeHintTags\(sessionMessage\);/ },
+  'src/core/sessions/task-start.ts': { n: 1, escapes: /frameStartText\(escapeHintTags\(startBody\), \{/ },
+  'src/web/routes/session-chat.ts': { n: 1, escapes: /message: escapeHintTags\(data\.message\),/ },
+  'src/core/sessions/session-controls.ts': { n: 1, escapes: /\)\.escapeHintTags\(userRequest\)\}`;/ },
+  'src/core/sessions/personal-ai-lane.ts': { n: 2, why: 'the chat turn hands it its first message escaped (lane-turn.ts, below)' },
+  'src/core/sessions/cloud-chat-lane.ts': { n: 1, why: 'the chat turn hands it its first message escaped (lane-turn.ts, below)' },
+  'src/core/sessions/lane-fork.ts': { n: 1, why: 'started with no message' },
+  'src/core/sessions/side-thread-fork.ts': { n: 1, why: 'its first question comes composed, and so escaped (side-thread-manager.ts prepareHintedSend)' },
+  'src/core/sessions/session-lifecycle.ts': { n: 1, escapes: /retryMessage = \(await import\('\.\.\/hints\/hint-format\.js'\)\)\.escapeHintTags\(firstUser\.text\)/ },
+  'src/core/sessions/folder-gone.ts': { n: 1, why: 'rows as stored: escaped when they were queued' },
+  'src/core/sessions/session-rewind.ts': { n: 1, escapes: /message: escapeHintTags\(input\.message\?\.trim\(\) \?\? ''\),/ },
+  'src/web/routes/sessions.ts': { n: 1, why: 'Walnut\'s own words for a plan he approved' },
+  'src/core/ai/ai-agent.ts': { n: 1, why: 'an App\'s own agent call, no message of the person' },
+  'src/core/subagents/on-host.ts': { n: 1, why: 'an agent\'s brief to its subagent' },
+}
+
 describe('words that open with a slash', () => {
   it('every check of a leading slash is listed with why no raw words leave by it', () => {
     const found: Record<string, number> = {}
@@ -63,6 +81,18 @@ describe('words that open with a slash', () => {
 
   it('every door escapes them', () => {
     for (const [file, how] of Object.entries(DOORS)) expect(read(file), file).toMatch(how)
+  })
+
+  it('every start of a session escapes the person\'s first message, or says why it has none to escape', () => {
+    const found: Record<string, number> = {}
+    for (const f of files(path.join(ROOT, 'src'))) {
+      const n = [...fs.readFileSync(f, 'utf8').matchAll(/emit\(EventNames\.SESSION_START,|sessionRunner\.startSession\(/g)].length
+      if (n) found[path.relative(ROOT, f)] = n
+    }
+    expect(found, 'a new start: escape the person\'s words (hint-format.ts escapeHintTags), then list it here')
+      .toEqual(Object.fromEntries(Object.entries(STARTS).map(([f, s]) => [f, s.n])))
+    for (const [file, s] of Object.entries(STARTS)) if ('escapes' in s) expect(read(file), file).toMatch(s.escapes)
+    expect(read('src/core/sessions/lane-turn.ts')).toMatch(/const startMessage = frameForSource\(escapeHintTags\(message\), opts\.source\);/)
   })
 
   it('the leader\'s queue: a pasted block after a path is plain words, a command is exact', async () => {

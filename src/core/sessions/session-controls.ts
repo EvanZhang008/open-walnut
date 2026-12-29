@@ -996,7 +996,7 @@ export async function forkSessionToTask(
   const forkMessage = rawMessage
     ? `${handoffNotice}${userRequest}`
     // The note is written from the words every chat reads it back by, so no bubble opens with it (lib/history-injected-banner.ts).
-    : `${handoffNotice}${FORK_FOCUS_NOTE}\n\n${imageContext ?? ''}${FORK_REQUEST_LINE}\n${userRequest}`;
+    : `${handoffNotice}${FORK_FOCUS_NOTE}\n\n${imageContext ?? ''}${FORK_REQUEST_LINE}\n${(await import('../hints/hint-format.js')).escapeHintTags(userRequest)}`;
 
   // Mint the fork's session id up front (--session-id composes with --resume
   // --fork-session). Returning it lets the client open the real forked panel

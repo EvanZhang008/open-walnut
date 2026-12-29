@@ -49,7 +49,7 @@ export interface UserAsk {
   sid?: string;
   /** The send's own id, so a retry of it is filed once. */
   key?: string;
-  /** The card it was sent from (its thread, and the question a press answers): the same words on another card are another answer. */
+  /** The card it was sent from (its thread, with the question a press answers or the box he typed in; or its letter): the same words on another card are another answer. */
   card?: string;
   state: 'open' | 'closed';
   /** The last turn-end status that named it still owed. */

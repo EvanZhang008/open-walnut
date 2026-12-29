@@ -356,7 +356,7 @@ describe('every way a line reaches a session', () => {
     // Both ways the runner starts a session pass the net, the bus event and the direct start.
     const runner = read('providers/claude-code-session.ts');
     expect(runner.match(/frameStartData\(/g)).toHaveLength(2);
-    expect(read('core/sessions/lane-turn.ts')).toMatch(/frameForSource\(message, opts\.source\)/);
+    expect(read('core/sessions/lane-turn.ts')).toMatch(/frameForSource\(escapeHintTags\(message\), opts\.source\)/);
   });
 
   it('every bus emit that starts a session says whether its first message is attributed', () => {

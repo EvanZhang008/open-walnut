@@ -762,11 +762,13 @@ async function rewindNow(
     });
   }
 
+  const { escapeHintTags } = await import('../hints/hint-format.js');
   bus.emit(EventNames.SESSION_START, {
     preassignedSessionId: rewoundId,
     taskId: rewoundTaskId,
-    message: input.message?.trim() ?? '',
-    // The earlier message resubmitted as stored: its own frame, if any, rides with it.
+    // The earlier message as the page shows it, or as he changed it: its own frame, if any, rides with
+    // it, and a hint tag in it is his text (hints/hint-format.ts).
+    message: escapeHintTags(input.message?.trim() ?? ''),
     attributed: true,
     attributionSource: 'rewind:stored-message',
     cwd: record.cwd,

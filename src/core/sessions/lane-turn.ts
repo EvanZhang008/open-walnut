@@ -593,7 +593,9 @@ export async function runLaneTurn(
 
     // A turn nobody typed (cron, heartbeat, triage) starts the lane framed as Walnut's, so the lane's
     // first line never reads as the user's (sessions/send-frame.ts); a reused lane is framed at its send.
-    const startMessage = frameForSource(message, opts.source);
+    // Escaped as that send's queue does (hints/hint-format.ts).
+    const { escapeHintTags } = await import('../hints/hint-format.js');
+    const startMessage = frameForSource(escapeHintTags(message), opts.source);
     const lane = opts.target
       ? await opts.target.resolve(startMessage)
       : await getOrCreateLaneSession(agentId, conversationId, { firstMessage: startMessage });

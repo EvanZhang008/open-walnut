@@ -107,9 +107,10 @@ export function registerSessionChatRpc(): void {
         return
       }
     }
+    const { escapeHintTags } = await import('../../core/hints/hint-format.js')
     bus.emit(EventNames.SESSION_START, {
       taskId: typeof data.taskId === 'string' ? data.taskId : '',
-      message: data.message,
+      message: escapeHintTags(data.message),
       // The console's composer: a person typed it, unless a browser under automation did, or the
       // socket is not the person's (ws/rpc-caller.ts): then its words are framed as Walnut's.
       ...(rpcCallerIsPerson() ? attributedUnlessAutomated('ui:typed-message') : { attributionSource: ambientStandIn()?.label ?? NOT_PERSON_SOCKET }),

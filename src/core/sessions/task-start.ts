@@ -840,7 +840,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         // it (core/program-owner.ts ownerOf). Never for a session, an App or a vouched job, whatever the route read.
         const programStarter = caller?.kind === 'session' || (caller?.kind === 'external' && caller.app) || params.callerJob
           ? undefined : await ownerOf(task, params.callerProgram);
-        const framedStart = params.source === 'engine-switch' ? startBody : frameStartText(startBody, {
+        // Escaped as a queued send is (hints/hint-format.ts): a pasted Walnut block stays plain words.
+        const { escapeHintTags } = await import('../hints/hint-format.js');
+        const framedStart = params.source === 'engine-switch' ? startBody : frameStartText(escapeHintTags(startBody), {
           source: params.message?.trim() ? params.source : 'task-description', ...(params.callerSid ? { callerSid: params.callerSid } : {}),
           // A plugin job its host vouched for: its App's job starts the task (send-frame.ts), never "Walnut (caller:external)".
           ...(caller?.kind === 'external' && !caller.app && params.callerJob ? { job: params.callerJob } : {}),

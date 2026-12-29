@@ -261,11 +261,14 @@ describe('the user asks a task owes', () => {
     const open = openAsks(await readUserAsks(workerId))
     expect(open.map((a) => a.via)).toEqual(['chat', 'letter'])
     expect(open[1]).toMatchObject({ text: 'the second one', about: 'Which link?' })
+    // The same words to another letter a moment later answer that one: kept on its own.
+    await sendMessageToSession(WORKER_SID, buildLetterDeliveryText({ id: 'lt-10', subject: 'Which gate?' }, { text: 'the second one' }), { source: 'human-inbox', taskId: workerId })
+    await vi.waitFor(async () => { expect(openAsks(await readUserAsks(workerId)).map((a) => a.about)).toEqual([undefined, 'Which link?', 'Which gate?']) }, { timeout: 5_000, interval: 50 })
     await settledAs('IN_PROGRESS')
-    expect(openAsks(await readUserAsks(workerId))).toHaveLength(2)
+    expect(openAsks(await readUserAsks(workerId))).toHaveLength(3)
     await updateTaskRaw(workerId, { phase: 'COMPLETE' as never }, { emitEvent: true, source: 'test' })
     await vi.waitFor(async () => { expect(openAsks(await readUserAsks(workerId))).toHaveLength(0) }, { timeout: 5_000, interval: 100 })
     // The one answered earlier stays closed as answered; the rest close with the task.
-    expect((await readUserAsks(workerId)).asks.map((a) => a.closedBy).sort()).toEqual(['complete', 'complete', 'report'])
+    expect((await readUserAsks(workerId)).asks.map((a) => a.closedBy).sort()).toEqual(['complete', 'complete', 'complete', 'report'])
   })
 })

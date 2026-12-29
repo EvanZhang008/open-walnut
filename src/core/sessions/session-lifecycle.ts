@@ -1435,7 +1435,8 @@ export async function retrySession(sessionId: string, opts: { person?: boolean }
     } else {
       const { messages } = await readProviderSessionHistory(sessionId, record, record.host, false);
       const firstUser = messages.find((m) => m.role === 'user');
-      if (firstUser?.text) retryMessage = firstUser.text;
+      // The history reads a row back as typed: escaped again for the new line.
+      if (firstUser?.text) retryMessage = (await import('../hints/hint-format.js')).escapeHintTags(firstUser.text);
     }
   } catch { /* history may be unavailable */ }
 

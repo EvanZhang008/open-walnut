@@ -115,7 +115,7 @@ export async function prepareUserAskCapture(input: {
   key?: string;
   now?: number;
   /** The card he sent it from, when he did (UserAsk.card). */
-  thread?: { id?: string; ask?: string };
+  thread?: { id?: string; ask?: string; box?: string };
 }): Promise<UserAskCapture | null> {
   const task = input.task;
   if (!task || !filesUserAsks(task)) return null;
@@ -132,7 +132,7 @@ export async function prepareUserAskCapture(input: {
           ...(words.about ? { about: words.about } : {}),
           ...(input.sid ? { sid: input.sid } : {}),
           ...(input.key ? { key: input.key } : {}),
-          ...(input.thread?.id ? { card: [input.thread.id, input.thread.ask].filter(Boolean).join(' ') } : {}),
+          ...(input.thread?.id ? { card: [input.thread.id, input.thread.ask, input.thread.box].filter(Boolean).join(' ') } : words.letter ? { card: words.letter } : {}),
         }).file);
         // His words are in the task's search document: refresh it (no-op without the index).
         requeueTaskSearch(task.id);

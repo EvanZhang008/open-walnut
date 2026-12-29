@@ -8,8 +8,9 @@
  * the session's state (`SessionRecord.hintState`).
  *
  * Three rules every path relies on:
- *   - A slash command reaches the CLI byte-exact: no hint, no escape, not counted
- *     (inc-1788194545341: a prefixed "/compact" stopped being a command).
+ *   - A slash command reaches the CLI at the start of its line: no hint, not counted
+ *     (inc-1788194545341: a prefixed "/compact" stopped being a command). It is escaped
+ *     too, which leaves one that types no hint tag byte-exact.
  *   - The message is escaped even when nothing is due, so every unescaped Walnut
  *     block in a delivered message is one Walnut wrote (hint-format.ts).
  *   - The state advances only in `commit()`, after the text is safely queued: a
@@ -398,7 +399,7 @@ async function captureUserAsk(record: HintRecord | null | undefined, task: Task 
     return await prepareUserAskCapture({
       task: node, message, inChat: opts.inChat ?? opts.sentBy === 'person',
       ...(opts.threadKey ? { key: opts.threadKey } : {}),
-      ...(opts.threadId ? { thread: { id: opts.threadId, ask: opts.threadPress?.ask } } : {}),
+      ...(opts.threadId ? { thread: { id: opts.threadId, ask: opts.threadPress?.ask, box: opts.threadBox?.re } } : {}),
       ...(record.claudeSessionId ? { sid: record.claudeSessionId } : {}),
       ...(opts.now ? { now: opts.now() } : {}),
     });

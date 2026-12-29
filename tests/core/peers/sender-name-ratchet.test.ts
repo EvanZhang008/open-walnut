@@ -125,7 +125,7 @@ describe('ratchet: every envelope names its sender by the task', () => {
 
   it('the task start frames its first line with the caller named by its task', () => {
     const text = fs.readFileSync(path.join(ROOT, 'src/core/sessions/task-start.ts'), 'utf8')
-    const at = text.indexOf('frameStartText(startBody')
+    const at = text.indexOf('frameStartText(escapeHintTags(startBody)')
     expect(at).toBeGreaterThan(0)
     expect(argsAt(text, text.indexOf('(', at))).toMatch(/caller: await framingCallerOf\(/)
   })
