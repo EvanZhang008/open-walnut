@@ -8,16 +8,21 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement, act, useState } from '../../web/node_modules/react/index.js'
+import { createElement, act, useState, useSyncExternalStore } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import type { OrgThread } from '../../web/src/api/org-threads'
 
 vi.mock('../../web/src/api/ws', () => ({ wsClient: { onEvent: () => {}, offEvent: () => {}, subscribeAll: () => () => {} } }))
 vi.mock('../../web/src/cache/session-cache', () => ({ getStreamState: () => undefined, trackSession: () => {} }))
 vi.mock('../../web/src/stores/session-status-store', () => ({ sessionStatusStore: { getStatus: () => null, subscribe: () => () => {} } }))
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => false, experimentalOn: () => false }))
 
-const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveWords, useLiveWriting } = await import('../../web/src/components/org/card-stream')
+const { CardStreamContext, LiveStore, useLiftedLive, useLiveFor, useLiveSwapped, useLiveWords, useLiveWriting } = await import('../../web/src/components/org/card-stream')
 const { hearCardsRead, noteCardsRead, resetCardsReadForTest } = await import('../../web/src/components/org/cards-read')
+const { NO_STAYS, stayAcked, stayLastBox } = await import('../../web/src/components/org/ack-stay')
+const { undoAtOnce } = await import('../../web/src/components/org/ack-stay-place')
+const { drawStays, dropStay } = await import('../../web/src/components/org/ack-stay-draw')
+const { AckStaysStoreContext, staysModel } = await import('../../web/src/components/org/ack-stay-store')
 const { ThreadFoldedItem } = await import('../../web/src/components/org/thread-fold')
 
 const A = 'th-aaaaaaaaaaaa'
@@ -188,6 +193,48 @@ describe('a stream redraws only the words being written', () => {
     expect(seen).not.toContain('stored: no answer')
     expect(seen.at(-1)).toBe('stored: Forty cm')
   })
+
+  // The list that ends the turn comes before the server answers his press: the card is still drawn as at the press
+  // (ack-stay-draw.ts drawStays), so its words wait for the row with the answer (2026-12-29 review, S1).
+  for (const [what, press] of [
+    ['his Acknowledge on its last box', (row: OrgThread) => stayLastBox(NO_STAYS, row, 'opener', TURN)],
+    ['his Undo', (row: OrgThread) => { const was = stayAcked(NO_STAYS, row, TURN); return undoAtOnce(was, dropStay(was, row.id), row.id) }],
+  ] as const) {
+    it(`${what} still out as the turn's list comes: the words stay till the stored answer is drawn, never neither`, async () => {
+      const store = new LiveStore()
+      store.begin(TURN)
+      store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: true }]]))
+      const row = (answer?: string) => ({ ...thread(A), messages: [{ id: 'tm-1', at: '2026-12-04T09:01:00.000Z', text: 'How deep?', via: 'chat', ...(answer ? { answer: { text: answer, at: '2026-12-04T09:02:00.000Z', part: true } } : {}) }] }) as unknown as OrgThread
+      const seen: string[] = []
+      /** What the card shows: the live words, the stored answer, both or neither; and whether the fold is told they changed places. */
+      function Seen({ t }: { t: OrgThread }) {
+        const live = useLiveFor(t), swapped = useLiveSwapped(t)
+        seen.push(`${[live && 'words', t.messages[0]!.answer && 'answer'].filter(Boolean).join(' and ') || 'neither'}${swapped ? ', swapped' : ''}`)
+        return null
+      }
+      const stays = staysModel({ key: 'garden', m: NO_STAYS })
+      let take: (t: OrgThread) => void = () => {}
+      const stream = { sid: 'sid-garden', store }
+      function List() {
+        const [t, setT] = useState(row())
+        take = setT
+        const { m } = useSyncExternalStore(stays.held.subscribe, stays.held.get)
+        return createElement(CardStreamContext.Provider, { value: stream }, createElement(AckStaysStoreContext.Provider, { value: stays.cards }, createElement(Seen, { t: drawStays([t], m)![0]! })))
+      }
+      listed({ 'sid-garden': 4 })
+      await act(async () => { root!.render(createElement(List)) })
+      await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false }]])) })
+      expect(seen.at(-1)).toBe('words')
+      await act(async () => { stays.set((h) => ({ ...h, m: press(row()) })) })
+      seen.length = 0
+      await act(async () => { listed({ 'sid-garden': 5 }); take(row('Forty cm')) })
+      expect(seen.filter((x) => x !== 'words'), 'the press is still out').toEqual([])
+      // The server answers the press: the card takes its live row, and the words go in that render.
+      await act(async () => { stays.set((h) => ({ ...h, m: NO_STAYS })) })
+      expect(seen.filter((x) => x.startsWith('neither'))).toEqual([])
+      expect(seen.at(-1)).toBe('answer, swapped')
+    })
+  }
 
   it('a card folded to its line keeps its one line while its words are written: the quiet "Writing" mark, and no Show of its own', async () => {
     const shows: string[] = []

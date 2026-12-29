@@ -33,7 +33,7 @@
  * session whose status left running with no result (a stop, a lost process), end them at once; a
  * reload starts from the server's snapshot (still writing: the words come back; ended: none).
  */
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getStreamState, trackSession } from '@/cache/session-cache';
 import { wsClient } from '@/api/ws';
 import { sessionStatusStore } from '@/stores/session-status-store';
@@ -44,6 +44,7 @@ import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { serverNow } from '@/hooks/useHostStatus';
 import { pageNow } from './page-clock';
 import type { OrgThread } from '@/api/org-threads';
+import { useAckStaysOf } from './ack-stay-store';
 import { cardsReadOf, subscribeCardsRead } from './cards-read';
 import { cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
@@ -128,6 +129,22 @@ export const useCardStreamSession = (): string | undefined => useContext(CardStr
 export interface LiveFor { writing: boolean; at: string; seen: number; ends?: boolean }
 
 /**
+ * The count of written turn ends (cards-read.ts) as card `t` reads it: its own slice, so a count that moves
+ * draws the card whose words wait for it, and no other. While his press on its last box or his Undo is still
+ * out, the card is drawn as at that press (ack-stay-draw.ts rowDrawn), the turn's answer not on it: the count
+ * stays as it was too, so the words wait for the row that holds the answer (2026-12-29 review, S1: they left
+ * at once, and the card showed neither till the press was answered).
+ */
+function useCountRead(t: OrgThread, store: LiveStore | undefined, sid: string | undefined): number {
+  const out = useAckStaysOf((m) => { const s = m.stays.get(t.id); return !!s && (!!s.pending || !!s.undoOut); });
+  // Read only while the thread has words; the count at the press is then the last one drawn, else the one now.
+  const now = useSyncExternalStore(store?.subscribe ?? noSub, () => (cardOf(store, t) ? cardsReadOf(t, sid) : null));
+  const last = useRef<{ now: number | null; atPress: number | null }>({ now: null, atPress: null });
+  last.current = out ? { ...last.current, atPress: last.current.atPress ?? last.current.now ?? cardsReadOf(t, sid) } : { now, atPress: null };
+  return last.current.atPress ?? now ?? 0;
+}
+
+/**
  * Whether thread `t` shows live words now, and whether they are still being written: the card's
  * own slice (its turn, whether its words are written, when they began), never its words, so a delta
  * does not redraw the card. Null once the stored card took their place (storedTookOver), and for a
@@ -141,8 +158,7 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
     const [, writing, ends, seen, at] = slice.split(' ');
     return { writing: writing === '1', at: at ?? '', seen: seen ? Number(seen) : Number.NaN, ...(ends === '1' ? { ends: true } : {}) };
   }, [slice]);
-  // Its own slice too: a count that moves draws the card whose words wait for it, and no other.
-  const read = useSyncExternalStore(store?.subscribe ?? noSub, () => (slice ? cardsReadOf(t, sid) : 0));
+  const read = useCountRead(t, store, sid);
   if (!live || !store) return null;
   return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read, sid) ? null : live;
 }
@@ -154,9 +170,9 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
  */
 export function useLiveSwapped(t: OrgThread): boolean {
   const { store, sid } = useContext(CardStreamContext);
+  const read = useCountRead(t, store, sid);
   return useSyncExternalStore(store?.subscribe ?? noSub, () => {
     const c = cardOf(store, t);
-    const read = cardsReadOf(t, sid);
     return !!c && !!store && storedTookOver(c, t, store.turnAt, store.readAtStart(read), read, sid);
   });
 }

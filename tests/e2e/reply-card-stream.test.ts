@@ -112,6 +112,9 @@ describe('a reply that opens its threads', () => {
     noteTurnCardsRead(flow.taskId, session)
     const next = await page(held.digest)
     expect(next).toMatchObject({ base: held.digest, threads: [], each: { cards_read: { [session]: count + 1 } } })
+    // The page lays every other field of `each` on each thread, so one that moves draws all the node's cards (2026-12-28,
+    // cards_read did). A new fact of the node is taken off the rows as that one is (web/src/components/org/cards-read.ts), then named here.
+    expect(Object.keys(next.each!)).toEqual(['cards_read'])
   }, 90_000)
 
   it('R1: three threads opened, then every end line at the end: each card holds exactly its own words', async () => {

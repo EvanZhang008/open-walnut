@@ -60,6 +60,9 @@ export function subscribeCardsRead(told: () => void): () => void { listeners.add
 export function cardsReadOf(t: Pick<OrgThread, 'owner'>, sid: string | undefined): number {
   if (!sid || t.owner) return 0;
   // One node counts a session; one that moved to another node may stand on both, and their sum moves when either does.
+  // So the old node's list, first read or read again after a restart while a card on the new node waits, can end that
+  // card's live words before its stored answer is on it. Taken as it is: it needs a moved session and that moment, the
+  // new node's next list brings the answer, and the larger of the two would never move for the smaller one.
   let n = 0;
   for (const counts of byNode.values()) n += counts[sid] ?? 0;
   return n;
