@@ -111,7 +111,9 @@ export function drawnTo(t: { opener?: unknown; messages: readonly unknown[]; rep
 
 /** The decisions that wait in `its` and he had before him when he did `by`: the thread's own first, then the newest. */
 function decisionsIn(its: readonly ThreadRequestView[], t: On, by?: HisAct): WaitingAsk[] {
-  const waits = its.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && (!by || hadBefore(t, r, by)) && (r === standingAsk(q.replies, t) || (r.undecided && r.keptOpen)) ? [{ q, r, own: isOwn(r, t) }] : [])));
+  // The card's own question too where a result came after it: it goes on asking (ownAsk).
+  const own = ownAsk(its, t)?.r;
+  const waits = its.flatMap((q) => q.replies.flatMap((r) => (askStands(r, t) && (!by || hadBefore(t, r, by)) && (r === own || r === standingAsk(q.replies, t) || (r.undecided && r.keptOpen)) ? [{ q, r, own: isOwn(r, t) }] : [])));
   return waits.sort((a, b) => Number(b.own) - Number(a.own) || b.r.at.localeCompare(a.r.at));
 }
 

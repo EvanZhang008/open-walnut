@@ -19,12 +19,12 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`, PROJECT =
 const FLAGS = { ...LIVE_THREADS_FLAGS, threads_conversation_status: true, threads_time_view: true, threads_light_card: true }
 const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISOString()
 const SEEN = 'The walls stand and the door is hung.', ASIDE = 'The window glass comes on Monday.', LATE = 'The roof frame is up since noon.', WORDS = 'Take the lighter one', OTHER = 'Who paints the fence?', OPTIONS = ['Slate', 'Cedar']
-const idOf = (k: number) => `th-0f5dacc0000${k}`, askOf = (k: number) => `Slate or cedar for the ${['', 'shed', 'porch', 'barn', 'hut', 'pond'][k]}?`
+const idOf = (k: number) => `th-0f5dacc0000${k}`, askOf = (k: number) => `Slate or cedar for the ${['', 'shed', 'porch', 'barn', 'hut', 'pond', 'well'][k]}?`
 const threadOf = (k: number) => {
   const rp = (n: number, name: string, min: number, text: string, more: object = {}) => ({ id: `rp-0f5dacc000${k}${n}`, name, from: 'answer', kind: 'answer', placed: true, text, at: at(min), filedAt: at(min), ...more })
   const ask = askOf(k), askId = `ask-drawn0${k}`, other = { ask: OTHER, askId: `ask-other0${k}`, options: ['Ada', 'Ben'] }, says = 'Slate lasts longer, cedar is lighter.'
   return {
-    id: idOf(k), title: `The garden ${['', 'shed', 'porch', 'barn', 'hut', 'pond'][k]}`, titled: true, by: 'agent', createdAt: at(300), updatedAt: at(100), latest: 'It needs its roof', state: 'needs', ask, askId, needsAt: at(100), user_kind: 'user_own', user_kind_why: 'only he knows',
+    id: idOf(k), title: `The garden ${['', 'shed', 'porch', 'barn', 'hut', 'pond', 'well'][k]}`, titled: true, by: 'agent', createdAt: at(300), updatedAt: at(100), latest: 'It needs its roof', state: 'needs', ask, askId, needsAt: at(100), user_kind: 'user_own', user_kind_why: 'only he knows',
     options: OPTIONS.map((label, i) => ({ id: `o${i}`, label })), reply: says, replyIs: 'reply', replyAt: at(100),
     messages: [{ id: `tm-0f5dacc000${k}1`, at: at(200), text: 'how far is it', via: 'chat', readsNothing: true, req: 1, round: 'A', asks: 'Build it',
       replies: [rp(1, 'A1', 190, SEEN), rp(2, 'A2', 150, ASIDE, { kind: 'update', from: 'summary', snoozed: { until: at(-600), at: at(120), by: 'human' } }), ...(k > 3 ? [rp(4, 'A0', 180, 'Both have time.', { from: 'ask', kind: 'ask', ...other, undecided: true, keptOpen: at(100) })] : []), rp(3, 'A3', 100, says, { from: 'ask', kind: 'ask', ask, askId, options: OPTIONS })] },],
@@ -42,12 +42,12 @@ test.beforeAll(async ({ request: api }) => {
   lead = (await send<{ task: { id: string } }>(api, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)
   sid = await firstTurnOver(api, walnutHome, lead)
-  await expect.poll(async () => { if ((await threadsOf(api, lead)).some((t) => t.id === idOf(1))) return true; writeLeadThreads(walnutHome, lead, [threadOf(1), threadOf(2), threadOf(3), threadOf(4), threadOf(5)] as never); return false }, { timeout: 60_000, intervals: [500] }).toBe(true)
+  await expect.poll(async () => { if ((await threadsOf(api, lead)).some((t) => t.id === idOf(1))) return true; writeLeadThreads(walnutHome, lead, [threadOf(1), threadOf(2), threadOf(3), threadOf(4), threadOf(5), threadOf(6)] as never); return false }, { timeout: 60_000, intervals: [500] }).toBe(true)
   await send(api, 'patch', `/api/tasks/${lead}`, { threads_only: true })
 })
 test.afterAll(async ({ request: api }) => { for (const x of [...made].reverse()) await removeTask(api, x).catch(() => {}); await release?.(api) })
 
-for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'words'], [5, 'words-untold']] as const) test(`${act}: what his card had drawn is read, the late one asks him, the one put aside stays aside`, async ({ page }) => {
+for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'words'], [5, 'words-untold'], [6, 'foot']] as const) test(`${act}: what his card had drawn is read, the late one asks him, the one put aside stays aside`, async ({ page }) => {
   const card = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).locator(`[data-testid="org-thread"][data-thread-id="${idOf(k)}"]:not([data-copy])`).first()
   const says = (words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
   const keyOf = (words: string) => says(words).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
@@ -78,8 +78,11 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   await loadHome(page)
   await expect(card).toBeVisible({ timeout: 60_000 })
   const show = card.getByTestId('org-thread-show')
+  // Which side is at fault is said by the step that fails: the store, a card drawn folded, or its drawing.
+  await expect.poll(async () => (await stored())[SEEN], { message: 'the store has it unread', timeout: 30_000 }).toBe('unread')
+  await expect(show.or(keyOf(SEEN)).first(), 'the card is drawn, open or as one line').toBeVisible({ timeout: 30_000 })
   if (await show.count()) await show.first().click()
-  await expect(keyOf(SEEN), 'not read').toHaveCount(1)
+  await expect(keyOf(SEEN), 'not read').toHaveCount(1, { timeout: 30_000 })
   await shot(page, '0-drawn')
   if (act === 'reply') {
     await card.getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click()
@@ -93,6 +96,12 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
     await write()
     await lateComes('it came as he typed')
     await page.keyboard.press('Enter')
+  } else if (act === 'foot') {
+    await card.getByTestId('org-thread-reply-key').click()
+    await write()
+    await lateComes('it came as he typed')
+    await page.keyboard.press('Enter')
+    await shot(page, '1-sent')
   } else if (act === 'words-untold') {
     held = true
     await fields.first().click()
@@ -125,7 +134,12 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   }
   // His answer in one decision's own field answers that one alone: the other of the Request keeps its options, at once and stored.
   const waits = act === 'words' ? 'Ada' : 'Cedar'
-  const otherWaits = async (step: string) => { if (k > 3) await expect(card.getByRole('button', { name: waits, exact: true }).filter({ visible: true }), `${step}: the other question waits`).toHaveCount(1, { timeout: 30_000 }) }
+  // Words at the foot of the card name no decision: they answer both, and stand once, as his own message.
+  const noneWaits = async (step: string) => {
+    await expect(card.getByRole('button', { name: /^(Ada|Cedar)$/ }).filter({ visible: true }).and(page.locator(':enabled')), `${step}: neither question waits`).toHaveCount(0, { timeout: 30_000 })
+    await expect(card.getByText(WORDS, { exact: true }).filter({ visible: true }), `${step}: his words, once`).toHaveCount(1)
+  }
+  const otherWaits = async (step: string) => { if (act === 'foot') await noneWaits(step); else if (k > 3) await expect(card.getByRole('button', { name: waits, exact: true }).filter({ visible: true }), `${step}: the other question waits`).toHaveCount(1, { timeout: 30_000 }) }
   await otherWaits('sent')
   const settled = async (step: string) => {
     await otherWaits(step)

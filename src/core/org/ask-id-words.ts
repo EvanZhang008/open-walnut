@@ -292,6 +292,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/kept-question.ts#heldAsAsked': { how: 'own', why: 'what a card asked at his press, held on that very card while his answer stands' },
   'web/src/components/org/kept-question.ts#drawnBeside': { how: 'own', why: 'one stored question of a card against another reading of that same question' },
   'web/src/components/org/kept-question.ts#askedAs': { how: 'own', why: 'the question a card keeps open, put on that very card as the one it asks' },
+  'web/src/components/org/thread-light-reply.tsx#askedUnder': { how: 'own', why: 'which message of this card holds the question the card itself asks' },
   'web/src/components/org/thread-drawn-now.ts#heardOn': { how: 'own', why: 'the question his words on this card answer, drawn as the server keeps it on them' },
   'web/src/components/org/news-later.ts#askingOf': { how: 'own', why: 'a key for the question one thread asks and keeps no reply for, told from every other it asked' },
   'web/src/components/org/news-later.ts#readOn': { how: 'own', why: 'which reply of the thread asks what that very thread asks: the one that came, and the one his card still draws' },

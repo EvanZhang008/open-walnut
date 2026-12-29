@@ -333,9 +333,18 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
       expect(plan.hint).toMatchObject({ endedQuestion: ASK.ask })
       expect(acts(t)).toEqual({ 11: 'reply', 12: 'unread', 33: 'reply' })
     })
-    it('and words that name none answer both', async () => {
-      await put(both([]), ASK)
-      expect(acts(await type({ text: 'Take the smaller one', drewTo: at(33) }))).toMatchObject({ 11: 'reply', 12: 'reply', 33: 'reply' })
+    // A result under the two questions, which his card had drawn or had not.
+    it.each<[string, Raw[], Raw]>([
+      ['the card itself', both([]), { drewTo: at(33) }],
+      ['the card itself, a result just come', both(), { drewTo: at(33) }],
+      ['the Request, as from the foot of the card', both(), { re: tm(10), drewTo: at(33) }],
+      ['the Request, a result under them he had before him', both(), { re: tm(10), drewTo: at(42) }],
+      ['a Reply on that result', both(), { re: tm(10), reReply: { id: rp(42) }, reReplies: ['A4'], drewTo: at(42) }],
+    ])('and words that name none answer both: %s', async (_name, messages, over) => {
+      await put(messages, ASK)
+      const t = await type({ text: 'Take the smaller one', ...over })
+      expect(acts(t)).toMatchObject({ 11: 'reply', 12: 'reply', 33: 'reply', ...(messages[0]!.replies.length > 3 ? { 42: over.drewTo === at(42) ? 'reply' : 'unread' } : {}) })
+      expect([t.state, says(t)[12], says(t)[33]]).toEqual(['working', 'acknowledged', 'acknowledged'])
     })
     it('end nothing and read nothing by a question no message of the card holds', async () => {
       await put([his(10, 1, [reply(11, 'A1', 11), asked(33, 'A2', 33)])], ASK)

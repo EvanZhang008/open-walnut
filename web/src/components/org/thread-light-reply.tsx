@@ -6,8 +6,9 @@
  * What he writes here is about the thread, about no answer of it: it names none (box-ref.ts WHOLE_THREAD), so nothing he has not read is
  * read by it. What he sent stands in the field's place, in the room it had, with its time in front, till the card is drawn anew and has it
  * among its Requests (2026-12-28: drawn there at once, it came under a grey "Message" line and moved all under it by 123 px). A key where the
- * send key was, or his next letter, brings the field again, under it. On a card that waits on his decision it is his
- * answer to that, as any plain reply of his to such a thread is, but only to a question that stood there as he began to write.
+ * send key was, or his next letter, brings the field again, under it. On a card that waits on his decision, one that
+ * stood there as he began to write, it is a Reply to the Request that decision is in: it names no decision, so it answers each one waiting
+ * there that he had before him, and it stands as his own message, never in the field of one of them.
  */
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
@@ -18,6 +19,7 @@ import { clearDraft, draftHolds, onDraftKeys, readDraftJson, shownDraft, writeDr
 import { STAY_LIVE } from '@/utils/stay-live';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { WHOLE_THREAD, type PressRef } from '../../../../src/core/org/box-ref';
+import { standingQuestions } from '../../../../src/core/org/kept-served';
 import { useFieldLock } from './card-field-lock';
 import { hadTo } from './words-begun';
 import type { useCardFieldSlot } from './card-field-slot';
@@ -85,6 +87,9 @@ function useKeyboardOver(root: RefObject<HTMLElement | null>): void {
 const forKey = (draft: string): string => `${draft}:for`;
 const named = (asked: OpenDecision | null): string => (asked ? `${asked.id}\n${asked.ask}` : '');
 
+/** The message whose Request holds the question the card asks; none: no message of it does (a card from before messages did, another task's question). */
+const askedUnder = (t: OrgThread): string | undefined => { const { askId } = asAsked(t); return t.heldAsk ? undefined : standingQuestions(t).find(({ r }) => r.askId === askId)?.under; };
+
 function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onOpen }: LightReplyProps) {
   // One he answered stands as it asked him while the card holds his press: these words are no second answer to it (2026-12-29: they took his pick away).
   const answered = useChoiceHeld(t.id), root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks && !answered ? decisionOf(asAsked(t)) : null;
@@ -120,13 +125,16 @@ function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onO
         }}
         onSend={async (text, images) => {
           const answers = !!asked && readDraftJson<string>(forKey(draft)) === named(asked);
-          if (answers) return field.send(() => { const drewTo = hadTo(t, field.key); return leave.words('reply', text, () => post(text, images, undefined, t.askId ? { ask: t.askId, ...(drewTo ? { drewTo } : {}) } : undefined), images?.length ?? 0, drewTo); });
+          const under = answers ? askedUnder(t) : undefined, drewTo = hadTo(t, field.key);
+          // With no such message his words answer the card itself.
+          if (answers && !under) return field.send(() => leave.words('reply', text, () => post(text, images, undefined, t.askId ? { ask: t.askId, ...(drewTo ? { drewTo } : {}) } : undefined), images?.length ?? 0, drewTo));
+          const to: ThreadBox = under ? { re: under, ...(drewTo ? { drewTo } : {}) } : { re: WHOLE_THREAD };
           if (t.closed) return field.send(() => leave.words('follow-up', text, () => post(text, images, undefined, undefined)));
           const said = sentNow(t, text, { from: 'thread', height: box()?.closest('.light-foot-next')?.getBoundingClientRect().height ?? 0, images });
           setAgain(false);
           slot.slot.sent(said, true);
           let ok = false;
-          try { ok = await field.send(() => leave.boxWords({ re: WHOLE_THREAD, seen: null }, text, () => post(text, images, { re: WHOLE_THREAD }, undefined))); return ok; }
+          try { ok = await field.send(() => leave.boxWords({ ...to, seen: null }, text, () => post(text, images, to, undefined))); return ok; }
           finally { settle(said, ok ? 'taken' : 'failed'); if (!ok) { slot.slot.sent(said, false); setAgain(true); } }
         }} />
       </div>
