@@ -77,8 +77,11 @@ const jobs = (page: Page, run: number) => card(page, run).locator('[data-testid=
 /** The one key of what is handled: the line of the card, or the lighter card's foot. */
 const line = (page: Page, run: number, light: boolean) => card(page, run).getByTestId(light ? 'org-thread-handled' : 'org-request-read').first()
 const expandAll = async (page: Page, run: number, light: boolean) => {
+  const all = card(page, run).getByTestId('org-request-all')
+  // What he opened stays open until he folds it: with all of it open already, the key would fold it.
+  if (await all.isVisible() && (await all.innerText()).trim() === 'Collapse all') return
   if (light) await line(page, run, light).click()
-  await card(page, run).getByTestId('org-request-all').click()
+  await all.click()
 }
 async function clearAll(page: Page, light: boolean, narrow: boolean): Promise<void> {
   if (light && !narrow) { await at(page, 'thread-light-clear').click(); return }
@@ -144,11 +147,14 @@ for (const [run, [w, light]] of RUNS.entries()) {
 
     // To Time and back to the List.
     await expandAll(page, run, light)
-    expect((await jobs(page, run)).length).toBeGreaterThan(2)
+    const left = (await jobs(page, run)).sort()
+    expect(left.length).toBeGreaterThan(2)
     await at(page, 'org-threads-view-time').click()
     await framesDrawn(page, 20)
     await at(page, 'org-threads-view-list').click()
-    await expect.poll(() => jobs(page, run), { message: 'he left the view and came back' }).toEqual(['5'])
+    await framesDrawn(page, 40)
+    // Open as he left it while request-folds.tsx FOLDS_BY_ITSELF is off.
+    expect((await jobs(page, run)).sort(), 'he left the view and came back').toEqual(left)
 
     // 4. A reload.
     await expandAll(page, run, light)

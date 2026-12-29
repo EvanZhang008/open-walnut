@@ -179,7 +179,8 @@ it('words with no title are drawn in the same box with no number, count for no R
   expect(his.querySelector('[data-testid="org-request-about"]')).toBeNull()
 })
 
-it('one done with elsewhere while the card is open stays as he sees it, and is a line once it is out of his sight', async () => {
+// Since 2026-12-29 nothing folds by itself while the page is open (request-folds.tsx FOLDS_BY_ITSELF): these hold it off.
+it('one done with elsewhere while the card is open stays as he sees it, out of his sight too', async () => {
   const { seen, end } = watched()
   await draw(row(2))
   await draw(row(2, { last: { how: 'legacy', at: at(1) } }))
@@ -188,9 +189,7 @@ it('one done with elsewhere while the card is open stays as he sees it, and is a
   for (const s of seen) await s(false)
   expect(host.textContent).toContain('Bed 2 is planted.')
   for (const s of seen) await s(true)
-  expect(host.textContent, 'out of his sight').not.toContain('Bed 2 is planted.')
-  // The line he sees over it stays as it is drawn: they are one line as the card is drawn anew.
-  expect(host.querySelectorAll('[data-folded]').length).toBe(2)
+  expect(host.textContent, 'out of his sight').toContain('Bed 2 is planted.')
   end()
 })
 
@@ -328,10 +327,10 @@ const some = (n: number, open: number[], acted?: object) => {
   return t as { id: string }
 }
 const ELSEWHERE = { how: 'legacy', at: at(1) }
-const said = (o: any, el: Element, isIntersecting: boolean) => act(async () => { o.cb([{ target: el, isIntersecting }]) })
+const said = (o: any, el: Element, isIntersecting: boolean) => act(async () => { o?.cb([{ target: el, isIntersecting }]) }) // none watches the card while nothing folds by itself
 
 for (const [name, n, open, from] of [['its title the first in view', 1, [1], 0], ['a line over it', 2, [2], 0], ['an unread one under it', 3, [2], 100]] as const) {
-  it(`back from another page, what he is done with is one line: ${name}`, async () => {
+  it(`back from another page, what he is done with stays as he left it: ${name}`, async () => {
     scroll = 0; away = false
     const { obs, end } = layout()
     await draw(some(n, [...open]))
@@ -344,7 +343,7 @@ for (const [name, n, open, from] of [['its title the first in view', 1, [1], 0],
     away = false
     expect(host.querySelectorAll('[data-late]').length, 'whole while he was here').toBe(1)
     await said(o, list, true)
-    expect(host.querySelectorAll('[data-late]').length).toBe(0)
+    expect(host.querySelectorAll('[data-late]').length).toBe(1)
     end()
   })
 }
