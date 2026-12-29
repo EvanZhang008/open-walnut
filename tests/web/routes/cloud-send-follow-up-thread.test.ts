@@ -202,13 +202,16 @@ describe('a held Follow up keeps its thread until the sweep relays it', () => {
   })
 })
 
+/** The text the session gets: his words, then the note of the card they came from (org/card-note.ts). */
+const told = (words: string) => expect.stringMatching(new RegExp(`^${words}\\n\\n<system-reminder>\\nWalnut \\(threads\\): a follow-up in thread ${THREAD},`))
+
 describe('a send delivered without the leader is journaled for its Threads', () => {
   it('the route\'s direct delivery: one record with the words, the thread and the send time', async () => {
     hostWithoutLeader()
     const t0 = Date.now()
     const res = await post({ text: 'and the roses too', messageId: 'qm-mobile-fut000000020', threadId: THREAD })
     expect(res.status, JSON.stringify(res.body)).toBe(202)
-    expect(directSends()).toEqual(['and the roses too'])
+    expect(directSends()).toEqual([told('and the roses too')])
     const [rec, ...more] = journaled()
     expect(more).toEqual([])
     expect(rec).toMatchObject({ sessionId: SID, messageId: 'qm-mobile-fut000000020', text: 'and the roses too', threadId: THREAD, how: 'direct' })
@@ -287,7 +290,7 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     expect(journaled()).toEqual([])
     hostWithoutLeader()
     await flushSendQueue()
-    expect(directSends()).toEqual(['cover the seedlings'])
+    expect(directSends()).toEqual([told('cover the seedlings')])
     expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-fut000000023', threadId: THREAD, how: 'direct' })])
   })
 
@@ -312,7 +315,7 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     await leaderDrains(APPLIED_V2_KINDS.filter((k) => k !== 'session-send-direct'))
     hostWithoutLeader()
     expect((await post({ text: 'for an older leader', messageId: 'qm-mobile-fut000000026', threadId: THREAD })).status).toBe(202)
-    expect(directSends()).toEqual(['for an older leader'])
+    expect(directSends()).toEqual([told('for an older leader')])
     expect(journaled()).toEqual([])
     // A leader that never drained at all: the same.
     await leaderDrains(null)
@@ -368,6 +371,8 @@ describe('the box of the card it was typed in rides with the thread', () => {
   it('held, then its host is back on a daemon that does not say thread-box-v1: the sweep settles it as not sent, never relays it', async () => {
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
     expect((await post({ text: 'how deep?', messageId: 'qm-mobile-fub000000040', threadId: THREAD, ...BOX })).status).toBe(202)
+    // The route wakes a sweep of its own once it answered: that one ends while the host is still away.
+    await flushSendQueue()
     leaderTakes()
     bridgeRequestMock.mockClear()
     bridgeCaps.has.delete('thread-box-v1')

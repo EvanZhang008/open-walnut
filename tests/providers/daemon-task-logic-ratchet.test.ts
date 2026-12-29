@@ -56,6 +56,9 @@ const CORE_HELPERS = new Set([
   'src/core/observability/memory-shape.ts',
   // The box a Follow up was typed in, as a relay frame carries it (two fields, parsing only): the daemon in the middle passes it on.
   'src/core/org/box-ref.ts',
+  // The note of the card his message came from, and the line that says a button was pressed (a send's fields in, text out; nothing read or decided).
+  'src/core/org/card-note.ts',
+  'src/core/pressed-button.ts',
   // The locked-note format (a stub and an envelope, parsing only): the replica and the offline host copy answer its stub.
   'src/core/notes/locked-note.ts',
   'src/core/notes/locked-note-format.ts',

@@ -228,7 +228,8 @@ describe('away routes: what a person\'s write becomes', () => {
     expect(res.status).toBe(202)
     // A value that is no thread id is ignored, never refused.
     expect((await request(r.app).post(`/api/v1/sessions/${SID_A}/messages`).set(auth).send({ text: 'odd thread', threadId: 'not-a-thread' })).status).toBe(202)
-    expect(delivered).toEqual(['and the hedge too', 'odd thread'])
+    // The session is told the card too, beside his words; the record below keeps the words alone (core/org/card-note.ts).
+    expect(delivered).toEqual([expect.stringMatching(/^and the hedge too\n\n<system-reminder>\nWalnut \(threads\): a follow-up in thread th-0a1b2c3d4e5f,/), 'odd thread'])
     const [first, second] = r.records().filter((x) => x.kind === 'delivery') as Array<Record<string, unknown>>
     expect(first).toMatchObject({ words: 'and the hedge too', threadId: 'th-0a1b2c3d4e5f' })
     expect(second).toMatchObject({ words: 'odd thread' })

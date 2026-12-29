@@ -130,6 +130,9 @@ describe('a /ws session:send while the Mac is away', () => {
     expect(r.delivered.map((d) => d.body)).toEqual(['Ship it after the drill', 'And tag the build'])
   })
 
+  /** His word as the session gets it: with the note of the card it came from (core/org/card-note.ts). */
+  const OAK_TOLD = expect.stringMatching(/^Oak\n\n<system-reminder>\nWalnut \(threads\): a follow-up in thread th-0000000b7e01,/)
+
   it('words on a thread that the page kept while Walnut was away (`pressed_ago`) wait for the Mac: only it knows the card they answer', async () => {
     const r = rig()
     const ws = await connect()
@@ -146,7 +149,7 @@ describe('a /ws session:send while the Mac is away', () => {
     expect(first).toMatchObject({ ok: true, payload: { messageId: send.messageId } })
     const again = await rpc(ws, 'session:send', { ...send, pressed_ago: 900 }, 'op-ws-send-once02')
     expect(again).toMatchObject({ ok: true, payload: { messageId: send.messageId } })
-    expect(r.delivered.map((d) => d.body)).toEqual(['Oak'])
+    expect(r.delivered.map((d) => d.body)).toEqual([OAK_TOLD])
     // The host writes it under the uuid its id gives, which is the send's own at the leader too.
     expect(r.named).toEqual([true])
   })
@@ -156,7 +159,7 @@ describe('a /ws session:send while the Mac is away', () => {
     const ws = await connect()
     const answer = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Oak', threadId: 'th-0000000b7e01', messageId: 'qm-u-2d0e9f8a-3b4c-4d5e-9f0a-1b2c3d4e5f60' }, 'op-ws-send-unsure1')
     expect(answer).toMatchObject({ ok: false, error: 'needs_leader: needs_mac' })
-    expect(r.delivered.map((d) => d.body)).toEqual(['Oak'])
+    expect(r.delivered.map((d) => d.body)).toEqual([OAK_TOLD])
   }, 30_000)
 
   it('a test window\'s send is refused and reaches nothing; the same window without a label sends as the person', async () => {
