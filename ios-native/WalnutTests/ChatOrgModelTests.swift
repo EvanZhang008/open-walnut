@@ -88,8 +88,8 @@ final class ChatOrgModelTests: XCTestCase {
         XCTAssertFalse(rows.contains { $0.project.isEmpty && $0.kind == .vp })
     }
 
-    /// A VP's own row is red only for its threads (2026-11-03, the user: "the little red should be
-    /// thread instead of need u ... even if no thread, show 0 thread"): its tasks' asks stay
+    /// A VP's own row is red only for its threads, and its badge counts threads, not asks, even
+    /// when there are none (decided 2026-11-03): its tasks' asks stay
     /// counted (`needs`, the VP itself once, the task list's `user_status` over the tree's phase)
     /// but its state is Working or Waiting and its badge is "0" threads.
     func testStatesAndBadgesFollowTheUserStatus() throws {

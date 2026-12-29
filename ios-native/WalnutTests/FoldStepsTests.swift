@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// A quiet fold's line (`TimelineFoldSteps`): counts only, no names (2026-10-31, the
-/// user: "just Received 1 message"), "Received 12 messages · Sent 3 · Ran 8 tools".
+/// A quiet fold's line (`TimelineFoldSteps`): counts only, no names (since 2026-10-31),
+/// as in "Received 12 messages · Sent 3 · Ran 8 tools".
 /// Mirrors the web console's tests/web/fold-steps.test.ts; the two read the same.
 final class FoldStepsTests: XCTestCase {
     private typealias S = TimelineFoldSteps.Step

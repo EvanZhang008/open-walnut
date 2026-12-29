@@ -76,7 +76,8 @@ final class ApprovalSummaryTests: XCTestCase {
     }
 
     /// What a thread's card and a task's Action needed line show under the lead, beside Approve
-    /// (2026-11-14, the user: "summayr一直都显示不需要点detail detail只是xommend detail啥的").
+    /// The summary is always visible without opening Details, which holds only technical detail
+    /// such as the command.
     func testUnderTheLeadEveryPlaceWithApproveReadsTheWhyOrTheRequestNeverTheTechnicalDetail() throws {
         let summed = try decode(#"{"whyFrom":"session","summary":"Pushes the two report commits so the team reads them."}"#)
         XCTAssertEqual(summed.underLead, ["Push commit da21d9c to origin mainline in meta-fresh"], "under Walnut's summary, the line that is approved")

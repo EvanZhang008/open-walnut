@@ -1,9 +1,9 @@
 import XCTest
 @testable import Walnut
 
-/// Pending triage and the card keys by state (2026-12-01, the user on Threads only: a new category
-/// "Pending triage" first, "if it is imporgress why it has ack?", "why this acked is in inprgess"),
-/// the port of the web's thread-triage.ts and thread-card-actions.ts.
+/// Pending triage and the card keys by state: on Threads only, "Pending triage" is the first
+/// category, a thread in progress offers no Ack, and an acked thread is not listed as in progress.
+/// The port of the web's thread-triage.ts and thread-card-actions.ts.
 final class OrgThreadTriageTests: XCTestCase {
 
     private let now = WalnutTask.parseISO("2026-12-01T10:10:00.000Z")!

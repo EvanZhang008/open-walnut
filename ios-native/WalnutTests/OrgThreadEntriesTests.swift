@@ -3,8 +3,8 @@ import XCTest
 
 /// "The reply is the card" on the phone (experiment threads_reply_is_card): the port of the
 /// server's `exchangesOf` read rules and `cardEntriesOf`, the per-answer Acknowledge and its write
-/// (`OrgThreadEntries`). 2026-12-03, the user: q1, q2, q3 typed apart show a1, a2, a3, each to
-/// acknowledge on its own, and the description is the answer's own words.
+/// (`OrgThreadEntries`). Questions sent separately each show their own answer, acknowledged
+/// one by one, and the description is taken verbatim from the answer.
 final class OrgThreadEntriesTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-03T12:00:00Z")!
 

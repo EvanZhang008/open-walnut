@@ -151,8 +151,8 @@ final class NoticeCenterGuardTests: XCTestCase {
         return out
     }
 
-    /// Every notice shows its X, a live one too (2026-11-22, the user, of a card he could not close:
-    /// "why there is no x so that i cna close"). A notice has no way to leave it out.
+    /// Every notice shows its X, a live one too (on 2026-11-22 a card had no X and could not be
+    /// closed). A notice has no way to leave it out.
     func testEveryNoticeCanBeClosed() throws {
         let optOut = try NSRegularExpression(pattern: #"\b(closable|showsClose|hidesClose)\s*[:=]"#)
         for (path, lines) in try sources() {

@@ -4,8 +4,8 @@ import XCTest
 @testable import Walnut
 
 /// Every task mentioned in chat text reads as the task's CURRENT title and opens the
-/// task (`TaskMentions`). The user's ask: "make all the task if it is referenced in
-/// the chat [show its] name so that user can click". Same rules as the web console's
+/// task (`TaskMentions`), so a reference in the chat is readable and can be tapped
+/// instead of showing a bare id. Same rules as the web console's
 /// `web/src/utils/task-id-shape.ts`.
 @MainActor
 final class TaskMentionsTests: XCTestCase {

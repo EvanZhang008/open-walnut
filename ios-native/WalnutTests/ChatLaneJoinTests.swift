@@ -2,9 +2,9 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// A message sent while the chat's turn runs goes straight into it, as on the web
-/// (2026-11-09, the owner: "不要queue了 就像网页版也一样直接发出去 显示quue或者deliver for
-/// each message", then "而且order一定要对"). Pinned on the real store with scripted
+/// A message sent while the chat's turn runs goes straight into it, as on the web,
+/// instead of being held on the phone until the turn ends. Each message shows its own
+/// delivery state, and the order must be kept. Pinned on the real store with scripted
 /// transports: the send goes to the server as a `join` at once, in the order the
 /// sends were made; each bubble reads Queued then Delivered from the lane's line;
 /// a turn that cannot take the message (409, which an older server answers too)
@@ -229,7 +229,7 @@ final class ChatLaneJoinTests: XCTestCase {
         XCTAssertEqual(rig.queue.deleted, [bubble.clientMessageId!])
     }
 
-    // MARK: - The follow outlives what the phone missed (2026-11-11: "it just show queued")
+    // MARK: - The follow outlives what the phone missed (2026-11-11: a bubble stayed on Queued)
 
     /// A send into the turn that is still Queued, and the line read for it.
     private func queuedSend(_ rig: Rig, _ text: String) async -> String {

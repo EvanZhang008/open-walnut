@@ -1,11 +1,11 @@
 import XCTest
 @testable import Walnut
 
-/// The approval sheet's bottom bar (2026-11-15, the user, on a sheet that showed a lone Deny and then
-/// a small "Denied on a device" box: "就显示了一个 small box of deny"; 2026-11-21, on a greyed Approve:
-/// "这个 button 在手机上一直不工作"). For every status and mode: a request still waiting offers Approve
-/// and Deny together, both live, whatever mode an older record names; one that is answered, withdrawn
-/// or out of time says which, with no answer buttons. A status the app does not know yet counts as ended.
+/// The approval sheet's bottom bar (seen 2026-11-15: a sheet showed a lone Deny and then a small
+/// "Denied on a device" box; seen 2026-11-21: a greyed Approve that did not work on the phone).
+/// For every status and mode: a request still waiting offers Approve and Deny together, both live,
+/// whatever mode an older record names; one that is answered, withdrawn or out of time says which,
+/// with no answer buttons. A status the app does not know yet counts as ended.
 final class ApprovalFooterTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_794_700_000)
     private let iso: ISO8601DateFormatter = {

@@ -466,8 +466,8 @@ final class OrgThreadFeedTests: XCTestCase {
         return t
     }
 
-    /// "I was typing and suddenly it was gone" (2026-12-23): the card he writes in stays in its group and
-    /// place, whatever its thread became: it goes on, is put aside, is closed, or is gone.
+    /// Until 2026-12-23 a card could vanish while a reply was being typed in it. The card he writes in
+    /// stays in its group and place, whatever its thread became: it goes on, is put aside, is closed, or is gone.
     func testTheCardHeWritesInKeepsItsPlace() throws {
         let at = "2026-12-04T09:00:00.000Z", clock = WalnutTask.parseISO("2026-12-04T10:00:00.000Z")!
         func list(_ state: String?, closed: Bool = false) throws -> OrgThreadModel.Sections {

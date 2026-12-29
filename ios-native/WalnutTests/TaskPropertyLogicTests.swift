@@ -4,8 +4,8 @@ import XCTest
 
 /// The task detail sheet's properties list, gated at its logic.
 ///
-/// The user's complaint the list answers was discoverability ("I want to EASILY
-/// change every setting, e.g. pinned → Focus / Satellite"), and the part of that
+/// The list exists for discoverability: every setting, including the pin tier
+/// (Focus / Satellite), must be easy to find and change from the sheet. The part
 /// which can go silently wrong is the BOARD row: pin state and tier are two
 /// server facts behind one control, `PUT /focus/tasks/:id/tier` 400s on a task
 /// that is not pinned yet, and a fresh pin already lands in `satellite`. So the

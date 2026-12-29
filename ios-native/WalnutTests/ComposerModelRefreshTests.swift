@@ -621,8 +621,8 @@ final class ComposerModelRefreshTests: XCTestCase {
 
     /// The mode pill follows the chat's lane session, and keeps it through every
     /// moment nothing is writable: a re-ask the Mac does not answer, and a new chat
-    /// getting its id on its first send. It used to vanish for exactly those
-    /// moments (user, 2026-10-04: "sometimes Bypass, sometimes not"). Another
+    /// getting its id on its first send. Until 2026-10-04 it vanished for exactly
+    /// those moments, so the pill came and went within one chat. Another
     /// conversation drops it until that conversation's own session answers.
     func testTheModeSessionSurvivesAnUnreachableSpellAndTheFirstSend() async {
         transport.engine = { _ in .success(Self.laneEngine) }

@@ -314,7 +314,7 @@ final class OrgThreadFocusTests: XCTestCase {
         XCTAssertLessThanOrEqual(OrgThreadRevealModel.holdSeconds, 3)
     }
 
-    /// The page has no row of jump chips (2026-11-21, the user: no need for several tabs on top):
+    /// The page has no row of jump chips:
     /// Needs you and Done are open, each fold under them opens by its own head, and a thread
     /// asked for opens the fold that lists it, every fold listing what its head counts.
     @MainActor

@@ -416,9 +416,9 @@ final class TaskBoardModelTests: XCTestCase {
     // real store, rebuilt and re-sorted on every body pass, and summed into an
     // `All 3,175` chip over a working set of ~264.
     //
-    // "已经有 pin 了,为什么还会有 all task" retired it. The board is the pinned
-    // working set, so NOT being pinned is a complete answer to "why is this row not
-    // here", and unpinned work is reached by SEARCH (a server query) rather than by
+    // The band is retired because it duplicated what pins already do. The board is the
+    // pinned working set, so NOT being pinned is a complete answer to "why is this row
+    // not here", and unpinned work is reached by SEARCH (a server query) rather than by
     // walking the store on the phone.
     //
     // The guarantee that mattered survives one scope smaller and is what these cases
@@ -1749,8 +1749,7 @@ final class TaskBoardModelTests: XCTestCase {
 
     /// A search on the board shows the matching bands AND the matching open tasks
     /// below them, and the exclusion is what keeps a task belonging to both sets from
-    /// rendering TWICE on one screen — the exact confusion ("task and session feel too
-    /// separate") this redesign removes.
+    /// rendering TWICE on one screen, which is the confusion this redesign removes.
     ///
     /// This is also where SEARCH takes over the job the tail band used to do, which is
     /// the whole reason removing that band is not a loss of reach: the pinned match is

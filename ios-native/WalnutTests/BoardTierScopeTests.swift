@@ -6,9 +6,9 @@ import XCTest
 ///
 /// The defect these pin: the rail used to be whatever the bands happened to be, so
 /// switching to `By project` re-populated it with `proj:` / `folder:` chips, cleared the
-/// tier selection, and grouped EVERY pinned row instead of the selected tier's. In the
-/// user's words: the rail should not list all the folders above, the grouping belongs to
-/// the list below, and the old shape "isn't intuitive and takes multiple taps".
+/// tier selection, and grouped EVERY pinned row instead of the selected tier's. The rail
+/// must not list folders: grouping belongs to the list below, and mixing the two made
+/// the rail hard to understand and cost extra taps.
 ///
 /// So: the rail is ALWAYS the tier rail, the tier narrows the row set at CONSTRUCTION
 /// time (before the grouping branch, so a project heading's count and its rows are both

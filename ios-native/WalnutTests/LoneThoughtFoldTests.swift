@@ -2,8 +2,8 @@ import XCTest
 import UIKit
 @testable import Walnut
 
-/// A thought drawn on its own is the line every fold is (2026-11-20, the user: "collpe
-/// like > Thinking bro.... just liek all other not even icon icon isinside te collpes").
+/// A thought drawn on its own is the same collapsed line every other fold is, with no
+/// icon on the closed line; the icon belongs to the row inside the fold.
 /// Closed it is the chevron and the word "Thinking", nothing else; opened, its thinking
 /// row (the icon, the first line, the tap that opens the whole thought) sits under it.
 /// A thought inside an opened fold or run stays its thinking row.

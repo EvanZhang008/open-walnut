@@ -3,8 +3,7 @@ import XCTest
 
 /// The memory sheet's core instructions (`AgentMemorySheet`): Walnut's default for the role
 /// shows in the box while the user has set none, and the default's own words are no words of
-/// the user's (2026-10-27, the user: "inject the core instruction for each agent ... main, u
-/// don't do task yourself").
+/// the user's.
 final class AgentMemorySheetDefaultTests: XCTestCase {
     private let fallback = "Do not do task work yourself.\nHand it to a VP."
 
@@ -24,8 +23,8 @@ final class AgentMemorySheetDefaultTests: XCTestCase {
         XCTAssertNotEqual(AgentMemorySheet.normalized("Do it yourself."), AgentMemorySheet.normalized(fallback))
     }
 
-    /// The header says where the box's words come from, the writer included (2026-10-27, the
-    /// user: "all human action can be done by agent also", so the page names an agent).
+    /// The header says where the box's words come from, the writer included: an agent can write
+    /// them as well as a person, so the page names an agent.
     func testTheSourceNamesTheWriter() {
         let byCeo = OrgInstructions(text: "Ship weekly.", at: "2026-10-27T11:55:00Z", by: "task:t1", byName: "the CEO")
         let byUser = OrgInstructions(text: "Ship weekly.", at: "2026-10-27T11:55:00Z", by: "human")

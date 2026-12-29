@@ -5,9 +5,9 @@ import UIKit
 
 /// EVERY PAGE THAT SCROLLS UP AND DOWN IS NO WIDER THAN THE SCREEN.
 ///
-/// 2026-11-15 the user asked why the Org page's Threads moved left and right; 2026-11-20 he asked
-/// again, for all of them: "pages that scroll up and down, why do they have to move sideways? These
-/// are all bugs, find every one and fix it." A page drags sideways in two ways: iOS 26's content pop
+/// On 2026-11-15 the Org page's Threads moved left and right, and on 2026-11-20 other vertical
+/// pages were still doing it. Any sideways movement of a page that scrolls vertically is a bug.
+/// A page drags sideways in two ways: iOS 26's content pop
 /// (`ReadingPageSwipe.swift`, `VerticalPagesSidewaysDragUITests` drags each page with a finger), or
 /// content wider than the screen, which its scroll view then scrolls to. This test is the second.
 ///

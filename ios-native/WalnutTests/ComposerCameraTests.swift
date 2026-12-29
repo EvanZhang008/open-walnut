@@ -6,7 +6,7 @@ import AVFoundation
 
 /// The composer's SECOND image source: `+` → Take Photo.
 ///
-/// The user's report was "I can only pick a photo, I can't take one". The feature
+/// Before this, the composer could only pick an existing photo, not take one. The feature
 /// is one menu item and one presented picker, so almost all of the risk is in the
 /// three rules around it, and each one has a way of failing that a build still
 /// looks fine with:

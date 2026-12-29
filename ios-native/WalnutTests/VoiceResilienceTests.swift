@@ -1237,8 +1237,8 @@ final class VoiceResilienceTests: XCTestCase {
     /// The other side of the claim, and the last silent no-op left: a Retry TAP that
     /// arrives while a sibling composer is mid-upload loses the claim and used to
     /// return nil having said nothing at all. Bounded by the upload timeout, so it
-    /// was never a wedge — but "I tapped and nothing happened" is the report this
-    /// whole fix exists to answer.
+    /// was never a wedge, but a tap that appears to do nothing is the failure
+    /// this whole fix exists to remove.
     @MainActor
     func testALostDrainClaimStillAnswersATap() async {
         let holder = ownedRecorder()

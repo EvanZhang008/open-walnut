@@ -3,7 +3,7 @@ import XCTest
 
 /// The phone's model menu rows must read EXACTLY as the Mac's picker reads them.
 ///
-/// The user's ask is literally "whatever the Mac shows, the phone shows". Before
+/// The phone must show the same model labels as the Mac. Before
 /// this, the same catalog read "Fable", "Opus 5.5 (1M context)", "Haiku" on the
 /// phone and "Fable 5 1M", "Opus 5.5 1M", "Haiku 4.5" on the Mac, because the
 /// phone printed the catalog's bare `label` while the web derives a versioned

@@ -90,7 +90,7 @@ final class BoardStatusSectionsTests: XCTestCase {
         }
     }
 
-    /// There is no To read section (2026-11-03, the user: "I dont wnat serpeate to read"): a
+    /// There is no separate To read section (since 2026-11-03): a
     /// stored `read`, or an older server's `waiting` with `toRead`, is a Needs you row, sorted
     /// with the others by latest activity and wearing the needs mark; a snoozed status stays
     /// under Waiting whatever it holds.
@@ -462,8 +462,8 @@ final class BoardStatusSectionsTests: XCTestCase {
         ]
     }
 
-    /// The class guard (2026-11-11, the user: in Background "whatever its status, it does not
-    /// come out"): an open task with `background_at` is drawn in Background and nowhere else,
+    /// The class guard (2026-11-11): no state takes an open task out of Background.
+    /// An open task with `background_at` is drawn in Background and nowhere else,
     /// whatever its state, under both groupings and in a tier scope. Every other section is read
     /// through `allCases`, so a section added later is checked too, and the bands (Working's
     /// rows) never hold it.

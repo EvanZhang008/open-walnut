@@ -1,8 +1,8 @@
 import Foundation
 
-/// The shapes of the user's longest real texts, neutralized, for every page that should only
-/// scroll up and down (2026-11-20: "pages that scroll up and down, why can they be dragged
-/// sideways too"). One place for both test targets: `VerticalPagesWidthTests` lays the real
+/// The shapes of long real texts, neutralized, for every page that should only scroll up and
+/// down (on 2026-11-20 such pages could also be dragged sideways).
+/// One place for both test targets: `VerticalPagesWidthTests` lays the real
 /// pages out with them, `VerticalPagesSidewaysDragUITests` serves them from its fixture server
 /// (this file is in both targets' sources, `project.yml`).
 ///
@@ -22,7 +22,7 @@ enum WideText {
     static let cjkTellMe = "\u{5904}\u{7406}\u{FF0C}\u{4FEE}\u{597D}\u{4EE5}\u{540E}\u{544A}\u{8BC9}\u{6211}"
     static let cjkThreadVideo = "\u{9996}\u{9875}\u{7684}\u{7EBF}\u{7A0B}\u{89C6}\u{9891}"
     static let cjkAllLive = "\u{8FD9}\u{4E09}\u{4E2A}\u{90FD}\u{5DF2}\u{4E0A}\u{7EBF}"
-    /// "I have said it many times: a page that scrolls up and down should not move sideways."
+    /// A page that scrolls vertically must not also scroll horizontally.
     static let cjkComplaint = "\u{6211}\u{5DF2}\u{7ECF}\u{8BF4}\u{4E86}\u{597D}\u{591A}\u{6B21}\u{FF0C}"
         + "\u{8FD9}\u{79CD}\u{4E0A}\u{4E0B}\u{6ED1}\u{52A8}\u{7684}\u{9875}\u{9762}\u{4E0D}\u{5E94}\u{8BE5}\u{5DE6}\u{53F3}\u{6ED1}\u{52A8}"
 

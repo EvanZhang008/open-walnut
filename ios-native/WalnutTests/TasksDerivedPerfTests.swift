@@ -225,8 +225,7 @@ final class TasksDerivedPerfTests: XCTestCase {
     /// re-baselined to 12/18ms — with the reasoning that this was "not a regression, it
     /// is the feature".
     ///
-    /// That reasoning was wrong, and the user's question is what showed it: "已经有 pin
-    /// 了,为什么还会有 all task". The board IS the pinned working set, so the complement
+    /// That reasoning was wrong. The board IS the pinned working set, so the complement
     /// band was never a feature to pay for — it was the whole task store rendered as a
     /// tail, and 12ms was the price of an idle body pass that a scroll publishes. The
     /// band is gone; the gates stay at 12/18ms rather than being tightened back to 5/8,

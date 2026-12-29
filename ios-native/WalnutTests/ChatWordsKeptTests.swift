@@ -4,7 +4,7 @@ import XCTest
 
 /// The main chat keeps every words send on disk until the server has it (`PendingFileSends`,
 /// as a file send's): 2026-11-25, with the Mac away a refused note lived only in memory, and an
-/// app that ended lost it ("the request won't be save I can't retyr").
+/// app that ended lost it, leaving nothing to retry.
 @MainActor
 final class ChatWordsKeptTests: XCTestCase {
     private let conv = "words-kept-conv"

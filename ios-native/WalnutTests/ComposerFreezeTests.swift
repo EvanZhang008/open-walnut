@@ -22,7 +22,7 @@ import SwiftUI
 ///    UpdateCycle**. That is LAYOUT / TEXT MEASUREMENT inside the CoreAnimation
 ///    commit, not `AttributedString(markdown:)`.
 ///
-/// The user's phenomenology points at the composer: "input page frozen" with the
+/// The symptoms point at the composer: its page was frozen, with the
 /// **keyboard flashing in and out** while everything was stuck, and a post-crash
 /// screenshot showing the composer stranded mid-screen above a blank region
 /// (keyboard safe-area inset reserved, keyboard gone).

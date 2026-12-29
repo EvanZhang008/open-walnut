@@ -209,7 +209,8 @@ final class RecentOpensTests: XCTestCase {
     // MARK: - The Tasks tab reopens its own last session
 
     /// The tab reopens the session IT showed last, never the newest history entry: the history
-    /// holds every page's opens, the Chat tab's included (2026-11-09, the owner: "task也变成ceo了").
+    /// holds every page's opens, the Chat tab's included (on 2026-11-09 the Tasks tab showed the
+    /// Chat tab's CEO session).
     func testTheTabReopensItsOwnSessionNotTheNewestOpen() {
         var list = RecentOpens.recordingSession(session("s1", taskId: "t1"), at: t0, into: [], cap: 40)
         list = RecentOpens.recordingSession(session("ceo", taskId: "main"), at: t0 + 10, into: list, cap: 40)

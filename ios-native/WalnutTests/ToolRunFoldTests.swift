@@ -2,10 +2,10 @@ import XCTest
 import UIKit
 @testable import Walnut
 
-/// The 2026-10-03 report: "the phone is nothing like the web console. It does not
-/// collapse, it does not simplify. The user does not care how many commands you
-/// ran: fold it all up, they tap to glance, they only care about the final
-/// message." Pins the fold (`TimelineToolRunFold`), the phrase it prints
+/// On 2026-10-03 the phone, unlike the web console, neither folded nor simplified
+/// tool runs. The number of commands run matters little to the user, the final
+/// message does: so a run folds into one row, and a tap opens it for a quick
+/// look. Pins the fold (`TimelineToolRunFold`), the phrase it prints
 /// (`TimelineToolRunPhrase`, the web's words), and the rows the layout actor
 /// builds from it, on the live turn as well as the transcript.
 @MainActor
@@ -207,7 +207,7 @@ final class ToolRunFoldTests: XCTestCase {
     func testReasoningThatLedToTheReplyStaysInTheRun() async throws {
         // Tool, thinking, prose: the thought produced the prose, and it still
         // rides the run, not a "Thinking ›" row of its own above the reply
-        // (2026-10-04: "thinking does not need to be pulled out on its own").
+        // (decided 2026-10-04: reasoning gets no separate row outside the run).
         let built = await rows([tool("t1", "Bash", "ls"), thinking("k1"), thinking("k2"), prose("p")])
         XCTAssertEqual(kinds(built), ["toolRun", "text"])
         let open = await rows([tool("t1", "Bash", "ls"), thinking("k1"), thinking("k2"), prose("p")],

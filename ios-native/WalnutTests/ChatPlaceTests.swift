@@ -4,8 +4,8 @@ import XCTest
 /// The Chat tab comes back where the user left it (`ChatPlace`): a launch after the
 /// system ended the app opens the same agent, the same conversation (or the new chat
 /// they left), and the session they had pushed over the chat (Main, an ask).
-/// The user, 2026-11-02: "if I am in the main chat, stay in the main chat, don't turn
-/// it into a new chat".
+/// A return to an open conversation, Main included, must never replace it with a
+/// new chat (decided 2026-11-02).
 @MainActor
 final class ChatPlaceTests: XCTestCase {
 

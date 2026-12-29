@@ -152,9 +152,9 @@ final class MockChatSendTransport: ChatSendTransport, @unchecked Sendable {
 
 /// A send typed while the agent is mid-turn must be TAKEN, not refused.
 ///
-/// The report: eight web_search rows were streaming, the user dictated a long
-/// paragraph, and the composer's trailing button was a red STOP — "he is talking
-/// and I have no way to send". Three separate gates said no (the button's own
+/// What went wrong: while eight web_search rows were streaming and the composer
+/// held a long dictated paragraph, its trailing button was a red STOP, so the
+/// draft could not be sent. Three separate gates said no (the button's own
 /// decision, `ComposerBar.canSend`, and `ChatStore`'s acceptance guard), so the
 /// fix is all three plus somewhere for the words to wait.
 ///

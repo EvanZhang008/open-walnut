@@ -18,7 +18,7 @@ final class TeamStatusModelTests: XCTestCase {
     }
 
     /// None picked: Needs you while something needs the user, else All open; a pick wins
-    /// (2026-11-23, the user: the Board's "default ... 只受这个 needs you"; the web's defaultStatusFilter).
+    /// (the Board's default, decided 2026-11-23; the web's defaultStatusFilter).
     func testTheChipsOpenOnNeedsYouUntilOneIsPicked() {
         let asks = TeamStatusModel.build(ownerId: "lead", tasks: [
             task("lead", parent: nil, phase: "IN_PROGRESS", user: .init(state: "working")),

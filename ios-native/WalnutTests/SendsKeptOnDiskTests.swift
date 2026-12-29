@@ -3,7 +3,7 @@ import XCTest
 
 /// A session page keeps every send on disk until the server has it, words alone too
 /// (`PendingFileSends`). 2026-11-25: with the Mac away, a note that waited out its retries lived
-/// only in memory, and an app that ended lost it ("the request won't be save I can't retyr").
+/// only in memory, and an app that ended lost it, with nothing left to retry.
 @MainActor
 final class SendsKeptOnDiskTests: XCTestCase {
     private func store(_ session: String, _ transport: MockSessionSendTransport) -> SessionConversationStore {

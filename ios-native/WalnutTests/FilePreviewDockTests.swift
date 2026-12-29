@@ -124,8 +124,8 @@ final class FilePreviewDockTests: XCTestCase {
         XCTAssertNil(dock.presented)
         XCTAssertFalse(dock.dockBarVisible)
         XCTAssertNil(dock.reopen())
-        // "Reopening remembers where I was" is half of the ask, and one entry in
-        // a bounded table is far too cheap to justify forgetting.
+        // Reopening must restore the reading position even after a close, and one
+        // entry in a bounded table is far too cheap to justify forgetting.
         XCTAssertEqual(dock.rememberedOffset(for: report), 1300)
     }
 

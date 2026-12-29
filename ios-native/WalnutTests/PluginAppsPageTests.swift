@@ -2,8 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// Settings › Apps (PluginAppsView): what the page loads, how it signs in as this phone, and
-/// where it may go (PluginAppsPage). 2026-12-06, the user: "the plugin, it can be used on the
-/// phone too".
+/// where it may go (PluginAppsPage). Plugin apps must be usable on the phone as well.
 final class PluginAppsPageTests: XCTestCase {
     func testLauncherIsThePairedServersPhoneLauncher() {
         XCTAssertEqual(PluginAppsPage.launcherURL(base: URL(string: "http://192.168.1.20:3456")!)?.absoluteString,

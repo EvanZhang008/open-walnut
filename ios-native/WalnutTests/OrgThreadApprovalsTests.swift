@@ -1,8 +1,8 @@
 import XCTest
 @testable import Walnut
 
-/// An approval its work waits on shows on the thread's card (2026-11-29, the user: "在这个 thread
-/// 里面直接 hyperlink 这个 approval ... 我也可以在这里面 approve"): the thread whose tasks hold the
+/// An approval its work waits on shows on the thread's card, as a link to the approval that can
+/// also be approved right there: the thread whose tasks hold the
 /// asker, else the nearest task above it; one card each; never a closed thread. The twin of
 /// tests/web/thread-approvals.test.ts.
 final class OrgThreadApprovalsTests: XCTestCase {

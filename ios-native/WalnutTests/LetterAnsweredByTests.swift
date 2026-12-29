@@ -3,7 +3,7 @@ import XCTest
 
 /// A letter a task answered in the user's place (`answered.by`, and `by` on the human turn it
 /// wrote): the inbox names that task, never its id, and the user may still answer over it, as on
-/// the web (2026-10-27: "whatever a person can do in Walnut an agent can do too").
+/// the web. Agents have the same actions available to them as people do.
 final class LetterAnsweredByTests: XCTestCase {
     private func letter(answered: [String: Any]?, turnBy: [String: Any]? = nil, archived: Bool = false) throws -> Letter {
         var turn: [String: Any] = ["from": "human", "text": "Wide", "at": 1_793_000_000_000.0]

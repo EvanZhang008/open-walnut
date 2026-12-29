@@ -213,7 +213,7 @@ final class SessionStopAndInterruptTests: XCTestCase {
     }
 
     /// A plain send goes to the session at once, the web's way, never held until the turn
-    /// ends (2026-11-09, the owner: "不要queue了 就像网页版也一样直接发出去").
+    /// ends.
     func testAPlainSendGoesOutAtOnceWhileATurnRuns() async {
         let (store, transport) = store("lined")
         await store.open()

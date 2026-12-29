@@ -105,8 +105,7 @@ final class SessionMidTurnOrderTests: XCTestCase {
 
     /// Several messages sent quickly while the session works are drawn in the order they were
     /// sent, which is the order the session takes them (one FIFO), and the saved transcript's
-    /// rows, matched to them by id, keep that order, also on a later reload (2026-11-09, the
-    /// owner: "而且order一定要对").
+    /// rows, matched to them by id, keep that order, also on a later reload.
     func testQuickSendsWhileBusyKeepTheServerOrderThroughTheTranscript() async {
         let (store, transport) = store("quick")
         streamCommentary(store)

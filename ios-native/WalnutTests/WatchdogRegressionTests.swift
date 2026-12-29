@@ -155,7 +155,7 @@ final class WatchdogRegressionTests: XCTestCase {
 
     // MARK: - Suspect 3b: streaming while scrolled UP (bottomPinned = false)
 
-    /// "Sometimes even scrolling freezes" in giant sessions: while streaming,
+    /// Scrolling can stall as well as typing out text in giant sessions: while streaming,
     /// the user scrolls up — every flush still mutates liveText (Observation
     /// invalidates the mounted live row even off-viewport) while scroll
     /// materialization competes for the same thread. Measures a flush tick +

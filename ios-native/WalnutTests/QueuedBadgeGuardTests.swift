@@ -2,8 +2,8 @@ import XCTest
 @testable import Walnut
 
 /// A message the session took never keeps its Queued badge, whatever the phone missed
-/// (2026-11-11, the owner, after dictating two messages into a remote session's running
-/// turn and putting the phone away: "it just show queued in ios").
+/// (on 2026-11-11 two messages dictated into a remote session's running turn, with the
+/// phone then put away, kept showing Queued on iOS).
 ///
 /// A bubble's Queued used to end in one way only: a read of the session's line
 /// (GET /queue) that started after the send. Every way that read does not come left it

@@ -10,8 +10,8 @@ import WebKit
 /// applies that with `reloadData`, and UIKit hands every visible row a cell of
 /// its choosing, so a card used to land in another cell instance and load again,
 /// blank until it painted and its script started over: a flash the moment the
-/// reply settled (2026-11-01, the user: streaming and finished must look exactly
-/// the same, "no flash, no change of format"). The collection controller now
+/// reply settled (seen 2026-11-01). A finished reply must be drawn identically to the
+/// streaming one, with no flicker or shift in formatting. The collection controller now
 /// offers the visible cells' documents before it reloads
 /// (`TimelineRichHTMLCell.offerDocuments`), and a cell asked for a document an
 /// offered cell shows takes that cell's web view over.

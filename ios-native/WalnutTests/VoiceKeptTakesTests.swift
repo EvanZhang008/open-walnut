@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 @testable import Walnut
 
-/// Nothing the person says in voice mode is lost (the user, 2026-12-20: "my voice was lost too"):
+/// Nothing the person says in voice mode is lost (a recording was lost before 2026-12-20):
 /// what was not sent is kept, they are told, and it can be sent again. The microphone is a fake
 /// whose loudness the test sets, so no sound is played or recorded.
 @MainActor

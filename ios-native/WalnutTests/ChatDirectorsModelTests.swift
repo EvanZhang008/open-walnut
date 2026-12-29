@@ -41,8 +41,8 @@ final class ChatDirectorsModelTests: XCTestCase {
         let t = try tree()
         let folds = ChatDirectorsModel.folds(rows: rows(t), tree: t, tasks: [], showProjects: true)
         let walnut = try XCTUnwrap(folds["project:walnut"])
-        // d1, d3 (under a non-Director), g1; d2 sits in d1's team, so it is not listed (2026-11-24,
-        // the user: only the first layer of leaders); d1 once though Garden lists it too.
+        // d1, d3 (under a non-Director), g1; d2 sits in d1's team, so it is not listed (a fold
+        // holds first-level Directors only); d1 once though Garden lists it too.
         XCTAssertEqual(walnut.count, 3)
         XCTAssertEqual(walnut.groups.map(\.project), ["Walnut", "Garden"])
         XCTAssertEqual(walnut.groups[0].directors.map(\.id), ["d1", "d3"])

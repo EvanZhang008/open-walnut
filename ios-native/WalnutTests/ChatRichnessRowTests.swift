@@ -2,10 +2,9 @@ import XCTest
 import UIKit
 @testable import Walnut
 
-/// The rendering half of the 2026-09-08 chat-richness report: "I can't see what
-/// tool it used, and thinking is completely hidden — it only shows a blinking
-/// 'thinking'. Collapsing is fine, but when I TAP it, it should expand and show
-/// the detail."
+/// The rendering half of the 2026-09-08 chat-richness fix: the chat did not show
+/// which tool ran, and reasoning was hidden behind a blinking "thinking" label.
+/// Rows may start collapsed, but a tap must expand them to the full detail.
 ///
 /// Three shipped gaps are pinned here, one group each:
 ///  1. a `kind:"thinking"` message built the fixed one-line `.chip` capsule,
@@ -198,8 +197,8 @@ final class ChatRichnessRowTests: XCTestCase {
                        "the tap opens a drawer; it must not move the row's height")
     }
 
-    /// The complaint this whole change answers: "why doesn't the reasoning show in
-    /// full?". An unbounded excerpt must reach the row UNCUT, because the drawer
+    /// The reasoning must be readable in full from the phone.
+    /// An unbounded excerpt must reach the row UNCUT, because the drawer
     /// scrolls — the inline card it replaces stopped at 48 wrapped lines and the
     /// tail was unreachable from the phone.
     ///
@@ -401,8 +400,8 @@ final class ChatRichnessRowTests: XCTestCase {
 
     // MARK: - 5. The tool used mid-turn is a REAL tool row
 
-    /// The complaint: "it shows what tool it used, and then after it's done it
-    /// doesn't show any more", plus "Bash in the main chat isn't right either".
+    /// The bug: a tool was visible while it ran and disappeared once it finished,
+    /// and Bash calls in the main chat were rendered wrongly too.
     ///
     /// Root cause: the live stream's `tool` event was folded into ONE label string
     /// and rendered as the shimmering `.activity` row — no input, no result, no

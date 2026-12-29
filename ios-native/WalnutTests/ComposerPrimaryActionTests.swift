@@ -37,10 +37,10 @@ final class ComposerPrimaryActionTests: XCTestCase {
     /// A turn is running AND something is typed: the seat is a SEND, because the
     /// store banks a mid-turn send and delivers it when the turn settles.
     ///
-    /// This row shipped the other way round, and the report was exactly that: eight
-    /// tool rows streaming, a long dictated paragraph in the composer, and a red
-    /// stop where the send arrow belongs — "he is talking and I have no way to
-    /// send". Stop cannot outrank content, because an empty composer has nothing to
+    /// This row shipped the other way round, and it failed in exactly that state:
+    /// eight tool rows streaming, a long dictated paragraph in the composer, and a
+    /// red stop where the send arrow belongs, which left no way to send the text.
+    /// Stop cannot outrank content, because an empty composer has nothing to
     /// send while typed text always has somewhere to go.
     func testBusyWithTypedTextStillSends() {
         XCTAssertEqual(

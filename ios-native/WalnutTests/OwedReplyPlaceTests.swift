@@ -2,9 +2,9 @@ import XCTest
 @testable import Walnut
 
 /// A reply the page still draws from its stream never stands below what came after it,
-/// and a saved reply reads the same whoever parsed it (2026-12-11, the owner's phone, a
-/// large session on a remote host while the Mac was off: "I sent a message, it shows for
-/// a second, then it is gone", back once the turn ended and the Mac answered).
+/// and a saved reply reads the same whoever parsed it. On 2026-12-11, on a phone in a
+/// large session on a remote host while the Mac was off, a sent message showed briefly and
+/// then disappeared, and came back once the turn ended and the Mac answered.
 ///
 /// The stream had sent the page the last turn again, so the page drew its reply as a
 /// provisional row. The replica's reads came from the host's stream file through the slim
