@@ -8,9 +8,9 @@
  *
  *  1. Empty note → pill visible, bar absent; typing auto-saves; reload persists.
  *  2. Saved note → bar visible on load; clearing swaps back to the pill.
- *  3.–5. Links inside a note are CLICKABLE and SHORT (2026-07-29 report: "the
- *     link inside needs to be clickable, and reduce in size, it is too long,
- *     like this in Slack"). The bar rendered raw text, so a pasted deploy URL
+ *  3.–5. Links inside a note are CLICKABLE and SHORT: a long URL is shown
+ *     shortened, and clicking it opens the link (bug seen 2026-07-29).
+ *     The bar rendered raw text, so a pasted deploy URL
  *     was dead text AND long enough to consume the whole one-line row.
  */
 import { test, expect, type Page } from '@playwright/test'
@@ -319,7 +319,7 @@ test('collapsed note row: URL is a short real anchor; clicking TEXT edits, click
 })
 
 test('editor does NOT flash shut after opening (blur-unmount race regression)', async ({ page }) => {
-  // 2026-07-30 report: "点了之后他也不会进那个 EditView 他就闪一下" — clicking
+  // Bug seen 2026-07-30: the editor flashed and never stayed open. Clicking
   // the row opened the editor and a focusout(relatedTarget=null) from the
   // unmounting row instantly collapsed it again. The collapse must never key off
   // a blur-to-null; only outside pointerdown / Tab-out / Escape close it.
@@ -364,8 +364,8 @@ test('editor does NOT flash shut after opening (blur-unmount race regression)', 
 
 test('a multi-line note KEEPS its line structure in the collapsed row', async ({ page }) => {
   // A note is typically a checklist. An earlier attempt folded every newline to
-  // a space, which destroyed the shape the user typed ("why did my returns
-  // disappear?"). Each typed line must render as its own line — bounded, so the
+  // a space, which destroyed the shape the user typed.
+  // Each typed line must render as its own line — bounded, so the
   // bar can't push the composer around, but not flattened.
   await page.request.patch('/api/sessions/pw-normal-session', {
     data: { human_note: '1. confirm by AREX\n2. deploy the CDK change\n3. verify the rollout' },
@@ -461,9 +461,9 @@ test('a URL on line 2+ is clickable INLINE in the note text — no separate chip
 })
 
 test('EDIT VIEW: URL renders collapsed; caret inside expands it; caret out re-collapses', async ({ page }) => {
-  // 2026-07-30: "collapse in the edit view also — paste 时把 link 变小,但所有的
-  // Edit 还在;Cursor 进到里面它还是会展开". The editor shows the URL as a small
-  // ellipsized pill; the MODEL always holds the full text.
+  // The edit view shortens links too: a pasted URL shows as a small ellipsized
+  // pill, stays fully editable, and expands while the caret is inside it. The
+  // MODEL always holds the full text.
   await page.request.patch('/api/sessions/pw-normal-session', {
     data: { human_note: `check deployment\n${LONG_URL}\ndone` },
   })

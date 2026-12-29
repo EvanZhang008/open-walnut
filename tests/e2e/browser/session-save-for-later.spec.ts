@@ -1,7 +1,7 @@
 /**
- * Save for later (2026-11-22, the user: "queue the message, like it won't send until we click send,
- * people can queue multiple messages ... put it in the drop down"; 12-02 he picked the one-line
- * stack design). On a real session column, with real clicks and keys:
+ * Save for later: the Send menu can queue a message that is not sent until the person sends it, and
+ * several can be queued at once. They show as a one-line stack above the box (design chosen
+ * 2026-12-02). On a real session column, with real clicks and keys:
  *  · off by default: no Save for later in the Send menu;
  *  · the Send menu's Save for later puts the words aside: the box empties, nothing is sent, the line
  *    above the box counts them and shows the first; they are on the server and survive a reload;

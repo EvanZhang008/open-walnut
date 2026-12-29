@@ -1,8 +1,8 @@
 /**
  * Voice input must not throw away the passage the user selected.
  *
- * Reported 2026-09-10: "when I select the voice to text and recognizing, the selection
- * will be deselected." Two separate things took it, and both were Walnut's own:
+ * Until 2026-09-10, starting voice input and transcribing it cleared the selection.
+ * Two separate things took it, and both were Walnut's own:
  *
  *  1. the MIC PRESS. `main.tsx` clears any selection a left mousedown lands outside
  *     of (it kills the macOS inactive-selection flash), and the pill went with it.
@@ -42,8 +42,8 @@
  * into the composer. The first version of this spec answered that route after a 4s lag
  * so that no preview could land inside a 1.2s recording — and so it was green while
  * the user's real recordings, all longer than two seconds, lost the selection at the
- * first draft: every draft write focused the textarea. "It still deselects while I'm
- * talking" came back the same day. The draft lane now answers at once and the main
+ * first draft: every draft write focused the textarea. The selection was still being
+ * lost during speech that same day. The draft lane now answers at once and the main
  * test speaks for long enough to take several drafts, asserting the selection, the
  * pill and the composer's focus at every one of them. That is the assertion that was
  * missing.
@@ -180,8 +180,8 @@ test.describe('Voice input keeps the selected passage', () => {
     await page.mouse.up()
 
     // …and through what follows the press: the recorder starting up, the mic
-    // re-rendering into its recording state, whatever the engine answers. The user
-    // said "and recognizing", so the window that matters is the whole wait.
+    // re-rendering into its recording state, whatever the engine answers. The selection
+    // must also survive recognition, so the window that matters is the whole wait.
     await page.waitForTimeout(900)
     expect(await selectedText(page)).toBe(PHRASE)
     // Still a real selection over the words, not an element-level range that

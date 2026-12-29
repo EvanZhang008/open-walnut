@@ -1,8 +1,6 @@
 /**
- * The bottom bar's two switches (2026-11-10, the user: "this bar, if only has the recent don;t
- * sow", then "add a setting for this, also if we should have "recnet" side also have a setting to
- * contorl, liek before all the redne tor minized will all go to below, have 2 otpions"). By
- * default the bar is not drawn while it holds only Recent: it comes with a Minimize, Recent
+ * The bottom bar's two switches (2026-11-10): whether the bar hides while it holds only Recent,
+ * and whether a closed session goes to Recent or to a chip. By
  * beside the chip, and goes when the last chip is restored. Settings > General turns that off,
  * and sends a closed session to a chip instead of Recent, each applied at once (the bar is drawn
  * on the Settings page too) and kept across a reload. The config writes stay in this browser

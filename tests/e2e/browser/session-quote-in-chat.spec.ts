@@ -1,7 +1,7 @@
 /**
- * The transcript's selection pill offers both ways to ask (2026-10-15, the user,
- * beside the Files tab's "Ask here / Quote in chat"; named "Quote" on 2026-10-22:
- * "quote goes straight into the input box"). "Ask here" asks about the passage in
+ * The transcript's selection pill offers both ways to ask (2026-10-15), like the
+ * Files tab's "Ask here / Quote in chat"; the second is named "Quote" here since
+ * 2026-10-22. "Ask here" asks about the passage in
  * Conversation Mode (2026-10-23: from Tree Mode the column switches and the card
  * opens beside the passage); "Quote" keeps the passage for the MAIN conversation's
  * next message (2026-11-01: a row above its composer, never text in the box, see

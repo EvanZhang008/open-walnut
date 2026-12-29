@@ -1,7 +1,6 @@
 /**
- * The question card shows its conversation the way the chat does (2026-10-27,
- * the user: "it need to actually show the chat correctly the chat from user is
- * like walnut is blue bubble"; the old card was "hard to see"): each question is
+ * The question card shows its conversation the way the chat does (until 2026-10-27
+ * the card was difficult to read): each question is
  * the chat's blue user bubble, each answer a normal assistant message with the
  * same markdown and code blocks, rounds in order and set apart, and the card
  * stands off the page in light and dark.

@@ -3,8 +3,8 @@
  * header is the node's, so the kebab sits in `[data-testid="org-detail-chat-tools"]`), and the
  * header's own Watch and Locate buttons.
  *
- * Locate and Watch are window buttons of the header since 2026-11-19 (the user: "why locate task is
- * not at top right?"), first in the row: Watch, Locate, Minimize, Lock, Expand, Close. Locate is
+ * Locate and Watch are window buttons of the header since 2026-11-19, so Locate is at the top
+ * right, first in the row: Watch, Locate, Minimize, Lock, Expand, Close. Locate is
  * `session-locate-btn` (aria-label "Locate task" when the page gave a handler, else "Find on
  * Home"), disabled while the session record that names the task is on its way; Watch is
  * `session-watch-btn` (aria-pressed, aria-label "Watch" / "Stop watching"). A desktop session menu

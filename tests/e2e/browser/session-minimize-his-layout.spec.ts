@@ -1,7 +1,7 @@
 /**
- * Minimize as the user uses it (2026-12-16, the user: "is minimuze working i tried it i stil
- * nowring"). His window is 1312 px wide with the task list hidden, the panel count is 5, and his
- * strip held three panels (one locked): Minimize had folded into "..." on two of the three.
+ * Minimize stays reachable in a narrow window with several panels open. On 2026-12-16, in a window
+ * 1312 px wide with the task list hidden, a panel count of 5 and three panels on the strip (one
+ * locked), Minimize had folded into "..." on two of the three.
  * Here: every panel header shows Minimize at that size, and a minimized session opened again keeps
  * its mark on a five-panel strip: pushed out by later opens it goes back to the chips, while a
  * session that was never minimized goes to Recent.

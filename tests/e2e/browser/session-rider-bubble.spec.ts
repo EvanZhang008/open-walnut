@@ -254,8 +254,8 @@ test('unsafe shapes render as before and lose nothing', async ({ page }) => {
   await expect(trunc).toHaveCount(1)
   expect(await trunc.innerText()).toContain('RIDER_ORG_MARKER')
   // A notice after the words (the queue joined the rows waiting for the CLI): the
-  // words keep their bubble and the notice folds into the turn (2026-11-11, the user:
-  // "this system also need to be collapsed"), its words never in the bubble.
+  // words keep their bubble and the notice folds into the turn like other system
+  // content (2026-11-11), its words never in the bubble.
   const tail = panel.locator('.session-history .session-msg-user', { hasText: 'RIDER_TYPED_TAIL' })
   await expect(tail).toHaveCount(1)
   expect(await tail.innerText()).not.toContain('RIDER_ORG_MARKER')

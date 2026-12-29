@@ -1,5 +1,5 @@
 /**
- * Home's taskbar (2026-11-06, the user: "like a taskbar in computer"): Minimize takes a
+ * Home's taskbar (2026-11-06), modelled on a desktop taskbar: Minimize takes a
  * column off the strip and leaves it as a chip along the bottom of Home; a click on the
  * chip brings it back; × on a chip or on a column closes it to the background (the
  * session keeps running); the chips survive a reload. A chip's card shows the
@@ -60,8 +60,8 @@ const beat = (page: Page) => (process.env.PW_VIDEO ? page.waitForTimeout(1200) :
 const chip = (page: Page) => page.locator(`.session-taskbar-chip[data-session-id="${SESSION_ID}"]`)
 
 /**
- * Watch is the header's eye among its window buttons (2026-11-19, the user of the label row's
- * Watching pill: move it up to the top): it stays drawn across clicks, pressed and lit while on.
+ * Watch is the header's eye among its window buttons (since 2026-11-19; before that it was the
+ * label row's Watching pill): it stays drawn across clicks, pressed and lit while on.
  */
 const watchButton = (panel: Locator) => sessionWatchButton(panel)
 
@@ -343,8 +343,8 @@ test('Watch on the header keeps the task on the Watching list, and is pressed wh
 test('Watch and Locate are the header\'s window buttons, first in the row; the session menu has neither row', async ({ page }) => {
   const panel = await openSessionPanel(page)
   const controls = panel.locator('.session-panel-window-controls')
-  // Watch, Locate, then Minimize, Lock, Expand, Close (2026-11-19, the user: "why locate task is
-  // not at top right?").
+  // Watch, Locate, then Minimize, Lock, Expand, Close (2026-11-19: Locate belongs at the top
+  // right with the other window buttons).
   await expect(sessionLocateButton(panel)).toBeEnabled({ timeout: 30_000 })
   await expect(sessionLocateButton(panel)).toHaveAttribute('aria-label', 'Locate task')
   await expect(watchButton(panel)).toHaveAttribute('aria-pressed', /^(true|false)$/)

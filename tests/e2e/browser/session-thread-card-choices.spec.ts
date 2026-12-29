@@ -5,7 +5,7 @@
  * nothing behind: no draft row in the sidebar, no composer target, nothing after
  * a reload; words typed into the card keep it as a draft that reopens with them,
  * and emptying it lets it go; opening a question never makes it the composer's
- * target (2026-10-27, the user: "not quote automatically"): only the card's
+ * target: only the card's
  * "Quote in chat" does, and then the composer names it (number and title) and its
  * × sends to the main conversation instead, carrying what was typed; a click into
  * the composer during an Ask closes the card (its words kept as a draft), and

@@ -1,7 +1,6 @@
 /**
  * A question asked while the main conversation's turn runs is not answered by
- * that turn's reply (2026-11-03, the user: "this is not answer question of this
- * thread somehow consider as result of the thread").
+ * that turn's reply (bug seen 2026-11-03).
  *
  * The main conversation's turn was building a page when the user asked a
  * question on a passage. Claude Code took the question mid-turn (at a tool

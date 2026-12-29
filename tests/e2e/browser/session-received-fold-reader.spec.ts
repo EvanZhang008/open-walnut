@@ -2,8 +2,8 @@
  * A message another task (or Walnut) sends in folds into ONE closed row when its
  * turn is saved, also for a reader a little above the bottom of the chat.
  *
- * 2026-11-06, the user, in a full-screen chat that took one reply after another:
- * "why it keep show the receive for every message". Each reply's turn ended and
+ * Until 2026-11-06, in a full-screen chat that took one reply after another, the
+ * received message showed open for every reply. Each reply's turn ended and
  * its fold ("Received 1 message · Ran 1 tool") opened by itself, the command and
  * the whole card inside it. The fold opened for the reader (fold-reader-hold.ts)
  * because its rows were in view, though they sat below the row being read. Now

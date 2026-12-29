@@ -1,8 +1,7 @@
 /**
- * The chat's reading split (2026-11-11, the user: "a split screen of top and bot ...
- * it won't touch the main scrolling location, keep it to the top panel, the input
- * box is in the bottom", "the right click or the message here can show split
- * window", "I don't want to use the heavy tree mode").
+ * The chat's reading split (2026-11-11): a reading pane above and the chat with its
+ * composer below, so that chatting does not move the place being read. It opens from
+ * a message's button or right-click menu, without the heavier Tree Mode.
  *
  * On a 230-turn session with no questions, with real wheels, clicks and drags:
  * The panel mounts the newest 10 replies (221 to 230); every row used is among them.

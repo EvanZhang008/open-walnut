@@ -1,7 +1,7 @@
 /**
- * A session's chat scrolls behind its glass chrome at both ends (2026-11-23, the user, of a session
- * in the Mac app: "the text should pass behind the glass ... the input box should not cover the
- * text ... when I scroll down it should go under, not a clear dividing line"). The layout is
+ * A session's chat scrolls behind its glass chrome at both ends: rows pass under the header and the
+ * composer with no hard edge where they meet, and the composer must not hide the text (seen in the
+ * Mac app, 2026-11-23). The layout is
  * web/src/styles/session-scroll-glass.css, behind the experiment chat_glass_edges (each test here
  * turns it on for its own page, glassOn). composer-in-flow-helpers.ts holds the composer's five
  * scenarios for the default (switch off); this file runs them again with the switch on, with the

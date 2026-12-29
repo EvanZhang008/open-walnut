@@ -193,7 +193,7 @@ test('"See your setting" on the hint opens the Display menu beside New task on t
   await expect(viewMenu(page)).toHaveCount(0)
 
   // The button is the whole point: the picker is the one the user already has, right
-  // next to the strip, not a Settings page (2026-10-02: "that's too far away").
+  // next to the strip, not a Settings page, which is too far from the strip.
   await hint.locator('.notification-toast-action', { hasText: 'See your setting' }).click()
   await expect(viewMenu(page)).toBeVisible({ timeout: 10_000 })
   // Still on the home page (the columns ride in the query string), not on Settings.

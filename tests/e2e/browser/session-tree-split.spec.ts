@@ -1,12 +1,12 @@
 /**
- * Tree Mode's split screen (design 4, the path bar; 2026-11-03, the user: "4 is
- * good"). On its own fixture session (threads-fixture.ts `SPLIT_SESSION`:
+ * Tree Mode's split screen (design 4, the path bar; chosen 2026-11-03).
+ * On its own fixture session (threads-fixture.ts `SPLIT_SESSION`:
  * Main > 1 > 1.1 > 1.1.1, siblings 2 and 1.2), in the full-screen sheet at
  * 1440x900, with real clicks and keys:
  *
  *  The split shows the last levels of the path side by side, up to three pages
- *  (2026-11-16, the user: "3 veirficle pannel"), the question on screen on the
- *  right, equal widths by default (2026-11-11: "parent and child are equal").
+ *  (since 2026-11-16), the question on screen on the right, equal widths by
+ *  default (since 2026-11-11).
  *  A. Asking a new question: the level it was asked from beside it, the new
  *     question on the right with its own composer; each page's composer sends
  *     into its own question (the record's anchor and the send's `question` hint).
@@ -346,9 +346,8 @@ test.describe('Tree Mode split screen', () => {
     await expectBoxesKept(panel, 'from one page back to three pages')
     await expectUnnamedChild(panel, true, 'three pages, split again')
     // Close the RIGHT page (1.1.1, no sibling above it): it leaves the screen,
-    // its level stays on the bar, greyed after the page worked on (2026-11-16,
-    // the user: "show bit grey, but show so user cna know"), and one click on it
-    // opens it again.
+    // its level stays on the bar, greyed after the page worked on (2026-11-16),
+    // so the user can still see that it exists, and one click on it opens it again.
     await rightComposer(panel).focus()
     await page.keyboard.press('ControlOrMeta+BracketRight')
     await expectPages(panel, ['L 1', 'M 1.1', 'R 1.1.1'])
@@ -393,8 +392,8 @@ test.describe('Tree Mode split screen', () => {
     // A long walk over three timelines and their sibling boxes: about 40s in WebKit on a
     // quiet host, twice that at a high load with video, past the 60s CI budget (2026-11-16).
     test.setTimeout(180_000)
-    // 2026-11-16, the user: "tree mode I said please have 3 veirficle pannel, each
-    // pannel cna have 2 current and previous" (the two-page build showed 1 | 1.1).
+    // Tree Mode shows three columns, each with room for the current question and
+    // the previous one (2026-11-16; the two-page build showed 1 | 1.1).
     const panel = await openSheet(page, 1568, 1100)
     await openQuestion(panel, SPLIT_TITLES.Q11)
     await expectPages(panel, ['L Main conversation', 'M 1', 'R 1.1'])
@@ -457,9 +456,9 @@ test.describe('Tree Mode split screen', () => {
     await expectPages(panel, ['L Main conversation', 'M 1', 'R 1.1'])
     await expect(siblingBoxes(panel)).toHaveCount(2)
 
-    // The x on one page of a split column closes that page only (2026-11-16, the
-    // user: "only close the one I cloed, not all"): 1.1 closes, its sibling 1.2
-    // is the right page at full height, the other columns stay.
+    // The x on one page of a split column closes that page only, not the whole
+    // column (2026-11-16): 1.1 closes, its sibling 1.2 is the right page at full
+    // height, the other columns stay.
     await rightHeader(panel).getByRole('button', { name: 'Close the right page' }).click()
     await expectPages(panel, ['L Main conversation', 'M 1', 'R 1.2'])
     await expect(siblingPage(panel, 'R')).toHaveCount(0)

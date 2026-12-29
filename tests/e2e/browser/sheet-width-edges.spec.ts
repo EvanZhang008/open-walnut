@@ -1,8 +1,6 @@
 /**
- * A full-screen session's side edges drag it wider or narrower, and the chat's margin inside
- * stays the same (the user, 2026-11-23, by voice: in full screen "I want this page at its side
- * to be draggable ... default OK that width, but I can drag it a bit wider. But this margin
- * stays the same"). components/sessions/SheetWidthEdges.tsx.
+ * A full-screen session's side edges drag it wider or narrower from its default width, and the
+ * chat's margin inside stays the same. components/sessions/SheetWidthEdges.tsx.
  *
  * Scenarios: the default width is the sheet's own; a drag on the right edge widens both sides
  * (the sheet stays centred) and the chat's gutter is unchanged; a drag on the left edge
@@ -268,8 +266,8 @@ test('a window too small for the review column and the minimum keeps nothing a d
 });
 
 test('with a view open beside the chat (Files, Changed, Drawing...) the full-screen sheet still drags wider and narrower', async ({ page }) => {
-  // 2026-11-29, the user, on a full screen with Drawing open beside the chat: "I said there shoudl
-  // be adjsut drag for the full scnen but why not?". His window: 2560 wide.
+  // Until 2026-11-29 a full screen with Drawing open beside the chat had no working width drag.
+  // Seen in a window 2560 wide.
   await mockSession(page, HISTORY, 'idle');
   const hist = await open(page);
   await page.setViewportSize({ width: 2560, height: 1400 });
@@ -305,7 +303,7 @@ test('with a view open beside the chat (Files, Changed, Drawing...) the full-scr
 });
 
 test('nothing inside a full-screen sheet is fixed: the Mac app\'s WebKit would square its rounded corners', async ({ page }) => {
-  // 2026-11-30, the user: "why the corner is square". In a real WKWebView a fixed-position element
+  // 2026-11-30: the sheet's corners showed square. In a real WKWebView a fixed-position element
   // inside the sheet (the width edges, then) made WebKit drop the sheet's rounded clip; Linux
   // WebKit and Chromium round the corners anyway, so the guard is the cause: no fixed descendant.
   // A sheet opened over it (the Files view's own full screen) hides the sheet under it instead.

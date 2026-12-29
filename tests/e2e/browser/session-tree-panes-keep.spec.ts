@@ -1,9 +1,9 @@
 /**
- * Tree Mode keeps its pages (2026-11-04, the user: a comment in Tree Mode
- * dropped to one page; "after click here it go to single panel mode, what? tree
- * mode is already multi panel"; a turn in the right page threw the left one to
- * the bottom; 2026-11-11: "parent and child are equal ... also can adjustable";
- * 2026-11-16: "3 veirficle pannel, each pannel cna have 2 current and previous").
+ * Tree Mode keeps its pages. Seen to go wrong (2026-11-04): a comment in Tree
+ * Mode dropped to one page, although the mode shows several; a turn in the right
+ * page threw the left one to the bottom. The pages have equal widths by default
+ * and can be resized (2026-11-11); there are up to three columns, each with room
+ * for the current question and the previous one (2026-11-16).
  * On the split fixture (Main > 1 > 1.1 > 1.1.1, siblings 2, 1.2) in the
  * full-screen sheet, with real clicks, keys and mouse selections:
  *

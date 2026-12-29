@@ -1,9 +1,9 @@
 /**
  * Selecting a passage WHILE THE REPLY IS STILL ARRIVING — the real pipeline.
  *
- * Reported 2026-09-08: "while it is still generating I select text, Copy and Ask
- * question show up, and then it gets cancelled." Three separate defects were
- * behind that one sentence, and this spec exercises all three through the real
+ * Bug of 2026-09-08: text selected during generation brought up the Copy and
+ * Ask question pill, then the selection was lost. Three separate defects were
+ * behind it, and this spec exercises all three through the real
  * chain (composer send → mock CLI → real stream events → real render), because
  * two of them only exist in real GEOMETRY that a mocked timeline never produces:
  *

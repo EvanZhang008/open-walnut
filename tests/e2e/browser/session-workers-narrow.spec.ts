@@ -1,7 +1,7 @@
 /**
- * The workers line under a lead's chat, open: one worker a row (2026-12-22, the user, on eleven
- * workers drawn as wrapping chips: "this should list in a vertical clean way, not like this, so
- * messy"). Every row starts at one left edge, shows its whole title, and ends in its open mark and its
+ * The workers line under a lead's chat, open: one worker a row, in a vertical list (2026-12-22:
+ * eleven workers drawn as wrapping chips were cluttered and hard to scan).
+ * Every row starts at one left edge, shows its whole title, and ends in its open mark and its
  * unlink key at one right edge, inside the column, by itself after the lead's turn and inside the live
  * turn's "<engine> is working…" row (SessionWorkingIndicator.tsx). 2026-11-25: at 820px (a 508px
  * column) the lead's own turn widened the line past the column: the nested row is a flex item, and a
@@ -73,7 +73,7 @@ test.beforeAll(async () => {
     workerTitles[id] = title
     workerSids[id] = await startSession(api, id, 'slow:900000 snapshot-clean-turn:Worker finished.')
   }
-  // A lead with two workers: a short list folds too (2026-11-25, the user: "defualt collapes bro.").
+  // A lead with two workers: a short list is folded by default too (since 2026-11-25).
   fewLead = (await task({ title: FEW_TITLE })).task.id
   litter.push(fewLead)
   fewLeadSid = await startSession(api, fewLead, 'snapshot-clean-turn:Two parts, one worker each.')
@@ -149,8 +149,8 @@ async function expectList(panel: Locator, shape: string): Promise<void> {
   }
 }
 
-// 2026-11-25, the user: "defualt collapes bro." One to three workers were drawn with no toggle.
-test.describe('his window', () => {
+// A short list starts folded too. Until 2026-11-25 one to three workers were drawn with no toggle.
+test.describe('in a 1280 by 800 window', () => {
 test.use({ viewport: { width: 1280, height: 800 } })
 test('a short list starts folded too: one line, its toggle opens it and the choice is kept across a reload', async ({ page }) => {
   test.setTimeout(180_000)

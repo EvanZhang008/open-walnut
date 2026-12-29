@@ -7,10 +7,10 @@
  * Session info (Created, Updated, Host). 2026-11-02: the task half is TaskMenuRows, the
  * same rows as the task list's menu (Snooze until first, Move & transfer, Team; Watch and Locate are
  * the header's window buttons since 2026-11-19, so a session menu has neither row). Each group opens its rows in place, like Status.
- * 2026-10-30, the user: "why it is missing so many things": the panel count row, the task's
+ * 2026-10-30: rows the grouping had dropped came back: the panel count row, the task's
  * source row (now in Move & transfer) and the Created / Updated / Host rows (the Session
- * info group) came back.
- * 2026-11-02, the user's pick of ten designs (design 2, revised): Open (the header's views and
+ * info group).
+ * 2026-11-02, regrouped: Open (the header's views and
  * what Views held), Window and the Columns switch lead; Pin to, Dates and a plugin's fields are
  * each their own group; one Session group holds Copy & open, Debug, Restart, Terminate and
  * Session info (with the time it took).

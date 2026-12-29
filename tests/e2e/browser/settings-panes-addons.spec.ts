@@ -266,8 +266,8 @@ test('C67: checking the last of 40 calendars shows Saved inside the viewport on 
 })
 
 /**
- * aria-disabled and not interactive (inert), yet still on screen. 2026-11-29, the user: nothing that
- * cannot be pressed is translucent. The group, its heading and its rows stay at full strength; its
+ * aria-disabled and not interactive (inert), yet still on screen. The off state is shown by color,
+ * not by opacity: the group, its heading and its rows stay at full strength; its
  * title and row labels take the off words, its family keys the off key.
  */
 async function expectDimmed(page: Page, selector: string) {

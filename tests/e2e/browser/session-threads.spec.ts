@@ -228,8 +228,8 @@ test.describe('Question stack', () => {
 
     // The outermost bar pops straight to root: at most ONE landing flashes, the
     // passage it came from, and root comes back where the reader left it (it is
-    // flashed only when on screen there: 2026-11-09, the user: "it shoudl alwys
-    // remmebret the location").
+    // flashed only when on screen there: since 2026-11-09 the reader's scroll
+    // position is always restored).
     await page.evaluate(() => {
       const w = window as unknown as { __flashes: string[] }
       w.__flashes = []
@@ -388,8 +388,8 @@ test.describe('Question stack', () => {
     await expect(palette).toHaveCount(0)
     await expectStackDepth(panel, 2)
     await textarea.fill('')
-    // A question page's composer is the light one (2026-11-05, the user: only
-    // the main conversation's has the model): no picker here to take an Esc.
+    // A question page's composer is the light one (since 2026-11-05 only the
+    // main conversation's has the model): no picker here to take an Esc.
     await expect(panel.locator('.session-panel-input .composer-controls-bar [data-control-id="model"]')).toHaveCount(0)
     await expect(panel.getByTestId('composer-overflow-btn')).toHaveCount(0)
 

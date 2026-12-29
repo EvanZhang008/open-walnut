@@ -2,9 +2,9 @@
  * REAL-PIPELINE spec: a CLI `system` line Walnut has no handler for never shows as
  * its subtype name plus JSON, and a bookkeeping one never splits the step row.
  *
- * The reported shape (2026-10-26, Main's chat in the Mac app): two
- * `vcs_state_changed {"kind":"push","cwd":...}` rows between folded step rows, the
- * user: "the vcs changes should be combined also". Nothing is route-mocked:
+ * The shape that went wrong (2026-10-26, Main's chat in the Mac app): two
+ * `vcs_state_changed {"kind":"push","cwd":...}` rows stood between folded step rows
+ * and split them. Nothing is route-mocked:
  * session:start → MockDaemon spawns the mock CLI → its `system-lines-turn:<json>`
  * mode writes real stream lines (words, then two Bash steps with system lines
  * between and after, then a hold mid-turn: the words keep the steps out of the

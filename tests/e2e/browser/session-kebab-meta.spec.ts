@@ -1,11 +1,11 @@
 /**
  * The session panel's ⋮ menu ends with the session's metadata: Created and
  * Updated (the session's own times, as "how long ago", the exact time on
- * hover) and Host (which machine it runs on). 2026-09-28: the user could not
- * find a created or updated time anywhere in the session panel, then asked
- * for exactly two times plus the host, relative only. Since the menu was grouped
+ * hover) and Host (which machine it runs on). Until 2026-09-28 the session
+ * panel showed no created or updated time anywhere. The rows are exactly two
+ * times plus the host, the times relative only. Since the menu was grouped
  * (2026-10-27) the rows sit in the closed Details group at the foot of the menu
- * (2026-10-30, the user: "have the create and update detail in a collapse").
+ * (2026-10-30).
  *
  * Checked against the API, not just for presence: each hover time must be
  * the record's own time, and a message sent from the composer must move
@@ -211,8 +211,8 @@ test('sending a message moves Updated; Created stays; every reopening agrees', a
 
   const before = await expectMatchesServer('the new session')
 
-  // 2026-11-21, the user: "Session info should have right amount of field, like paht where
-  // is the fucking path". Session info leads with the session's folder, whole, as recorded.
+  // Until 2026-11-21 Session info did not show the session's path. It leads with the
+  // session's folder, whole, as recorded.
   expect(before.cwd, 'a started session records its folder').toBeTruthy()
   menu = await openMenu(page, panel)
   const metaRows = menu.getByTestId('session-kebab-meta')
@@ -273,8 +273,8 @@ test('sending a message moves Updated; Created stays; every reopening agrees', a
   }
 })
 
-// 2026-10-04: the user removed the per-session Memory and CPU readout ("really
-// not necessary"): no rows at the foot of this menu, no pill on the tool row,
+// The per-session Memory and CPU readout was removed on 2026-10-04 as
+// unneeded: no rows at the foot of this menu, no pill on the tool row,
 // no Machine load card in the System section, and nothing asks for it.
 test('a live session shows no memory or CPU anywhere, and nothing samples it', async ({ page, request }) => {
   const asked: string[] = []

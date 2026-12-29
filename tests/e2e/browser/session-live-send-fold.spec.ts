@@ -3,10 +3,10 @@
  * appear, the way the saved turn shows them: "Sent 2 ›" above the answer, never the
  * cards themselves.
  *
- * 2026-11-10, the user, of a lead's live turn whose two op cards ("To <task>",
- * "To Thread") sat open under "Thinking ›" and folded into "Sent 2 ›" about 10 s
- * later, when the turn ended: "why it has to wait for like 10s to collapse?", and
- * "p1 is t0, p2 is t10": the first frame must already look like the second. A send
+ * Until 2026-11-10 a lead's live turn drew its two op cards ("To <task>",
+ * "To Thread") open under "Thinking ›" and folded them into "Sent 2 ›" only when
+ * the turn ended, about 10 s later. The live turn must have its folded shape from
+ * the start, with no change when it ends. A send
  * was never a run member (tool-merge.ts), so the live step groups took it as a row
  * a person reads and drew it open; it is a step of the turn now ('send' in
  * stream-step-groups.ts), as history counts it.

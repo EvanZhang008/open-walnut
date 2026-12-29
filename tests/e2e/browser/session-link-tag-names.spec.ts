@@ -1,16 +1,17 @@
 /**
  * Link tags in the session header read a NAME, never just their kind (src/core/link-tags.ts):
- *   - three plans that each read "plan" before (2026-10-25, the user: "plan +2 ... so confused")
+ *   - three plans that each read "plan" before (until 2026-10-25 they could not be told apart)
  *     read "Test matrix r5" (the name the session gave), "Fix plan r5b" and "Fix plan r5c"
  *     (made from the file names), a pull request its id, each after its kind's icon;
  *   - the hover card names the link, its kind and its whole path, and where a click goes;
  *   - a click on a file opens it in Files; a file that is gone (cleaned from a temp dir) draws
  *     no pill and counts as no label, a task whose links are all gone draws no labels control,
- *     and a file that comes back brings its pill back (2026-10-26, the user: "if a file is
- *     removed please don't show the tag");
+ *     and a file that comes back brings its pill back (2026-10-26: a tag must not point to a
+ *     file that no longer exists);
  *   - the header folds the link tags into ONE control beside the title (2026-11-02,
  *     SessionHeaderLabels.tsx; the state pills stay on the row): its flyout lists every link
- *     whole, at the one label height (18px, badge.css; 20px before f92b85044d), uncut (2026-10-25, "it somehow get cropped out"), and the title keeps its
+ *     whole, at the one label height (18px, badge.css; 20px before f92b85044d), uncut (labels
+ *     were seen clipped on 2026-10-25), and the title keeps its
  *     room, in a wide and a narrow column (narrow: the control goes to a line under the title).
  *
  * The fixture task `pw-task-links` (test-server.ts) holds the tags; its two existing files are
@@ -70,8 +71,8 @@ test('each link pill reads a name after its icon, and the labels flyout shows ea
   page.on('pageerror', (error) => errors.push(error.message))
   await page.setViewportSize({ width: 1280, height: 800 })
   const panel = await openSession(page)
-  // The labels control sits on the right, after the title (2026-10-26, "should be on the
-  // right"), and names the links; the gone plan is no label.
+  // The labels control sits on the right, after the title, and names the links; the gone
+  // plan is no label.
   await expectHeaderLabel(panel, 'Test matrix r5')
   const button = headerLabelsButton(panel)
   await expect(button.locator('.session-header-labels-count')).toHaveText('3')
@@ -182,8 +183,8 @@ test('a narrower column never squeezes the title out, and the links stay one cli
     expect(state.metaRight, `${width}px: nothing leaves the row`).toBeLessThanOrEqual(state.rowRight + 1)
     expect(state.btnLeft, `${width}px: the labels control stays on the row`).not.toBeNull()
     // A wide row keeps the control right of the title; a narrow one (data-header-fit="tight")
-    // puts it on a line under the title (2026-11-04, the user: "maybe we shoud make the
-    // lable another line if the space is narrow"). Either way it never covers the title.
+    // puts it on a line under the title (since 2026-11-04), where the row has too little space
+    // for both. Either way it never covers the title.
     if (state.tight) expect(state.btnTop!, `${width}px: the labels control sits on the line under the title`).toBeGreaterThanOrEqual(state.titleBottom - 1)
     else expect(state.btnLeft!, `${width}px: the labels control stays right of the title`).toBeGreaterThanOrEqual(state.titleRight - 1)
     await panel.locator('.session-panel-header').screenshot({ path: `${SHOT_DIR}/${browserName}-column-${width}.png` })

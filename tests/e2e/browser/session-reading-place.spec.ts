@@ -1,7 +1,6 @@
 /**
- * Every chat pane keeps the reader's place (2026-11-09, the user: "when click
- * from main chat and then it jump to bottom while open a another pannel", and
- * "it shoudl alwys remmebret the location"). One rule for every way a pane
+ * Every chat pane keeps the reader's place. Until 2026-11-09 a click in the main
+ * chat that opened another panel made the chat jump to the bottom. One rule for every way a pane
  * changes: opening a question from the main chat (Main moves into the left
  * page), going back to one page, picking another question, switching between
  * Conversation Mode and Tree Mode, a turn in another pane, a reload. A pane
@@ -202,10 +201,10 @@ test.describe('every chat pane keeps the reader\'s place', () => {
     expectSamePlace(await settledPlace(page, leftHalf(panel)), before, 'Main, moved into the left page')
 
     // The reader moves on in the left page, then closes the question. A close
-    // closes only that page (2026-11-16, the user: "only close the one I cloed,
-    // not all"): question 1's sibling, question 2 shown above it, takes the right
-    // column, and Main stays where he left it. Closing that one too leaves Main
-    // the one page, where he left it in the left page.
+    // closes only that page, not the others (2026-11-16): question 1's sibling,
+    // question 2 shown above it, takes the right column, and Main stays where the
+    // reader left it. Closing that one too leaves Main the one page, where the
+    // reader left it in the left page.
     await wheel(page, leftHalf(panel), 700)
     const inLeft = await settledPlace(page, leftHalf(panel))
     await rightBody(panel).getByRole('button', { name: 'Close the right page' }).click()

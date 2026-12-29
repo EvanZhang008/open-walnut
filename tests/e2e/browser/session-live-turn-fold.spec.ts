@@ -2,9 +2,9 @@
  * The live turn a received message started folds into ONE row while it runs.
  *
  * History holds the message (a peer's note) once the turn starts; the tool calls
- * the session makes for it are still stream blocks. Drawn apart, that was two
- * rows, "Received a message ›" and "Used 2 tools ›" (2026-10-26, the user: "this
- * 2 can be collapsed"). Now it is one, "Received 1 message · Ran 2 tools ›", the
+ * the session makes for it are still stream blocks. Until 2026-10-26 they were
+ * drawn apart, as two rows, "Received a message ›" and "Used 2 tools ›". Now it
+ * is one, "Received 1 message · Ran 2 tools ›", the
  * shape the turn keeps once it is answered.
  *
  * History and the WS are mocked (composer-stop-and-indicator.spec.ts harness):

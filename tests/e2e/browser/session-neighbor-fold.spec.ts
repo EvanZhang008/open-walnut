@@ -2,8 +2,8 @@
  * Neighbouring folded steps are ONE row: a tool run and the context the CLI
  * injected after it (a skill's re-invocation note, the skill's text) used to be
  * five rows in a row, "Ran 5 commands, launched 2 skills ›", "Injected context ›",
- * "Loaded skill … ›", "Injected context ›", "Loaded skill … ›" (2026-10-26, the
- * user: "we want all these combine into one if they are neighbor"). Now they are
+ * "Loaded skill … ›", "Injected context ›", "Loaded skill … ›" (until 2026-10-26).
+ * Now they are
  * one row whose line counts the tools ("Ran 5 tools ›"; injected context is not
  * counted), and opening it shows each step. Words in between, or a person's message, still
  * split them; one context row alone stays its own row.
@@ -60,8 +60,7 @@ test('a tool run and the injected context after it are one fold row', async ({ p
   const looseContext = await hist.evaluate((el) => [...el.querySelectorAll('.tool-run-label')]
     .filter((n) => /^(Injected context|Loaded skill)/.test(n.textContent ?? '') && !n.closest('[data-testid="process-fold"],[data-testid="turn-fold"]'))
     .map((n) => n.textContent));
-  // The lone note after turn 3's answer is folded too: one step alone is a fold (2026-11-12,
-  // the user: "event one shoudol be collpesed").
+  // The lone note after turn 3's answer is folded too: one step alone is a fold (since 2026-11-12).
   expect(looseContext).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-folded.png`, clip: (await hist.boundingBox())! }).catch(() => {});
 
@@ -153,9 +152,8 @@ test('a failed command in history that the live fold takes in is counted in its 
   await expect(fold.locator('.tool-run-fail')).toHaveText('1 failed');
 });
 
-// 2026-11-12, the user: "If they are togter they need ot be collpesed", "event one shoudol be
-// collpesed": while the turn runs, its words on the way, the skill it loaded and its calls are
-// one fold.
+// Since 2026-11-12, neighbouring steps fold together and a single step folds too: while the turn
+// runs, its words on the way, the skill it loaded and its calls are one fold.
 test('a skill loaded after words mid-turn folds with them while the turn runs', async ({ page }) => {
   const live = [
     { role: 'user', text: 'NB_WORDS_ASK run it', timestamp: at(0) },
@@ -179,8 +177,8 @@ test('a skill loaded after words mid-turn folds with them while the turn runs', 
 // The reported Main shape: a notice the session only acknowledged (a hidden
 // turn), another notice, then the answer with its own reasoning. That was three
 // rows above the answer, "Show 1 hidden turn", "Received a message ›",
-// "Thinking ›" (2026-10-26, the user: "why it is 2 3, just collapse into one
-// message no?"). Now it is one, counting what happened; a person's
+// "Thinking ›" (seen 2026-10-26), where one row is enough.
+// Now it is one, counting what happened; a person's
 // message still keeps the quiet turns on either side of it apart.
 test('hidden turns, a notice and the answer\'s reasoning before an answer are one row', async ({ page }) => {
   const { createEnvelopeKit } = await import('../../../src/core/peers/envelope-kit');

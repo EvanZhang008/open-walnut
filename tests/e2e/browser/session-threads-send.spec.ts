@@ -279,10 +279,10 @@ test.describe('Question stack: asking and sending', () => {
     expect(((await readRecord(request, SEND_SESSION)).threadAnchors ?? []).length).toBe(2)
   })
 
-  // C58, and 2026-11-16 (the user: "why in tree mode it shows back to xx ... this should be
-  // hidden, collapse by default can open to see"; "it should have info for the ai to reply
-  // the message in correct format"): the line rides the send for the model, with the
-  // question's id, and the bubble shows the typed words under one closed marker.
+  // C58, and since 2026-11-16: the "back to" line is hidden in Tree Mode, collapsed by
+  // default and opened on demand, yet the model still needs it to reply in the correct
+  // format. So the line rides the send for the model, with the question's id, and the
+  // bubble shows the typed words under one closed marker.
   test('a send names where it goes back to, before history catches up; the bubble folds that line (C58)', async ({ page }) => {
     await boot(page)
     const panel = await openThreadsSession(page, SEND_SESSION, SEND_TASK, READY)

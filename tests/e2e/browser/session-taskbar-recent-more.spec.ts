@@ -1,6 +1,6 @@
 /**
  * The taskbar's Recent shows at most two pills; the rest are in one "N more" menu at the end of
- * the strip (2026-11-09, the user: "max shoudl be 2 and a drop down that has more"). The menu
+ * the strip (since 2026-11-09): at most 2 show, and a drop-down holds the rest. The menu
  * opens on a click, lists them in the same order with the same open and x, and is placed by the
  * menu rules (useMenuPlacement): never off screen. Checked with 0, 1, 2, 3 and 10 recent sessions.
  */

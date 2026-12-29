@@ -8,8 +8,8 @@
  * picked, mirrored across browsers) had the same shape of bug one level up: one
  * Focus pick on a genuinely urgent session made every later ordinary session open
  * on Focus. So the default became Satellite with a visible one-click picker in the
- * draft column. Then (2026-09-15) the user asked for that picker row to go
- * altogether ("complicated for people") and for every new task to land in Focus:
+ * draft column. On 2026-09-15 that picker row was removed altogether, because it
+ * made the launcher too complex, and every new task was set to land in Focus:
  * the default is Focus again, and NOTHING is remembered. The folder picker's
  * footer kept a tier row for a while; it is gone too, so the one place a launch's
  * tier is changed is the draft's More menu (or the tier chip, same menu), which

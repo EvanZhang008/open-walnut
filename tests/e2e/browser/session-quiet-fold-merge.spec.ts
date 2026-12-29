@@ -5,9 +5,9 @@
  * session acknowledged, a notice it answered with a send and the line, and a reply
  * it answered drew as "Show 2 hidden turns" and "Received a message ›" one above
  * the other; elsewhere "Received a message ›", "Thinking ›", an empty footer, a
- * second "Received a message ›" and "Acknowledged" were five rows. The user: "if
- * it is collapsed near collapsed, need to combine", and of "4 hidden turns": "just
- * show run xxx command, receive xxx, and then ack xx".
+ * second "Received a message ›" and "Acknowledged" were five rows. Collapsed rows
+ * next to each other must merge into one, and its label must name the steps (command
+ * run, message received, acknowledgement) instead of a bare "4 hidden turns".
  *
  * Conversation Mode (a session with questions, the default view) folds the same
  * way; a question's own turns keep their label line.

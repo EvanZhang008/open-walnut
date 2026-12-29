@@ -1,11 +1,11 @@
 /**
  * Walnut op cards in the real session timeline (SessionOutboundCard).
  *
- * 2026-11-09, the user, of a lead's chat: every send read "Payload from file —
+ * Until 2026-11-09, in a lead's chat, every send read "Payload from file —
  * the text is not in this transcript", twice, over the raw command. The lead had
  * written each payload into /tmp with a heredoc and sent `@/tmp/x.json`, and
- * updated two threads in the same command. His design for the card: "To Who,
- * Title, Summary, detail collapse".
+ * updated two threads in the same command. The card shows the recipient, the
+ * title and the summary, with the detail folded.
  *
  * Fixture `pw-opcards-session` (test-server.ts): that exact command shape (a send,
  * a thread merge, a thread update from a heredoc file), a letter sent from a file

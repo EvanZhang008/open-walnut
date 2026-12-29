@@ -1,8 +1,8 @@
 /**
  * What a session holds live shows only as small pills in its header, never as a card in its chat
- * (2026-11-09, the user, of a "Server this turn started" card above the composer: "not show
- * bottom,only show the top one there", then "same for brwoser, we only show as a small pill tehere
- * people can click and see detail"). Code half: tests/web/live-resources-header-only-guard.test.ts.
+ * (until 2026-11-09 a "Server this turn started" card sat above the composer). Servers and the
+ * browser each get a pill, and clicking it opens the detail.
+ * Code half: tests/web/live-resources-header-only-guard.test.ts.
  *
  * The servers are real processes naming the fixture session (as session-servers.spec.ts starts
  * them). The browser's tabs come from the person's browser extension, which only Chromium can load

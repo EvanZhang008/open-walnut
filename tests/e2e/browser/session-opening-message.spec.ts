@@ -1,7 +1,7 @@
 /**
  * The message that started a session is at its chat's top in its own words, whoever sent it.
- * 2026-12-22, the user, of a subtask his lead started, whose chat opened on "Worked for 36s ·
- * Received 1 message" and then the reply: "why the initial messgae is not here?" A long one is cut
+ * On 2026-12-22 the chat of a subtask started by a lead opened on "Worked for 36s ·
+ * Received 1 message" and then the reply, without the initial message. A long one is cut
  * to a dozen lines with "Show more"; messages received later still fold.
  */
 import fs from 'node:fs'

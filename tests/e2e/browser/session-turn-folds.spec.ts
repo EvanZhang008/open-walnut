@@ -126,8 +126,8 @@ test('sends, replies and messaging ops fold with the steps, reasoning included; 
 })
 
 test('a send in the same message as the words folds to one closed line before the answer', async ({ page }) => {
-  // 2026-11-09, the user: "the message should also be auto collapsed ... like send message 1";
-  // 2026-11-11, design 1: the short words on the way fold with it.
+  // A sent message auto-collapses to a closed line like "Sent 1 message", and (2026-11-11,
+  // design 1) the short words on the way fold with it.
   test.setTimeout(90_000)
   const panel = await openFoldSession(page)
   const history = panel.locator('.session-history')

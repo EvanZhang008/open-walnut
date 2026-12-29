@@ -3,9 +3,9 @@
  * read yet (task.unread) shows two quiet markers, a red dot before the title and
  * a red composer card whose placeholder says "New reply above, not read yet", and
  * both go away on the user's first click or keystroke
- * in that window (2026-09-29: a full red frame did this job but was too loud;
- * the user asked for "the red dot, some red in the input box, gone when I click
- * it: basically the task's read status").
+ * in that window (2026-09-29: a full red frame did this job but was too loud).
+ * The marker is a red dot plus some red in the input box, and a click on it
+ * clears both: it acts as the task's read status.
  *
  * Real UI, real server, mock CLI. What a user sees, in order:
  *   1. a first session's turn ends: dot + red composer, no frame, and the

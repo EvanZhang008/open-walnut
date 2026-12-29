@@ -1,8 +1,8 @@
 /**
  * A session its background agent wakes reads the same while a wake-up streams, ends and settles.
  *
- * 2026-11-19, the user, of a lead's chat that wrote one progress line per wake-up: "it sometime
- * become this ... after few second turn back". The wake-ups are turns the CLI began on hidden
+ * Seen 2026-11-19 in a lead's chat that wrote one progress line per wake-up: the rows changed
+ * shape for a few seconds, then changed back. The wake-ups are turns the CLI began on hidden
  * notification lines; with no boundary in the rows, the hour read as one turn, its lines folded
  * as "9 updates" while quiet and shown flat after the reader watched a reply stream. History now
  * marks each wake-up's first row (`opensTurn`), so each line is its own turn's answer.

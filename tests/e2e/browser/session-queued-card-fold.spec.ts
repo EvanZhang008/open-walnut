@@ -2,8 +2,7 @@
  * A card an agent sends into a running session (Walnut's notice, another task's
  * note) is folded the moment it arrives. It used to show in full, as a queued
  * row, for the seconds until the session answered and history folded it
- * (2026-10-26, the user: "why it still show for few second, I think directly
- * collapse"). Who sent it comes from the queue's `sentBy` (the send's source);
+ * (seen 2026-10-26). Who sent it comes from the queue's `sentBy` (the send's source);
  * a person's message always shows, and a row with no `sentBy` (an older server)
  * renders as before.
  */

@@ -554,7 +554,7 @@ test.describe('motion, focus and case', () => {
         expect(ring.outline !== 'none' || ring.shadow !== 'none', `${sel} in ${browserName}/${theme}: ${JSON.stringify(ring)}`).toBe(true)
       }
       // A text field shows its focus as its own edge turning --input-focus-edge, and nothing more:
-      // no ring, no glow (standard.md, Fields; the user, 2026-11-23, of a ring round a field: "so gross!").
+      // no ring, no glow (standard.md, Fields).
       const field = H(page).locator('input[aria-label="Model id"]')
       const look = () => field.evaluate((node) => {
         const cs = getComputedStyle(node)

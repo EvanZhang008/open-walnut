@@ -154,8 +154,7 @@ for (const width of [1280, 820]) {
     await page.screenshot({ animations: 'disabled', scale: 'css', path: `/tmp/session-tools-menu/${testInfo.project.name}-code-${width}.png` })
     await openMenu()
     await code.click()
-    // A second click on the open view closes it and stays full screen, back on the chat
-    // (2026-10-27, the user: "make this file panel disappear but not exit the full screen").
+    // A second click on the open view closes it and stays full screen, back on the chat.
     await expect(panel).toHaveClass(/open-walnut-fullscreen/)
     await expect(panel.locator('.session-code-panel')).toBeHidden()
     await openMenu()

@@ -1,7 +1,7 @@
 /**
- * The reading split keeps its top line through every change of size (2026-11-15, the
- * user, of the split jumping between fullscreen and normal: take the first line as
- * the anchor, and let no zoom in or out move it).
+ * The reading split keeps its top line through every change of size. Until 2026-11-15
+ * the split jumped between fullscreen and normal; the first line is the anchor, and no
+ * change of size may move it.
  *
  * On a transcript of long, dense replies that rewrap at every width (test-server.ts
  * denseTranscript), with the reading pane above and the chat below both mid-reply:

@@ -3,9 +3,9 @@
  * the turn-complete self-report writes (Overall = the whole session, Latest =
  * the last turn), opened on demand in a popover.
  *
- * Until 2026-10-26 they were a grey card above every composer. The user: "it is
- * not very useful and it takes a lot of space, that space is precious; put it
- * in the plus menu, like a latest update". Both engines run the matrix (the Mac
+ * Until 2026-10-26 they were a grey card above every composer, which used
+ * scarce space for little value, so they moved into the "+" menu.
+ * Both engines run the matrix (the Mac
  * app is a WKWebView).
  *
  * Scenario matrix:

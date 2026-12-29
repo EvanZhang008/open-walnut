@@ -756,8 +756,8 @@ for (const theme of ['light', 'dark'] as const) {
         const el = document.activeElement as HTMLElement | null
         if (!el || !el.closest('.settings-layout')) return null
         const cs = getComputedStyle(el)
-        // A field's words show focus on the field box they sit in. Since 6f4a477964 (the user: no
-        // ring round a focused field) that is the box's edge turning --input-focus-edge, the
+        // A field's words show focus on the field box they sit in. Since 6f4a477964 a focused field
+        // draws no ring; focus is the box's edge turning --input-focus-edge, the
         // darker edge (styles/input-box.css, "Fields"); the resting faint edge is not focus.
         const field = el.closest('.wn-field') as HTMLElement | null
         let edge = false

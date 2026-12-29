@@ -1,15 +1,13 @@
 /**
- * Fullscreen shows a review sidebar (2026-10-27, the user: "when in full screen
- * it default become the word like have a side bar on right like review show the
- * comments there"): one card per asked passage of the visible conversation, each
+ * Fullscreen shows a review sidebar on the right by default (2026-10-27): one
+ * card per asked passage of the visible conversation, each
  * level with its passage (pushed down, never overlapping), scrolling with the
- * text. A card is one compact row until opened (2026-10-29, the user: "没点之前，
- * 不需要扩展这么大"); a click on it, on its passage or the mark menu's Open opens
+ * text. A card is one compact row until opened (2026-10-29), so it takes no more
+ * room than it needs; a click on it, on its passage or the mark menu's Open opens
  * the question's full card over it, every round in full and scrollable, with its
  * own box, the timeline staying put; the card's top-right button makes it full
- * screen in place over the timeline, and the same button or Esc brings it back
- * ("它的这个 enlarge 应该就是像正常的一个 full screen 在右上角"). Outside fullscreen
- * nothing changes.
+ * screen in place over the timeline, and the same button or Esc brings it back.
+ * Outside fullscreen nothing changes.
  *
  * Chromium and WebKit. The review fixture: one long reply with 22 asked passages.
  */
@@ -129,10 +127,10 @@ test.describe('the fullscreen review sidebar', () => {
     // In passage order, by title.
     const byTop = [...cards].sort((a, b) => a.top - b.top).map((c) => c.title)
     expect(byTop).toEqual(REVIEW_TITLES)
-    // A card shows its whole conversation (2026-10-31, the user: "show everything
-    // normally ... a maximum height, but people can scroll"): the question as the
-    // chat's bubble and the answer, under a one-line head, never the reply's `[Qn]`
-    // tag; a long one scrolls inside its card. No composer in it.
+    // A card shows its whole conversation, with nothing cut, up to a height cap:
+    // the question as the chat's bubble and the answer, under a one-line head,
+    // never the reply's `[Qn]` tag; a long one scrolls inside its card. No
+    // composer in it.
     const rows = await sidebarCards(panel).evaluateAll((els) => els.map((el) => {
       const body = el.querySelector('.thread-review-body') as HTMLElement | null
       const title = el.querySelector('.thread-review-title') as HTMLElement
@@ -288,10 +286,9 @@ test.describe('the fullscreen review sidebar', () => {
   })
 
   test('the sheet grows outward while the column is open and comes back when it folds; the chat keeps its width; a narrow window keeps its gutter', async ({ page }) => {
-    // 2026-11-03, the user: "normally each side is ten percent; with this review it
-    // can grow outward from there". The sheet's side margins: a tenth of the page
-    // area (fullscreen-tab.css), less half the column (320px) while it is open,
-    // never under the 12px gutter.
+    // The sheet's side margins: a tenth of the page area (fullscreen-tab.css),
+    // less half the column (320px) while it is open, so the sheet makes room for
+    // the review column by widening, never under the 12px gutter.
     const panel = await openFullscreen(page)
     await page.setViewportSize({ width: 2200, height: 1000 })
     await page.evaluate(() => localStorage.removeItem('walnut:review-sidebar.v1'))
@@ -339,7 +336,7 @@ test.describe('the fullscreen review sidebar', () => {
   })
 
   test('the bar between the text and the cards drags to resize; a click folds, a double click resets, a reload keeps it (2026-11-10)', async ({ page }) => {
-    // The user, on a screenshot of this line: "can be drag".
+    // This line can be dragged.
     const panel = await openFullscreen(page)
     await page.evaluate(() => localStorage.removeItem('walnut:review-sidebar.v1'))
     await goFullscreen(panel)
@@ -422,7 +419,7 @@ test.describe('the fullscreen review sidebar', () => {
   })
 
   test('a card holds no bubble of the reader\'s own: the newest ask sits inside its reply box (2026-11-10)', async ({ page }) => {
-    // The user, of the blue bubbles on the cards: "too much, put it inside the input bar".
+    // Blue bubbles on the cards took too much room visually, so the ask moved into the reply box.
     const panel = await openFullscreen(page)
     await goFullscreen(panel)
     await expect(sidebarCards(panel)).toHaveCount(REVIEW_COUNT, { timeout: 15_000 })
@@ -682,8 +679,8 @@ test.describe('the fullscreen review sidebar', () => {
   })
 
   test('every card has its reply box: a follow-up typed and sent in it goes into that question, the timeline in place', async ({ page, request }) => {
-    // 2026-11-08, the user: the side comments are Ask here and "should have an
-    // input box"; the review card showed the answer with no way to reply.
+    // Until 2026-11-08 the review card showed the answer with no way to reply. The
+    // side comments are Ask here threads, so each card needs a reply box.
     const panel = await openFullscreen(page)
     await goFullscreen(panel)
     await expect(sidebarCards(panel)).toHaveCount(REVIEW_COUNT, { timeout: 15_000 })
@@ -900,8 +897,8 @@ test.describe('the fullscreen review sidebar', () => {
       const b = (await box.boundingBox())!
       expect(b.y + b.height, 'the box stays above the view\'s foot').toBeLessThanOrEqual(hb.y + hb.height)
       await expect.poll(() => body.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), { timeout: 3_000 }).toBeLessThan(2)
-      // The reader's newest ask sits in the box now (2026-11-10, "put it inside the
-      // input bar"), so it counts with the conversation shown above it.
+      // The reader's newest ask sits inside the input box (since 2026-11-10),
+      // so it counts with the conversation shown above it.
       const asked = await card.locator('.thread-card-asked').evaluateAll((els) => els.reduce((h, el) => h + (el as HTMLElement).offsetHeight, 0))
       const seen = await body.evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight }))
       expect(seen.shown + asked, 'the card keeps a readable piece of its conversation, not one line').toBeGreaterThanOrEqual(Math.min(seen.all + asked, 130))

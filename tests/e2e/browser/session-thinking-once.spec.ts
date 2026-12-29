@@ -1,8 +1,8 @@
 /**
  * A thought shows once: one "Thinking" row (SessionThinking, the step row), never a
- * "Thinking" run line with another thinking row or its peek under it (2026-11-11, the
- * user: the new thinking row is good, but the old one with the chevron still showed
- * above it, "上面的那种三角形 ... 下面又是显示一个 thinking ... 太混乱了").
+ * "Thinking" run line with another thinking row or its peek under it (until 2026-11-11
+ * the old row with the chevron still showed above the new thinking row, so one thought
+ * read as two).
  *
  * Every way a thought reaches the screen, live and saved: reasoning streamed with and
  * without its message id, reasoning between calls, reasoning before an answer, and a
@@ -12,10 +12,9 @@
  *
  * A thought on its own in the timeline is the line every fold is, "> Thinking": the
  * chevron, the word, nothing else. Its step row (the icon, its first line) is inside and
- * shows once the line is opened, in every one of those ways (2026-11-20, the user, of
- * one live thought drawn with its first line between two of his messages: "even if only
- * one thining shoud also collapes", then of the icon row: "collpe like > Thinking ...
- * just liek all other not even icon icon isinside te collpes"). `bareRows` is that
+ * shows once the line is opened, in every one of those ways. A single thought folds
+ * like any other run, with its icon inside the fold (2026-11-20: one live thought was
+ * drawn with its first line between two user messages). `bareRows` is that
  * guard: it reads the screen, so a new way of drawing a thought that shows its icon or
  * its words outside an opened list fails here too.
  *

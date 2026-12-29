@@ -6,10 +6,10 @@
  * process_status 'error' with a stale "Connection lost — unable to reach remote
  * host" for over two hours AFTER the SSH tunnel reconnected. The user could open
  * that same session's Files tab and read remote files fine, while the banner kept
- * insisting the host was gone. Two user asks came out of it:
- *   1. "at least when I open it, it should go check whether it's connected"
- *   2. "I only click retry and it will send a `continue` to the session. I don't
- *      want it. I just wanted to connect."
+ * insisting the host was gone. Two requirements follow:
+ *   1. Opening a session in `error` must check whether its host is connected.
+ *   2. Retrying the connection must only reconnect. It must not send a
+ *      `continue` message to the session.
  *
  * What this spec drives with real clicks:
  *   - the recheck fires ONCE on open (not per render, not per remount);
@@ -170,8 +170,8 @@ test('opening an error session re-checks the host once and the banner stops clai
   await banner.screenshot({ path: `${SCREENSHOT_DIR}/banner-reachable.png` })
 
   // 3. One way on, said once: the composer under the notice. No Reconnect beside
-  //    "Send a message to resume it" (2026-11-04, the user: two different answers to
-  //    one fact). The button stays for a host the recheck could not reach (below).
+  //    "Send a message to resume it": that gives two different answers to one fact
+  //    (2026-11-04). The button stays for a host the recheck could not reach (below).
   await expect(banner.locator('.session-retry-btn')).toHaveCount(0)
 
   // 4. Exactly one recheck for one open.
@@ -345,9 +345,9 @@ test('the real /recheck route answers a bounded, honest shape', async ({ page })
 
 
 // ── Local sessions must never be told to "reconnect" ─────────────────────────
-// User report 2026-09-03, looking at a session running on their own Mac: "why is
-// it local, why does it need reconnect?" A local session has no host and nothing
-// to reconnect to, so both the button and the banner have to drop that wording.
+// Until 2026-09-03 a session running on the user's own Mac was told to
+// reconnect. A local session has no host and nothing to reconnect to, so both
+// the button and the banner have to drop that wording.
 test('a LOCAL session says Recheck, not Reconnect, and its banner names no host', async ({ page }) => {
   const calls = { n: 0 }
   await freezeSessionInError(page, { host: null, hostname: null, errorMessage: null })
@@ -371,7 +371,7 @@ test('a LOCAL session says Recheck, not Reconnect, and its banner names no host'
   await expect(banner).toContainText("process is not running", { timeout: 10_000 })
   await expect(banner).not.toContainText('is reachable')
   await expect(banner).not.toContainText('Reconnect')
-  // ...and no button: the composer is the way on (2026-11-04, the user: a button beside
+  // ...and no button: the composer is the way on (2026-11-04: a button beside
   // "Send a message to resume it" gave two different answers to one fact).
   await expect(banner.locator('.session-retry-btn')).toHaveCount(0)
 

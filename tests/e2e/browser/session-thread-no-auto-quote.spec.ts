@@ -1,7 +1,6 @@
 /**
- * Opening a question never quotes it into the chat's composer (2026-10-27, the
- * user: "after click the ask here question it automatically quote, I don't want
- * it ... unless user explicit"). A mark click, a map row, Ask here: the card
+ * Opening a question never quotes it into the chat's composer (2026-10-27).
+ * A mark click, a map row, Ask here: the card
  * opens beside the passage, its own box writes to the question, and the composer
  * keeps the main conversation and the words typed there. Only an explicit action
  * quotes: the card's "Quote in chat", or the mark's right-click row. × lets go.

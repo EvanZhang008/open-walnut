@@ -1,7 +1,7 @@
 /**
- * A question the CLI took mid-turn (2026-10-08, the user's real session, in
- * Conversation Mode): "why I ask this but question reply to this, also I asked
- * it before not response ever".
+ * A question the CLI took mid-turn (seen 2026-10-08 in a real session, in
+ * Conversation Mode): the reply shown for it did not match what was asked, and
+ * the same question, sent earlier, had never received a response.
  *
  * The question was sent while a turn ran, so the CLI wrote no user line for it,
  * only a `queued_command` attachment holding the uuid it was sent under. Walnut

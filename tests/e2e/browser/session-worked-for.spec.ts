@@ -1,7 +1,7 @@
 /**
- * Design 1, "Worked for" (2026-11-11, the user picked it from the session chat
- * designs: "recommend is good, but no line needed", and the messages sent and
- * received "also as one of new type"). A finished turn reads as the person's
+ * Design 1, "Worked for" (2026-11-11, chosen from the session chat designs, without
+ * its line; messages sent and received are one of the new row types too).
+ * A finished turn reads as the person's
  * message, one quiet line "Worked for 2m 16s · Received 1 message · Sent 2 · Ran
  * 3 tools", and the answer. Opened, the turn is ONE flat list: every step the same
  * row (a line icon, what it did, what it touched), the message sent and the one
@@ -175,9 +175,8 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(body).toHaveCount(0)
     await beat(page)
 
-    // A running turn: one live line and nothing under it; a click shows the step it is on
-    // (2026-11-14, the user: "Even not showing the currently working command, below collpes,
-    // if people need people cna click intop").
+    // A running turn: one live line and nothing under it, not even the command now running;
+    // a click shows the step it is on.
     await injectEvent(page, 'session:thinking-delta', { sessionId: SESSION_ID, delta: 'WF_LIVE_THOUGHT I should check the extension build first.', msgId: 'wf-live-1' })
     await injectEvent(page, 'session:tool-use', { sessionId: SESSION_ID, toolName: 'Bash', toolUseId: 'wf-live-t1', input: { command: 'make extension' } })
     const liveFold = history.locator('[data-testid="turn-fold"][data-running="true"]').last()

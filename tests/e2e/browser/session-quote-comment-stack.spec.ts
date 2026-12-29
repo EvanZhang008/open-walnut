@@ -1,9 +1,9 @@
 /**
- * The selection pill's Quote and Comment (2026-11-01, the user: "I select text,
- * leave a comment, select another piece and leave another comment, and nothing is
- * sent until I press send"; then, on the first design that put them in the box as
- * text: the commented words stay marked in the message, and the pending ones are
- * listed above the composer, one row each, three in view, never as text).
+ * The selection pill's Quote and Comment (2026-11-01): comments on several passages
+ * collect while the user reads, and nothing is sent until Send is pressed. The first
+ * design put them in the box as text; instead, the commented words stay marked in the
+ * message, and the pending ones are listed above the composer, one row each, three in
+ * view, never as text.
  *
  *   Quote / Comment    the passage gets an orange mark and a chip at its end; a row
  *                      for it appears above the composer; the composer keeps only
@@ -294,8 +294,8 @@ test.describe('Selection pill: Quote and Comment stay on the passage and go with
   })
 
   test('the Comment box and the Ask choice are menus under their buttons, over the conversation, which never moves', async ({ page }) => {
-    // 2026-11-05, the user, of a choice that opened in a gap pushed into the text: "Just
-    // a normal menu", "it is an overlay. Nobody would design it this way". Measured with
+    // Until 2026-11-05 the choice opened in a gap pushed into the text. It must be an
+    // ordinary menu laid over the conversation, leaving the layout as it was. Measured with
     // the passage near the top, the middle and in the last message.
     const panel = await open(page)
     const [, p2, , p4, p5] = await passages(panel)
@@ -469,8 +469,8 @@ test.describe('Selection pill: Quote and Comment stay on the passage and go with
   })
 
   test('a pending comment is edited in its card and from its row: saved, kept over a reload, sent with its new words; a sent one stays as it went', async ({ page, request }) => {
-    // 2026-11-06, the user, on a long comment's card that offered only Remove:
-    // "comment need to be able to edit".
+    // Until 2026-11-06 a long comment's card offered only Remove, with no way to
+    // change the comment's text.
     const sent = captureSends(page)
     // The page's socket, to hand it a server event (the record is read again on a turn's result).
     await page.addInitScript(() => {

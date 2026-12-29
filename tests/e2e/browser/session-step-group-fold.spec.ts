@@ -1,7 +1,7 @@
 /**
  * A live turn's steps and the cards it received while working are ONE row when no
- * word a person reads sits between them. The reported shape (2026-10-26, Main's chat,
- * the user: "still why this is not merged"): "Received a message › / Thinking › /
+ * word a person reads sits between them. The shape that failed to merge (2026-10-26,
+ * Main's chat): "Received a message › / Thinking › /
  * Received a message › / Ran 31 commands › / Received a message › / Ran a command ›"
  * under "Claude Code is working…". Now it is one row while the turn runs, its line
  * counting what happened ("Received 3 messages · Ran 4 tools", fold-steps.ts), and
@@ -131,7 +131,7 @@ test('cards, reasoning and commands in one stretch are one row while the turn ru
   await page.waitForTimeout(600);
 });
 
-// 2026-11-12, the user: "If they are togter they need ot be collpesed". Short words on
+// Adjacent steps collapse into one row (decided 2026-11-12). Short words on
 // the way are a step of the stretch; a person's message still splits it and shows.
 test('a person\'s message splits the stretch and stays on screen; words on the way fold into it', async ({ page }) => {
   await mockSession(page, [{ role: 'user', text: 'SG_ASK2 go', timestamp: at(0) }], 'running');

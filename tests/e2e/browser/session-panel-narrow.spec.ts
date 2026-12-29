@@ -1,11 +1,10 @@
 /**
  * A session panel stays readable in a narrow column: three session columns on Home, each
- * clamped to 200px (and to 330px, the width the user had).
+ * clamped to 200px (and to 330px, the width at which the problems below were seen).
  *
- * 2026-11-04, the user, on the Mac app with three narrow columns on Home: "make sure in
- * narrow the UI still reasonable"; "maybe we should make the label another line if the
- * space is narrow"; "never should be like this, one button like just use so much space and
- * in narrow mode the text can only use another col". Two screens: an idle notice ("<host> is
+ * In a narrow column a label may take another line, and a button must not hold a column of
+ * its own that squeezes the text beside it. Seen on 2026-11-04 in the Mac app with three
+ * narrow columns on Home, on two screens: an idle notice ("<host> is
  * reachable, and this session's process is not running...") whose Reconnect button kept
  * its own column the whole height of the box, so in a ~330px column the words got ~65px
  * and the host name broke letter by letter; and a header title row that cut the title to

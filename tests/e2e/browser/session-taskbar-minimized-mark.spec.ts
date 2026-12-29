@@ -1,10 +1,8 @@
 /**
- * A minimized session keeps that mark when it is opened again (2026-12-15, the user: "a task 1
- * is minimized ... and then open, and then I open task 2, and 3 ... (assumeing max pannel I set
- * it 2) so task 1 is push to recent ... a minized item can pop back to minimized even if it was
- * squeezed by anotehr task"). On a two-panel strip: task 1 minimized, opened from its chip, then
- * tasks 2 and 3 opened push it out, and it is a chip again, not a Recent pill. Closed with × it
- * loses the mark and goes to Recent.
+ * A minimized session keeps that mark when it is opened again (since 2026-12-15), so when other
+ * tasks push it off the strip it returns to its chip. On a two-panel strip: task 1 minimized,
+ * opened from its chip, then tasks 2 and 3 opened push it out, and it is a chip again, not a
+ * Recent pill. Closed with × it loses the mark and goes to Recent.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { setPanelMode } from './draft-helpers'

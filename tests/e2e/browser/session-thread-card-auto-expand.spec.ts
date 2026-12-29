@@ -1,7 +1,6 @@
 /**
- * A question whose answer is more than prose opens its card expanded (2026-10-23,
- * the user: "can it enlarge itself when it is not plain text, when there is a table
- * or an HTML diagram" / "the default is too small"). A prose answer keeps the
+ * A question whose answer is more than prose (a table, an HTML diagram) opens its
+ * card expanded, because the resting size is too small for it. A prose answer keeps the
  * resting size; the reader's own shrink holds for that question; a table that
  * streams into an open card grows it then.
  */

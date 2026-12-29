@@ -112,8 +112,8 @@ async function offRowLooks(page: Page, selector: string) {
   }, selector)
 }
 
-// 2026-11-29, the user: a key that cannot be pressed is never translucent. A row that is off reads
-// off at full strength: its label in the off words, its keys the off key, nothing faded (N07: once).
+// The off state is shown by color, not by opacity. A row that is off reads off at full
+// strength: its label in the off words, its keys the off key, nothing faded (N07: once).
 test('N02 N07: a disabled row reads off at full strength, inside disclosures too', async ({ page }) => {
   await recordWrites(page)
   await openSettings(page)
