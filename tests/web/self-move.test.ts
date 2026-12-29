@@ -237,6 +237,23 @@ describe('a hidden page moves itself to the build served', () => {
     expect(third.at.reloads, 'nor for that one').toBe(0)
   })
 
+  it('a build tried already is not asked about each minute: the server is left alone until another one is served', async () => {
+    const second = await moved('OLD')
+    deploy(second, 'NEW')
+    await second.pass(DAY)
+    expect(second.at.asked, 'once, to learn that it is that build still').toBe(1)
+    expect(second.timers.size, 'and nothing is waited for').toBe(0)
+    // The reader back and away again: one more look, after the ten minutes.
+    second.show(false)
+    second.show(true)
+    await second.pass(DAY)
+    expect(second.at.asked).toBe(2)
+    expect(second.at.reloads).toBe(0)
+    deploy(second, 'NEWER')
+    await second.pass(0)
+    expect(second.at.reloads).toBe(1)
+  })
+
   it('a move that brought its build is no reason later: taken back to the old one, the tab moves to it again', async () => {
     const second = await moved('NEW')
     // The build is taken back, the reader reloads onto the old one, and then it is served again.

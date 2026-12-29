@@ -13,12 +13,12 @@
  *    hidden, so a tab nobody looks at moves again after AWAY_MS at the soonest, and follows each deploy;
  *  - a reload for a build that brought the old one again is not made a second time for that build: nothing
  *    else ends that loop. Another build served, or one that comes with the reader's own reload, ends the wait;
- *  - the reader's place is written down before (`look`) and read again once he is back. Moved again before
- *    he was, the place written down first is the one judged: the page in between was drawn only in part,
- *    and nobody saw it. A row he read that
- *    is on the page and stands elsewhere turns this off in this browser for the build that did it: the
- *    notice is all that is left, until his own reload brings a newer build. What only changed meanwhile
- *    (the row is gone, another window left the full screen) is no fault of the move and turns nothing off.
+ *  - the reader's place is written down before (`look`) and read again once he is back. Moved again
+ *    before he was, the place written down first is the one judged: the page in between was drawn only in
+ *    part, and nobody saw it. A row he read that is on the page and stands elsewhere turns this off in
+ *    this browser for the build that did it: the notice is all that is left, until his own reload brings
+ *    a newer build. What only changed meanwhile (the row is gone, another window left the full screen) is
+ *    no fault of the move and turns nothing off.
  *
  * To turn it on again by hand: `localStorage.removeItem('walnut.selfMove.off')`. There is no other switch.
  *
@@ -169,8 +169,9 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
   };
   const heldBy = (why: string) => {
     if (why !== said) { said = why; d.say('info', 'a newer build is served; this hidden page does not move to it yet', { why, running }); }
-    // Shown again, or off: nothing to look for until it is hidden, or loaded, again.
-    if (d.hidden() && why !== 'turned off' && why !== 'no newer build') arm(RETRY_MS);
+    // Shown again, or off: nothing to look for until it is hidden, or loaded, again. The build served tried
+    // already: only another one changes that, and `behind` tells of it, so the server is not asked each minute.
+    if (d.hidden() && !['turned off', 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
   };
 
   const attempt = async () => {
