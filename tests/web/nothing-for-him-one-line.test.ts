@@ -1,10 +1,10 @@
 /**
- * One rule for every thread card with threads_keys_below (2026-12-23, the user, of a card he had
- * acknowledged: "if already acked, why still show?"): a card with nothing for him to read or decide is
+ * One rule for every thread card with threads_keys_below (2026-12-23: a card already acknowledged
+ * was still shown open): a card with nothing for the user to read or decide is
  * one line, whatever it holds and wherever the list draws it. Walks every status the server can serve, so
- * a new one has to say here whether it asks something of him. And the other way round, in every group and
- * under every word (2026-12-24, the user, of a Working card that read "Need you to read" as one line: "why is
- * there this one that auto collapses in the middle"): what he has to read or decide starts open.
+ * a new one has to say here whether it asks something of the user. And the other way round, in every group and
+ * under every word (2026-12-24: a Working card that read "Need you to read" was folded to one line
+ * among the others): what the user has to read or decide starts open.
  */
 import { describe, expect, it } from 'vitest'
 import { THREAD_STATUSES5 } from '../../src/core/org/thread-status5'

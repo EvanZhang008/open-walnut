@@ -4,7 +4,7 @@
  * (ios-native/Walnut/Views/Apps/PluginAppsView.swift): it lists the Apps plugins added, never a
  * core App (the phone draws its own), and a row opens its App alone in the same window.
  *
- * 2026-12-06, the user: "the plugin, it can be used on the phone too".
+ * The plugin must be usable on the phone too (decided 2026-12-06).
  */
 import { describe, expect, it } from 'vitest'
 import type { RegisteredApp } from '../../web/src/apps/registry.js'

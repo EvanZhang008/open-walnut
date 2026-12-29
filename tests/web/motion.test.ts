@@ -2,9 +2,9 @@
  * The app's motion (web/src/styles/motion.css): one set of durations and curves, and one way each
  * kind of thing moves.
  *
- * 2026-11-25, the user: "the transition, I want it very smooth ... learn from Apple". Before, 67
- * overlays each opened their own way (eight enter keyframes, 100 to 160 ms, three curves) or not
- * at all, and none of them closed with any motion. The guards below hold the class:
+ * Overlays open and close with smooth motion, with Apple's interfaces as the model. Before
+ * 2026-11-25, 67 overlays each opened their own way (eight enter keyframes, 100 to 160 ms, three
+ * curves) or not at all, and none of them closed with any motion. The guards below hold the class:
  *  - every member of the overlay family opens through overlay-family.css; a member that brings an
  *    enter animation of its own is a new member of the old mess and fails here;
  *  - the family's own motion takes its timing from motion.css's tokens;

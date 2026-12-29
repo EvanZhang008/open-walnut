@@ -1,8 +1,8 @@
 /**
- * GUARD: every place that shows a question's number shows its thread id (2026-11-03,
- * the user: each question's id and name "must match"; the review found badges reading
- * the flat number, so after a nested 1.1 a new top-level question read Q3 while its
- * tag said thread="2").
+ * GUARD: every place that shows a question's number shows its thread id, so the
+ * number on screen and the id in the tag are the same (on 2026-11-03 badges were found
+ * reading the flat number, so after a nested 1.1 a new top-level question read Q3 while
+ * its tag said thread="2").
  *
  * The label is `questionLabels` (web/src/utils/question-tag.ts): the thread id, else
  * the number of a question from before ids. This test finds, from the source, every

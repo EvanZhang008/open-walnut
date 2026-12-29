@@ -200,7 +200,7 @@ describe('sectionCounts', () => {
     expect(counts.inboxTotal).toBe(3);   // the archived one is not in the feed
     expect(counts.inbox).toBe(2);        // two unread, non-archived
     // Just the 2 pending permissions: an unread decision letter is Inbox mail,
-    // never a live ask (2026-11-01, the user: Needs Action and Inbox are two things).
+    // never a live ask (Needs Action and Inbox are separate sections).
     expect(counts.action).toBe(2);
   });
 

@@ -2,10 +2,8 @@
  * Every disclosure a session's timeline draws starts closed, Walnut's notice
  * rows above all (compaction, recovery, restart, folder moved, wait notes, the
  * envelopes a session received): one line, opened only by the reader's click,
- * never by itself after a compaction, a reload or a history refetch (2026-11-09,
- * the user, of the idle compaction row that opened with its reason and its
- * setting: "why ths automaticlaly open after compact, no, auto hide cusotmer cna
- * open if needed").
+ * never by itself after a compaction, a reload or a history refetch (2026-11-09:
+ * the idle compaction row opened by itself with its reason and its setting).
  *
  * The class: a disclosure's initial state in a row component. This walks every
  * component a row can draw (the import closure of the row renderers, as

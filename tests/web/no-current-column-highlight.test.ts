@@ -1,7 +1,7 @@
 /**
  * The column the keys act on (`.main-page-session-column.is-current`) is not drawn differently:
- * no tinted header, no accent line, no composer ring (2026-11-10, the user, after clicking a
- * column: "who add this active when i clcik? so ugly why u add so many feature without ask").
+ * no tinted header, no accent line, no composer ring. Until 2026-11-10 clicking a column drew an
+ * active highlight on it, which was ugly and not a requested feature.
  * The class stays for the keyboard; only the held modifier's number badge may wear the accent.
  */
 import { describe, it, expect } from 'vitest';

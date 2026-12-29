@@ -1,7 +1,7 @@
 /**
- * Not started is its own category, out of Waiting (2026-11-09, the user: "there shudl be
- * a new category not started, to put the not stared one not mix in to wait and snooze they are
- * completeli differnet , auto collpes also, icon change also").
+ * Not started is its own category, out of Waiting (decided 2026-11-09): a task nobody has
+ * started is a different thing from one that is waiting or snoozed, so the two are not mixed.
+ * The section also folds by default and has its own icon.
  *
  * The rule, the same on Home's Flat sections and on the Board / Org Status view: a task whose one
  * user status is Waiting because nobody started it (kind `not-started`: never run, marked in

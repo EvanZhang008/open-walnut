@@ -1,7 +1,7 @@
 /**
- * The Org page's locked side panels belong to the node they were locked under (2026-11-16, the
- * user: "the page I lock shows on every VP ... I locked it under this VP, it should only show
- * under this VP"). One list in the layout record (`orgColumns`) holds every node's pins, each
+ * The Org page's locked side panels belong to the node they were locked under (until 2026-11-16 a
+ * page locked under one VP showed on every VP).
+ * One list in the layout record (`orgColumns`) holds every node's pins, each
  * slot naming its `node`; the strip shows only the selected node's.
  */
 import fs from 'node:fs';

@@ -1,5 +1,5 @@
 /**
- * No screen says "browser link" (2026-11-18, the user: "browser link is very confusing"). The
+ * No screen says "browser link": the term is unclear to readers (dropped 2026-11-18). The
  * tunnel's tab wears the tunnel's name (cloud/tunnel-name.ts), and an address a replica
  * server has is that server's, listed in "Your Walnut runs on" atop Phones & Cloud, not a way of its own.
  * This fails when any web source puts the words back in code (comments are free to name the

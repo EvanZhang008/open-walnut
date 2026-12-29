@@ -1,6 +1,5 @@
 /**
- * The minimized mark on the Org page (2026-12-15, the user: "a minized item can pop back to
- * minimized even if it was squeezed by anotehr task"; the Org half of
+ * The minimized mark on the Org page (the Org half of
  * tests/web/session-taskbar-minimized-mark.test.ts). A chip opened from the bar on the Org page
  * goes back to the chips once the page no longer shows it (another node selected, another task
  * in its free panel); only the user's close there takes the mark away.

@@ -1,8 +1,8 @@
 /**
  * The mic warning's rules (web/src/utils/mic-health.ts).
  *
- * Reported 2026-10-31 on the Mac app: "while I talk it suddenly says not
- * available, and two seconds later it is available again". The warning was
+ * 2026-10-31, the Mac app: the warning came up in the middle of speech and
+ * cleared by itself about two seconds later. The warning was
  * "No sound from the mic — check your device or restart the browser": WebKit's
  * capture stopped delivering samples for a few seconds (the user's recordings
  * lost 4 to 6 s of audio; the cause, echo cancellation, is pinned by

@@ -89,8 +89,7 @@ describe('the Task view tabs', () => {
   })
 
   it('what is in front of the user opens, what waits or is done folds, and a flip turns one over', () => {
-    // Only what needs the user and what he watches open by default; Working folds like the rest
-    // (2026-11-23, the user: "working 是 automatically collapsed ... 只有那个 needs you 是 default 是 show").
+    // Only what needs the user and what he watches open by default; Working folds like the rest.
     expect(ORG_RAIL_TABS.filter((t) => sectionOpen(t, []))).toEqual(['watching', 'needs'])
     expect(sectionOpen('working', ['working'])).toBe(true)
     expect(sectionOpen('done', ['done'])).toBe(true)

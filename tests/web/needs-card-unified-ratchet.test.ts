@@ -2,11 +2,10 @@
  * Ratchet: everything that waits on the user is drawn in ONE card (actions/AskCard.tsx AskCardFrame,
  * or AskCard built on it), with its choices as ONE kind of button (org/ask-options.tsx AskOptions).
  *
- * 2026-11-20, the user, on a lead's thread whose summary listed "A (recommended)" and "B" while its
- * card offered only Acknowledge: "why not give me some options ... if you recommend this, why can I
- * not just click it?", then "it has to be unified ... there are still two kinds of thread or two
- * kinds of needs-me ... it can always give an option, if needed. Acknowledge is for when I do not
- * need to make any choice".
+ * On 2026-11-20 a lead's thread had a summary listing "A (recommended)" and "B" while its card
+ * offered only Acknowledge, so the recommended choice could not be clicked. Every card that waits
+ * on the user must therefore work the same way: it offers the choices as buttons whenever there is
+ * a choice to make, and Acknowledge is only for a card that needs no decision.
  *
  * The class, found from the source so a new member joins by itself: every web component that draws
  * an answer to something waiting on him (an ask's or a letter's or a Board choice's buttons, a live
@@ -102,8 +101,8 @@ describe('one card for everything that waits on him', () => {
     expect(threads).toMatch(/<NeedsAnswer\b/)
   });
 
-  // 2026-11-20, the user, on a block of thread cards above his letters: "whyh the fuck put the
-  // thread in inbox". The inbox holds letters only; a thread shows only in Threads (and its top card).
+  // Until 2026-11-20 the inbox drew a block of thread cards above the letters. The inbox holds
+  // letters only; a thread shows only in Threads (and its top card).
   it('the inbox and the bell panel draw no thread card and read no thread list', () => {
     const files = walk(WEB).map((p) => relative(ROOT, p).split('\\').join('/'))
       .filter((rel) => rel.startsWith('web/src/components/inbox/') || rel.startsWith('web/src/components/common/Notification') || rel.startsWith('web/src/contexts/notifications/'))

@@ -150,7 +150,7 @@ describe('ratchets: every Org node count reads the one derivation', () => {
   })
 })
 
-describe('the header counts in the user\'s words (2026-11-23: "xx working, yy waiting")', () => {
+describe('the header counts name the state after the number (2026-11-23)', () => {
   it('reads "N tasks working", "N tasks waiting", "N need you": the unit on the two task counts, no tab name', () => {
     expect(headerPillWords('working', 51)).toBe('51 tasks working')
     expect(headerPillWords('waiting', 22)).toBe('22 tasks waiting')

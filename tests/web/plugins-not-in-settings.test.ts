@@ -1,8 +1,7 @@
 /**
  * Guard: no plugin has a row, a group or a pane in Settings. Every plugin, its settings
- * panels and its sign-in live on its page in Apps (2026-11-05, the user: "plugin shodl be all
- * in apps, and app is not in seting"; Settings had a Plugins group with an Apps link and one
- * plugin's token and sign-in page as its own entry).
+ * panels and its sign-in live on its page in Apps (until 2026-11-05 Settings had a Plugins
+ * group with an Apps link and one plugin's token and sign-in page as its own entry).
  *
  * The class is "a way a plugin puts something into the Settings page". Its members, read
  * from the source so a new one fails here until it is placed:

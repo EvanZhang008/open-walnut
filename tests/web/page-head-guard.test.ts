@@ -6,8 +6,7 @@
  * 2026-11-26, the UI audit on the user's data at 1512 x 920: page titles in five sizes (Routines,
  * Agents and Commands 28 px, Apps 26, Time 24, Settings 22), pane titles in four sizes and two
  * weights (Org 17/600, Memory 17/700, Settings 15/600, Notes 14/600, Scratchpad 13/700), and the New
- * key three ways ("+ New Agent", "New routine" a line under its title, Mail's own blue key). The
- * user, 2026-11-21: "why the ui still not consistent ... why they are not even consistent come on".
+ * key three ways ("+ New Agent", "New routine" a line under its title, Mail's own blue key).
  *
  * Every member is enumerated from the source, so a new page or pane that draws its title its own
  * way fails here: every `<h1>` in the console and the shipped plugins, every class written beside

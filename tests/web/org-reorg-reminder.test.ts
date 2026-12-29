@@ -1,8 +1,8 @@
 /**
- * The Org page's reorg reminder (web/src/components/org/org-reorg-reminder.ts; 2026-11-12, the
- * user: "if the VP more than 6 remind them to do reorg, if they select close we keep remind each
- * one more vp created, like remind in 6, 7, 8 but if they close, we at least don't remind in
- * current load, they can also choose never remind").
+ * The Org page's reorg reminder (web/src/components/org/org-reorg-reminder.ts; 2026-11-12): past
+ * the VP limit the page suggests a reorg. Closing the reminder hides it for the current page load,
+ * and it returns as each further VP is created (at 6, 7, 8 and so on). A separate choice turns it
+ * off for good.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import {

@@ -4,8 +4,8 @@
  * 2026-12-24, the UI audit: fifteen rules faded a field, a switch, a tick box, a group or a card
  * that is off, at five strengths: 0.55 (the family's switch and tick box, six rules), 0.6 (seven:
  * a name field, a repository field, a select, a pairing field, the answer box, a routine's card, a
- * locked settings row), 0.5 (the idle compaction's share), 0.7 (the transfer dialog's fields). The
- * user, 2026-11-21, of controls that each had a look: "why they are not even consistent".
+ * locked settings row), 0.5 (the idle compaction's share), 0.7 (the transfer dialog's fields).
+ * Controls in the same state must look the same.
  *
  * So the strength is a token, defined once in `globals.css`, and a rule for an off state that sets
  * an opacity sets it to the token, or to 1 where it takes a fade back. A key never fades at all:

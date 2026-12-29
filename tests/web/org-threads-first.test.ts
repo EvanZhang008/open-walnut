@@ -1,13 +1,11 @@
 /**
- * Main's and a VP's own Threads come first on the Org page, counted one way everywhere (2026-11-03,
- * the user: "I think thread is better than need u, should show the thread, also thread should be
- * the first one in the list"; on a VP header: "remove xx open not needed also show thread and
- * number"). The counts are the server's (user_status.threads, threadCounts); a thread waiting on him
- * is drawn as the node's threads, and the node itself never reads a task's Needs you for it
- * (2026-11-03, the user: "All replaced to Need Action which is the same as the task status").
- * The red on the CEO's and a VP's own row, header and avatar is its threads, "0 threads" in grey
- * when none (2026-11-03, the user: "the little red should be thread instead of need u, also, even
- * if no thread, show 0 thread"); its tasks' asks are in its Tasks.
+ * Main's and a VP's own Threads come first on the Org page, ahead of Needs you, counted one way
+ * everywhere (since 2026-11-03). A VP header shows its threads and their number, with no count of
+ * open tasks. The counts are the server's (user_status.threads, threadCounts); a thread waiting on
+ * the user is drawn as the node's threads, and the node itself never reads a task's Needs you for
+ * it (the wording is Need Action, the same as the task status).
+ * The red on the CEO's and a VP's own row, header and avatar is its threads, not its Needs you,
+ * with "0 threads" in grey when none; its tasks' asks are in its Tasks.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'

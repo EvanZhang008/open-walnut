@@ -80,7 +80,7 @@ describe('leaders under a VP', () => {
   })
 
   it('counts and search', () => {
-    // 2026-11-20, the user: "the tab leader should change to directors".
+    // The label says directors, not leaders.
     expect(directorsLabel(1)).toBe('1 director')
     expect(directorsLabel(0)).toBe('0 directors')
     expect(directorsLabel(6)).toBe('6 directors')

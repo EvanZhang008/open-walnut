@@ -2,8 +2,8 @@
  * openTaskHere (web/src/utils/open-session.ts), the one task open: a page that opens tasks in its own
  * columns (the Org page) takes the open and nothing goes to Home; every other page goes to Home.
  *
- * 2026-11-15, the user: "if we click in te org seciton the taks need ot open in org that is only
- * difference, all other page go to home. right now in org I clcik task it go to home this is not right".
+ * A task clicked in the Org section opens in Org. Org is the only exception: a task clicked on any
+ * other page opens in Home. On 2026-11-15 a task clicked in Org wrongly went to Home.
  * Real window events on a stand-in window; stubbed only the pop-out check and the inbox link mailbox.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

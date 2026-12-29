@@ -1,7 +1,7 @@
 /**
  * A right-click on an Org row (web/src/components/org/org-row-menu.ts): the menu stays short, a
  * list of VPs or of projects is one row that opens a picker, and a VP is named the way a person
- * says it (2026-10-26, the user: "too messy ... create a dedicated VP for this project").
+ * says it.
  */
 import { describe, it, expect, vi } from 'vitest'
 import type { Task } from '../../src/core/types.js'

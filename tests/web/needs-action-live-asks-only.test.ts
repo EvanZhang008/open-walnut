@@ -2,11 +2,10 @@
  * Needs Action holds only what a session is asking LIVE; a letter never shows or
  * counts there.
  *
- * 2026-11-01, the user: "Needs Action and Inbox are two completely separate
- * things. Needs Action is like ask question ... Inbox is Inbox." Decision letters
- * (action_required) had been counted into the Needs Action badge and listed above
- * the permission cards, with a five-minute grace after reading. They now live in
- * the Inbox alone, buttons included.
+ * Needs Action is for questions a session is waiting on; letters belong to the Inbox, and the two
+ * never mix. Until 2026-11-01 decision letters (action_required) were counted into the Needs
+ * Action badge and listed above the permission cards, with a five-minute grace after reading.
+ * They now live in the Inbox alone, buttons included.
  *
  * Three guards, so the next way a letter could reach Needs Action fails here:
  *   1. Every notification kind, read from the NotificationKind union itself: only

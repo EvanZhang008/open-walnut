@@ -1,6 +1,6 @@
 /**
- * Each Org node keeps its free (unlocked) panel (2026-11-17, the user: "I have this task open, but I
- * did not lock it. Then I switch to other chat, and come back, it should be there"). The rule:
+ * Each Org node keeps its free (unlocked) panel (2026-11-17): a task left open without a lock is
+ * still open after a switch to another chat and back. The rule:
  * web/src/components/org/org-side-columns.ts readNodeOpen / writeNodeOpen; the browser walk:
  * tests/e2e/browser/org-free-panel-kept.spec.ts.
  */

@@ -1,8 +1,8 @@
 /**
  * Where a prefill lands in what is already typed (prefill-place.ts). The 'stack'
  * mode is the transcript's Quote / Comment: the user collects several quotes and
- * comments and sends them as one message, in the order added (2026-11-01, the
- * user: "nothing is sent until I press send").
+ * comments and sends them as one message, in the order added. Adding one sends
+ * nothing; only pressing Send does (decided 2026-11-01).
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';

@@ -2,10 +2,10 @@
  * Quiet attention ratchet: while quiet mode (Walnut's Do Not Disturb) is on, nothing
  * OUTSIDE A PAGE asks for attention.
  *
- * 2026-11-01, the user in a focus block: the bell still showed an orange 4 beside its
- * moon ("the notification should also not show any number"), every plugin badge in the
- * sidebar should follow it, "but inside the app it is fine", and "our core of don't
- * disturb should be strong". The rule lives in web/src/contexts/notifications/
+ * Until 2026-11-01 quiet mode left attention marks on: the bell still showed an orange 4
+ * beside its moon. While quiet is on, the bell shows no number and every plugin badge in
+ * the sidebar follows it; badges inside a page stay as they are. The gate has to hold for
+ * every such surface, with no exceptions. The rule lives in web/src/contexts/notifications/
  * quiet-model.ts (`railCount`, `railBadge`, `railDot`, `railTone`, `bellPresentation`
  * reading `quiet`); this file finds every member of the class from the source:
  *

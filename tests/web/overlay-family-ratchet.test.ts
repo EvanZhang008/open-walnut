@@ -2,8 +2,8 @@
  * One overlay family (web/src/styles/overlay-family.css; standard.md "Overlays"): every menu, popover,
  * hover card, tooltip and dialog looks and closes the same way.
  *
- * 2026-11-21, the user, on Walnut's UI: "why the ui still not consistent ... why they are not even
- * consistent come on". The audit counted 159 files that portal a floating surface to <body>, with 7
+ * On 2026-11-21 the overlays across Walnut's UI were still inconsistent with each other.
+ * The audit counted 159 files that portal a floating surface to <body>, with 7
  * radii, 42 shadow strings, 17 z-index values and four ways to close.
  *
  * Counted per file (overlay-family-scan.ts), from the source, so a NEW overlay is found by itself:

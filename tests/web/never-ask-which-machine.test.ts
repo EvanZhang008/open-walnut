@@ -1,9 +1,9 @@
 /**
  * Walnut finds which machine a clicked path is on; it never asks the person to pick one.
  *
- * 2026-11-23, Evan, on a Threads card whose summary's writer Walnut had not recorded: the viewer
- * read "Couldn't find … on home-pc" over a row of machine buttons. "Why walnut not auto pic the host
- * it need me to pick bro", "or which task it is acutlaly", "then waln ut will take care find it".
+ * On 2026-11-23, on a Threads card whose summary's writer Walnut had not recorded, the viewer
+ * read "Couldn't find … on home-pc" over a row of machine buttons. Walnut must work out the machine
+ * and the task by itself.
  * A writer that is unknown, a session that is gone or cannot be read, or several writers on several
  * machines now look the path up on every machine (files-locate.ts `anywhere`), the task the words
  * belong to first.

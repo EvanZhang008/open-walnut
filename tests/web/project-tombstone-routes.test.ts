@@ -2,7 +2,7 @@
  * Project tombstones through the REAL HTTP surface
  * (startServer({ port: 0, dev: true })) — the routes the human actually uses.
  *
- * The 2026-09-08 report was "I delete a project and it grows back". The ledger's
+ * On 2026-09-08 a deleted project was seen to reappear in the registry. The ledger's
  * contract, stated as routes:
  *
  *   DELETE /api/projects/:name   → the name is CLOSED. Any later writer that

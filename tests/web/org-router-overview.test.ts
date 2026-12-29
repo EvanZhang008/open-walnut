@@ -1,7 +1,7 @@
 /**
- * A router's Org page says what it is and where it stands (2026-11-11, the person, on a router page
- * that showed only "No conversation history found": "why it is empty that is weird it is not working
- * or what"). The words of OrgRouterOverview for each state, and source checks that the page wires the
+ * A router's Org page says what it is and where it stands (2026-11-11: a router page showed only
+ * "No conversation history found", so an empty chat could not be told from a broken
+ * router). The words of OrgRouterOverview for each state, and source checks that the page wires the
  * overview and its own empty-chat line for routers only.
  */
 import fs from 'node:fs'

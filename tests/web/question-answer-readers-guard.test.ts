@@ -1,8 +1,8 @@
 /**
  * GUARD: every reader that decides "this assistant text answers question X"
  * agrees, and none of them files the running turn's reply under a question that
- * was only taken mid-turn (2026-11-03, the user: "this is not answer question of
- * this thread somehow consider as result of the thread").
+ * was only taken mid-turn (seen 2026-11-03: a reply that did not answer a
+ * thread's question was shown as that thread's result).
  *
  * The bug was one rule told by position in several places: "the words after a
  * question's line are its answer". The live owners (stream/chat-order.ts), and

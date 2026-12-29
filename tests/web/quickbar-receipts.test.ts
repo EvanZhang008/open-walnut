@@ -3,8 +3,8 @@
  * a send moves its receipt on, a failure before the send answered means nothing went out, a
  * failure after it only lost the reply, and nothing moves a finished receipt again.
  *
- * 2026-11-22 (the user, of a receipt that said "Not sent · Walnut could not be reached" and
- * stayed: "why there is no x so that i cna close"): a send that never reached Walnut waits for
+ * Until 2026-11-22 a receipt that said "Not sent · Walnut could not be reached" stayed with
+ * no × to close it. Now a send that never reached Walnut waits for
  * it and goes out by itself under the same user line; its × only hides the card.
  */
 import { describe, it, expect } from 'vitest';

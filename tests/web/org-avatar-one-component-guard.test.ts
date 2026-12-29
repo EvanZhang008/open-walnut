@@ -35,7 +35,7 @@ describe('one Org avatar component', () => {
     expect(offenders).toEqual([])
   })
 
-  // 2026-11-23, the user: only the CEO, VPs, leaders and Directors wear an avatar, a plain task none.
+  // Since 2026-11-23 only the CEO, VPs, leaders and Directors have an avatar; a plain task has none.
   // NodeAvatar asks `wears` before it draws; a file that draws a pick by itself (`.of(` on
   // useOrgAvatars) would skip that check, so only the component and the editor's preview may.
   it('only NodeAvatar and the editor read a picture to draw, and NodeAvatar asks wears first', () => {

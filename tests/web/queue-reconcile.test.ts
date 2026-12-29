@@ -1,10 +1,10 @@
 /**
  * Queued bubbles follow the server's queue (web/src/hooks/queue-reconcile.ts).
  *
- * 2026-11-09, the user: "everything shows queued, why does every session freeze
- * without any warning" and "the newer message is delivered but the older one is
- * still queued". The queue file lock jammed for ~40 minutes; rows were delivered,
- * taken or gone while each panel kept the Queued badge it drew at send time.
+ * Until 2026-11-09 a panel could show every bubble as Queued with no warning, and
+ * an older message could still read Queued after a newer one was delivered. The
+ * queue file lock jammed for ~40 minutes; rows were delivered, taken or gone
+ * while each panel kept the Queued badge it drew at send time.
  */
 import { describe, it, expect } from 'vitest'
 import { adoptSendAnswer, orderByEnqueue, reconcileWithQueue, rowVerdict, type ReconcileContext } from '@/hooks/queue-reconcile'

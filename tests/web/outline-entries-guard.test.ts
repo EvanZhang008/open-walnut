@@ -1,10 +1,9 @@
 /**
  * GUARD: the session outline (the header's outline button and its rail) lists the places the user
- * marked, never one row per message (2026-11-03, the user, on an outline that listed every message
- * of a long chat, Walnut's notices included: "why it show all the chat history, only show pinned
- * one", and "it should not be per conversation at all; like before, either you pin it or it is an
- * Ask here question ... endlessly long, meaningless"). Pins are its rows; Ask here questions are
- * listed by the question map beside it; with neither, there is no outline button.
+ * marked, never one row per message. Until 2026-11-03 it listed every message of a long chat,
+ * Walnut's notices included, which made it too long to be useful as an outline. Pins are its
+ * rows; Ask here questions are listed by the question map beside it; with neither, there is no
+ * outline button.
  *
  * Enumerated from the source: every component that renders the outline, where its entries come
  * from, and every import of a module that would derive rows from the messages themselves. A new

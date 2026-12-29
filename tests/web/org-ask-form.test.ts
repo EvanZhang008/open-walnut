@@ -1,8 +1,8 @@
 /**
- * How an ask of the Org rail reads and answers (web/src/components/org/org-ask-form.ts). 2026-10-31,
- * the user, on the rail beside the chat: "show the summay of the issue veyr clear, with potentially
- * a more secino", answers "so user can just click ... yes and noe, or single or multiple choice, or
- * text right, ideally prefer non text"; and earlier "u need to show what are actually waiting": no
+ * How an ask of the Org rail reads and answers (web/src/components/org/org-ask-form.ts). Since
+ * 2026-10-31 the rail beside the chat gives a clear summary of the issue, with room for a section of
+ * further detail. An ask is answered by a click where possible (yes or no, single or multiple
+ * choice), and by typed text only when a choice does not fit. Each row states what is waiting: no
  * Needs you row without what it asks.
  */
 import fs from 'node:fs'

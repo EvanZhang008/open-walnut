@@ -1,8 +1,8 @@
 /**
  * The Org list's Routers section (web/src/components/org/OrgRouterSection.tsx). A router is its own
  * Org node (Task.org_role 'router'): not a VP and not a task under one. Its rows come from the page
- * (buildChannels' `routers`), sit after the CEO and every VP, before the folded Archived (2026-11-10,
- * the person: "router should be placed below all VPs"), are options of their own group
+ * (buildChannels' `routers`), sit after the CEO and every VP, before the folded Archived
+ * (decided 2026-11-10), are options of their own group
  * in the list's listbox, and a click selects the node (the page opens its chat). The heading shows
  * even with no router ("Routers · 0").
  *
@@ -444,7 +444,7 @@ describe('router settings in the page (source guards)', () => {
     expect(settings).not.toMatch(/OrgTaskRail|OrgBrief|OrgThreads|useOrgThreads|teamColumns/)
   })
 
-  // 2026-11-21, the user: "no new router,put it sin the router section".
+  // Since 2026-11-21 the control that creates a router sits in the Routers section, not the list header.
   it('New router is a + on the Routers heading, no option, and gone from the list header', () => {
     const from = list.indexOf('<header className={`org-list-head')
     expect(from, 'the list header is found').toBeGreaterThan(-1)

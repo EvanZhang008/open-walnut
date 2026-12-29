@@ -1,7 +1,7 @@
 /**
  * The Org page's Watching: Home's one Watching list (Task.watched_at), read by the page
- * (web/src/components/org/org-task-tabs.ts). 2026-11-02, the user: "if it watching then concideras
- * pinnedl rename this to watching ... same wathcing as regular home pannel". A node's Watching tab
+ * (web/src/components/org/org-task-tabs.ts). Since 2026-11-02 watching a task is what pins it on
+ * this page, and the name is Watching, the same as in Home's panel. A node's Watching tab
  * holds the watched tasks of its work (the Org list draws nothing under its rows since 2026-11-22:
  * Watching and Home's list are where they show), and the server's node keys (org-pins.ts) and the
  * page's row keys are the same strings.

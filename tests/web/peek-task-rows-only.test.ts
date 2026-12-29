@@ -1,9 +1,9 @@
 /**
  * In a peek zone (Home's task panel) only a task's own title row widens on hover; every other cut
  * text there (a project or folder head, an ask card, a plain control) keeps its place and shows a
- * native tooltip, as it does outside a zone (2026-11-24, the user: "please dont enlarge this
- * automtaiclLY, ANYTHING can easily show all by cusotmer shoudln't auto enarge it is so bad, the task
- * titide in sesion page in task pannel is fine, other debateable"). web/src/utils/truncation-peek-find.ts
+ * native tooltip, as it does outside a zone (decided 2026-11-24: a text that can easily be shown in
+ * full another way must not enlarge by itself; the task title in the task panel is the exception).
+ * web/src/utils/truncation-peek-find.ts
  * peekAllowed.
  */
 import { parseHTML } from 'linkedom';

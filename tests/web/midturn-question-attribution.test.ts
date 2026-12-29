@@ -1,7 +1,7 @@
 /**
  * A question taken mid-turn claims only the words under its own tag
- * (2026-11-03, the user: "this is not answer question of this thread somehow
- * consider as result of the thread").
+ * (2026-11-03: a thread showed text that did not answer its question as the
+ * thread's result).
  *
  * The main conversation's turn was running when the user asked a question on a
  * passage. Claude Code took the question at a tool boundary and the turn went on

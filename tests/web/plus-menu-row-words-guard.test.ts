@@ -1,7 +1,7 @@
 /**
  * A row of the composer's "+" menu is its icon and its name, plus a value the control itself
  * reports (a side chat's unread count). It carries no words about what a press does
- * (2026-11-30, the user, striking "switch to markdown" out of the Reply style row: "remove").
+ * (until 2026-11-30 the Reply style row also said "switch to markdown").
  * The shared rule is the Picked row of standard.md ("Choice controls"): a row that flips between
  * two values names the current one only.
  *

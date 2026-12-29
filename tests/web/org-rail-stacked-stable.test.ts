@@ -1,6 +1,6 @@
 /**
  * A pane stacked above a node's chat keeps one height while its cards load, fold or change, so the
- * chat under it never moves (2026-11-22, the user, on opening the VP: "it goes up, down, up, down";
+ * chat under it never moves (2026-11-22: on opening a VP the chat jumped, because
  * the rail above the chat was sized by its content up to 45% and grew from its loading line to its
  * cards, pushing the chat down by about 390px).
  */

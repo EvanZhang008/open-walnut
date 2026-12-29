@@ -140,7 +140,7 @@ describe('the page side bar never lies over the page', () => {
 describe('a full screen sheet lies beside every side bar column', () => {
   // pageAreaLeft starts the full screen area at the right edge of each column listed in
   // SIDE_BAR_COLUMNS. Home's own column was missing until 2026-12-14, so a full screen chat on
-  // Home covered the Scratchpad ("scratch pad should be there even if it is full screen").
+  // Home covered the Scratchpad, which must stay visible even in full screen.
   it('lists the testId of every CompanionColumn in the web app', () => {
     const root = path.join(__dirname, '../../web/src')
     const found = new Set<string>()

@@ -1,8 +1,8 @@
 /**
  * REGRESSION: the session-chat render window must follow CONTENT, not an index.
  *
- * Reported symptom (2026-08-27): "when I first open a session and scroll up it
- * flickers, then recovers; happens to many sessions".
+ * Symptom (2026-08-27): in many sessions, the first scroll up after opening the
+ * session made the timeline flicker briefly before it settled.
  *
  * Measured on the real UI with a fault-injected short Phase-1 payload: the
  * window start was pinned at index 131 (seeded from a 161-row streams payload),

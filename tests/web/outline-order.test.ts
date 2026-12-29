@@ -4,7 +4,7 @@
  * The outline is a table of contents of the transcript, so it reads in transcript
  * order. The case that was wrong (2026-09-18): the panel holds a TAIL window of the
  * history, and a pin on a message OLDER than the window sorted LAST, under a pin
- * made an hour ago on a loaded row ("the activator one is really the later one").
+ * made an hour ago on a loaded row, although the older message comes first.
  * Placement by the message's timestamp puts it where the conversation has it.
  */
 import { describe, it, expect } from 'vitest';

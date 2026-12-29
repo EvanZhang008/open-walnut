@@ -120,8 +120,8 @@ describe('org channels', () => {
     const probe: AlertProbe = (task) => (task.id === 'w3' ? { kind: 'question' } : task.id === 't1' ? { kind: 'permission', tool: 'Bash' } : null)
     const live = prompting(['w3', 't1'])
     const { main, rows } = buildChannels(buildOrgTree(live), live, probe)
-    // A VP's own row keeps the prompt as its line and its alert, but its red is only its threads
-    // (2026-11-03: "the little red should be thread instead of need u").
+    // A VP's own row keeps the prompt as its line and its alert, but its red badge counts only its
+    // threads, not what needs the user (decided 2026-11-03).
     const walnut = rows.find((r) => r.name === 'Walnut')!
     expect([walnut.state, walnut.latest, walnut.threadsBadge]).toEqual(['working', 'Asks you: w3 title', 0])
     const travel = rows.find((r) => r.name === 'Travel')!

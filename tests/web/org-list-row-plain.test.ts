@@ -1,12 +1,11 @@
 /**
  * Guard: every row of the Org list is the one plain row (web/src/components/org/OrgListRow.tsx):
  * its avatar, its name and, when something there waits on the user, one round red dot. Nothing
- * else (2026-11-22, the user: "just show name of vp icon, read dot for thread ... We need to be
- * super simple"): no time, no line under the name, no count, no unread dot, no state mark on the
- * avatar, no card for the CEO, and no watched or locked tasks hung under a row. What those said
- * stays one hover away (the row's title) and the dot's label says the count. The one line that may
- * follow a VP's row is its folded "N directors" (OrgLeaders), its own line, never part of the row
- * (2026-11-25, the user on the list with none: "I want Director, where is my Director?").
+ * else, to keep the list minimal: no time, no line under the name, no count, no unread dot, no
+ * state mark on the avatar, no card for the CEO, and no watched or locked tasks hung under a row.
+ * What those said stays one hover away (the row's title) and the dot's label says the count. The
+ * one line that may follow a VP's row is its folded "N directors" (OrgLeaders), its own line, never
+ * part of the row. Without it the list showed no directors (2026-11-25).
  *
  * The class: a row of the list that draws a second piece of text or a mark. Members are found from
  * the source: every file the list draws a row from, and every `org-channel` row in web/src. A new

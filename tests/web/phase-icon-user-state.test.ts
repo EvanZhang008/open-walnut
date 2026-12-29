@@ -1,7 +1,7 @@
 /**
- * A task's toggle icon reads its one user status, never the phase alone (2026-11-02, the user, on a
- * task parked on its own build that wore the hourglass in its session header: "look htis one is
- * runing why it is in wait? ... if it is runnig it shoud be i progress right?").
+ * A task's toggle icon reads its one user status, never the phase alone. On 2026-11-02 a task
+ * parked on its own build wore the hourglass in its session header, though its work was running and
+ * it should have shown as in progress.
  *
  * Guards for the class: every call of `binaryPhaseIcon` in web/src passes the task's user state
  * (a new row that draws a wait from the phase alone fails here), and the hourglass is drawn only

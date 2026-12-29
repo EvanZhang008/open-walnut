@@ -2,9 +2,9 @@
  * Guard: every Walnut op that carries words to someone shows those words on its
  * chat card, whatever way the session made the call.
  *
- * 2026-11-09, the user, of a lead's chat where every send read "Payload from file
- * — the text is not in this transcript": "can it show the summary as we said? ...
- * even if it use cli, why can't it show up here?". The lead wrote each payload
+ * Until 2026-11-09 every send in a lead's chat read "Payload from file — the text
+ * is not in this transcript", though a call made through the CLI must show its
+ * summary like any other. The lead wrote each payload
  * with a heredoc into /tmp and sent `@/tmp/x.json`, and updated two threads in the
  * same command; the card read only the first call, and only inline JSON.
  *
@@ -125,9 +125,9 @@ describe('every carded op shows its words in every call form', () => {
 })
 
 describe('every carded op folds into its turn from its first live frame', () => {
-  // 2026-11-10, the user, of a live turn whose two op cards sat open about 10 s and
-  // folded into "Sent 2" only when the turn ended: "why it has to wait for like 10s
-  // to collapse?". The live step groups take a call as a send (stream-step-groups.ts
+  // Seen 2026-11-10: a live turn's two op cards sat open about 10 s and folded into
+  // "Sent 2" only when the turn ended. They must fold while the turn is still
+  // running. The live step groups take a call as a send (stream-step-groups.ts
   // 'send') by this rule, read from its input alone, so a call still running counts.
   for (const op of Object.keys(OP_CARDS)) {
     for (const form of FORMS.filter((f) => !f.recorded)) {

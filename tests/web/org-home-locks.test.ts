@@ -1,6 +1,6 @@
 /**
- * The panels locked on Home stay locked beside the Org node they belong to (2026-11-04, the user, on
- * a VP: "when i clcik [the VP], the lcok view is not there, the lock should always show for that vp").
+ * The panels locked on Home stay locked beside the Org node they belong to. Until 2026-11-04 a
+ * click on a VP did not show the panel locked for it; the lock must show each time that VP is open.
  * homeLocksFor picks them from Home's saved strip, in Home's order; taskRowKey places a task under its
  * VP (its own project or one it leads), else the CEO.
  */

@@ -1,6 +1,6 @@
 /**
- * The × of the status lines, banners and passing lines outside the session panel (2026-11-22, the
- * user: "why there is no x so that i cna close"): a state line hides until what it says changes,
+ * The × of the status lines, banners and passing lines outside the session panel (until 2026-11-22
+ * a card could stay with no way to close it): a state line hides until what it says changes,
  * a passing line goes now, and the welcome card hides until its setup step changes. Mounted for
  * real (linkedom + the web app's own React).
  */

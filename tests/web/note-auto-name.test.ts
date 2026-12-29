@@ -1,8 +1,8 @@
 /**
  * A new note is named by its title (web/src/components/notes/note-auto-name.ts).
  *
- * 2026-11-11, the user: "When we new a file please immediately new the file ... name will
- * be provided as the title, by default if no name provided". New note makes `Untitled.md`
+ * The file is created immediately, before any title exists, and gets a default name until
+ * the title provides one (decided 2026-11-11). New note makes `Untitled.md`
  * at once (the next free number when taken); once the note's first line is written, the
  * file takes that line's words as its name, never over another note's file.
  */

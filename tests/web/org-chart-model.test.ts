@@ -31,7 +31,7 @@ const seedsLead = t('Seeds', { org_role: 'lead', title: 'Seeds lead', session_id
 
 describe('org chart cards', () => {
   it('a closed card says, after its name, how many it has open and what it is doing now', () => {
-    // 2026-11-08, the user: after the name, how many it has, then what it is doing.
+    // Order in the row: the name, then how many it has, then what it is doing.
     const all = [...garden, ...seeds, ...inbox, gardenLead, seedsLead]
     const byId = new Map(all.map((x) => [x.id, x as unknown as Task] as const))
     const cards = cardsOf(all)
@@ -47,7 +47,7 @@ describe('org chart cards', () => {
   })
 
   it('an opened project lists every task as a tree, at every depth, each with its status icon', () => {
-    // 2026-11-08, the user: "just list all the tasks", each with its status, the hierarchy first.
+    // Every task is listed with its status, and the hierarchy comes before the tasks.
     const team = t('Tree', { phase: 'IN_PROGRESS', title: 'Team' })
     const worker = t('Tree', { parent_task_id: team.id, title: 'Worker', phase: 'IN_PROGRESS' })
     const sub = t('Tree', { parent_task_id: worker.id, title: 'Sub worker' })
@@ -139,7 +139,7 @@ describe('org chart cards', () => {
   })
 
   it('a VP the user named carries that name; a VP made only to put projects under lists none until one is dragged there', () => {
-    // 2026-10-26, the user: "Create vp means a VP, don't have a project that is fine, I usually will drag".
+    // A VP with no project is valid: projects are usually dragged under it later.
     // The name is the user's (Task.org_name), never the title its session's topic grows.
     const named = { ...gardenLead, title: 'Garden lead · weekly watering plan', org_name: 'Green Thumb' }
     expect(cardsOf([...garden, { ...named, org_name: undefined }]).find((c) => c.project === 'Garden')!.name).toBe('Garden')

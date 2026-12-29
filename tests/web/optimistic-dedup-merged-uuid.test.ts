@@ -2,9 +2,8 @@
  * Several sends Claude Code drains into ONE user line: every bubble of the run is
  * absorbed, whichever of their uuids the line carries.
  *
- * inc-1794638780357 (2026-11-14): two messages sent while a turn ran ("cr why is it
- * neede", "is the draft cr done") reached the model as one line,
- * "cr why is it neede\nis the draft cr done". Claude Code 2.1.322 writes that line
+ * inc-1794638780357 (2026-11-14): two messages sent while a turn ran reached the
+ * model as one line, the two texts joined by "\n". Claude Code 2.1.322 writes that line
  * under the LAST send's uuid and lists the others in `mergedSendUuids`. The uuid
  * pass (U22, 2026-11-10) proved the second bubble by the line's uuid and retired
  * the line from the text multisets, so the merged-run passes could no longer see

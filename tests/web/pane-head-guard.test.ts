@@ -6,8 +6,7 @@
  * heights. Its words were centred 20 px down in Notes and Memory (their heads already ended on the
  * shell's 42 px header line), 25.5 px in Org, 26.5 px in Passwords (its brand and its list's title)
  * and 28.5 px in Settings, so beside the open sidebar no two pages put their title level with the brand,
- * and the title jumped as the user went from page to page. The user, 2026-11-23: "why this 3 part
- * not aligned"; 2026-11-21: "why the ui still not consistent".
+ * and the title jumped as the user went from page to page.
  *
  * The Tasks page's toolbar stood 49 px tall beside the shell's 42 (its line 7 px lower) and its
  * Projects label 12 px down: a column's top bar with no pane title wears the class too. Mail's two

@@ -1,8 +1,8 @@
 /**
  * The message that started a session shows at the chat's top, whoever sent it
  * (web/src/components/sessions/opening-message.ts, fold-rows.ts `opening`).
- * 2026-12-22, the user, of a chat that opened on "Worked for 36s · Received 1 message": "why the
- * initial messgae is not here?" Every kind of envelope a session can receive is a case here, so a
+ * On 2026-12-22 a chat opened on "Worked for 36s · Received 1 message", with its first message
+ * folded out of sight. Every kind of envelope a session can receive is a case here, so a
  * new kind that folds away as a session's first message fails; one received later still folds.
  */
 import { describe, expect, it } from 'vitest'
