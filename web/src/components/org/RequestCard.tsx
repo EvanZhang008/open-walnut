@@ -42,7 +42,7 @@ import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
 import { answerDraftKey, repliesIn, takeAnswerDraft } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
-import { filedAs, footIn, saidInPlace, type SentInPlace } from './sent-in-place';
+import { asSaid, filedAs, footIn, saidInPlace, type SentInPlace } from './sent-in-place';
 import { useSentWhole } from './sent-whole';
 import { Pictures } from '@/components/common/PictureStrip';
 import { useBoxSeen } from './thread-box-seen';
@@ -371,9 +371,6 @@ const inRoom = (s: SentInPlace, room: SentInPlace | null): { style?: { height: n
 
 /** The words of his an answer said at `at` stands under, which its menu shows in the chat: the last he said before it, else the last there are. Pure. */
 export const hisOver = (b: Box, at: string): OrgThreadMessage | undefined => [...b.messages].reverse().find((m) => m.at <= at) ?? b.messages[b.messages.length - 1];
-
-/** What he sent, as the message it is filed as (`m`), or will be. */
-const asSaid = (s: SentInPlace, m?: OrgThreadMessage): OrgThreadMessage => ({ id: m?.id ?? s.filed ?? s.key, at: m?.at ?? s.at, via: 'follow-up', text: s.words });
 
 /** What he sent from this Request (sent-in-place.ts), from his press on, with its pictures as they were in the field; `m`: the message it is filed as. */
 function SentHere({ s, m, room, taller, ...at }: { s: SentInPlace; m?: OrgThreadMessage; room: SentInPlace | null; /** He opened the rest of it. */ taller: () => void; heads: Heads; t: OrgThread; now: number }) {

@@ -20,7 +20,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
 import type { CardBox } from './thread-card-boxes-model';
 import { answerSnooze, keptReply } from './thread-light-snooze';
-import { LightTime } from './thread-light-words';
+import { LightTime, SentTime } from './thread-light-words';
 import { answerDraftKey } from './thread-box-draft';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { CardWriteFailure } from './thread-write-failure';
@@ -60,7 +60,7 @@ interface Props {
 }
 
 /** An answer's own Reply: `to`, what he sends from it standing with its time in front. At module level, so it holds no render (useLeanCallback.ts). */
-const repliesIn = (to: BoxReplyTo, request: Parameters<typeof LightAnswer>[0]['request'], now: number): BoxReplyTo => ({ ...to, stays: true, request, keyClass: 'btn-message', lead: (s) => <LightTime at={s.at} now={now} you /> });
+const repliesIn = (to: BoxReplyTo, request: Parameters<typeof LightAnswer>[0]['request'], t: OrgThread, now: number): BoxReplyTo => ({ ...to, stays: true, request, keyClass: 'btn-message', lead: (s) => <SentTime s={s} t={t} now={now} /> });
 
 export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone, asks, live, follows, onShow, snooze, children }: Props) {
   const { own, names, stay: mine, done: pressed, status, needs } = useEach(t, each, read);
@@ -75,7 +75,7 @@ export function LightAnswer({ t, each, leave, now, b, p, request, to, read, lone
   const together = !!foot && was.current.some((x) => foot.current.has(x));
   const waiting = useAckStaysOf((m) => done && !!m.stays.get(t.id)?.pending);
   const back = !done && !each.replied && !each.ended && each.unread && own ? () => markUnread(leave, each.unread!, own.id) : undefined;
-  const replies = useMemo(() => to && repliesIn(to, request, now), [to, request, now]);
+  const replies = useMemo(() => to && repliesIn(to, request, t, now), [to, request, t, now]);
   const reply = useBoxReply(t, p, live || asks ? null : replies, [p], undefined, answerDraftKey(t.id, p, each.reply));
   // An older server says no status of an answer: his press alone does.
   const says = done && (each.status === 'read' || each.status === 'wait' || (!each.status && read)) ? 'acknowledged' : status;

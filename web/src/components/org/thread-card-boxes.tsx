@@ -134,7 +134,7 @@ import { useAskedAgain } from './useNewsLater';
 import { ReadTogether } from './thread-light-answer';
 import { LongAnswersOf, useLongAnswers } from './long-answer';
 import { HandledKey, LightFoot, type LightFootParts } from './thread-light-foot';
-import { LightTime } from './thread-light-words';
+import { LightTime, SentTime } from './thread-light-words';
 import { asksAlone, asRequest, homeOf, withSaid } from './light-request';
 import { footIn, useSends, type SentInPlace } from './sent-in-place';
 import { useTableEdges } from './table-edges';
@@ -187,6 +187,9 @@ interface BoxProps {
   /** What its menu puts aside or brings back; none: no such row. */
   snooze: BoxSnooze | null;
 }
+
+/** `to`, what he sends from it under a decision on the lighter card standing with its time in front, and that nobody replied. At module level, so it holds no render (useLeanCallback.ts). */
+const saysWhen = (to: BoxReplyTo, t: OrgThread, now: number): BoxReplyTo => ({ ...to, lead: (s) => <SentTime s={s} t={t} now={now} /> });
 
 /** What he did on the decision, said on its box: by the stay while his answer holds it, by the picture of it (`past`, thread-decided.ts) after. */
 function DecisionLabel({ threadId, past, place }: { threadId: string; past: Decided | undefined; place: 'start' | 'end' }) {
@@ -246,7 +249,8 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   if (!answered || !asks.current) asks.current = replyKeyOf(live);
   const replyKey = at?.decided ? replyKeyOf(at.decided.row) : asks.current;
   const box: Box = { ...b, key: replyKey, ...(under ? { under } : {}), ...(decided ? { kind: 'answer' as const } : {}) };
-  const taken = useBoxReply(live, box, reply, answered ? [box] : [box, { ...box, key: DECISION_BOX }]);
+  const replies = useMemo(() => (reply && light ? saysWhen(reply, live, now) : reply), [reply, light, live, now]);
+  const taken = useBoxReply(live, box, replies, answered ? [box] : [box, { ...box, key: DECISION_BOX }]);
   const draft = boxReplyDraftKey(t.id, replyKey);
   useLayoutEffect(() => replyStands(draft), [draft]);
   useEffect(() => { if (answered && b.key === DECISION_BOX) moveReply(boxReplyDraftKey(t.id, DECISION_BOX), draft); }, [answered, b.key, t.id, draft]);

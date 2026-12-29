@@ -30,7 +30,7 @@ import { replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey } from './thread-box-draft';
 import { SENT_ABOVE, SentStands, useDecisionWordsBack, WordsAtEnd, type BoxReplyTo } from './thread-box-reply';
 import type { ThreadBox } from './thread-follow-up-send';
-import { LightTime } from './thread-light-words';
+import { SentTime } from './thread-light-words';
 import type { CardLeave } from './useLeaveCard';
 
 export interface LightReplyProps {
@@ -103,7 +103,7 @@ function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onO
     <div ref={root} className="light-foot-field" {...(sent.length ? { 'data-sent': '' } : {})} onKeyDown={(e) => { if (e.key === 'Escape' && !unseen && !shownDraft(draft).trim() && !box()?.value) { e.preventDefault(); e.stopPropagation(); shut(); } }}>
       {sent.map((s, i) => (
         <div key={s.key} className="light-foot-sent">
-          <SentStands s={s} there={reply?.said?.has(s) ? SENT_ABOVE : null} height={s.height + (s.more ?? 0)} taller={taller} lead={<LightTime at={s.at} now={now} you />} />
+          <SentStands s={s} there={reply?.said?.has(s) ? SENT_ABOVE : null} height={s.height + (s.more ?? 0)} taller={taller} lead={<SentTime s={s} t={t} now={now} />} />
           {i === sent.length - 1 && <button type="button" className="btn btn-sm btn-ghost btn-message light-foot-again" data-testid="org-thread-reply-again" aria-label="Reply to thread" {...(again ? { 'data-unseen': '', tabIndex: -1 } : {})} {...STAY_LIVE} onMouseDown={(e) => e.preventDefault()} onClick={() => { flushSync(() => setAgain(true)); box()?.focus({ preventScroll: true }); }}>Reply</button>}
         </div>
       ))}

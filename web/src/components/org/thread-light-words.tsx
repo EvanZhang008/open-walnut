@@ -13,7 +13,9 @@ import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
 import { Bubble } from './thread-bubble';
+import { asSaid, filedAs, type SentInPlace } from './sent-in-place';
 import { clock } from './thread-card-text';
+import { waitsOn } from './waits-on';
 
 /** When it was said. On a narrow card a day before today is the day alone (thread-light-card.css). `you`: said by him, in front of his words. */
 export function LightTime({ at, now, you, waits, rest }: { at: string; now: number; you?: boolean; /** Nothing answered it yet. */ waits?: boolean; rest?: ReactNode }) {
@@ -28,6 +30,11 @@ const watchCuts = (): ResizeObserver => (cuts ??= new ResizeObserver((all) => {
   const read = all.map(({ target: el }) => ({ el, cut: el.scrollHeight > el.clientHeight + 8 }));
   for (const { el, cut } of read) el.closest('.org-request-mine')?.toggleAttribute('data-cut', cut);
 }));
+
+/** LightTime in front of words he sent from a field of thread `t`, where they stand in its place: whether they wait is asked of the message they are filed as, once there is one (waits-on.ts). */
+export function SentTime({ s, t, now }: { s: SentInPlace; t: OrgThread; now: number }) {
+  return <LightTime at={s.at} now={now} you waits={waitsOn(t)(t.messages.find((m) => filedAs(s, m)) ?? asSaid(s))} />;
+}
 
 export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** Nothing answered it yet. */ waits?: boolean; /** He just sent it: its place has a key of its own for the rest (sent-whole.tsx). */ sent?: boolean; m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; lead: ReactNode; children?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null), [whole, setWhole] = useState(false), [pictures, setPictures] = useState(0);

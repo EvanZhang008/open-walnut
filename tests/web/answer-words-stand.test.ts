@@ -96,3 +96,39 @@ describe.each([['the card', false], ['the lighter card', true]] as const)('his o
     })
   })
 })
+
+// 2026-12-29: "no reply yet" came beside them only once the page was drawn anew.
+describe('words he sends on the lighter card say that nobody replied, from his press on', () => {
+  beforeEach(() => { light = true })
+  const click = (at: string) => act(async () => { const el = host.querySelector(at); expect(el, at).toBeTruthy(); el!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+  const say = async (field: Element | null, text: string) => { const key = field?.getAttribute('data-draft-key'); expect(key, host.textContent!).toBeTruthy(); await act(async () => { void fields.get(key!)!(text) }); await act(async () => { await new Promise((done) => { setTimeout(done, 20) }) }) }
+  const said = (text: string) => [times(text), times('no reply yet')]
+  it('sent to the whole thread; one that asks for nothing says nothing', async () => {
+    const NEXT = { ...READ, id: 'tm-0d0000000002', text: 'And the plums?', asks: 'Asked: And the plums?', req: 2, answer: { text: 'The plums too.', at: iso(-10) }, replies: [{ ...READ.replies[0]!, id: 'rp-0d0000000002', at: iso(-10), filedAt: iso(-10), text: 'The plums too.' }] }
+    const t = { state: 'answered', messages: [READ, NEXT] }
+    await draw(t)
+    expect(times('no reply yet')).toBe(0)
+    await click('[data-testid="org-thread-reply-key"]')
+    await say(host.querySelector('.light-foot-field [data-draft-key]'), WORDS)
+    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+    await draw({ ...t, state: 'working', updatedAt: iso(1), messages: [READ, NEXT, { id: 'tm-0d0000000008', at: iso(0), text: WORDS, via: 'follow-up', req: 3, round: 'A', readsNothing: true }] })
+    expect(said(WORDS), `filed: ${host.textContent}`).toEqual([1, 1])
+    await say(host.querySelector('.light-foot-field [data-draft-key]'), 'ok, thanks')
+    expect(said('ok, thanks'), host.textContent!).toEqual([1, 1])
+  })
+  it('sent under a decision he answered', async () => {
+    await draw({ state: 'needs', needsAt: iso(-1), ask: ASK, askId: 'ask-0d2', options: ACTIONS, reply: 'The net is in the shed.', replyIs: 'reply', replyAt: iso(-1), messages: [READ] })
+    await act(async () => { ([...host.querySelectorAll('[data-testid="org-answer-option"]')][0] as HTMLElement).dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+    await act(async () => { await new Promise((done) => { setTimeout(done, 20) }) })
+    expect(times('no reply yet'), 'a pick alone').toBe(0)
+    await click('[data-decision-box] [data-testid="org-thread-box-reply"]')
+    await say(host.querySelector('[data-decision-box] [data-testid="org-thread-box-reply-field"] [data-draft-key]'), WORDS)
+    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+  })
+  it('sent under one answer', async () => {
+    await draw({ state: 'answered', messages: [READ] })
+    await click('[data-testid="org-request-response"] [data-testid="org-thread-box-reply"]')
+    await say(host.querySelector('[data-testid="org-thread-box-reply-field"] [data-draft-key]'), WORDS)
+    expect(said(WORDS), host.textContent!).toEqual([1, 1])
+  })
+})
