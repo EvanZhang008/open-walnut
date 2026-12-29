@@ -18,6 +18,7 @@
  */
 import fs from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
+import { LongFileNotes } from './long-file-notes.mjs'
 
 /**
  * One error as text: its name and message, then its stack's frames, its cause after. Not the stack
@@ -92,6 +93,20 @@ export function collect(files = [], errors = []) {
 }
 
 export default class FileErrorsReporter {
+  notes = new LongFileNotes()
+
+  onInit(vitest) { this.vitest = vitest }
+  onTestModuleStart(module) { this.notes.started(module.moduleId) }
+  onTestModuleEnd(module) { this.notes.ended(module.moduleId) }
+  onTestCaseReady(test) { this.notes.test(test.module.moduleId, test.fullName) }
+  onTaskUpdate(packs) {
+    for (const [id, result] of packs) {
+      const error = result?.errors?.at(-1)
+      const task = error && this.vitest?.state.idMap.get(id)
+      if (task?.file) this.notes.failedTry(task.file.filepath, task.name, String(error.message ?? error))
+    }
+  }
+
   onFinished(files = [], errors = []) {
     const out = process.env.WALNUT_FILE_ERRORS_OUT
     if (!out) return

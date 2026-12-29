@@ -17,7 +17,7 @@ const MOCK = /vi\.mock\(\s*'[^']*providers\/local-daemon\.js'\s*,\s*([^\n]*)/
 /** Why this file's mock of the local process manager is one written by hand, or null. Pure. */
 function writtenByHand(text: string): string | null {
   const how = MOCK.exec(text)?.[1]
-  if (how === undefined || !/\bstartServer\b/.test(text)) return null
+  if (how === undefined || !/\bawait startServer\(/.test(text)) return null
   return /localDaemonNeverStarts|importOriginal/.test(how) ? null : how.trim()
 }
 

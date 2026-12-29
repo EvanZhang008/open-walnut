@@ -50,6 +50,8 @@ const FIXTURES: Record<string, [string, string]> = {
     'MARK_AFTER_UNCAUGHT',
   ],
 }
+/** Fails its first try, then waits: what a leg cut at its job limit must have said by then. */
+const LONG = 'tests/held-try.test.mjs'
 const PASSING = 'tests/passes.test.mjs'
 /** A test of its own that fails on one field of an object: the matcher's message names no field. */
 const COMPARED = 'tests/compared.test.mjs'
@@ -67,6 +69,7 @@ beforeAll(async () => {
   }
   fs.writeFileSync(path.join(tmp, PASSING), "import { it } from 'vitest'\nit('ok', () => {})\n")
   fs.writeFileSync(path.join(tmp, COMPARED), "import { describe, expect, it } from 'vitest'\ndescribe('d', () => { it('one field', () => { expect({ ok: true, home: '/a/long/enough/place', field: 'MARK_RECEIVED', more: 1 }).toMatchObject({ ok: true, home: '/a/long/enough/place', field: 'MARK_EXPECTED' }) }) })\n")
+  fs.writeFileSync(path.join(tmp, LONG), "import { it } from 'vitest'\nlet tries = 0\nit('held', { retry: 1 }, async () => { if (!tries++) throw new Error('MARK_FIRST_TRY'); await new Promise((r) => setTimeout(r, 2_500)) })\n")
   // Keep vitest's results cache out of the shared node_modules.
   fs.writeFileSync(path.join(tmp, 'vitest.fixture.config.mjs'), "export default { cacheDir: '.vite-cache', test: { include: ['tests/**/*.test.mjs'] } }\n")
   fs.writeFileSync(path.join(tmp, 'baseline.json'), JSON.stringify({ count: 0, failures: [] }))
@@ -85,6 +88,8 @@ beforeAll(async () => {
         WALNUT_BASELINE_MIN_FILES: '1',
         // Each fixture fails the same way alone; the second run would only double the time.
         WALNUT_BASELINE_RERUN: '0',
+        // A file is long after a second here, so the one that waits is.
+        WALNUT_LONG_FILE_MS: '1000',
         WALNUT_FLAKY_LOG: path.join(tmp, 'flaky.jsonl'),
       },
     }, (err, stdout, stderr) => {
@@ -140,5 +145,11 @@ describe('a test that compared two values', () => {
     const full = out.slice(at).split('Full message: ')[1]!
     expect(full).toMatch(/^-.*MARK_EXPECTED/m)
     expect(full).toMatch(/^\+.*MARK_RECEIVED/m)
+  })
+})
+
+describe('a file that runs long', () => {
+  it('is named while it runs, with its test and what its failed try said', () => {
+    expect(out).toMatch(/\[long file\] \S*held-try\.test\.mjs has run \d+ s, now in "held"; last failed try "held": MARK_FIRST_TRY/)
   })
 })
