@@ -33,6 +33,28 @@ async function spaces(page: Page, method: 'POST' | 'PUT' | 'DELETE', path: strin
   return await answer.json() as { space?: { id: string } }
 }
 
+test('a mail link opens its mail once, not again on the way back from a space', async ({ page }) => {
+  await openMail(page, port)
+  const { space } = await spaces(page, 'POST', '', { name: 'Linked', projects: ['Work'] })
+  // The address a task's backlink opens.
+  await page.goto(`http://127.0.0.1:${port}/mail?${new URLSearchParams({ account: WRITER, message: MAIN_MAIL })}`)
+  await expect(subject(page)).toBeVisible()
+  const linked = await subject(page).innerText()
+  await row(page, SPACE_MAIL).click()
+  await expect(subject(page)).not.toHaveText(linked)
+  const other = await subject(page).innerText()
+
+  await spaces(page, 'PUT', '/active', { spaceId: space!.id })
+  await expect(subject(page)).toHaveCount(0)
+  const reads: string[] = []
+  page.on('request', (r) => { if (decodeURIComponent(r.url()).includes(`/messages/${WRITER}/${MAIN_MAIL}`)) reads.push(r.url()) })
+  await spaces(page, 'DELETE', '/active')
+  await expect(subject(page)).toHaveText(other)
+  await page.waitForLoadState('networkidle')
+  await expect(subject(page)).toHaveText(other)
+  expect(reads).toEqual([])
+})
+
 test('Mail and Calendar are the space\'s own, and Main\'s are as they were', async ({ page }) => {
   await openMail(page, port)
   await row(page, MAIN_MAIL).click()

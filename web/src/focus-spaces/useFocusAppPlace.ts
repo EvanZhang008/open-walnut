@@ -28,6 +28,11 @@ const openedFor = (location: Location): string | undefined => {
   return typeof space === 'string' ? space : undefined
 }
 
+/** The page was opened by a move between spaces: the app is back at a place, not sent to one. */
+export function openedByMove(location: Location): boolean {
+  return openedFor(location) !== undefined
+}
+
 const places = new AppPlaces()
 
 /**

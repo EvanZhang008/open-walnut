@@ -2,7 +2,7 @@
  * Mail in a focus space (focus-spaces/app-space.ts): where it starts fresh, the space has a view of
  * its own (the folder, the open mail, a search, a mail being written, the questions asked about a
  * mail), and the one left behind comes back as it was. The mail itself, the accounts, the drafts
- * and what is read or flagged are one copy everywhere, as are the pane widths and the grouping.
+ * and the marks on it are one copy everywhere, as are the pane widths and the grouping.
  *
  * The store lives outside React and one page shows it, so the view is taken off the store when the
  * person moves and put back when they return.
@@ -20,10 +20,12 @@ const FRESH: MailView = {
 
 /** The space whose view the store holds, by its key prefix ('' : Main). */
 let at = '';
-const left = new Map<string, MailView>();
+const left = new Map<string, MailView & { link: string }>();
+/** The link this view has followed to its end (`mailLinkKey`). */
+let link = '';
 const listeners = new Set<() => void>();
 
-onMailStoreReset(() => { at = ''; left.clear(); });
+onMailStoreReset(() => { at = ''; link = ''; left.clear(); });
 
 export function mailSpace(): string {
   return at;
@@ -32,6 +34,20 @@ export function mailSpace(): string {
 export function subscribeMailSpace(fn: () => void): () => void {
   listeners.add(fn);
   return () => { listeners.delete(fn); };
+}
+
+export function mailLinkKey(accountId: string, messageId: string, markRead: boolean): string {
+  return JSON.stringify([accountId, messageId, markRead]);
+}
+
+/** The link the view on screen is done with: coming back to it, that link is not followed again. */
+export function mailLinkFollowed(): string {
+  return link;
+}
+
+/** `key` was followed for `space`'s view; cut off by a move to another space, it is still to follow. */
+export function noteMailLinkFollowed(space: string, key: string): void {
+  if (space === at) link = key;
 }
 
 /** Where Mail keeps how this space has it arranged. */
@@ -57,13 +73,15 @@ export function mailViewLeft(prefix: string): MailView | null {
  */
 export function showMailSpace(prefix: string, composer: MailComposer | null): void {
   if (prefix === at) return;
-  left.set(at, viewNow());
+  left.set(at, { ...viewNow(), link });
   at = prefix;
   // A mail still being read for the space left behind is not opened in this one.
   store.openSeq += 1;
   clearMailRowNote();
   clearMailPaneNote();
-  patch({ ...FRESH, ...left.get(prefix), composer, listLoading: false, olderLoading: false });
+  const { link: followed = '', ...view } = left.get(prefix) ?? {};
+  link = followed;
+  patch({ ...FRESH, ...view, composer, listLoading: false, olderLoading: false });
   left.delete(prefix);
   for (const fn of listeners) fn();
 }

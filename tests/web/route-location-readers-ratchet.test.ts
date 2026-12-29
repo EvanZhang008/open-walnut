@@ -55,6 +55,7 @@ const READERS: Record<string, string> = {
   'components/sessions/AppTaskbar.tsx': 'the shell, above Home',
   'components/common/useNotificationLetters.ts': 'the shell, above Home',
   'keyboard/KeyboardCommandsHost.tsx': 'the shell, above Home',
+  'apps/mail/MailApp.tsx': 'the Mail page: asks once, as it mounts, whether a move between focus spaces opened it',
   'components/org/OrgRouterFromMail.tsx': 'the Org page',
   'components/settings/SettingsSection.tsx': 'the Settings page',
   'components/settings/sections/ProvidersSection.tsx': 'the Settings page',

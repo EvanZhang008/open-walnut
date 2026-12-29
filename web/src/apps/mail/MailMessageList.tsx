@@ -75,7 +75,13 @@ export function MailMessageList({ snapshot, narrow, onShowMailboxes }: Props) {
   // Switching mailbox drops the search MODE in the store, so leaving the words in the box would
   // show a query next to results that are not its results. The unread filter is REMEMBERED per
   // mailbox instead of dropped.
-  useEffect(() => { setDraft(''); }, [accountId, mailboxId]);
+  const draftFolder = useRef(pairKey(accountId, mailboxId));
+  useEffect(() => {
+    const folder = pairKey(accountId, mailboxId);
+    if (folder === draftFolder.current) return;
+    draftFolder.current = folder;
+    setDraft('');
+  }, [accountId, mailboxId]);
   const search = snapshot.search;
   // A search STARTED SOMEWHERE ELSE writes its words into the box. `Find mail from this sender` filtered
   // the list, wrote "29 results" and left the field empty, so the filter was invisible: nothing on

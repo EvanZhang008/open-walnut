@@ -10,7 +10,7 @@ vi.mock('@/focus-spaces/focus-store', () => ({ focusSnapshot: () => h.snap, onFo
 
 import { appIdOfPath, appKeyPrefix, focusIdOf } from '../../web/src/focus-spaces/app-space.js'
 import { goToMailSpace, openMailDeepLink, openMailMessage } from '../../web/src/apps/mail/mail-actions.js'
-import { mailSpace, mailStorage } from '../../web/src/apps/mail/mail-space.js'
+import { mailLinkFollowed, mailLinkKey, mailSpace, mailStorage } from '../../web/src/apps/mail/mail-space.js'
 import { __resetMailStore, getMailSnapshot, patch } from '../../web/src/apps/mail/mail-store.js'
 import { openMailComposer, setMailComposerFields } from '../../web/src/apps/mail/compose/compose-actions.js'
 import { flushMailComposerSave } from '../../web/src/apps/mail/compose/compose-autosave.js'
@@ -192,6 +192,21 @@ describe('built-in pages in a focus space', () => {
     read.answer()
     await following
     expect(getMailSnapshot()).toMatchObject({ open: null, selected: null })
+    await goToMailSpace('')
+    expect(mailLinkFollowed(), 'cut off by the move: it is still to follow').toBe('')
+  })
+
+  it('a link followed to its end stays followed in its own space only', async () => {
+    const read = held()
+    const following = openMailDeepLink(ME, 'INBOX:1')
+    read.answer()
+    await following
+    const key = mailLinkKey(ME, 'INBOX:1', true)
+    expect(mailLinkFollowed()).toBe(key)
+    await goToMailSpace(S)
+    expect(mailLinkFollowed()).toBe('')
+    await goToMailSpace('')
+    expect(mailLinkFollowed()).toBe(key)
   })
 })
 

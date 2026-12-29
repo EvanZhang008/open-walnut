@@ -40,7 +40,7 @@ import { bodyQuoteText } from './mail-quote-text';
 import { flagClock, withHeldFlag, withHeldFlags } from './mail-flag-hold';
 import { asShownByConsole, mailFlipsInFlight, markReadIfAllowed } from './mail-read-flag';
 import { flipCountedBy, forgetFlipCounted, mailCountsClock } from './mail-seen-clock';
-import { mailSpace, mailViewLeft, showMailSpace } from './mail-space';
+import { mailLinkKey, mailSpace, mailViewLeft, noteMailLinkFollowed, showMailSpace } from './mail-space';
 import { noteRecentFolder, readSelectedPref, writeSelectedPref } from './mail-sidebar-prefs';
 import { arrivalsAfterOpen, folderLabel, smartPairs, smartRowVisible, type SmartRole } from './mail-smart';
 import { invalidateLetterList } from './mail-task-actions';
@@ -1084,8 +1084,10 @@ export function retryOpenMessageBody(): Promise<void> {
  * at a message the cache has since dropped.
  */
 export function openMailDeepLink(accountId: string, messageId: string, options: { markRead?: boolean } = {}): Promise<void> {
-  return run(`deep-link:${pairKey(accountId, messageId)}:${options.markRead !== false}`, async () => {
+  const link = mailLinkKey(accountId, messageId, options.markRead !== false);
+  return run(`deep-link:${link}`, async () => {
     const seq = ++store.openSeq;
+    const space = mailSpace();
     try {
       const askedAt = flagClock();
       const answer = await readMailMessage(accountId, messageId);
@@ -1116,6 +1118,8 @@ export function openMailDeepLink(accountId: string, messageId: string, options: 
           ? 'That message is not in the cache any more, so Mail opened without it.'
           : `That link could not be opened: ${failure.message}`,
       });
+    } finally {
+      noteMailLinkFollowed(space, link);
     }
   }, true);
 }

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLocation } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
 import { EmptyState, LoadingState, UnavailableState, type EmptyStateAction } from '@/components/common/EmptyState';
+import { openedByMove } from '@/focus-spaces/useFocusAppPlace';
 import { useAppKeyPrefix } from '@/focus-spaces/useFocusApps';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { AppComponentProps } from '../registry';
@@ -15,7 +17,7 @@ import { blankAccountsRoom, useRowStaysPut } from './mail-reader-room';
 import { ComposerPanel } from './compose/ComposerPanel';
 import { CANNOT_SEND_TITLE, canSendFrom } from './compose/send-status';
 import { goToMailSpace, openMailDeepLink, refreshMailAll } from './mail-actions';
-import { mailSpace, subscribeMailSpace } from './mail-space';
+import { mailLinkFollowed, mailLinkKey, mailSpace, subscribeMailSpace } from './mail-space';
 import { paneStyle, readPaneWidths, writePaneWidths, type MailPaneId, type PaneWidths } from './mail-pane-widths';
 import { useMailConsole } from './useMailConsole';
 import './mail.css';
@@ -73,18 +75,22 @@ function retryAction(busy: boolean): EmptyStateAction {
  * the query is deliberately left in the URL: it is what the human copied, and rewriting it would
  * break the back button on the way in.
  */
-function useMailDeepLink(search: string, ready: boolean, applied: RefObject<string>): void {
+function useMailDeepLink(search: string, ready: boolean): void {
+  // The address a move between focus spaces came back to: its link was followed before the person left.
+  const cameBack = openedByMove(useLocation());
+  const applied = useRef(cameBack ? mailLinkFollowed() : '');
   useEffect(() => {
     if (!ready) return;
     const params = new URLSearchParams(search);
     const accountId = params.get('account');
     const messageId = params.get('message');
     if (!accountId || !messageId) return;
-    const key = JSON.stringify([accountId, messageId, params.get('readOnly')]);
+    const markRead = params.get('readOnly') !== '1';
+    const key = mailLinkKey(accountId, messageId, markRead);
     if (applied.current === key) return;
     applied.current = key;
-    void openMailDeepLink(accountId, messageId, { markRead: params.get('readOnly') !== '1' });
-  }, [search, ready, applied]);
+    void openMailDeepLink(accountId, messageId, { markRead });
+  }, [search, ready]);
 }
 
 const PANE_CLASS: Record<MailPaneId, string> = { accounts: 'mail-accounts-pane', list: 'mail-list-pane' };
@@ -122,15 +128,13 @@ function usePaneWidths() {
 /** Mail as the focus space the person is in has it (mail-space.ts). */
 export function MailApp(props: AppComponentProps) {
   const space = useAppKeyPrefix('mail');
-  // A link is followed once: the console is made again in each space, and the link may still be the address.
-  const linkApplied = useRef('');
   const shown = useSyncExternalStore(subscribeMailSpace, mailSpace, mailSpace);
   useEffect(() => { void goToMailSpace(space); }, [space]);
   if (shown !== space) return <LoadingState size="pane" title="Loading Mail…" />;
-  return <MailConsole key={space} {...props} linkApplied={linkApplied} />;
+  return <MailConsole key={space} {...props} />;
 }
 
-function MailConsole(props: AppComponentProps & { linkApplied: RefObject<string> }) {
+function MailConsole(props: AppComponentProps) {
   const mail = useMailConsole();
   const narrow = useMediaQuery(NARROW_QUERY);
   const panes = usePaneWidths();
@@ -139,7 +143,7 @@ function MailConsole(props: AppComponentProps & { linkApplied: RefObject<string>
   // Only once the accounts are in: the deep link reads one message and then selects its mailbox, and
   // doing that before the console has its account list would race `ensureSelection`, which would then
   // move the human off the message they followed a link to.
-  useMailDeepLink(props.search, mail.loaded && mail.accounts.length > 0, props.linkApplied);
+  useMailDeepLink(props.search, mail.loaded && mail.accounts.length > 0);
   // Something in the reader slot. With nothing there the list takes the room and the reader is a narrow
   // hint (mail.css, `data-reader`); the dragged list width comes back the moment something opens.
   const reading = !!(mail.open || mail.composer || mail.ask);
