@@ -225,7 +225,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/providers/upload-yield.ts': [UNREAD],
   'src/providers/link-upload-pace.ts': [UNREAD],
   'src/providers/remote-boot-start-keeper.ts': [UNREAD],
-  'src/providers/claude-code-session.ts': [UNREAD, UNREAD, UNREAD, UNREAD, UNREAD],
+  'src/providers/claude-code-session.ts': [UNREAD, UNREAD, ['light', 'one control line written to the CLI, once, after a lost link'], UNREAD, UNREAD, UNREAD],
   'src/providers/stream-relay-core.ts': [UNREAD],
   'src/providers/host-exec-matcher.ts': [UNREAD],
   'src/providers/net-end.ts': [['light', 'one pid and start-time read a tick for a walnut-net that outlived its SIGKILL, at most 10 min: nothing to catch up after a wake']],
