@@ -98,8 +98,8 @@ function stand(held: Held): void {
   }
 }
 
-/** A read asked for this soon after he is back is the one that catches the page up; a later one is news while he looks (ms). */
-const CATCH_UP_MS = 5_000;
+/** An answer drawn this soon after he is back catches the page up; one that comes later finds him reading, and folds nothing (ms). */
+const CATCH_UP_MS = 2_000;
 /** He came back at `at`, having left at `left`: the node lists read since, and the cards he pressed or typed in since, which are in his hands. */
 let back: { left: number; at: number; read: Set<string>; touched: Set<Element> } | null = null;
 const touches = (e: Event): void => { const card = (e.target as Element | null)?.closest?.(CARDS); if (card) back?.touched.add(card); };
@@ -117,7 +117,7 @@ const hidden = (): void => {
 
 /**
  * An answer for the threads of `node`, asked for at `asked`, is about to be drawn. The first one since he is back says what was handled
- * while he was away: that folds in the same frame, before he sees it stand open. A later one, or one asked for long after he came,
+ * while he was away: that folds in the same frame, before he sees it stand open. A later one, or a slow one,
  * tells him something while he looks, and folds nothing; nor does a card fold that he pressed or typed in since he is back.
  */
 export function foldsWithFirstRead(node: string, asked: number): void {
@@ -125,7 +125,7 @@ export function foldsWithFirstRead(node: string, asked: number): void {
   // One asked for before he left says nothing of the time he was away: the next one does.
   if (!now || gone || asked < now.left || now.read.has(node)) return;
   now.read.add(node);
-  if (asked > now.at + CATCH_UP_MS) return;
+  if (Date.now() > now.at + CATCH_UP_MS) return;
   const stood = new Map<HTMLElement | null, readonly Hold[]>();
   for (const el of new Set(folds.values())) { const box = el.getClientRects().length ? scrollerOf(el) : undefined; if (box !== undefined && !stood.has(box)) stood.set(box, toHold(box)); }
   // After the store took it, before React would draw it on its own.

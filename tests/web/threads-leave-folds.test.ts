@@ -306,6 +306,18 @@ describe('handled on his phone while the window is hidden', () => {
     expect(drawn(FOURTH)).toEqual({ lines: ['AcknowledgedRequests 1 to 2'], alone: ['3', '4'] })
   })
 
+  it('a first read that is slow to come finds him reading, and folds nothing', async () => {
+    await turn('hidden')
+    server.readsWait = true
+    await onHisPhone(FOURTH, 3)
+    await turn('visible')
+    await step(() => {}, 4_000)
+    const stood = drawn(FOURTH)
+    await readsCome()
+    expect(drawn(FOURTH)).toEqual({ lines: ['AcknowledgedRequests 1 to 2'], alone: ['3', '4'] })
+    expect(stood.alone).toEqual(['3', '4'])
+  })
+
   it('a card he pressed in before that read came keeps what he opened', async () => {
     await turn('hidden')
     server.readsWait = true
