@@ -73,7 +73,7 @@ export async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?
   // The track says what was asked of it, as a real one does: in Chromium voice mode asks for echo
   // cancelling; in WebKit it does not, and there the sound that stopped the answer is asked for a voice (hence `voice`).
   // (`hearsSpeaker`: the track says nothing of it, as the Mac app's does: no browser cancels the answer from that mic.)
-  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: !opts.hearsSpeaker, voice: !opts.noVoice })
+  await useSyntheticMic(page, { gain: QUIET, refuse: opts.refuseMic ? 'NotAllowedError' : undefined, asAsked: !opts.hearsSpeaker, voice: !opts.noVoice, noise: opts.noVoice })
   // Every loudness a sound of the page is ramped up to (the waiting cue's notes are the only ramps voice mode makes).
   await page.addInitScript(() => {
     const ramp = AudioParam.prototype.linearRampToValueAtTime
@@ -237,6 +237,22 @@ async function takesTranscribeTo(page: Page, said: { text: string; asked: number
   await page.route('**/api/stt/transcribe**', (route) => {
     said.asked.push(route.request().postDataBuffer()?.length ?? 0)
     return route.fulfill({ json: { text: said.text, durationMs: 400, recordingId: 'rec-voice-held' } })
+  })
+}
+
+/**
+ * On a busy host the recorder hands over less than it recorded, and a take that may lack words goes to the engine as a
+ * sentence (`reachesLastSound`, someone-spoke.test.ts). For a test of something else: no take of this page lacks any.
+ */
+async function noTakeLacksSound(page: Page) {
+  await page.addInitScript(() => {
+    const real = BaseAudioContext.prototype.decodeAudioData
+    BaseAudioContext.prototype.decodeAudioData = async function (this: BaseAudioContext, data: ArrayBuffer) {
+      const heard = await real.call(this, data)
+      const whole = new AudioBuffer({ length: heard.length + 3 * heard.sampleRate, sampleRate: heard.sampleRate, numberOfChannels: 1 })
+      whole.copyToChannel(heard.getChannelData(0), 0)
+      return whole
+    }
   })
 }
 
@@ -519,9 +535,10 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   // 2026-12-28: through the Mac app's mic a slammed door or a cough ended the answer for good, and where the engine
-  // wrote words for it (9 of 81 recorded ones) they went out as the person's. Here a hum with no voice in it, long
+  // wrote words for it (9 of 81 recorded ones) they went out as the person's. Here a noise with no voice in it, long
   // enough to be a speech start, and an engine that writes words for it.
   test('through a mic that hears the speaker, a loud noise only holds the answer: it is read on soon after, and what the engine makes of the noise is not sent', async ({ page }) => {
+    await noTakeLacksSound(page)
     const captured = await setup(page, { serverVoice: true, hearsSpeaker: true, noVoice: true })
     await openVoice(page)
     await talkAndPause(page)
@@ -553,6 +570,7 @@ export function registerVoiceConversationScenarios(): void {
   // (With a hum in the room no sample is still, so the engine has not begun on the take by the time it ends. And a recorder
   // may hand over a clip that lacks the end of the take, whose words are not believed.)
   for (const [where, room, lacksEnd] of [['', QUIET, false], [' in a room with a hum', SOFT, false], [' when the clip read ahead lacks its end', QUIET, true]] as const) test(`through a mic that hears the speaker, a "Stop." with no voice to be found in it still stops the answer${where}: it does not go on, and nothing is sent`, async ({ page }) => {
+    await noTakeLacksSound(page)
     // The engine gets half a second to say what a take with no voice holds (STOP_READ_MS, the one timer that hands on null).
     // On a busy host its stand-in here can need longer, and the answer rightly goes on until the word is read: not what this tries.
     await page.addInitScript(() => {

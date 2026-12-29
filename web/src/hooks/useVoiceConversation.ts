@@ -38,7 +38,7 @@ import { useSetOnChange } from './useSetOnChange';
 import { draftTranscribe, finalPassTimeoutMs, saveRecording, sttFailureMessage, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceAside, voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { answerUnderWay, beginsAnswer, openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
-import { someoneSpoke } from '../voice/someone-spoke';
+import { reachesLastSound, someoneSpoke } from '../voice/someone-spoke';
 import { CANCELLED_ROOM_LEAK, HELD_OFTEN_OPTIONS, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { StopWordOff } from '../voice/stop-word-off';
@@ -820,6 +820,7 @@ export function useVoiceConversation(
         // No speech start followed: a short sentence, a noise, or the answer itself.
         const cutBy = stateRef.current?.heard ? null : opened;
         const inIt = opened && voiceInRef.current.take === take ? voiceInRef.current.voice : null;
+        const quietMs = opened ? performance.now() - Math.max(opened.at, loudAtRef.current) : 0;
         // Nobody spoke: the answer the take holds goes on. One that is stopped again and again by nobody stays stopped, as a stop does.
         const nothingSaid = () => dispatch({ type: 'transcribed', take, text: '', ...(opened && stateRef.current?.hold && noiseHoldsRef.current >= NOISE_HOLDS_END ? { stop: true } : {}) });
         // The conversation closed while this take was heard: nothing is sent, and its recording is kept with its
@@ -842,9 +843,9 @@ export function useVoiceConversation(
           try {
             const clip = await mic?.finishTake(byPause ? LISTEN_OPTIONS.endSilenceMs : activityRef.current.stillMs ?? 0);
             const voice = !clip || !opened ? null : inIt ?? await someoneSpoke(clip, opened.at);
-            if (voice) log.info('voice', 'a loud sound opened this take: whether a voice was in it', { sessionId, takeMs: Math.round(clip!.ms), sinceMs: Math.round(performance.now() - opened!.at), speechStart: !cutBy, ...voice });
-            // A speech start stands against a take that could not be decoded to its end.
-            const whole = voice && voice.voicedMs !== null && (voice.heardMs ?? 0) >= clip!.ms - NOISE_OVER_MS;
+            if (voice) log.info('voice', 'a loud sound opened this take: whether a voice was in it', { sessionId, takeMs: Math.round(clip!.ms), sinceMs: Math.round(performance.now() - opened!.at), speechStart: !cutBy, quietMs: Math.round(quietMs), ...voice });
+            // A speech start stands against a take that could not be decoded up to its last loud sound.
+            const whole = voice && voice.voicedMs !== null && reachesLastSound(clip!.ms, voice.heardMs ?? 0, quietMs);
             const noVoice = !!voice && !voice.spoke && (whole || !!cutBy);
             // A "stop" said low and short has as little voice as a knock: the engine gets a moment to say so. It has read the
             // take ahead of its end, or reads it now (a hum in the room, or a clip that lacked its end, left nothing read ahead).

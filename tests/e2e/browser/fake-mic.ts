@@ -73,6 +73,8 @@ export interface SyntheticMicOptions {
   speech?: { leadMs: number; onMs: number; offMs: number }
   /** Its pitch wanders, as a voice's does. Left out, it hums on one note. */
   voice?: boolean
+  /** A noise with no pitch at all, as loud. (On a starved page a hum comes in pieces, and the joins read as a pitch that moves.) */
+  noise?: boolean
   /** Wait this long before answering, as a slow device does (a refusal waits it too, as one made at a prompt does). */
   openDelayMs?: number
   /** Refuse instead, with this DOMException name (e.g. 'NotAllowedError'): one override in every engine. */
@@ -139,7 +141,15 @@ export async function useSyntheticMic(page: Page, opts: SyntheticMicOptions = {}
       osc.frequency.value = 220
       const gain = ctx.createGain()
       const dst = ctx.createMediaStreamDestination()
-      osc.connect(gain).connect(dst)
+      if (o.noise) {
+        const hiss = ctx.createBufferSource()
+        hiss.buffer = ctx.createBuffer(1, 2 * ctx.sampleRate, ctx.sampleRate)
+        const samples = hiss.buffer.getChannelData(0)
+        for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * 1.22
+        hiss.loop = true
+        hiss.connect(gain).connect(dst)
+        hiss.start()
+      } else osc.connect(gain).connect(dst)
       if (o.speech || o.voice) {
         // A pitch that wanders (4 Hz), as a voice's does.
         const wobble = ctx.createOscillator()

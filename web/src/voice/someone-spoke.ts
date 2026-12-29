@@ -73,6 +73,18 @@ export function voicedMs(samples: Float32Array, rate: number, fromMs = 0): numbe
   return voiced.length * ((hop / rate) * 1000);
 }
 
+/** This much less than was recorded is nothing missing: a recorder takes a moment to begin. */
+const LACKS_MS = 500;
+
+/**
+ * Whether what could be decoded of a take reaches its last loud sound, `quietMs` before its end: then no voice found in it
+ * is no voice in it. A busy browser hands over less than was recorded (2026-12-29: 1560 of 2151 ms, 1.2 s of them the
+ * quiet after a noise, and the noise went out as a message). Lacking more than the quiet, it may have lacked the words.
+ */
+export function reachesLastSound(takeMs: number, heardMs: number, quietMs: number): boolean {
+  return heardMs >= takeMs - Math.max(LACKS_MS, quietMs);
+}
+
 /**
  * Whether someone talked in the take that opened when the answer was stopped, `cutAt` on the recorder's clock, and by
  * how much voice; `heardMs`: how much of the take could be decoded. A take that cannot be decoded says no.

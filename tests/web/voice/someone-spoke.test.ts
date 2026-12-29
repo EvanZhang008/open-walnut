@@ -1,6 +1,6 @@
 /** What cut an answer: a person's short sentence, a noise, or the answer's own sound (web/src/voice/someone-spoke.ts, answer-echo.ts). */
 import { describe, expect, it } from 'vitest'
-import { someoneSpoke, voicedMs } from '../../../web/src/voice/someone-spoke'
+import { reachesLastSound, someoneSpoke, voicedMs } from '../../../web/src/voice/someone-spoke'
 import { answersOwnWords } from '../../../web/src/voice/answer-echo'
 
 const RATE = 16_000
@@ -70,5 +70,22 @@ describe('the answer\'s own words', () => {
     expect(answersOwnWords('', said, coming)).toBe(false)
     // "Stop for a moment, listen to me" over the same answer.
     expect(answersOwnWords('\u505c\u4e00\u4e0b\uff0c\u542c\u6211\u8bf4', '\u6807\u9898\u6539\u597d\u4e86', '')).toBe(false)
+  })
+})
+
+describe('a take of which some could not be decoded', () => {
+  it('reaches its last sound when what it lacks is the quiet after it: measured on a busy host, where the noise was sent', () => {
+    expect(reachesLastSound(2151, 1560, 1250)).toBe(true)
+    expect(reachesLastSound(2264, 1590, 1264)).toBe(true)
+  })
+
+  it('does not when it lacks more than the quiet: words may have been in that', () => {
+    expect(reachesLastSound(4000, 1560, 1250)).toBe(false)
+    expect(reachesLastSound(2151, 0, 1250)).toBe(false)
+  })
+
+  it('a recorder that takes a moment to begin lacks nothing, however short the quiet', () => {
+    expect(reachesLastSound(1700, 1260, 0)).toBe(true)
+    expect(reachesLastSound(1700, 1100, 0)).toBe(false)
   })
 })
