@@ -40,6 +40,7 @@
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
+ * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts).
  * - A run can be given what it leaves out (`skip`): a task's threads are not read at all, a thread is passed by as it is and in no number. The dry
  *   run keeps the list, and the write that follows it is held to that one.
  * - `asked_time` is named alone too, with nothing to look for: a question put otherwise while he was waited on gets its own time.
@@ -75,6 +76,7 @@ import type { AskLeft, AskPut } from './thread-ask-said.js';
 import { readByTimeOf, type ReadByTimeReport } from './thread-read-by-time.js';
 import type { MergesSaid } from './thread-merges-said.js';
 import type { ReadBy } from './thread-one-shape-once.js';
+import { BANDS, type UnseenRead } from './thread-read-unseen.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
@@ -121,6 +123,7 @@ const keep = (k: Kept): Promise<void> => writeJsonFile(runFile(), k, { durable: 
 
 export interface ThreadRef { node: string; thread: string }
 export interface MessageRef extends ThreadRef { reply: string }
+export type UnseenAt = ThreadRef & UnseenRead & { closed?: true };
 export interface NotAdding extends ShapeFault { node: string; thread?: string }
 interface Listed<T> { count: number; first: T[]; more: number }
 const listed = <T,>(xs: readonly T[]): Listed<T> => ({ count: xs.length, first: xs.slice(0, LISTED), more: Math.max(0, xs.length - LISTED) });
@@ -186,6 +189,11 @@ export interface ShapeReport {
    */
   merges?: { found: number; written: Listed<ThreadRef & { reply: string; merged: string }>; open: number; closed: number; threads: number; characters: number; marked: Listed<ThreadRef & { reply: string; merged: string }>; named: number; left: Listed<ThreadRef & { why: NonNullable<MergesSaid['left']> }> };
   read_by_time?: ReadByTimeReport;
+  /**
+   * What his words or his press marked read, unseen: put aside until later (`aside`), or come at most a minute before his act (`after`, `gap` in
+   * seconds), each by id. `within`: how many came in the 10, 60 and 300 seconds before it, the shorter times in the longer.
+   */
+  read_unseen?: { aside: UnseenAt[]; after: UnseenAt[]; within: { s10: number; s60: number; s300: number } };
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -532,6 +540,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('asks_filed')) out.asks = asksOf(threads);
   if (asked.includes('merges_said')) out.merges = mergesOf(threads);
   if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
+  if (asked.includes('read_unseen')) out.read_unseen = unseenOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
@@ -616,6 +625,13 @@ function mergesOf(threads: Worked['made']): NonNullable<ShapeReport['merges']> {
     threads: its.filter((x) => x.m.put.length).length, characters: sum(its, (m) => m.characters), marked: list((m) => m.marked), named: sum(its, (m) => m.named),
     left: listed(its.flatMap(({ at, m }) => (m.left ? [{ ...at, why: m.left }] : []))),
   };
+}
+
+/** What `read_unseen` found on these threads: every one to be given back by name, so none is cut from the list. */
+function unseenOf(threads: Worked['made']): NonNullable<ShapeReport['read_unseen']> {
+  const all = (k: 'aside' | 'after') => threads.flatMap(({ at, is }) => (is.unseen?.[k] ?? []).map((x) => ({ ...at, ...x, ...(isRaw(is.made.closed) ? { closed: true as const } : {}) })));
+  const after = all('after'), upTo = (s: number) => after.filter((x) => x.gap <= s);
+  return { aside: all('aside'), after: upTo(BANDS[1]), within: { s10: upTo(BANDS[0]).length, s60: upTo(BANDS[1]).length, s300: after.length } };
 }
 
 /** What `copies_joined` made one text of on these threads. */

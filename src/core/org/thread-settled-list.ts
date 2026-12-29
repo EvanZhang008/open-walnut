@@ -24,7 +24,7 @@
 import { createHash } from 'node:crypto';
 import { hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { messageStatus, status5Of, statusItemsOf, type Status5Thread } from './thread-status5.js';
-import { isOpenerCopy } from './thread-message-fields.js';
+import { asideNow, isOpenerCopy } from './thread-message-fields.js';
 import { undoPress } from './thread-ack-undo.js';
 import { unreadReplyOf } from './thread-answer-facts.js';
 import { exchangesOf } from './thread-view.js';
@@ -36,7 +36,7 @@ import { saidOnce, type ReadBy } from './thread-one-shape-once.js';
 export interface SettleItem { thread: string; reply: string; in?: string; same?: string; unread?: true; /** Its thread is closed. */ closed?: true; /** What the words of the reply and of `in` were at the dry run (wordsAt). */ words?: Record<string, string> }
 export const REFUSED = ['not_found', 'closed', 'not_closed', 'a_decision', 'words_changed', 'not_unread', 'put_aside', 'in_not_found', 'in_not_newer', 'in_not_before_him', 'stays_two', 'his_press', 'other_mark', 'unread_already', 'would_not_read', 'also_unread', 'would_change_more'] as const;
 export interface Settled {
-  made: Raw; marked: string[]; /** His to read again. */ unread: string[]; /** Messages of his that have their answer in one of those (words that only told were none). */ answered: number; joined: readonly Joined[]; twice: number;
+  made: Raw; marked: string[]; /** His to read again. */ unread: string[]; /** How many of those he had put aside, and wait for their time again. */ aside: number; /** Messages of his that have their answer in one of those (words that only told were none). */ answered: number; joined: readonly Joined[]; twice: number;
   /** `stays_two`: it is handled as the others are, only not made one. */
   refused: Array<{ reply: string; why: (typeof REFUSED)[number]; /** The other messages that would read otherwise with it. */ also_unread?: string[] }>;
 }
@@ -68,7 +68,7 @@ const heldByNewer = (r: Said): boolean => r.acted?.how === 'done' && !!r.acted.i
 const newer = (a: Said, b: Said): boolean => (a.at === b.at ? a.filedAt > b.filedAt : a.at > b.at);
 
 export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy, now: number, named: ReadonlySet<string>): Settled {
-  const out: Settled = { made: kept, marked: [], unread: [], answered: 0, joined: [], twice: 0, refused: [] };
+  const out: Settled = { made: kept, marked: [], unread: [], aside: 0, answered: 0, joined: [], twice: 0, refused: [] };
   const byId = byName(kept), listed = new Set(items.map((x) => x.reply)), closed = isRaw(kept.closed);
   // What the page says of each is what decides: a mark no reader takes as one to read is none of his.
   const t = read(kept), says = t ? status5Of(t as unknown as Status5Thread, now).messages : {};
@@ -107,8 +107,10 @@ export function settleList(kept: Raw, items: readonly SettleItem[], read: ReadBy
     const made = unreadAgain(out.made, reply, read, now), was = countThread(out.made, read(out.made), now), after = countThread(made, read(made), now);
     const others = alsoMoved(read(out.made) as OrgThread, read(made) as OrgThread, reply, now);
     if (others.length) { out.refused.push({ reply, why: 'also_unread', also_unread: others }); continue; }
-    const no = status5Of(read(made) as unknown as Status5Thread, now).messages[reply] !== 'read' ? 'would_not_read' : after.unread !== was.unread + 1 || after.decisions !== was.decisions || (answersNow.has(reply) ? after.unanswered > was.unanswered : after.unanswered !== was.unanswered) ? 'would_change_more' : null;
-    if (no) out.refused.push({ reply, why: no }); else { out.made = made; out.unread.push(reply); out.answered += was.unanswered - after.unanswered; }
+    // One he had put aside is put aside again while its time is to come: it waits, and is no news.
+    const is = status5Of(read(made) as unknown as Status5Thread, now).messages[reply === 'opener' ? String((kept.opener as Raw | undefined)?.id) : reply], aside = is === 'wait' && asideNow(byId.get(reply)!, isRaw(kept.opener) ? kept.opener : undefined, now);
+    const no = is !== 'read' && !aside ? 'would_not_read' : after.unread !== was.unread + (aside ? 0 : 1) || after.decisions !== was.decisions || (answersNow.has(reply) ? after.unanswered > was.unanswered : after.unanswered !== was.unanswered) ? 'would_change_more' : null;
+    if (no) out.refused.push({ reply, why: no }); else { out.made = made; out.unread.push(reply); if (aside) out.aside++; out.answered += was.unanswered - after.unanswered; }
   }
   return out;
 }

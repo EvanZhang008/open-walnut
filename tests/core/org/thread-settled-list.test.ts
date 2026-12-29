@@ -217,6 +217,21 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect((await now())[0]).toEqual(was[0])
   })
 
+  it('one he had put aside is put aside again until its time, counted as no news; once its time is over it is unread', async () => {
+    const until = new Date(Date.now() + 86_400_000).toISOString(), aside = (to: string) => ({ snoozed: { until: to, at: at(4), by: 'human' } })
+    await lay([thread(A, [reply(2, 'Four are tied.', { ...OLD(2, 'reply'), ...aside(until) }), reply(3, 'All six are tied.', OLD(3, 'ack'))]),
+      thread(B, [reply(5, 'The gate is shut.', { ...OLD(5, 'reply'), ...aside(at(16)) })])])
+    const was = await now()
+    const { plan, wrote } = await step([{ thread: A, reply: id(2), unread: true }, { thread: B, reply: id(5), unread: true }])
+    expect([wrote.settled!.refused, wrote.settled!.unread.map((x) => x.reply), wrote.not_adding_up.count]).toEqual([[], [id(2), id(5)], 0])
+    expect(wrote.after.unread).toBe(plan.before.unread + 1)
+    expect([(await says())[id(2)], (await says(B))[id(5)]]).toEqual(['wait', 'read'])
+    const r = said((await now())[0]!)[0]!
+    expect([r.acted, r.snoozed]).toEqual([undefined, aside(until).snoozed])
+    await undo()
+    expect(await now()).toEqual(was)
+  })
+
   it('taken back after the node wrote a new result: the thread stands where that write put it, never back under his old Acknowledge', async () => {
     await lay([thread(B, [reply(5, 'The gate is shut.', OLD(5, 'reply'))], { state: 'pending', ackedAt: at(15) })])
     await step([{ thread: B, reply: id(5), unread: true }])
@@ -360,7 +375,7 @@ it('made-up threads: any that an old rule marked read come back unread, and noth
     const was = JSON.stringify(kept)
     const list = storedReplies(kept).filter((r) => String(r.id).startsWith('rp-') && random() < 0.6).map((r) => ({ thread: kept.id, reply: String(r.id), unread: true as const }))
     const x = inShape(kept, read, MADE_UP_NOW, ['settled'], { named: new Set(), settle: { [kept.id]: list } }), unread = x.settled?.unread ?? []
-    expect([x.faults, JSON.stringify(kept), x.after.unread], String(i)).toEqual([[], was, x.before.unread + unread.length])
+    expect([x.faults, JSON.stringify(kept), x.after.unread], String(i)).toEqual([[], was, x.before.unread + unread.length - (x.settled?.aside ?? 0)])
     const before = new Map(storedReplies(kept).map((r) => [String(r.id), r as Raw]))
     for (const r of storedReplies(x.made)) expect(JSON.stringify(r) !== JSON.stringify(before.get(String(r.id))), String(i)).toBe(unread.includes(String(r.id)))
     for (const id of unread) expect(['reply', 'legacy', 'done'], String(i)).toContain(before.get(id)!.acted.how)

@@ -67,6 +67,8 @@
  *                                                taken_back }. `tasks`: by id or its first 8 characters or more. Its copies stay
  *                                                on this machine (cache/threads-before-wip-here). { counts_only: true, restore:
  *                                                "all" } takes back all it wrote
+ *     { step: "read_unseen", dry_run: true }     only counted, by id: what his words or his press marked read that he had put aside until
+ *                                                later, or that came at most a minute before; `settled` with unread gives it back
  *     { dry_run: true, step?, skip: [ids] }      what the run leaves out, by id or its first 8 characters or more: a task's threads
  *                                                are not read, a thread is passed by. The write keeps to the list of its dry
  *                                                run; `left_out` says how many of each it was. 404 unknown_skip: a
