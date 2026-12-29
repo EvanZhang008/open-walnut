@@ -152,6 +152,7 @@ describe('no path sends a hint around the registry', () => {
       'providers/acp-session.ts': 'session-context, Walnut text outside the registry',
       'core/self-repair/fix-briefing.ts': 'repair-brief, a repair launch\'s agent-only briefing outside the registry',
       'core/hints/thread-seen-note.ts': 'thread-seen, written once into the one queue row of a reply its task already read in thread_get, outside the registry',
+      'core/org/card-note.ts': 'the threads block of a message delivered while the leader, whose pipeline renders it, is out of reach: once, on the one message sent from that card, composed by its carrier',
       'core/hints/decision-pictures-note.ts': 'decision-pictures, composed once into his relayed picture send that a thread\'s open decision did not take as its answer, outside the registry',
     };
     const users = all.filter((f) => /\brenderHintBlock\s*\(/.test(f.text)).map((f) => f.rel);
