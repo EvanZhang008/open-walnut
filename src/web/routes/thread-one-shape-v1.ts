@@ -62,8 +62,10 @@
  *     { step: "decision_pairs", dry_run: true }  a decision and the answer beside it that were one block of one turn, found by what
  *                                                was stored of the two; then with dry_run_at each is one message, the decision, with
  *                                                all the words. By name alone, again when there are more
+ *     { step: "message_ids", dry_run: true }     first posts' copies stored with no id; then with dry_run_at each has the
+ *                                                post's own. `ids.unnamed`: other messages without one. By name alone, again when there are more
  *     { counts_only: true, tasks: [ids], dry_run: true }   for tasks nobody but the server may open: old_texts, copies_joined,
- *                                                asks_filed, merges_said and read_by_time in one run, answered in counts alone, never an id;
+ *                                                asks_filed, merges_said, read_by_time and message_ids in one run, answered in counts alone, never an id;
  *                                                then with dry_run_at in place of dry_run. When a card's words, what is unread,
  *                                                waits for his choice, is closed or put aside is not the same after it, or the
  *                                                counts are not the dry run's, all of it is taken back: { ok: false, failed,

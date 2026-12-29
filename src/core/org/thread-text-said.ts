@@ -173,8 +173,8 @@ function place(kept: Raw, t: OrgThread, g: readonly Text[], shut: ReadonlySet<st
   const past = newer && head.replies().find((r) => r.at >= at && r.acted?.how === 'done' && (r.acted.in ?? '') > at)?.acted;
   const { name: _first, ...said } = post ? openerReply(slot, round, his) : answerReply(slot, round, his, (on as { readAt?: string }).readAt);
   const reply: Raw = {
-    // The first post's own id and number are on the post.
-    ...said, name: `${round}${head.next()}`, ...(post ? {} : { id: newReplyId(`${t.id}|${under}|${at}`) }), ...(n === undefined ? {} : { n }),
+    // The first post's copy is the post: its id, and no number of its own.
+    ...said, name: `${round}${head.next()}`, ...(!post ? { id: newReplyId(`${t.id}|${under}|${at}`) } : first?.id ? { id: first.id } : {}), ...(n === undefined ? {} : { n }),
     ...(past ? { acted: { at: past.at, how: past.how, in: past.in } } : his && shut.has(under) ? { acted: { at: t.closed!.at, how: 'close' } } : {}), ...(others.length ? { for: others } : {}), ...(home === on ? { placed: true } : {}),
   };
   let done = false;

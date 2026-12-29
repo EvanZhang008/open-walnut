@@ -11,6 +11,7 @@ import type { Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { withNewsEndingSnooze } from './news-ends-snooze.js';
 import { withNewsOpening } from './news-opens-card.js';
+import { isOpenerCopy } from './thread-message-fields.js';
 import { withCloseHandled } from './thread-close-handled.js';
 import { withQuietRead } from './thread-done-marks.js';
 import { FIRST_MARKS, withRequests } from './thread-requests-write.js';
@@ -22,11 +23,18 @@ export interface Sees { words: Record<string, string>; thread: string; unread: n
 /** A closed card as it would be open. */
 export const opened = <T extends object>(t: T): T => { const { closed: _closed, ...open } = t as T & { closed?: unknown }; return open as T; };
 
+/** The first post and its copy among its replies, by one name: a write may give the copy the post's own id (thread-message-fields.ts copyNamed), and it is the same message to him. */
+const POST = 'post';
+function byOneName(t: OrgThread): (id: string) => string {
+  const post = t.opener as { id?: string; replies?: readonly { id?: string; from?: string }[] } | undefined, copy = post?.replies?.find(isOpenerCopy);
+  return (id) => (id === post?.id || id === copy?.id ? POST : id);
+}
+
 /** `s`: what the status rule says of `t`, where it is known. */
 export function seesOf(t: OrgThread, now: number, s: Status5 = status5Of(t as unknown as Status5Thread, now)): Sees {
-  const its = t as unknown as Status5Thread, open = t.closed ? status5Of(opened(its), now) : s;
+  const its = t as unknown as Status5Thread, open = t.closed ? status5Of(opened(its), now) : s, name = byOneName(t);
   return {
-    words: { ...s.messages, ...s.ended }, thread: s.thread, waits: open.unanswered ?? [], closed: t.closed?.at ?? '',
+    words: Object.fromEntries(Object.entries({ ...s.messages, ...s.ended }).map(([id, w]) => [name(id), w])), thread: s.thread, waits: (open.unanswered ?? []).map(name), closed: t.closed?.at ?? '',
     unread: statusItemsOf(its).filter((x) => x.item.author === 'node' && messageStatus(x.item, now) === 'read').length,
   };
 }

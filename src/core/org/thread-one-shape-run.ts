@@ -38,6 +38,7 @@
  *   report names, too, the messages two copies of which say other words. A message with no number yet gets the one the node's next write would give it, in the same change.
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
+ * - `message_ids` is named alone too: a first post's copy stored with no id gets the post's (thread-message-ids.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `read_by_time` is named alone too: words only the time of a later message of his calls read get a mark that says so (thread-read-by-time.ts).
  * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts).
@@ -77,6 +78,7 @@ import type { AskLeft, AskPut } from './thread-ask-said.js';
 import { readByTimeOf, type ReadByTimeReport } from './thread-read-by-time.js';
 import { pairsReportOf, type PairsReport } from './thread-decision-pairs.js';
 import type { MergesSaid } from './thread-merges-said.js';
+import type { IdsGiven } from './thread-message-ids.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { BANDS, type UnseenRead } from './thread-read-unseen.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
@@ -197,6 +199,8 @@ export interface ShapeReport {
    */
   read_unseen?: { aside: UnseenAt[]; after: UnseenAt[]; within: { s10: number; s60: number; s300: number } };
   decision_pairs?: PairsReport;
+  /** First posts' `copies` that `message_ids` gave the post's id; `unnamed`: other messages without one, which the next write of their card names. `left`: threads that stay as they are, with why. */
+  ids?: { threads: number; copies: number; unnamed: number; left: Listed<ThreadRef & { why: NonNullable<IdsGiven['left']> }> };
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
   /** What is gone of the decisions he settled, as this run looked for it (the dry run of `questions` alone), and what of it is put on its thread. */
@@ -545,6 +549,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('read_by_time')) out.read_by_time = readByTimeOf(threads);
   if (asked.includes('read_unseen')) out.read_unseen = unseenOf(threads);
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
+  if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (skip) out.left_out = { named: skip.length, tasks: every.length - all.length, threads: passed };
   if (asked.includes('asked_time')) out.timed = threads.flatMap(({ at: on, is }) => (is.timed ? [{ reply: is.timed, ...on }] : []));
   out.not_adding_up = listed(faults); out.no_reader = listed(noReader); out.ms = Date.now() - t0;
@@ -618,6 +623,12 @@ export function textsOf(threads: ReadonlyArray<{ at: ThreadRef; is: Pick<InShape
 function asksOf(threads: Worked['made']): NonNullable<ShapeReport['asks']> {
   const put = threads.flatMap(({ at, is }) => (is.asked?.put ? [{ ...at, ...is.asked.put }] : [])), left = threads.flatMap(({ at, is }) => (is.asked?.left ? [{ ...at, why: is.asked.left }] : []));
   return { put: listed(put), open: threads.filter(({ is }) => is.asked?.put && !isRaw(is.made.closed)).length, left: { ...listed(left), why: whyOf(left) } };
+}
+
+/** The first posts' copies of these threads that got an id, and the messages that have none. */
+function idsOf(threads: Worked['made']): NonNullable<ShapeReport['ids']> {
+  const its = threads.flatMap(({ at, is }) => (is.ids ? [{ at, i: is.ids }] : [])), given = its.filter(({ i }) => i.copies);
+  return { threads: given.length, copies: given.reduce((n, { i }) => n + i.copies, 0), unnamed: its.reduce((n, { i }) => n + i.unnamed, 0), left: listed(its.flatMap(({ at, i }) => (i.left ? [{ ...at, why: i.left }] : []))) };
 }
 
 /** What `merges_said` wrote on these threads. */

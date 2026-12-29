@@ -45,7 +45,9 @@ export function countThread(kept: unknown, t: OrgThread | undefined, now: number
 }
 
 /** How a message of the node is named in the answer and found again: its id, else its place in its thread. */
-export const refOf = (r: { id?: unknown; name?: unknown } | undefined): string => String(r?.id ?? r?.name);
+export const refOf = (r: { id?: unknown; name?: unknown; from?: unknown } | undefined): string => String((r?.from === 'opener' ? undefined : r?.id) ?? r?.name);
+/** `r` is as the change left it (`m`): the first post's copy also where a write since gave it the post's own id (thread-message-fields.ts copyNamed), which is no change of it. */
+export const asLeft = (r: Raw, m: Raw): boolean => same(r, m) || (r.from === 'opener' && m.from === 'opener' && m.id === undefined && same({ ...r, id: undefined }, { ...m, id: undefined }));
 /** A stored thread with each of its heads (the first post, his messages) as `f` gives it. */
 export const withHeads = (t: Raw, f: (h: Raw) => Raw): Raw => ({
   ...t, ...(isRaw(t.opener) ? { opener: f(t.opener) } : {}), ...(Array.isArray(t.messages) ? { messages: t.messages.map((m: unknown) => (isRaw(m) ? f(m) : m)) } : {}),
@@ -150,9 +152,9 @@ export function takenBack(t: Raw, was: Raw, made: Raw, joined: readonly Joined[]
       // A summary's words go only while the summary still says them: once a newer one stands there, this message is all that does.
       // One only moved here goes back whatever the summary says now: its words come back where they stood.
       const alone = (): boolean => !free.some((j) => j.head === h.id && j.into === j.gone && j.into === refOf(r)) && r.from === 'summary' && r.at === made.replyAt && !same(t.reply, made.reply);
-      if (m && !o) { if (same(r, m) && !alone()) { back++; return []; } kept++; return [r]; }
+      if (m && !o) { if (asLeft(r, m) && !alone()) { back++; return []; } kept++; return [r]; }
       if (!o || !m || same(o, m)) return [r];
-      if (same(r, m)) { back++; return [o]; }
+      if (asLeft(r, m)) { back++; return [o]; }
       if (!same(r, o)) kept++;
       return [r];
     });

@@ -27,7 +27,7 @@ import { NOT_MARKED } from './thread-read-by-time.js';
 import { storedThreads, threadTaskIds } from './threads-store.js';
 
 export const HERE = 'cache/threads-before-wip-here';
-const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time'] as const;
+const STEPS = ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time', 'message_ids'] as const;
 /**
  * `his_words`: his messages, in their order, to the letter. `words`: the lines of all else a card says, each once, as a step may keep a text in
  * a second place. `unread`: those he is given of what he has not read, each once too, but for those a decision that waits says: one text counted
@@ -82,11 +82,12 @@ async function cardsOf(nodes: readonly string[]): Promise<Record<string, Card>> 
 }
 
 export interface Counts {
-  tasks: number; cards: number;
+  tasks: number; cards: number; /** Of `cards`, those the server itself cannot read: no page draws them, and no step tells of them. */ unreadable: number;
   old_texts: { made: number; numbered: number; decisions: number; left: number }; copies_joined: { made: number; left: number };
   asks_filed: { made: number; left: number }; merges_said: { made: number; characters: number; marked: number; left: number };
   /** `made`: marks put, in `threads`; `left`: threads that stay as they are, by why; and what else that step tells of (ReadByTime). */
   read_by_time: { made: number; threads: number; left: Record<string, number>; unread_by_record: number; receipts: number; next_write_files: number };
+  message_ids: { made: number; left: number; /** Messages still without an id: the next ordinary write of their card gives them one. */ unnamed: number };
 }
 /** One of SAME; `counts`: not what the dry run said; `refused`: a card or task the steps would not take; `run`: it stopped on the way; `cut_short`: the run before this one did; `way_back`. */
 type Failed = (typeof SAME)[number] | 'counts' | 'refused' | 'run' | 'cut_short' | 'way_back';
@@ -100,12 +101,13 @@ const timesOf = (b: NonNullable<ShapeReport['read_by_time']>): Counts['read_by_t
   unread_by_record: b.unread_by_record.length, receipts: b.receipts.length, next_write_files: b.next_write_files.length,
 });
 const countsOf = (r: ShapeReport, tasks: number): Counts => ({
-  tasks, cards: r.before.threads,
+  tasks, cards: r.before.threads, unreadable: r.no_reader.count,
   old_texts: { made: r.texts!.put.count, numbered: r.texts!.numbered, decisions: r.texts!.decisions, left: r.texts!.left.count },
   copies_joined: { made: r.copies!.count, left: r.copies!.left.count },
   asks_filed: { made: r.asks!.put.count, left: r.asks!.left.count },
   merges_said: { made: r.merges!.written.count, characters: r.merges!.characters, marked: r.merges!.marked.count, left: r.merges!.left.count },
   read_by_time: timesOf(r.read_by_time!),
+  message_ids: { made: r.ids!.copies, left: r.ids!.left.count, unnamed: r.ids!.unnamed },
 });
 /** Why a run is none to go on with: what did not hold on a card, by its name, or that a card or task was refused. */
 const refusedBy = (r: ShapeReport): Failed | undefined => (!r.nodes.refused && !r.nodes.skipped && !r.not_adding_up.count ? undefined : SAME.find((k) => r.not_adding_up.first.some((x) => x.what === k)) ?? 'refused');

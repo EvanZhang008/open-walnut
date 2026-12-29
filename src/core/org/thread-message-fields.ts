@@ -92,6 +92,11 @@ export function cleanedItem<T extends ItemRec>(x: T, node: boolean): T {
 
 /** The request view's copy of the first post among its replies (thread-requests.ts openerReply): the same message as the first post, never numbered again. */
 export const isOpenerCopy = (r: { from?: string }): boolean => r.from === 'opener';
+/** `post` with its copy among its replies named by the post's own id: one message, one id. The same object when it says so already, or the post has none. Pure. */
+export function copyNamed<P extends { id?: string; replies?: readonly { from?: string; id?: string }[] }>(post: P): P {
+  const { id, replies } = post;
+  return id && replies?.some((r) => isOpenerCopy(r) && r.id !== id) ? { ...post, replies: replies.map((r) => (isOpenerCopy(r) ? { ...r, id } : r)) } : post;
+}
 
 type Snoozes = { snoozed?: ReplySnooze };
 /** The snooze of `r`, a reply of the thread whose first post is `post`: the first post's copy has it on the post, where every door writes it. */

@@ -3,7 +3,7 @@
  * docs/reference/org-and-inbox.md "Message numbers"; the fields: thread-message-fields.ts). Every
  * message of a thread carries a number `n` from 1 that its thread gave it: his (ThreadMessage), the
  * node's first post (the opener, normally #1) and the node's replies. The first post's copy the
- * request view keeps among its replies (`from: 'opener'`) is the same message, never numbered again.
+ * request view keeps among its replies (`from: 'opener'`) is the same message: it has the post's id, and is never numbered again.
  * The thread keeps the high-water mark `nextN`, so a number is never given twice, whatever left
  * since (a message merged out). The node's messages also get an opaque id
  * (`rp-` and a hash of the write and its place, never its number), kept through every later write: `replyTo` names a message by its id (tm- or
@@ -40,7 +40,7 @@ import { postQuestion } from './undecided-write.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
-import { cleanedItem, isOpenerCopy, REPLY_ID_RE, validItemRef, validN, validTldr, validWriter, artifactsOf, type ItemRec, type ItemStamps, type ItemWas, type ItemRef, type ReplyItemFields } from './thread-message-fields.js';
+import { cleanedItem, copyNamed, isOpenerCopy, REPLY_ID_RE, validItemRef, validN, validTldr, validWriter, artifactsOf, type ItemRec, type ItemStamps, type ItemWas, type ItemRef, type ReplyItemFields } from './thread-message-fields.js';
 
 type Opener = NonNullable<OrgThread['opener']> & ReplyItemFields & { replies?: ThreadReply[] };
 type Rec = ItemRec & { id?: string; at?: string; from?: ThreadReply['from']; filedAt?: string; kind?: ThreadReply['kind'] };
@@ -82,6 +82,11 @@ class Work {
       this.items.push({ kind: 'msg', at: m.at, order: order++, get: () => this.msgs[i]!, put: (x) => { this.msgs[i] = x as Msg; this.dirtyMsg.add(i); } });
       (this.reps[i] ?? []).forEach((r, j) => this.items.push({ kind: 'reply', at: r.at, order: order++, head: m.id, get: () => this.reps[i]![j]!, put: (x) => { this.reps[i]![j] = x as ThreadReply; this.dirtyRep.add(i); } }));
     });
+  }
+  /** The first post's copy takes the post's own id (thread-message-fields.ts copyNamed). */
+  nameCopy(): void {
+    const named = this.opener && this.openerReps && copyNamed({ ...this.opener, replies: this.openerReps });
+    if (named && named.replies !== this.openerReps) { this.openerReps = named.replies as ThreadReply[]; this.dirtyOpener = true; }
   }
   write(): void {
     for (const i of new Set([...this.dirtyMsg, ...this.dirtyRep])) this.e.replaceMessage(i, { ...this.msgs[i]!, ...(this.reps[i] ? { replies: this.reps[i] } : {}) });
@@ -238,9 +243,9 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const left = waiting ? { kind: 'ask' as const, undecided: true as const, keptOpen: waiting.keptOpen!, ...(waiting.askIdAlike ? { askIdAlike: true as const } : {}) } : undefined;
     const asIts = (r: Pick<ThreadReply, 'kind' | 'acted'> & { id?: string; name?: string; at?: string }) => (left && waitsOn(r) ? left : { ...(stands ? { kind: 'update' as const } : { kind: r.kind }), ...(r.acted ? { acted: r.acted } : r.kind === 'ask' && (stands || !askStands(r as ThreadReply, waits)) ? { acted: { at: o.at, how: 'legacy' as const } } : {}) });
     const names = new Map<string, string>();
-    // The post is the question itself (a copy kept with no id); or words the question beside it does not say: part of it
+    // The post is the question itself (its copy); or words the question beside it does not say: part of it
     // still, over with it, never an update of their own; or words that ask nothing.
-    const how: Pick<ThreadReply, 'kind' | 'acted'> = its && !its.id ? asIts(its)
+    const how: Pick<ThreadReply, 'kind' | 'acted'> = its && (!its.id || isOpenerCopy(its)) ? asIts(its)
       : { kind: 'update', ...(read ? { acted: read } : its ? { acted: { at: o.at, how: 'legacy' } } : {}) };
     if (!inAsk && !said) fileCarried(head, kept.round(key, FIRST_ROUND), {
       at: first.at, filedAt: o.at, from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
@@ -341,6 +346,8 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
     seenIds.add(fresh);
     set(it, { id: fresh });
   }
+  // The first post's copy among its replies is the same message: it has the post's id, so whoever names a message by its id finds it there too.
+  w.nameCopy();
   // Words changed in place are new words only in a write that acts on this thread, read against the
   // thread as it stood here (never the stale copy a move away left, which a move back finds).
   const renewed = o.acting(e) && !was?.movedTo ? renewedReplies(w, was) : new Set<Item>();

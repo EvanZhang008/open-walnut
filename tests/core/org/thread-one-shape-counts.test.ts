@@ -53,7 +53,9 @@ function older(seed: number, more: Raw[] = []): Raw[] {
   const random = seeded(seed), cards = Array.from({ length: 24 }, (_x, i) => ({ ...JSON.parse(JSON.stringify(madeUpThread(random, i + seed, i % 2 === 0))), title: `Quince bed ${i}` }) as Raw)
   // A decision only its card shows, and a merge from before each wrote its message.
   const merged = card(600 + seed, [his(600 + seed, 'Is the shed dry?', { replies: [reply(600 + seed, { acted: { at: at(610 + seed), how: 'ack' } })] })], { nextN: 2000, was: [th(690 + seed)], wasBy: { [th(690 + seed)]: { at: at(650), title: 'Quince shed', by: `task:${seed === 1 ? A : B}` } } })
-  return [...cards, merged, card(800 + seed, [his(800 + seed, 'ok, thanks')]), card(700 + seed, [his(700 + seed, 'Which tree here?', { replies: [reply(700 + seed, { acted: { at: at(710 + seed), how: 'ack' } })] })], { ...ASK, askId: `tree-${seed}`, options: [{ id: 'a', label: 'Medlar' }, { id: 'b', label: 'Quince' }], reply_by: `task:${A}`, reply: 'Both grow well there.', replyAt: at(720 + seed), needsAt: at(720 + seed) }), ...more]
+  // A first post whose copy has no id, as every write kept it before 2026-12-29.
+  const text = 'Quince bed 500 is dug.', post = card(500 + seed, [], { opener: { id: `rp-${String(500 + seed).padStart(12, '0')}`, n: 1, at: at(1), text, from: 'node', req: 1, round: 'A', replies: [{ name: 'A1', at: at(1), filedAt: at(1), kind: 'update', from: 'opener', text, acted: { at: at(30), how: 'ack' } }] } })
+  return [...cards, merged, post, card(800 + seed, [his(800 + seed, 'ok, thanks')]), card(700 + seed, [his(700 + seed, 'Which tree here?', { replies: [reply(700 + seed, { acted: { at: at(710 + seed), how: 'ack' } })] })], { ...ASK, askId: `tree-${seed}`, options: [{ id: 'a', label: 'Medlar' }, { id: 'b', label: 'Quince' }], reply_by: `task:${A}`, reply: 'Both grow well there.', replyAt: at(720 + seed), needsAt: at(720 + seed) }), ...more]
 }
 const stored = async (n: string): Promise<Raw[]> => JSON.parse(JSON.stringify((await storedThreads(n)).stored)).threads.map(({ nextN: _n, ...t }: Raw) => t)
 // But for the number a card gives its next message: it never goes back, so none is given twice.
@@ -66,7 +68,17 @@ const call = async (method: 'GET' | 'POST', body?: object): Promise<{ status: nu
   said.push(text)
   return { status: r.status, body: JSON.parse(text) }
 }
-const counts = (more: object, tasks: string[] = [A, B]) => call('POST', { counts_only: true, tasks, ...more })
+/** A run's answer; one not done within the route's wait (a busy machine) is read where the route keeps it. */
+const run = async (body: object): Promise<{ status: number; body: Raw }> => {
+  const r = await call('POST', body)
+  if (r.status !== 202) return r
+  for (;;) {
+    const { body: now } = await call('GET')
+    if (!now.running) return { status: 200, body: now.report }
+    await new Promise((done) => setTimeout(done, 50))
+  }
+}
+const counts = (more: object, tasks: string[] = [A, B]) => run({ counts_only: true, tasks, ...more })
 const both = async () => { const dry = await counts({ dry_run: true }); return { dry, wrote: await counts({ dry_run_at: dry.body.at }) } }
 
 beforeAll(async () => {
@@ -100,8 +112,8 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
 
   it('changes the tasks named alone, as its dry run said, and says how many', async () => {
     const was = await everything(), { dry, wrote } = await both(), is = await everything()
-    expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 60 } })
-    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
+    expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 62, unreadable: 0 } })
+    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'read_by_time', 'message_ids']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
     expect(wrote.body).toEqual({ ...dry.body, dry_run: false, at: expect.any(String), written_on: 0 })
     expect([is[OTHER], is[A] === was[A]]).toEqual([was[OTHER], false])
     expect(is[A]).not.toEqual(was[A])
@@ -118,10 +130,33 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     expect(await mode(`${HERE}/${A}.json`)).toBe(await mode(`org/threads/${A}.json`))
     expect([backupTakes(`${HERE}/${A}.json`), classifyHomePath(`${HERE}/${A}.json`)?.class]).toEqual([null, 'machine'])
     // Once more, there is nothing left to change; and all of it can be taken back.
-    expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, read_by_time: { made: 0, threads: 0 } })
-    expect((await call('POST', { counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })
+    expect((await counts({ dry_run: true })).body.counts).toMatchObject({ old_texts: { made: 0 }, copies_joined: { made: 0 }, asks_filed: { made: 0 }, merges_said: { made: 0 }, read_by_time: { made: 0, threads: 0 }, message_ids: { made: 0 } })
+    expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })
     expect(await everything()).toEqual(was)
     onlyCounts()
+  })
+
+  it('says how many cards the server itself cannot read: no step tells of them', async () => {
+    if (onDb) return // it stores no such card
+    const f = path.join(WALNUT_HOME, 'org', 'threads', `${B}.json`), file = JSON.parse(await fsp.readFile(f, 'utf8'))
+    await fsp.writeFile(f, JSON.stringify({ ...file, threads: [...file.threads, { id: th(990), title: 3, opener: 5, messages: 'x', reply: 'Old words.' }] }))
+    expect((await counts({ dry_run: true })).body).toMatchObject({ ok: true, counts: { cards: 63, unreadable: 1 } })
+  })
+
+  // 2026-12-29, a review: one such message had the step name it, and the way back, which goes by the id, refused the whole run.
+  it('is held up by no message without an id: it says how many there are, and the next write of their card names them', async () => {
+    const dir = path.join(WALNUT_HOME, 'org', 'threads'), note = { name: 'A9', kind: 'update', from: 'summary', text: 'The hose is coiled.', at: at(900), filedAt: at(900) }
+    const { unnamed } = (await counts({ dry_run: true }, [B])).body.counts.message_ids
+    closeThreadsDb(); await fsp.rm(WALNUT_HOME, { recursive: true, force: true }); await fsp.mkdir(dir, { recursive: true }); _resetThreadsBackendForTesting(onDb)
+    const threads = older(2, calm()), [post, his] = [threads.find((t) => t.opener?.replies?.length)!, threads.find((t) => t.messages?.some((m: Raw) => m.replies?.length))!]
+    post.opener.replies.push(note)
+    his.messages.find((m: Raw) => m.replies?.length).replies.push({ ...note, name: 'A8', from: 'answer', kind: 'answer' })
+    await fsp.writeFile(path.join(dir, `${B}.json`), JSON.stringify({ version: 1, taskId: B, threads }))
+    expect(await useThreadsDb()).toBe(onDb)
+    const dry = await counts({ dry_run: true }, [B]), wrote = await counts({ dry_run_at: dry.body.at }, [B])
+    expect(dry.body).toMatchObject({ ok: true, counts: { message_ids: { unnamed: unnamed + 2 } } })
+    expect(dry.body.counts.message_ids.made).toBeGreaterThan(0)
+    expect(wrote.body).toMatchObject({ ok: true, written_on: 0, counts: { message_ids: { unnamed: unnamed + 2 } } })
   })
 
   const HARM: Array<[string, number, (t: Raw) => Raw]> = [
@@ -220,7 +255,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await fsp.rm(path.join(folder, 'run.json')); await fsp.writeFile(notes, left)
     const is = await everything()
     for (let i = 0; i < 2; i++) expect((await counts({ dry_run: true })).body).toEqual({ counts_only: true, ok: false, failed: 'cut_short', taken_back: false, written_on: 0 })
-    expect((await call('POST', { counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: false, failed: 'way_back', taken_back: false, written_on: 0 })
+    expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: false, failed: 'way_back', taken_back: false, written_on: 0 })
     expect((await counts({ dry_run: true })).body).toMatchObject({ ok: true, dry_run: true })
     expect(await everything()).toEqual(is)
     onlyCounts()

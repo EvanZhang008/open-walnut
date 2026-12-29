@@ -95,7 +95,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     expect(JSON.stringify(dry)).not.toMatch(/beds|soil|larch|boards/i)
     expect(await stored()).toEqual(was)
     const wrote = await runOneShape({ dryRun: false, dryRunAt: dry.at, step: 'old_texts' }), is = await stored()
-    expect(is.opener.replies).toEqual([{ name: 'A1', at: at(1), filedAt: at(1), kind: 'update', from: 'opener', text: POST, placed: true, acted: { at: at(1), how: 'legacy' } }])
+    expect(is.opener.replies).toEqual([{ name: 'A1', id: is.opener.id, at: at(1), filedAt: at(1), kind: 'update', from: 'opener', text: POST, placed: true, acted: { at: at(1), how: 'legacy' } }])
     expect(is.messages[0].replies).toEqual([was.messages[0].replies[0], { name: 'B2', id: expect.stringMatching(/^rp-[0-9a-f]{12}$/), n: 90, at: at(20), filedAt: at(20), kind: 'answer', from: 'answer', text: OLD, sid: SID, host: '__local__', placed: true }])
     expect(is.messages[0].answerFiled).toBe(answerMark(was.messages[0].answer))
     expect(wrote.after).toEqual({ ...wrote.before, messages: wrote.before.messages + 2, characters: wrote.before.characters + OLD.length + POST.length })

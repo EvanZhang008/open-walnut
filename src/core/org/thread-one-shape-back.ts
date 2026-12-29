@@ -7,7 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readJsonFile, writeTextFile } from '../../utils/fs.js';
-import { isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
+import { asLeft, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 
 /** A step on one copy: the threads it changed, by their key in the node. None: it changed nothing. */
 export interface Stage { step: string; threads: Record<string, { made: Raw; joined: readonly Joined[] }> }
@@ -72,7 +72,7 @@ export function unlikeNow(now: Raw, copies: ReadonlyArray<{ kept: Raw; undos: re
   const tell = (reply: string, what: Unlike): void => { out.push({ reply, what }); };
   for (const [ref, { x, made }] of want) {
     const r = is(x);
-    if (!made) { if (r) tell(ref, 'joined away, and still there'); } else if (!r) { if (!node(x)) tell(ref, 'not there any more'); } else if (!same(r, made)) tell(ref, same(r, x.r) ? 'as it was before the change' : 'written on since');
+    if (!made) { if (r) tell(ref, 'joined away, and still there'); } else if (!r) { if (!node(x)) tell(ref, 'not there any more'); } else if (!asLeft(r, made)) tell(ref, same(r, x.r) ? 'as it was before the change' : 'written on since');
   }
   // Of every copy: what an earlier step joined stands on an earlier one. Gone before the next copy, a session may have taken it too.
   const gone = new Map<string, Unlike>();
