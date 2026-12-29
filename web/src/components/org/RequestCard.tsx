@@ -36,7 +36,7 @@ import { ownPart, type RequestHead } from './request-runs';
 import { answeredAtWords } from './request-answered-words';
 import { answeredInFront, waitedAsDrawn } from './drawn-open';
 import { besideOwn, ownWords } from './request-more-answers';
-import { waitsOn } from './waits-on';
+import { lastWaits, waitsOn } from './waits-on';
 import { acksOf } from './request-one-answer';
 import { AtPressRoot, BoxAloneContext, useBoxStay } from './stay-label';
 import { Bubble } from './thread-bubble';
@@ -232,7 +232,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // His words always, the title's own too: they are what the Request is, and its head line stands over them.
   const hisOwn = standingIn(run[0]!.b).length > 0;
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
-  const asking = !!inside?.some((d) => d.waits), grey = isGrey || (readThere && !open && !asking);
+  // Nor is it one he is through with while the last he said in it waits, sent this moment or before (2026-12-29: whole, and all of it grey).
+  const asking = !!inside?.some((d) => d.waits), grey = (isGrey && !lastWaits(t, boxes) && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
   const live = !!lead?.live || (stay.on && reads.some((b) => b.live));
   const all = parts.flat();
   const pressed = useAckStaysOf((m) => all.filter((x) => { const a = x.each.acks[0] ?? x.each.own; return !!a && boxGreyed(m, t.id, a.id, a.at); }).map((x) => x.key).join('\n')).split('\n');

@@ -466,6 +466,8 @@ describe.each(CARDS)('a sentence from the foot of %s stands at once where a relo
     // 2026-12-29: a Request whose last words of his wait stands whole (waits-on.ts lastWaits); the one he is done with is a line.
     const whole = (n: number) => host.querySelectorAll(`[data-request][data-n="${n}"]:not([data-folded])`).length
     expect([whole(1), whole(2)], 'as drawn').toEqual([0, 1])
+    // 2026-12-29: whole, and all of it grey, as one he is through with.
+    expect(request(2).hasAttribute('data-grey'), 'it waits for an answer').toBe(false)
     await say(SAID)
     expect([whole(1), whole(2)], 'the other has not opened').toEqual([0, 1])
     expect(times(SAID, request(2)), 'whole, with his sentence').toBe(1)
