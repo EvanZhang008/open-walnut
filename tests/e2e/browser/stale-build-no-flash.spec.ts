@@ -1,9 +1,9 @@
 /**
  * Clicking a file path opens it and NEVER navigates the page.
  *
- * Reported 2026-09-03 from the Mac app: "I click a path, the whole page flashes,
- * nothing opens. After it settles I click again and the Files panel appears."
- * Only on the Mac, because the Mac app's window is the only one that stays open
+ * Seen 2026-09-03 in the Mac app: the first click on a path made the whole page
+ * flash and opened nothing; only a second click, once the page had settled, opened
+ * the Files panel. Only on the Mac, because the Mac app's window is the only one that stays open
  * across every deploy (its own page-process recycle deliberately waits for the
  * user to go idle, so it sits on a replaced build while being used).
  *

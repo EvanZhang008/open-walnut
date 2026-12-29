@@ -1,12 +1,12 @@
 /**
  * /tasks: the column chooser, and the page remembering where it was.
  *
- * Two user complaints (2026-09-23), one spec:
- *   1. "how to add more col?" — the table showed Title/Due/Session/Project and no way to
+ * Two defects (2026-09-23), one spec:
+ *   1. No column could be added: the table showed Title/Due/Session/Project and no way to
  *      see created/updated time. The header's chooser toggles optional columns
  *      (Phase, Start, Tags, Created, Updated, Completed, …); header cells, row cells
  *      and grid tracks come from ONE list so they cannot misalign.
- *   2. "task now doesn't [persist]" — the route unmounts on navigation, so the selected
+ *   2. The page did not keep its state: the route unmounts on navigation, so the selected
  *      project, the query and the search text came back reset. All three, plus the
  *      column choice, now survive a Home round-trip AND a reload.
  *

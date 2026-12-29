@@ -1,9 +1,9 @@
 /**
  * An approval its work waits on shows on the thread's card: its line opens the whole request, and
  * Approve there answers it, as the corner card does (web/src/components/approvals/ThreadApprovals.tsx,
- * thread-approvals.ts). 2026-11-29, the user: "这个 approval 老自己去 expire，我觉得能不能他不要有
- * expiration 啊？而且在这个 thread 里面 ... 直接 hyperlink 这个 approval ... 我也可以在这里面
- * approve，那也可以在正常的 approval 里面 approve，都可以".
+ * thread-approvals.ts). Until 2026-11-29 approvals expired on their own. An approval must not expire,
+ * the thread must link straight to it, and it can be answered either in the thread or in the regular
+ * approval card.
  *  1. The worker of the lead's Working thread asks (a task's ask: open until he answers). Working,
  *     folded, opens by itself, and the card shows the approval: "Waits for you", no countdown.
  *  2. Its line opens the whole request in the approval dialog; closing it answers nothing.

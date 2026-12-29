@@ -5,15 +5,15 @@ import { expectRestored, expectStill, expectToolsClearOfTitle, expectTooltipNotP
 
 /**
  * Cut-off text peeks in place (web/src/utils/truncation-peek.ts). A task row widens in place
- * (2026-11-15, the user: the whole card gets wider, not taller; design 01 with 02's right-edge
+ * (it grows in width and keeps its height; design 01 with 02's right-edge
  * fallback): with a real mouse anywhere on a row whose metadata is cut off, the real row opens in the
  * top layer at its own top and height, wide enough for that text on one line, over whatever is
  * beside it; an empty placeholder keeps its place, so no row moves. No native title is left above
  * the pointer, so no dark box opens; it closes when the pointer leaves or the list scrolls; a row
  * that fits shows nothing. All of this happens only on a task's own row (`[data-peek-row][data-task-id]`)
- * inside a peek zone (`[data-peek-zone]`, Home's task panel; 2026-11-23, the user: only very narrow
- * places widen; 2026-11-24: only the task's own title row there, "ANYTHING can easily show all by
- * cusotmer shoudln't auto enarge"). The page fixtures below are marked as a zone holding task rows;
+ * inside a peek zone (`[data-peek-zone]`, Home's task panel; since 2026-11-23 only tight columns
+ * are zones, and since 2026-11-24 only the task's own title row widens there, because text that is
+ * easy to see in full another way must not enlarge by itself). The page fixtures below are marked as a zone holding task rows;
  * an unmarked control, a sentence and a row that is no task's, in a zone or outside one, open
  * nothing and show their text in a native title.
  */
@@ -190,7 +190,7 @@ test('a cut-off Home row widens in place: as tall as it was, nothing below moves
 })
 
 test('a press whose release never reached the page does not keep rows closed: the next resting pointer widens a row', async ({ page, baseURL, request }) => {
-  // 2026-11-16, the user in the Mac app: "my mouse is over here, but it won't auto expand". A
+  // Seen 2026-11-16 in the Mac app: a row under a resting pointer did not widen. A
   // press the page never saw end (a native right-click menu takes the mouse-up, a drag ends
   // outside the window, the app loses focus mid-press) left the peek waiting for a release forever.
   const made = [await createTask(request, LONG_A), await createTask(request, LONG_B)]

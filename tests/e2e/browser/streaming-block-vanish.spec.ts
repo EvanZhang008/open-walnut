@@ -1,9 +1,9 @@
 /**
  * Playwright browser test: Streaming blocks must NEVER vanish across a turn boundary.
  *
- * Reproduces the exact reported bug:
- *   "The session is generating — it shows blocks 1,2,3,4, then when block 5
- *    generates all of 1-4 disappear, flash back after ~1s, then vanish again."
+ * Reproduces this bug: while a session was generating with blocks 1 to 4 on
+ * screen, the start of block 5 made all four disappear, come back after about
+ * 1s, then disappear again.
  *
  * Root cause (fixed): when a turn completed, `batch-completed` triggered a history
  * refetch. The old turn-boundary cleanup cleared streaming blocks by POSITION

@@ -1,8 +1,7 @@
 /**
- * Recent sessions moved onto the minimized bar, by a key or a drag (2026-12-17, the user: "have a
- * button for the renct to move to minimized bar, and can also drag them"), and the blue Minimize
- * key of a panel that keeps its minimized state (2026-12-17: "the minimized if marked, like save
- * the minized state shoudl be high lighted, liek idk manybe wiht some blue"). At his window size.
+ * Recent sessions moved onto the minimized bar, by a key or a drag (2026-12-17), and the blue
+ * Minimize key of a panel that keeps its minimized state: the color shows that the state is saved
+ * (2026-12-17). At the reported window size.
  */
 import { test, expect, type Page } from '@playwright/test'
 import { setPanelMode } from './draft-helpers'

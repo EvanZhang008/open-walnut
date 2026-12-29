@@ -1,6 +1,6 @@
 /**
- * A lead's turn end leaves his Threads still (2026-11-23, the user: "每次它结束聊天之后，我会看到屏幕
- * 闪一下，会显示好多好多不同的 thread 或者 task ... 然后最后又消失"). His VP's status answer rewrote
+ * A lead's turn end leaves the user's Threads still. Seen 2026-11-23: after each turn the screen
+ * flickered, and many threads and tasks appeared only to vanish again. The VP's status answer rewrote
  * all 12 threads it was asked about, every turn, with new words and the same state.
  *
  * A lead with a dozen threads (Done, Working, Waiting) and one question of his it has not answered,

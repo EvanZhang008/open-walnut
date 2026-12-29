@@ -1,10 +1,10 @@
 /**
  * Search and the filter chips (spec 5.7, D11; checklist C21, C56).
  *
- * REGRESSION origin: "the search in the task doesn't include the future task"
- * (user report 2026-08-09). The Date filter DEFAULTS to Available now, which
- * hides any task whose start date is still in the future, so a deferred task
- * was unfindable by its exact title.
+ * REGRESSION origin (2026-08-09): task search left out tasks with a future start
+ * date. The Date filter DEFAULTS to Available now, which hides any task whose
+ * start date is still in the future, so a deferred task was unfindable by its
+ * exact title.
  *
  * The rule now: search honors every chip the user ADDED and bypasses only the
  * defaults nobody chose (Status open, Date Available now). The filter row stays

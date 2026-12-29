@@ -4,8 +4,8 @@ import { openSection, openTasksBy, taskRow } from './org-view-helpers'
 import { expectStill, followingOf, peekMarks, peekPill, topsOf } from './truncation-peek-helpers'
 
 // Real list/card components with long team names, at both panel widths and themes. The Org page and
-// a Board are no peek zone (2026-11-23, the user: only very narrow places widen; widening everything
-// is uncomfortable): hovering cut-off text there opens nothing, the row or card keeps its box, nothing beside
+// a Board are no peek zone (widening is kept for tight columns, because rows that widen everywhere
+// are disruptive): hovering cut-off text there opens nothing, the row or card keeps its box, nothing beside
 // moves, and the full text is in a native title; a click opens the task.
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })
 test.setTimeout(120_000)

@@ -1,7 +1,7 @@
 /**
- * A Threads list holds still while he reads it (web/src/components/org/useThreadsHold.ts; 2026-11-23,
- * the user: "it should remain the exact ... keep this location from changing, or it keeps flashing,
- * some things removed, some added, I cannot tell which one changes").
+ * A Threads list holds still while the user reads it (web/src/components/org/useThreadsHold.ts). Seen
+ * 2026-11-23: cards added and removed shifted the list and made it flicker, so it was unclear which
+ * card had changed.
  *
  * A task with Threads on and a dozen answered threads, its Threads view beside its chat, scrolled
  * so a card in the middle is at the top of the view:

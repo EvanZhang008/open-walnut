@@ -1,17 +1,17 @@
 /**
  * His Acknowledge sends a card to Acknowledged while the AI decides where it goes (experiment
  * ack_means_known, src/core/org/thread-known.ts, src/core/org/thread-ack.ts,
- * web/src/components/org/OrgThreads.tsx; 2026-11-20, the user: "if I ack and ai should determine if
- * it should go to closed or wait or wip", "keep Acknowledged, simpler").
+ * web/src/components/org/OrgThreads.tsx; decided 2026-11-20: the AI chooses between Closed, Waiting
+ * and Working, and Acknowledged is kept because that is simpler).
  *
  * With the Brief off (his Threads in their groups, experiment brief_off):
  *  1. Needs you and Done open, the other groups folded with their counts (an empty one not drawn);
  *     a click on Working's head opens it.
- *  2. A card still on its way (Working) has Follow up and no Acknowledge (2026-12-01, the user: "if it
- *     is imporgress why it has ack? ... it is already wip"). Acknowledge on a result whose task still
+ *  2. A card still on its way (Working) has Follow up and no Acknowledge (2026-12-01: the button was
+ *     shown there although the work was already in progress). Acknowledge on a result whose task still
  *     works: the card waits at once in Pending triage, reading Acknowledged and "AI is deciding where
- *     this goes." (2026-12-01, the user: "why this acked is in inprgess ... good to be in triateed, and
- *     then mention it is ackoneldged"); no Acknowledge on it any more.
+ *     this goes." (2026-12-01: an acknowledged card was listed as in progress; it belongs in triage,
+ *     marked as acknowledged); no Acknowledge on it any more.
  *  3. The lead's AI places it (thread_update place, place_why): the card moves to Waiting,
  *     saying "Moved to Snoozed: <why>" over what it waits on (the task chip, what it is to finish).
  *  4. Acknowledge on another result card: in Pending triage too; the AI closes it, and the Closed card says why.

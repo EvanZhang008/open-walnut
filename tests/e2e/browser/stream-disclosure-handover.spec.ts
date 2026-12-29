@@ -2,8 +2,8 @@
  * What the reader opened or closed in a turn stays that way while the turn runs,
  * when a message they sent mid-turn is saved, and when the turn ends.
  *
- * The user (2026-11-01): streaming and finished must look exactly the same, "no
- * flash, no change of format". A tool run the reader had opened folded shut the
+ * A turn must be drawn the same way while it streams and once it is saved, with
+ * no visible redraw. Seen 2026-11-01: a tool run the reader had opened folded shut the
  * moment a message they sent mid-turn was saved: the live blocks sat in one
  * panel that the saved message split, so React built them again, and every
  * disclosure kept its state in the element alone. A live Edit also drew a plain

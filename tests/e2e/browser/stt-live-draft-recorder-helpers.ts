@@ -1,8 +1,8 @@
 /**
  * The live draft hears the recording, not the Web Audio side capture.
  *
- * 2026-11-08, the user on the Mac app: a clear sentence ("这个和它 overlap 和不
- * overlap 是没有关系") came out as "德莱和波文". The draft was built from the side
+ * 2026-11-08, in the Mac app: a clear sentence mixing Chinese and English came
+ * out as unrelated words. The draft was built from the side
  * capture, which in WebKit gets zeros whenever its read of the mic runs ahead,
  * while the recorder kept every word. This scenario breaks the side capture on
  * purpose (every block it sees is silence, the worst case of those holes) and
@@ -86,8 +86,8 @@ export function registerLiveDraftRecorderScenarios(): void {
   })
 
   test('the first live text comes about a second after the recorder starts, and the stop sends the clip at once', async ({ page }) => {
-    // 2026-11-20, the user: "I talk and it just doesn't show anything for long
-    // time ... it take super long at the end". The first draft waited for the
+    // Seen 2026-11-20: no text showed for a long time after speech began, and
+    // the final text was slow to come after the stop. The first draft waited for the
     // 2 s interval; this holds it near a second, and the stop's upload close
     // behind the stop, whatever the engine does with it.
     test.setTimeout(120_000)

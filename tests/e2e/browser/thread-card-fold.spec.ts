@@ -1,7 +1,7 @@
 /**
- * A long thread card stays readable whole and its answer follows its words (2026-11-22, UI audit on
- * the user's own Threads at 1280 x 800). The words are never cut (the user, 2026-11-20: "the threa
- * over here shoud show all"); what shortens the card is its long paths read as short names.
+ * A long thread card stays readable whole and its answer follows its words (2026-11-22, UI audit of
+ * a real Threads page at 1280 x 800). The words are never cut (2026-11-20: a card must draw its full
+ * text); what shortens the card is its long paths read as short names.
  *
  *  1. A Needs you card whose body names two long local paths: each path reads as a short name on
  *     one line (the whole path its tooltip, still the same link), so the body is shorter than with

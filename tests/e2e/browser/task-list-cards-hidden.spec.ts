@@ -1,7 +1,7 @@
 /**
  * Task lists show rows only (experiment task_list_cards_hidden; web/src/components/actions/RowAsks.tsx).
- * 2026-12-17, the user, on Home's list with several cards open under one row: "shoudl be default
- * hide ok, only if user enable", "I thik it is so messy".
+ * Until 2026-12-17 Home's list drew several open cards under one row, which cluttered it. Cards are
+ * now hidden by default and shown only when the user turns them on.
  *
  *   1. On: the Needs you row draws no card under it. "Show thread cards" in the Display menu is off;
  *      on, the card is back under the row, and a reload keeps it. Flipped over and over, the list

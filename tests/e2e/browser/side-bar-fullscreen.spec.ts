@@ -1,6 +1,6 @@
 /**
- * The side bars open full screen too (2026-12-10, the user, of the rail's Side panels: "side bar need
- * ot be able to open in fiull screen also"). web/src/components/layout/HomeCompanionPanel.tsx (the
+ * The side bars open full screen too, the rail's Side panels included.
+ * web/src/components/layout/HomeCompanionPanel.tsx (the
  * agenda's pane is promoted with useFullscreen), CalendarSidePanel.tsx (its Full screen key) and the
  * Scratchpad's own Full screen key (GlobalNotesSection), whose sheet is now as big as every sheet.
  *

@@ -1,9 +1,9 @@
 /**
  * Leaving a team, as a user meets it in a session column's header: the task
  * kebab's Team row (web/src/components/tasks/TeamMenuItems.tsx) and the Leader
- * pill's flyout (LeaderPill.tsx). The header ⋮ (2026-10-05 ask: "an option to
- * unadopt a worker, or a worker unadopts its parent, in the menu but collapsed,
- * because it is not important; a click expands it").
+ * pill's flyout (LeaderPill.tsx). The header ⋮ lets a leader release a worker and
+ * a worker leave its leader. Both are rarely needed, so the row stays collapsed
+ * until a click expands it.
  *
  *   1. Collapsed by default, with the pills' words (`Team: Leader · 2`); a click
  *      expands Adopt a worker… and Release a worker…; a second click folds it;

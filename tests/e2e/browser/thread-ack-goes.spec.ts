@@ -1,7 +1,7 @@
 /**
  * His Acknowledge takes the card away with no line where it stood (web/src/components/org/thread-moves.ts
- * ackedBetween; 2026-11-25, the user, of "Moved to Acknowledged ... Show" left under a card he had just
- * acknowledged: "直接消失就好了，不要再显示一个很烦"), while a move the node makes still leaves its line.
+ * ackedBetween; seen 2026-11-25: a "Moved to Acknowledged ... Show" line stayed under a card just
+ * acknowledged, which is only noise), while a move the node makes still leaves its line.
  *
  * A lead with his Threads flags pinned on the page (page-flags.ts: none is set on the shared server,
  * so whether his Acknowledge holds the card in Acknowledged or closes it is the server's, and both

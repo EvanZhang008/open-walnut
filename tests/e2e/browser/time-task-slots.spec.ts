@@ -366,7 +366,7 @@ test('nothing recorded means no Time fact and no stray label', async ({ page }) 
   expect(errors).toEqual([])
 })
 
-// 2026-11-23, the user, on what grows on hover outside a narrow list: "所有东西都放大真的是不太舒服".
+// Outside a narrow list, hover should not enlarge everything: that much growth is unpleasant (2026-11-23).
 test('the header pill grows nothing on hover or focus: the exact numbers are its tooltip, and it still opens day by day', async ({ page, browserName }) => {
   const errors = watchErrors(page)
   await loadHome(page, [SLOT_KEY])

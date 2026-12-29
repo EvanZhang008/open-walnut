@@ -1,6 +1,6 @@
 /**
  * Task status you can see and change, Waiting as one of them, and "Snooze until
- * something happens" (user asks 2026-09-28 to 2026-09-30):
+ * something happens" (2026-09-28 to 2026-09-30):
  *
  *  1. The task menu has ONE collapsed Status row ("Status: To Do"); a click opens
  *     the five statuses, the lit one is the current status, a click sets another.
@@ -145,7 +145,7 @@ test('the task menu shows and sets the status; Snooze until is its first row', a
   await expect(menu.locator('.task-kebab-date-toggle')).toHaveCount(1)
   await expect(toggleOf(menu, 'task-status-row')).toHaveText(/^Status: Not started/)
   await expect(menu.getByTestId('task-status-row').getByRole('radio')).toHaveCount(0)
-  // Snooze until is the menu's first row (2026-11-02, the user: "snooze until should be top").
+  // Snooze until is the menu's first row (since 2026-11-02).
   await expect(toggleOf(menu, 'task-snooze-row')).toHaveText(/^Snooze until$/)
   await expect(menu.locator('> *').first()).toHaveAttribute('data-testid', 'task-snooze-row')
   await expect((await openKebabGroup(menu, 'kebab-group-dates')).getByTestId('task-start-row').locator('.task-kebab-date-label')).toHaveText(/^Start$/)
@@ -206,7 +206,7 @@ test('the task menu shows and sets the status; Snooze until is its first row', a
 })
 
 test('Snooze until offers tomorrow 8 AM, 12 PM and 6 PM on one row', async ({ page, browserName }) => {
-  // 2026-11-11, the user: "snooze until should have more options, like tomorrow 8am, 12pm, 6pm".
+  // Since 2026-11-11 "snooze until" also offers fixed times: tomorrow at 8am, 12pm and 6pm.
   const task = await createTask('Tomorrow times')
   await page.goto('/')
   await page.waitForLoadState('networkidle')
@@ -246,7 +246,7 @@ test('Snooze until offers tomorrow 8 AM, 12 PM and 6 PM on one row', async ({ pa
 })
 
 test('Snooze until picks a day at an hour of your own', async ({ page, browserName }) => {
-  // 2026-11-11, the user: "可以加一个customized date和hours 啥的吗 ... 现在只有date 没有hours".
+  // Until 2026-11-11 the custom choice took only a date; it must also take an hour.
   const task = await createTask('Custom hour')
   await page.goto('/')
   await page.waitForLoadState('networkidle')

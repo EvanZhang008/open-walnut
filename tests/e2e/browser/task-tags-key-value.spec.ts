@@ -106,8 +106,8 @@ test('a value key reads as its id on every row, and the session header shows the
   }
 
   await openHome(page)
-  // A row shows one pill, the rest folded into "+N" inside it (2026-10-23, the user: "tag max
-  // should be one"); the count's tooltip names them.
+  // A row shows at most one pill, the rest folded into "+N" inside it (since 2026-10-23); the
+  // count's tooltip names them.
   for (const [id, text] of [[ids.v, 'V2391099522'], [ids.p, 'P523407866'], [ids.d, 'D12345678']] as const) {
     const chips = row(page, id).locator('[data-testid="task-tag-pills"] .tag-chip')
     await expect(row(page, id)).toBeVisible({ timeout: 15_000 })

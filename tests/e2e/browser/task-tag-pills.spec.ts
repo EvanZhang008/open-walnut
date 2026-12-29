@@ -118,8 +118,8 @@ test('tags show as pills on the row and in the detail pane, and follow live edit
   await expect(row(page, ticket).locator('[data-testid="imported-pill"]')).toBeVisible()
   await expect(row(page, ticket).locator('.tag-chip', { hasText: 'walnut' })).toHaveCount(0)
 
-  // One chip on a row, its "+N" inside it naming the rest (2026-10-23, the user: "tag max
-  // should be one", "+3 should be just in the tag itself").
+  // A row shows at most one tag chip, and the "+N" naming the rest is part of that chip,
+  // inside it rather than beside it (since 2026-10-23).
   const manyPills = row(page, many).locator('[data-testid="task-tag-pills"] .tag-pill-group > .tag-chip')
   await expect(manyPills).toHaveCount(2)
   await expect(manyPills.nth(0)).toHaveText('oncall')

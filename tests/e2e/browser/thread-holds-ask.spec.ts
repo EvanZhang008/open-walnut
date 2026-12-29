@@ -1,8 +1,8 @@
 /**
- * A task's own ask lives on its thread: one card (src/core/org/thread-report-ask.ts; 2026-11-20,
- * the user, on a task with Threads on: its one thread read "Done" in the Threads pane while the chat
- * above held the task's ask card waiting for him, "the same thing shows twice, one says Done and
- * the other waits for him").
+ * A task's own ask lives on its thread: one card (src/core/org/thread-report-ask.ts). Seen
+ * 2026-11-20 on a task with Threads on: its one thread read "Done" in the Threads pane while the
+ * chat above held the task's ask card, still waiting for an answer, so one ask showed twice with
+ * contradicting statuses.
  *
  *   1. Threads pane open beside the chat: the thread card reads Needs you and IS the ask (its
  *      question, its own explanation above the choices, its words box) under what the task had answered there, one card of it in the pane;
@@ -13,9 +13,9 @@
  *   3. The task's own thread waiting on him with options of its own (thread_update options): the one
  *      ask card's row (the choices, the box, Snooze), no Acknowledge; a needs write listing choices
  *      with none is refused 409; a click goes into the task's chat as his words, filed under it.
- * (2026-11-20, the user: "if you recommend this, why can I not just click it?", "Acknowledge is for
- * when I do not need to make any choice". The strip above the chat is redesigned on its own: this
- * spec does not judge it.)
+ * (A recommended choice must be clickable where it is shown, and Acknowledge is only for a thread
+ * that needs no choice. The strip above the chat is redesigned on its own: this spec does not
+ * judge it.)
  *   4. With the one-card setting off (threads_one_card): the cards are today's as before it: a needs
  *      thread has no ask card frame and no option buttons but its Follow up and Acknowledge, a needs
  *      write listing choices goes without options, an open answered thread reads Needs you, and a new

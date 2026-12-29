@@ -123,9 +123,9 @@ test('the pill, the flyout and the Routines row say what each trigger does; the 
     const legacyRow = flyout.locator('.trigger-jobs-row', { hasText: `PW legacy ${stamp}` })
     const text = describedRow.locator('.trigger-jobs-description')
     await expect(text).toHaveText(LONG)
-    // The flyout is no peek zone (utils/truncation-peek-find.ts peekAllowed; 2026-11-23, the user:
-    // only very narrow places widen): on hover the three clamped lines stay as they are, nothing
-    // around them moves, and the whole description is in a native title.
+    // The flyout is no peek zone (utils/truncation-peek-find.ts peekAllowed; since 2026-11-23 a row
+    // widens only where space is very tight): on hover the three clamped lines stay as they are,
+    // nothing around them moves, and the whole description is in a native title.
     const lines = async () => Promise.all([
       describedRow.locator('.trigger-jobs-heading').boundingBox(),
       text.boundingBox(),

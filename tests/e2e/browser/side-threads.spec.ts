@@ -779,7 +779,7 @@ test('an engine that cannot fork shows an inline notice, not a dead drawer', asy
 })
 
 test('the drawer goes full screen like the panel: one Escape leaves it, a reload keeps it', async ({ page, request }) => {
-  // 2026-11-05, the user on the Side threads pop-up: "can also full screen like the outside".
+  // The Side threads pop-up has a full screen mode, matching the panel it opens from.
   test.setTimeout(120_000)
   const backing = await startThreadSession(request, FIRST_Q)
   const stub = freshStub([{ id: 'st-1', title: FIRST_Q, threadSessionId: backing, createdAt: new Date().toISOString() }])

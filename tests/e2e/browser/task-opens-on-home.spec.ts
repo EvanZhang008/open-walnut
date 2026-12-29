@@ -1,8 +1,8 @@
 /**
  * A task opens on Home, from anywhere, and its details are edited in Home's popup.
  *
- * 2026-11-02, the user: "why I click task it open this page, nonono it should always, anywhere,
- * go to home page ... don't have this stupid page ... for ever". The separate `/tasks/:id` page
+ * Until 2026-11-02 a click on a task could open a separate details page. Every entry point must
+ * lead to Home instead, and that page must not come back. The separate `/tasks/:id` page
  * is gone (web/src/utils/task-path.ts); `/tasks/:id` is a shim that selects the task in the task
  * panel and opens its session. tests/web/task-page-guard.test.ts fails on new code that builds
  * the path by hand; this spec walks the entries a person uses and the old links.

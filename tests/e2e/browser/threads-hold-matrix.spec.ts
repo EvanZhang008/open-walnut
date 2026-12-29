@@ -1,7 +1,7 @@
 /**
- * A Threads list never moves what he reads while he is at it (web/src/components/org/useThreadsHold.ts;
- * 2026-11-23, the user: "keep this location from changing, or it keeps flashing"; 2026-11-25, again:
- * a new card above "still pushes my page out").
+ * A Threads list never moves what the user reads while they are at it (web/src/components/org/useThreadsHold.ts).
+ * Seen 2026-11-23: the list shifted and flickered under the reader; 2026-11-25: a new card above still
+ * pushed the cards being read out of place.
  *
  * The whole matrix, on both surfaces with his Threads flags on: the session's Threads pane (the
  * plain list) and the Org page's rail of a lead (the groups, brief_off). Each cell is

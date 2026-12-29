@@ -1,13 +1,13 @@
 /**
  * A node's Threads as folded groups (experiment brief_off, web/src/components/org/OrgThreadsByState.tsx,
- * src/core/org/thread-groups.ts FOR_HIM_GROUPS / FOLDED_GROUPS; 2026-11-21, the user: "the default
- * is the view you need: Needs you first, then Done, and the rest auto collapsed", no row of tabs, and
+ * src/core/org/thread-groups.ts FOR_HIM_GROUPS / FOLDED_GROUPS; 2026-11-21: by default Needs you
+ * comes first, then Done, and every other group is folded, with no row of tabs, and
  * an opened group folded again next time). The cause was a row of filter chips whose default, All,
  * drew every group's cards (commit 9f73d8e161).
  *
  * A lead with a thread in every group: Needs you (its Board's choice, and a result on its card),
  * Working, Waiting (one pending, one snoozed), a result he acknowledged (over for him, so in the folded
- * Done after Waiting; 2026-12-23, the user: "if already acked, why still show?") and Closed; Archived holds none.
+ * Done after Waiting, 2026-12-23) and Closed; Archived holds none.
  *  1. By default Needs you shows its cards (to decide and to read, one head), open, with no toggle; Working, Waiting /
  *     Snoozed, Done and Closed follow in that order, each one line with its count and no card;
  *     an empty group (Archived) draws nothing; there is no filter row.
@@ -373,7 +373,7 @@ test('with many long Done cards, the folded heads come after them and show only 
   const folded = (await drawn(page)).filter((g) => !g.open).map((g) => g.group)
   expect(folded.length).toBeGreaterThanOrEqual(2)
   // On arrival the folds are below the Done cards, out of the pane: they are not pinned to its
-  // bottom (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
+  // bottom, and come into view only once the pane is scrolled down to them (2026-11-23).
   const heads = await foldHeads(page)
   expect(heads.map((h) => h.group)).toEqual(folded)
   expect(heads[0].scrolls, 'the Done cards overflow the pane').toBe(true)

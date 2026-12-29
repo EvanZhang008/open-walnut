@@ -480,8 +480,8 @@ export async function unfoldQuestions(panel: Locator): Promise<void> {
 }
 
 /** Press the pill's Ask here on a column in Tree Mode: the question is a page one
- *  level below the page the passage is on, on screen at once (2026-11-03, the
- *  user: in Tree Mode an Ask "should directly go to next level"). */
+ *  level below the page the passage is on, on screen at once, with no further
+ *  step to reach it. */
 export async function askHereThenTree(page: Page, panel: Locator, pill: Locator = page.locator('[data-testid="quote-pin-pill"]')): Promise<void> {
   await pill.locator('[data-testid="quote-ask-btn"]').click()
   await expect(mainPage(panel).locator('.session-history[data-view-mode="stack"]')).toHaveCount(1)
@@ -601,8 +601,8 @@ export async function installHighlightRules(page: Page, names: readonly string[]
 
 /** A press the way a hand makes one: down, about 110ms, up. Playwright's click
  *  releases at once, which hid a pill that dismissed itself while held
- *  (2026-11-06: "I press Ask here and nothing happens at all" in the Changed tab,
- *  where the document's mousedown cleared the selection the pill was placed from). */
+ *  (2026-11-06: in the Changed tab a press on Ask here had no effect, because
+ *  the document's mousedown cleared the selection the pill was placed from). */
 export async function humanPress(page: Page, target: Locator): Promise<void> {
   await expect(target).toBeVisible()
   const b = (await target.boundingBox())!

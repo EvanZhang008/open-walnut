@@ -1,8 +1,8 @@
 /**
- * E2E: the Home task panel's toolbar keeps the search readable (2026-11-16, Evan: "the new
- * and display occupy too much, when I type I can't even see the text, if the space is not
- * enough use the icon please"). New task and Display fold to icons, Display first, while
- * the search field would drop under its readable width; their labels come back with room.
+ * E2E: the Home task panel's toolbar keeps the search readable (seen 2026-11-16: New task and
+ * Display took so much of the row that the text typed in the search field was out of sight).
+ * New task and Display fold to icons, Display first, while the search field would drop under
+ * its readable width; their labels come back with room.
  * Driven by the toolbar's own width (hooks/useToolbarFit.ts), so the panel width is set
  * here, not the window's. Stubbed board (filter-bar-fixtures.ts).
  *

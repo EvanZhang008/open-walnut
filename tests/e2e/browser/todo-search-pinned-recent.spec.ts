@@ -1,7 +1,6 @@
 /**
- * REGRESSION: "the search should also filter the task in pinned area or
- * recent, same as tasks" (user report 2026-08-12, screenshot showed a query
- * filtering the TASKS list to 44 rows while PINNED kept all 55 cards).
+ * REGRESSION (2026-08-12): a search query filtered the TASKS list to 44 rows
+ * while PINNED kept all 55 cards.
  *
  * Search must be ONE lens over the whole panel: when a query is active, the
  * Pinned tiers and the Recent feed show only matching cards, exactly like the

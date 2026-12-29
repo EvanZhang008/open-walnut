@@ -66,8 +66,8 @@ export function expectedLeft(before: Box, width: number, viewport: number): numb
 }
 
 /**
- * The whole real row is open and wider, never taller (2026-11-15, the user: the whole card gets
- * wider, not taller): it sits in the top layer at its own top and height, an empty placeholder
+ * The whole real row is open and wider, at an unchanged height (decided 2026-11-15): it sits in
+ * the top layer at its own top and height, an empty placeholder
  * holds `before` in the list (so no neighbour moves), every open text stays on one line, and its
  * left edge stays unless the window has no room on the right (`expectedLeft`). `capped`: the text
  * is longer than the window, so the row takes the whole width it may and its text may still end
@@ -125,9 +125,9 @@ export async function expectStill(others: Locator[], tops: number[], label = 'ne
 
 /**
  * Inside a peek zone (`[data-peek-zone]`: Home's task panel), cut-off text shows its whole text in
- * place on hover, never in a native tooltip; outside one use `expectTooltipNotPeek` (2026-11-12,
- * the user: "make the full line expanded like what we did for side bar"; 2026-11-15: the whole
- * row widens, never grows taller): the element carries no title of its own, hovering it opens
+ * place on hover, never in a native tooltip; outside one use `expectTooltipNotPeek`. Since
+ * 2026-11-15 the entire row widens and its height stays the same:
+ * the element carries no title of its own, hovering it opens
  * its row wider at the placeholder's exact top and height with `text` whole on its line, and
  * leaving ends that. The element is scrolled into view first and hovered again until it shows:
  * a scroll ends a peek (truncation-peek.ts), and the one Playwright's hover makes can land after it.
@@ -183,9 +183,9 @@ const titlesNear = (el: Locator): Promise<string[]> => el.evaluate((node) => {
 })
 
 /**
- * Cut-off text outside a peek zone opens nothing on hover (2026-11-23, the user: only very narrow
- * places may widen, widening everything is uncomfortable; utils/truncation-peek-find.ts
- * peekAllowed): with the pointer resting on `el`, no text opens, no row widens and no placeholder
+ * Cut-off text outside a peek zone opens nothing on hover (decided 2026-11-23: widening is kept to
+ * the tightest spaces, because rows that widen everywhere are unpleasant to use;
+ * utils/truncation-peek-find.ts peekAllowed): with the pointer resting on `el`, no text opens, no row widens and no placeholder
  * appears, `el` keeps its box to the pixel, and its full `text` is in a native title (on `el` or
  * the cut-off element under the pointer). Returns the box `el` kept.
  */
@@ -294,7 +294,7 @@ export async function expectInboxCardWhole(page: Page, card: Locator, neighbours
 /**
  * A worker's task row under a long lead, in a long project (shared by the fixture spec and the
  * real-task walk-through): at a wide and a cramped panel, in both themes, its Worker pill is the
- * word alone (2026-11-23, the user: the lead's title made it too long; the click names the lead),
+ * word alone (a lead title inside it takes too much room; the click names the lead),
  * the whole row widens with its cut project whole on its line and the title whole, the metadata
  * line stays one line above the title, the pill keeps its size on that line, the row below never
  * moves, and leaving restores it.

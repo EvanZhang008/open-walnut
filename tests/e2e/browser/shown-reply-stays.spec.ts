@@ -1,8 +1,8 @@
 /**
  * An answer the reader was shown stays where he read it while the session goes on.
  *
- * 2026-12-23, the user: "it quickly show the conversaiston show like 10s and then gone, it start show
- * some wip and show tool calls ... only show after anoyher 10s". The readback check (a Stop hook) held
+ * On 2026-12-23 an answer showed for about 10s, disappeared while work in progress and tool calls were
+ * drawn, and returned only about 10s later. The readback check (a Stop hook) held
  * the answer the turn had ended on, the server took it out of the chat, and nearly the same answer came
  * back after a read. Now the answer stays, and what the session writes next comes below it.
  *

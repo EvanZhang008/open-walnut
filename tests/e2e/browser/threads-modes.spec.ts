@@ -1,9 +1,9 @@
 /**
  * The three Threads modes (experiment threads_modes; Task.threads_only, src/core/org/keeps-threads.ts;
  * web/src/components/chat/PlusMenuChoiceRow.tsx, web/src/components/sessions/ThreadsOnlyView.tsx).
- * 2026-11-30, the user: "put it in the input box's plus ... off is normal, no threads, even if it has
- * them ... on hybrid ... thread only mode ... talk straight to the thread", and of the layout he
- * picked on 2026-12-01: "用方案 1：一列线程，底部聊天" (one column of threads, the chat box under it).
+ * The mode is set in the message box's + menu. Off is the normal chat and shows no threads, even when
+ * the task has some; On is the hybrid of chat and threads; in Threads only, messages go straight to a
+ * thread. Its layout (decided 2026-12-01) is one column of threads with the chat box under it.
  *
  *   1. The + menu's This task group has a Threads row saying Off; its flyout offers Off, On and
  *      Threads only, the current one picked (accent name, no mark), and a pick keeps it open.
@@ -13,7 +13,7 @@
  *      its new thread, brought into view.
  *   4. The task writes it up as a decision: the card reads Needs you with the summary; a short "ok"
  *      in the bottom box is a plain message, filed by subject, naming no thread: only the card's own
- *      controls answer it (2026-11-20, the user: plain typing is never an answer to a thread).
+ *      controls answer it (plain typing is never an answer to a thread).
  *   5. The ⋮ menu's Show chat opens the chat beside it, Hide chat closes it.
  *   6. Narrow: the same one column of cards, nothing cut.
  *   7. Off: the chat comes back, the task stores off and Threads only cleared.
@@ -191,9 +191,8 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(view.getByTestId('org-threads-empty')).toBeVisible()
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3-only-empty.png` })
 
-  // His message is a card at once, first in Pending triage (2026-12-01, the user: "it shoud
-  // immediately shwo up", "put it first in pending triage not in working"). The turn holds 8 s, so the
-  // thread it opened waits there to be placed.
+  // A sent message is a card at once, first in Pending triage and not in In progress. The turn
+  // holds 8 s, so the thread it opened waits there to be placed.
   await composer.fill('snapshot-long-turn:8000:Book a rental car with a roof rack')
   // "At once" is the path, not a span of wall clock: the send is held on the page's socket, so
   // Walnut has not got his words, and every timer the page arms for over a second waits ten minutes,
@@ -217,8 +216,8 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // The Threads view itself, one column: no list of rows beside an open card.
   await expect(view.getByTestId('org-threads')).toBeVisible()
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
-  // Filed: the thread goes into Pending triage, folded to one line with its count like In progress
-  // (2026-12-02, the user: "this need ot auto collpes also"); nothing opens by itself.
+  // Filed: the thread goes into Pending triage, folded to one line with its count like In progress;
+  // nothing opens by itself.
   const triageHead = triage.getByTestId('org-thread-group-head')
   await expect(triageHead).toContainText('Pending triage', { timeout: 15_000 })
   await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
@@ -241,8 +240,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3b-placed.png` })
 
   // A second message the agent joins to the first: its record stays in Pending triage a minute,
-  // saying where it went, and In progress stays folded (2026-12-01, the user: "show it in the triagte
-  // place and show it for like 1 min, and show it has been merged to xxx without open the in progress").
+  // saying where it went, and In progress stays folded.
   // His words open a thread of their own however soon they follow the first: only the agent joins them.
   await composer.fill('snapshot-long-turn:3000:Also a second key for the car')
   await composer.press('Enter')
@@ -256,8 +254,8 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3c-merged.png` })
   await expect(triage).toHaveCount(0, { timeout: 80_000 })
 
-  // Each fold opens alone, and Threads only keeps it for this task across a reload (2026-12-01, the
-  // user: "they should be independt, also the same status shoudl be remmebeded next time I open same layout").
+  // Each fold opens alone, and Threads only keeps its state for this task across a reload, so the
+  // same layout opens the way it was left.
   await fold.click()
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   const closedFold = view.getByTestId('org-threads-closed')
@@ -326,7 +324,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await fold.click()
   await expect(cardOf(thread.id)).toBeVisible()
-  // Still on its way: Follow up only, never Acknowledge (2026-12-01, the user: "it is already wip").
+  // Still on its way: Follow up only, never Acknowledge, since the work is already in progress.
   await expect(cardOf(thread.id).getByTestId('org-thread-ack')).toHaveCount(0)
   await expect(view.locator('[data-thread-row]')).toHaveCount(0)
   const wide = await view.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
@@ -347,8 +345,8 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
 })
 
 /*
- * Where Pending triage stands (2026-12-03, the user: "should be after the need before inprogress"):
- * under the cards that need him, above In progress, his just-sent message in view there.
+ * Where Pending triage stands: under the cards that need him, above In progress, his just-sent
+ * message in view there.
  */
 test('Threads only: Pending triage stands after Needs you and before In progress', async ({ page }) => {
   test.setTimeout(300_000)
@@ -540,7 +538,7 @@ test('Threads only with every group folding: Pending triage last, a send opens i
 })
 
 /*
- * A lead too (2026-11-30, the design he agreed: "leader 也能关"): its chat's + menu on the Org page
+ * A lead's threads can be turned off too: its chat's + menu on the Org page
  * offers the same three. Threads only puts its threads in place of its chat and takes the Threads
  * tab out of the side bar; Off takes them away (the routes answer threads_off); On brings the tab back.
  */

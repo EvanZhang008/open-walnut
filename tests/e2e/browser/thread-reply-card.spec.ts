@@ -8,8 +8,8 @@
  *  2. You asked: his first message and its date (when no entry draws it, phase 2); a click opens the conversation at that message. A
  *     thread the node opened (no message of his) has none.
  *  3. The description: the reply as markdown (its table drawn), whole at its natural height, with no
- *     fade, no Show all and nothing scrolling inside it (2026-12-04, the user: no fold, the card
- *     shows everything by itself). A short one shows whole too.
+ *     fade, no Show all and nothing scrolling inside it (since 2026-12-04 the description never
+ *     folds, so all of it is visible without a click). A short one shows whole too.
  *  4. A thread with no reply after its answer: the answer is the description, whole, and is not
  *     listed again under "N new answers"; in the conversation it is one line, not the words again.
  *  5. Folded by its x: one row "subject · latest", the subject whole, the latest line giving way,
@@ -166,8 +166,8 @@ test('the card with the reply as its description: two titles, You asked, the des
   expect((await asked.boundingBox())!.y).toBeLessThan((await desc.boundingBox())!.y)
   await expect(cardIn(rail, T.opener).getByTestId('org-thread-asked')).toHaveCount(0)
 
-  // 3. The description: markdown (its table), whole at its natural height (2026-12-04, the user: no
-  // fold, the card shows everything by itself): no cut, no fade, no Show all, nothing scrolling inside.
+  // 3. The description: markdown (its table), whole at its natural height (since 2026-12-04 it never
+  // folds, so all of it is visible without a click): no cut, no fade, no Show all, nothing scrolling inside.
   await expect(desc.locator('table')).toHaveCount(1)
   const whole = await desc.evaluate((el) => {
     const s = getComputedStyle(el)

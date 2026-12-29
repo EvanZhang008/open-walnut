@@ -6,8 +6,8 @@
  *   a run (2026-12-11: about 170 px where a decision's options were, 140 px where its field was).
  * - deadControls: every key and field in it that is drawn, looks live and takes no pointer: neither
  *   hit by a pointer at its middle (where it stands, or scrolled into view when it is outside the viewport or under a pinned row) nor greyed with the stay's own words colour (--ack-stay-words, read
- *   through css-color.ts), nor a key turned off wearing the family's off look (--btn-off-text). A key that looks live and does nothing (2026-12-11: "I can't seem to click
- *   the acknowledge").
+ *   through css-color.ts), nor a key turned off wearing the family's off look (--btn-off-text). Such a key looks live and does nothing (2026-12-11: the
+ *   Acknowledge key did not respond to clicks).
  *
  * controlRow is one row of small controls as the CSS draws it (buttons.css .btn-sm min-height), read
  * from the page, never copied.

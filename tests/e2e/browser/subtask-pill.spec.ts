@@ -180,8 +180,8 @@ test('a subtask in another project is a top-level row there, and its Worker pill
   await expectTriggerShape(farPill)
   await expect(row(near).locator('[data-testid="leader-pill"]')).toHaveCount(0)
 
-  // Clicking the pill opens its team (2026-11-03, the user: "worker when click should not
-  // directly jump"): the leader first, then both workers; the leader's row locates the
+  // Clicking the pill opens its team instead of navigating straight to the leader
+  // (2026-11-03): the leader first, then both workers; the leader's row locates the
   // PARENT (selects it), not the row the pill sits in.
   // Searched to this run's rows first, so the pill holds still under the click (below the
   // fold, the stacked Home scrolls smoothly and a click lands on whatever slid under it).
@@ -431,9 +431,8 @@ test('a subtask a Focus task\'s session files is born in Focus, not Satellite', 
 })
 
 /**
- * A worker's Team list had no way out of the team (2026-12-01, the user, on a list of 37 workers:
- * "it shodl show clealrly unlink icon in current task also in leader of the workder so that I can
- * unlink"). The leader's row and the task's own row end in the unlink icon, drawn at rest; either
+ * Until 2026-12-01 a worker's Team list had no way out of the team (seen on a list of 37
+ * workers). The leader's row and the task's own row end in the unlink icon, drawn at rest; either
  * releases this task and nothing else. Every other worker's row ends in it too and releases that
  * worker (2026-12-02: every row of a team can leave it).
  */

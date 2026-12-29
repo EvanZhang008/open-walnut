@@ -275,8 +275,8 @@ test.describe('Reasoning folds into the tool run around it', () => {
     await expect(history).toContainText('Parent turn.')
 
     // Only reasoning so far: the turn's fold, "Working" with no count, and nothing under
-    // its line (was: the thought as a live line under it; 2026-11-14 the user: "Even not
-    // showing the currently working command, below collpes, if people need people cna click intop").
+    // its line (until 2026-11-14 the thought was a live line under it). The running step
+    // stays hidden while the fold is closed; a click on the fold shows it.
     await think(page, 'think_1', 'Let me look this up.')
     await expect(turnFold(history)).toHaveCount(1)
     await expect(foldLead(history)).toHaveText(/^Working/)
@@ -382,8 +382,8 @@ test.describe('Reasoning folds into the tool run around it', () => {
 
     await expect(panel.locator('[data-stream-reply]')).toHaveCount(0)
     // The answer's own reasoning (msg_b) rides the fold before it, as it did live,
-    // and the turn the reader watched keeps the shape it streamed in (2026-11-01:
-    // "no flash, no change"): one row, the same line. The reader opened it live, so
+    // and the turn the reader watched keeps the shape it streamed in, so nothing
+    // flashes or shifts when it is saved: one row, the same line. The reader opened it live, so
     // it is still open (the fold's key is the first step's message, msg_a).
     await expect(turnFold(history)).toHaveCount(1)
     await expect(turnFold(history)).not.toHaveAttribute('data-running', 'true')

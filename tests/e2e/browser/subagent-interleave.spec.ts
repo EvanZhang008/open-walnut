@@ -578,8 +578,8 @@ test.describe('Inline-subagent interleave (main text integrity)', () => {
   });
 
   test('the reader keeps its rows when the agent finishes: the saved transcript takes over the live lane in place, nothing reloads or folds', async ({ page }) => {
-    // 2026-11-01, the user: streaming and finished must look exactly the same, "no
-    // flash, no change of format". The reader drew the running lane with its own
+    // Streaming and finished must look identical, with no flicker or layout change
+    // between them. Until 2026-11-01 the reader drew the running lane with its own
     // component and the finished agent's transcript with another, after a
     // "Loading transcript…" line; now one renderer draws both in one place.
     const AGENT_ID = 'b2c3d4e5f6071829';

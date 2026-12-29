@@ -2,10 +2,9 @@
  * Every row of the session timeline is one line, or two: line one the icon, the
  * name or who and the title; line two, when there is one, the summary or answer
  * alone, under the text after the icon. Nothing wraps in a column beside the title,
- * folded or opened, in a wide column or a narrow one (2026-11-11, the user, of a
- * "System, about" card whose summary wrapped to five lines beside its title: "if 1
- * line just 1 line, if 2 line just have the title in one and detail or summary in
- * next", then "same for all the tools box").
+ * folded or opened, in a wide column or a narrow one. The rule holds for every kind
+ * of row, tool rows included (seen 2026-11-11: the summary of a "System, about" card
+ * wrapped to five lines beside its title).
  *
  * One row of every kind web/src/components/sessions/step-row-kinds.ts lists is drawn
  * here with long words (MARKERS: a kind with no row fails, and

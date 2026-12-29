@@ -2,8 +2,8 @@
  * The text a dictation sends is the whole recording, heard once, as the engine
  * gave it.
  *
- * 2026-11-09, the user: "every 2 second, can we just make the right way, just
- * send full, idc, just what ever we said it should send it, without modify".
+ * Decided 2026-11-09: every 2 seconds, send the full clip, with everything
+ * that was spoken in it and without modifying it.
  * The live drafts every 2 s still show while he speaks, as a preview; at the
  * stop the recording goes to /transcribe once, and its answer replaces the
  * preview wholesale and is what Send sends, byte for byte: no draft, tail

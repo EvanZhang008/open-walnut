@@ -1,8 +1,8 @@
 /**
  * A leader task's Threads, turned on from its ⋮ menu (web/src/components/sessions/SessionMenuOpen.tsx,
- * SessionThreadsPane.tsx; Task.threads_on, src/core/org/keeps-threads.ts). 2026-11-18, the user,
- * about a leader task whose asks piled up in one chat: "we should be able to enable the thread for a
- * leader, default off", then "I mean click the more and select to open".
+ * SessionThreadsPane.tsx; Task.threads_on, src/core/org/keeps-threads.ts). Without threads, a
+ * leader task's asks pile up in one chat (seen 2026-11-18), so a leader can have Threads turned on.
+ * They are off by default, and the switch is a row in the ⋮ menu.
  *
  *   1. A task that leads (a worker under it) offers "Turn on Threads" in its ⋮ menu and has no
  *      Threads chip: off by default.

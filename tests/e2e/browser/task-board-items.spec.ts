@@ -34,8 +34,8 @@
  *   B3. A note's "Dictate…" docks the same composer (mic included) over the note:
  *      it starts from the note's text (unsaved typing is saved first), Send saves
  *      it, Escape and a closing Board keep what was written, an empty Send clears it.
- *   B4. An agent ticks a point and answers a choice, as the user does (2026-10-27, the user: "all
- *      human action can be done by agent also"): the Board says whose they are, the leader hears
+ *   B4. An agent ticks a point and answers a choice, as the user does (2026-10-27: agents can take
+ *      every Board action a person can): the Board says whose they are, the leader hears
  *      the answer as from that task, and the user's own pick replaces it.
  *   C. A worker has no Board tab (the tab is a lead's, 2026-10-26); its board post
  *      (board_post's path: its owner's board, with its caller id) lands on the
@@ -872,7 +872,7 @@ test('a worker has no Board tab; its board posts land on its leader\'s board, wh
   const chevron = leaderRow.locator('.collapse-chevron')
   if (!(await chevron.evaluate((el) => el.getAttribute('aria-expanded') === 'true'))) await chevron.click()
 
-  // ── The worker's panel: no Board tab (2026-10-26, "for non leader, please don't show board") ──
+  // ── The worker's panel: no Board tab (2026-10-26: only a leader's panel has one) ──
   // Whether it leads is the page's task list (its open subtasks): the row came from that list, so the
   // panel knows on its first frame. The server says the same of it.
   const workerRow = page.locator(`.todo-panel-item[data-task-id="${worker}"]`)

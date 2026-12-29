@@ -1,8 +1,8 @@
 /**
  * A task's thread pops up to its lead, and his reply there wakes the task (experiment
  * threads_pop_up, src/core/org/thread-popup.ts, thread-reply.ts, web/src/components/org/
- * PoppedThreadCard.tsx; 2026-11-20, the user: "if we reply I think it should go directly to that
- * thread, also send a buffer message to the main agent").
+ * PoppedThreadCard.tsx). The reply goes straight to the task's own thread, and the lead gets a
+ * buffer message about it.
  *
  *  1. A subtask of a lead opens a thread that waits on him. On the lead's Threads (Org page) the
  *     same thread shows as the ask card, naming the subtask; the lead's own Threads hold no copy.
@@ -12,7 +12,7 @@
  *  3. Off (the flag's default), the lead lists only its own threads.
  *  4. A thread below asking him to pick carries its options: the card shows them as buttons (the
  *     recommended one first, marked), no Acknowledge; a click sends its label to the subtask's
- *     thread as his reply (2026-11-20, the user: "if you recommend this, why can I not just click it?").
+ *     thread as his reply, so taking the recommended option needs no typing.
  *  5. Threads by state: his reply moves a card below to Working, leaving a line in Needs you;
  *     snoozed there with the keyboard it leaves a line holding the focus; in Waiting it
  *     says until when, its box follows the task up, and its menu's Unsnooze brings it back to
@@ -348,9 +348,9 @@ test('on: his reply stays on the card through a redraw while the task has not re
   expect(pageErrors).toEqual([])
 })
 
-// 2026-11-20, the user, on a card he had answered that stayed in Needs you: "why this even keep
-// showing after I replied?". With his Threads by state (brief_off), his reply moves the card out of
-// Needs you at once to Working (the task's move), his words on it, before the task reads them.
+// Bug seen 2026-11-20: a card stayed in Needs you after it was answered. With Threads by state
+// (brief_off), his reply moves the card out of Needs you at once to Working (the task's move),
+// his words on it, before the task reads them.
 test('on, Threads by state: his reply moves the card out of Needs you to Working, his words on it', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
@@ -493,11 +493,11 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
   }
 })
 
-// 2026-11-21, the user, after answering a task's card in the top of his VP's chat ("2 / 4"): "i send
-// it, but the thread don't go away ... I have to manually click next", and on the VP's row, a red
-// "1 thread" with no such card in its Threads ("It show 1 but there isn't any"). His reply makes the
-// card the task's move at once: it leaves the top (the next card takes its place, no click), the top's
-// N, the header and the row's dot count drop by one, and the Threads view keeps it in Working with his words.
+// Bug seen 2026-11-21: a task's card answered in the top of the VP's chat ("2 / 4") stayed there
+// until Next was clicked, and the VP's row showed a red "1 thread" with no such card in its
+// Threads. A reply makes the card the task's move at once: it leaves the top (the next card takes
+// its place, no click), the top's N, the header and the row's dot count drop by one, and the
+// Threads view keeps it in Working with his words.
 test('on, top of the chat: his reply on a card below leaves the top and every count at once, the next card in its place', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
@@ -527,7 +527,7 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
     const badge = page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"] [data-testid="org-channel-dot"]`)
     const threads = (k: number) => `${k} thread${k === 1 ? '' : 's'}`
     await expect(page.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${second}"]`)).toBeVisible({ timeout: 20_000 })
-    // The Threads beside the chat: the top draws none of them again (2026-11-23, the user: "两处都改").
+    // The Threads beside the chat: the top draws none of them again.
     await expect(top).toHaveCount(0)
     // The side bar hidden, the top shows them.
     const toggle = page.getByTestId('org-detail').getByTestId('org-rail-toggle')
@@ -688,8 +688,8 @@ test('on, top of the chat in a short window: a decision of a task below keeps it
 })
 
 test('on: a picture pasted in the card below goes to the subtask with his words, and shows on the card', async ({ page, request }) => {
-  // 2026-11-25, the user on a Needs you card from a task below: "why can't I send pictures for
-  // this thread?" (the box took the picture, then refused it).
+  // Bug seen 2026-11-25: the reply box on a Needs you card from a task below took a picture,
+  // then refused to send it.
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   const WORDS = `It is already at 100, see the picture ${STAMP}`

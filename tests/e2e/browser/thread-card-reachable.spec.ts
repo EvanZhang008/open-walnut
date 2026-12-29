@@ -1,9 +1,8 @@
 /**
- * Every word of an open thread card is shown and can be reached (2026-12-04, the user, of a long
- * card: its answer behind "Show all (36 more lines)", opened it scrolled inside a box that kept the
- * wheel, and its third message at the list's edge out of reach: "it should simply not need
- * scrolling inside, everything should be shown", then: no fold, the card shows everything by
- * itself). A lead whose Threads are taller than the room above its box: several open cards, the
+ * Every word of an open thread card is shown and can be reached: the card has no fold and no inner
+ * scroll. On 2026-12-04 a long card had its answer behind "Show all (36 more lines)", the opened
+ * answer scrolled inside a box that kept the wheel, and the card's third message at the list's edge
+ * was out of reach. A lead whose Threads are taller than the room above its box: several open cards, the
  * last one with three exchanges, a long answer and a long message of his, a note in the box. In
  * Threads only and in the node's Threads beside its chat, at 1440x900 and 800 wide:
  *

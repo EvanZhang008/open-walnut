@@ -147,7 +147,7 @@ export async function stopIntoFailure(d: Dictation, lane: EngineLane): Promise<v
 /**
  * The scenarios, registered by each engine's spec file.
  *
- * Reported 2026-09-28 ("after fail, it can't retry, something just gone"): the
+ * Seen 2026-09-28: the
  * stop's final pass failed after the live draft was already in the box, the
  * error was swallowed because a draft existed, and the end of the dictation
  * was gone with no Retry and no history row.

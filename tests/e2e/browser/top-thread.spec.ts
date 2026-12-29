@@ -1,11 +1,11 @@
 /**
- * The first thread above the chat (experiment top_thread, web/src/components/org/TopThread.tsx;
- * 2026-11-20, the user: "Only one type, is just called thread ... right now thread has 16, but topp
- * only has 1, not right, I think top only show one but will show how many left, but thread will
- * show all ... also top can be hide, and when hide people can also have a button show it").
+ * The first thread above the chat (experiment top_thread, web/src/components/org/TopThread.tsx).
+ * There is one kind of item, the thread. On 2026-11-20 the top counted 1 while the Threads list had
+ * 16: the top must draw one thread and say how many there are, and the list must show them all. The
+ * top can be hidden, and a button brings it back.
  *
  *  0. While the side bar shows those Threads, the top above the chat draws none of them again
- *     (2026-11-23, the user: "两处都改"); hiding the side bar brings the top back, showing it takes it away.
+ *     (since 2026-11-23); hiding the side bar brings the top back, showing it takes it away.
  *  1. A VP with five threads for him (two need him, three to read): above its chat the top shows
  *     "1 / 5", 5 being the header's count and the Threads list's, and its first card is the
  *     Threads list's first, one that needs him. › and ‹ step to the list's next one and back. Its
@@ -205,8 +205,8 @@ test('on a VP: the top is the Threads list\'s first, steps through all of them, 
   await loadHome(page)
   await openLead(page)
 
-  // 1. The side bar shows the Threads: the top above the chat draws none of them again (2026-11-23,
-  // the user, on one question drawn beside the chat and above it: "两处都改").
+ // 1. The side bar shows the Threads: the top above the chat draws none of them again (until
+ // 2026-11-23 one question was drawn both beside the chat and above it).
   const chat = page.getByTestId('org-chat')
   const top = topOf(chat)
   await expect(page.getByTestId('org-pill-threads')).toHaveAttribute('data-threads', '5', { timeout: 30_000 })
@@ -329,7 +329,7 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   const top = topOf(page.getByTestId('org-chat'))
   const rail = page.getByTestId('org-rail')
   const toggle = detail.getByTestId('org-rail-toggle')
-  // The side bar shows the Threads, so the top waits for it to be hidden (2026-11-23, "两处都改").
+ // The side bar shows the Threads, so the top waits for it to be hidden (since 2026-11-23).
   await expect(rail.getByTestId('org-thread').first()).toBeVisible({ timeout: 30_000 })
   await expect(top).toHaveCount(0)
   await toggle.click()

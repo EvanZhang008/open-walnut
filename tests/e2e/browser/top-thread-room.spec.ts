@@ -1,8 +1,8 @@
 /**
  * The top of a chat keeps to a third of its panel (experiment top_thread, web/src/styles/top-thread.css;
- * 2026-11-20, the user, on a chat whose top thread card, its long summary unfolded, and two strips
- * above it pushed the whole chat away, only the box left: "one thing takes up all of my space ...
- * at most it should take maybe a third or a half").
+ * seen 2026-11-20: a top thread card with its long summary unfolded, and two strips above it,
+ * pushed the whole chat away and left only the box. No single element may fill the chat's space;
+ * the limit is about a third to a half of it).
  *
  * A task with Threads on in a Home column of a narrow, tall window (his was about 930 x 1550): two
  * letters with long words in the strip, then three threads, the first waiting on him with a long

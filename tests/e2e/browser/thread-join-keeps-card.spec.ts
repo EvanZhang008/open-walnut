@@ -1,7 +1,7 @@
 /**
  * His next chat message on another subject keeps the card he just read (src/core/org/threads-model.ts
- * fileMessage; 2026-11-23, the user: "本来是 need you，然后我随便一聊，
- * 它就直接就消失，直接就消失了").
+ * fileMessage). Seen 2026-11-23: a card that read Needs you vanished as soon as an unrelated chat
+ * message was sent.
  *
  * A task with Threads on, one answered thread from his question a moment ago, its Threads view
  * beside its chat. He types a chat message on another subject right after it: Walnut joins it to no

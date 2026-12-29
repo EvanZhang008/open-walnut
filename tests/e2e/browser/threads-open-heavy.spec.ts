@@ -1,7 +1,7 @@
 /**
  * A task's Threads view opens at once on a page as heavy as the user's (2026-12-11: in the Mac app,
  * view-open:threads took 500 to 1,600 ms to its first frame, 27 opens in three days, every one over
- * 300 ms; the user: "every click almost need like 1s", "show waht every u can show").
+ * 300 ms). Whatever is ready to show must be drawn without waiting for the rest.
  *
  * The task keeps 40 open threads, each his request answered and followed up, and 150 closed ones
  * (his own lists hold 93 to 215 threads, 15 to 32 open), opened beside four long working chats

@@ -1,8 +1,8 @@
 /**
- * Phones & Cloud's third tab is the tunnel, by its own name from the first frame (2026-11-18,
- * the user: "why this was browser link before and only after some time become <the tunnel
- * plugin> ... browser link is very confusing ... under general tab show the replica server we
- * have, but mostly you should show <the tunnel plugin> if it is installed"):
+ * Phones & Cloud's third tab is the tunnel, by its own name from the first frame. Until 2026-11-18
+ * it first read "browser link", an unclear name, and changed to the tunnel plugin's name only after
+ * a delay. The general tab shows the replica server, but an installed tunnel plugin takes
+ * precedence:
  *
  *   1. With a plugin tunnel, the tab never shows a name it then changes: a blank placeholder until
  *      the first answer (a browser that never saw it), the kept name at once afterwards, and a

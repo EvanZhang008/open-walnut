@@ -1,9 +1,9 @@
 /**
  * A reply looks the same while it streams and after it lands.
  *
- * The user (2026-11-01, Mac app): a code block was grey while the reply
- * streamed and turned dark the moment it finished, with a visible refresh; "no
- * flash, no change of format, font, whatever". The cause was a style keyed on
+ * Seen 2026-11-01 in the Mac app: a code block was grey while the reply
+ * streamed and turned dark the moment it finished, with a visible refresh.
+ * Finishing a reply must not alter its styling. The cause was a style keyed on
  * an ancestor class: `.session-msg-assistant .markdown-body pre` is the dark
  * code block, and a streaming text block that followed a tool run rendered in a
  * wrapper with no class, so it fell back to the plain grey `.markdown-body pre`

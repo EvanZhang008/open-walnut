@@ -1,8 +1,7 @@
 /**
- * Every thread card shows its whole summary, packed tight (2026-11-20, the user on a lead's
- * Threads: "the threa over here shoud show all , not just 2 line only the one show on top",
- * then "shoudl be narrow"). A thread of a task below (PoppedThreadCard, the one ask card) read
- * two lines and "…" while the lead's own card above it read whole.
+ * Every thread card shows its whole summary, packed tight. Until 2026-11-20 a thread of a task
+ * below (PoppedThreadCard, the one ask card) on a lead's Threads read two lines and "…" while the
+ * lead's own card above it read whole.
  *
  *  1. Class guard: no text block on any thread card is cut to two lines or fewer. Every element
  *     on every card is measured, so a new two-line clamp anywhere on a card fails here.

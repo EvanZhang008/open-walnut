@@ -1,11 +1,9 @@
 /**
  * A click on a task reference goes to Home with that task's session open, and nothing else: no
- * second details popup, no peek (2026-11-13, the user:
- * "why I clcik the taskroute to it jump this task detail I want it direct to go task ... We want
- * to clcik go to taht sesison in home that is it"; and "in this task detail I clcik the session,
- * the panle shoujdl be gone and jump to that task directly"). The one exception is the Org page: a
- * task clicked there opens there, beside the node's chat (2026-11-15, the user: "if we click in te
- * org seciton the taks need ot open in org that is only difference, all other page go to home").
+ * second details popup, no peek. Until 2026-11-13 the click opened the task's details instead of
+ * its session. A click on a session inside a task's details also closes the details and goes
+ * straight to that task. The one exception is the Org page: a task clicked there opens there,
+ * beside the node's chat (decided 2026-11-15); every other page goes to Home.
  *
  * Every task-ref click goes through one action, `openTaskHere` (web/src/utils/open-session.ts);
  * tests/web/task-ref-click-guard.test.ts fails on a click handler that goes around it. This spec

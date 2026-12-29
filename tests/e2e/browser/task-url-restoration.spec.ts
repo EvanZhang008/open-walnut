@@ -168,7 +168,7 @@ test('malformed HTTP 200 task list retains and restores the deep-linked task', a
 
   failList = false;
   // The reload brings the focus back (the card, the URL), never the full-screen detail:
-  // 2026-10-31, "every time walnut restarts it always shows some task in full screen".
+  // on 2026-10-31 each Walnut restart was seen to open a task's detail over the whole page.
   await expectFocusedWithoutDetail(page, title, taskId);
   await openDetails(page, title);
   const modal = page.locator('.task-detail-modal');

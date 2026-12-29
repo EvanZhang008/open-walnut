@@ -1,8 +1,8 @@
 /**
  * A task panel the person closed stays closed until they open it.
  *
- * 2026-12-14, the user: "if I close the side bar it keep closed until I open it, or click the
- * thing like locate task right, other shouldn't auto open this" (a click on a task link and a
+ * Only an explicit request may open it: the panel's own toggle, or an action such as Locate task.
+ * Nothing else opens it as a side effect (until 2026-12-14 a click on a task link and a
  * completion both opened it). The rule and the asks that do open the panel are in
  * web/src/pages/home-panel-flags.ts (TASK_PANEL_ASKS); tests/web/task-panel-opens-on-ask.test.ts
  * is the source guard that fails on a new writer of the flag. This spec walks what the page does

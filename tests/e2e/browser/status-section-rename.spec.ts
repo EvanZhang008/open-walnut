@@ -1,7 +1,7 @@
 /**
  * A row under a status section renames like every task row: double-click its title, type,
- * Enter saves; Escape puts the old title back (2026-11-03, the user, on a row under Watching:
- * "whhy the preivosu avaiible text edit cna't be done here?"). The source guard is
+ * Enter saves; Escape puts the old title back. Until 2026-11-03 a row under Watching
+ * could not be renamed in place. The source guard is
  * tests/web/task-row-title-edit.test.ts; this walks the real rows of Watching, Needs you,
  * Waiting and Completed.
  */

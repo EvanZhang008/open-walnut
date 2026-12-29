@@ -8,7 +8,7 @@
  *     as a flex CHILD of the scroller it got squashed to the scroller's height while
  *     its cards still needed the full stack height. The overflow spilled out of the
  *     zone's box and the sibling "Add to …" row rendered ON TOP of the last cards
- *     instead of below them — the "weird placed" report.
+ *     instead of below them.
  *
  *  2. IT SILENTLY DID NOTHING. Quick capture routes to the configured default
  *     project — unset means Inbox (''), which is structurally local-only. The old

@@ -1,16 +1,15 @@
 /**
  * Every thread on a task's Threads says where it came from, and the view filters by it
- * (web/src/components/org/thread-origin.ts, ThreadOriginFilter.tsx; 2026-11-23, the user, on a task
- * with Threads on and nine subtasks: each thread must say whether it is this task's own or which
- * task below it came from, "those are two different things"; then "there can be a filter by ... by
- * default, at least all").
+ * (web/src/components/org/thread-origin.ts, ThreadOriginFilter.tsx). On a task with Threads on and
+ * subtasks, a thread of the task itself and one that came up from a task below are different
+ * things, so each card must name its source. The filter starts on All.
  *
  *  1. A task with Threads on holds two threads of its own (one its agent opened, one from his
  *     message), and threads of a subtask and of that subtask's own subtask pop up to it
  *     (threads_pop_up). Its Threads view beside its chat: the own cards read "Opened by this task"
  *     and "You asked this task"; each card from below reads "From <that task>", the grandchild
  *     named as itself. A picture's path in a card's summary draws the picture, a thumbnail that
- *     opens whole on a click (2026-11-23, the user: "why picture is not render in the thread?").
+ *     opens whole on a click (on 2026-11-23 a thread showed no picture for such a path).
  *  2. The filter: All (picked, every card), This task, one chip per task below. Picking the
  *     subtask shows only its card; This task only the two own; All again shows all four. The pick
  *     survives a reload.
@@ -153,7 +152,7 @@ test.beforeAll(async ({ request }) => {
   ids.ownOpened = await needsThread(request, ids.lead, ids.leadSid, PLAY.ownOpened ?? `Trays or pots ${STAMP}`)
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads`, { text: PLAY.ownAsked ? `${PLAY.ownAsked}?` : `How is the greenhouse ${STAMP}?` })
   ids.ownAsked = thread.id
-  // Its summary ends with a picture's path, as the user's did ("why picture is not render in the thread?").
+  // Its summary ends with a picture's path: the card must draw the picture.
   picture = `${fixtureRoot}/projects/walnut/greenhouse-${STAMP}.png`
   fs.copyFileSync(`${process.cwd()}/web/public/icon-192.png`, picture)
   await nodeSays(request, ids.lead, ids.ownAsked, { title: PLAY.ownAsked ?? `Greenhouse ${STAMP}`, reply: `${PLAY.askedReply ?? 'The vents are fixed.'}\n\nPicture: ${picture}`, state: 'answered' })
