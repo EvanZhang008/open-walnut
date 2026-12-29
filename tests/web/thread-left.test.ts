@@ -317,15 +317,15 @@ describe('his answer to a question the card keeps open beside another', () => {
   }
   beforeEach(async () => { await act(async () => { void s.heard('th-beds') }); await answer([beds()]) })
 
-  it('reads the rest of its Request at his press, also over a read that comes before the server has it, and leaves the other question', async () => {
+  it('reads the rest of its Request at his press, also over a read that comes before the server has it, ends the question he answered, and leaves the other', async () => {
     expect(acts()).toEqual(['waits', 'waits', 'waits'])
     const sent = await press()
-    expect(acts()).toEqual(['reply', 'waits', 'waits'])
+    expect(acts()).toEqual(['reply', 'choice', 'waits'])
     await act(async () => { s.heard('th-other') })
     await answer([beds()])
-    expect(acts(), 'the server\'s row from before his answer').toEqual(['reply', 'waits', 'waits'])
+    expect(acts(), 'the server\'s row from before his answer').toEqual(['reply', 'choice', 'waits'])
     await sent.ended(true)
-    expect(acts(), 'taken: read until the server\'s row says so').toEqual(['reply', 'waits', 'waits'])
+    expect(acts(), 'taken: read until the server\'s row says so').toEqual(['reply', 'choice', 'waits'])
   })
 
   it('takes that back when it did not go', async () => {

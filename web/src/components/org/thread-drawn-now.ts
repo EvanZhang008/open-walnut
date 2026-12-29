@@ -15,7 +15,8 @@ import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 import { requestToBe, typedAt } from '../../../../src/core/org/same-question';
 import { hadBefore, handledBy, type HisAct } from '../../../../src/core/org/request-replied';
-import { withReplies } from '../../../../src/core/org/thread-picked';
+import { settledBy, withReplies } from '../../../../src/core/org/thread-picked';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { choiceReadsRead } from '../../../../src/core/org/reads-nothing';
 
 /**
@@ -92,7 +93,7 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
   // The record the server answered with is the owner's own: what the list adds (its owner, can_answer_now) stays (thread-row-merge.ts).
   const merged = saved ? withRecord(rest, saved)
     : !box?.answers && (words?.trim() || box?.pictures) && !filed(rest.messages, words ?? '', at) ? { ...rest, messages: [...rest.messages, local] } : rest;
-  if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : requestRead(read, t, local, at); }
+  if (box) { const read = boxFollowUpOn(merged, box.seen, at, shared); return saved ? merged : requestRead(answeredOn(read, box, local), t, local, at); }
   const heard: OrgThread = merged.state === 'needs' || merged.state === 'answered' || merged.state === 'pending' || merged.state === 'new' ? { ...merged, state: 'working' } : merged;
   // His press on an option, or his words in the decision's own field: every message of its Request is read with it.
   return pick && !saved && local.text.trim() ? requestRead(heard, t, local, at) : heard;
@@ -100,7 +101,14 @@ export function heardOn(t: OrgThread, saved?: OrgThread, words?: string, at: str
 
 /** `t` as his words `said` from a message's Reply read it, from his press on: the words stand in that Reply's place, the messages they reply to are read here (foot-sent.ts). */
 export const repliedOn = (t: OrgThread, words: string, at: string, box: HeardBox): OrgThread =>
-  requestRead(t, t, { at, text: words, via: 'follow-up', ...(box.pictures ? { images: [''] } : {}), ...inRequest(t, box) }, at);
+  requestRead(answeredOn(t, box, { at, text: words }), t, { at, text: words, via: 'follow-up', ...(box.pictures ? { images: [''] } : {}), ...inRequest(t, box) }, at);
+
+/** `t` with the question his answer `said` was given in the field of (HeardBox.answers) over, with that pick or his words, as the server ends it. */
+function answeredOn(t: OrgThread, { re, replies = [], answers }: HeardBox, said: Pick<OrgThreadMessage, 'at' | 'text'>): OrgThread {
+  const host = !answers ? undefined : re === 'opener' ? t.opener : t.messages.find((m) => m.id === re);
+  const asked = new Set((host as { replies?: ThreadReply[] } | undefined)?.replies?.filter((r) => r.kind === 'ask' && !r.acted && replies.includes(r.name)));
+  return asked.size ? judgedAt(withReplies(t as never, (r) => (asked.has(r) ? settledBy(r, said) : r)) as unknown as OrgThread, Date.parse(said.at)) : t;
+}
 
 /** Every reply of the Request his words `said` reply to, read at `at`, as the server files them (request-replied.ts). A decision there is the server's to end. */
 function requestRead(t: OrgThread, was: OrgThread, said: object, at: string): OrgThread {

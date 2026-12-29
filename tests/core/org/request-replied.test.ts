@@ -218,9 +218,10 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     const server = acts(await type({ re: tm(20), reReplies: ['A2'], text }))
     expect(server, 'the updates of its Request').toMatchObject({ 11: 'reply', 12: 'reply' })
     for (const drawn of page) {
-      for (const id of ['11', '12']) expect(acts(drawn)[id]).toBe(server[id])
-      // The questions are the server's to end.
-      for (const id of ['21', '31', '41']) expect(acts(drawn)[id]).toBe(before[id])
+      for (const id of ['11', '12', '21']) expect(acts(drawn)[id], id).toBe(server[id])
+      expect(ends(drawn)['21']).toBe(text === 'Blue' ? 'Blue' : 'his words')
+      // Every other question is the server's to end.
+      for (const id of ['31', '41']) expect(acts(drawn)[id]).toBe(before[id])
       expect(drawn.messages.map((m: Raw) => m.id), 'his answer stands in the question').toEqual((was as Raw).messages.map((m: Raw) => m.id))
     }
   })
